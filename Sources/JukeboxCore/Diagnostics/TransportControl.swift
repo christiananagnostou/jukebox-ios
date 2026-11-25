@@ -130,7 +130,7 @@ enum TransportControlLaunch {
           UUID(uuidString: String(file.deletingPathExtension().lastPathComponent.dropFirst(5)))
             != nil,
           values.isRegularFile == true, values.isSymbolicLink != true,
-          let size = values.fileSize, size <= 500_000
+          let size = values.fileSize, size <= QueuedTranscode.maximumBytes
         else { throw ClientError.invalidResponse }
       }
       return folder

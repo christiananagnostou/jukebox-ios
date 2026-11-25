@@ -4,6 +4,35 @@
   import Foundation
 
   struct AudioClockReference: Sendable {
+    struct AlbumEdges: Codable, Sendable {
+      let durationMS: Int
+      let tailStartMS: Int
+      let head: Data
+      let tail: Data
+    }
+
+    static func albumEdges(_ data: Data) throws -> AlbumEdges {
+      guard !data.isEmpty, data.count <= maximumBytes else { throw Failure.input }
+      let (cells, frames) = try decode(data)
+      let length = 600
+      guard cells.count >= length * 2 else { throw Failure.input }
+      func pack(start: Int) -> Data {
+        var bytes = Data(capacity: length * 3)
+        for i in stride(from: start, to: start + length, by: 2) {
+          let power = (cells[i].bands + cells[i + 1].bands) * 0.5
+          for channel in 0..<6 {
+            let db = 10 * log10(max(1e-12, power[channel]))
+            bytes.append(UInt8(clamping: Int(((db + 120) * 2).rounded())))
+          }
+        }
+        return bytes
+      }
+      let tail = cells.count - length
+      return AlbumEdges(
+        durationMS: Int((Double(frames) * 1_000 / rate).rounded()), tailStartMS: tail * 20,
+        head: pack(start: 0), tail: pack(start: tail))
+    }
+
     private static let rate = 24_000.0
     private static let cell = 0.020
     private static let cellFrames = 480

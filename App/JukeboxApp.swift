@@ -274,6 +274,7 @@ import SwiftUI
             case .cleanup(let runID):
               #if LIVE_MUSIC_ACCEPTANCE && AUDIO_CLOCK_ACCEPTANCE
                 try? QueueResumeAcceptance.clean(run: runID)
+                try? AlbumContinuityAcceptance.clean(id: runID)
               #endif
               let documents = FileManager.default.urls(
                 for: .documentDirectory, in: .userDomainMask)[0]

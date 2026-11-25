@@ -84,5 +84,12 @@ def score(cells, left, right):
         raise ValueError('unexpected decoded reference boundary')
     delta = round(median(right_offsets) - median(left_offsets) - remaining)
     result['added_ms'] = delta
-    result['outcome'] = 'gap' if delta >= 160 else 'overlap_or_skip' if delta <= -160 else 'aligned'
+    if delta >= 160:
+        result['outcome'] = 'gap'
+    elif delta <= -160:
+        result['outcome'] = 'overlap_or_skip'
+    elif abs(delta) >= 80:
+        result['outcome'] = 'possible_gap' if delta > 0 else 'possible_overlap_or_skip'
+    else:
+        result['outcome'] = 'aligned'
     return result

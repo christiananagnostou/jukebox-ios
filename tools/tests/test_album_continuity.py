@@ -31,7 +31,8 @@ class AlbumContinuityTests(unittest.TestCase):
         quiet = [-120.0] * 6
         left[-25:] = [quiet] * 25
         right[:20] = [quiet] * 20
-        for shift, status in [(0, 'aligned'), (5, 'gap'), (20, 'gap'), (-8, 'overlap_or_skip')]:
+        for shift, status in [(0, 'aligned'), (2, 'possible_gap'), (3, 'possible_gap'),
+                              (-2, 'possible_overlap_or_skip'), (5, 'gap'), (20, 'gap'), (-8, 'overlap_or_skip')]:
             with self.subTest(shift=shift):
                 sequence = left + ([quiet] * shift if shift > 0 else []) + right[max(0, -shift):]
                 value = score(capture(sequence), {'tail': pack(left), 'durationMS': 62000, 'tailStartMS': 50000},

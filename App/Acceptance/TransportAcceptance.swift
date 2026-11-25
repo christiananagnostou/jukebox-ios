@@ -21,9 +21,12 @@
         let data = try TransportControlFiles.consumeInput(in: documents, runID: runID)
         let input = try JSONSerialization.jsonObject(with: data) as? [String: String]
         #if AUDIO_CLOCK_ACCEPTANCE && LIVE_MUSIC_ACCEPTANCE
-          if let input, input["scenario"] == "real-music-album-continuity" {
+          if let input, let scenario = input["scenario"],
+            let measurement = AlbumContinuityAcceptance.Measurement(rawValue: scenario)
+          {
             try await AlbumContinuityAcceptance.run(
-              input, id: runID, documents: documents, store: store, native: native)
+              input, measurement: measurement, id: runID, documents: documents, store: store,
+              native: native)
             return
           }
           if let input, input["scenario"] == "real-music-speaker-pause" {

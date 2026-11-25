@@ -4,6 +4,10 @@
   import UIKit
 
   @MainActor enum AlbumContinuityAcceptance {
+    enum Measurement: String {
+      case playerClocks = "real-music-album-player-clocks"
+      case speaker = "real-music-album-continuity"
+    }
     private enum Failure: Int, Error {
       case selection = 1
       case source
@@ -17,7 +21,8 @@
       let nonce: UUID
       let artist: String
       let album: String
-      let edges: [AudioClockReference.AlbumEdges]
+      let edges: [AudioClockReference.AlbumEdges]?
+      let catalogDurationsMS: [Int]?
     }
     private struct Track: Codable {
       var inserts = 0
@@ -25,6 +30,10 @@
       var samples = 0
       var firstMS: Int?
       var lastMS: Int?
+      var firstTickMS: Int?
+      var lastTickMS: Int?
+      var itemDurationMS: Int?
+      var endMediaMS: Int?
       var firstAnchorMS: Int?
       var lastAnchorMS: Int?
       var backward = 0
@@ -72,10 +81,11 @@
     }
 
     static func run(
-      _ input: [String: String], id: UUID, documents: URL, store: PlayerStore, native: NativePlayer
+      _ input: [String: String], measurement: Measurement, id: UUID, documents: URL,
+      store: PlayerStore, native: NativePlayer
     ) async throws {
       guard Set(input.keys) == ["run_id", "nonce", "scenario", "deadline_unix_ms", "version"],
-        input["scenario"] == "real-music-album-continuity", input["version"] == "1",
+        input["scenario"] == measurement.rawValue, input["version"] == "1",
         input["run_id"].flatMap(UUID.init(uuidString:)) == id,
         let nonce = input["nonce"].flatMap(UUID.init(uuidString:)),
         let ms = input["deadline_unix_ms"].flatMap(Int64.init),
@@ -102,24 +112,16 @@
         try await service.verifyIdentity()
         let (root, album, songs) = try await selectAlbum(using: service, current: current)
         observation = Observation(count: songs.count)
-        stage = "reference"
-        var edges: [AudioClockReference.AlbumEdges] = []
-        for song in songs {
-          guard current() else { throw Failure.deadline }
-          let media = try await service.media(
-            library: root, trackID: song.id, quality: .original, isCurrent: current)
-          guard media.quality == .original, media.timeOrigin == 0 else { throw Failure.source }
-          let response = try await LiveHTTP(maximumBytes: 64 * 1024 * 1024, resourceTimeout: 50)
-            .send(media.upstreamRequest)
-          guard current(), response.status == 200 else { throw Failure.source }
-          let data = response.data
-          let ref = try await Task.detached(priority: .utility) {
-            try AudioClockReference.albumEdges(data)
-          }.value
-          guard abs(Double(ref.durationMS) / 1000 - song.duration) < 2 else { throw Failure.source }
-          edges.append(ref)
+        let edges: [AudioClockReference.AlbumEdges]?
+        switch measurement {
+        case .playerClocks: edges = nil
+        case .speaker:
+          stage = "reference"
+          edges = try await references(service: service, root: root, songs: songs, current: current)
         }
-        let total = Double(edges.reduce(0) { $0 + $1.durationMS }) / 1000
+        let durations =
+          edges?.map(\.durationMS) ?? songs.map { Int(($0.duration * 1000).rounded()) }
+        let total = Double(durations.reduce(0, +)) / 1000
         guard current(), deadline.timeIntervalSinceNow > total + 55 else { throw Failure.deadline }
         await store.enterFixture(service: service)
         guard await store.browser?.admitPlaybackLibrary(root) == true,
@@ -129,7 +131,8 @@
         store.quality(.high)
         let plan = Plan(
           runID: id, nonce: nonce, artist: String(album.artist.prefix(150)),
-          album: String(album.title.prefix(150)), edges: edges)
+          album: String(album.title.prefix(150)), edges: edges,
+          catalogDurationsMS: measurement == .playerClocks ? durations : nil)
         let encoded = try JSONEncoder().encode(plan)
         guard encoded.count <= 65_536 else { throw Failure.source }
         try encoded.write(to: folder.appendingPathComponent("plan.json"), options: .atomic)
@@ -144,7 +147,7 @@
         }
         try await observe(
           observation, store: store, native: native, album: album,
-          songs: songs, origin: origin, edges: edges, folder: folder,
+          songs: songs, origin: origin, speakerEdges: edges, folder: folder,
           deadline: min(deadline, Date.now.addingTimeInterval(total + 70)))
         stage = "complete"
       } catch {
@@ -155,7 +158,7 @@
       let tracks = try JSONSerialization.jsonObject(with: JSONEncoder().encode(observation.tracks))
       let report: [String: Any] = [
         "run_id": id.uuidString, "nonce": nonce.uuidString,
-        "scenario": "real-music-album-continuity",
+        "scenario": measurement.rawValue,
         "stage": stage, "failure": observation.failure, "tracks": tracks,
         "visited": observation.visited,
         "natural_end": observation.end, "checked_queue": observation.queued,
@@ -167,6 +170,34 @@
         in: documents, runID: id)
       try await AudioClockAcceptance.retireAcknowledgedReport(
         in: documents, runID: id, nonce: nonce, deadline: end.addingTimeInterval(-45))
+    }
+
+    private static func references(
+      service: JellyfinClient, root: String, songs: [MusicItem],
+      current: @escaping @MainActor @Sendable () -> Bool
+    ) async throws -> [AudioClockReference.AlbumEdges] {
+      var edges: [AudioClockReference.AlbumEdges] = []
+      for song in songs {
+        guard current() else { throw Failure.deadline }
+        let media = try await service.media(
+          library: root, trackID: song.id, quality: .original, isCurrent: current)
+        guard media.quality == .original, media.timeOrigin == 0 else { throw Failure.source }
+        let response = try await LiveHTTP(maximumBytes: 64 * 1024 * 1024, resourceTimeout: 50)
+          .send(media.upstreamRequest)
+        guard current(), response.status == 200 else { throw Failure.source }
+        let data = response.data
+        let edge = try await Task.detached(priority: .utility) {
+          try AudioClockReference.albumEdges(data)
+        }.value
+        guard abs(Double(edge.durationMS) / 1000 - song.duration) < 2 else { throw Failure.source }
+        edges.append(edge)
+      }
+      return edges
+    }
+
+    private static func mediaMilliseconds(_ seconds: Double) -> Int? {
+      guard seconds.isFinite, seconds > 0, seconds <= 7200 else { return nil }
+      return Int((seconds * 1000).rounded())
     }
 
     private static func selectAlbum(
@@ -206,7 +237,8 @@
     private static func observe(
       _ o: Observation, store: PlayerStore, native: NativePlayer, album: MusicItem,
       songs: [MusicItem],
-      origin: PlaybackOrigin, edges: [AudioClockReference.AlbumEdges], folder: URL, deadline: Date
+      origin: PlaybackOrigin, speakerEdges: [AudioClockReference.AlbumEdges]?, folder: URL,
+      deadline: Date
     ) async throws {
       let ids = songs.map(\.id)
       let receive = native.onEvent
@@ -222,7 +254,12 @@
         o.tracks[i].remote = !prepared.source.url.isFileURL
         let token = NotificationCenter.default.addObserver(
           forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
-        ) { _ in MainActor.assumeIsolated { o.tracks[i].ends += 1 } }
+        ) { [weak item] _ in
+          MainActor.assumeIsolated {
+            o.tracks[i].ends += 1
+            if let item { o.tracks[i].endMediaMS = mediaMilliseconds(item.currentTime().seconds) }
+          }
+        }
         o.observers.append(token)
       }
       native.onEvent = { event in
@@ -270,6 +307,12 @@
           let advancing = readout.timeControlStatus == AVPlayer.TimeControlStatus.playing.rawValue
           if previous?.index != i { waitingSince = nil }
           if advancing {
+            let tick = Int(((wall - epoch) * 1000).rounded())
+            if o.tracks[i].firstTickMS == nil { o.tracks[i].firstTickMS = tick }
+            o.tracks[i].lastTickMS = tick
+            if let duration = mediaMilliseconds(readout.duration) {
+              o.tracks[i].itemDurationMS = duration
+            }
             o.tracks[i].samples += 1
             if o.tracks[i].firstMS == nil { o.tracks[i].firstMS = media }
             if media >= 200 {
@@ -281,8 +324,10 @@
               if pos < old.media - 0.25 { o.tracks[i].backward += 1 }
               if pos - old.media > wall - old.wall + 0.35 { o.tracks[i].forward += 1 }
             }
-            if AudioClockRoute.current != AudioClockRoute.speaker || !native.audioClockOutputEnabled
-              || AVAudioSession.sharedInstance().outputVolume <= 0
+            if !native.audioClockOutputEnabled
+              || (speakerEdges != nil
+                && (AudioClockRoute.current != AudioClockRoute.speaker
+                  || AVAudioSession.sharedInstance().outputVolume <= 0))
             {
               o.unexpectedRoute += 1
             }
@@ -305,7 +350,9 @@
             {
               o.tracks[i].nextReadyMS = media
             }
-            if edges[i].durationMS - media <= 20_000, signalled.insert(i + 1).inserted {
+            if let speakerEdges, speakerEdges[i].durationMS - media <= 20_000,
+              signalled.insert(i + 1).inserted
+            {
               try Data().write(
                 to: folder.appendingPathComponent("edge-\(i + 1)"), options: .withoutOverwriting)
             }

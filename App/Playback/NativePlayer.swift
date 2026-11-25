@@ -21,6 +21,8 @@ import UIKit
     }
     var measureAudioItem: (@MainActor (AVPlayerItem, PreparedEntry) async throws -> Void)?
     var measureAudioItemBeforeInsertion: (@MainActor (AVPlayerItem, PreparedEntry) throws -> Void)?
+    enum CommandOrigin: String { case systemControl, disconnectedOutput, sessionDeactivation }
+    var measureCommand: (@MainActor (RemoteAction, CommandOrigin) -> Void)?
     var audioClockOutputEnabled: Bool {
       measuringFixtureOutput && !player.isMuted && player.volume > 0
     }
@@ -323,10 +325,16 @@ import UIKit
   }
   private func routeChanged(reason: UInt?) {
     guard reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+    #if DEBUG && AUDIO_CLOCK_ACCEPTANCE
+      measureCommand?(.pause, .disconnectedOutput)
+    #endif
     onRemote?(.pause)
   }
   func sessionDeactivated(source: AVAudioSession.DeactivationSource) {
     guard source == .system, sessionState.interrupt() else { return }
+    #if DEBUG && AUDIO_CLOCK_ACCEPTANCE
+      measureCommand?(.pause, .sessionDeactivation)
+    #endif
     onRemote?(.pause)
   }
   func start(_ ready: [PreparedEntry], position: Double) async throws {
@@ -1386,6 +1394,9 @@ import UIKit
       intent: installed.intent, occurrence: binding.occurrence, authority: binding.authority,
       revision: revision)
     guard live.admits(owner, for: action) else { return }
+    #if DEBUG && AUDIO_CLOCK_ACCEPTANCE
+      measureCommand?(action, .systemControl)
+    #endif
     onRemote?(action)
   }
   private func installRemoteCommands(renewIntent: Bool = false) {

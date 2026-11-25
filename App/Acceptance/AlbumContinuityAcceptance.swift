@@ -34,6 +34,9 @@
       var lastTickMS: Int?
       var itemDurationMS: Int?
       var endMediaMS: Int?
+      var endTickMS: Int?
+      var advanceTickMS: Int?
+      var nextQueuedMS: Int?
       var firstAnchorMS: Int?
       var lastAnchorMS: Int?
       var backward = 0
@@ -54,6 +57,7 @@
       var unexpectedRoute = 0
       var queued = false
       var failure = 0
+      var commandEvents: [[String: Any]] = []
       init(count: Int) { tracks = Array(repeating: Track(), count: count) }
     }
     private static func directory(_ id: UUID) -> URL {
@@ -90,7 +94,7 @@
         let nonce = input["nonce"].flatMap(UUID.init(uuidString:)),
         let ms = input["deadline_unix_ms"].flatMap(Int64.init),
         store.active == nil, store.current == nil, native.measureAudioItem == nil,
-        native.measureAudioItemBeforeInsertion == nil
+        native.measureAudioItemBeforeInsertion == nil, native.measureCommand == nil
       else { throw ClientError.invalidResponse }
       let end = Date(timeIntervalSince1970: Double(ms) / 1_000)
       guard (150...1800).contains(end.timeIntervalSinceNow) else { throw Failure.deadline }
@@ -156,7 +160,7 @@
           ?? ((error as NSError).code == 0 ? -1 : (error as NSError).code)
       }
       let tracks = try JSONSerialization.jsonObject(with: JSONEncoder().encode(observation.tracks))
-      let report: [String: Any] = [
+      var report: [String: Any] = [
         "run_id": id.uuidString, "nonce": nonce.uuidString,
         "scenario": measurement.rawValue,
         "stage": stage, "failure": observation.failure, "tracks": tracks,
@@ -165,6 +169,7 @@
         "commands": observation.commands,
         "seeks": observation.seeks, "route_errors": observation.unexpectedRoute,
       ]
+      if measurement == .playerClocks { report["command_events"] = observation.commandEvents }
       try TransportControlFiles.publish(
         try JSONSerialization.data(withJSONObject: report),
         in: documents, runID: id)
@@ -241,6 +246,8 @@
       deadline: Date
     ) async throws {
       let ids = songs.map(\.id)
+      let epoch = ProcessInfo.processInfo.systemUptime
+      let clockOnly = speakerEdges == nil
       let receive = native.onEvent
       let remote = native.onRemote
       native.measureAudioItemBeforeInsertion = { item, prepared in
@@ -257,7 +264,11 @@
         ) { [weak item] _ in
           MainActor.assumeIsolated {
             o.tracks[i].ends += 1
-            if let item { o.tracks[i].endMediaMS = mediaMilliseconds(item.currentTime().seconds) }
+            if clockOnly {
+              o.tracks[i].endTickMS = Int(
+                ((ProcessInfo.processInfo.systemUptime - epoch) * 1000).rounded())
+              if let item { o.tracks[i].endMediaMS = mediaMilliseconds(item.currentTime().seconds) }
+            }
           }
         }
         o.observers.append(token)
@@ -265,7 +276,13 @@
       native.onEvent = { event in
         switch event {
         case .advanced(let id):
-          if let i = o.index[id] { o.visited.append(i) }
+          if let i = o.index[id] {
+            o.visited.append(i)
+            if clockOnly {
+              o.tracks[i].advanceTickMS = Int(
+                ((ProcessInfo.processInfo.systemUptime - epoch) * 1000).rounded())
+            }
+          }
         case .finished(let id):
           if o.index[id] == ids.count - 1 { o.end = true }
         case .seekCompleted: o.seeks += 1
@@ -277,17 +294,35 @@
         o.commands += 1
         remote?(action)
       }
+      if clockOnly {
+        native.measureCommand = { action, origin in
+          guard o.commandEvents.count < 8 else { return }
+          let name: String =
+            switch action {
+            case .play: "play"
+            case .pause: "pause"
+            case .toggle: "toggle"
+            case .previous: "previous"
+            case .next: "next"
+            case .seek: "seek"
+            }
+          o.commandEvents.append([
+            "action": name, "origin": origin.rawValue, "track": o.visited.last ?? -1,
+            "tick_ms": Int(((ProcessInfo.processInfo.systemUptime - epoch) * 1000).rounded()),
+          ])
+        }
+      }
       defer {
         native.onEvent = receive
         native.onRemote = remote
         native.measureAudioItemBeforeInsertion = nil
+        native.measureCommand = nil
         for token in o.observers { NotificationCenter.default.removeObserver(token) }
       }
       store.playAlbum(album, origin: origin)
       var previous: (index: Int, media: Double, wall: Double)?
       var waitingSince: Double?
       var signalled = Set<Int>()
-      let epoch = ProcessInfo.processInfo.systemUptime
       while !Task.isCancelled, Date.now < deadline {
         if !o.queued, !store.queue.entries.isEmpty {
           guard store.queue.entries.map(\.track.id) == ids,
@@ -307,11 +342,13 @@
           let advancing = readout.timeControlStatus == AVPlayer.TimeControlStatus.playing.rawValue
           if previous?.index != i { waitingSince = nil }
           if advancing {
-            let tick = Int(((wall - epoch) * 1000).rounded())
-            if o.tracks[i].firstTickMS == nil { o.tracks[i].firstTickMS = tick }
-            o.tracks[i].lastTickMS = tick
-            if let duration = mediaMilliseconds(readout.duration) {
-              o.tracks[i].itemDurationMS = duration
+            if clockOnly {
+              let tick = Int(((wall - epoch) * 1000).rounded())
+              if o.tracks[i].firstTickMS == nil { o.tracks[i].firstTickMS = tick }
+              o.tracks[i].lastTickMS = tick
+              if let duration = mediaMilliseconds(readout.duration) {
+                o.tracks[i].itemDurationMS = duration
+              }
             }
             o.tracks[i].samples += 1
             if o.tracks[i].firstMS == nil { o.tracks[i].firstMS = media }
@@ -345,6 +382,12 @@
             }
           }
           if i + 1 < ids.count {
+            if clockOnly, o.tracks[i].nextQueuedMS == nil,
+              store.queue.entries.indices.contains(i + 1),
+              readout.queued.contains(store.queue.entries[i + 1].id)
+            {
+              o.tracks[i].nextQueuedMS = media
+            }
             if o.tracks[i].nextReadyMS == nil, store.queue.entries.indices.contains(i + 1),
               readout.ready.contains(store.queue.entries[i + 1].id)
             {

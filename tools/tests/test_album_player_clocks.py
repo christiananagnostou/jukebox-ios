@@ -18,6 +18,11 @@ class AlbumPlayerClockTests(unittest.TestCase):
         self.assertEqual((joined['estimate_ms'], joined['tick_interval_ms'], joined['status']),
                          (0, 100, 'within_poll_resolution'))
         self.assertEqual(joined['next_ready_lead_ms'], 58_200)
+        notifications = handoff({**first, 'nextQueuedMS': 900, 'endTickMS': 61_025},
+                                {**next_track, 'advanceTickMS': 61_012})
+        self.assertEqual(notifications['next_queued_lead_ms'], 59_100)
+        self.assertEqual(notifications['selection_minus_end_notice_ms'], -13)
+        self.assertIsNone(joined['selection_minus_end_notice_ms'])
         for offset, status in [(120, 'review'), (320, 'clock_delay'), (-320, 'clock_overlap')]:
             changed = {**next_track, 'firstAnchorMS': 61_000 + offset}
             self.assertEqual(handoff(first, changed)['status'], status)

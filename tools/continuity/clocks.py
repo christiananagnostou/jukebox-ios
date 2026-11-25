@@ -30,8 +30,13 @@ def handoff(outgoing, incoming):
     else:
         status = 'within_poll_resolution'
     lead = outgoing.get('nextReadyMS')
+    queued = outgoing.get('nextQueuedMS')
+    end_notice, advance_notice = outgoing.get('endTickMS'), incoming.get('advanceTickMS')
     return dict(estimate_ms=estimate, end_time_source=source, tick_interval_ms=interval,
                 next_ready_lead_ms=end - lead if end is not None and lead is not None else None,
+                next_queued_lead_ms=end - queued if end is not None and queued is not None else None,
+                selection_minus_end_notice_ms=advance_notice - end_notice
+                if advance_notice is not None and end_notice is not None else None,
                 status=status)
 
 

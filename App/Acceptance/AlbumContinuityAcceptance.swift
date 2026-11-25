@@ -34,7 +34,7 @@
       var nextReadyMS: Int?
       var remote = false
     }
-    private final class Observation {
+    @MainActor private final class Observation {
       var tracks: [Track]
       var index: [UUID: Int] = [:]
       var visited: [Int] = []

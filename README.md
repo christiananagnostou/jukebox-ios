@@ -32,6 +32,8 @@ On Jellyfin 12.4.0, check that an imported M3U shows the expected tracks in Jell
 
 For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fixtures, rendering, device checks and how to record reusable findings.
 
+For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
+
 GitHub Actions runs the Core suite on macOS for pull requests and pushes to `main`. Run `swift test --jobs 1` locally and `python3 -B -m tools.add_source --check` to check Xcode source membership. The JukeboxUITests target exercises the native interface with invented music.
 
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.

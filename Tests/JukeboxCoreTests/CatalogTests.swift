@@ -1583,15 +1583,25 @@ final class CatalogTests: XCTestCase {
     let api = FixtureCatalog(
       source: URL(string: "https://invented.invalid/audio")!, catalogDelay: .milliseconds(40))
     let browser = MusicBrowser(service: api)
+    XCTAssertTrue(browser.awaitingMusicLibrary)
     await browser.start()
+    XCTAssertFalse(browser.awaitingMusicLibrary)
     let ids = (0..<8).map { CatalogFixtures.album($0).id }
+    XCTAssertEqual(browser.recentPhase, .unread)
     let load = Task { await browser.loadRecentAlbums(ids, scope: browser.scope) }
-    try await settle { browser.recentLoadingCount == 6 }
+    try await settle { browser.recentPhase == .fetching(6) }
     XCTAssertTrue(browser.recentAlbums.isEmpty)
     await load.value
     XCTAssertEqual(browser.recentAlbums.map(\.id), Array(ids.prefix(6)))
     XCTAssertFalse(browser.recentAlbums.contains { $0.id == ids[6] })
-    XCTAssertEqual(browser.recentLoadingCount, 0)
+    XCTAssertNil(browser.recentPhase.placeholderCount)
+    XCTAssertEqual(browser.recentPhase, .ready)
+    await browser.loadRecentAlbums(nil, scope: browser.scope)
+    XCTAssertEqual(browser.recentPhase, .failed)
+    XCTAssertEqual(browser.recentAlbums.map(\.id), Array(ids.prefix(6)))
+    await browser.loadRecentAlbums([], scope: browser.scope)
+    XCTAssertEqual(browser.recentPhase, .ready)
+    XCTAssertTrue(browser.recentAlbums.isEmpty)
   }
   @MainActor func testArtistMetadataRetainsTransientButClearsCurrentDenialAndRejectsRetirement()
     async throws

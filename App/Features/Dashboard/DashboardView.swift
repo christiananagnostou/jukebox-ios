@@ -14,59 +14,25 @@ struct DashboardView: View {
   var body: some View {
     let owner = browser.scope
     let current = { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
-    let layout = browser.homeLayout
+    let sections = browser.homeLayout.visible
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
-        VStack(alignment: .leading, spacing: MusicUI.section) {
-          if browser.loadingLibraries || browser.libraryError != nil || browser.libraries.isEmpty {
+        VStack(alignment: .leading, spacing: 28) {
+          if let message = browser.libraryError {
+            RetryNotice(message: message) { Task { await browser.loadLibraries() } }
+              .musicPagePadding()
+          } else if browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary {
             LibraryStatus(browser: browser).musicPagePadding()
           }
           if store.queueRestoreFailed && store.current == nil {
             Button("Retry loading saved queue") { store.retryQueueRestoration() }
               .frame(minHeight: MusicUI.target).musicPagePadding()
           }
-          if browser.authorizedLibrary != nil {
-            ForEach(layout.visible) { section in
-              VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                  Text(section.title).font(MusicType.section).accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("home-heading-" + section.rawValue)
-                  Spacer()
-                  if [.discover, .artists, .genres].contains(section) {
-                    Button {
-                      if current() { load(section, force: true) }
-                    } label: {
-                      Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
-                    }.buttonStyle(.plain).foregroundStyle(.secondary)
-                      .accessibilityLabel("Refresh " + section.title)
-                  }
-                }.musicPagePadding()
-                switch section {
-                case .recent:
-                  RecentlyPlayedView(store: store, browser: browser, open: open, isCurrent: current)
-                    .task(id: owner) { await store.loadRecentAlbums() }
-                case .playlists:
-                  playlists(current: current)
-                    .task(id: owner) { await browser.loadPlaylistIndex(scope: owner) }
-                case .genres:
-                  genres(current: current)
-                    .onScrollVisibilityChange(threshold: 0.01) {
-                      if $0, current(), browser.homeGenres.error == nil { browser.loadGenres() }
-                    }
-                case .favorites, .discover, .artists:
-                  let shelf: CatalogShelf =
-                    section == .artists
-                    ? .artists : (section == .favorites ? .favorites : .discover)
-                  media(shelf, current: current)
-                    .onScrollVisibilityChange(threshold: 0.01) {
-                      if $0, current(), browser.shelves[shelf]?.error == nil {
-                        browser.loadShelf(shelf)
-                      }
-                    }
-                }
-              }
+          if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
+            ForEach(sections) { section in
+              shelf(section, current: current)
             }
-            if layout.visible.isEmpty {
+            if sections.isEmpty && browser.authorizedLibrary != nil {
               ContentUnavailableView {
                 Label("Your Home is empty", systemImage: "rectangle.stack")
               } actions: {
@@ -77,6 +43,9 @@ struct DashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, insets.top + 12).padding(.bottom, insets.bottom + 20)
+        .background(alignment: .top) {
+          HomeArtworkWash(store: store, browser: browser, sections: sections).frame(height: 300)
+        }
       }
       .contentMargins(0, for: .scrollContent)
       .contentMargins(.top, insets.top, for: .scrollIndicators)
@@ -86,15 +55,92 @@ struct DashboardView: View {
       .accessibilityIdentifier("home-scroll")
       .refreshable {
         guard current() else { return }
+        positions.permitsColdReveal = false
         browser.loadDashboard(force: true)
-        if !layout.hidden.contains(.recent) { await store.loadRecentAlbums() }
-        if !layout.hidden.contains(.playlists), current() {
+        if sections.contains(.recent) { await store.loadRecentAlbums() }
+        if sections.contains(.playlists), current() {
           await browser.loadPlaylistIndex(scope: owner, refresh: true)
         }
       }
     }
     .background(MusicUI.canvas)
+    .onDisappear { positions.permitsColdReveal = false }
+    .onChange(of: sections) { positions.permitsColdReveal = false }
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+  }
+
+  private var origin: PlaybackOrigin? { store.playbackOrigin(library: browser.authorizedLibrary) }
+
+  private func shelf(_ section: HomeSection, current: @escaping () -> Bool) -> some View {
+    let owner = browser.scope
+    let library = browser.authorizedLibrary
+    let state = presentation(section)
+    return VStack(alignment: .leading, spacing: 9) {
+      HomeShelfHeading(section: section, loading: state == .loading, canRefresh: library != nil) {
+        if current() {
+          positions.permitsColdReveal = false
+          load(section, force: true)
+        }
+      }
+      HomeShelfArrival(waiting: state == .loading, populated: state == .ready, positions: positions)
+      {
+        HomeShelfSkeleton(
+          section: section,
+          recentCount: browser.recentPhase.placeholderCount ?? browser.recentAlbums.count)
+      } contents: {
+        VStack(alignment: .leading, spacing: 8) {
+          switch section {
+          case .recent: recentlyPlayed(current: current)
+          case .playlists: playlists(current: current)
+          case .genres: genres(current: current)
+          case .favorites: media(.favorites, current: current)
+          case .discover: media(.discover, current: current)
+          case .artists: media(.artists, current: current)
+          }
+        }
+      }
+    }
+    .task(id: library) {
+      guard library != nil, current() else { return }
+      switch section {
+      case .recent: await store.loadRecentAlbums()
+      case .playlists: await browser.loadPlaylistIndex(scope: owner)
+      default: break
+      }
+    }
+    .onScrollVisibilityChange(threshold: 0.01) { visible in
+      if visible, current() {
+        if section == .genres && browser.homeGenres.error == nil {
+          browser.loadGenres()
+        } else if let shelf = section.catalogShelf, browser.shelves[shelf]?.error == nil {
+          browser.loadShelf(shelf)
+        }
+      }
+    }
+  }
+
+  private enum Presentation { case loading, ready, message }
+
+  private func presentation(_ section: HomeSection) -> Presentation {
+    guard browser.authorizedLibrary != nil else { return .loading }
+    switch section {
+    case .recent:
+      if !browser.recentAlbums.isEmpty { return .ready }
+      return browser.recentPhase.placeholderCount == nil ? .message : .loading
+    case .playlists:
+      let index = browser.playlistIndex
+      if let items = index.items { return items.isEmpty ? .message : .ready }
+      return index.error == nil ? .loading : .message
+    case .genres: return presentation(browser.homeGenres)
+    case .artists: return presentation(browser.shelves[.artists] ?? HomeShelfState())
+    case .favorites: return presentation(browser.shelves[.favorites] ?? HomeShelfState())
+    case .discover: return presentation(browser.shelves[.discover] ?? HomeShelfState())
+    }
+  }
+
+  private func presentation<Item>(_ state: HomeShelfState<Item>) -> Presentation {
+    if !state.items.isEmpty { return .ready }
+    return state.loaded || state.error != nil ? .message : .loading
   }
 
   private func load(_ section: HomeSection, force: Bool) {
@@ -110,11 +156,33 @@ struct DashboardView: View {
     }
   }
 
-  @ViewBuilder private func media(_ shelf: CatalogShelf, current: @escaping () -> Bool) -> some View
-  {
+  @ViewBuilder private func recentlyPlayed(current: @escaping () -> Bool) -> some View {
+    if case .failed = browser.recentPhase {
+      RetryNotice(message: "Recently played couldn’t refresh. Try again.") {
+        if current() { load(.recent, force: true) }
+      }.musicPagePadding()
+    }
+    if !browser.recentAlbums.isEmpty {
+      HomeRecentGrid {
+        ForEach(browser.recentAlbums) { album in
+          Button {
+            if current() { open(album) }
+          } label: {
+            RecentAlbumTileLabel(title: album.title) {
+              CatalogCover(store: store, item: album, origin: origin, cornerRadius: 0)
+            }
+          }.buttonStyle(.plain).accessibilityLabel("Open recent album " + album.title)
+        }
+      }.accessibilityIdentifier("recently-played")
+    } else if browser.recentPhase == .ready {
+      note("Albums you play on this iPhone appear here.")
+    }
+  }
+
+  private func media(_ shelf: CatalogShelf, current: @escaping () -> Bool) -> some View {
     let state = browser.shelves[shelf] ?? HomeShelfState()
-    shelfContent(
-      section: shelf.section, items: state.items, loading: state.loading, error: state.error,
+    return rail(
+      section: shelf.section, items: state.items, error: state.error,
       empty: shelf == .favorites
         ? "Songs and albums you favorite in Jellyfin appear here."
         : "There’s no music in this shelf yet.",
@@ -129,10 +197,7 @@ struct DashboardView: View {
           title: item.title, subtitle: nil, actionLabel: "Open " + item.title,
           action: { if current() { open(item) } }
         ) {
-          CatalogCover(
-            store: store, item: item,
-            origin: store.playbackOrigin(library: browser.authorizedLibrary)
-          ).clipShape(.circle)
+          CatalogCover(store: store, item: item, origin: origin).clipShape(.circle)
         }
       } else {
         let selection = store.playbackSelection([item], library: browser.authorizedLibrary)
@@ -144,8 +209,7 @@ struct DashboardView: View {
         ) {
           CatalogCover(store: store, item: item, origin: selection?.origin)
             .overlay(alignment: .bottomTrailing) {
-              Image(systemName: "play.fill").frame(width: 44, height: 44)
-                .foregroundStyle(MusicUI.onTint).background(MusicUI.tint, in: .circle).padding(8)
+              ArtworkPlayGlyph(onArtwork: true).allowsHitTesting(false)
             }
         }
       }
@@ -154,9 +218,8 @@ struct DashboardView: View {
 
   private func playlists(current: @escaping () -> Bool) -> some View {
     let index = browser.playlistIndex
-    return shelfContent(
-      section: .playlists, items: Array((index.items ?? []).prefix(12)),
-      loading: index.items == nil && index.error == nil, error: index.error,
+    return rail(
+      section: .playlists, items: Array((index.items ?? []).prefix(12)), error: index.error,
       empty: "Your Jellyfin music playlists appear here.", current: current
     ) { playlist in
       HomeTile(
@@ -164,137 +227,55 @@ struct DashboardView: View {
         actionLabel: "Open playlist " + playlist.title,
         action: { if current() { openPlaylist(playlist) } }
       ) {
-        PlaylistCover(store: store, playlist: playlist, library: browser.authorizedLibrary)
+        let saved = browser.cachedPlaylistContents(playlist, scope: browser.scope)
+        let covers = playlist.sleeveArtwork(from: saved)
+        HomeCollectionArt(
+          store: store, origin: origin, covers: covers,
+          sleeveCount: min(3, max(covers.count, playlist.songCount ?? 1)),
+          fallbackTitle: playlist.title, useCachedBacks: true)
       }
     }
   }
 
   private func genres(current: @escaping () -> Bool) -> some View {
     let state = browser.homeGenres
-    return shelfContent(
-      section: .genres, items: state.items, loading: !state.loaded && state.error == nil,
-      error: state.error,
+    return rail(
+      section: .genres, items: state.items, error: state.error,
       empty: "Albums with a genre appear here.", current: current
     ) { genre in
       HomeTile(
         title: genre.name, subtitle: nil, actionLabel: "Open genre " + genre.name,
         action: { if current() { openGenre(genre) } }
       ) {
-        HomeGenreCover(
-          store: store, genre: genre,
-          origin: store.playbackOrigin(library: browser.authorizedLibrary))
+        HomeCollectionArt(
+          store: store, origin: origin, covers: genre.covers,
+          sleeveCount: min(3, genre.covers.count), fallbackTitle: genre.name)
       }
     }
   }
 
-  @ViewBuilder private func shelfContent<Item: Identifiable, Card: View>(
-    section: HomeSection, items: [Item], loading: Bool, error: String?, empty: String,
+  @ViewBuilder private func rail<Item: Identifiable, Card: View>(
+    section: HomeSection, items: [Item], error: String?, empty: String,
     current: @escaping () -> Bool, @ViewBuilder card: @escaping (Item) -> Card
   ) -> some View {
     if let error {
       RetryNotice(message: error) { if current() { load(section, force: true) } }.musicPagePadding()
     }
-    if !items.isEmpty || loading {
+    if !items.isEmpty {
       ScrollView(.horizontal) {
-        LazyHStack(alignment: .top, spacing: MusicUI.group) {
-          if items.isEmpty {
-            ForEach(0..<3) { _ in
-              VStack(alignment: .leading, spacing: 9) {
-                Rectangle().fill(.quaternary).aspectRatio(1, contentMode: .fit)
-                  .clipShape(.rect(cornerRadius: section == .artists ? 100 : MusicUI.artworkRadius))
-                AlbumCardLabels(title: "Album title", artist: "Artist")
-              }.redacted(reason: .placeholder).frame(width: width(section)).accessibilityHidden(
-                true)
-            }
-          } else {
-            ForEach(items) { item in card(item).frame(width: width(section)) }
-          }
+        LazyHStack(alignment: .top, spacing: 14) {
+          ForEach(items) { item in card(item).frame(width: section.cardWidth) }
         }.musicPagePadding()
       }.scrollIndicators(.hidden)
         .modifier(HomeScrollRestoration(positions: positions, section: section, isCurrent: current))
         .accessibilityIdentifier("home-rail-" + section.rawValue)
     } else if error == nil {
-      HomeShelfNote(text: empty)
+      note(empty)
     }
   }
-  private func width(_ section: HomeSection) -> CGFloat { section == .artists ? 116 : 162 }
-}
 
-private struct HomeShelfNote: View {
-  let text: String
-  var body: some View {
+  private func note(_ text: String) -> some View {
     Text(text).font(MusicType.notice).foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true).musicPagePadding()
-  }
-}
-
-private struct RecentlyPlayedView: View {
-  let store: PlayerStore
-  let browser: MusicBrowser
-  let open: (MusicItem) -> Void
-  let isCurrent: () -> Bool
-  @Environment(\.dynamicTypeSize) private var typeSize
-  var body: some View {
-    if !browser.recentAlbums.isEmpty || browser.recentLoadingCount > 0 || browser.recentError != nil
-    {
-      VStack(alignment: .leading, spacing: 12) {
-        if let error = browser.recentError {
-          RetryNotice(message: error) { Task { await store.loadRecentAlbums() } }
-        }
-        LazyVGrid(
-          columns: typeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.adaptive(minimum: 155, maximum: 320), spacing: 10)], spacing: 10
-        ) {
-          if browser.recentAlbums.isEmpty && browser.recentLoadingCount > 0 {
-            ForEach(0..<browser.recentLoadingCount, id: \.self) { _ in
-              HStack(spacing: 0) {
-                HStack(spacing: 8) {
-                  Rectangle().fill(.quaternary).frame(width: 40, height: 40)
-                  MusicOverflowText(text: "Album title", context: .inactive).font(
-                    MusicType.secondary.weight(.semibold)
-                  ).frame(
-                    maxWidth: .infinity, alignment: .leading)
-                }.padding(6)
-                Color.clear.frame(width: 44, height: 48)
-              }.background(MusicUI.quiet, in: .rect(cornerRadius: MusicUI.artworkRadius))
-                .redacted(reason: .placeholder).accessibilityHidden(true)
-            }
-          }
-          ForEach(browser.recentAlbums) { album in
-            RecentAlbumButton(
-              store: store, browser: browser, album: album, open: { open(album) },
-              isCurrent: isCurrent)
-          }
-        }
-      }.musicPagePadding().accessibilityIdentifier("recently-played")
-    } else {
-      HomeShelfNote(text: "Albums you play on this iPhone appear here.")
-    }
-  }
-}
-private struct RecentAlbumButton: View {
-  let store: PlayerStore
-  let browser: MusicBrowser
-  let album: MusicItem
-  let open: () -> Void
-  let isCurrent: () -> Bool
-  var body: some View {
-    let origin = store.playbackOrigin(library: browser.authorizedLibrary)
-    HStack(spacing: 0) {
-      Button {
-        if isCurrent() { open() }
-      } label: {
-        HStack(spacing: 8) {
-          CatalogCover(store: store, item: album, origin: origin).frame(width: 40, height: 40)
-          MusicOverflowText(text: album.title, context: .album(album.id)).font(
-            MusicType.secondary.weight(.semibold)
-          ).foregroundStyle(.primary)
-        }.padding(6).contentShape(.rect)
-      }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open recent album \(album.title)")
-      AlbumPlaybackControl(
-        store: store, browser: browser, album: album, compact: true, isCurrent: isCurrent)
-    }.background(MusicUI.quiet, in: .rect(cornerRadius: MusicUI.artworkRadius))
-
   }
 }

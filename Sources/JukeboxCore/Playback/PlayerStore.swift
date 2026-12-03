@@ -1921,7 +1921,7 @@ import Observation
     let scope = browser.scope
     let request = UUID()
     recentLoadID = request
-    let ids = (try? await storage.recentAlbums(account: account, library: library)) ?? []
+    let ids = try? await storage.recentAlbums(account: account, library: library)
     guard epoch == generation, active?.id == account, self.browser === browser,
       recentLoadID == request, browser.scope == scope, !Task.isCancelled
     else { return }

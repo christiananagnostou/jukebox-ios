@@ -6,10 +6,15 @@ struct CoverArt: View {
   let data: Data?
   let demo: Bool
   let fallbackTitle: String?
-  init(data: Data?, demo: Bool, fallbackTitle: String? = nil) {
+  let cornerRadius: CGFloat
+  init(
+    data: Data?, demo: Bool, fallbackTitle: String? = nil,
+    cornerRadius: CGFloat = MusicUI.artworkRadius
+  ) {
     self.data = data
     self.demo = demo
     self.fallbackTitle = fallbackTitle
+    self.cornerRadius = cornerRadius
   }
   #if DEBUG
     struct RenderMeasurement {
@@ -94,7 +99,7 @@ struct CoverArt: View {
           }
         }.frame(width: bounds.size.width, height: bounds.size.height).clipped()
       }
-    }.clipShape(.rect(cornerRadius: MusicUI.artworkRadius)).contentShape(.rect)
+    }.clipShape(.rect(cornerRadius: cornerRadius)).contentShape(.rect)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("Album artwork")
       .accessibilityValue(data == nil ? "placeholder" : "loaded")

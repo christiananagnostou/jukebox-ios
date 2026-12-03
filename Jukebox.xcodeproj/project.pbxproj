@@ -5,6 +5,8 @@
 	};
 	objectVersion = 56;
 	objects = {
+9924E8D5AF2AA6C4368A2F43 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/DesignSystem/MusicLoadingLayouts.swift"; sourceTree = "<group>"; };
+1BAC09B8A138530339353D45 = { isa = PBXBuildFile; fileRef = 9924E8D5AF2AA6C4368A2F43; };
 2DD33F5788E547C692007438 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Acceptance/QueueResumeAcceptance.swift"; sourceTree = "<group>"; };
 AB544959CD1235ACD0CCC1E6 = { isa = PBXBuildFile; fileRef = 2DD33F5788E547C692007438; };
 06DFC44C9F21E39F19B39296 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Connection/SignInPage.swift"; sourceTree = "<group>"; };
@@ -230,6 +232,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				9924E8D5AF2AA6C4368A2F43,
 				2DD33F5788E547C692007438,
 				06DFC44C9F21E39F19B39296,
 				19937FEC85BE9BD1E8A4DAD3,
@@ -412,6 +415,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1BAC09B8A138530339353D45,
 				AB544959CD1235ACD0CCC1E6,
 				22A8FCF139744B583C83DF22,
 				EC8E31007F30464DDD4DDF83,

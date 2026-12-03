@@ -122,6 +122,29 @@ import XCTest
     XCTAssertEqual(request.url?.path, "/base/Items/mix/Images/Primary")
     XCTAssertEqual(query(request)["tag"], "mix-art")
   }
+  func testHomePlaylistSleevesUseOnlyDistinctCoversFromTheCachedPrefix() {
+    func track(_ id: String, album: String) -> MusicItem {
+      MusicItem(
+        id: id, title: id, artist: "", album: album, duration: 20, number: 1,
+        kind: "Audio", imageID: album, imageTag: "cover", albumID: album)
+    }
+    let a = track("first", album: "one")
+    let b = track("second", album: "two")
+    let sameAlbum = track("another", album: "one")
+    let later = track("last", album: "three")
+    let tracks = [a, a, sameAlbum, b] + Array(repeating: a, count: 8) + [later]
+    let contents = PlaylistContents(
+      tracks, source: .init(id: "mix", library: "music", scope: UUID()))
+    var list = MusicPlaylist(id: "mix", title: "Mix", songCount: tracks.count)
+    XCTAssertEqual(list.sleeveArtwork(from: contents).map(\.id), ["first", "second"])
+    XCTAssertTrue(list.sleeveArtwork(from: nil).isEmpty)
+    list.primaryImageTag = "custom"
+    XCTAssertEqual(list.sleeveArtwork(from: contents).map(\.id), ["mix", "first", "second"])
+    XCTAssertEqual(list.sleeveArtwork(from: nil).map(\.id), ["mix"])
+    XCTAssertTrue(MusicPlaylist(id: "other", title: "Other").sleeveArtwork(from: contents).isEmpty)
+    XCTAssertEqual(contents.tracks, tracks)
+    XCTAssertEqual(contents.rows.prefix(2).map(\.id.occurrence), [0, 1])
+  }
   func testMissingPlaylistArtAndUnknownCountStillAllowAnAuthorizedList() throws {
     let data = Data(
       #"{"Type":"Playlist","MediaType":"Audio","Id":"mix","Name":"Mix","ImageTags":{},"ChildCount":-1}"#

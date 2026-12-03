@@ -462,11 +462,14 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertLessThan(recent.frame.minY, app.staticTexts["Discover"].frame.minY)
     revealInBrowse(app.buttons["Open recent album The quiet hours"], app: app, up: false)
     XCTAssertTrue(app.buttons["Open recent album The quiet hours"].isHittable)
-    XCTAssertTrue(app.buttons["Play recent album The quiet hours"].isHittable)
+    XCTAssertFalse(app.buttons["Play recent album The quiet hours"].exists)
+    let toggle = app.buttons["mini-toggle"]
+    if toggle.label == "Pause" { toggle.tap() }
     capture("home-recently-played", app: app)
     app.buttons["Open recent album The quiet hours"].tap()
     XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Play album"].exists)
+    XCTAssertEqual(toggle.label, "Play")
     if app.buttons["mini-toggle"].label == "Pause" { app.buttons["mini-toggle"].tap() }
     app.buttons["North Window"].tap()
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
@@ -652,7 +655,7 @@ final class JukeboxUITests: XCTestCase {
     for index in 0..<recent.count { XCTAssertTrue(recent.element(boundBy: index).isHittable) }
     XCTAssertEqual(
       app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Play recent album ")).count,
-      6)
+      0)
     capture("home-six-recent-albums", app: app)
   }
 
@@ -1791,12 +1794,13 @@ final class JukeboxUITests: XCTestCase {
         + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       let nextShelf = app.staticTexts["home-heading-playlists"]
+      let albums = app.staticTexts["home-heading-favorites"]
       XCTAssertTrue(nextShelf.waitForExistence(timeout: 3))
       XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
-      let before = nextShelf.frame.minY
+      let before = nextShelf.frame.minY - albums.frame.minY
       capture(large ? "dashboard-loading-accessibility" : "dashboard-loading", app: app)
       XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-      let delta = nextShelf.frame.minY - before
+      let delta = nextShelf.frame.minY - albums.frame.minY - before
       XCTAssertEqual(delta, 0, accuracy: 0)
       let shortCaption = app.buttons["album-caption-fixture-album"]
       let longCaption = app.buttons["album-caption-fixture-album-2"]
@@ -4625,6 +4629,32 @@ extension JukeboxUITests {
     XCTContext.runActivity(
       named: "Playlist glass rgb=\(rgb) viewport=\(viewport.minY),\(viewport.maxY)"
     ) { _ in }
+  }
+  @MainActor func testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable() throws {
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = ["--fixture", "--muted", "--slow-catalog"]
+    app.launch()
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Playlists"].tap()
+    let playlist = app.buttons["playlist-fixture-playlist-morning"]
+    XCTAssertTrue(playlist.waitForExistence(timeout: 12))
+    playlist.tap()
+    let loading = app.descendants(matching: .any)["playlist-detail-loading"].firstMatch
+    XCTAssertTrue(loading.waitForExistence(timeout: 3))
+    let reserved = loading.frame
+    XCTAssertTrue(app.buttons["playlist-actions"].isHittable)
+    let first = app.buttons["playlist-track-1"]
+    let repeatRow = app.buttons["playlist-track-3"]
+    XCTAssertTrue(repeatRow.waitForExistence(timeout: 10))
+    XCTAssertEqual(first.label, repeatRow.label)
+    XCTAssertEqual(first.frame.minY, reserved.minY, accuracy: 2)
+    XCTAssertEqual(repeatRow.frame.maxY, reserved.maxY, accuracy: 2)
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    playlist.tap()
+    XCTAssertFalse(loading.exists)
+    XCTAssertTrue(repeatRow.isHittable)
+    repeatRow.tap()
+    XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 8))
   }
 
   @MainActor func testReadOnlyPlaylistOpensEditableCopyWithOriginalOrderAndRepeats() throws {

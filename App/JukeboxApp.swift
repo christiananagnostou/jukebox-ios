@@ -383,6 +383,14 @@ private struct AppPresentation: View {
   #if DEBUG
     @Environment(\.layoutDirection) private var direction
   #endif
+  private var fixtureColorScheme: ColorScheme? {
+    guard arguments.contains("--fixture") else { return nil }
+    if arguments.contains("--appearance-dark") { return .dark }
+    #if DEBUG
+      if arguments.contains("--appearance-light") { return .light }
+    #endif
+    return nil
+  }
   var body: some View {
     Group {
       #if DEBUG
@@ -396,9 +404,7 @@ private struct AppPresentation: View {
       #else
         AppRoot(store: store, fixture: fixture)
       #endif
-    }.musicTextActivity(store: store).preferredColorScheme(
-      arguments.contains("--fixture") && arguments.contains("--appearance-dark") ? .dark : nil
-    ).environment(
+    }.musicTextActivity(store: store).preferredColorScheme(fixtureColorScheme).environment(
       \.dynamicTypeSize,
       arguments.contains("--fixture") && arguments.contains("--large-text") ? .accessibility3 : size
     )

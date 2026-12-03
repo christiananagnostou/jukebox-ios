@@ -2,6 +2,20 @@ import SwiftUI
 
 @MainActor final class HomeScrollPositions {
   var offsets: [HomeSection?: CGFloat] = [:]
+  var permitsColdReveal = true
+  private var arrivalGroup: ContinuousClock.Instant?
+  private var groupIndex = 0
+
+  func delayForArrival() -> Double {
+    let now = ContinuousClock.now
+    if let arrivalGroup, now - arrivalGroup <= .milliseconds(45) {
+      groupIndex = min(2, groupIndex + 1)
+    } else {
+      arrivalGroup = now
+      groupIndex = 0
+    }
+    return Double(groupIndex) * 0.045
+  }
 }
 
 struct HomeScrollRestoration: ViewModifier {
@@ -22,6 +36,7 @@ struct HomeScrollRestoration: ViewModifier {
         }
       }
       .onScrollPhaseChange { old, new, change in
+        if new == .interacting { positions.permitsColdReveal = false }
         guard new == .idle, old != .tracking, isCurrent() else { return }
         let geometry = change.geometry
         let distance =
@@ -56,28 +71,194 @@ struct HomeTile<Artwork: View>: View {
   }
 }
 
-struct HomeGenreCover: View {
+extension HomeSection {
+  var catalogShelf: CatalogShelf? {
+    switch self {
+    case .artists: .artists
+    case .discover: .discover
+    case .favorites: .favorites
+    default: nil
+    }
+  }
+  var cardWidth: CGFloat {
+    switch self {
+    case .playlists, .genres: 119
+    case .artists: 116
+    default: 162
+    }
+  }
+}
+
+struct HomeArtworkWash: View {
   let store: PlayerStore
-  let genre: HomeGenre
-  let origin: PlaybackOrigin?
-  var body: some View {
-    Rectangle().fill(MusicUI.quiet).aspectRatio(1, contentMode: .fit).overlay {
-      if genre.covers.count >= 4 {
-        Grid(horizontalSpacing: 1, verticalSpacing: 1) {
-          ForEach(0..<2) { row in
-            GridRow {
-              ForEach(0..<2) { column in
-                CatalogCover(store: store, item: genre.covers[row * 2 + column], origin: origin)
-              }
-            }
-          }
-        }
-      } else if let item = genre.covers.first {
-        CatalogCover(store: store, item: item, origin: origin)
-      } else {
-        Image(systemName: "square.grid.2x2").font(.largeTitle).foregroundStyle(.secondary)
+  let browser: MusicBrowser
+  let sections: [HomeSection]
+  private var tone: ArtworkTone? {
+    guard let library = browser.authorizedLibrary,
+      let origin = store.playbackOrigin(library: library)
+    else { return nil }
+    for section in sections {
+      let item: MusicItem?
+      switch section {
+      case .recent: item = browser.recentAlbums.first
+      case .playlists: item = browser.playlistIndex.items?.first?.artworkItem
+      case .genres: item = browser.homeGenres.items.first?.covers.first
+      case .artists, .favorites, .discover:
+        item = section.catalogShelf.flatMap { browser.shelves[$0]?.items.first }
       }
-    }.clipShape(.rect(cornerRadius: MusicUI.artworkRadius))
+      if let item, let tone = store.coverTone(item, origin: origin) { return tone }
+    }
+    return nil
+  }
+  var body: some View {
+    if let tone { ArtworkToneGradient(tone: tone, strength: 0.62) }
+  }
+}
+
+struct HomeRecentGrid<Tiles: View>: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @ViewBuilder let tiles: () -> Tiles
+  var body: some View {
+    LazyVGrid(
+      columns: Array(
+        repeating: GridItem(.flexible(), spacing: 7), count: typeSize.isAccessibilitySize ? 1 : 2),
+      alignment: .leading, spacing: 6, content: tiles
+    )
+    .musicPagePadding()
+  }
+}
+
+struct HomeShelfHeading: View {
+  let section: HomeSection
+  let loading: Bool
+  let canRefresh: Bool
+  let refresh: () -> Void
+
+  var body: some View {
+    HStack {
+      Text(section.title).font(MusicType.section).accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("home-heading-" + section.rawValue)
+        .accessibilityValue(loading ? "Loading" : "")
+      Spacer()
+      if [.discover, .artists, .genres].contains(section) {
+        Button(action: refresh) {
+          Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+        }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(!canRefresh)
+          .accessibilityLabel("Refresh " + section.title)
+      }
+    }.musicPagePadding()
+  }
+}
+
+struct HomeShelfSkeleton: View {
+  let section: HomeSection
+  var recentCount = 6
+
+  var body: some View {
+    if section == .recent {
+      HomeRecentGrid {
+        ForEach(0..<recentCount, id: \.self) { _ in
+          RecentAlbumTileLabel(title: "", placeholder: true) { MusicSkeleton(radius: 0) }
+        }
+      }.accessibilityHidden(true)
+    } else {
+      ScrollView(.horizontal) {
+        HStack(alignment: .top, spacing: 14) {
+          ForEach(0..<3) { _ in
+            VStack(alignment: .leading, spacing: 9) {
+              if section == .genres || section == .playlists {
+                CollectionSleeves(count: 3) { _ in MusicSkeleton(radius: 6) }
+              } else {
+                MusicSkeleton(radius: section == .artists ? 100 : MusicUI.artworkRadius)
+                  .aspectRatio(1, contentMode: .fit)
+              }
+              if section == .genres || section == .artists {
+                Text("Collection").font(MusicType.primary.weight(.medium))
+                  .redacted(reason: .placeholder)
+              } else {
+                AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
+                  .redacted(reason: .placeholder)
+              }
+            }.frame(width: section.cardWidth, alignment: .leading)
+          }
+        }.musicPagePadding()
+      }.scrollIndicators(.hidden).accessibilityHidden(true)
+    }
+  }
+}
+
+struct HomeShelfArrival<Placeholder: View, Contents: View>: View {
+  let waiting: Bool
+  let populated: Bool
+  let positions: HomeScrollPositions
+  @ViewBuilder let placeholder: () -> Placeholder
+  @ViewBuilder let contents: () -> Contents
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var revealed: Bool
+
+  init(
+    waiting: Bool, populated: Bool, positions: HomeScrollPositions,
+    @ViewBuilder placeholder: @escaping () -> Placeholder,
+    @ViewBuilder contents: @escaping () -> Contents
+  ) {
+    self.waiting = waiting
+    self.populated = populated
+    self.positions = positions
+    self.placeholder = placeholder
+    self.contents = contents
+    _revealed = State(initialValue: !waiting)
+  }
+
+  var body: some View {
+    let blend = !reduceMotion && populated && positions.permitsColdReveal && !revealed
+    ZStack(alignment: .topLeading) {
+      if !waiting {
+        contents().opacity(blend ? 0.16 : 1)
+      }
+      if waiting || blend {
+        placeholder().allowsHitTesting(false).accessibilityHidden(true).transition(.opacity)
+      }
+    }.onChange(of: waiting) { wasWaiting, isWaiting in
+      guard wasWaiting, !isWaiting, !revealed else { return }
+      if blend {
+        withAnimation(.easeOut(duration: 0.18).delay(positions.delayForArrival())) {
+          revealed = true
+        }
+      } else {
+        revealed = true
+      }
+    }
+  }
+}
+
+struct HomeCollectionArt: View {
+  let store: PlayerStore
+  let origin: PlaybackOrigin?
+  let covers: [MusicItem]
+  let sleeveCount: Int
+  let fallbackTitle: String
+  var useCachedBacks = false
+
+  var body: some View {
+    CollectionSleeves(count: sleeveCount) { index in
+      if covers.indices.contains(index), let origin {
+        let item = covers[index]
+        if index == 0 || !useCachedBacks {
+          CatalogCover(store: store, item: item, origin: origin)
+        } else if let data = store.cover(item, origin: origin) {
+          CoverArt(data: data, demo: false)
+        } else {
+          sleeveColor(index)
+        }
+      } else if index == 0 {
+        CoverArt(data: nil, demo: false, fallbackTitle: fallbackTitle)
+      } else {
+        sleeveColor(index)
+      }
+    }
+  }
+  private func sleeveColor(_ index: Int) -> some View {
+    MusicUI.panel.overlay(.primary.opacity(index == 1 ? 0.09 : 0.04))
   }
 }
 

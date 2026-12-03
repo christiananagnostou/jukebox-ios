@@ -616,7 +616,7 @@ final class JukeboxUITests: XCTestCase {
     }
   }
 
-  @MainActor func testRecentlyPlayedShowsSixAcceptedAlbumsWithIndependentActions() throws {
+  @MainActor func testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets() throws {
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
     app.launchArguments = ["--fixture", "--muted", "--appearance-dark"]
     app.launch()
@@ -770,7 +770,9 @@ final class JukeboxUITests: XCTestCase {
     }
   }
 
-  @MainActor private func launchMutedPlaylistFixture(slow: Bool = false, longAlbum: Bool = false)
+  @MainActor private func launchMutedPlaylistFixture(
+    slow: Bool = false, longAlbum: Bool = false, dark: Bool = false
+  )
     -> XCUIApplication
   {
     continueAfterFailure = false
@@ -778,6 +780,7 @@ final class JukeboxUITests: XCTestCase {
     app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
     if slow { app.launchArguments.append("--slow-fixture") }
     if longAlbum { app.launchArguments.append("--long-album") }
+    if dark { app.launchArguments.append("--appearance-dark") }
     addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
     app.launch()
     return app
@@ -4582,7 +4585,15 @@ extension JukeboxUITests {
 
 extension JukeboxUITests {
   @MainActor func testPlaylistDetailGlassAndLongList() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true)
+    try verifyLongPlaylist(dark: false)
+  }
+
+  @MainActor func testPlaylistDetailGlassAndLongListInDarkAppearance() throws {
+    try verifyLongPlaylist(dark: true)
+  }
+
+  @MainActor private func verifyLongPlaylist(dark: Bool) throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: dark)
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let card = app.buttons["playlist-fixture-playlist-long"]
@@ -4599,13 +4610,21 @@ extension JukeboxUITests {
     XCTAssertEqual(viewport.minY, screen.minY, accuracy: 1)
     XCTAssertEqual(viewport.maxY, screen.maxY, accuracy: 1)
     let y = app.navigationBars.firstMatch.frame.maxY + 28
-    var rgb: [Int] = []
-    for _ in 0..<6 {
-      rgb = try screenColor(XCTUnwrap(app.screenshot().image.cgImage), screen: screen, y: y)
-      if rgb.max()! - rgb.min()! >= 15 { break }
-    }
-    XCTAssertGreaterThanOrEqual(rgb.max()! - rgb.min()!, 10)
-    capture("playlist-gradient", app: app)
+    let songY = row.frame.midY
+    let deadline = Date().addingTimeInterval(5)
+    var hero: [Int]
+    var canvas: [Int]
+    repeat {
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      hero = try screenColor(image, screen: screen, y: y)
+      canvas = try screenColor(image, screen: screen, y: songY)
+    } while hero[2] - hero[0] < 5 && Date() < deadline
+    capture(dark ? "playlist-gradient-dark" : "playlist-gradient", app: app)
+    let colors = "Playlist header \(hero), song canvas \(canvas)"
+    XCTAssertGreaterThanOrEqual(hero[2] - hero[0], 5, colors)
+    XCTAssertLessThanOrEqual(canvas.max()! - canvas.min()!, 3, colors)
+    let difference = zip(hero, canvas).map { abs($0 - $1) }.max()!
+    XCTAssertGreaterThanOrEqual(difference, 10, colors)
     row.tap()
     let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -4627,7 +4646,7 @@ extension JukeboxUITests {
     XCTAssertTrue(bottom)
     XCTAssertEqual(toggle.label, "Play")
     XCTContext.runActivity(
-      named: "Playlist glass rgb=\(rgb) viewport=\(viewport.minY),\(viewport.maxY)"
+      named: "\(colors), viewport=\(viewport.minY),\(viewport.maxY)"
     ) { _ in }
   }
   @MainActor func testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable() throws {
@@ -4643,12 +4662,14 @@ extension JukeboxUITests {
     XCTAssertTrue(loading.waitForExistence(timeout: 3))
     let reserved = loading.frame
     XCTAssertTrue(app.buttons["playlist-actions"].isHittable)
+    capture("playlist-songs-loading", app: app)
     let first = app.buttons["playlist-track-1"]
     let repeatRow = app.buttons["playlist-track-3"]
     XCTAssertTrue(repeatRow.waitForExistence(timeout: 10))
     XCTAssertEqual(first.label, repeatRow.label)
     XCTAssertEqual(first.frame.minY, reserved.minY, accuracy: 2)
     XCTAssertEqual(repeatRow.frame.maxY, reserved.maxY, accuracy: 2)
+    capture("playlist-songs-ready", app: app)
     app.navigationBars.buttons.element(boundBy: 0).tap()
     playlist.tap()
     XCTAssertFalse(loading.exists)

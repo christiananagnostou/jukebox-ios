@@ -771,7 +771,7 @@ final class JukeboxUITests: XCTestCase {
   }
 
   @MainActor private func launchMutedPlaylistFixture(
-    slow: Bool = false, longAlbum: Bool = false, dark: Bool = false
+    slow: Bool = false, longAlbum: Bool = false, dark: Bool? = nil
   )
     -> XCUIApplication
   {
@@ -780,7 +780,7 @@ final class JukeboxUITests: XCTestCase {
     app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
     if slow { app.launchArguments.append("--slow-fixture") }
     if longAlbum { app.launchArguments.append("--long-album") }
-    if dark { app.launchArguments.append("--appearance-dark") }
+    if let dark { app.launchArguments.append(dark ? "--appearance-dark" : "--appearance-light") }
     addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
     app.launch()
     return app
@@ -4623,6 +4623,11 @@ extension JukeboxUITests {
     let colors = "Playlist header \(hero), song canvas \(canvas)"
     XCTAssertGreaterThanOrEqual(hero[2] - hero[0], 5, colors)
     XCTAssertLessThanOrEqual(canvas.max()! - canvas.min()!, 3, colors)
+    if dark {
+      XCTAssertLessThan(canvas[0], 128, colors)
+    } else {
+      XCTAssertGreaterThan(canvas[0], 128, colors)
+    }
     let difference = zip(hero, canvas).map { abs($0 - $1) }.max()!
     XCTAssertGreaterThanOrEqual(difference, 10, colors)
     row.tap()

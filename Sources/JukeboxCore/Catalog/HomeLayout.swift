@@ -1,5 +1,19 @@
 import Foundation
 
+enum RecentAlbumPhase: Equatable, Sendable {
+  case unread
+  case fetching(Int)
+  case ready, failed
+
+  var placeholderCount: Int? {
+    switch self {
+    case .unread: 6
+    case .fetching(let count): count
+    case .ready, .failed: nil
+    }
+  }
+}
+
 enum HomeSection: String, CaseIterable, Identifiable, Sendable {
   case recent, favorites, playlists, discover, artists, genres
   var id: Self { self }

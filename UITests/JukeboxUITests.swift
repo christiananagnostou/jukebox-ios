@@ -98,9 +98,14 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(trigger.isHittable)
     let height = (trigger.frame.height * 1_000_000).rounded() / 1_000_000
     XCTAssertGreaterThanOrEqual(height, 44)
-    if trigger.value as? String != value { trigger.tap() }
+    if trigger.value as? String != value {
+      let menu = trigger.label == "Library view"
+      trigger.tap()
+      if menu { app.buttons[value].tap() }
+    }
     XCTAssertEqual(trigger.value as? String, value)
-    XCTAssertFalse(app.scrollViews["music-browse-sheet"].exists, "Layout is a direct toggle")
+    XCTAssertFalse(
+      app.scrollViews["music-browse-sheet"].exists, "Changing layout preserves the Library surface")
   }
   @MainActor private func replaceYear(_ app: XCUIApplication, id: String, value: String) {
     let field = app.textFields[id]
@@ -1611,10 +1616,10 @@ final class JukeboxUITests: XCTestCase {
     let app = launchMutedPlaylistFixture()
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Albums"].tap()
-    app.buttons["music-web-toggle"].tap()
+    chooseBrowseLayout(app, "Web")
     let map = app.scrollViews["music-web-map"]
     XCTAssertTrue(map.waitForExistence(timeout: 8))
-    app.buttons["music-web-options"].tap()
+    app.buttons["music-layout"].tap()
     app.buttons["Find on map"].tap()
     let search = app.searchFields.firstMatch
     search.tap()
@@ -1623,7 +1628,7 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(result.waitForExistence(timeout: 8))
     result.tap()
     let album = app.buttons["music-web-item-fixture-album-2"]
-    XCTAssertTrue(album.waitForExistence(timeout: 5))
+    XCTAssertTrue(album.waitForExistence(timeout: 5), app.debugDescription)
     let mapFrame = map.frame
     let nodeFrames = map.buttons.allElementsBoundByIndex.map(\.frame)
     let gap = try XCTUnwrap(
@@ -1636,9 +1641,13 @@ final class JukeboxUITests: XCTestCase {
         return !nodeFrames.contains { $0.insetBy(dx: -2, dy: -2).contains(point) }
       })
     map.coordinate(withNormalizedOffset: gap).tap()
-    XCTAssertFalse(app.buttons["music-web-open"].exists)
+    XCTAssertFalse(album.isSelected)
     album.tap()
-    XCTAssertTrue(app.buttons["music-web-open"].label.contains(album.label))
+    XCTAssertTrue(album.isSelected)
+    let link = app.buttons["music-web-connections"]
+    XCTAssertTrue(link.isHittable)
+    XCTAssertLessThan(abs(link.frame.midX - album.frame.midX), album.frame.width)
+    XCTAssertLessThan(abs(link.frame.midY - album.frame.midY), album.frame.height / 2)
     capture("library-web-shared-album", app: app)
     let originalSize = album.frame.width
     app.buttons["music-web-in"].tap()
@@ -1659,7 +1668,7 @@ final class JukeboxUITests: XCTestCase {
     let before = album.frame
     XCTAssertFalse(before.isEmpty)
     XCTAssertGreaterThan(abs(before.midX - afterPinch.midX), 8)
-    app.buttons["music-web-open"].tap()
+    album.tap()
     XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 6))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(album.waitForExistence(timeout: 5))
@@ -1672,14 +1681,14 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(first.waitForExistence(timeout: 5))
     XCTAssertTrue(second.exists)
     second.tap()
-    app.buttons["music-web-open"].tap()
+    app.buttons["music-web-item-fixture-artist-3"].tap()
     XCTAssertTrue(app.scrollViews["artist-scroll"].waitForExistence(timeout: 6))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     app.buttons["music-web-fit"].tap()
     let groups = map.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "music-web-group-"))
     XCTAssertTrue(groups.firstMatch.waitForExistence(timeout: 4))
-    XCTAssertFalse(app.buttons["music-web-open"].exists)
+    XCTAssertFalse(app.buttons["music-web-connections"].exists)
     capture("library-web-overview", app: app)
     let stack = try XCTUnwrap(
       groups.allElementsBoundByIndex.filter(\.isHittable).min {
@@ -1690,11 +1699,17 @@ final class JukeboxUITests: XCTestCase {
     stack.tap()
     let sameGroup = map.buttons[groupID]
     XCTAssertTrue(!sameGroup.exists || abs(sameGroup.frame.width - groupWidth) > 1)
+    app.buttons["music-web-genres"].tap()
+    let jazz = app.buttons["music-web-genre-tag-jazz"]
+    XCTAssertTrue(jazz.waitForExistence(timeout: 5))
+    capture("library-web-genres", app: app)
+    jazz.tap()
+    XCTAssertTrue(app.buttons["music-web-genres"].waitForExistence(timeout: 5))
     app.buttons["music-category-Songs"].tap()
-    XCTAssertFalse(app.buttons["music-web-toggle"].exists)
+    XCTAssertFalse(map.exists)
     app.buttons["music-category-Artists"].tap()
     XCTAssertTrue(map.waitForExistence(timeout: 5))
-    app.buttons["music-web-toggle"].tap()
+    chooseBrowseLayout(app, "List")
     XCTAssertFalse(map.exists)
     XCTAssertTrue(app.buttons["music-layout"].exists)
   }
@@ -1704,14 +1719,14 @@ final class JukeboxUITests: XCTestCase {
     loadPausedFixtureAlbum(app)
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Artists"].tap()
-    app.buttons["music-web-toggle"].tap()
-    app.buttons["music-web-options"].tap()
+    chooseBrowseLayout(app, "Web")
+    app.buttons["music-layout"].tap()
     app.buttons["Find on map"].tap()
     let artist = app.buttons["music-web-find-fixture-artist-2"]
     XCTAssertTrue(artist.waitForExistence(timeout: 5))
     artist.tap()
-    let open = app.buttons["music-web-open"]
-    XCTAssertTrue(open.waitForExistence(timeout: 5))
+    let open = app.buttons["music-web-item-fixture-artist-2"]
+    XCTAssertTrue(open.waitForExistence(timeout: 5), app.debugDescription)
     let fit = app.buttons["music-web-fit"]
     let mini = app.buttons["Open now playing"]
     let map = app.scrollViews["music-web-map"]
@@ -1737,16 +1752,71 @@ final class JukeboxUITests: XCTestCase {
       })
     let title = row.label
     let y = row.frame.minY
-    app.buttons["music-web-toggle"].tap()
+    chooseBrowseLayout(app, "Web")
     XCTAssertTrue(app.scrollViews["music-web-map"].waitForExistence(timeout: 5))
     app.buttons["music-web-in"].tap()
     app.buttons["music-category-Artists"].tap()
     app.buttons["music-category-Albums"].tap()
-    app.buttons["music-layout"].tap()
+    chooseBrowseLayout(app, "List")
     let restored = collection.buttons[title].firstMatch
     XCTAssertTrue(restored.waitForExistence(timeout: 5))
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     XCTAssertEqual(restored.frame.minY, y, accuracy: 3)
+  }
+
+  @MainActor func testLibraryTimelineZoomsOnlyYearsAndReturnsToTheSameArtist() throws {
+    let app = launchMutedPlaylistFixture()
+    app.tabBars.buttons["Library"].tap()
+    chooseBrowseLayout(app, "Timeline")
+    let timeline = app.scrollViews["music-timeline"]
+    XCTAssertTrue(timeline.waitForExistence(timeout: 8))
+    let ruler = app.descendants(matching: .any)["music-timeline-ruler"].firstMatch
+    let mira = app.buttons["music-timeline-artist-fixture-artist-1"]
+    XCTAssertTrue(mira.waitForExistence(timeout: 5))
+    let before = mira.frame
+    func years() throws -> ClosedRange<Int> {
+      let value = try XCTUnwrap(ruler.value as? String, ruler.debugDescription)
+      let ends = value.components(separatedBy: " to ").compactMap(Int.init)
+      XCTAssertEqual(ends.count, 2, value)
+      return try XCTUnwrap(ends.first)...XCTUnwrap(ends.last)
+    }
+    let full = try years()
+    capture("library-timeline-years", app: app)
+    timeline.pinch(withScale: 2.3, velocity: 2)
+    let zoomed = try years()
+    XCTAssertLessThan(zoomed.count, full.count)
+    let drag = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.42))
+    drag.press(
+      forDuration: 0.1, thenDragTo: drag.withOffset(CGVector(dx: -75, dy: 0)), withVelocity: .slow,
+      thenHoldForDuration: 0.1)
+    XCTAssertGreaterThan(try years().lowerBound, zoomed.lowerBound)
+    XCTAssertEqual(mira.frame.midY, before.midY, accuracy: 2)
+    XCTAssertEqual(mira.frame.height, before.height, accuracy: 1)
+    app.buttons["music-timeline-fit"].tap()
+    let first = app.buttons["music-timeline-tick-fixture-album-1"].firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 3))
+    first.tap()
+    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(mira.waitForExistence(timeout: 5))
+    XCTAssertEqual(mira.frame.midY, before.midY, accuracy: 2)
+    XCTAssertEqual(mira.frame.height, before.height, accuracy: 1)
+    let clusters = app.buttons.matching(
+      NSPredicate(
+        format: "identifier BEGINSWITH %@ AND value ENDSWITH %@", "music-timeline-tick-", " albums")
+    )
+    let cluster = try XCTUnwrap(clusters.allElementsBoundByIndex.first(where: \.isHittable))
+    cluster.tap()
+    let choices = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "music-timeline-album-"))
+    XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 4))
+    XCTAssertGreaterThan(choices.count, 1)
+    choices.firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(mira.waitForExistence(timeout: 5))
+    let category = app.buttons["music-category-Albums"]
+    XCTAssertEqual(category.frame.midY, app.buttons["music-layout"].frame.midY, accuracy: 2)
   }
 
   @MainActor func testLibraryHubHeaderMenusAndIndependentScopes() throws {

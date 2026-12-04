@@ -10,7 +10,7 @@ final class MusicWebTests: XCTestCase {
       albumArtistIDs: artists)
   }
   func testOrderOfArrivalKeepsSharedAlbumAndIndependentArtistsReachable() throws {
-    var graph = MusicWebGraph()
+    var graph = MusicWebNeighborhood()
     let shared = item("record", artists: ["b", "a", "b"])
     graph.append(shared)
     let point = try XCTUnwrap(graph.point(for: "record"))
@@ -37,7 +37,7 @@ final class MusicWebTests: XCTestCase {
   }
 
   func testCoCreditsConnectEveryPairAndArtistOnlyRegionsStayVisible() {
-    var graph = MusicWebGraph()
+    var graph = MusicWebNeighborhood()
     graph.append(item("shared", artists: ["one", "two", "three"]))
     XCTAssertTrue(graph.sharesAlbum("two", "three"))
     for n in 0..<80 { graph.append(item("solo-\(n)")) }
@@ -47,7 +47,7 @@ final class MusicWebTests: XCTestCase {
   }
 
   func testTenThousandAlbumsStayBoundedAtViewportAndOverviewScales() throws {
-    var graph = MusicWebGraph()
+    var graph = MusicWebNeighborhood()
     for n in 0..<1000 { graph.append(item("artist-\(n)")) }
     for n in 0..<10000 { graph.append(item("album-\(n)", artists: ["artist-\(n%1000)"])) }
     XCTAssertEqual(graph.items.count, 11000)
@@ -100,7 +100,8 @@ final class MusicWebTests: XCTestCase {
     XCTAssertEqual(model.phase, .ready)
     XCTAssertNil(model.graph.items["stale"])
     XCTAssertEqual(requests.map(\.offset), [0, 0, 0, 40])
-    XCTAssertTrue(requests.allSatisfy { $0.library == "music" && $0.category != .songs })
+    XCTAssertTrue(
+      requests.allSatisfy { $0.library == "music" && $0.includeGenres && $0.category != .songs })
     let before = requests.count
     await model.load(
       library: "music", favorites: false, snapshot: nil, initial: [], first: .artists,
@@ -152,10 +153,11 @@ final class MusicWebTests: XCTestCase {
         library: "music", favorites: false, snapshot: access, initial: [], first: .albums,
         current: { true },
         page: { _ in
-          let p = try XCTUnwrap(model.graph.point(for: "saved-0"))
+          let neighborhood = try model.graph.neighborhood(.unclassified)
+          let p = try XCTUnwrap(neighborhood.point(for: "saved-0"))
           let rect = CGRect(x: p.x - 180, y: p.y - 350, width: 360, height: 700)
           XCTAssertTrue(
-            model.graph.marks(in: rect, zoom: 1, lens: .albums).contains {
+            neighborhood.marks(in: rect, zoom: 1, lens: .albums).contains {
               $0.key == .item("saved-0")
             })
           samples.append(DispatchTime.now().uptimeNanoseconds - start)
@@ -186,5 +188,126 @@ final class MusicWebTests: XCTestCase {
     try await storage.saveMusicWeb([item("obsolete")], access: access, library: "music")
     let expired = try await storage.savedMusicWeb(access, library: "music")
     XCTAssertNil(expired)
+  }
+}
+
+extension MusicWebTests {
+  func testGenresKeepSingleAlbumPerNeighborhoodAndOnlyLinkRealRelationships() throws {
+    var graph = MusicWebGraph()
+    func album(_ id: String, _ tags: [String], _ ids: [String]) -> MusicItem {
+      var album = item(id, artists: ids)
+      album.details = MusicDetails(genres: tags)
+      return album
+    }
+    graph.append(item("artist"))
+    graph.append(album("shared", ["Jazz", "Soul", "JAZZ"], ["artist", "guest"]))
+    graph.append(album("folk", ["Folk"], ["artist"]))
+    graph.append(album("alone", ["Metal"], []))
+    graph.append(album("no tags", [], []))
+    graph.append(item("guest"))
+    graph.append(item("artistOnly"))
+    let jazz = MusicWebGenre.named("jazz")
+    XCTAssertEqual(graph.genres[jazz]?.albums, ["shared"])
+    XCTAssertEqual(Set(graph.genres(for: "shared")), [jazz, .named("soul")])
+    XCTAssertTrue(graph.linkedGenres(for: jazz).contains(.named("folk")))
+    XCTAssertTrue(graph.linkedGenres(for: jazz).contains(.named("soul")))
+    XCTAssertTrue(graph.linkedGenres(for: .named("metal")).isEmpty)
+    XCTAssertEqual(graph.genres[.unclassified]?.artists, ["artistOnly"])
+    XCTAssertEqual(Set(try graph.neighborhood(jazz).order), ["shared", "artist", "guest"])
+    XCTAssertEqual(graph.genreMarks(in: graph.genreBounds).count, 5)
+  }
+
+  func testDenseSiblingsOverlapSlightlyAndLeaveTheirCreditLinesVisible() throws {
+    var local = MusicWebNeighborhood()
+    local.append(item("artist"))
+    for n in 0..<6 { local.append(item("album-\(n)", artists: ["artist"])) }
+    let artist = try XCTUnwrap(local.point(for: "artist"))
+    let points = try (0..<6).map { try XCTUnwrap(local.point(for: "album-\($0)")) }
+    let art = points.map { CGRect(x: $0.x - 32, y: $0.y - 32, width: 64, height: 64) }
+    var largest = 0.0
+    for (i, frame) in art.enumerated() {
+      for other in art.dropFirst(i + 1) {
+        let overlap = frame.intersection(other)
+        if !overlap.isNull { largest = max(largest, overlap.width * overlap.height / (64 * 64)) }
+      }
+      let dx = abs(points[i].x - artist.x)
+      let dy = abs(points[i].y - artist.y)
+      let distance = hypot(dx, dy)
+      let visible = distance - 24 - 32 * distance / max(dx, dy)
+      XCTAssertGreaterThan(visible, 3)
+    }
+    XCTAssertGreaterThan(largest, 0.03)
+    XCTAssertLessThan(largest, 0.20)
+    for zoom in [0.66, 0.8, 1.0, 1.5, 2.8] {
+      let side = MusicWebNeighborhood.artworkSize(major: true, zoom: zoom, cluster: false)
+      let frames = points.map {
+        CGRect(x: $0.x * zoom - side / 2, y: $0.y * zoom - side / 2, width: side, height: side)
+      }
+      for (i, frame) in frames.enumerated() {
+        for adjacent in frames.dropFirst(i + 1) {
+          let overlap = frame.intersection(adjacent)
+          if !overlap.isNull {
+            XCTAssertLessThan(overlap.width * overlap.height / (side * side), 0.20)
+          }
+        }
+      }
+    }
+  }
+
+  func testThousandsOfGenresFitWithoutThousandsOfArtworkViews() {
+    var graph = MusicWebGraph()
+    for n in 0..<2000 {
+      var album = item("record-\(n)", artists: [])
+      album.details = MusicDetails(genres: ["Genre \(n)"])
+      graph.append(album)
+    }
+    let bounds = graph.genreBounds
+    let marks = graph.genreMarks(in: bounds, zoom: 360 / bounds.width)
+    XCTAssertLessThan(marks.count, 65)
+    let total = marks.reduce(0) { sum, mark in
+      if case .genre = mark.key { return sum + 1 }
+      return sum + (Int(mark.title.split(separator: " ")[0]) ?? 0)
+    }
+    XCTAssertEqual(total, 2000)
+    XCTAssertEqual(
+      graph.genreMarks(in: CGRect(x: -40, y: -40, width: 80, height: 80)).first?.key,
+      .genre(.named("genre 0")))
+  }
+
+  func testTimelineUsesOwnedReleasesAndKeepsCoincidentAndUndatedAlbums() throws {
+    var graph = MusicWebGraph()
+    for id in ["a", "b"] {
+      var artist = item(id)
+      artist.details = MusicDetails(year: 1800)
+      graph.append(artist)
+    }
+    for (id, year, ids): (String, Int?, [String]) in [
+      ("first", 1990, ["a"]), ("shared", 1990, ["a", "b", "a"]), ("later", 2005, ["a"]),
+      ("undated", nil, ["b"]), ("unknown", nil, []),
+    ] {
+      var album = item(id, artists: ids)
+      album.details = MusicDetails(year: year)
+      graph.append(album)
+    }
+    let timeline = try MusicReleaseTimeline(graph)
+    XCTAssertEqual(timeline.range, 1990...2005)
+    let a = try XCTUnwrap(timeline.rows.first { $0.id == .artist("a") })
+    XCTAssertEqual(a.span, 1990...2005)
+    XCTAssertEqual(a.visibleYears(1989...1991).flatMap(\.albums).map(\.id), ["first", "shared"])
+    XCTAssertTrue(a.visibleYears(1991...2003).isEmpty)
+    let b = try XCTUnwrap(timeline.rows.first { $0.id == .artist("b") })
+    XCTAssertEqual(b.span, 1990...1990)
+    XCTAssertEqual(b.undated.map(\.id), ["undated"])
+    XCTAssertEqual(timeline.rows.last?.id, .uncredited)
+    XCTAssertNil(timeline.rows.last?.span)
+    let range = 1900...2020
+    let axis = MusicYearAxis.fit(range, width: 320)
+    let anchor = axis.year(at: 210, width: 320)
+    let zoomed = axis.transformed(scale: 4, from: 210, to: 215, width: 320, range: range)
+    XCTAssertEqual(zoomed.x(anchor, width: 320), 215, accuracy: 0.001)
+    XCTAssertEqual(
+      zoomed.x(1999, width: 320) - zoomed.x(1998, width: 320), axis.pointsPerYear * 4,
+      accuracy: 0.001)
+    XCTAssertGreaterThanOrEqual(Double(axis.labelStride) * axis.pointsPerYear, 48)
   }
 }

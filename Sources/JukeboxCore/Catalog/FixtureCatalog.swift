@@ -208,7 +208,10 @@ enum CatalogFixtures {
           : broadYears && index == 125
             ? 2026
             : index == 1 ? 1951 : index == 2 ? 2025 : index == 3 ? nil : 1998 + index % 20,
-        genres: ["Instrumental"],
+        genres: [
+          ["Instrumental"], ["Folk"], ["Chamber", "Instrumental"], ["Ambient"], ["Jazz"],
+          ["Electronic"],
+        ][index % 6],
         overview:
           "An invented album used to verify library details, compact summaries and accessible disclosure."
       ))

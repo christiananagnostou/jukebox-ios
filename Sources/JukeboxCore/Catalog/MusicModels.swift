@@ -381,6 +381,7 @@ struct CatalogQuery: Equatable, Sendable {
   var genreID: String?
   var ids: [String] = []
   var includeDetails = false
+  var includeGenres = false
   var options = CatalogBrowseOptions()
 }
 struct ArtistAppearancePage {

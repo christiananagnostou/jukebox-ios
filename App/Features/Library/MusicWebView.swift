@@ -12,23 +12,36 @@ struct MusicWebView: View {
   @State private var relatedTo: MusicItem?
   @State private var command: MusicWebCommand?
   @State private var retry = 0
-  @Environment(\.dynamicTypeSize) private var typeSize
+  private struct NeighborhoodLoad: Equatable {
+    let genre: MusicWebGenre?
+    let timeline: Bool
+    let batch: MusicWebCatalog.ProjectionBatch
+  }
   private var current: Bool {
     browser.metadataIsCurrent(scope: scope, library: library)
       && (browser.webFavoritesOnly ? browser.favoriteMusicWeb : browser.musicWeb) === catalog
   }
   var body: some View {
     let revision = catalog.revision
-    let selected = catalog.selected.flatMap { catalog.graph.items[$0] }
+    let timeline = browser.libraryPresentation == .timeline
     ZStack {
       MusicUI.canvas
-      if !catalog.graph.isEmpty {
+      if timeline && !catalog.graph.isEmpty {
+        MusicTimelineView(catalog: catalog, insets: insets, open: openCurrent)
+      } else if !catalog.graph.isEmpty && (catalog.genre == nil || catalog.neighborhood != nil) {
         MusicWebViewport(
-          catalog: catalog, revision: revision, selected: catalog.selected,
+          catalog: catalog, local: catalog.neighborhood,
+          revision: catalog.genre == nil ? revision : catalog.neighborhoodRevision,
+          selected: catalog.selected,
           store: store, origin: store.playbackOrigin(library: library), lens: browser.category,
-          insets: insets, anchor: browser.window.anchor ?? browser.window.items.first?.id,
-          command: command, active: { current })
-      } else if catalog.phase == .loading || catalog.phase == .idle {
+          insets: insets, command: command, active: { current }, open: openCurrent,
+          connections: { relatedTo = $0 },
+          enter: { key in
+            command = nil
+            catalog.showGenre(key)
+          }
+        ).id(catalog.genre)
+      } else if catalog.phase == .loading || catalog.phase == .idle || catalog.genre != nil {
         HStack(spacing: MusicUI.group) {
           Circle().fill(MusicUI.quiet).frame(width: 62, height: 62)
           Capsule().fill(MusicUI.border).frame(width: 30, height: 1)
@@ -51,20 +64,32 @@ struct MusicWebView: View {
           RetryNotice(message: message) { retry += 1 }
             .padding(8).background(MusicUI.panel, in: .rect(cornerRadius: MusicUI.artworkRadius))
         }
-        if !catalog.graph.isEmpty {
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-              if let selected { selection(selected) }
-              Spacer(minLength: 0)
-              zoomControls
+        if !timeline && !catalog.graph.isEmpty {
+          HStack(spacing: 8) {
+            if let genre = catalog.genre {
+              Button {
+                command = nil
+                catalog.showGenre(nil)
+              } label: {
+                Label(
+                  catalog.graph.genres[genre]?.title ?? "Genres", systemImage: "chevron.backward"
+                ).lineLimit(1).font(.subheadline.weight(.medium))
+                  .padding(.horizontal, 12).frame(minHeight: 44)
+              }.buttonStyle(.plain).modifier(BrowseControlGlass()).accessibilityLabel(
+                "Back to genres"
+              ).accessibilityIdentifier(
+                "music-web-genres")
             }
-            VStack(alignment: .trailing, spacing: 4) {
-              if let selected { selection(selected) }
-              zoomControls
-            }.frame(maxWidth: .infinity, alignment: .trailing)
+            Spacer(minLength: 0)
+            zoomControls
           }
         }
       }.musicPagePadding().padding(.bottom, insets.bottom + 6)
+    }
+    .task(
+      id: NeighborhoodLoad(genre: catalog.genre, timeline: timeline, batch: catalog.projectionBatch)
+    ) {
+      if !timeline { await catalog.prepareNeighborhood() }
     }
     .task(id: retry) {
       await browser.loadMusicWeb(
@@ -89,37 +114,15 @@ struct MusicWebView: View {
     Button(action: action) { MusicUtilityLabel(title: label, symbol: symbol) }
       .buttonStyle(MusicButtonStyle(radius: 22)).accessibilityIdentifier("music-web-" + id)
   }
-  private func selection(_ item: MusicItem) -> some View {
-    let artist = item.kind == "MusicArtist"
-    let ids = catalog.graph.connected(to: item)
-    let text =
-      artist
-      ? (ids.count == 1 ? "1 album" : "\(ids.count) albums")
-      : (item.artistCredits ?? []).filter { ids.contains($0.id) }.map(\.name).joined(
-        separator: " & ")
-    return HStack(spacing: 0) {
-      Button {
-        if current, let accepted = catalog.graph.items[item.id] { open(accepted) }
-      } label: {
-        HStack(spacing: 4) {
-          VStack(alignment: .leading, spacing: 1) {
-            Text(item.title).font(.subheadline.weight(.semibold))
-            if !text.isEmpty { Text(text).font(.caption).foregroundStyle(.secondary) }
-          }.lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-          Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
-        }.padding(.leading, 12).padding(.trailing, 4).frame(minHeight: 44)
-      }.buttonStyle(.plain).accessibilityLabel(
-        "Open " + (artist ? "artist " : "album ") + item.title
-      )
-      .accessibilityIdentifier("music-web-open")
-      if ids.contains(where: { catalog.graph.items[$0] != nil }) {
-        tool("Browse connections", "link", "connections") { relatedTo = item }
-      }
-    }.modifier(BrowseControlGlass())
+  private func openCurrent(_ item: MusicItem) {
+    if current, let record = catalog.graph.items[item.id] { open(record) }
   }
   private func directorySheet(_ item: MusicItem?) -> some View {
     MusicWebDirectory(catalog: catalog, lens: browser.category, related: item) { id in
       guard current, catalog.graph.items[id] != nil else { return }
+      let genres = catalog.graph.genres(for: id)
+      guard let genre = genres.first else { return }
+      if !genres.contains(where: { $0 == catalog.genre }) { catalog.showGenre(genre) }
       catalog.selected = id
       command = .init(movement: .focus(id))
       directory = false
@@ -138,7 +141,7 @@ private struct MusicWebDirectory: View {
   @Environment(\.dismiss) private var dismiss
   private struct Search: Equatable {
     let term: String
-    let revision: Int
+    let batch: MusicWebCatalog.ProjectionBatch
   }
   var body: some View {
     NavigationStack {
@@ -163,7 +166,7 @@ private struct MusicWebDirectory: View {
       .navigationTitle(related == nil ? "Find on map" : "Connections")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-      .task(id: Search(term: query, revision: catalog.revision)) {
+      .task(id: Search(term: query, batch: catalog.projectionBatch)) {
         let graph = catalog.graph
         let term = query
         let category = lens
@@ -197,6 +200,7 @@ private struct MusicWebDirectory: View {
 
 #if DEBUG
   struct MusicWebPreview: View {
+    let mode: MusicBrowser.LibraryPresentation
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
@@ -214,13 +218,10 @@ private struct MusicWebDirectory: View {
             source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
         guard let browser = store.browser else { return }
         await browser.start()
-        browser.musicWeb.seed([
-          CatalogFixtures.album(2), CatalogFixtures.artist(2), CatalogFixtures.artist(3),
-        ])
-        browser.musicWeb.selected = CatalogFixtures.album(2).id
-        if let point = browser.musicWeb.graph.point(for: CatalogFixtures.album(2).id) {
-          browser.musicWeb.camera = MusicWebCamera(center: point, zoom: 1)
-        }
+        browser.libraryPresentation = mode
+        browser.musicWeb.seed(
+          (0..<12).map(CatalogFixtures.album) + (0..<4).map(CatalogFixtures.artist))
+
       }
     }
   }

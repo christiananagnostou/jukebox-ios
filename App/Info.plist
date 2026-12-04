@@ -15,9 +15,9 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1</string>
 	<key>CFBundleVersion</key>
-	<string>90</string>
+	<string>91</string>
 	<key>JukeboxBuildMarker</key>
-	<string>LibraryWeb-1</string>
+	<string>LibraryWeb-2</string>
 	<key>MinimumOSVersion</key>
 	<string>27.0</string>
 	<key>NSAppTransportSecurity</key>

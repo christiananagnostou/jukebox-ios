@@ -9,25 +9,19 @@ struct LibraryBrowseControls<Utilities: View>: View {
 
   var body: some View {
     GlassEffectContainer(spacing: 4) {
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 8) {
+      HStack(spacing: 4) {
+        ViewThatFits(in: .horizontal) {
           tabs.fixedSize(horizontal: true, vertical: false)
-          Spacer(minLength: 0)
-          actions
-        }
-        VStack(alignment: .leading, spacing: 4) {
-          ViewThatFits(in: .horizontal) {
-            tabs.fixedSize(horizontal: true, vertical: false)
-            ScrollViewReader { proxy in
-              ScrollView(.horizontal) { tabs }
-                .scrollIndicators(.hidden)
-                .onChange(of: selectedTitle, initial: true) { _, title in
-                  proxy.scrollTo(title, anchor: .center)
-                }
-            }
+          ScrollViewReader { proxy in
+            ScrollView(.horizontal) { tabs }
+              .scrollIndicators(.hidden)
+              .onChange(of: selectedTitle, initial: true) { _, title in
+                proxy.scrollTo(title, anchor: .center)
+              }
           }
-          actions.frame(maxWidth: .infinity, alignment: .trailing)
         }
+        Spacer(minLength: 0)
+        actions
       }
     }
     .musicPagePadding().padding(.vertical, 4)

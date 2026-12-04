@@ -19,7 +19,7 @@ struct MusicListView: View {
   private var supportsWeb: Bool {
     !artist && !showingPlaylists && (browser.category == .artists || browser.category == .albums)
   }
-  private var showingWeb: Bool { supportsWeb && browser.showingMusicWeb }
+  private var showingWeb: Bool { supportsWeb && browser.libraryPresentation != .catalog }
 
   var body: some View {
     BrowseScrollViewport(canvas: libraryBounds) { insets, _ in
@@ -62,41 +62,46 @@ struct MusicListView: View {
               MusicUtilityLabel(title: "New playlist", symbol: "plus")
             }
             .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-          } else if showingWeb {
-            Menu {
-              Picker("Music on the map", selection: $browser.webFavoritesOnly) {
-                Text("All music").tag(false)
-                Text("Favorites only").tag(true)
-              }
-              Button("Find on map", systemImage: "magnifyingglass") { webDirectory = true }
-            } label: {
-              MusicUtilityLabel(title: "Web options", symbol: "slider.horizontal.3")
-            }.accessibilityIdentifier("music-web-options")
-          } else {
+          } else if !showingWeb {
             filterButton
           }
-          if showingWeb {
-            Button {
-              browser.showingMusicWeb = false
+          if supportsWeb {
+            Menu {
+              Section("Library view") {
+                modeButton(
+                  "Grid", "square.grid.2x2", active: !showingWeb && store.catalogLayout == .grid
+                ) {
+                  browser.libraryPresentation = .catalog
+                  if store.catalogLayout != .grid { store.toggleCatalogLayout() }
+                }
+                modeButton(
+                  "List", "list.bullet", active: !showingWeb && store.catalogLayout == .list
+                ) {
+                  browser.libraryPresentation = .catalog
+                  if store.catalogLayout != .list { store.toggleCatalogLayout() }
+                }
+                modeButton(
+                  "Web", "point.3.connected.trianglepath.dotted",
+                  active: browser.libraryPresentation == .web
+                ) { browser.libraryPresentation = .web }
+                modeButton(
+                  "Timeline", "chart.xyaxis.line", active: browser.libraryPresentation == .timeline
+                ) { browser.libraryPresentation = .timeline }
+              }
+              if showingWeb {
+                Section {
+                  if browser.libraryPresentation == .web {
+                    Button("Find on map", systemImage: "magnifyingglass") { webDirectory = true }
+                  }
+                  Toggle("Favorites only", isOn: $browser.webFavoritesOnly)
+                }
+              }
             } label: {
-              MusicUtilityLabel(
-                title: "Return to " + (store.catalogLayout == .grid ? "Grid" : "List"),
-                symbol: store.catalogLayout == .grid ? "square.grid.2x2" : "list.bullet")
-            }.accessibilityIdentifier("music-layout")
+              MusicUtilityLabel(title: "Library view", symbol: viewSymbol)
+            }.accessibilityLabel("Library view").accessibilityValue(viewName)
+              .accessibilityIdentifier("music-layout")
           } else {
             CatalogLayoutButton(store: store, library: true)
-          }
-          if supportsWeb {
-            Button {
-              browser.showingMusicWeb.toggle()
-            } label: {
-              MusicUtilityLabel(title: "Web view", symbol: "point.3.connected.trianglepath.dotted")
-                .background {
-                  if showingWeb { Circle().fill(MusicUI.tint.opacity(0.16)).padding(4) }
-                }
-            }.accessibilityAddTraits(showingWeb ? [.isSelected] : [])
-              .accessibilityIdentifier("music-web-toggle")
-              .disabled(browser.authorizedLibrary == nil)
           }
         }
       }
@@ -140,6 +145,27 @@ struct MusicListView: View {
     .sheet(item: $sheet) { input in
       MusicBrowseSheetView(store: store, browser: browser, input: input)
         .environment(\.layoutDirection, direction)
+    }
+  }
+  private var viewName: String {
+    switch browser.libraryPresentation {
+    case .catalog: store.catalogLayout == .grid ? "Grid" : "List"
+    case .web: "Web"
+    case .timeline: "Timeline"
+    }
+  }
+  private var viewSymbol: String {
+    switch browser.libraryPresentation {
+    case .catalog: store.catalogLayout == .grid ? "square.grid.2x2" : "list.bullet"
+    case .web: "point.3.connected.trianglepath.dotted"
+    case .timeline: "chart.xyaxis.line"
+    }
+  }
+  private func modeButton(
+    _ title: String, _ symbol: String, active: Bool, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Label(title, systemImage: active ? "checkmark" : symbol)
     }
   }
   private func catalog(insets: EdgeInsets) -> some View {

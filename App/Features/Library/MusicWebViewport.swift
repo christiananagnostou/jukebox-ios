@@ -14,15 +14,18 @@ struct MusicWebCommand: Identifiable {
 
 struct MusicWebViewport: UIViewControllerRepresentable {
   let catalog: MusicWebCatalog
+  let local: MusicWebNeighborhood?
   let revision: Int
   let selected: String?
   let store: PlayerStore
   let origin: PlaybackOrigin?
   let lens: MusicCategory
   let insets: EdgeInsets
-  let anchor: String?
   let command: MusicWebCommand?
   let active: () -> Bool
+  let open: (MusicItem) -> Void
+  let connections: (MusicItem) -> Void
+  let enter: (MusicWebGenre) -> Void
 
   func makeUIViewController(context: Context) -> Controller { Controller(self) }
   func updateUIViewController(_ controller: Controller, context: Context) {
@@ -35,6 +38,9 @@ struct MusicWebViewport: UIViewControllerRepresentable {
     private let plane = UIView()
     private let links = CAShapeLayer()
     private let highlighted = CAShapeLayer()
+    private let connection = UIButton(type: .system)
+    private var boundsInWorld: CGRect { input.local?.bounds ?? input.catalog.graph.genreBounds }
+
     private var marks: [MusicWebGraph.Key: MusicWebButton] = [:]
     private var world = CGRect.null
     private var viewport: CGSize = .zero
@@ -44,11 +50,11 @@ struct MusicWebViewport: UIViewControllerRepresentable {
     private var lastOffset: CGPoint?
     private var lastZoom: CGFloat = 0
     private var worldCamera: MusicWebCamera {
-      let z = scroll.zoomScale
+      let target = CGPoint(
+        x: scroll.bounds.minX + centerOnScreen.x, y: scroll.bounds.minY + centerOnScreen.y)
+      let p = plane.convert(target, from: scroll)
       return MusicWebCamera(
-        center: CGPoint(
-          x: world.minX + (scroll.contentOffset.x + centerOnScreen.x) / z,
-          y: world.minY + (scroll.contentOffset.y + centerOnScreen.y) / z), zoom: z)
+        center: CGPoint(x: world.minX + p.x, y: world.minY + p.y), zoom: scroll.zoomScale)
     }
     init(_ input: MusicWebViewport) {
       self.input = input
@@ -78,6 +84,23 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         shape.lineCap = .round
         plane.layer.addSublayer(shape)
       }
+      var config = UIButton.Configuration.plain()
+      let symbol = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
+        .applying(UIImage.SymbolConfiguration(paletteColors: [.label, .secondarySystemBackground]))
+      config.image = UIImage(systemName: "link.circle.fill", withConfiguration: symbol)
+      config.contentInsets = .zero
+      connection.configuration = config
+      connection.accessibilityLabel = "Browse connections"
+      connection.accessibilityIdentifier = "music-web-connections"
+      connection.addAction(
+        UIAction { [weak self] _ in
+          guard let self, input.active(), let id = input.selected,
+            let item = input.catalog.graph.items[id]
+          else { return }
+          input.connections(item)
+        }, for: .touchUpInside)
+      connection.isHidden = true
+      plane.addSubview(connection)
       registerForTraitChanges([
         UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self,
       ]) {
@@ -98,7 +121,10 @@ struct MusicWebViewport: UIViewControllerRepresentable {
     }
     override func viewDidLayoutSubviews() {
       super.viewDidLayoutSubviews()
-      scroll.frame = view.bounds
+      if scroll.frame != view.bounds {
+        lastOffset = nil
+        scroll.frame = view.bounds
+      }
       layoutMap()
     }
     private var readable: CGRect {
@@ -108,7 +134,7 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         height: max(1, view.bounds.height - top - input.insets.bottom - 58))
     }
     private var fitZoom: CGFloat {
-      let b = input.catalog.graph.bounds
+      let b = boundsInWorld
       guard !b.isNull else { return 1 }
       return min(
         1,
@@ -117,10 +143,13 @@ struct MusicWebViewport: UIViewControllerRepresentable {
           min((readable.width - 40) / max(1, b.width), (readable.height - 32) / max(1, b.height))))
     }
     private func layoutMap() {
-      guard !adjusting, view.bounds.width > 0, readable.height > 1 else { return }
+      guard !adjusting, scroll.bounds.size == view.bounds.size, scroll.bounds.width > 0,
+        scroll.bounds.height > 0, readable.height > 1
+      else { return }
       let graph = input.catalog.graph
       guard !graph.isEmpty else { return }
-      let bounds = graph.bounds
+      let bounds = boundsInWorld
+      guard !bounds.isNull else { return }
       let mid = CGPoint(x: readable.midX, y: readable.midY)
       let busy = scroll.isZooming || scroll.isDragging || scroll.isDecelerating
       if (world != bounds && !busy) || viewport != view.bounds.size || centerOnScreen != mid {
@@ -139,22 +168,28 @@ struct MusicWebViewport: UIViewControllerRepresentable {
           width: local.width * scroll.zoomScale, height: local.height * scroll.zoomScale)
         scroll.minimumZoomScale = min(0.58, fitZoom)
         let first =
-          input.anchor.flatMap(graph.point) ?? graph.order.first.flatMap(graph.point) ?? .zero
-        setCamera(old ?? MusicWebCamera(center: first, zoom: 1))
+          input.local.flatMap { local in
+            (input.selected ?? local.order.first).flatMap(local.point)
+          } ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        setCamera(
+          old ?? MusicWebCamera(center: first, zoom: input.local == nil ? max(0.70, fitZoom) : 1))
         firstCamera = false
         adjusting = false
       }
       if let command = input.command, command.id != input.catalog.lastViewportCommand {
-        input.catalog.lastViewportCommand = command.id
         switch command.movement {
         case .fit:
           setCamera(
-            .init(center: CGPoint(x: bounds.midX, y: bounds.midY), zoom: min(0.58, fitZoom)))
+            .init(
+              center: CGPoint(x: bounds.midX, y: bounds.midY),
+              zoom: input.local == nil ? fitZoom : min(0.58, fitZoom)))
         case .zoom(let factor):
           setCamera(.init(center: worldCamera.center, zoom: scroll.zoomScale * factor))
         case .focus(let id):
-          if let p = graph.point(for: id) { setCamera(.init(center: p, zoom: 1)) }
+          guard let p = input.local?.point(for: id) else { return }
+          setCamera(.init(center: p, zoom: 1))
         }
+        input.catalog.lastViewportCommand = command.id
       }
       redraw()
     }
@@ -163,10 +198,9 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       let x = min(world.maxX, max(world.minX, camera.center.x))
       let y = min(world.maxY, max(world.minY, camera.center.y))
       scroll.setZoomScale(z, animated: false)
+      let target = scroll.convert(onPlane(CGPoint(x: x, y: y)), from: plane)
       scroll.setContentOffset(
-        CGPoint(
-          x: (x - world.minX) * z - centerOnScreen.x,
-          y: (y - world.minY) * z - centerOnScreen.y), animated: false)
+        CGPoint(x: target.x - centerOnScreen.x, y: target.y - centerOnScreen.y), animated: false)
     }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { plane }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch)
@@ -207,11 +241,11 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       lastZoom = scroll.zoomScale
       let z = scroll.zoomScale
       let g = input.catalog.graph
-      let area = CGRect(
-        x: world.minX + (scroll.contentOffset.x - 64) / z,
-        y: world.minY + (scroll.contentOffset.y - 64) / z,
-        width: (scroll.bounds.width + 128) / z, height: (scroll.bounds.height + 128) / z)
-      let visible = g.marks(in: area, zoom: z, lens: input.lens)
+      let area = plane.convert(scroll.bounds.insetBy(dx: -64, dy: -64), from: scroll)
+        .offsetBy(dx: world.minX, dy: world.minY)
+      let local = input.local
+      let visible =
+        local?.marks(in: area, zoom: z, lens: input.lens) ?? g.genreMarks(in: area, zoom: z)
       let keep = Set(visible.map(\.key))
       for key in marks.keys where !keep.contains(key) {
         marks.removeValue(forKey: key)?.removeFromSuperview()
@@ -221,6 +255,7 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       var hubs: [(String, CGPoint)] = []
       var labels: [MusicWebButton] = []
       var selectedLabel: MusicWebButton?
+      connection.isHidden = true
       for mark in visible {
         let b: MusicWebButton
         if let existing = marks[mark.key] {
@@ -237,13 +272,20 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         if case .item(let id) = mark.key { item = g.items[id] } else { item = nil }
         let selected = item?.id != nil && item?.id == input.selected
         let major = item == nil || item?.kind == input.lens.itemType
-        let side = min(78, max(44, (major ? 64 : 48) * (z < 0.66 ? 0.87 : sqrt(z))))
+        let side = MusicWebNeighborhood.artworkSize(major: major, zoom: z, cluster: item == nil)
         b.update(
           mark: mark, store: input.store, origin: input.origin, side: side, selected: selected)
         b.transform = CGAffineTransform(scaleX: 1 / z, y: 1 / z)
         b.center = CGPoint(x: p.x, y: p.y + (b.bounds.height - side) / (2 * z))
         if selected {
           selectedLabel = b
+          if let item, g.connected(to: item).contains(where: { g.items[$0] != nil }) {
+            connection.bounds.size = CGSize(width: 44, height: 44)
+            connection.transform = CGAffineTransform(scaleX: 1 / z, y: 1 / z)
+            connection.center = CGPoint(
+              x: p.x + max(23, side / 2) / z, y: p.y + side / (4 * z))
+            connection.isHidden = false
+          }
         } else if major {
           labels.insert(b, at: 0)
         } else {
@@ -251,38 +293,50 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         }
         if let item, item.kind == "MusicAlbum" {
           for id in item.albumArtistIDs ?? [] {
-            guard let point = g.point(for: id),
-              keep.contains(.item(id)) || item.id == input.selected || id == input.selected
+            guard let point = local?.point(for: id)
             else { continue }
             addLink(
               from: p, to: onPlane(point), path: selected || id == input.selected ? bright : normal)
           }
-        } else if let id = g.artist(for: mark.key) {
+        } else if case .genre(let key) = mark.key {
+          for other in g.linkedGenres(for: key)
+          where key.identifier < other.identifier && keep.contains(.genre(other)) {
+            if let destination = g.genres[other]?.point {
+              addLink(from: p, to: onPlane(destination), path: normal)
+            }
+          }
+        } else if let id = local?.artist(for: mark.key) {
           hubs.append((id, p))
         }
       }
       var acceptedLabels: [CGRect] = []
-      if let selectedLabel { labels.insert(selectedLabel, at: 0) }
+      if let selectedLabel {
+        labels.insert(selectedLabel, at: 0)
+        plane.bringSubviewToFront(selectedLabel)
+        plane.bringSubviewToFront(connection)
+      }
       let artFrames = labels.map(\.artBounds)
       for b in labels {
+        b.placeGenreCaption(among: artFrames)
         let rect = b.labelBounds.insetBy(dx: -2 / z, dy: -1 / z)
         let visible =
           !acceptedLabels.contains(where: rect.intersects)
           && !artFrames.contains(where: rect.intersects)
-        b.showLabel(visible)
-        if visible { acceptedLabels.append(rect) }
+        b.showLabel(visible || b === selectedLabel)
+        if visible || b === selectedLabel { acceptedLabels.append(rect) }
       }
       for (index, hub) in hubs.enumerated() {
-        for other in hubs.dropFirst(index + 1) where g.sharesAlbum(hub.0, other.0) {
+        for other in hubs.dropFirst(index + 1) where local?.sharesAlbum(hub.0, other.0) == true {
           addLink(from: hub.1, to: other.1, path: normal)
         }
       }
       CATransaction.begin()
       CATransaction.setDisableActions(true)
-      links.lineWidth = 1 / z
+      links.lineWidth = 1.4 / z
       highlighted.lineWidth = 2 / z
       links.strokeColor =
-        UIColor.secondaryLabel.withAlphaComponent(input.selected == nil ? 0.5 : 0.24).resolvedColor(
+        UIColor.secondaryLabel.withAlphaComponent(input.selected == nil ? 0.68 : 0.38)
+        .resolvedColor(
           with: traitCollection
         ).cgColor
       highlighted.strokeColor = view.tintColor.resolvedColor(with: traitCollection).cgColor
@@ -300,13 +354,24 @@ struct MusicWebViewport: UIViewControllerRepresentable {
     private func choose(_ key: MusicWebGraph.Key) {
       guard input.active() else { return }
       switch key {
+      case .genre(let key):
+        input.enter(key)
       case .item(let id):
-        if input.catalog.graph.items[id] != nil { input.catalog.selected = id }
+        guard let item = input.catalog.graph.items[id] else { return }
+        if input.catalog.selected == id { input.open(item) } else { input.catalog.selected = id }
       case .group(let cell, let stride):
-        if stride == 1, let artist = input.catalog.graph.artist(for: key) {
+        if input.local == nil, let button = marks[key] {
+          let center = CGPoint(
+            x: world.minX + button.artBounds.midX, y: world.minY + button.artBounds.midY)
+          setCamera(.init(center: center, zoom: min(1, max(scroll.zoomScale * 2, 0.6))))
+          redraw()
+          return
+        }
+        guard let local = input.local else { return }
+        if stride == 1, let artist = local.artist(for: key) {
           input.catalog.selected = artist
         }
-        let center = input.catalog.graph.center(of: cell, stride: stride)
+        let center = local.center(of: cell, stride: stride)
         let z =
           stride == 1
           ? 1

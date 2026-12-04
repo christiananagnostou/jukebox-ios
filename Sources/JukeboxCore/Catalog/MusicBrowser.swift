@@ -176,7 +176,8 @@ import Observation
   private let catalogSnapshot: CatalogSnapshotAccess?
   private(set) var musicWeb = MusicWebCatalog()
   private(set) var favoriteMusicWeb = MusicWebCatalog()
-  var showingMusicWeb = false
+  enum LibraryPresentation { case catalog, web, timeline }
+  var libraryPresentation = LibraryPresentation.catalog
   var webFavoritesOnly = false
   func loadMusicWeb(scope owner: UUID, favorites: Bool, first: MusicCategory) async {
     guard let library = authorizedLibrary, metadataIsCurrent(scope: owner, library: library),
@@ -210,7 +211,7 @@ import Observation
     didSet {
       musicWeb = MusicWebCatalog()
       favoriteMusicWeb = MusicWebCatalog()
-      showingMusicWeb = false
+      libraryPresentation = .catalog
       webFavoritesOnly = false
       appearanceRequest = UUID()
       appearancesLoading = false

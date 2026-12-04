@@ -15,9 +15,69 @@ struct MusicWebCamera: Equatable {
   @ObservationIgnored private(set) var graph = MusicWebGraph()
   @ObservationIgnored var camera: MusicWebCamera?
   @ObservationIgnored var lastViewportCommand: UUID?
+  private(set) var genre: MusicWebGenre?
+  private(set) var neighborhood: MusicWebNeighborhood?
+  private(set) var neighborhoodRevision = -1
+  @ObservationIgnored private var cameras: [MusicWebGenre: MusicWebCamera] = [:]
+  @ObservationIgnored private var overviewCamera: MusicWebCamera?
+  var yearAxis: MusicYearAxis?
+  private(set) var timeline: MusicReleaseTimeline?
+  @ObservationIgnored private var timelineRevision = -1
+  func prepareTimeline() async {
+    guard timelineRevision != revision else { return }
+    let source = graph
+    let version = revision
+    let work = Task.detached(priority: .userInitiated) { try MusicReleaseTimeline(source) }
+    let result = await withTaskCancellationHandler {
+      try? await work.value
+    } onCancel: {
+      work.cancel()
+    }
+    guard !Task.isCancelled, let result else { return }
+    timelineRevision = version
+    timeline = result
+  }
+  var timelineAnchor: MusicReleaseTimeline.Credit?
   var selected: String?
+
+  func showGenre(_ next: MusicWebGenre?) {
+    guard next != genre else { return }
+    if let genre { cameras[genre] = camera } else { overviewCamera = camera }
+    genre = next
+    camera = next.flatMap { cameras[$0] } ?? (next == nil ? overviewCamera : nil)
+    neighborhood = nil
+    neighborhoodRevision = -1
+    lastViewportCommand = nil
+    selected = nil
+  }
+
+  func prepareNeighborhood() async {
+    guard let genre, neighborhoodRevision != revision else { return }
+    let source = graph
+    let version = revision
+    let work = Task.detached(priority: .userInitiated) { try source.neighborhood(genre) }
+    let result = await withTaskCancellationHandler {
+      try? await work.value
+    } onCancel: {
+      work.cancel()
+    }
+    guard !Task.isCancelled, self.genre == genre, let result else { return }
+    neighborhoodRevision = version
+    neighborhood = result
+  }
+
   private(set) var revision = 0
   private(set) var phase = Phase.idle
+  enum ProjectionBatch: Equatable {
+    case growing(Int)
+    case settled(Int)
+  }
+  var projectionBatch: ProjectionBatch {
+    let version = revision
+    guard phase == .loading else { return .settled(version) }
+    let pages = max(1, (graph.items.count + 39) / 40)
+    return .growing(Int.bitWidth - pages.leadingZeroBitCount)
+  }
   private struct Cursor {
     var offset = 0
     var ended = false
@@ -61,12 +121,12 @@ struct MusicWebCamera: Equatable {
     defer { if request == token && phase == .loading { phase = .idle } }
     if cursors.isEmpty { next = first == .artists ? .artists : .albums }
     if !restored {
-      seed(initial)
       if !favorites, let snapshot {
         let saved = try? await snapshot.storage.savedMusicWeb(snapshot, library: library)
         guard valid() else { return }
         seed(saved ?? [])
       }
+      seed(initial)
       restored = true
     }
     do {
@@ -82,7 +142,7 @@ struct MusicWebCamera: Equatable {
         let result = try await page(
           CatalogQuery(
             library: library, category: category, offset: cursor.offset,
-            options: CatalogBrowseOptions(favoritesOnly: favorites)))
+            includeGenres: true, options: CatalogBrowseOptions(favoritesOnly: favorites)))
         guard valid() else { return }
         guard (0...40).contains(result.rawCount), result.items.count <= result.rawCount,
           result.items.allSatisfy({ $0.kind == category.itemType && !$0.id.isEmpty })
@@ -104,6 +164,12 @@ struct MusicWebCamera: Equatable {
           }
           graph.append(item)
         }
+        if !replacements.isEmpty && graph.items.count <= MusicWebSeed.limit {
+          let richer = try await rebuild(removing: [])
+          guard valid() else { return }
+          accept(richer)
+          replacements.removeAll()
+        }
         cursors[category] = cursor
         next = other
         if !ids.isEmpty { revision += 1 }
@@ -111,25 +177,9 @@ struct MusicWebCamera: Equatable {
       }
       guard valid() else { return }
       if !unconfirmed.isEmpty || !replacements.isEmpty {
-        let previous = graph
-        let removed = unconfirmed
-        let changes = replacements
-        let work = Task.detached(priority: .utility) {
-          var rebuilt = MusicWebGraph()
-          for id in previous.order where !removed.contains(id) {
-            try Task.checkCancellation()
-            if let item = changes[id] ?? previous.items[id] { rebuilt.append(item) }
-          }
-          return rebuilt
-        }
-        let rebuilt = try await withTaskCancellationHandler {
-          try await work.value
-        } onCancel: {
-          work.cancel()
-        }
+        let rebuilt = try await rebuild(removing: unconfirmed)
         guard valid() else { return }
-        graph = rebuilt
-        if let selected, graph.items[selected] == nil { self.selected = nil }
+        accept(rebuilt)
         unconfirmed = []
         replacements = [:]
         revision += 1
@@ -142,9 +192,35 @@ struct MusicWebCamera: Equatable {
       }
     } catch {
       guard valid() else { return }
-      if !reject(error) { phase = .failed("Couldn’t finish loading the music web.") }
+      if !reject(error) { phase = .failed("Couldn’t finish loading this library view.") }
     }
   }
+  private func accept(_ updated: MusicWebGraph) {
+    graph = updated
+    if let genre, graph.genres[genre].map({ $0.albums.isEmpty && $0.artists.isEmpty }) != false {
+      showGenre(nil)
+    }
+    if let selected, graph.items[selected] == nil { self.selected = nil }
+  }
+
+  private func rebuild(removing removed: Set<String>) async throws -> MusicWebGraph {
+    let previous = graph
+    let changes = replacements
+    let work = Task.detached(priority: .utility) {
+      var result = MusicWebGraph()
+      for id in previous.order where !removed.contains(id) {
+        try Task.checkCancellation()
+        if let record = changes[id] ?? previous.items[id] { result.append(record) }
+      }
+      return result
+    }
+    return try await withTaskCancellationHandler {
+      try await work.value
+    } onCancel: {
+      work.cancel()
+    }
+  }
+
 }
 
 struct MusicWebSeed: Codable {

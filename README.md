@@ -20,11 +20,13 @@ When you reopen Jukebox, it checks your saved sign-in and opens Home. If the ser
 
 Home opens while Jellyfin checks the saved queue. Your saved song stays paused at your last position. For large queues, Play and Next become available as soon as Jellyfin confirms the nearby songs. The Queue fills in as Jukebox checks the remaining tracks. If that check is interrupted, you can retry it from Queue.
 
-## Library Web
+## Library views
 
-In Library, choose Albums or Artists and tap **Web view** beside Grid/List. Drag to explore, pinch to zoom, or use **Fit library** for an overview. Artist portraits connect to the albums that credit them in Jellyfin. Zoom out in Albums to see stacks of covers. Albums without an artist credit are also available.
+In Library, choose Albums or Artists and open the **Library view** menu next to the category tabs. It offers Grid, List, Web and Timeline.
 
-Tap a cover or portrait, then its title to open the existing detail page. The link button lists its connections, and **Web options → Find on map** locates a record by name. Back returns to the same map position. Tapping **Web view** again returns to the previous grid or list.
+**Web** opens on genres. A line between two genres means they share a release or a credited artist. Tap a genre to see its artists and album covers. A shared release appears once in each of its genres, connected to its credited artists. Untagged music is available under **Unclassified**. Drag to explore or pinch to zoom. Tap a node to select it, then tap its artwork to open its details or the link beside it to follow a connection. **Genres** returns to the overview. **Find on map** and **Favorites only** live in the view menu.
+
+**Timeline** puts release years across the screen. Each artist’s bar runs from their earliest to latest dated album in this library. Short ticks mark releases. Tap a tick to open an album or choose among nearby releases. **Undated** opens albums without a release year. Pinch or drag horizontally to explore years, and scroll vertically to move between artists. Back returns to your position.
 
 ## Playlists
 

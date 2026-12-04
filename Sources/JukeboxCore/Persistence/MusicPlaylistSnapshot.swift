@@ -68,9 +68,3 @@ struct MusicPlaylistSnapshot: Codable, Sendable {
     return Restored(playlists: playlists, details: cache)
   }
 }
-
-struct PlaylistSnapshotAccess: Sendable {
-  let storage: LibraryStorage
-  let account: String
-  let lease: UUID
-}

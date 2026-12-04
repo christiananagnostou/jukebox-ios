@@ -43,6 +43,7 @@ private struct ItemDTO: Decodable {
   let albumID: String?
   let albumPrimaryImageTag: String?
   let credits: [MusicCredit]?
+  let albumArtistIDs: [String]?
   let details: MusicDetails?
   let favorite: Bool?
   let hasPlayHistory: Bool
@@ -90,6 +91,7 @@ private struct ItemDTO: Decodable {
       albumID = nil
       albumPrimaryImageTag = nil
       credits = nil
+      albumArtistIDs = nil
       details = nil
       favorite = nil
       hasPlayHistory = false
@@ -180,6 +182,10 @@ private struct ItemDTO: Decodable {
     }
     sortName = try? c.decodeIfPresent(String.self, forKey: .sortName)
     let albumCredits = try c.decodeIfPresent([Credit].self, forKey: .albumArtists) ?? []
+    var albumIDs = Set<String>()
+    albumArtistIDs =
+      kind == "MusicAlbum"
+      ? albumCredits.map(\.id).filter { !$0.isEmpty && albumIDs.insert($0).inserted } : nil
     let trackCredits = try c.decodeIfPresent([Credit].self, forKey: .artistItems) ?? []
     guestIDs = Set(trackCredits.map(\.id)).subtracting(albumCredits.map(\.id))
     let references = albumCredits + trackCredits
@@ -198,7 +204,8 @@ private struct ItemDTO: Decodable {
       imageID: imageTags?["Primary"] != nil ? id : (kind == "MusicArtist" ? nil : albumID),
       imageTag: imageTags?["Primary"] ?? (kind == "MusicArtist" ? nil : albumPrimaryImageTag),
       albumID: albumID,
-      artistCredits: credits, details: details, favorite: favorite, hasLyrics: hasLyrics)
+      artistCredits: credits, albumArtistIDs: albumArtistIDs,
+      details: details, favorite: favorite, hasLyrics: hasLyrics)
   }
 }
 private let playlistDetailsKey = CodingUserInfoKey(rawValue: "playlist-track-details")!
@@ -817,7 +824,10 @@ extension JellyfinClient: MusicCatalogServing {
         value: input.appearancesOnly
           ? "Album,ParentIndexNumber,IndexNumber,SortName" : input.options.sort.field),
       .init(name: "SortOrder", value: input.options.sort.order),
-      .init(name: "Fields", value: "Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio"),
+      .init(
+        name: "Fields",
+        value: "Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio"
+          + (input.includeGenres ? ",Genres" : "")),
       .init(name: "EnableTotalRecordCount", value: "false"),
     ]
     if input.category != .artists, !input.options.years.isAll {

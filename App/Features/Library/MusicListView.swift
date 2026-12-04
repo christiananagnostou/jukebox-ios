@@ -15,6 +15,11 @@ struct MusicListView: View {
   @State private var createPlaylist = false
   @State private var createdPlaylist: MusicPlaylist?
   @State private var playlistPosition: MusicPlaylist.ID?
+  @State private var webDirectory = false
+  private var supportsWeb: Bool {
+    !artist && !showingPlaylists && (browser.category == .artists || browser.category == .albums)
+  }
+  private var showingWeb: Bool { supportsWeb && browser.libraryPresentation != .catalog }
 
   var body: some View {
     BrowseScrollViewport(canvas: libraryBounds) { insets, _ in
@@ -27,6 +32,13 @@ struct MusicListView: View {
           guard browser.scope == owner, browser.metadataIsCurrent else { return }
           openPlaylist(playlist, owner)
         }.id(owner).scrollEdgeEffectStyle(.soft, for: .vertical)
+      } else if showingWeb, let library = browser.authorizedLibrary {
+        let model = browser.webFavoritesOnly ? browser.favoriteMusicWeb : browser.musicWeb
+        MusicWebView(
+          store: store, browser: browser, catalog: model, scope: browser.scope,
+          library: library, insets: insets, open: open, directory: $webDirectory
+        )
+        .id(model.id)
       } else {
         catalog(insets: insets)
       }
@@ -50,10 +62,47 @@ struct MusicListView: View {
               MusicUtilityLabel(title: "New playlist", symbol: "plus")
             }
             .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-          } else {
+          } else if !showingWeb {
             filterButton
           }
-          CatalogLayoutButton(store: store, library: true)
+          if supportsWeb {
+            Menu {
+              Section("Library view") {
+                modeButton(
+                  "Grid", "square.grid.2x2", active: !showingWeb && store.catalogLayout == .grid
+                ) {
+                  browser.libraryPresentation = .catalog
+                  if store.catalogLayout != .grid { store.toggleCatalogLayout() }
+                }
+                modeButton(
+                  "List", "list.bullet", active: !showingWeb && store.catalogLayout == .list
+                ) {
+                  browser.libraryPresentation = .catalog
+                  if store.catalogLayout != .list { store.toggleCatalogLayout() }
+                }
+                modeButton(
+                  "Web", "point.3.connected.trianglepath.dotted",
+                  active: browser.libraryPresentation == .web
+                ) { browser.libraryPresentation = .web }
+                modeButton(
+                  "Timeline", "chart.xyaxis.line", active: browser.libraryPresentation == .timeline
+                ) { browser.libraryPresentation = .timeline }
+              }
+              if showingWeb {
+                Section {
+                  if browser.libraryPresentation == .web {
+                    Button("Find on map", systemImage: "magnifyingglass") { webDirectory = true }
+                  }
+                  Toggle("Favorites only", isOn: $browser.webFavoritesOnly)
+                }
+              }
+            } label: {
+              MusicUtilityLabel(title: "Library view", symbol: viewSymbol)
+            }.accessibilityLabel("Library view").accessibilityValue(viewName)
+              .accessibilityIdentifier("music-layout")
+          } else {
+            CatalogLayoutButton(store: store, library: true)
+          }
         }
       }
     }
@@ -70,6 +119,7 @@ struct MusicListView: View {
       createPlaylist = false
       createdPlaylist = nil
       playlistPosition = nil
+      webDirectory = false
     }
     .onChange(of: browser.category) { _, _ in sheet = nil }
     .sheet(
@@ -95,6 +145,27 @@ struct MusicListView: View {
     .sheet(item: $sheet) { input in
       MusicBrowseSheetView(store: store, browser: browser, input: input)
         .environment(\.layoutDirection, direction)
+    }
+  }
+  private var viewName: String {
+    switch browser.libraryPresentation {
+    case .catalog: store.catalogLayout == .grid ? "Grid" : "List"
+    case .web: "Web"
+    case .timeline: "Timeline"
+    }
+  }
+  private var viewSymbol: String {
+    switch browser.libraryPresentation {
+    case .catalog: store.catalogLayout == .grid ? "square.grid.2x2" : "list.bullet"
+    case .web: "point.3.connected.trianglepath.dotted"
+    case .timeline: "chart.xyaxis.line"
+    }
+  }
+  private func modeButton(
+    _ title: String, _ symbol: String, active: Bool, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Label(title, systemImage: active ? "checkmark" : symbol)
     }
   }
   private func catalog(insets: EdgeInsets) -> some View {

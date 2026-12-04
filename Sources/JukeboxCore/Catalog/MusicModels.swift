@@ -263,6 +263,7 @@ struct MusicItem: Identifiable, Codable, Hashable, Sendable {
   let imageTag: String?
   var albumID: String? = nil
   var artistCredits: [MusicCredit]? = nil
+  var albumArtistIDs: [String]? = nil
   var details: MusicDetails? = nil
   var favorite: Bool? = nil
   var hasLyrics: Bool? = nil
@@ -273,6 +274,7 @@ struct MusicItem: Identifiable, Codable, Hashable, Sendable {
       imageTag: imageTag ?? album.imageTag,
       albumID: albumID ?? album.id,
       artistCredits: artistCredits?.isEmpty == false ? artistCredits : album.artistCredits,
+      albumArtistIDs: albumArtistIDs,
       details: details, favorite: favorite, hasLyrics: hasLyrics)
   }
   static let fixtureAlbum = MusicItem(
@@ -379,6 +381,7 @@ struct CatalogQuery: Equatable, Sendable {
   var genreID: String?
   var ids: [String] = []
   var includeDetails = false
+  var includeGenres = false
   var options = CatalogBrowseOptions()
 }
 struct ArtistAppearancePage {

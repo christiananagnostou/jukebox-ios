@@ -12,6 +12,20 @@ struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
       id: id, title: title, artist: "", album: "", duration: 0, number: 0,
       kind: "Playlist", imageID: id, imageTag: primaryImageTag)
   }
+
+  func sleeveArtwork(from cached: PlaylistContents?) -> [MusicItem] {
+    var result = artworkItem.map { [$0] } ?? []
+    guard let cached, cached.source.id == id else { return result }
+    var albums = Set<String>()
+    for track in cached.tracks.prefix(12) {
+      guard track.kind == "Audio", track.imageTag?.isEmpty == false,
+        albums.insert(track.albumID ?? track.imageID ?? track.id).inserted
+      else { continue }
+      result.append(track)
+      if result.count == 3 { break }
+    }
+    return result
+  }
 }
 
 struct MusicPlaylistIndex {

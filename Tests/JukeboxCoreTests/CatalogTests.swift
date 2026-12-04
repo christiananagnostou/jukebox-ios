@@ -1310,6 +1310,40 @@ final class CatalogTests: XCTestCase {
     browser.retire()
     XCTAssertTrue(browser.window.items.isEmpty)
   }
+  func testLibraryViewsRequestLeanGenreProjectionOnlyForAlbumsAndArtists() async throws {
+    let roots: [String: Any] = [
+      "Items": [
+        ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
+      ]
+    ]
+    let album: [String: Any] = [
+      "Id": "record", "Type": "MusicAlbum", "Name": "Example", "ProductionYear": 1982,
+      "Genres": ["Soul", "Jazz"],
+    ]
+    let http = CatalogHTTP([
+      (200, roots), (200, ["Items": [album]]), (200, ["Items": []]), (200, ["Items": []]),
+      (200, ["Items": []]),
+    ])
+    let api = try client(http)
+    let records = try await api.catalog(
+      CatalogQuery(library: "music", category: .albums, includeGenres: true))
+    XCTAssertEqual(records.first?.details?.genres, ["Soul", "Jazz"])
+    XCTAssertEqual(records.first?.details?.year, 1982)
+    _ = try await api.catalog(
+      CatalogQuery(library: "music", category: .artists, includeGenres: true))
+    _ = try await api.catalog(CatalogQuery(library: "music", category: .songs))
+    let requests = await http.requests
+    let queries = requests.dropFirst().compactMap {
+      URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems
+    }
+    XCTAssertEqual(queries.count, 4)
+    for (index, query) in queries.enumerated() {
+      let fields = Set((query.first { $0.name == "Fields" }?.value ?? "").split(separator: ","))
+      XCTAssertEqual(fields.contains("Genres"), index < 3)
+      XCTAssertFalse(fields.contains("People") || fields.contains("Overview"))
+      XCTAssertTrue(query.contains(.init(name: "ParentId", value: "music")))
+    }
+  }
   func testEveryBrowseSortAndFavoriteMapsToRootedServerQuery() async throws {
     for category in MusicCategory.allCases {
       for sort in CatalogSort.choices(for: category) {
@@ -1583,15 +1617,25 @@ final class CatalogTests: XCTestCase {
     let api = FixtureCatalog(
       source: URL(string: "https://invented.invalid/audio")!, catalogDelay: .milliseconds(40))
     let browser = MusicBrowser(service: api)
+    XCTAssertTrue(browser.awaitingMusicLibrary)
     await browser.start()
+    XCTAssertFalse(browser.awaitingMusicLibrary)
     let ids = (0..<8).map { CatalogFixtures.album($0).id }
+    XCTAssertEqual(browser.recentPhase, .unread)
     let load = Task { await browser.loadRecentAlbums(ids, scope: browser.scope) }
-    try await settle { browser.recentLoadingCount == 6 }
+    try await settle { browser.recentPhase == .fetching(6) }
     XCTAssertTrue(browser.recentAlbums.isEmpty)
     await load.value
     XCTAssertEqual(browser.recentAlbums.map(\.id), Array(ids.prefix(6)))
     XCTAssertFalse(browser.recentAlbums.contains { $0.id == ids[6] })
-    XCTAssertEqual(browser.recentLoadingCount, 0)
+    XCTAssertNil(browser.recentPhase.placeholderCount)
+    XCTAssertEqual(browser.recentPhase, .ready)
+    await browser.loadRecentAlbums(nil, scope: browser.scope)
+    XCTAssertEqual(browser.recentPhase, .failed)
+    XCTAssertEqual(browser.recentAlbums.map(\.id), Array(ids.prefix(6)))
+    await browser.loadRecentAlbums([], scope: browser.scope)
+    XCTAssertEqual(browser.recentPhase, .ready)
+    XCTAssertTrue(browser.recentAlbums.isEmpty)
   }
   @MainActor func testArtistMetadataRetainsTransientButClearsCurrentDenialAndRejectsRetirement()
     async throws
@@ -1730,6 +1774,40 @@ final class CatalogTests: XCTestCase {
     } catch { XCTAssertEqual(error as? ClientError, .forbidden) }
     let paths = await http.requests.map { $0.url!.path }
     XCTAssertEqual(paths, ["/base/UserViews"])
+  }
+  func testMusicWebKeepsAlbumCreditsSeparateFromGuestAndDisplayNames() async throws {
+    let http = CatalogHTTP([
+      (
+        200,
+        [
+          "Items": [
+            ["CollectionType": "music", "Type": "CollectionFolder", "Id": "music", "Name": "Music"]
+          ]
+        ]
+      ),
+      (
+        200,
+        [
+          "Items": [
+            [
+              "Id": "duet", "Type": "MusicAlbum",
+              "AlbumArtists": [
+                ["Id": "one", "Name": "Same"], ["Id": "two", "Name": "Same"],
+                ["Id": "one", "Name": "Same"],
+              ],
+              "ArtistItems": [["Id": "guest", "Name": "Guest"]],
+            ],
+            [
+              "Id": "other", "Type": "MusicAlbum", "AlbumArtist": "Same",
+              "ArtistItems": [["Id": "guest", "Name": "Same"]],
+            ],
+          ]
+        ]
+      ),
+    ])
+    let rows = try await client(http).catalog(CatalogQuery(library: "music"))
+    XCTAssertEqual(rows.map(\.albumArtistIDs), [["one", "two"], []])
+    XCTAssertEqual(rows[0].artistCredits?.map(\.id), ["one", "two", "guest"])
   }
   func testTypedMusicProjectionAndCanonicalMultipleRelationships() async throws {
     let http = CatalogHTTP([

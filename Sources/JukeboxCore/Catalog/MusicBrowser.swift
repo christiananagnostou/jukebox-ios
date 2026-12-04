@@ -164,9 +164,8 @@ import Observation
       if !rejectAuthorization(error) { appearanceFailure = offset }
     }
   }
-  private(set) var recentLoadingCount = 0
+  private(set) var recentPhase = RecentAlbumPhase.unread
   private(set) var recentAlbums: [MusicItem] = []
-  private(set) var recentError: String?
   @ObservationIgnored private var recentRequest = UUID()
   private(set) var shelves: [CatalogShelf: HomeShelfState<MusicItem>] = [:]
   private(set) var homeGenres = HomeShelfState<HomeGenre>(loading: false)
@@ -174,7 +173,34 @@ import Observation
   @ObservationIgnored private var genreRequest = UUID()
   private(set) var playlistIndex = MusicPlaylistIndex()
   private var playlistDetails = PlaylistDetailCache()
-  private let playlistSnapshot: PlaylistSnapshotAccess?
+  private let catalogSnapshot: CatalogSnapshotAccess?
+  private(set) var musicWeb = MusicWebCatalog()
+  private(set) var favoriteMusicWeb = MusicWebCatalog()
+  enum LibraryPresentation { case catalog, web, timeline }
+  var libraryPresentation = LibraryPresentation.catalog
+  var webFavoritesOnly = false
+  func loadMusicWeb(scope owner: UUID, favorites: Bool, first: MusicCategory) async {
+    guard let library = authorizedLibrary, metadataIsCurrent(scope: owner, library: library),
+      !isSearch, artistID == nil, let service
+    else { return }
+    let model = favorites ? favoriteMusicWeb : musicWeb
+    var initial: [MusicItem] = []
+    if !favorites, resultsAreCurrent, category != .songs {
+      if let anchor = window.anchor, let index = window.index(of: anchor) {
+        initial.append(window.items[index])
+      }
+      initial.append(contentsOf: window.items.prefix(40))
+    }
+    await model.load(
+      library: library, favorites: favorites, snapshot: catalogSnapshot,
+      initial: initial, first: first,
+      current: { [weak self] in
+        guard let self, self.metadataIsCurrent(scope: owner, library: library) else { return false }
+        return (favorites ? self.favoriteMusicWeb : self.musicWeb) === model
+      },
+      page: { try await service.catalogPage($0) },
+      reject: { [weak self] in self?.rejectAuthorization($0) == true })
+  }
   @ObservationIgnored private var playlistMutation: UUID?
   @ObservationIgnored private var playlistRestore: Task<Void, Never>?
   @ObservationIgnored private var playlistWrite: Task<Void, Never>?
@@ -183,6 +209,10 @@ import Observation
   @ObservationIgnored private var playlistsUpdated: ContinuousClock.Instant?
   private(set) var scope = UUID() {
     didSet {
+      musicWeb = MusicWebCatalog()
+      favoriteMusicWeb = MusicWebCatalog()
+      libraryPresentation = .catalog
+      webFavoritesOnly = false
       appearanceRequest = UUID()
       appearancesLoading = false
       appearancePage = nil
@@ -370,6 +400,9 @@ import Observation
     searchRecentItems = [:]
   }
   private var started = false
+  var awaitingMusicLibrary: Bool {
+    authorizedLibrary == nil && libraryError == nil && (!started || loadingLibraries)
+  }
   private struct RootAdmission: Sendable {
     let parentScope: UUID
     let acceptedScope: UUID
@@ -383,10 +416,10 @@ import Observation
     service: any MusicCatalogServing,
     isCurrent: @escaping @MainActor () -> Bool = { true },
     preferences: CatalogBrowsePreferences = CatalogBrowsePreferences(),
-    playlistSnapshot: PlaylistSnapshotAccess? = nil
+    catalogSnapshot: CatalogSnapshotAccess? = nil
   ) {
     self.service = service
-    self.playlistSnapshot = playlistSnapshot
+    self.catalogSnapshot = catalogSnapshot
     ownerIsCurrent = isCurrent
     browsePreferences = preferences
   }
@@ -467,9 +500,8 @@ import Observation
             self.shelves = [:]
             self.recentRequest = UUID()
             self.recentAlbums = []
-            self.recentLoadingCount = 0
+            self.recentPhase = .unread
             self.acceptedArtistMetadata = nil
-            self.recentError = nil
           }
         }
         let admission = RootAdmission(
@@ -477,7 +509,7 @@ import Observation
         self.libraries = roots
         let authorized = Set(roots.map(\.id))
         self.updatePlaylistStorage {
-          try await $0.storage.retainPlaylistLibraries(authorized, access: $0)
+          try await $0.storage.retainCatalogLibraries(authorized, access: $0)
         }
         if !removed.isEmpty, let library = self.authorizedLibrary {
           self.restoreSavedPlaylists(library)
@@ -548,9 +580,8 @@ import Observation
     shelves = [:]
     recentRequest = UUID()
     recentAlbums = []
-    recentLoadingCount = 0
+    recentPhase = .unread
     acceptedArtistMetadata = nil
-    recentError = nil
     loadListing()
     if !isSearch { loadDashboard() }
   }
@@ -847,7 +878,7 @@ import Observation
     guard let reason = error as? ClientError, [.unauthorized, .forbidden].contains(reason) else {
       return false
     }
-    updatePlaylistStorage { try await $0.storage.retainPlaylistLibraries([], access: $0) }
+    updatePlaylistStorage { try await $0.storage.retainCatalogLibraries([], access: $0) }
     rootLoad?.cancel()
     rootLoad = nil
     loadingLibraries = false
@@ -862,9 +893,8 @@ import Observation
     shelves = [:]
     recentRequest = UUID()
     recentAlbums = []
-    recentLoadingCount = 0
+    recentPhase = .unread
     acceptedArtistMetadata = nil
-    recentError = nil
     let removed = Set(libraries.map(\.id))
     libraries = []
     libraryID = nil
@@ -874,18 +904,20 @@ import Observation
     authorizationFailed?(reason)
     return true
   }
-  func loadRecentAlbums(_ ids: [String], scope expectedScope: UUID) async {
+  func loadRecentAlbums(_ history: [String]?, scope expectedScope: UUID) async {
     guard scope == expectedScope, let service, let libraryID, ownerIsCurrent() else { return }
     let token = UUID()
     recentRequest = token
-    recentLoadingCount = min(6, Set(ids.prefix(24)).count)
-    guard !ids.isEmpty else {
-      recentAlbums = []
-      recentLoadingCount = 0
-      acceptedArtistMetadata = nil
-      recentError = nil
+    guard let ids = history else {
+      recentPhase = .failed
       return
     }
+    guard !ids.isEmpty else {
+      recentAlbums = []
+      recentPhase = .ready
+      return
+    }
+    recentPhase = .fetching(min(6, Set(ids.prefix(24)).count))
     do {
       let rows = try await service.catalog(
         CatalogQuery(library: libraryID, ids: Array(ids.prefix(24))))
@@ -893,14 +925,12 @@ import Observation
       else { return }
       let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       recentAlbums = Array(ids.compactMap { byID[$0] }.prefix(6))
-      recentLoadingCount = 0
-      recentError = nil
+      recentPhase = .ready
     } catch {
       guard scope == expectedScope, recentRequest == token, ownerIsCurrent(), !Task.isCancelled
       else { return }
       if rejectAuthorization(error) { return }
-      recentLoadingCount = 0
-      recentError = "Recently played couldn’t refresh. Try again."
+      recentPhase = .failed
     }
   }
   func loadDashboard(force: Bool = false) {
@@ -1002,17 +1032,17 @@ import Observation
     }
   }
   private func updatePlaylistStorage(
-    _ change: @escaping @Sendable (PlaylistSnapshotAccess) async throws -> Void
+    _ change: @escaping @Sendable (CatalogSnapshotAccess) async throws -> Void
   ) {
-    guard let playlistSnapshot else { return }
+    guard let catalogSnapshot else { return }
     let previous = playlistWrite
     playlistWrite = Task {
       await previous?.value
-      try? await change(playlistSnapshot)
+      try? await change(catalogSnapshot)
     }
   }
   private func savePlaylistSnapshot(library: String) {
-    guard playlistSnapshot != nil, playlistsUpdated != nil, let items = playlistIndex.items else {
+    guard catalogSnapshot != nil, playlistsUpdated != nil, let items = playlistIndex.items else {
       return
     }
     let details = playlistDetails.verifiedContents
@@ -1021,15 +1051,15 @@ import Observation
     }
   }
   private func restoreSavedPlaylists(_ library: String) {
-    guard let playlistSnapshot else { return }
+    guard let catalogSnapshot else { return }
     let owner = scope
     let pendingWrite = playlistWrite
     playlistIndex.restoring = true
     playlistRestore = Task { [weak self] in
       await pendingWrite?.value
       guard !Task.isCancelled else { return }
-      let saved = try? await playlistSnapshot.storage.savedPlaylists(
-        playlistSnapshot, library: library, scope: owner)
+      let saved = try? await catalogSnapshot.storage.savedPlaylists(
+        catalogSnapshot, library: library, scope: owner)
       guard let self, self.metadataIsCurrent(scope: owner, library: library), !Task.isCancelled
       else { return }
       if let saved, self.playlistIndex.items == nil {
@@ -1336,6 +1366,7 @@ import Observation
   func favoriteChanged(library: String) {
     guard ownerIsCurrent(), service != nil else { return }
     if authorizedLibrary == library {
+      favoriteMusicWeb = MusicWebCatalog()
       let reload = windows[category]?.options.favoritesOnly == true
       for key in windows.keys where windows[key]?.options.favoritesOnly == true {
         windows[key] = nil
@@ -1479,9 +1510,8 @@ import Observation
     shelves = [:]
     recentRequest = UUID()
     recentAlbums = []
-    recentLoadingCount = 0
+    recentPhase = .unread
     acceptedArtistMetadata = nil
-    recentError = nil
     searchText = ""
   }
 }

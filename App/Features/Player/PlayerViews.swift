@@ -374,11 +374,11 @@ private struct PlayerArtistShelf: View {
                   .accessibilityLabel("Open " + album.title)
                   .accessibilityIdentifier("player-album-open-" + album.id)
                   AlbumPlaybackControl(
-                    store: store, browser: nil, album: album,
+                    store: store, browser: nil, album: album, onArtwork: true,
                     acceptedOrigin: presentation.origin,
                     isCurrent: { presentation.isCurrent(store) }
                   )
-                  .padding(6).accessibilityIdentifier("player-album-play-" + album.id)
+                  .accessibilityIdentifier("player-album-play-" + album.id)
                 }.frame(width: 120, height: 120)
                 Text(album.title).font(MusicType.secondary.weight(.medium)).lineLimit(2)
                   .frame(maxWidth: .infinity, alignment: .leading)

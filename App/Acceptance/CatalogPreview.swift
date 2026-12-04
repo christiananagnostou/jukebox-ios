@@ -57,6 +57,14 @@
     }
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
+  #Preview("Library Web — genre neighborhoods") { MusicWebPreview(mode: .web) }
+  #Preview("Library Timeline — horizontal year scrubber") { MusicWebPreview(mode: .timeline) }
+  #Preview("Library Timeline — open year collage") {
+    MusicWebPreview(mode: .timeline, showYear: true)
+  }
+  #Preview("Library Timeline — larger text collage") {
+    MusicWebPreview(mode: .timeline, showYear: true).environment(\.dynamicTypeSize, .accessibility2)
+  }
   #Preview("Shared components — light") {
     MusicComponentGallery().preferredColorScheme(.light)
   }
@@ -66,5 +74,29 @@
   #Preview("Shared components — accessible RTL") {
     MusicComponentGallery().environment(\.dynamicTypeSize, .accessibility3)
       .environment(\.layoutDirection, .rightToLeft)
+  }
+  #Preview("Home waiting for music") {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 28) {
+        ForEach(HomeLayout().visible) { section in
+          VStack(alignment: .leading, spacing: 9) {
+            HomeShelfHeading(section: section, loading: true, canRefresh: false) {}
+            HomeShelfSkeleton(section: section)
+          }
+        }
+      }.padding(.vertical, 12)
+    }.background(MusicUI.canvas)
+  }
+  #Preview("Playlist songs arriving") {
+    VStack(spacing: 0) {
+      ForEach(0..<2) { _ in PlaylistSongSkeleton() }
+      PlaylistSongLayout {
+        CoverArt(data: nil, demo: true)
+      } identity: {
+        MusicIdentityLabel(title: "First light", subtitle: "North Window", context: .inactive)
+      } duration: {
+        MusicDurationLabel(seconds: 184)
+      }
+    }.padding(.horizontal, 16).background(MusicUI.canvas)
   }
 #endif

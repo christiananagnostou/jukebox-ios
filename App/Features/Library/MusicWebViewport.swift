@@ -31,9 +31,8 @@ struct MusicWebViewport: UIViewControllerRepresentable {
 
   final class Controller: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private var input: MusicWebViewport
-    private let scroll = UIScrollView()
+    private let scroll = MusicWebScrollView()
     private let plane = UIView()
-    private let overlay = UIView()
     private let links = CAShapeLayer()
     private let highlighted = CAShapeLayer()
     private var marks: [MusicWebGraph.Key: MusicWebButton] = [:]
@@ -74,14 +73,11 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       scroll.addGestureRecognizer(clear)
       view.addSubview(scroll)
       scroll.addSubview(plane)
-      scroll.addSubview(overlay)
       for shape in [links, highlighted] {
         shape.fillColor = nil
         shape.lineCap = .round
-        overlay.layer.addSublayer(shape)
+        plane.layer.addSublayer(shape)
       }
-      links.lineWidth = 1
-      highlighted.lineWidth = 2
       registerForTraitChanges([
         UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self,
       ]) {
@@ -177,7 +173,7 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       -> Bool
     {
       guard input.selected != nil, let target = touch.view else { return false }
-      return target === overlay || target === plane || target === scroll
+      return target === plane || target === scroll
     }
     @objc private func clearSelection() {
       if input.active() { input.catalog.selected = nil }
@@ -191,10 +187,8 @@ struct MusicWebViewport: UIViewControllerRepresentable {
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
       if !decelerate { layoutMap() }
     }
-    private func project(_ p: CGPoint) -> CGPoint {
-      CGPoint(
-        x: (p.x - world.minX) * scroll.zoomScale - scroll.contentOffset.x,
-        y: (p.y - world.minY) * scroll.zoomScale - scroll.contentOffset.y)
+    private func onPlane(_ point: CGPoint) -> CGPoint {
+      CGPoint(x: point.x - world.minX, y: point.y - world.minY)
     }
     private func redraw() {
       guard !adjusting, !world.isNull, scroll.zoomScale > 0 else { return }
@@ -206,6 +200,10 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         return
       }
       lastOffset = offset
+      if lastZoom != scroll.zoomScale {
+        scroll.accessibilityValue = Double(scroll.zoomScale).formatted(
+          .percent.precision(.fractionLength(0)))
+      }
       lastZoom = scroll.zoomScale
       let z = scroll.zoomScale
       let g = input.catalog.graph
@@ -218,7 +216,6 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       for key in marks.keys where !keep.contains(key) {
         marks.removeValue(forKey: key)?.removeFromSuperview()
       }
-      overlay.frame = scroll.bounds
       let normal = CGMutablePath()
       let bright = CGMutablePath()
       var hubs: [(String, CGPoint)] = []
@@ -232,10 +229,10 @@ struct MusicWebViewport: UIViewControllerRepresentable {
           b = MusicWebButton()
           let key = mark.key
           b.addAction(UIAction { [weak self] _ in self?.choose(key) }, for: .touchUpInside)
-          overlay.addSubview(b)
+          plane.addSubview(b)
           marks[key] = b
         }
-        let p = project(mark.point)
+        let p = onPlane(mark.point)
         let item: MusicItem?
         if case .item(let id) = mark.key { item = g.items[id] } else { item = nil }
         let selected = item?.id != nil && item?.id == input.selected
@@ -243,7 +240,8 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         let side = min(78, max(44, (major ? 64 : 48) * (z < 0.66 ? 0.87 : sqrt(z))))
         b.update(
           mark: mark, store: input.store, origin: input.origin, side: side, selected: selected)
-        b.frame.origin = CGPoint(x: p.x - b.bounds.midX, y: p.y - side / 2)
+        b.transform = CGAffineTransform(scaleX: 1 / z, y: 1 / z)
+        b.center = CGPoint(x: p.x, y: p.y + (b.bounds.height - side) / (2 * z))
         if selected {
           selectedLabel = b
         } else if major {
@@ -257,7 +255,7 @@ struct MusicWebViewport: UIViewControllerRepresentable {
               keep.contains(.item(id)) || item.id == input.selected || id == input.selected
             else { continue }
             addLink(
-              from: p, to: project(point), path: selected || id == input.selected ? bright : normal)
+              from: p, to: onPlane(point), path: selected || id == input.selected ? bright : normal)
           }
         } else if let id = g.artist(for: mark.key) {
           hubs.append((id, p))
@@ -267,7 +265,7 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       if let selectedLabel { labels.insert(selectedLabel, at: 0) }
       let artFrames = labels.map(\.artBounds)
       for b in labels {
-        let rect = b.labelBounds.insetBy(dx: -2, dy: -1)
+        let rect = b.labelBounds.insetBy(dx: -2 / z, dy: -1 / z)
         let visible =
           !acceptedLabels.contains(where: rect.intersects)
           && !artFrames.contains(where: rect.intersects)
@@ -281,6 +279,8 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       }
       CATransaction.begin()
       CATransaction.setDisableActions(true)
+      links.lineWidth = 1 / z
+      highlighted.lineWidth = 2 / z
       links.strokeColor =
         UIColor.secondaryLabel.withAlphaComponent(input.selected == nil ? 0.5 : 0.24).resolvedColor(
           with: traitCollection
@@ -316,5 +316,11 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         redraw()
       }
     }
+  }
+}
+
+private final class MusicWebScrollView: UIScrollView {
+  override func touchesShouldCancel(in view: UIView) -> Bool {
+    view is MusicWebButton || super.touchesShouldCancel(in: view)
   }
 }

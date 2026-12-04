@@ -76,10 +76,11 @@ final class MusicWebButton: UIButton {
     }
   }
   var labelBounds: CGRect {
-    caption.frame.insetBy(dx: max(0, (bounds.width - captionWidth) / 2), dy: 0).offsetBy(
-      dx: frame.minX, dy: frame.minY)
+    convert(
+      caption.frame.insetBy(dx: max(0, (bounds.width - captionWidth) / 2), dy: 0),
+      to: superview)
   }
-  var artBounds: CGRect { art.frame.offsetBy(dx: frame.minX, dy: frame.minY) }
+  var artBounds: CGRect { convert(art.frame, to: superview) }
   func showLabel(_ visible: Bool) { caption.isHidden = !visible }
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
     art.frame.contains(point) || (!caption.isHidden && caption.frame.contains(point))

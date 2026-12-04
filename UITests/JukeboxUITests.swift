@@ -1630,8 +1630,16 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(app.buttons["music-web-open"].label.contains(album.label))
     capture("library-web-shared-album", app: app)
     let originalSize = album.frame.width
-    map.pinch(withScale: 4, velocity: 3)
+    app.buttons["music-web-in"].tap()
     XCTAssertGreaterThan(album.frame.width, originalSize + 1)
+    app.buttons["music-web-out"].tap()
+    XCTAssertEqual(album.frame.width, originalSize, accuracy: 1)
+    let previousZoom = map.value as? String
+    map.pinch(withScale: 4, velocity: 3)
+    XCTAssertGreaterThan(
+      album.frame.width, originalSize + 1,
+      "Pinch changed map zoom from \(previousZoom ?? "unknown") to \(map.value as? String ?? "unknown")"
+    )
     let afterPinch = album.frame
     let drag = map.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
     drag.press(

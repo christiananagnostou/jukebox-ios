@@ -2029,8 +2029,7 @@ import XCTest
     try await wait { driver.starts == 1 }
     driver.sampledPausePosition = 9.125
     let occurrence = store.current?.id
-    try FileManager.default.removeItem(at: directory)
-    try Data([0]).write(to: directory)
+    let blockedQueue = try await storage.blockQueueWritesForTest(account: old.id)
     await store.activate(old)
     XCTAssertEqual(store.active?.id, old.id)
     XCTAssertEqual(store.current?.id, occurrence)
@@ -2039,8 +2038,7 @@ import XCTest
     XCTAssertEqual(store.phase, .paused)
     XCTAssertTrue(store.error?.hasPrefix("Saving queue:") == true)
     XCTAssertFalse(store.error?.contains(directory.path) == true)
-    try FileManager.default.removeItem(at: directory)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try FileManager.default.removeItem(at: blockedQueue)
     await store.activate(old)
     XCTAssertEqual(store.current?.id, occurrence)
     XCTAssertEqual(store.queue.position, 9.125, accuracy: 0.05)

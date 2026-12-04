@@ -1613,6 +1613,19 @@ final class JukeboxUITests: XCTestCase {
     result.tap()
     let album = app.buttons["music-web-item-fixture-album-2"]
     XCTAssertTrue(album.waitForExistence(timeout: 5))
+    let nodeFrames = map.buttons.allElementsBoundByIndex.map(\.frame)
+    let gap = try XCTUnwrap(
+      (0..<20).map { index in
+        map.coordinate(
+          withNormalizedOffset: CGVector(
+            dx: 0.12 + CGFloat(index % 5) * 0.18, dy: 0.31 + CGFloat(index / 5) * 0.10))
+      }.first { point in
+        !nodeFrames.contains { $0.insetBy(dx: -2, dy: -2).contains(point.screenPoint) }
+      })
+    gap.tap()
+    XCTAssertFalse(app.buttons["music-web-open"].exists)
+    album.tap()
+    XCTAssertTrue(app.buttons["music-web-open"].label.contains(album.label))
     let originalSize = album.frame.width
     map.pinch(withScale: 1.35, velocity: 1)
     XCTAssertGreaterThan(album.frame.width, originalSize + 1)
@@ -1642,10 +1655,20 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(app.scrollViews["artist-scroll"].waitForExistence(timeout: 6))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     app.buttons["music-web-fit"].tap()
-    XCTAssertTrue(
-      app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "music-web-group-"))
-        .firstMatch.waitForExistence(timeout: 4))
+    let groups = map.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "music-web-group-"))
+    XCTAssertTrue(groups.firstMatch.waitForExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["music-web-open"].exists)
     capture("library-web-overview", app: app)
+    let stack = try XCTUnwrap(
+      groups.allElementsBoundByIndex.filter(\.isHittable).min {
+        abs($0.frame.midX - map.frame.midX) < abs($1.frame.midX - map.frame.midX)
+      })
+    let groupID = stack.identifier
+    let groupWidth = stack.frame.width
+    stack.tap()
+    let sameGroup = map.buttons[groupID]
+    XCTAssertTrue(!sameGroup.exists || abs(sameGroup.frame.width - groupWidth) > 1)
     app.buttons["music-category-Songs"].tap()
     XCTAssertFalse(app.buttons["music-web-toggle"].exists)
     app.buttons["music-category-Artists"].tap()

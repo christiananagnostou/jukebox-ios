@@ -77,7 +77,10 @@ struct MusicWebView: View {
     HStack(spacing: 0) {
       tool("Zoom out", "minus", "out") { command = .init(movement: .zoom(1 / 1.5)) }
       tool("Zoom in", "plus", "in") { command = .init(movement: .zoom(1.5)) }
-      tool("Fit library", "viewfinder", "fit") { command = .init(movement: .fit) }
+      tool("Fit library", "viewfinder", "fit") {
+        catalog.selected = nil
+        command = .init(movement: .fit)
+      }
     }.modifier(BrowseControlGlass())
   }
   private func tool(_ label: String, _ symbol: String, _ id: String, action: @escaping () -> Void)

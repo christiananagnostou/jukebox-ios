@@ -29,7 +29,7 @@ struct MusicWebViewport: UIViewControllerRepresentable {
     controller.update(self)
   }
 
-  final class Controller: UIViewController, UIScrollViewDelegate {
+  final class Controller: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private var input: MusicWebViewport
     private let scroll = UIScrollView()
     private let plane = UIView()
@@ -68,6 +68,10 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       scroll.minimumZoomScale = 0.0001
       scroll.bouncesZoom = true
       scroll.scrollsToTop = false
+      let clear = UITapGestureRecognizer(target: self, action: #selector(clearSelection))
+      clear.delegate = self
+      clear.cancelsTouchesInView = false
+      scroll.addGestureRecognizer(clear)
       view.addSubview(scroll)
       scroll.addSubview(plane)
       scroll.addSubview(overlay)
@@ -169,6 +173,15 @@ struct MusicWebViewport: UIViewControllerRepresentable {
           y: (y - world.minY) * z - centerOnScreen.y), animated: false)
     }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { plane }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch)
+      -> Bool
+    {
+      guard input.selected != nil, let target = touch.view else { return false }
+      return target === overlay || target === plane || target === scroll
+    }
+    @objc private func clearSelection() {
+      if input.active() { input.catalog.selected = nil }
+    }
     func scrollViewDidScroll(_ scrollView: UIScrollView) { redraw() }
     func scrollViewDidZoom(_ scrollView: UIScrollView) { redraw() }
     func scrollViewDidEndZooming(
@@ -210,6 +223,7 @@ struct MusicWebViewport: UIViewControllerRepresentable {
       let bright = CGMutablePath()
       var hubs: [(String, CGPoint)] = []
       var labels: [MusicWebButton] = []
+      var selectedLabel: MusicWebButton?
       for mark in visible {
         let b: MusicWebButton
         if let existing = marks[mark.key] {
@@ -230,7 +244,13 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         b.update(
           mark: mark, store: input.store, origin: input.origin, side: side, selected: selected)
         b.frame.origin = CGPoint(x: p.x - b.bounds.midX, y: p.y - side / 2)
-        if selected || major { labels.insert(b, at: 0) } else { labels.append(b) }
+        if selected {
+          selectedLabel = b
+        } else if major {
+          labels.insert(b, at: 0)
+        } else {
+          labels.append(b)
+        }
         if let item, item.kind == "MusicAlbum" {
           for id in item.albumArtistIDs ?? [] {
             guard let point = g.point(for: id),
@@ -244,6 +264,7 @@ struct MusicWebViewport: UIViewControllerRepresentable {
         }
       }
       var acceptedLabels: [CGRect] = []
+      if let selectedLabel { labels.insert(selectedLabel, at: 0) }
       let artFrames = labels.map(\.artBounds)
       for b in labels {
         let rect = b.labelBounds.insetBy(dx: -2, dy: -1)

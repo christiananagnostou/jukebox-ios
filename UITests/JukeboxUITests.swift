@@ -1381,6 +1381,7 @@ final class JukeboxUITests: XCTestCase {
       ) { _ in }
       XCTAssertEqual(restored.offset, baseline.offset, accuracy: 3)
     }
+    let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.isHittable)
     XCTAssertEqual(toggle.label, "Play")
   }

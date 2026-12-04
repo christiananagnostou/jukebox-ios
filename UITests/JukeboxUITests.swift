@@ -1324,8 +1324,7 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertEqual(field.value as? String, "First light")
   }
 
-  @MainActor func testLibraryScrollsUnderBarsAndRestoresSongAfterGridList() throws {
-    let app = launchMutedPlaylistFixture()
+  @MainActor private func loadPausedFixtureAlbum(_ app: XCUIApplication) {
     let play = app.buttons["Play The quiet hours"]
     revealInBrowse(play, app: app)
     XCTAssertTrue(play.waitForExistence(timeout: 8))
@@ -1333,6 +1332,11 @@ final class JukeboxUITests: XCTestCase {
     let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
     if toggle.label == "Pause" { toggle.tap() }
+  }
+
+  @MainActor func testLibraryScrollsUnderBarsAndRestoresSongAfterGridList() throws {
+    let app = launchMutedPlaylistFixture()
+    loadPausedFixtureAlbum(app)
     app.tabBars.buttons["Library"].tap()
     let songs = app.buttons["music-category-Songs"]
     songs.tap()
@@ -1686,6 +1690,29 @@ final class JukeboxUITests: XCTestCase {
     app.buttons["music-web-toggle"].tap()
     XCTAssertFalse(map.exists)
     XCTAssertTrue(app.buttons["music-layout"].exists)
+  }
+
+  @MainActor func testLibraryWebControlsStayAboveTheMiniPlayer() throws {
+    let app = launchMutedPlaylistFixture()
+    loadPausedFixtureAlbum(app)
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Artists"].tap()
+    app.buttons["music-web-toggle"].tap()
+    app.buttons["music-web-options"].tap()
+    app.buttons["Find on map"].tap()
+    let artist = app.buttons["music-web-find-fixture-artist-2"]
+    XCTAssertTrue(artist.waitForExistence(timeout: 5))
+    artist.tap()
+    let open = app.buttons["music-web-open"]
+    XCTAssertTrue(open.waitForExistence(timeout: 5))
+    let fit = app.buttons["music-web-fit"]
+    let mini = app.buttons["Open now playing"]
+    let map = app.scrollViews["music-web-map"]
+    XCTAssertTrue(open.isHittable && fit.isHittable && mini.isHittable)
+    XCTAssertLessThanOrEqual(max(open.frame.maxY, fit.frame.maxY), mini.frame.minY + 1)
+    XCTAssertEqual(map.frame.minY, app.frame.minY, accuracy: 1)
+    XCTAssertEqual(map.frame.maxY, app.frame.maxY, accuracy: 1)
+    capture("library-web-artist-and-mini-player", app: app)
   }
 
   @MainActor func testLibraryWebReturnsToTheSameScrolledAlbumList() throws {

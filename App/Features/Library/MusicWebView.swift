@@ -112,7 +112,7 @@ struct MusicWebView: View {
         "Open " + (artist ? "artist " : "album ") + item.title
       )
       .accessibilityIdentifier("music-web-open")
-      if !ids.isEmpty {
+      if ids.contains(where: { catalog.graph.items[$0] != nil }) {
         tool("Browse connections", "link", "connections") { relatedTo = item }
       }
     }.modifier(BrowseControlGlass())

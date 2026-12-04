@@ -1613,21 +1613,24 @@ final class JukeboxUITests: XCTestCase {
     result.tap()
     let album = app.buttons["music-web-item-fixture-album-2"]
     XCTAssertTrue(album.waitForExistence(timeout: 5))
+    let mapFrame = map.frame
     let nodeFrames = map.buttons.allElementsBoundByIndex.map(\.frame)
     let gap = try XCTUnwrap(
       (0..<20).map { index in
-        map.coordinate(
-          withNormalizedOffset: CGVector(
-            dx: 0.12 + CGFloat(index % 5) * 0.18, dy: 0.31 + CGFloat(index / 5) * 0.10))
-      }.first { point in
-        !nodeFrames.contains { $0.insetBy(dx: -2, dy: -2).contains(point.screenPoint) }
+        CGVector(dx: 0.12 + CGFloat(index % 5) * 0.18, dy: 0.31 + CGFloat(index / 5) * 0.10)
+      }.first { offset in
+        let point = CGPoint(
+          x: mapFrame.minX + mapFrame.width * offset.dx,
+          y: mapFrame.minY + mapFrame.height * offset.dy)
+        return !nodeFrames.contains { $0.insetBy(dx: -2, dy: -2).contains(point) }
       })
-    gap.tap()
+    map.coordinate(withNormalizedOffset: gap).tap()
     XCTAssertFalse(app.buttons["music-web-open"].exists)
     album.tap()
     XCTAssertTrue(app.buttons["music-web-open"].label.contains(album.label))
+    capture("library-web-shared-album", app: app)
     let originalSize = album.frame.width
-    map.pinch(withScale: 1.35, velocity: 1)
+    map.pinch(withScale: 4, velocity: 3)
     XCTAssertGreaterThan(album.frame.width, originalSize + 1)
     let afterPinch = album.frame
     let drag = map.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
@@ -1637,7 +1640,6 @@ final class JukeboxUITests: XCTestCase {
     let before = album.frame
     XCTAssertFalse(before.isEmpty)
     XCTAssertGreaterThan(abs(before.midX - afterPinch.midX), 8)
-    capture("library-web-shared-album", app: app)
     app.buttons["music-web-open"].tap()
     XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 6))
     app.navigationBars.buttons["Back"].firstMatch.tap()

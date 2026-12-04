@@ -291,23 +291,107 @@ extension MusicWebTests {
     }
     let timeline = try MusicReleaseTimeline(graph)
     XCTAssertEqual(timeline.range, 1990...2005)
-    let a = try XCTUnwrap(timeline.rows.first { $0.id == .artist("a") })
-    XCTAssertEqual(a.span, 1990...2005)
-    XCTAssertEqual(a.visibleYears(1989...1991).flatMap(\.albums).map(\.id), ["first", "shared"])
-    XCTAssertTrue(a.visibleYears(1991...2003).isEmpty)
-    let b = try XCTUnwrap(timeline.rows.first { $0.id == .artist("b") })
-    XCTAssertEqual(b.span, 1990...1990)
-    XCTAssertEqual(b.undated.map(\.id), ["undated"])
-    XCTAssertEqual(timeline.rows.last?.id, .uncredited)
-    XCTAssertNil(timeline.rows.last?.span)
-    let range = 1900...2020
-    let axis = MusicYearAxis.fit(range, width: 320)
-    let anchor = axis.year(at: 210, width: 320)
-    let zoomed = axis.transformed(scale: 4, from: 210, to: 215, width: 320, range: range)
-    XCTAssertEqual(zoomed.x(anchor, width: 320), 215, accuracy: 0.001)
-    XCTAssertEqual(
-      zoomed.x(1999, width: 320) - zoomed.x(1998, width: 320), axis.pointsPerYear * 4,
-      accuracy: 0.001)
-    XCTAssertGreaterThanOrEqual(Double(axis.labelStride) * axis.pointsPerYear, 48)
+    XCTAssertEqual(timeline.artistSpans, ["a": 1990...2005, "b": 1990...1990])
+    XCTAssertEqual(timeline.populated, [.year(1990), .year(2005), .undated])
+    XCTAssertEqual(timeline.albums(in: .year(1990)).map(\.id), ["first", "shared"])
+    XCTAssertEqual(timeline.albums(in: .undated).map(\.id), ["undated", "unknown"])
+    XCTAssertEqual(timeline.initial, .period(.year(2005)))
+    XCTAssertEqual(timeline.count(expanding: nil), 17)
+    XCTAssertEqual(timeline.year(at: 0.6, expanding: nil), 1990.6)
+    XCTAssertEqual(timeline.year(at: 1.6, expanding: .year(1990)), 1990)
+    XCTAssertEqual(timeline.year(at: 2.6, expanding: .year(1990)), 1990.6)
+    XCTAssertEqual(timeline.year(at: 18, expanding: .undated), 2005)
+    XCTAssertEqual(timeline.album(at: .period(.year(2005)))?.id, "later")
+    XCTAssertNil(timeline.album(at: .period(.year(1990))))
+    XCTAssertNil(timeline.album(at: .period(.year(1995))))
+    XCTAssertEqual(timeline.period(of: .album("shared")), .year(1990))
+    XCTAssertEqual(timeline.adjacentRelease(to: .year(1991), forward: false), .year(1990))
+    XCTAssertEqual(timeline.adjacentRelease(to: .year(1990), forward: true), .year(2005))
+    XCTAssertEqual(timeline.adjacentRelease(to: .year(2005), forward: true), .undated)
+    XCTAssertEqual(timeline.adjacentRelease(to: .undated, forward: false), .year(2005))
+    XCTAssertNil(timeline.adjacentRelease(to: .undated, forward: true))
+    XCTAssertNil(timeline.adjacentRelease(to: .year(1990), forward: false))
+    for open: MusicReleaseTimeline.Period? in [nil, .year(1990), .undated] {
+      for ordinal in 0..<timeline.count(expanding: open) {
+        let stop = try XCTUnwrap(timeline.stop(at: ordinal, expanding: open))
+        XCTAssertEqual(timeline.index(of: stop, expanding: open), ordinal)
+      }
+      XCTAssertNil(timeline.stop(at: timeline.count(expanding: open), expanding: open))
+    }
+    XCTAssertEqual(timeline.stop(at: 2, expanding: .year(1990)), .album("shared"))
+    XCTAssertEqual(timeline.stop(at: 3, expanding: .year(1990)), .period(.year(1991)))
+    XCTAssertEqual(timeline.index(of: .album("shared"), expanding: nil), 0)
+    XCTAssertEqual(timeline.stop(at: 18, expanding: .undated), .album("unknown"))
+    XCTAssertNil(timeline.index(of: .album("missing"), expanding: nil))
+  }
+
+  func testEntirelyUndatedAndEmptyTimelinesUseNoInventedYears() throws {
+    var graph = MusicWebGraph()
+    let empty = try MusicReleaseTimeline(graph)
+    XCTAssertNil(empty.initial)
+    XCTAssertEqual(empty.count(expanding: nil), 0)
+    graph.append(item("first", artists: []))
+    let single = try MusicReleaseTimeline(graph)
+    XCTAssertNil(single.range)
+    XCTAssertEqual(single.initial, .period(.undated))
+    XCTAssertEqual(single.album(at: .period(.undated))?.id, "first")
+    graph.append(item("second", artists: []))
+    let multiple = try MusicReleaseTimeline(graph)
+    XCTAssertEqual(multiple.count(expanding: .undated), 3)
+    XCTAssertEqual(multiple.stop(at: 2, expanding: .undated), .album("second"))
+  }
+
+  func testCrowdedYearAndPinchKeepTheAlbumUnderTheFinger() throws {
+    var graph = MusicWebGraph()
+    for n in 0..<2000 {
+      var album = item("record-\(n)", artists: ["a"])
+      album.details = MusicDetails(year: 2001)
+      graph.append(album)
+    }
+    let timeline = try MusicReleaseTimeline(graph)
+    XCTAssertEqual(timeline.count(expanding: nil), 1)
+    XCTAssertEqual(timeline.count(expanding: .year(2001)), 2001)
+    let last = try XCTUnwrap(timeline.stop(at: 2000, expanding: .year(2001)))
+    XCTAssertEqual(timeline.index(of: last, expanding: .year(2001)), 2000)
+    XCTAssertEqual(timeline.index(of: last, expanding: nil), 0)
+    let original = MusicTimelinePosition.offset(anchoring: 1200.25, at: 90, width: 375, spacing: 84)
+    let anchor = (original + 90 - 375.0 / 2) / 84
+    let zoom = MusicTimelinePosition.spacing(84 * 1.5)
+    let offset = MusicTimelinePosition.offset(anchoring: anchor, at: 110, width: 375, spacing: zoom)
+    XCTAssertEqual(anchor * zoom + 375.0 / 2 - offset, 110, accuracy: 0.001)
+    XCTAssertEqual(MusicTimelinePosition.spacing(0), 12)
+    XCTAssertEqual(MusicTimelinePosition.spacing(2000), 180)
+  }
+
+  func testHapticLandsExactlyAtTheRulerMarkFromEitherSide() {
+    var haptics = MusicTimelineHaptics()
+    haptics.begin(at: 1989.1)
+    XCTAssertNil(haptics.cross(1989.55, at: 1))
+    XCTAssertNil(haptics.cross(1989.99, at: 2))
+    XCTAssertEqual(haptics.cross(1990, at: 3), .decade)
+    XCTAssertNil(haptics.cross(1990.04, at: 4))
+    XCTAssertEqual(haptics.cross(1989.98, at: 5), .decade)
+    XCTAssertNil(haptics.cross(1989.05, at: 6))
+    XCTAssertEqual(haptics.cross(1988.99, at: 7), .year)
+  }
+
+  func testTimelineHapticsPrioritizeDecadesInBothDirectionsAndCoalesceFastSwipes() {
+    var haptics = MusicTimelineHaptics()
+    haptics.begin(at: 1987)
+    XCTAssertNil(haptics.cross(1987, at: 1))
+    XCTAssertEqual(haptics.cross(1988, at: 1.01), .year)
+    XCTAssertNil(haptics.cross(1989, at: 1.02))
+    XCTAssertEqual(haptics.cross(1990, at: 1.03), .decade)
+    XCTAssertNil(haptics.cross(1991, at: 1.04))
+    XCTAssertEqual(haptics.cross(2003, at: 1.20), .decade)
+    XCTAssertEqual(haptics.cross(2000, at: 1.40), .decade)
+    XCTAssertEqual(haptics.cross(1999, at: 1.60), .year)
+    XCTAssertEqual(haptics.cross(1997, at: 1.80), .year)
+    XCTAssertEqual(haptics.cross(1989, at: 2), .decade)
+    XCTAssertNil(haptics.cross(1970, at: 2.01))
+    XCTAssertNil(haptics.cross(nil, at: 2.20))
+    XCTAssertNil(haptics.cross(1987, at: 2.40))
+    haptics.begin(at: 2020)
+    XCTAssertNil(haptics.cross(2020, at: 2.6))
   }
 }

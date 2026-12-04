@@ -1764,59 +1764,105 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertEqual(restored.frame.minY, y, accuracy: 3)
   }
 
-  @MainActor func testLibraryTimelineZoomsOnlyYearsAndReturnsToTheSameArtist() throws {
+  @MainActor func testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight() throws {
     let app = launchMutedPlaylistFixture()
-    app.tabBars.buttons["Library"].tap()
+    let library = app.tabBars.buttons["Library"]
+    XCTAssertTrue(library.waitForExistence(timeout: 8))
+    library.tap()
     chooseBrowseLayout(app, "Timeline")
-    let timeline = app.scrollViews["music-timeline"]
-    XCTAssertTrue(timeline.waitForExistence(timeout: 8))
-    let ruler = app.descendants(matching: .any)["music-timeline-ruler"].firstMatch
-    let mira = app.buttons["music-timeline-artist-fixture-artist-1"]
-    XCTAssertTrue(mira.waitForExistence(timeout: 5))
-    let before = mira.frame
-    func years() throws -> ClosedRange<Int> {
-      let value = try XCTUnwrap(ruler.value as? String, ruler.debugDescription)
-      let ends = value.components(separatedBy: " to ").compactMap(Int.init)
-      XCTAssertEqual(ends.count, 2, value)
-      return try XCTUnwrap(ends.first)...XCTUnwrap(ends.last)
+    let rail = app.collectionViews["music-timeline"]
+    XCTAssertTrue(rail.waitForExistence(timeout: 8))
+    let focus = app.staticTexts["timeline-focus"]
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
+    let previous = app.buttons["music-timeline-previous"]
+    previous.tap()
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
+    let initialFrame = rail.frame
+    func year(_ y: Int) -> XCUIElement {
+      rail.descendants(matching: .any)["timeline-year-" + String(y)].firstMatch
     }
-    let full = try years()
-    capture("library-timeline-years", app: app)
-    timeline.pinch(withScale: 2.3, velocity: 2)
-    let zoomed = try years()
-    XCTAssertLessThan(zoomed.count, full.count)
-    let drag = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.42))
-    drag.press(
-      forDuration: 0.1, thenDragTo: drag.withOffset(CGVector(dx: -75, dy: 0)), withVelocity: .slow,
-      thenHoldForDuration: 0.1)
-    XCTAssertGreaterThan(try years().lowerBound, zoomed.lowerBound)
-    XCTAssertEqual(mira.frame.midY, before.midY, accuracy: 2)
-    XCTAssertEqual(mira.frame.height, before.height, accuracy: 1)
-    app.buttons["music-timeline-fit"].tap()
-    let first = app.buttons["music-timeline-tick-fixture-album-1"].firstMatch
-    XCTAssertTrue(first.waitForExistence(timeout: 3))
-    first.tap()
-    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
+    let previousYear = year(2016)
+    let initialSpacing = year(2017).frame.midX - previousYear.frame.midX
+    XCTAssertGreaterThan(initialSpacing, 40)
+    rail.pinch(withScale: 1.65, velocity: 2)
+    let zoomedSpacing = year(2017).frame.midX - previousYear.frame.midX
+    XCTAssertGreaterThan(zoomedSpacing, initialSpacing * 1.15)
+    app.buttons["music-timeline-out"].tap()
+    let lower = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.72))
+    let upper = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.22))
+    let beforeVertical = focus.label
+    let markerY = previousYear.frame.midY
+    lower.press(
+      forDuration: 0.12, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.20)
+    XCTAssertEqual(focus.label, beforeVertical)
+    XCTAssertFalse(
+      app.buttons["timeline-collapse"].exists, "A vertical drag must not activate a year")
+    XCTAssertEqual(previousYear.frame.midY, markerY, accuracy: 1)
+    let left = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: 0.48))
+    let right = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.48))
+    left.press(forDuration: 0.12, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.20)
+    XCTAssertLessThan(try XCTUnwrap(Int(focus.label)), try XCTUnwrap(Int(beforeVertical)))
+    XCTAssertEqual(rail.frame.minY, initialFrame.minY, accuracy: 1)
+    XCTAssertEqual(rail.frame.height, initialFrame.height, accuracy: 1)
+    capture("timeline-release-years", app: app)
+  }
+
+  @MainActor func testTimelineExpandsReleasesOnTheSameRailAndRestoresAlbumAfterBack() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let library = app.tabBars.buttons["Library"]
+    XCTAssertTrue(library.waitForExistence(timeout: 8))
+    library.tap()
+    chooseBrowseLayout(app, "Timeline")
+    let rail = app.collectionViews["music-timeline"]
+    XCTAssertTrue(rail.waitForExistence(timeout: 8))
+    let focus = app.staticTexts["timeline-focus"]
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
+    app.buttons["music-timeline-previous"].tap()
+    app.buttons["music-timeline-previous"].tap()
+    let year = rail.descendants(matching: .any)["timeline-year-2016"].firstMatch
+    XCTAssertTrue(year.waitForExistence(timeout: 3))
+    year.tap()
+    let collapse = app.buttons["timeline-collapse"]
+    XCTAssertTrue(collapse.waitForExistence(timeout: 3))
+    XCTAssertFalse(app.sheets.firstMatch.exists)
+    let records = rail.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "timeline-album-"))
+    let candidates = records.allElementsBoundByIndex.filter {
+      $0.isHittable
+        && rail.frame.insetBy(dx: 12, dy: 0).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+    }
+    XCTAssertGreaterThan(candidates.count, 1)
+    let next = try XCTUnwrap(candidates.last)
+    let id = next.identifier
+    let title = next.label
+    next.tap()
+    let heading = app.staticTexts["album-heading"]
+    XCTAssertTrue(heading.waitForExistence(timeout: 5))
+    XCTAssertEqual(heading.label, title)
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(mira.waitForExistence(timeout: 5))
-    XCTAssertEqual(mira.frame.midY, before.midY, accuracy: 2)
-    XCTAssertEqual(mira.frame.height, before.height, accuracy: 1)
-    let clusters = app.buttons.matching(
-      NSPredicate(
-        format: "identifier BEGINSWITH %@ AND value ENDSWITH %@", "music-timeline-tick-", " albums")
-    )
-    let cluster = try XCTUnwrap(clusters.allElementsBoundByIndex.first(where: \.isHittable))
-    cluster.tap()
-    let choices = app.buttons.matching(
-      NSPredicate(format: "identifier BEGINSWITH %@", "music-timeline-album-"))
-    XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 4))
-    XCTAssertGreaterThan(choices.count, 1)
-    choices.firstMatch.tap()
-    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
+    let chosen = rail.descendants(matching: .any)[id].firstMatch
+    XCTAssertTrue(chosen.waitForExistence(timeout: 5))
+    XCTAssertEqual(chosen.frame.midX, rail.frame.midX, accuracy: 2)
+    XCTAssertEqual(focus.label, "2016")
+    XCTAssertEqual(app.buttons["timeline-open-album"].label, title)
+    capture("timeline-year-expanded", app: app)
+    let artist = app.buttons["timeline-artist"]
+    XCTAssertTrue(artist.isHittable)
+    artist.tap()
+    XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(mira.waitForExistence(timeout: 5))
-    let category = app.buttons["music-category-Albums"]
-    XCTAssertEqual(category.frame.midY, app.buttons["music-layout"].frame.midY, accuracy: 2)
+    XCTAssertTrue(chosen.waitForExistence(timeout: 5))
+    XCTAssertEqual(chosen.frame.midX, rail.frame.midX, accuracy: 2)
+    collapse.tap()
+    XCTAssertFalse(collapse.exists)
+    XCTAssertTrue(year.isHittable)
+    app.buttons["music-timeline-next"].tap()
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
+    app.buttons["music-timeline-next"].tap()
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 3))
+    app.buttons["music-timeline-next"].tap()
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "Undated", timeout: 3))
+    XCTAssertTrue(app.buttons["timeline-open-album"].isHittable)
   }
 
   @MainActor func testLibraryHubHeaderMenusAndIndependentScopes() throws {

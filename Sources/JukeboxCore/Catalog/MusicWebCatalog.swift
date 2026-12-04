@@ -20,7 +20,7 @@ struct MusicWebCamera: Equatable {
   private(set) var neighborhoodRevision = -1
   @ObservationIgnored private var cameras: [MusicWebGenre: MusicWebCamera] = [:]
   @ObservationIgnored private var overviewCamera: MusicWebCamera?
-  var yearAxis: MusicYearAxis?
+  @ObservationIgnored var timelinePosition = MusicTimelinePosition()
   private(set) var timeline: MusicReleaseTimeline?
   @ObservationIgnored private var timelineRevision = -1
   func prepareTimeline() async {
@@ -37,7 +37,6 @@ struct MusicWebCamera: Equatable {
     timelineRevision = version
     timeline = result
   }
-  var timelineAnchor: MusicReleaseTimeline.Credit?
   var selected: String?
 
   func showGenre(_ next: MusicWebGenre?) {

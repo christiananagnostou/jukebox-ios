@@ -27,7 +27,9 @@ struct MusicWebView: View {
     ZStack {
       MusicUI.canvas
       if timeline && !catalog.graph.isEmpty {
-        MusicTimelineView(catalog: catalog, insets: insets, open: openCurrent)
+        MusicTimelineView(
+          catalog: catalog, store: store, origin: store.playbackOrigin(library: library),
+          insets: insets, open: openCurrent)
       } else if !catalog.graph.isEmpty && (catalog.genre == nil || catalog.neighborhood != nil) {
         MusicWebViewport(
           catalog: catalog, local: catalog.neighborhood,

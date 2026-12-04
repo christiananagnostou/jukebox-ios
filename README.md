@@ -26,7 +26,7 @@ In Library, choose Albums or Artists and open the **Library view** menu next to 
 
 **Web** opens on genres. A line between two genres means they share a release or a credited artist. Tap a genre to see its artists and album covers. A shared release appears once in each of its genres, connected to its credited artists. Untagged music is available under **Unclassified**. Drag to explore or pinch to zoom. Tap a node to select it, then tap its artwork to open its details or the link beside it to follow a connection. **Genres** returns to the overview. **Find on map** and **Favorites only** live in the view menu.
 
-**Timeline** puts release years across the screen. Each artist’s bar runs from their earliest to latest dated album in this library. Short ticks mark releases. Tap a tick to open an album or choose among nearby releases. **Undated** opens albums without a release year. Pinch or drag horizontally to explore years, and scroll vertically to move between artists. Back returns to your position.
+**Timeline** places every album on one horizontal release calendar. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Use the arrows to skip to the next year with releases. Tap a stack to spread that year’s albums along the same line, or open **Undated** at the end for albums with no release year. A selected album highlights its artist’s release span. Opening an album or artist and going Back restores your position.
 
 ## Playlists
 

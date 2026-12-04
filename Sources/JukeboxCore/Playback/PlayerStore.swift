@@ -756,14 +756,14 @@ import Observation
     let account = connection.id
     let generation = epoch
     let snapshot = storageLease.map {
-      PlaylistSnapshotAccess(storage: storage, account: account, lease: $0)
+      CatalogSnapshotAccess(storage: storage, account: account, lease: $0)
     }
     let model = MusicBrowser(
       service: service,
       isCurrent: { [weak self] in
         guard let self, self.epoch == generation else { return false }
         return self.active?.id == account
-      }, preferences: preferences, playlistSnapshot: snapshot)
+      }, preferences: preferences, catalogSnapshot: snapshot)
     model.preferencesChanged = { [weak self] value in
       guard let self, self.epoch == generation, self.active?.id == account,
         let lease = self.storageLease

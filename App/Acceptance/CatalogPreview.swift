@@ -57,6 +57,9 @@
     }
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
+  #Preview("Library Web — shared album") {
+    MusicWebPreview()
+  }
   #Preview("Shared components — light") {
     MusicComponentGallery().preferredColorScheme(.light)
   }

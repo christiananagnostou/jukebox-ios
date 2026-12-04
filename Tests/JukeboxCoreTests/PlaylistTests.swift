@@ -719,7 +719,7 @@ import XCTest
       let lease = await storage.lease(account: account)
       let browser = MusicBrowser(
         service: try client(http, manifests: true),
-        playlistSnapshot: .init(storage: storage, account: account, lease: lease))
+        catalogSnapshot: .init(storage: storage, account: account, lease: lease))
       await browser.start()
       return browser
     }
@@ -781,13 +781,13 @@ import XCTest
     defer { try? FileManager.default.removeItem(at: directory) }
     let storage = try LibraryStorage(directory: directory)
     let account = String(repeating: "a", count: 64)
-    let access = PlaylistSnapshotAccess(
+    let access = CatalogSnapshotAccess(
       storage: storage, account: account, lease: await storage.lease(account: account))
     try await storage.savePlaylists([], details: [], access: access, library: "music")
     let file = directory.appendingPathComponent(account + ".playlists/music.plist")
     try Data("incomplete write".utf8).write(to: file)
     let browser = MusicBrowser(
-      service: try client(parentHTTP(verified: true), manifests: true), playlistSnapshot: access)
+      service: try client(parentHTTP(verified: true), manifests: true), catalogSnapshot: access)
     await browser.start()
     await browser.loadPlaylistIndex(scope: browser.scope)
     XCTAssertNil(browser.playlistIndex.error)
@@ -803,9 +803,9 @@ import XCTest
     for storage in [LibraryStorage(), try LibraryStorage(directory: directory)] {
       let account = String(repeating: "a", count: 64)
       let other = String(repeating: "b", count: 64)
-      let access = PlaylistSnapshotAccess(
+      let access = CatalogSnapshotAccess(
         storage: storage, account: account, lease: await storage.lease(account: account))
-      let foreign = PlaylistSnapshotAccess(
+      let foreign = CatalogSnapshotAccess(
         storage: storage, account: other, lease: await storage.lease(account: other))
       let list = MusicPlaylist(id: "mix", title: "Invented", songCount: 3, primaryImageTag: "art")
       let scope = UUID()
@@ -818,10 +818,10 @@ import XCTest
       let otherRoot = try await storage.savedPlaylists(access, library: "two", scope: scope)
       XCTAssertNil(outside)
       XCTAssertEqual(otherRoot?.playlists, [])
-      try await storage.retainPlaylistLibraries(["one"], access: access)
+      try await storage.retainCatalogLibraries(["one"], access: access)
       let removedRoot = try await storage.savedPlaylists(access, library: "two", scope: scope)
       XCTAssertNil(removedRoot)
-      let latest = PlaylistSnapshotAccess(
+      let latest = CatalogSnapshotAccess(
         storage: storage, account: account, lease: await storage.lease(account: account))
       try await storage.clearPlaylists(access, library: "one")
       try await storage.savePlaylists([], details: [], access: access, library: "one")
@@ -830,7 +830,7 @@ import XCTest
         owned?.details.contents(for: list.id)?.tracks.map(\.id), details.tracks.map(\.id))
       XCTAssertNil(owned?.details.contents(for: list.id, freshAt: .now))
       try await storage.retire(account: account, erase: true)
-      let signedIn = PlaylistSnapshotAccess(
+      let signedIn = CatalogSnapshotAccess(
         storage: storage, account: account, lease: await storage.lease(account: account))
       let loggedOut = try await storage.savedPlaylists(signedIn, library: "one", scope: scope)
       XCTAssertNil(loggedOut)

@@ -20,6 +20,12 @@ When you reopen Jukebox, it checks your saved sign-in and opens Home. If the ser
 
 Home opens while Jellyfin checks the saved queue. Your saved song stays paused at your last position. For large queues, Play and Next become available as soon as Jellyfin confirms the nearby songs. The Queue fills in as Jukebox checks the remaining tracks. If that check is interrupted, you can retry it from Queue.
 
+## Library Web
+
+In Library, choose Albums or Artists and tap **Web view** beside Grid/List. Drag to explore, pinch to zoom, or use **Fit library** for an overview. Artist portraits connect to the albums that credit them in Jellyfin. Zoom out in Albums to see stacks of covers. Albums without an artist credit are also available.
+
+Tap a cover or portrait, then its title to open the existing detail page. The link button lists its connections, and **Web options → Find on map** locates a record by name. Back returns to the same map position. Tapping **Web view** again returns to the previous grid or list.
+
 ## Playlists
 
 Jukebox uses your signed-in account’s playlist permissions. It can create private playlists, edit songs and their order, change covers, and manage sharing on playlists you own. A shared editor can make the changes Jellyfin permits.

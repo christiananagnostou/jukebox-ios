@@ -199,6 +199,9 @@ enum CatalogFixtures {
             MusicCredit(id: "fixture-artist-1", name: artists[1]),
           ]
           : [MusicCredit(id: "fixture-artist-\(artist)", name: artists[artist])],
+      albumArtistIDs: (index == 2 ? [2, 3] : index == 3 ? [3] : [artist]).map {
+        "fixture-artist-\($0)"
+      },
       details: MusicDetails(
         year: broadYears && index == 124
           ? 1700

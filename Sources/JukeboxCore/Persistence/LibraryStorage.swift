@@ -1,6 +1,12 @@
 import Darwin
 import Foundation
 
+struct CatalogSnapshotAccess: Sendable {
+  let storage: LibraryStorage
+  let account: String
+  let lease: UUID
+}
+
 actor LibraryStorage {
   private var revisions: [String: UInt64] = [:]
   private var leases: [String: UUID] = [:]
@@ -83,16 +89,16 @@ actor LibraryStorage {
     return state
   }
   func erase(account: String) throws {
-    let playlistDirectory = try playlistDirectory(account)
+    let catalogDirectory = try catalogDirectory(account)
     if let memory {
-      for url in memory.keys where url.deletingLastPathComponent() == playlistDirectory {
+      for url in memory.keys where url.deletingLastPathComponent() == catalogDirectory {
         self.memory?[url] = nil
       }
     }
     var failure: Error?
     for url in [
       try path(account), try browsePath(account), try searchPath(account), try recentPath(account),
-      playlistDirectory,
+      catalogDirectory,
     ] {
       if memory != nil {
         memory![url] = nil
@@ -249,18 +255,42 @@ actor LibraryStorage {
     try write(value, to: browsePath(account))
     browseRevisions[account] = revision
   }
-  private func playlistDirectory(_ account: String) throws -> URL {
+  private func catalogDirectory(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("playlists")
       .appendingPathComponent("", isDirectory: true)
   }
-  private func playlistFile(_ access: PlaylistSnapshotAccess, library: String) throws -> URL? {
+  private func catalogFile(_ access: CatalogSnapshotAccess, library: String, suffix: String) throws
+    -> URL?
+  {
     guard leases[access.account] == access.lease, musicIdentifier(library) else { return nil }
-    return try playlistDirectory(access.account).appendingPathComponent(library + ".plist")
+    return try catalogDirectory(access.account).appendingPathComponent(library + "." + suffix)
   }
-  func savedPlaylists(_ access: PlaylistSnapshotAccess, library: String, scope: UUID) throws
+  func savedMusicWeb(_ access: CatalogSnapshotAccess, library: String) throws -> [MusicItem]? {
+    guard
+      let url = try catalogFile(access, library: library, suffix: "web"),
+      let data = try boundedData(url, maximum: MusicWebSeed.byteLimit)
+    else { return nil }
+    return try PropertyListDecoder().decode(MusicWebSeed.self, from: data).accepted(for: library)
+  }
+  func saveMusicWeb(_ items: [MusicItem], access: CatalogSnapshotAccess, library: String) throws {
+    guard
+      let url = try catalogFile(access, library: library, suffix: "web"),
+      items.count <= MusicWebSeed.limit
+    else { return }
+    let encoder = PropertyListEncoder()
+    encoder.outputFormat = .binary
+    let data = try encoder.encode(MusicWebSeed(version: 1, library: library, items: items))
+    guard data.count <= MusicWebSeed.byteLimit else {
+      try removeCatalogFile(url)
+      return
+    }
+    try prepareCatalogFolder(for: url)
+    try writeData(data, to: url)
+  }
+  func savedPlaylists(_ access: CatalogSnapshotAccess, library: String, scope: UUID) throws
     -> MusicPlaylistSnapshot.Restored?
   {
-    guard let url = try playlistFile(access, library: library),
+    guard let url = try catalogFile(access, library: library, suffix: "plist"),
       let data = try boundedData(url, maximum: MusicPlaylistSnapshot.byteLimit)
     else { return nil }
     let snapshot = try PropertyListDecoder().decode(MusicPlaylistSnapshot.self, from: data)
@@ -268,9 +298,9 @@ actor LibraryStorage {
   }
   func savePlaylists(
     _ playlists: [MusicPlaylist], details: [PlaylistContents],
-    access: PlaylistSnapshotAccess, library: String
+    access: CatalogSnapshotAccess, library: String
   ) throws {
-    guard let url = try playlistFile(access, library: library) else { return }
+    guard let url = try catalogFile(access, library: library, suffix: "plist") else { return }
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
     func encoded(_ details: [PlaylistContents]) throws -> Data? {
@@ -282,9 +312,13 @@ actor LibraryStorage {
       return data.count <= MusicPlaylistSnapshot.byteLimit ? data : nil
     }
     guard let data = try encoded(details) ?? (details.isEmpty ? nil : encoded([])) else {
-      try removePlaylistFile(url)
+      try removeCatalogFile(url)
       return
     }
+    try prepareCatalogFolder(for: url)
+    try writeData(data, to: url)
+  }
+  private func prepareCatalogFolder(for url: URL) throws {
     if memory == nil {
       var folder = url.deletingLastPathComponent()
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -292,21 +326,22 @@ actor LibraryStorage {
       attributes.isExcludedFromBackup = true
       try folder.setResourceValues(attributes)
     }
-    try writeData(data, to: url)
   }
-  private func removePlaylistFile(_ url: URL) throws {
+  private func removeCatalogFile(_ url: URL) throws {
     if memory != nil {
       memory?[url] = nil
     } else if FileManager.default.fileExists(atPath: url.path) {
       try FileManager.default.removeItem(at: url)
     }
   }
-  func clearPlaylists(_ access: PlaylistSnapshotAccess, library: String) throws {
-    if let url = try playlistFile(access, library: library) { try removePlaylistFile(url) }
+  func clearPlaylists(_ access: CatalogSnapshotAccess, library: String) throws {
+    if let url = try catalogFile(access, library: library, suffix: "plist") {
+      try removeCatalogFile(url)
+    }
   }
-  func retainPlaylistLibraries(_ ids: Set<String>, access: PlaylistSnapshotAccess) throws {
+  func retainCatalogLibraries(_ ids: Set<String>, access: CatalogSnapshotAccess) throws {
     guard leases[access.account] == access.lease else { return }
-    let folder = try playlistDirectory(access.account)
+    let folder = try catalogDirectory(access.account)
     let urls: [URL]
     if let memory {
       urls = memory.keys.filter { $0.deletingLastPathComponent() == folder }
@@ -316,10 +351,10 @@ actor LibraryStorage {
         at: folder, includingPropertiesForKeys: nil)
     }
     for url in urls
-    where url.pathExtension == "plist"
+    where ["plist", "web"].contains(url.pathExtension)
       && !ids.contains(url.deletingPathExtension().lastPathComponent)
     {
-      try removePlaylistFile(url)
+      try removeCatalogFile(url)
     }
   }
   func connections() throws -> [Connection] {

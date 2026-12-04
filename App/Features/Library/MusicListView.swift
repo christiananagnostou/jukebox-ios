@@ -15,6 +15,11 @@ struct MusicListView: View {
   @State private var createPlaylist = false
   @State private var createdPlaylist: MusicPlaylist?
   @State private var playlistPosition: MusicPlaylist.ID?
+  @State private var webDirectory = false
+  private var supportsWeb: Bool {
+    !artist && !showingPlaylists && (browser.category == .artists || browser.category == .albums)
+  }
+  private var showingWeb: Bool { supportsWeb && browser.showingMusicWeb }
 
   var body: some View {
     BrowseScrollViewport(canvas: libraryBounds) { insets, _ in
@@ -27,6 +32,13 @@ struct MusicListView: View {
           guard browser.scope == owner, browser.metadataIsCurrent else { return }
           openPlaylist(playlist, owner)
         }.id(owner).scrollEdgeEffectStyle(.soft, for: .vertical)
+      } else if showingWeb, let library = browser.authorizedLibrary {
+        let model = browser.webFavoritesOnly ? browser.favoriteMusicWeb : browser.musicWeb
+        MusicWebView(
+          store: store, browser: browser, catalog: model, scope: browser.scope,
+          library: library, insets: insets, open: open, directory: $webDirectory
+        )
+        .id(model.id)
       } else {
         catalog(insets: insets)
       }
@@ -50,10 +62,42 @@ struct MusicListView: View {
               MusicUtilityLabel(title: "New playlist", symbol: "plus")
             }
             .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
+          } else if showingWeb {
+            Menu {
+              Picker("Music on the map", selection: $browser.webFavoritesOnly) {
+                Text("All music").tag(false)
+                Text("Favorites only").tag(true)
+              }
+              Button("Find on map", systemImage: "magnifyingglass") { webDirectory = true }
+            } label: {
+              MusicUtilityLabel(title: "Web options", symbol: "slider.horizontal.3")
+            }.accessibilityIdentifier("music-web-options")
           } else {
             filterButton
           }
-          CatalogLayoutButton(store: store, library: true)
+          if showingWeb {
+            Button {
+              browser.showingMusicWeb = false
+            } label: {
+              MusicUtilityLabel(
+                title: "Return to " + (store.catalogLayout == .grid ? "Grid" : "List"),
+                symbol: store.catalogLayout == .grid ? "square.grid.2x2" : "list.bullet")
+            }.accessibilityIdentifier("music-layout")
+          } else {
+            CatalogLayoutButton(store: store, library: true)
+          }
+          if supportsWeb {
+            Button {
+              browser.showingMusicWeb.toggle()
+            } label: {
+              MusicUtilityLabel(title: "Web view", symbol: "point.3.connected.trianglepath.dotted")
+                .background {
+                  if showingWeb { Circle().fill(MusicUI.tint.opacity(0.16)).padding(4) }
+                }
+            }.accessibilityAddTraits(showingWeb ? [.isSelected] : [])
+              .accessibilityIdentifier("music-web-toggle")
+              .disabled(browser.authorizedLibrary == nil)
+          }
         }
       }
     }
@@ -70,6 +114,7 @@ struct MusicListView: View {
       createPlaylist = false
       createdPlaylist = nil
       playlistPosition = nil
+      webDirectory = false
     }
     .onChange(of: browser.category) { _, _ in sheet = nil }
     .sheet(

@@ -5,6 +5,16 @@
 	};
 	objectVersion = 56;
 	objects = {
+2169007BB83AE085882B5A19 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Catalog/MusicWebGraph.swift"; sourceTree = "<group>"; };
+3E95D68770883911CA8025D4 = { isa = PBXBuildFile; fileRef = 2169007BB83AE085882B5A19; };
+7C4748769C69D23FA6BD2B3A = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Catalog/MusicWebCatalog.swift"; sourceTree = "<group>"; };
+1B8B5C5EF9D3E1D4D2ED64A7 = { isa = PBXBuildFile; fileRef = 7C4748769C69D23FA6BD2B3A; };
+8654C850556C70D53B122663 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Library/MusicWebView.swift"; sourceTree = "<group>"; };
+DFD99DD7D6206BB612CF3CC1 = { isa = PBXBuildFile; fileRef = 8654C850556C70D53B122663; };
+80EB2230641313276CC6FCFC = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Library/MusicWebViewport.swift"; sourceTree = "<group>"; };
+EE66404D225CF033A0A7D5B9 = { isa = PBXBuildFile; fileRef = 80EB2230641313276CC6FCFC; };
+5C45728A26524268B02AEB59 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Library/MusicWebButton.swift"; sourceTree = "<group>"; };
+A64D0B0E9AAA9698444BEC83 = { isa = PBXBuildFile; fileRef = 5C45728A26524268B02AEB59; };
 2DD33F5788E547C692007438 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Acceptance/QueueResumeAcceptance.swift"; sourceTree = "<group>"; };
 AB544959CD1235ACD0CCC1E6 = { isa = PBXBuildFile; fileRef = 2DD33F5788E547C692007438; };
 06DFC44C9F21E39F19B39296 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Connection/SignInPage.swift"; sourceTree = "<group>"; };
@@ -230,6 +240,11 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				2169007BB83AE085882B5A19,
+				7C4748769C69D23FA6BD2B3A,
+				8654C850556C70D53B122663,
+				80EB2230641313276CC6FCFC,
+				5C45728A26524268B02AEB59,
 				2DD33F5788E547C692007438,
 				06DFC44C9F21E39F19B39296,
 				19937FEC85BE9BD1E8A4DAD3,
@@ -412,6 +427,11 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3E95D68770883911CA8025D4,
+				1B8B5C5EF9D3E1D4D2ED64A7,
+				DFD99DD7D6206BB612CF3CC1,
+				EE66404D225CF033A0A7D5B9,
+				A64D0B0E9AAA9698444BEC83,
 				AB544959CD1235ACD0CCC1E6,
 				22A8FCF139744B583C83DF22,
 				EC8E31007F30464DDD4DDF83,

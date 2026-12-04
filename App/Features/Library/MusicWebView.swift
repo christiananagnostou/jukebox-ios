@@ -203,6 +203,7 @@ private struct MusicWebDirectory: View {
 #if DEBUG
   struct MusicWebPreview: View {
     let mode: MusicBrowser.LibraryPresentation
+    var showYear = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
@@ -222,8 +223,14 @@ private struct MusicWebDirectory: View {
         await browser.start()
         browser.libraryPresentation = mode
         browser.musicWeb.seed(
-          (0..<12).map(CatalogFixtures.album) + (0..<4).map(CatalogFixtures.artist))
-
+          (0..<(showYear ? 100 : 12)).map(CatalogFixtures.album)
+            + (0..<4).map(CatalogFixtures.artist))
+        if showYear {
+          let year = MusicReleaseTimeline.Period.year(2016)
+          browser.musicWeb.timelinePosition.period = year
+          browser.musicWeb.timelineCollage = MusicTimelineCollage(
+            period: year, albumID: "fixture-album-18")
+        }
       }
     }
   }

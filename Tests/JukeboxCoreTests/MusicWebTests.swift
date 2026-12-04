@@ -295,53 +295,48 @@ extension MusicWebTests {
     XCTAssertEqual(timeline.populated, [.year(1990), .year(2005), .undated])
     XCTAssertEqual(timeline.albums(in: .year(1990)).map(\.id), ["first", "shared"])
     XCTAssertEqual(timeline.albums(in: .undated).map(\.id), ["undated", "unknown"])
-    XCTAssertEqual(timeline.initial, .period(.year(2005)))
-    XCTAssertEqual(timeline.count(expanding: nil), 17)
-    XCTAssertEqual(timeline.year(at: 0.6, expanding: nil), 1990.6)
-    XCTAssertEqual(timeline.year(at: 1.6, expanding: .year(1990)), 1990)
-    XCTAssertEqual(timeline.year(at: 2.6, expanding: .year(1990)), 1990.6)
-    XCTAssertEqual(timeline.year(at: 18, expanding: .undated), 2005)
-    XCTAssertEqual(timeline.album(at: .period(.year(2005)))?.id, "later")
-    XCTAssertNil(timeline.album(at: .period(.year(1990))))
-    XCTAssertNil(timeline.album(at: .period(.year(1995))))
-    XCTAssertEqual(timeline.period(of: .album("shared")), .year(1990))
+    XCTAssertEqual(timeline.initial, .year(2005))
+    XCTAssertEqual(timeline.count, 17)
+    XCTAssertEqual(timeline.year(at: 0.6), 1990.6)
+    XCTAssertEqual(timeline.year(at: 2.6), 1992.6)
+    XCTAssertEqual(timeline.year(at: 18), 2005)
+    XCTAssertEqual(timeline.albumIndex("shared", in: .year(1990)), 1)
+    XCTAssertNil(timeline.albumIndex("shared", in: .year(1991)))
+    XCTAssertNil(timeline.albumIndex("missing", in: .undated))
+    XCTAssertEqual(timeline.albumIndex("unknown", in: .undated), 1)
     XCTAssertEqual(timeline.adjacentRelease(to: .year(1991), forward: false), .year(1990))
     XCTAssertEqual(timeline.adjacentRelease(to: .year(1990), forward: true), .year(2005))
     XCTAssertEqual(timeline.adjacentRelease(to: .year(2005), forward: true), .undated)
     XCTAssertEqual(timeline.adjacentRelease(to: .undated, forward: false), .year(2005))
     XCTAssertNil(timeline.adjacentRelease(to: .undated, forward: true))
     XCTAssertNil(timeline.adjacentRelease(to: .year(1990), forward: false))
-    for open: MusicReleaseTimeline.Period? in [nil, .year(1990), .undated] {
-      for ordinal in 0..<timeline.count(expanding: open) {
-        let stop = try XCTUnwrap(timeline.stop(at: ordinal, expanding: open))
-        XCTAssertEqual(timeline.index(of: stop, expanding: open), ordinal)
-      }
-      XCTAssertNil(timeline.stop(at: timeline.count(expanding: open), expanding: open))
+    for ordinal in 0..<timeline.count {
+      let period = try XCTUnwrap(timeline.period(at: ordinal))
+      XCTAssertEqual(timeline.index(of: period), ordinal)
     }
-    XCTAssertEqual(timeline.stop(at: 2, expanding: .year(1990)), .album("shared"))
-    XCTAssertEqual(timeline.stop(at: 3, expanding: .year(1990)), .period(.year(1991)))
-    XCTAssertEqual(timeline.index(of: .album("shared"), expanding: nil), 0)
-    XCTAssertEqual(timeline.stop(at: 18, expanding: .undated), .album("unknown"))
-    XCTAssertNil(timeline.index(of: .album("missing"), expanding: nil))
+    XCTAssertEqual(timeline.index(of: .year(1991)), 1)
+    XCTAssertNil(timeline.period(at: timeline.count))
+    XCTAssertNil(timeline.period(at: -1))
+    XCTAssertNil(timeline.index(of: .year(1989)))
   }
 
   func testEntirelyUndatedAndEmptyTimelinesUseNoInventedYears() throws {
     var graph = MusicWebGraph()
     let empty = try MusicReleaseTimeline(graph)
     XCTAssertNil(empty.initial)
-    XCTAssertEqual(empty.count(expanding: nil), 0)
+    XCTAssertEqual(empty.count, 0)
     graph.append(item("first", artists: []))
     let single = try MusicReleaseTimeline(graph)
     XCTAssertNil(single.range)
-    XCTAssertEqual(single.initial, .period(.undated))
-    XCTAssertEqual(single.album(at: .period(.undated))?.id, "first")
+    XCTAssertEqual(single.initial, .undated)
+    XCTAssertEqual(single.albums(in: .undated).first?.id, "first")
     graph.append(item("second", artists: []))
     let multiple = try MusicReleaseTimeline(graph)
-    XCTAssertEqual(multiple.count(expanding: .undated), 3)
-    XCTAssertEqual(multiple.stop(at: 2, expanding: .undated), .album("second"))
+    XCTAssertEqual(multiple.count, 1)
+    XCTAssertEqual(multiple.albumIndex("second", in: .undated), 1)
   }
 
-  func testCrowdedYearAndPinchKeepTheAlbumUnderTheFinger() throws {
+  func testCrowdedYearOccupiesOneStopAndPinchKeepsTheYearUnderTheFinger() throws {
     var graph = MusicWebGraph()
     for n in 0..<2000 {
       var album = item("record-\(n)", artists: ["a"])
@@ -349,11 +344,11 @@ extension MusicWebTests {
       graph.append(album)
     }
     let timeline = try MusicReleaseTimeline(graph)
-    XCTAssertEqual(timeline.count(expanding: nil), 1)
-    XCTAssertEqual(timeline.count(expanding: .year(2001)), 2001)
-    let last = try XCTUnwrap(timeline.stop(at: 2000, expanding: .year(2001)))
-    XCTAssertEqual(timeline.index(of: last, expanding: .year(2001)), 2000)
-    XCTAssertEqual(timeline.index(of: last, expanding: nil), 0)
+    XCTAssertEqual(timeline.count, 1)
+    XCTAssertEqual(timeline.period(at: 0), .year(2001))
+    let last = try XCTUnwrap(timeline.albums(in: .year(2001)).last)
+    XCTAssertEqual(timeline.albumIndex(last.id, in: .year(2001)), 1999)
+    XCTAssertNil(timeline.period(at: 1))
     let original = MusicTimelinePosition.offset(anchoring: 1200.25, at: 90, width: 375, spacing: 84)
     let anchor = (original + 90 - 375.0 / 2) / 84
     let zoom = MusicTimelinePosition.spacing(84 * 1.5)
@@ -361,6 +356,81 @@ extension MusicWebTests {
     XCTAssertEqual(anchor * zoom + 375.0 / 2 - offset, 110, accuracy: 0.001)
     XCTAssertEqual(MusicTimelinePosition.spacing(0), 12)
     XCTAssertEqual(MusicTimelinePosition.spacing(2000), 180)
+  }
+
+  @MainActor func testCollageTracksTheAlbumIdentityWhileMoreReleasesArrive() async throws {
+    let model = MusicWebCatalog()
+    let period = MusicReleaseTimeline.Period.year(2000)
+    func release(_ id: String) -> MusicItem {
+      var album = item(id, artists: [])
+      album.details = MusicDetails(year: 2000)
+      return album
+    }
+    model.seed([release("b"), release("c")])
+    await model.prepareTimeline()
+    model.timelinePosition = MusicTimelinePosition(period: period, fraction: -0.25, spacing: 73)
+    model.timelineCollage = MusicTimelineCollage(period: period, albumID: "c")
+    model.seed([release("a")])
+    await model.prepareTimeline()
+    XCTAssertEqual(model.timeline?.albumIndex("c", in: period), 2)
+    XCTAssertEqual(model.timelineCollage?.albumID, "c")
+    XCTAssertEqual(model.timelinePosition.period, period)
+    XCTAssertEqual(model.timelinePosition.fraction, -0.25)
+    XCTAssertEqual(model.timelinePosition.spacing, 73)
+    await model.load(
+      library: "fixture", favorites: false, snapshot: nil, initial: [], first: .albums,
+      current: { true },
+      page: { q in
+        q.category == .albums
+          ? CatalogPage(items: [release("a"), release("b")], rawCount: 2)
+          : CatalogPage(items: [], rawCount: 0)
+      }, reject: { _ in false })
+    await model.prepareTimeline()
+    XCTAssertEqual(model.timelineCollage, MusicTimelineCollage(period: period, albumID: "a"))
+  }
+
+  func testCollageFitsOnePageOnBothSidesOfAnUnobstructedRuler() {
+    for count in [2, 3, 5, 6] {
+      let layout = MusicTimelinePageLayout(
+        size: CGSize(width: 375, height: 300), count: count, largeText: false)
+      XCTAssertEqual(layout.pages, 1)
+      let frames = (0..<count).map(layout.frame(for:))
+      let screen = CGRect(origin: .zero, size: layout.size)
+      XCTAssertTrue(frames.contains { $0.maxY <= layout.ruler.lowerBound })
+      XCTAssertTrue(frames.contains { $0.minY >= layout.ruler.upperBound })
+      XCTAssertGreaterThanOrEqual(layout.ruler.upperBound - layout.ruler.lowerBound, 44)
+      for (i, frame) in frames.enumerated() {
+        XCTAssertTrue(screen.contains(frame))
+        XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
+        XCTAssertTrue(
+          frame.maxY <= layout.ruler.lowerBound || frame.minY >= layout.ruler.upperBound)
+        XCTAssertTrue(frames.dropFirst(i + 1).allSatisfy { !$0.intersects(frame) })
+      }
+    }
+  }
+
+  func testAlbumPagesRemainHorizontalAndOnlyVisiblePagesRequestLayout() {
+    for (size, largeType) in [
+      (CGSize(width: 375, height: 300), false), (CGSize(width: 393, height: 320), true),
+      (CGSize(width: 667, height: 140), false), (CGSize(width: 834, height: 550), false),
+    ] {
+      let layout = MusicTimelinePageLayout(size: size, count: 7790, largeText: largeType)
+      let last = layout.pages - 1
+      XCTAssertEqual(layout.albums(on: last).last, 7789)
+      XCTAssertEqual(layout.albums(on: last + 1).count, 0)
+      for page in [0, 1, last] {
+        let viewport = CGRect(
+          x: CGFloat(page) * size.width, y: 0, width: size.width, height: size.height)
+        XCTAssertEqual(layout.visibleAlbums(in: viewport), layout.albums(on: page))
+        for i in layout.albums(on: page) {
+          let frame = layout.frame(for: i)
+          XCTAssertTrue(viewport.contains(frame))
+          XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
+        }
+      }
+      let swipe = CGRect(x: size.width * 1.5, y: 0, width: size.width, height: size.height)
+      XCTAssertEqual(layout.visibleAlbums(in: swipe).count, 2 * layout.capacity)
+    }
   }
 
   func testHapticLandsExactlyAtTheRulerMarkFromEitherSide() {

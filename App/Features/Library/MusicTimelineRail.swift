@@ -5,8 +5,7 @@ struct MusicTimelineCommand: Identifiable {
   enum Action {
     case zoom(CGFloat)
     case go(MusicReleaseTimeline.Period)
-    case expand(MusicReleaseTimeline.Period)
-    case collapse
+    case page(Int)
   }
   let id = UUID()
   let action: Action
@@ -14,19 +13,16 @@ struct MusicTimelineCommand: Identifiable {
 }
 
 struct MusicTimelineRail: UIViewControllerRepresentable {
-  struct Selection: Equatable {
-    let stop: MusicReleaseTimeline.Stop
-    let expanded: MusicReleaseTimeline.Period?
-  }
-
-  static let rulerHeightFraction: CGFloat = 0.67
   let timeline: MusicReleaseTimeline
   let catalog: MusicWebCatalog
   let store: PlayerStore
   let origin: PlaybackOrigin?
   let span: ClosedRange<Int>?
+  let collage: MusicTimelineCollage?
+  let reducedMotion: Bool
+  let largeText: Bool
   let command: MusicTimelineCommand?
-  let focus: (Selection) -> Void
+  let focus: (MusicReleaseTimeline.Period) -> Void
   let open: (MusicItem) -> Void
 
   func makeUIViewController(context: Context) -> Controller { Controller(self) }
@@ -47,10 +43,11 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
     private var resizing = false
     private var viewport = CGSize.zero
     private var rendered: MusicReleaseTimeline?
-    private var expanded: MusicReleaseTimeline.Period?
+    private var albumCollage: TimelineAlbumCollage?
+    private var retiring: TimelineAlbumCollage?
     private var lastCommand: UUID?
     private var pinchAnchor: (index: Double, spacing: CGFloat)?
-    private var selected: Selection?
+    private var selected: MusicReleaseTimeline.Period?
 
     init(_ input: MusicTimelineRail) {
       self.input = input
@@ -97,43 +94,48 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
     private func applyLayout() {
       let size = view.bounds.size
       guard !resizing, size.width > 0, size.height > 0 else { return }
-      if rendered !== input.timeline || viewport != size {
+      let firstLayout = rendered == nil
+      let changed = rendered !== input.timeline || viewport != size
+      if changed {
         let saved = input.catalog.timelinePosition
         scrubbing = false
         resizing = true
         viewport = size
         rendered = input.timeline
         rail.frame = view.bounds
-        expanded = saved.expanded.flatMap { input.timeline.albums(in: $0).count > 1 ? $0 : nil }
         layout.spacing = MusicTimelinePosition.spacing(saved.spacing)
         rail.reloadData()
         layout.invalidateLayout()
         rail.layoutIfNeeded()
         let index =
-          saved.stop.flatMap(index) ?? expanded.flatMap { index(.period($0)) } ?? input.timeline
-          .initial.flatMap(index) ?? 0
+          saved.period.flatMap(input.timeline.index(of:)) ?? input.timeline.initial.flatMap(
+            input.timeline.index(of:)) ?? 0
         move(to: Double(index) + saved.fraction)
         resizing = false
         remember()
       }
+      updateCollage(animated: !firstLayout && !changed && view.window != nil)
       if let command = input.command, command.id != lastCommand {
         lastCommand = command.id
         switch command.action {
-        case .zoom(let factor): zoom(to: layout.spacing * factor, anchor: center, x: size.width / 2)
-        case .go(let period): show(.period(period), expanding: nil)
-        case .expand(let period): expand(period)
-        case .collapse: if let expanded { show(.period(expanded), expanding: nil) }
+        case .zoom(let factor):
+          zoom(to: layout.spacing * factor, anchor: center, x: size.width / 2)
+        case .go(let period):
+          if let index = input.timeline.index(of: period) {
+            scrubbing = false
+            move(to: Double(index))
+            remember()
+          }
+        case .page(let page):
+          albumCollage?.showPage(page, animated: !input.reducedMotion)
         }
       }
       drawCursor()
     }
 
-    private var count: Int { input.timeline.count(expanding: expanded) }
+    private var count: Int { input.timeline.count }
     private var center: Double {
       max(0, min(Double(max(0, count - 1)), rail.contentOffset.x / layout.spacing))
-    }
-    private func index(_ stop: MusicReleaseTimeline.Stop) -> Int? {
-      input.timeline.index(of: stop, expanding: expanded)
     }
     private func move(to index: Double) {
       let limited = min(Double(max(0, count - 1)), max(0, index))
@@ -144,25 +146,24 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       guard !resizing, viewport.width > 0 else { return }
       let position = center
       let ordinal = Int(position.rounded())
-      guard let stop = input.timeline.stop(at: ordinal, expanding: expanded) else { return }
+      guard let period = input.timeline.period(at: ordinal) else { return }
       input.catalog.timelinePosition = MusicTimelinePosition(
-        stop: stop, fraction: position - Double(ordinal), expanded: expanded,
+        period: period, fraction: position - Double(ordinal),
         spacing: layout.spacing)
       if scrubbing,
         let tick = haptics.cross(
-          input.timeline.year(at: position, expanding: expanded), at: CACurrentMediaTime())
+          input.timeline.year(at: position), at: CACurrentMediaTime())
       {
         switch tick {
         case .year: feedback.selectionChanged()
         case .decade: decadeFeedback.impactOccurred(intensity: 0.72)
         }
       }
-      let selection = Selection(stop: stop, expanded: expanded)
-      if selection != selected {
-        selected = selection
+      if period != selected {
+        selected = period
         DispatchQueue.main.async { [weak self] in
-          guard let self, selected == selection else { return }
-          input.focus(selection)
+          guard let self, selected == period else { return }
+          input.focus(period)
         }
       }
       drawCursor()
@@ -170,24 +171,24 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
 
     private func drawCursor() {
       guard viewport.width > 0 else { return }
-      let y = viewport.height * MusicTimelineRail.rulerHeightFraction
-      let x = viewport.width / 2
+      let y = MusicTimelinePageLayout.rulerY(height: viewport.height)
+      let x =
+        input.collage.flatMap { input.timeline.index(of: $0.period) }.map {
+          viewport.width / 2 + CGFloat($0) * layout.spacing - rail.contentOffset.x
+        } ?? viewport.width / 2
       let marker = UIBezierPath()
-      marker.move(to: CGPoint(x: x, y: y + 33))
-      marker.addLine(to: CGPoint(x: x, y: y + 40))
+      marker.move(to: CGPoint(x: x, y: y - 21))
+      marker.addLine(to: CGPoint(x: x, y: y - 14))
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       cursor.path = marker.cgPath
       cursor.strokeColor = view.tintColor.cgColor
       cursor.lineWidth = 3
-      if let span = input.span, let first = index(.period(.year(span.lowerBound))),
-        let last = index(.period(.year(span.upperBound)))
+      if let span = input.span, let first = input.timeline.index(of: .year(span.lowerBound)),
+        let last = input.timeline.index(of: .year(span.upperBound))
       {
         let start = x + Double(first) * layout.spacing - rail.contentOffset.x
-        let extra =
-          expanded == .year(span.upperBound)
-          ? input.timeline.albums(in: .year(span.upperBound)).count : 0
-        let end = x + Double(last + extra) * layout.spacing - rail.contentOffset.x
+        let end = x + Double(last) * layout.spacing - rail.contentOffset.x
         let line = UIBezierPath()
         if end >= 0 && start <= viewport.width {
           line.move(to: CGPoint(x: max(0, start), y: y))
@@ -202,33 +203,75 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       CATransaction.commit()
     }
 
-    private func show(
-      _ stop: MusicReleaseTimeline.Stop, expanding group: MusicReleaseTimeline.Period?
-    ) {
-      scrubbing = false
-      resizing = true
-      if group != expanded {
-        expanded = group
-        if group != nil { layout.spacing = max(60, layout.spacing) }
-        rail.reloadData()
-        layout.invalidateLayout()
-        rail.layoutIfNeeded()
-      }
-      if let target = index(stop) { move(to: Double(target)) }
-      resizing = false
-      remember()
+    private func stackFrame(_ period: MusicReleaseTimeline.Period) -> CGRect {
+      let y = MusicTimelinePageLayout.rulerY(height: viewport.height)
+      let index = input.timeline.index(of: period).map(Double.init) ?? center
+      let x = viewport.width / 2 + index * layout.spacing - rail.contentOffset.x
+      return MusicTimelineMark.artworkFrame(at: x, rulerY: y, spacing: layout.spacing)
     }
 
-    private func expand(_ period: MusicReleaseTimeline.Period) {
-      let albums = input.timeline.albums(in: period)
-      guard albums.count > 1 else { return }
-      show(.album(albums[0].id), expanding: period)
+    private func updateCollage(animated: Bool) {
+      let selection = input.collage
+      let previous = albumCollage
+      if let previous, previous.timeline === input.timeline, let selection,
+        previous.period == selection.period
+      {
+        previous.update(size: viewport, selection: selection, largeText: input.largeText)
+        return
+      }
+      guard previous != nil || selection != nil else { return }
+      retiring?.removeFromSuperview()
+      retiring = nil
+      albumCollage = nil
+      if let previous {
+        previous.isUserInteractionEnabled = false
+        previous.accessibilityElementsHidden = true
+        previous.choose = nil
+        previous.pageChanged = nil
+        if animated && selection == nil {
+          retiring = previous
+          previous.transition(
+            opening: false, stack: stackFrame(previous.period), reducedMotion: input.reducedMotion
+          ) { [weak self, weak previous] in
+            previous?.removeFromSuperview()
+            if self?.retiring === previous { self?.retiring = nil }
+          }
+        } else {
+          previous.removeFromSuperview()
+        }
+      }
+      if let selection {
+        let collection = TimelineAlbumCollage(
+          timeline: input.timeline, selection: selection, store: input.store, origin: input.origin)
+        view.addSubview(collection)
+        albumCollage = collection
+        collection.update(size: viewport, selection: selection, largeText: input.largeText)
+        collection.pageChanged = { [weak self, weak collection] album in
+          guard let self, let collection, albumCollage === collection else { return }
+          input.catalog.timelineCollage = MusicTimelineCollage(
+            period: collection.period, albumID: album.id)
+        }
+        collection.choose = { [weak self, weak collection] album in
+          guard let self, let collection, albumCollage === collection else { return }
+          input.catalog.timelineCollage = MusicTimelineCollage(
+            period: collection.period, albumID: album.id)
+          input.open(album)
+        }
+        if animated {
+          collection.transition(
+            opening: true, stack: stackFrame(selection.period), reducedMotion: input.reducedMotion)
+        }
+      }
+      for cell in rail.visibleCells {
+        if let index = rail.indexPath(for: cell)?.item { configure(cell, at: index) }
+      }
     }
 
     @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
       let x = gesture.location(in: view).x
       switch gesture.state {
       case .began:
+        input.catalog.timelineCollage = nil
         scrubbing = false
         pinchAnchor = (
           (rail.contentOffset.x + x - viewport.width / 2) / layout.spacing, layout.spacing
@@ -258,8 +301,9 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
       guard pinchAnchor == nil else { return }
+      input.catalog.timelineCollage = nil
       scrubbing = true
-      haptics.begin(at: input.timeline.year(at: center, expanding: expanded))
+      haptics.begin(at: input.timeline.year(at: center))
       feedback.prepare()
       decadeFeedback.prepare()
     }
@@ -286,57 +330,45 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       return cell
     }
     private func configure(_ cell: UICollectionViewCell, at index: Int) {
-      guard let stop = input.timeline.stop(at: index, expanding: expanded),
-        let period = input.timeline.period(of: stop)
-      else { return }
-      let individual: Bool
-      let albums: [MusicItem]
-      switch stop {
-      case .period:
-        individual = false
-        albums = input.timeline.albums(in: period)
-      case .album:
-        individual = true
-        albums = input.timeline.album(at: stop).map { [$0] } ?? []
-      }
+      guard let period = input.timeline.period(at: index) else { return }
+      let albums = input.timeline.albums(in: period)
+      let focused = input.collage?.period == period
       let mark = MusicTimelineMark(
-        albums: albums, period: period, individual: individual,
+        albums: albums, period: period, focused: focused, showArtwork: input.collage == nil,
         store: input.store, origin: input.origin)
       cell.contentConfiguration = UIHostingConfiguration { mark }.margins(.all, 0)
       cell.isAccessibilityElement = true
-      cell.accessibilityLabel = individual ? albums.first?.title : period.title
-      cell.accessibilityValue =
-        individual ? period.title : (albums.count == 1 ? albums[0].title : "\(albums.count) albums")
-      cell.accessibilityTraits = .button
+      cell.accessibilityLabel = period.title
+      cell.accessibilityValue = albums.count == 1 ? albums[0].title : "\(albums.count) albums"
+      cell.accessibilityTraits = focused ? [.button, .selected] : .button
       cell.accessibilityHint =
-        individual || albums.count == 1
+        albums.count == 1
         ? "Open album"
         : (albums.isEmpty
-          ? "Move to year"
-          : (expanded == period ? "Collapse year" : "Expand albums along the timeline"))
-      switch stop {
-      case .album(let id): cell.accessibilityIdentifier = "timeline-album-" + id
-      case .period: cell.accessibilityIdentifier = "timeline-year-" + period.title
-      }
+          ? "Move to year" : (focused ? "Close albums" : "Show albums for this year"))
+      cell.accessibilityIdentifier = "timeline-year-" + period.title
     }
 
     private func activate(at index: Int) {
-      guard let stop = input.timeline.stop(at: index, expanding: expanded) else { return }
-      if let album = input.timeline.album(at: stop) {
-        show(stop, expanding: expanded)
-        input.open(album)
-      } else if case .period(let period) = stop {
-        if period == expanded || input.timeline.albums(in: period).isEmpty {
-          show(stop, expanding: nil)
-        } else {
-          expand(period)
-        }
+      guard let period = input.timeline.period(at: index) else { return }
+      let albums = input.timeline.albums(in: period)
+      if albums.count == 1 {
+        input.open(albums[0])
+      } else if let first = albums.first {
+        input.catalog.timelineCollage =
+          input.catalog.timelineCollage?.period == period
+          ? nil : MusicTimelineCollage(period: period, albumID: first.id)
+      } else {
+        input.catalog.timelineCollage = nil
+        scrubbing = false
+        move(to: Double(index))
+        remember()
       }
     }
   }
 }
 
-private final class HorizontalTimelineCollection: UICollectionView {
+class HorizontalTimelineCollection: UICollectionView {
   override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
     if recognizer === panGestureRecognizer {
       let velocity = panGestureRecognizer.velocity(in: self)
@@ -346,13 +378,22 @@ private final class HorizontalTimelineCollection: UICollectionView {
   }
 }
 
-private final class TimelineCell: UICollectionViewCell {
+final class TimelineCell: UICollectionViewCell {
   var activate: (() -> Void)?
   override init(frame: CGRect) {
     super.init(frame: frame)
+    clipsToBounds = false
+    contentView.clipsToBounds = false
     addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
   }
   required init?(coder: NSCoder) { nil }
+  override func prepareForReuse() {
+    super.prepareForReuse()
+    activate = nil
+    contentView.layer.removeAllAnimations()
+    contentView.transform = .identity
+    contentView.alpha = 1
+  }
   @objc private func tap() { activate?() }
   override func accessibilityActivate() -> Bool {
     guard let activate else { return false }

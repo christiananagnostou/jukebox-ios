@@ -1807,62 +1807,153 @@ final class JukeboxUITests: XCTestCase {
     capture("timeline-release-years", app: app)
   }
 
-  @MainActor func testTimelineExpandsReleasesOnTheSameRailAndRestoresAlbumAfterBack() throws {
+  @MainActor func testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
     let library = app.tabBars.buttons["Library"]
     XCTAssertTrue(library.waitForExistence(timeout: 8))
     library.tap()
     chooseBrowseLayout(app, "Timeline")
     let rail = app.collectionViews["music-timeline"]
-    XCTAssertTrue(rail.waitForExistence(timeout: 8))
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
     app.buttons["music-timeline-previous"].tap()
-    app.buttons["music-timeline-previous"].tap()
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
     let year = rail.descendants(matching: .any)["timeline-year-2016"].firstMatch
-    XCTAssertTrue(year.waitForExistence(timeout: 3))
+    let neighbor = rail.descendants(matching: .any)["timeline-year-2017"].firstMatch
+    let yearFrame = year.frame
+    let neighborFrame = neighbor.frame
+    let viewport = rail.frame
+    XCTAssertLessThan(yearFrame.midX, viewport.midX - 20)
     year.tap()
-    let collapse = app.buttons["timeline-collapse"]
-    XCTAssertTrue(collapse.waitForExistence(timeout: 3))
+    let collage = app.collectionViews["timeline-collage"]
+    XCTAssertTrue(collage.waitForExistence(timeout: 3))
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2016", timeout: 3))
+    XCTAssertEqual(year.frame, yearFrame)
+    XCTAssertEqual(neighbor.frame, neighborFrame)
+    XCTAssertEqual(rail.frame, viewport)
     XCTAssertFalse(app.sheets.firstMatch.exists)
-    let records = rail.descendants(matching: .any).matching(
-      NSPredicate(format: "identifier BEGINSWITH %@", "timeline-album-"))
-    let candidates = records.allElementsBoundByIndex.filter {
-      $0.isHittable
-        && rail.frame.insetBy(dx: 12, dy: 0).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+    let tiles = collage.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "timeline-album-")
+    ).allElementsBoundByIndex
+    let visible = tiles.filter { $0.isHittable && viewport.contains($0.frame) }
+    if app.staticTexts["timeline-page"].exists {
+      XCTAssertTrue((2..<6).contains(visible.count))
+    } else {
+      XCTAssertEqual(visible.count, 6)
     }
-    XCTAssertGreaterThan(candidates.count, 1)
-    let next = try XCTUnwrap(candidates.last)
-    let id = next.identifier
-    let title = next.label
-    next.tap()
+    let frames = visible.map(\.frame)
+    XCTAssertTrue(frames.contains { $0.maxY <= viewport.midY - 20 })
+    XCTAssertTrue(frames.contains { $0.minY >= viewport.midY + 20 })
+    for (i, frame) in frames.enumerated() {
+      XCTAssertGreaterThanOrEqual(min(frame.height, frame.width), 44)
+      XCTAssertTrue(frames.dropFirst(i + 1).allSatisfy { !$0.intersects(frame) })
+    }
+    capture("timeline-year-collage", app: app)
+    let album = try XCTUnwrap(visible.last { $0.frame.minY > viewport.midY })
+    let id = album.identifier
+    let title = album.label
+    let tileFrame = album.frame
+    album.tap()
     let heading = app.staticTexts["album-heading"]
     XCTAssertTrue(heading.waitForExistence(timeout: 5))
     XCTAssertEqual(heading.label, title)
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    let chosen = rail.descendants(matching: .any)[id].firstMatch
+    let chosen = collage.descendants(matching: .any)[id].firstMatch
     XCTAssertTrue(chosen.waitForExistence(timeout: 5))
-    XCTAssertEqual(chosen.frame.midX, rail.frame.midX, accuracy: 2)
+    XCTAssertEqual(chosen.frame, tileFrame)
+    XCTAssertEqual(year.frame, yearFrame)
     XCTAssertEqual(focus.label, "2016")
-    XCTAssertEqual(app.buttons["timeline-open-album"].label, title)
-    capture("timeline-year-expanded", app: app)
-    let artist = app.buttons["timeline-artist"]
-    XCTAssertTrue(artist.isHittable)
-    artist.tap()
+    XCTAssertTrue(app.buttons["timeline-open-album"].label.contains(title))
+    app.buttons["timeline-artist"].tap()
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(chosen.waitForExistence(timeout: 5))
-    XCTAssertEqual(chosen.frame.midX, rail.frame.midX, accuracy: 2)
+    XCTAssertEqual(chosen.frame, tileFrame)
+    let collapse = app.buttons["timeline-collapse"]
     collapse.tap()
-    XCTAssertFalse(collapse.exists)
-    XCTAssertTrue(year.isHittable)
-    app.buttons["music-timeline-next"].tap()
+    XCTAssertTrue(collage.waitForNonExistence(timeout: 3))
+    XCTAssertEqual(focus.label, "2017")
+    XCTAssertEqual(year.frame, yearFrame)
+    year.tap()
+    XCTAssertTrue(collage.waitForExistence(timeout: 3))
+    let left = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.50))
+    let right = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.50))
+    left.press(forDuration: 0.12, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.18)
+    XCTAssertTrue(collage.waitForNonExistence(timeout: 3))
+    XCTAssertLessThan(try XCTUnwrap(Int(focus.label)), 2016)
+    XCTAssertEqual(rail.frame, viewport)
+    let compactYear = try XCTUnwrap(Int(focus.label))
+    for _ in 0..<3 { app.buttons["music-timeline-out"].tap() }
+    let dot = rail.descendants(matching: .any)["timeline-year-" + String(compactYear)].firstMatch
+    let dotFrame = dot.frame
+    XCTAssertLessThan(dotFrame.width, 32)
+    dot.tap()
+    XCTAssertTrue(collage.waitForExistence(timeout: 3))
+    XCTAssertEqual(focus.label, String(compactYear))
+    XCTAssertEqual(dot.frame, dotFrame)
+    XCTAssertEqual(rail.frame, viewport)
+  }
+
+  @MainActor func testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let library = app.tabBars.buttons["Library"]
+    XCTAssertTrue(library.waitForExistence(timeout: 8))
+    library.tap()
+    chooseBrowseLayout(app, "Timeline")
+    let rail = app.collectionViews["music-timeline"]
+    let focus = app.staticTexts["timeline-focus"]
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
+    let previous = app.buttons["music-timeline-previous"]
+    previous.tap()
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
-    app.buttons["music-timeline-next"].tap()
-    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 3))
-    app.buttons["music-timeline-next"].tap()
-    XCTAssertTrue(focus.wait(for: \.label, toEqual: "Undated", timeout: 3))
-    XCTAssertTrue(app.buttons["timeline-open-album"].isHittable)
+    let year = rail.descendants(matching: .any)["timeline-year-2017"].firstMatch
+    let yearFrame = year.frame
+    year.tap()
+    let collage = app.collectionViews["timeline-collage"]
+    XCTAssertTrue(collage.waitForExistence(timeout: 3))
+    let page = app.staticTexts["timeline-page"]
+    XCTAssertTrue(page.waitForExistence(timeout: 3))
+    let total = try XCTUnwrap(page.label.split(separator: " ").last.flatMap { Int($0) })
+    XCTAssertGreaterThanOrEqual(total, 2)
+    XCTAssertEqual(page.label, "Album page 1 of " + String(total))
+    let start = collage.coordinate(withNormalizedOffset: CGVector(dx: 0.87, dy: 0.23))
+    let end = collage.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.23))
+    start.press(forDuration: 0.12, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.1)
+    XCTAssertTrue(page.wait(for: \.label, toEqual: "Album page 2 of " + String(total), timeout: 4))
+    XCTAssertEqual(year.frame, yearFrame)
+    for number in 2..<total {
+      app.buttons["music-timeline-page-next"].tap()
+      XCTAssertTrue(
+        page.wait(
+          for: \.label, toEqual: "Album page " + String(number + 1) + " of " + String(total),
+          timeout: 4))
+    }
+    let tiles = collage.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "timeline-album-")
+    ).allElementsBoundByIndex
+    let album = try XCTUnwrap(tiles.first { $0.isHittable && collage.frame.contains($0.frame) })
+    let id = album.identifier
+    let title = album.label
+    let frame = album.frame
+    capture("timeline-collage-last-page", app: app)
+    album.tap()
+    XCTAssertTrue(app.staticTexts["album-heading"].wait(for: \.label, toEqual: title, timeout: 5))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(
+      page.wait(
+        for: \.label, toEqual: "Album page " + String(total) + " of " + String(total), timeout: 5))
+    XCTAssertEqual(collage.descendants(matching: .any)[id].firstMatch.frame, frame)
+    XCTAssertEqual(year.frame, yearFrame)
+    app.buttons["music-timeline-page-previous"].tap()
+    XCTAssertTrue(
+      page.wait(
+        for: \.label, toEqual: "Album page " + String(total - 1) + " of " + String(total),
+        timeout: 4))
+    app.buttons["music-timeline-page-next"].tap()
+    XCTAssertTrue(
+      page.wait(
+        for: \.label, toEqual: "Album page " + String(total) + " of " + String(total), timeout: 4))
+    XCTAssertEqual(year.frame, yearFrame)
   }
 
   @MainActor func testLibraryHubHeaderMenusAndIndependentScopes() throws {

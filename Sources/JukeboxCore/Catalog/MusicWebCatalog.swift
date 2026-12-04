@@ -20,6 +20,7 @@ struct MusicWebCamera: Equatable {
   private(set) var neighborhoodRevision = -1
   @ObservationIgnored private var cameras: [MusicWebGenre: MusicWebCamera] = [:]
   @ObservationIgnored private var overviewCamera: MusicWebCamera?
+  var timelineCollage: MusicTimelineCollage?
   @ObservationIgnored var timelinePosition = MusicTimelinePosition()
   private(set) var timeline: MusicReleaseTimeline?
   @ObservationIgnored private var timelineRevision = -1
@@ -35,6 +36,14 @@ struct MusicWebCamera: Equatable {
     }
     guard !Task.isCancelled, let result else { return }
     timelineRevision = version
+    if let focus = timelineCollage {
+      let albums = result.albums(in: focus.period)
+      if albums.count < 2 {
+        timelineCollage = nil
+      } else if result.albumIndex(focus.albumID, in: focus.period) == nil {
+        timelineCollage = MusicTimelineCollage(period: focus.period, albumID: albums[0].id)
+      }
+    }
     timeline = result
   }
   var selected: String?

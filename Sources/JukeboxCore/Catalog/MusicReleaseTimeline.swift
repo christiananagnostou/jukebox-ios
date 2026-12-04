@@ -9,11 +9,6 @@ final class MusicReleaseTimeline: Sendable {
     var title: String { year.map(String.init) ?? "Undated" }
   }
 
-  enum Stop: Hashable, Sendable {
-    case period(Period)
-    case album(String)
-  }
-
   private let groups: [Period: [MusicItem]]
   private let locations: [String: (period: Period, index: Int)]
   let range: ClosedRange<Int>?
@@ -54,29 +49,16 @@ final class MusicReleaseTimeline: Sendable {
 
   func albums(in period: Period) -> [MusicItem] { groups[period] ?? [] }
 
-  func period(of stop: Stop) -> Period? {
-    switch stop {
-    case .period(let period): period
-    case .album(let id): locations[id]?.period
-    }
+  func albumIndex(_ id: String, in period: Period) -> Int? {
+    guard let location = locations[id], location.period == period else { return nil }
+    return location.index
   }
 
-  func album(at stop: Stop) -> MusicItem? {
-    switch stop {
-    case .period(let period):
-      guard let albums = groups[period], albums.count == 1 else { return nil }
-      return albums[0]
-    case .album(let id):
-      guard let location = locations[id] else { return nil }
-      return groups[location.period]?[location.index]
-    }
+  var initial: Period? {
+    range.map { .year($0.upperBound) } ?? populated.first
   }
 
-  var initial: Stop? {
-    (range.map { Period.year($0.upperBound) } ?? populated.first).map(Stop.period)
-  }
-
-  private func calendarIndex(_ period: Period) -> Int? {
+  func index(of period: Period) -> Int? {
     switch period {
     case .year(let year):
       guard let range, range.contains(year) else { return nil }
@@ -86,40 +68,16 @@ final class MusicReleaseTimeline: Sendable {
     }
   }
 
-  func count(expanding open: Period?) -> Int {
-    (range?.count ?? 0) + (groups[.undated] == nil ? 0 : 1)
-      + (open.flatMap { groups[$0]?.count } ?? 0)
+  var count: Int { (range?.count ?? 0) + (groups[.undated] == nil ? 0 : 1) }
+
+  func period(at index: Int) -> Period? {
+    guard index >= 0, index < count else { return nil }
+    if let range, index < range.count { return .year(range.lowerBound + index) }
+    return .undated
   }
 
-  func stop(at index: Int, expanding open: Period?) -> Stop? {
-    guard index >= 0, index < count(expanding: open) else { return nil }
-    var calendar = index
-    if let open, let start = calendarIndex(open), index > start, let albums = groups[open] {
-      let offset = index - start - 1
-      if offset < albums.count { return .album(albums[offset].id) }
-      calendar -= albums.count
-    }
-    if let range, calendar < range.count { return .period(.year(range.lowerBound + calendar)) }
-    return .period(.undated)
-  }
-
-  func index(of stop: Stop, expanding open: Period?) -> Int? {
-    guard let period = period(of: stop), let base = calendarIndex(period) else { return nil }
-    if case .album(let id) = stop, open == period, let location = locations[id] {
-      return base + 1 + location.index
-    }
-    guard let open, let start = calendarIndex(open), base > start else { return base }
-    return base + albums(in: open).count
-  }
-
-  func year(at position: Double, expanding open: Period?) -> Double? {
-    guard let range else { return nil }
-    var progress = position
-    if case .year(let year) = open {
-      let start = Double(year - range.lowerBound)
-      progress -= min(Double(albums(in: .year(year)).count), max(0, position - start))
-    }
-    return min(Double(range.upperBound), Double(range.lowerBound) + max(0, progress))
+  func year(at position: Double) -> Double? {
+    range.map { min(Double($0.upperBound), Double($0.lowerBound) + max(0, position)) }
   }
 
   func adjacentRelease(to period: Period, forward: Bool) -> Period? {
@@ -145,10 +103,14 @@ extension Array where Element == MusicReleaseTimeline.Period {
   }
 }
 
+struct MusicTimelineCollage: Equatable, Sendable {
+  let period: MusicReleaseTimeline.Period
+  var albumID: String
+}
+
 struct MusicTimelinePosition: Sendable {
-  var stop: MusicReleaseTimeline.Stop?
+  var period: MusicReleaseTimeline.Period?
   var fraction = 0.0
-  var expanded: MusicReleaseTimeline.Period?
   var spacing = 84.0
 
   static func spacing(_ proposed: Double) -> Double { min(180, max(12, proposed)) }

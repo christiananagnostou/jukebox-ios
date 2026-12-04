@@ -59,6 +59,12 @@
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   #Preview("Library Web — genre neighborhoods") { MusicWebPreview(mode: .web) }
   #Preview("Library Timeline — horizontal year scrubber") { MusicWebPreview(mode: .timeline) }
+  #Preview("Library Timeline — open year collage") {
+    MusicWebPreview(mode: .timeline, showYear: true)
+  }
+  #Preview("Library Timeline — larger text collage") {
+    MusicWebPreview(mode: .timeline, showYear: true).environment(\.dynamicTypeSize, .accessibility2)
+  }
   #Preview("Shared components — light") {
     MusicComponentGallery().preferredColorScheme(.light)
   }

@@ -70,4 +70,28 @@
     MusicComponentGallery().environment(\.dynamicTypeSize, .accessibility3)
       .environment(\.layoutDirection, .rightToLeft)
   }
+  #Preview("Home waiting for music") {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 28) {
+        ForEach(HomeLayout().visible) { section in
+          VStack(alignment: .leading, spacing: 9) {
+            HomeShelfHeading(section: section, loading: true, canRefresh: false) {}
+            HomeShelfSkeleton(section: section)
+          }
+        }
+      }.padding(.vertical, 12)
+    }.background(MusicUI.canvas)
+  }
+  #Preview("Playlist songs arriving") {
+    VStack(spacing: 0) {
+      ForEach(0..<2) { _ in PlaylistSongSkeleton() }
+      PlaylistSongLayout {
+        CoverArt(data: nil, demo: true)
+      } identity: {
+        MusicIdentityLabel(title: "First light", subtitle: "North Window", context: .inactive)
+      } duration: {
+        MusicDurationLabel(seconds: 184)
+      }
+    }.padding(.horizontal, 16).background(MusicUI.canvas)
+  }
 #endif

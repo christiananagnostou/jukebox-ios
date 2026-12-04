@@ -350,6 +350,8 @@ final class TransportControlEntryTests: XCTestCase {
     #if DEBUG
       for variant in [
         slow, TransportControlLaunch(arguments: arguments + ["--long-album"]),
+        TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-light"]),
+        TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-dark"]),
         TransportControlLaunch(arguments: arguments + ["--quick-connect-fixture"]),
       ] {
         if case .interactive(let value) = variant {
@@ -410,6 +412,7 @@ final class TransportControlEntryTests: XCTestCase {
       arguments + ["--catalog-scale=" + id + ":50000"],
       arguments + ["--session-check=" + id], arguments + ["--artwork-check=" + id],
       arguments + ["--window-fixture"], arguments + ["--fixture-rtl"],
+      arguments + ["--long-album", "--appearance-light", "--appearance-dark"],
       arguments + ["--unknown"], arguments + ["unexpected-payload"],
       arguments + ["--codes-disabled"], arguments + ["--read-only-mix", "--saved-account-fixture"],
       arguments + ["--codes-disabled", "--quick-connect-fixture", "--read-only-mix"],

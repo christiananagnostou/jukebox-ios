@@ -8,7 +8,7 @@ struct AlbumPlaybackControl: View {
   let store: PlayerStore
   let browser: MusicBrowser?
   let album: MusicItem
-  var compact = false
+  var onArtwork = false
   var acceptedOrigin: PlaybackOrigin? = nil
   var isCurrent: () -> Bool = { true }
   var performAction: ((@escaping () -> Void) -> Void)? = nil
@@ -23,19 +23,10 @@ struct AlbumPlaybackControl: View {
         store.playAlbum(album, origin: origin)
       }
     } label: {
-      Group {
-        if preparing {
-          ProgressView()
-        } else {
-          MusicTransportSymbol(name: "play.fill", size: compact ? 13 : 20)
-        }
-      }.frame(width: 44, height: compact ? 48 : 44)
-        .background { if !compact { Circle().fill(MusicUI.tint) } }
-        .foregroundStyle(compact ? MusicUI.tint : MusicUI.onTint)
-        .tint(compact ? MusicUI.tint : MusicUI.onTint)
-    }.buttonStyle(MusicButtonStyle(radius: compact ? MusicUI.artworkRadius : 22))
-      .disabled(preparing).accessibilityLabel(
-        (compact ? "Play recent album " : "Play ") + album.title)
+      ArtworkPlayGlyph(preparing: preparing, onArtwork: onArtwork)
+    }.buttonStyle(.plain)
+      .disabled(preparing).accessibilityLabel("Play " + album.title)
+      .accessibilityValue(preparing ? "Preparing" : "")
   }
 }
 
@@ -54,8 +45,8 @@ struct AlbumCard: View {
             MusicButtonStyle()
           )
           .accessibilityLabel("Open \(album.title)")
-        AlbumPlaybackControl(store: store, browser: browser, album: album, isCurrent: isCurrent)
-          .padding(8)
+        AlbumPlaybackControl(
+          store: store, browser: browser, album: album, onArtwork: true, isCurrent: isCurrent)
       }
       Button(action: open) {
         AlbumCardLabels(title: album.title, artist: album.artist, context: .album(album.id))
@@ -67,10 +58,15 @@ struct CatalogCover: View {
   let store: PlayerStore
   let item: MusicItem
   let origin: PlaybackOrigin?
-  init(store: PlayerStore, item: MusicItem, origin: PlaybackOrigin?) {
+  let cornerRadius: CGFloat
+  init(
+    store: PlayerStore, item: MusicItem, origin: PlaybackOrigin?,
+    cornerRadius: CGFloat = MusicUI.artworkRadius
+  ) {
     self.store = store
     self.item = item
     self.origin = origin
+    self.cornerRadius = cornerRadius
   }
   #if DEBUG
     private var measuresPlayerSurface = false
@@ -85,7 +81,7 @@ struct CatalogCover: View {
       data: data,
       demo: store.isFixture && item.imageTag != nil && item.kind != "Playlist"
         && !item.id.hasSuffix("5"),
-      fallbackTitle: item.title)
+      fallbackTitle: item.title, cornerRadius: cornerRadius)
     #if DEBUG
       if measuresPlayerSurface { result = result.measuredPlayerArtwork() }
     #endif
@@ -116,7 +112,7 @@ struct CatalogCover: View {
                 ? Double(item.id.utf8.reduce(0) { ($0 + Int($1)) % 90 }) : 0)
           )
           .overlay {
-            RoundedRectangle(cornerRadius: MusicUI.artworkRadius)
+            RoundedRectangle(cornerRadius: cornerRadius)
               .strokeBorder(MusicUI.border, lineWidth: 1).allowsHitTesting(false)
           }
       }
@@ -255,17 +251,25 @@ struct MusicArtworkBackdrop: View {
   let item: MusicItem
   let origin: PlaybackOrigin?
   var startPoint: UnitPoint = .top
+  var body: some View {
+    ArtworkToneGradient(tone: store.coverTone(item, origin: origin), startPoint: startPoint)
+  }
+}
+
+struct ArtworkToneGradient: View {
+  let tone: ArtworkTone?
+  var startPoint: UnitPoint = .top
+  var strength: Double = 1
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   var body: some View {
-    let tone = store.coverTone(item, origin: origin)
     let color = tone.map { Color(red: $0.red, green: $0.green, blue: $0.blue) } ?? MusicUI.canvas
     Group {
       if reduceTransparency {
         MusicUI.canvas
       } else {
         LinearGradient(
-          colors: [color.opacity(scheme == .dark ? 0.38 : 0.18), .clear],
+          colors: [color.opacity((scheme == .dark ? 0.38 : 0.18) * strength), .clear],
           startPoint: startPoint, endPoint: .bottom)
       }
     }.allowsHitTesting(false).accessibilityHidden(true)

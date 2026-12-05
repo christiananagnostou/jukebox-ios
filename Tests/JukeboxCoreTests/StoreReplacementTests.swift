@@ -342,13 +342,20 @@ extension StoreTests {
         store.isPreparingAlbum(target.id, origin: origin),
         "Healthy browsing must not own explicit Play")
       await api.releaseDetail(1)
-      try await wait { store.current?.track.albumID == target.id }
+      try await wait {
+        store.current?.track.albumID == target.id && driver.current == store.current?.id
+          && store.playing
+      }
+      let albumOccurrence = try XCTUnwrap(driver.current)
       XCTAssertEqual(
         store.current?.libraryID, "fixture-music", "Never infer the later selected root")
       XCTAssertTrue(store.playbackRequested)
       store.playSelection(
         PlaybackSelection(items: [CatalogFixtures.tracks(target)[0]], origin: origin))
-      try await wait { driver.starts == 3 }
+      try await wait {
+        driver.current != albumOccurrence && driver.current == store.current?.id && store.playing
+      }
+      XCTAssertEqual(driver.starts, 3)
       let finalTarget = CatalogFixtures.album(2)
       store.playAlbum(finalTarget, origin: origin)
       try await wait { await api.detailCalls == 2 }

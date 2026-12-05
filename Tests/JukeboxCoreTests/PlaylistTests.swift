@@ -899,6 +899,7 @@ import XCTest
     } catch is CancellationError {}
     let after = await http.paths.filter { $0.hasSuffix("/Playlists/mix") }.count
     XCTAssertEqual(before, after)
+    browser.librariesRevoked = { removed in XCTAssertFalse(removed.contains("music")) }
     await http.holdNext("mix")
     let removed = Task { try await browser.playlistContents(list, scope: scope, refresh: true) }
     for _ in 0..<200 where !(await http.waiting) { try await Task.sleep(for: .milliseconds(5)) }
@@ -909,6 +910,8 @@ import XCTest
     } catch ClientError.forbidden {}
     XCTAssertNil(browser.cachedPlaylistContents(list, scope: scope))
     XCTAssertEqual(browser.playlistIndex.items, [])
+    XCTAssertEqual(browser.authorizedLibrary, "music")
+    XCTAssertEqual(browser.scope, scope)
   }
 
   func testDetailCacheBoundsOccurrencesAndKeepsStaleRowsAvailableDuringRefresh() {
@@ -933,6 +936,9 @@ import XCTest
     cache.insert(contents("huge", count: PlaylistDetailCache.occurrenceLimit + 1), at: now)
     XCTAssertNil(cache.contents(for: "huge"))
     XCTAssertNotNil(cache.contents(for: "second"))
+    let ids = (0...PlaylistDetailCache.listLimit).map { "small-\($0)" }
+    for id in ids { cache.insert(contents(id, count: 1), at: now) }
+    XCTAssertEqual(Set(cache.verifiedContents.map(\.source.id)), Set(ids.dropFirst()))
   }
   func testCompactPlaylistWithUnresolvedMembersNeverReadsItsTitleOrQueuesItsPrefix() async throws {
     let ids = (0..<22).map { "track-" + String($0) }

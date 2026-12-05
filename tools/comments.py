@@ -52,6 +52,7 @@ def swift_ranges(sources):
     with tempfile.TemporaryDirectory(prefix='comment-lint-', dir=WORK) as temp:
         binary = Path(temp) / 'swift-comments'
         subprocess.run([str(compiler), '-sdk', sdk, '-j1', '-num-threads', '1', '-whole-module-optimization',
+                        '-module-cache-path', str(Path(temp) / 'module-cache'),
                         '-I', str(host), '-L', str(host), '-Xlinker', '-rpath', '-Xlinker', str(host),
                         str(ROOT / 'tools/lint/SwiftComments.swift'), '-o', str(binary)], check=True)
         output = subprocess.check_output([str(binary)], input=json.dumps(sources).encode())

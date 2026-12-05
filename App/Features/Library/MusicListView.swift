@@ -156,7 +156,7 @@ struct MusicListView: View {
   ) -> some View {
     Button(action: action) {
       Label(title, systemImage: active ? "checkmark" : symbol)
-    }.accessibilityIdentifier("music-layout-option-" + title)
+    }
   }
   private func catalog(insets: EdgeInsets) -> some View {
     let owner = browser.scope

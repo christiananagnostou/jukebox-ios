@@ -1617,15 +1617,16 @@ final class JukeboxUITests: XCTestCase {
     let app = launchMutedPlaylistFixture()
     app.tabBars.buttons["Library"].tap()
     let control = app.buttons["music-layout"]
-    let choices = app.buttons.matching(
-      NSPredicate(format: "identifier BEGINSWITH %@", "music-layout-option-"))
+    let menu = app.collectionViews.containing(.staticText, identifier: "Library view").firstMatch
     let rail = app.collectionViews["music-timeline"]
     for category in ["Albums", "Artists"] {
       app.buttons["music-category-" + category].tap()
+      chooseBrowseLayout(app, "List")
       control.tap()
-      XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 5))
-      XCTAssertEqual(choices.allElementsBoundByIndex.map(\.label), ["Grid", "List", "Timeline"])
-      app.buttons["Timeline"].tap()
+      XCTAssertTrue(menu.waitForExistence(timeout: 5))
+      XCTAssertEqual(
+        menu.buttons.allElementsBoundByIndex.map(\.label), ["Grid", "List", "Timeline"])
+      menu.buttons["Timeline"].tap()
       XCTAssertTrue(rail.waitForExistence(timeout: 5))
       XCTAssertEqual(control.value as? String, "Timeline")
     }

@@ -479,6 +479,14 @@ final class StorageWriteGate: @unchecked Sendable {
 }
 extension LibraryStorage {
   func holdWritesForTest(_ gate: StorageWriteGate) { gate.hold() }
+
+  func blockQueueWritesForTest(account: String) throws -> URL {
+    let queueFile = directory.appendingPathComponent(account + ".json")
+    try FileManager.default.removeItem(at: queueFile)
+    try FileManager.default.createDirectory(at: queueFile, withIntermediateDirectories: false)
+    try Data([0]).write(to: queueFile.appendingPathComponent("fixture"))
+    return queueFile
+  }
 }
 
 @MainActor func acceptedAlbumSelection(_ store: PlayerStore, album: MusicItem = .fixtureAlbum)

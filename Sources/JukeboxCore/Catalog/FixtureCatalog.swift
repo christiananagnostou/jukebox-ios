@@ -199,17 +199,31 @@ enum CatalogFixtures {
             MusicCredit(id: "fixture-artist-1", name: artists[1]),
           ]
           : [MusicCredit(id: "fixture-artist-\(artist)", name: artists[artist])],
+      albumArtistIDs: (index == 2 ? [2, 3] : index == 3 ? [3] : [artist]).map {
+        "fixture-artist-\($0)"
+      },
       details: MusicDetails(
-        year: broadYears && index == 124
-          ? 1700
-          : broadYears && index == 125
-            ? 2026
-            : index == 1 ? 1951 : index == 2 ? 2025 : index == 3 ? nil : 1998 + index % 20,
-        genres: ["Instrumental"],
+        year: releaseYear(index, broadYears: broadYears),
+        genres: [
+          ["Instrumental"], ["Folk"], ["Chamber", "Instrumental"], ["Ambient"], ["Jazz"],
+          ["Electronic"],
+        ][index % 6],
         overview:
           "An invented album used to verify library details, compact summaries and accessible disclosure."
       ))
   }
+  private static func releaseYear(_ index: Int, broadYears: Bool) -> Int? {
+    switch index {
+    case 1: 1951
+    case 2: 2025
+    case 3: nil
+    case 124 where broadYears: 1700
+    case 125 where broadYears: 2026
+    case 100..<113: 2017
+    default: 1998 + index % 20
+    }
+  }
+
   static func albumIndex(_ id: String) -> Int? {
     if id == "fixture-album" { return 0 }
     guard id.hasPrefix("fixture-album-"), let value = Int(id.dropFirst(14)),

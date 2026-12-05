@@ -118,7 +118,11 @@ import Observation
   @ObservationIgnored private var devicePreferenceRevision: UInt64 = 0
   @ObservationIgnored private var browseRevision: UInt64 = 0
   func toggleCatalogLayout() {
-    catalogLayout = catalogLayout == .grid ? .list : .grid
+    setCatalogLayout(catalogLayout == .grid ? .list : .grid)
+  }
+  func setCatalogLayout(_ layout: CatalogLayout) {
+    guard layout != catalogLayout else { return }
+    catalogLayout = layout
     persistCatalogDevicePreferences()
   }
   func setCatalogSelectionFeedback(_ value: Bool) {
@@ -756,14 +760,14 @@ import Observation
     let account = connection.id
     let generation = epoch
     let snapshot = storageLease.map {
-      PlaylistSnapshotAccess(storage: storage, account: account, lease: $0)
+      CatalogSnapshotAccess(storage: storage, account: account, lease: $0)
     }
     let model = MusicBrowser(
       service: service,
       isCurrent: { [weak self] in
         guard let self, self.epoch == generation else { return false }
         return self.active?.id == account
-      }, preferences: preferences, playlistSnapshot: snapshot)
+      }, preferences: preferences, catalogSnapshot: snapshot)
     model.preferencesChanged = { [weak self] value in
       guard let self, self.epoch == generation, self.active?.id == account,
         let lease = self.storageLease

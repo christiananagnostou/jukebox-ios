@@ -57,6 +57,13 @@
     }
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
+  #Preview("Library Timeline — horizontal year scrubber") { LibraryTimelinePreview() }
+  #Preview("Library Timeline — open year collage") {
+    LibraryTimelinePreview(showYear: true)
+  }
+  #Preview("Library Timeline — larger text collage") {
+    LibraryTimelinePreview(showYear: true).environment(\.dynamicTypeSize, .accessibility2)
+  }
   #Preview("Shared components — light") {
     MusicComponentGallery().preferredColorScheme(.light)
   }

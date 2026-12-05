@@ -294,13 +294,13 @@ actor LibraryStorage {
   }
   func saveTimelineSeed(_ items: [MusicItem], access: CatalogSnapshotAccess, library: String) throws
   {
-    guard
-      let url = try catalogFile(access, library: library, suffix: "timeline"),
-      items.count <= MusicTimelineSeed.limit
+    let seed = MusicTimelineSeed(version: 1, library: library, items: items)
+    guard let url = try catalogFile(access, library: library, suffix: "timeline"),
+      seed.hasValidItems
     else { return }
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
-    let data = try encoder.encode(MusicTimelineSeed(version: 1, library: library, items: items))
+    let data = try encoder.encode(seed)
     guard data.count <= MusicTimelineSeed.byteLimit else {
       try removeCatalogFile(url)
       return

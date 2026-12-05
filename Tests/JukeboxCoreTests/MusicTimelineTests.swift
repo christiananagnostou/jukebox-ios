@@ -106,6 +106,28 @@ final class MusicTimelineTests: XCTestCase {
     )
   }
 
+  @MainActor func testInvalidTimelineRecordsCannotReplaceAUsableSavedCatalog() async throws {
+    let valid = [item("album", artists: []), item("artist")]
+    let invalid = [item(""), CatalogFixtures.tracks(CatalogFixtures.album(0))[0]]
+    let model = MusicTimelineCatalog()
+    model.seed(valid + invalid)
+    XCTAssertEqual(Set(model.items.keys), Set(valid.map(\.id)))
+
+    let storage = LibraryStorage()
+    let account = String(repeating: "c", count: 64)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: account, lease: await storage.lease(account: account))
+    try await storage.saveTimelineSeed(valid, access: access, library: "music")
+    for record in invalid {
+      let malformed = valid + [record]
+      XCTAssertNil(
+        MusicTimelineSeed(version: 1, library: "music", items: malformed).accepted(for: "music"))
+      try await storage.saveTimelineSeed(malformed, access: access, library: "music")
+      let saved = try await storage.savedTimelineSeed(access, library: "music")
+      XCTAssertEqual(saved, valid)
+    }
+  }
+
   @MainActor func testSavedSeedRequiresCurrentAccountLeaseAndAuthorizedRoot() async throws {
     let storage = LibraryStorage()
     let account = String(repeating: "a", count: 64)

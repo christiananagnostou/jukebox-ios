@@ -73,10 +73,7 @@ import Observation
 
   func seed(_ records: [MusicItem]) {
     let count = items.count
-    for record in records
-    where !record.id.isEmpty && items[record.id] == nil
-      && (record.kind == "MusicAlbum" || record.kind == "MusicArtist")
-    {
+    for record in records where items[record.id] == nil && MusicTimelineSeed.accepts(record) {
       store(record)
       unconfirmed.insert(record.id)
     }
@@ -175,10 +172,14 @@ struct MusicTimelineSeed: Codable {
   let version: Int
   let library: String
   let items: [MusicItem]
+
+  static func accepts(_ item: MusicItem) -> Bool {
+    !item.id.isEmpty && (item.kind == "MusicArtist" || item.kind == "MusicAlbum")
+  }
+
+  var hasValidItems: Bool { items.count <= Self.limit && items.allSatisfy(Self.accepts) }
+
   func accepted(for id: String) -> [MusicItem]? {
-    guard version == 1, library == id, items.count <= Self.limit,
-      items.allSatisfy({ !$0.id.isEmpty && ["MusicArtist", "MusicAlbum"].contains($0.kind) })
-    else { return nil }
-    return items
+    version == 1 && library == id && hasValidItems ? items : nil
   }
 }

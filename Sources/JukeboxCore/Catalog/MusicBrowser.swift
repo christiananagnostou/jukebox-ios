@@ -174,16 +174,20 @@ import Observation
   private(set) var playlistIndex = MusicPlaylistIndex()
   private var playlistDetails = PlaylistDetailCache()
   private let catalogSnapshot: CatalogSnapshotAccess?
-  private(set) var musicWeb = MusicWebCatalog()
-  private(set) var favoriteMusicWeb = MusicWebCatalog()
-  enum LibraryPresentation { case catalog, web, timeline }
+  private(set) var timelineCatalog = MusicTimelineCatalog()
+  private(set) var favoriteTimelineCatalog = MusicTimelineCatalog()
+  enum LibraryPresentation { case catalog, timeline }
   var libraryPresentation = LibraryPresentation.catalog
-  var webFavoritesOnly = false
-  func loadMusicWeb(scope owner: UUID, favorites: Bool, first: MusicCategory) async {
+  var timelineFavoritesOnly = false
+  var activeTimeline: MusicTimelineCatalog {
+    timelineFavoritesOnly ? favoriteTimelineCatalog : timelineCatalog
+  }
+  func loadTimeline(scope owner: UUID) async {
     guard let library = authorizedLibrary, metadataIsCurrent(scope: owner, library: library),
       !isSearch, artistID == nil, let service
     else { return }
-    let model = favorites ? favoriteMusicWeb : musicWeb
+    let favorites = timelineFavoritesOnly
+    let model = activeTimeline
     var initial: [MusicItem] = []
     if !favorites, resultsAreCurrent, category != .songs {
       if let anchor = window.anchor, let index = window.index(of: anchor) {
@@ -193,10 +197,10 @@ import Observation
     }
     await model.load(
       library: library, favorites: favorites, snapshot: catalogSnapshot,
-      initial: initial, first: first,
+      initial: initial, first: category,
       current: { [weak self] in
         guard let self, self.metadataIsCurrent(scope: owner, library: library) else { return false }
-        return (favorites ? self.favoriteMusicWeb : self.musicWeb) === model
+        return self.activeTimeline === model
       },
       page: { try await service.catalogPage($0) },
       reject: { [weak self] in self?.rejectAuthorization($0) == true })
@@ -209,10 +213,10 @@ import Observation
   @ObservationIgnored private var playlistsUpdated: ContinuousClock.Instant?
   private(set) var scope = UUID() {
     didSet {
-      musicWeb = MusicWebCatalog()
-      favoriteMusicWeb = MusicWebCatalog()
+      timelineCatalog = MusicTimelineCatalog()
+      favoriteTimelineCatalog = MusicTimelineCatalog()
       libraryPresentation = .catalog
-      webFavoritesOnly = false
+      timelineFavoritesOnly = false
       appearanceRequest = UUID()
       appearancesLoading = false
       appearancePage = nil
@@ -1366,7 +1370,7 @@ import Observation
   func favoriteChanged(library: String) {
     guard ownerIsCurrent(), service != nil else { return }
     if authorizedLibrary == library {
-      favoriteMusicWeb = MusicWebCatalog()
+      favoriteTimelineCatalog = MusicTimelineCatalog()
       let reload = windows[category]?.options.favoritesOnly == true
       for key in windows.keys where windows[key]?.options.favoritesOnly == true {
         windows[key] = nil

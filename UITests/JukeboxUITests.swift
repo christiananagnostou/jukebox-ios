@@ -1612,132 +1612,53 @@ final class JukeboxUITests: XCTestCase {
       }
     }
   }
-  @MainActor func testLibraryWebFollowsSharedAlbumAndRestoresCameraAfterBack() throws {
+  @MainActor func testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog() throws
+  {
     let app = launchMutedPlaylistFixture()
     app.tabBars.buttons["Library"].tap()
+    let control = app.buttons["music-layout"]
+    let choices = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "music-layout-option-"))
+    let rail = app.collectionViews["music-timeline"]
+    for category in ["Albums", "Artists"] {
+      app.buttons["music-category-" + category].tap()
+      control.tap()
+      XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 5))
+      XCTAssertEqual(choices.allElementsBoundByIndex.map(\.label), ["Grid", "List", "Timeline"])
+      app.buttons["Timeline"].tap()
+      XCTAssertTrue(rail.waitForExistence(timeout: 5))
+      XCTAssertEqual(control.value as? String, "Timeline")
+    }
+    for category in ["Songs", "Playlists"] {
+      app.buttons["music-category-" + category].tap()
+      XCTAssertFalse(rail.exists)
+      XCTAssertEqual(control.label, "Layout")
+      let next = control.value as? String == "Grid" ? "List" : "Grid"
+      chooseBrowseLayout(app, next)
+    }
     app.buttons["music-category-Albums"].tap()
-    chooseBrowseLayout(app, "Web")
-    let map = app.scrollViews["music-web-map"]
-    XCTAssertTrue(map.waitForExistence(timeout: 8))
-    app.buttons["music-layout"].tap()
-    app.buttons["Find on map"].tap()
-    let search = app.searchFields.firstMatch
-    search.tap()
-    search.typeText("Complete orchestral")
-    let result = app.buttons["music-web-find-fixture-album-2"]
-    XCTAssertTrue(result.waitForExistence(timeout: 8))
-    result.tap()
-    let album = app.buttons["music-web-item-fixture-album-2"]
-    XCTAssertTrue(album.waitForExistence(timeout: 5), app.debugDescription)
-    let mapFrame = map.frame
-    let nodeFrames = map.buttons.allElementsBoundByIndex.map(\.frame)
-    let gap = try XCTUnwrap(
-      (0..<20).map { index in
-        CGVector(dx: 0.12 + CGFloat(index % 5) * 0.18, dy: 0.31 + CGFloat(index / 5) * 0.10)
-      }.first { offset in
-        let point = CGPoint(
-          x: mapFrame.minX + mapFrame.width * offset.dx,
-          y: mapFrame.minY + mapFrame.height * offset.dy)
-        return !nodeFrames.contains { $0.insetBy(dx: -2, dy: -2).contains(point) }
-      })
-    map.coordinate(withNormalizedOffset: gap).tap()
-    XCTAssertFalse(album.isSelected)
-    album.tap()
-    XCTAssertTrue(album.isSelected)
-    let link = app.buttons["music-web-connections"]
-    XCTAssertTrue(link.isHittable)
-    XCTAssertLessThan(abs(link.frame.midX - album.frame.midX), album.frame.width)
-    XCTAssertLessThan(abs(link.frame.midY - album.frame.midY), album.frame.height / 2)
-    capture("library-web-shared-album", app: app)
-    let originalSize = album.frame.width
-    app.buttons["music-web-in"].tap()
-    XCTAssertGreaterThan(album.frame.width, originalSize + 1)
-    app.buttons["music-web-out"].tap()
-    XCTAssertEqual(album.frame.width, originalSize, accuracy: 1)
-    let previousZoom = map.value as? String
-    map.pinch(withScale: 4, velocity: 3)
-    XCTAssertGreaterThan(
-      album.frame.width, originalSize + 1,
-      "Pinch changed map zoom from \(previousZoom ?? "unknown") to \(map.value as? String ?? "unknown")"
-    )
-    let afterPinch = album.frame
-    let drag = map.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-    drag.press(
-      forDuration: 0.1, thenDragTo: drag.withOffset(CGVector(dx: 38, dy: 21)), withVelocity: .slow,
-      thenHoldForDuration: 0.2)
-    let before = album.frame
-    XCTAssertFalse(before.isEmpty)
-    XCTAssertGreaterThan(abs(before.midX - afterPinch.midX), 8)
-    album.tap()
-    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 6))
-    app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(album.waitForExistence(timeout: 5))
-    XCTAssertEqual(album.frame.midX, before.midX, accuracy: 2)
-    XCTAssertEqual(album.frame.minY, before.minY, accuracy: 2)
-    XCTAssertEqual(album.frame.width, before.width, accuracy: 2)
-    app.buttons["music-web-connections"].tap()
-    let first = app.buttons["music-web-find-fixture-artist-2"]
-    let second = app.buttons["music-web-find-fixture-artist-3"]
-    XCTAssertTrue(first.waitForExistence(timeout: 5))
-    XCTAssertTrue(second.exists)
-    second.tap()
-    app.buttons["music-web-item-fixture-artist-3"].tap()
-    XCTAssertTrue(app.scrollViews["artist-scroll"].waitForExistence(timeout: 6))
-    app.navigationBars.buttons["Back"].firstMatch.tap()
-    app.buttons["music-web-fit"].tap()
-    let groups = map.buttons.matching(
-      NSPredicate(format: "identifier BEGINSWITH %@", "music-web-group-"))
-    XCTAssertTrue(groups.firstMatch.waitForExistence(timeout: 4))
-    XCTAssertFalse(app.buttons["music-web-connections"].exists)
-    capture("library-web-overview", app: app)
-    let stack = try XCTUnwrap(
-      groups.allElementsBoundByIndex.filter(\.isHittable).min {
-        abs($0.frame.midX - map.frame.midX) < abs($1.frame.midX - map.frame.midX)
-      })
-    let groupID = stack.identifier
-    let groupWidth = stack.frame.width
-    stack.tap()
-    let sameGroup = map.buttons[groupID]
-    XCTAssertTrue(!sameGroup.exists || abs(sameGroup.frame.width - groupWidth) > 1)
-    app.buttons["music-web-genres"].tap()
-    let jazz = app.buttons["music-web-genre-tag-jazz"]
-    XCTAssertTrue(jazz.waitForExistence(timeout: 5))
-    capture("library-web-genres", app: app)
-    jazz.tap()
-    XCTAssertTrue(app.buttons["music-web-genres"].waitForExistence(timeout: 5))
-    app.buttons["music-category-Songs"].tap()
-    XCTAssertFalse(map.exists)
-    app.buttons["music-category-Artists"].tap()
-    XCTAssertTrue(map.waitForExistence(timeout: 5))
-    chooseBrowseLayout(app, "List")
-    XCTAssertFalse(map.exists)
-    XCTAssertTrue(app.buttons["music-layout"].exists)
+    XCTAssertTrue(rail.waitForExistence(timeout: 5))
+    chooseBrowseLayout(app, "Grid")
+    XCTAssertFalse(rail.exists)
   }
 
-  @MainActor func testLibraryWebControlsStayAboveTheMiniPlayer() throws {
+  @MainActor func testLibraryTimelineControlsStayAboveTheMiniPlayer() throws {
     let app = launchMutedPlaylistFixture()
     loadPausedFixtureAlbum(app)
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Artists"].tap()
-    chooseBrowseLayout(app, "Web")
-    app.buttons["music-layout"].tap()
-    app.buttons["Find on map"].tap()
-    let artist = app.buttons["music-web-find-fixture-artist-2"]
-    XCTAssertTrue(artist.waitForExistence(timeout: 5))
-    artist.tap()
-    let open = app.buttons["music-web-item-fixture-artist-2"]
-    XCTAssertTrue(open.waitForExistence(timeout: 5), app.debugDescription)
-    let fit = app.buttons["music-web-fit"]
+    chooseBrowseLayout(app, "Timeline")
+    let previous = app.buttons["music-timeline-previous"]
+    let zoom = app.buttons["music-timeline-in"]
     let mini = app.buttons["Open now playing"]
-    let map = app.scrollViews["music-web-map"]
-    XCTAssertTrue(open.isHittable && fit.isHittable && mini.isHittable)
-    XCTAssertLessThanOrEqual(max(open.frame.maxY, fit.frame.maxY), mini.frame.minY + 1)
-    XCTAssertEqual(map.frame.minY, app.frame.minY, accuracy: 1)
-    XCTAssertEqual(map.frame.maxY, app.frame.maxY, accuracy: 1)
-    capture("library-web-artist-and-mini-player", app: app)
+    XCTAssertTrue(previous.waitForExistence(timeout: 5))
+    XCTAssertTrue(previous.isHittable && zoom.isHittable && mini.isHittable)
+    XCTAssertLessThanOrEqual(max(previous.frame.maxY, zoom.frame.maxY), mini.frame.minY + 1)
+    previous.tap()
+    XCTAssertTrue(app.staticTexts["timeline-focus"].wait(for: \.label, toEqual: "2017", timeout: 4))
   }
 
-  @MainActor func testLibraryWebReturnsToTheSameScrolledAlbumList() throws {
+  @MainActor func testTimelineReturnsToTheSameScrolledAlbumList() throws {
     let app = launchMutedPlaylistFixture()
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Albums"].tap()
@@ -1752,9 +1673,9 @@ final class JukeboxUITests: XCTestCase {
       })
     let title = row.label
     let y = row.frame.minY
-    chooseBrowseLayout(app, "Web")
-    XCTAssertTrue(app.scrollViews["music-web-map"].waitForExistence(timeout: 5))
-    app.buttons["music-web-in"].tap()
+    chooseBrowseLayout(app, "Timeline")
+    XCTAssertTrue(app.collectionViews["music-timeline"].waitForExistence(timeout: 5))
+    app.buttons["music-timeline-in"].tap()
     app.buttons["music-category-Artists"].tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, "List")

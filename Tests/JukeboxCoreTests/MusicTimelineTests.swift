@@ -2,79 +2,15 @@ import XCTest
 
 @testable import JukeboxCore
 
-final class MusicWebTests: XCTestCase {
+final class MusicTimelineTests: XCTestCase {
   private func item(_ id: String, artists: [String]? = nil) -> MusicItem {
     MusicItem(
       id: id, title: "Shared title", artist: "A display name", album: "", duration: 0,
       number: 0, kind: artists == nil ? "MusicArtist" : "MusicAlbum", imageID: nil, imageTag: nil,
       albumArtistIDs: artists)
   }
-  func testOrderOfArrivalKeepsSharedAlbumAndIndependentArtistsReachable() throws {
-    var graph = MusicWebNeighborhood()
-    let shared = item("record", artists: ["b", "a", "b"])
-    graph.append(shared)
-    let point = try XCTUnwrap(graph.point(for: "record"))
-    graph.append(item("guest"))
-    graph.append(item("a"))
-    graph.append(item("b"))
-    graph.append(item("uncredited", artists: []))
-    graph.append(shared)
-    XCTAssertEqual(graph.point(for: "record"), point)
-    XCTAssertEqual(graph.connected(to: try XCTUnwrap(graph.items["record"])), ["b", "a"])
-    XCTAssertEqual(graph.connected(to: item("b")), ["record"])
-    XCTAssertTrue(graph.connected(to: item("guest")).isEmpty)
-    XCTAssertTrue(graph.sharesAlbum("a", "b"))
-    let marks = graph.marks(in: graph.bounds, zoom: 1, lens: .artists)
-    XCTAssertEqual(marks.filter { $0.key == .item("record") }.count, 1)
-    XCTAssertTrue(marks.contains { $0.key == .item("uncredited") })
-    XCTAssertTrue(marks.contains { $0.key == .item("guest") })
-    let overview = graph.marks(in: graph.bounds, zoom: 0.5, lens: .albums)
-    XCTAssertTrue(
-      overview.contains { $0.title == "Albums without artist credits" && $0.count == 1 })
-    XCTAssertTrue(
-      overview.contains { graph.artist(for: $0.key) == "a" && $0.covers.first?.id == "record" })
-    XCTAssertEqual(Set(graph.order).count, 5)
-  }
-
-  func testCoCreditsConnectEveryPairAndArtistOnlyRegionsStayVisible() {
-    var graph = MusicWebNeighborhood()
-    graph.append(item("shared", artists: ["one", "two", "three"]))
-    XCTAssertTrue(graph.sharesAlbum("two", "three"))
-    for n in 0..<80 { graph.append(item("solo-\(n)")) }
-    let overview = graph.marks(in: graph.bounds, zoom: 0.12, lens: .albums)
-    XCTAssertTrue(overview.contains { $0.title.hasSuffix("artists") && !$0.covers.isEmpty })
-    XCTAssertFalse(overview.contains { $0.title == "0 albums" })
-  }
-
-  func testTenThousandAlbumsStayBoundedAtViewportAndOverviewScales() throws {
-    var graph = MusicWebNeighborhood()
-    for n in 0..<1000 { graph.append(item("artist-\(n)")) }
-    for n in 0..<10000 { graph.append(item("album-\(n)", artists: ["artist-\(n%1000)"])) }
-    XCTAssertEqual(graph.items.count, 11000)
-    let overview = graph.marks(in: graph.bounds, zoom: 360 / graph.bounds.width, lens: .albums)
-    XCTAssertLessThan(overview.count, 65)
-    XCTAssertTrue(overview.allSatisfy { graph.bounds.contains($0.point) })
-    XCTAssertEqual(
-      overview.filter { $0.title.hasSuffix("albums") || $0.title.hasSuffix("album") }
-        .compactMap { Int($0.title.split(separator: " ")[0]) }.reduce(0, +), 10000)
-    var elapsed: [UInt64] = []
-    for n in 0..<200 {
-      let id = "album-\(n*49)"
-      let p = try XCTUnwrap(graph.point(for: id))
-      let rect = CGRect(x: p.x - 250, y: p.y - 450, width: 500, height: 900)
-      let start = DispatchTime.now().uptimeNanoseconds
-      let visible = graph.marks(in: rect, zoom: 1, lens: .albums)
-      elapsed.append(DispatchTime.now().uptimeNanoseconds - start)
-      XCTAssertTrue(visible.contains { $0.key == .item(id) })
-      XCTAssertLessThan(visible.count, 90)
-    }
-    print(
-      "MUSIC-WEB items=11000 viewport_queries=200 p50_us=\(elapsed.sorted()[99]/1000) p95_us=\(elapsed.sorted()[189]/1000) overview_marks=\(overview.count)"
-    )
-  }
-
   @MainActor func testPagesResumeFromAcceptedOffsetAndDiscardRemovedCachedItems() async throws {
-    let model = MusicWebCatalog()
+    let model = MusicTimelineCatalog()
     let album = item("one", artists: ["artist"])
     let stale = item("stale", artists: [])
     var requests: [CatalogQuery] = []
@@ -92,16 +28,16 @@ final class MusicWebTests: XCTestCase {
       library: "music", favorites: false, snapshot: nil, initial: [stale], first: .albums,
       current: { true }, page: page, reject: { _ in false })
     guard case .failed = model.phase else { return XCTFail("Expected retryable error") }
-    XCTAssertNotNil(model.graph.items["one"])
+    XCTAssertNotNil(model.items["one"])
     fail = false
     await model.load(
       library: "music", favorites: false, snapshot: nil, initial: [], first: .albums,
       current: { true }, page: page, reject: { _ in false })
     XCTAssertEqual(model.phase, .ready)
-    XCTAssertNil(model.graph.items["stale"])
+    XCTAssertNil(model.items["stale"])
     XCTAssertEqual(requests.map(\.offset), [0, 0, 0, 40])
     XCTAssertTrue(
-      requests.allSatisfy { $0.library == "music" && $0.includeGenres && $0.category != .songs })
+      requests.allSatisfy { $0.library == "music" && $0.category != .songs })
     let before = requests.count
     await model.load(
       library: "music", favorites: false, snapshot: nil, initial: [], first: .artists,
@@ -110,7 +46,7 @@ final class MusicWebTests: XCTestCase {
   }
 
   @MainActor func testRetiredScopeDropsDelayedResponseAndRepeatedPageStops() async {
-    let model = MusicWebCatalog()
+    let model = MusicTimelineCatalog()
     var current = true
     await model.load(
       library: "music", favorites: false, snapshot: nil, initial: [], first: .albums,
@@ -120,7 +56,7 @@ final class MusicWebTests: XCTestCase {
         return CatalogPage(items: [self.item("late", artists: [])], rawCount: 1)
       },
       reject: { _ in false })
-    XCTAssertTrue(model.graph.isEmpty)
+    XCTAssertTrue(model.items.isEmpty)
     var reads = 0
     await model.load(
       library: "music", favorites: true, snapshot: nil, initial: [], first: .albums,
@@ -143,143 +79,100 @@ final class MusicWebTests: XCTestCase {
     let account = String(repeating: "b", count: 64)
     let access = CatalogSnapshotAccess(
       storage: storage, account: account, lease: await storage.lease(account: account))
-    let seed = (0..<MusicWebSeed.limit).map { item("saved-\($0)", artists: ["credit-\($0 % 40)"]) }
-    try await storage.saveMusicWeb(seed, access: access, library: "music")
+    let seed = (0..<MusicTimelineSeed.limit).map {
+      item("saved-\($0)", artists: ["credit-\($0 % 40)"])
+    }
+    try await storage.saveTimelineSeed(seed, access: access, library: "music")
     var samples: [UInt64] = []
     for _ in 0..<20 {
-      let model = MusicWebCatalog()
+      let model = MusicTimelineCatalog()
       let start = DispatchTime.now().uptimeNanoseconds
       await model.load(
         library: "music", favorites: false, snapshot: access, initial: [], first: .albums,
         current: { true },
         page: { _ in
-          let neighborhood = try model.graph.neighborhood(.unclassified)
-          let p = try XCTUnwrap(neighborhood.point(for: "saved-0"))
-          let rect = CGRect(x: p.x - 180, y: p.y - 350, width: 360, height: 700)
-          XCTAssertTrue(
-            neighborhood.marks(in: rect, zoom: 1, lens: .albums).contains {
-              $0.key == .item("saved-0")
-            })
+          await model.prepareTimeline()
+          let timeline = try XCTUnwrap(model.timeline)
+          XCTAssertEqual(timeline.albums(in: .undated).count, seed.count)
+          XCTAssertNotNil(timeline.albumIndex("saved-0", in: .undated))
           samples.append(DispatchTime.now().uptimeNanoseconds - start)
           throw URLError(.notConnectedToInternet)
         }, reject: { _ in false })
-      XCTAssertEqual(model.graph.items.count, MusicWebSeed.limit)
+      XCTAssertEqual(model.items.count, MusicTimelineSeed.limit)
     }
     XCTAssertEqual(samples.count, 20)
     print(
-      "MUSIC-WEB saved_records=\(seed.count) fresh_models=20 cached_first_viewport_p50_us=\(samples.sorted()[9]/1000) p95_us=\(samples.sorted()[18]/1000)"
+      "TIMELINE saved_records=\(seed.count) fresh_models=20 cached_release_index_p50_us=\(samples.sorted()[9]/1000) p95_us=\(samples.sorted()[18]/1000)"
     )
   }
 
-  @MainActor func testSavedWebRequiresCurrentAccountLeaseAndAuthorizedRoot() async throws {
+  @MainActor func testSavedSeedRequiresCurrentAccountLeaseAndAuthorizedRoot() async throws {
     let storage = LibraryStorage()
     let account = String(repeating: "a", count: 64)
     let access = CatalogSnapshotAccess(
       storage: storage, account: account, lease: await storage.lease(account: account))
-    try await storage.saveMusicWeb([item("one", artists: [])], access: access, library: "music")
-    let saved = try await storage.savedMusicWeb(access, library: "music")
+    try await storage.saveTimelineSeed([item("one", artists: [])], access: access, library: "music")
+    let saved = try await storage.savedTimelineSeed(access, library: "music")
     XCTAssertEqual(saved?.map(\.id), ["one"])
-    let other = try await storage.savedMusicWeb(access, library: "other")
+    let other = try await storage.savedTimelineSeed(access, library: "other")
     XCTAssertNil(other)
     try await storage.retainCatalogLibraries([], access: access)
-    let revoked = try await storage.savedMusicWeb(access, library: "music")
+    let revoked = try await storage.savedTimelineSeed(access, library: "music")
     XCTAssertNil(revoked)
     _ = await storage.lease(account: account)
-    try await storage.saveMusicWeb([item("obsolete")], access: access, library: "music")
-    let expired = try await storage.savedMusicWeb(access, library: "music")
+    try await storage.saveTimelineSeed([item("obsolete")], access: access, library: "music")
+    let expired = try await storage.savedTimelineSeed(access, library: "music")
     XCTAssertNil(expired)
   }
-}
-
-extension MusicWebTests {
-  func testGenresKeepSingleAlbumPerNeighborhoodAndOnlyLinkRealRelationships() throws {
-    var graph = MusicWebGraph()
-    func album(_ id: String, _ tags: [String], _ ids: [String]) -> MusicItem {
-      var album = item(id, artists: ids)
-      album.details = MusicDetails(genres: tags)
-      return album
+  @MainActor func testUpgradeMovesOnlyTheMatchingCatalogAndPrefersTheCurrentSeed() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let storage = try LibraryStorage(directory: folder)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let account = String(repeating: "c", count: 64)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: account, lease: await storage.lease(account: account))
+    let cache = folder.appendingPathComponent(account + ".playlists")
+    func previous(_ root: String) -> URL { cache.appendingPathComponent(root + ".web") }
+    func current(_ root: String) -> URL { cache.appendingPathComponent(root + ".timeline") }
+    let manager = FileManager.default
+    for root in ["open", "keep", "newer", "revoked"] {
+      try await storage.saveTimelineSeed(
+        [item(root, artists: ["credit"])], access: access, library: root)
+      try manager.moveItem(at: current(root), to: previous(root))
     }
-    graph.append(item("artist"))
-    graph.append(album("shared", ["Jazz", "Soul", "JAZZ"], ["artist", "guest"]))
-    graph.append(album("folk", ["Folk"], ["artist"]))
-    graph.append(album("alone", ["Metal"], []))
-    graph.append(album("no tags", [], []))
-    graph.append(item("guest"))
-    graph.append(item("artistOnly"))
-    let jazz = MusicWebGenre.named("jazz")
-    XCTAssertEqual(graph.genres[jazz]?.albums, ["shared"])
-    XCTAssertEqual(Set(graph.genres(for: "shared")), [jazz, .named("soul")])
-    XCTAssertTrue(graph.linkedGenres(for: jazz).contains(.named("folk")))
-    XCTAssertTrue(graph.linkedGenres(for: jazz).contains(.named("soul")))
-    XCTAssertTrue(graph.linkedGenres(for: .named("metal")).isEmpty)
-    XCTAssertEqual(graph.genres[.unclassified]?.artists, ["artistOnly"])
-    XCTAssertEqual(Set(try graph.neighborhood(jazz).order), ["shared", "artist", "guest"])
-    XCTAssertEqual(graph.genreMarks(in: graph.genreBounds).count, 5)
-  }
-
-  func testDenseSiblingsOverlapSlightlyAndLeaveTheirCreditLinesVisible() throws {
-    var local = MusicWebNeighborhood()
-    local.append(item("artist"))
-    for n in 0..<6 { local.append(item("album-\(n)", artists: ["artist"])) }
-    let artist = try XCTUnwrap(local.point(for: "artist"))
-    let points = try (0..<6).map { try XCTUnwrap(local.point(for: "album-\($0)")) }
-    let art = points.map { CGRect(x: $0.x - 32, y: $0.y - 32, width: 64, height: 64) }
-    var largest = 0.0
-    for (i, frame) in art.enumerated() {
-      for other in art.dropFirst(i + 1) {
-        let overlap = frame.intersection(other)
-        if !overlap.isNull { largest = max(largest, overlap.width * overlap.height / (64 * 64)) }
-      }
-      let dx = abs(points[i].x - artist.x)
-      let dy = abs(points[i].y - artist.y)
-      let distance = hypot(dx, dy)
-      let visible = distance - 24 - 32 * distance / max(dx, dy)
-      XCTAssertGreaterThan(visible, 3)
+    let other = cache.appendingPathComponent("keep.plist")
+    let marker = Data([1, 2, 3])
+    try marker.write(to: other)
+    let expired = access
+    let live = CatalogSnapshotAccess(
+      storage: storage, account: account, lease: await storage.lease(account: account))
+    let rejected = try await storage.savedTimelineSeed(expired, library: "open")
+    XCTAssertNil(rejected)
+    XCTAssertTrue(manager.fileExists(atPath: previous("open").path))
+    let opened = try await storage.savedTimelineSeed(live, library: "open")
+    XCTAssertEqual(opened?.map(\.id), ["open"])
+    XCTAssertFalse(manager.fileExists(atPath: previous("open").path))
+    try await storage.saveTimelineSeed([item("new")], access: live, library: "newer")
+    try await storage.retainCatalogLibraries(["keep", "newer", "open"], access: live)
+    try await storage.retainCatalogLibraries(["keep", "newer", "open"], access: live)
+    let kept = try await storage.savedTimelineSeed(live, library: "keep")
+    let recent = try await storage.savedTimelineSeed(live, library: "newer")
+    let revoked = try await storage.savedTimelineSeed(live, library: "revoked")
+    XCTAssertEqual(kept?.first?.albumArtistIDs, ["credit"])
+    XCTAssertEqual(recent?.map(\.id), ["new"])
+    XCTAssertNil(revoked)
+    for root in ["open", "keep", "newer", "revoked"] {
+      XCTAssertFalse(manager.fileExists(atPath: previous(root).path))
     }
-    XCTAssertGreaterThan(largest, 0.03)
-    XCTAssertLessThan(largest, 0.20)
-    for zoom in [0.66, 0.8, 1.0, 1.5, 2.8] {
-      let side = MusicWebNeighborhood.artworkSize(major: true, zoom: zoom, cluster: false)
-      let frames = points.map {
-        CGRect(x: $0.x * zoom - side / 2, y: $0.y * zoom - side / 2, width: side, height: side)
-      }
-      for (i, frame) in frames.enumerated() {
-        for adjacent in frames.dropFirst(i + 1) {
-          let overlap = frame.intersection(adjacent)
-          if !overlap.isNull {
-            XCTAssertLessThan(overlap.width * overlap.height / (side * side), 0.20)
-          }
-        }
-      }
-    }
-  }
-
-  func testThousandsOfGenresFitWithoutThousandsOfArtworkViews() {
-    var graph = MusicWebGraph()
-    for n in 0..<2000 {
-      var album = item("record-\(n)", artists: [])
-      album.details = MusicDetails(genres: ["Genre \(n)"])
-      graph.append(album)
-    }
-    let bounds = graph.genreBounds
-    let marks = graph.genreMarks(in: bounds, zoom: 360 / bounds.width)
-    XCTAssertLessThan(marks.count, 65)
-    let total = marks.reduce(0) { sum, mark in
-      if case .genre = mark.key { return sum + 1 }
-      return sum + (Int(mark.title.split(separator: " ")[0]) ?? 0)
-    }
-    XCTAssertEqual(total, 2000)
-    XCTAssertEqual(
-      graph.genreMarks(in: CGRect(x: -40, y: -40, width: 80, height: 80)).first?.key,
-      .genre(.named("genre 0")))
+    XCTAssertEqual(try Data(contentsOf: other), marker)
   }
 
   func testTimelineUsesOwnedReleasesAndKeepsCoincidentAndUndatedAlbums() throws {
-    var graph = MusicWebGraph()
+    var records: [MusicItem] = []
     for id in ["a", "b"] {
       var artist = item(id)
       artist.details = MusicDetails(year: 1800)
-      graph.append(artist)
+      records.append(artist)
     }
     for (id, year, ids): (String, Int?, [String]) in [
       ("first", 1990, ["a"]), ("shared", 1990, ["a", "b", "a"]), ("later", 2005, ["a"]),
@@ -287,9 +180,9 @@ extension MusicWebTests {
     ] {
       var album = item(id, artists: ids)
       album.details = MusicDetails(year: year)
-      graph.append(album)
+      records.append(album)
     }
-    let timeline = try MusicReleaseTimeline(graph)
+    let timeline = try MusicReleaseTimeline(records)
     XCTAssertEqual(timeline.range, 1990...2005)
     XCTAssertEqual(timeline.artistSpans, ["a": 1990...2005, "b": 1990...1990])
     XCTAssertEqual(timeline.populated, [.year(1990), .year(2005), .undated])
@@ -321,29 +214,29 @@ extension MusicWebTests {
   }
 
   func testEntirelyUndatedAndEmptyTimelinesUseNoInventedYears() throws {
-    var graph = MusicWebGraph()
-    let empty = try MusicReleaseTimeline(graph)
+    var records: [MusicItem] = []
+    let empty = try MusicReleaseTimeline(records)
     XCTAssertNil(empty.initial)
     XCTAssertEqual(empty.count, 0)
-    graph.append(item("first", artists: []))
-    let single = try MusicReleaseTimeline(graph)
+    records.append(item("first", artists: []))
+    let single = try MusicReleaseTimeline(records)
     XCTAssertNil(single.range)
     XCTAssertEqual(single.initial, .undated)
     XCTAssertEqual(single.albums(in: .undated).first?.id, "first")
-    graph.append(item("second", artists: []))
-    let multiple = try MusicReleaseTimeline(graph)
+    records.append(item("second", artists: []))
+    let multiple = try MusicReleaseTimeline(records)
     XCTAssertEqual(multiple.count, 1)
     XCTAssertEqual(multiple.albumIndex("second", in: .undated), 1)
   }
 
   func testCrowdedYearOccupiesOneStopAndPinchKeepsTheYearUnderTheFinger() throws {
-    var graph = MusicWebGraph()
+    var records: [MusicItem] = []
     for n in 0..<2000 {
       var album = item("record-\(n)", artists: ["a"])
       album.details = MusicDetails(year: 2001)
-      graph.append(album)
+      records.append(album)
     }
-    let timeline = try MusicReleaseTimeline(graph)
+    let timeline = try MusicReleaseTimeline(records)
     XCTAssertEqual(timeline.count, 1)
     XCTAssertEqual(timeline.period(at: 0), .year(2001))
     let last = try XCTUnwrap(timeline.albums(in: .year(2001)).last)
@@ -359,7 +252,7 @@ extension MusicWebTests {
   }
 
   @MainActor func testCollageTracksTheAlbumIdentityWhileMoreReleasesArrive() async throws {
-    let model = MusicWebCatalog()
+    let model = MusicTimelineCatalog()
     let period = MusicReleaseTimeline.Period.year(2000)
     func release(_ id: String) -> MusicItem {
       var album = item(id, artists: [])

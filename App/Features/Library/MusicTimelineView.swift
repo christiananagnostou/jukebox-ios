@@ -1,8 +1,9 @@
 import SwiftUI
 
 struct MusicTimelineView: View {
-  let catalog: MusicWebCatalog
+  let catalog: MusicTimelineCatalog
   let store: PlayerStore
+  var favoritesOnly = false
   let origin: PlaybackOrigin?
   let insets: EdgeInsets
   let open: (MusicItem) -> Void
@@ -24,7 +25,7 @@ struct MusicTimelineView: View {
         let albums = timeline.albums(in: period)
         let index = collage.flatMap { timeline.albumIndex($0.albumID, in: period) }
         let album = index.map { albums[$0] } ?? (albums.count == 1 ? albums.first : nil)
-        let credits = (album?.albumArtistIDs ?? []).compactMap { catalog.graph.items[$0] }
+        let credits = (album?.albumArtistIDs ?? []).compactMap { catalog.items[$0] }
         let layout = MusicTimelinePageLayout(
           size: railSize, count: albums.count, largeText: typeSize.isAccessibilitySize)
         VStack(alignment: .leading, spacing: 0) {
@@ -88,9 +89,14 @@ struct MusicTimelineView: View {
         .padding(.top, insets.top).padding(.bottom, insets.bottom + 6)
       } else if catalog.phase == .ready, catalog.timeline != nil {
         MusicEmptyState(
-          title: "No album releases", systemImage: "calendar",
-          message: "Albums in this library will appear along their release years."
+          title: favoritesOnly ? "No favorite album releases" : "No album releases",
+          systemImage: "calendar",
+          message: favoritesOnly
+            ? "Turn off Favorites only to see all releases."
+            : "Albums in this library will appear along their release years."
         ).frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if case .failed = catalog.phase {
+        Color.clear
       } else {
         HStack(alignment: .bottom, spacing: 16) {
           ForEach([CGFloat(38), 62, 46], id: \.self) { side in

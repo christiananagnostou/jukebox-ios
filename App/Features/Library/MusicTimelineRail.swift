@@ -14,7 +14,7 @@ struct MusicTimelineCommand: Identifiable {
 
 struct MusicTimelineRail: UIViewControllerRepresentable {
   let timeline: MusicReleaseTimeline
-  let catalog: MusicWebCatalog
+  let catalog: MusicTimelineCatalog
   let store: PlayerStore
   let origin: PlaybackOrigin?
   let span: ClosedRange<Int>?

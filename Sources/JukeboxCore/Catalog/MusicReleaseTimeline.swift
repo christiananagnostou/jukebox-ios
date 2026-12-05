@@ -15,12 +15,12 @@ final class MusicReleaseTimeline: Sendable {
   let populated: [Period]
   let artistSpans: [String: ClosedRange<Int>]
 
-  init(_ graph: MusicWebGraph) throws {
+  init(_ records: some Sequence<MusicItem>) throws {
     var groups: [Period: [MusicItem]] = [:]
     var spans: [String: ClosedRange<Int>] = [:]
-    for id in graph.order {
+    for album in records {
       try Task.checkCancellation()
-      guard let album = graph.items[id], album.kind == "MusicAlbum" else { continue }
+      guard album.kind == "MusicAlbum" else { continue }
       let year = album.details?.releaseYear(for: album.kind)
       groups[year.map(Period.year) ?? .undated, default: []].append(album)
       if let year {

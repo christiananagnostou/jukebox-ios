@@ -824,10 +824,7 @@ extension JellyfinClient: MusicCatalogServing {
         value: input.appearancesOnly
           ? "Album,ParentIndexNumber,IndexNumber,SortName" : input.options.sort.field),
       .init(name: "SortOrder", value: input.options.sort.order),
-      .init(
-        name: "Fields",
-        value: "Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio"
-          + (input.includeGenres ? ",Genres" : "")),
+      .init(name: "Fields", value: "Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio"),
       .init(name: "EnableTotalRecordCount", value: "false"),
     ]
     if input.category != .artists, !input.options.years.isAll {

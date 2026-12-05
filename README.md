@@ -22,11 +22,9 @@ Home opens while Jellyfin checks the saved queue. Your saved song stays paused a
 
 ## Library views
 
-In Library, choose Albums or Artists and open the **Library view** menu next to the category tabs. It offers Grid, List, Web and Timeline.
+In Library, choose Albums or Artists and open the **Library view** menu next to the category tabs. It offers Grid, List and Timeline.
 
-**Web** opens on genres. A line between two genres means they share a release or a credited artist. Tap a genre to see its artists and album covers. A shared release appears once in each of its genres, connected to its credited artists. Untagged music is available under **Unclassified**. Drag to explore or pinch to zoom. Tap a node to select it, then tap its artwork to open its details or the link beside it to follow a connection. **Genres** returns to the overview. **Find on map** and **Favorites only** live in the view menu.
-
-**Timeline** places every album on one horizontal release calendar. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Use the arrows to skip to the next year with releases. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
+**Timeline** places every album on one horizontal release calendar. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Use the arrows to skip to the next year with releases. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. Choose **Favorites only** in the view menu to narrow the timeline. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
 
 ## Playlists
 

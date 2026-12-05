@@ -1310,7 +1310,7 @@ final class CatalogTests: XCTestCase {
     browser.retire()
     XCTAssertTrue(browser.window.items.isEmpty)
   }
-  func testLibraryViewsRequestLeanGenreProjectionOnlyForAlbumsAndArtists() async throws {
+  func testLibraryListingsLoadReleaseYearsWithoutRequestingDetailFields() async throws {
     let roots: [String: Any] = [
       "Items": [
         ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
@@ -1318,7 +1318,6 @@ final class CatalogTests: XCTestCase {
     ]
     let album: [String: Any] = [
       "Id": "record", "Type": "MusicAlbum", "Name": "Example", "ProductionYear": 1982,
-      "Genres": ["Soul", "Jazz"],
     ]
     let http = CatalogHTTP([
       (200, roots), (200, ["Items": [album]]), (200, ["Items": []]), (200, ["Items": []]),
@@ -1326,20 +1325,19 @@ final class CatalogTests: XCTestCase {
     ])
     let api = try client(http)
     let records = try await api.catalog(
-      CatalogQuery(library: "music", category: .albums, includeGenres: true))
-    XCTAssertEqual(records.first?.details?.genres, ["Soul", "Jazz"])
+      CatalogQuery(library: "music", category: .albums))
     XCTAssertEqual(records.first?.details?.year, 1982)
     _ = try await api.catalog(
-      CatalogQuery(library: "music", category: .artists, includeGenres: true))
+      CatalogQuery(library: "music", category: .artists))
     _ = try await api.catalog(CatalogQuery(library: "music", category: .songs))
     let requests = await http.requests
     let queries = requests.dropFirst().compactMap {
       URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems
     }
     XCTAssertEqual(queries.count, 4)
-    for (index, query) in queries.enumerated() {
+    for query in queries {
       let fields = Set((query.first { $0.name == "Fields" }?.value ?? "").split(separator: ","))
-      XCTAssertEqual(fields.contains("Genres"), index < 3)
+      XCTAssertFalse(fields.contains("Genres"))
       XCTAssertFalse(fields.contains("People") || fields.contains("Overview"))
       XCTAssertTrue(query.contains(.init(name: "ParentId", value: "music")))
     }
@@ -1775,7 +1773,7 @@ final class CatalogTests: XCTestCase {
     let paths = await http.requests.map { $0.url!.path }
     XCTAssertEqual(paths, ["/base/UserViews"])
   }
-  func testMusicWebKeepsAlbumCreditsSeparateFromGuestAndDisplayNames() async throws {
+  func testAlbumProjectionKeepsAlbumCreditsSeparateFromGuestAndDisplayNames() async throws {
     let http = CatalogHTTP([
       (
         200,

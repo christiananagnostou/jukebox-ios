@@ -265,22 +265,43 @@ actor LibraryStorage {
     guard leases[access.account] == access.lease, musicIdentifier(library) else { return nil }
     return try catalogDirectory(access.account).appendingPathComponent(library + "." + suffix)
   }
-  func savedMusicWeb(_ access: CatalogSnapshotAccess, library: String) throws -> [MusicItem]? {
-    guard
-      let url = try catalogFile(access, library: library, suffix: "web"),
-      let data = try boundedData(url, maximum: MusicWebSeed.byteLimit)
-    else { return nil }
-    return try PropertyListDecoder().decode(MusicWebSeed.self, from: data).accepted(for: library)
+  private static let previousTimelineExtension = "web"
+
+  private func movePreviousTimelineSeed(from previous: URL, to destination: URL) throws {
+    if memory != nil {
+      if let data = memory?.removeValue(forKey: previous), memory?[destination] == nil {
+        memory?[destination] = data
+      }
+    } else if (try? previous.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+      if FileManager.default.fileExists(atPath: destination.path) {
+        try removeCatalogFile(previous)
+      } else {
+        try FileManager.default.moveItem(at: previous, to: destination)
+      }
+    }
   }
-  func saveMusicWeb(_ items: [MusicItem], access: CatalogSnapshotAccess, library: String) throws {
+
+  func savedTimelineSeed(_ access: CatalogSnapshotAccess, library: String) throws -> [MusicItem]? {
+    guard let url = try catalogFile(access, library: library, suffix: "timeline") else {
+      return nil
+    }
+    let previous = url.deletingPathExtension().appendingPathExtension(
+      Self.previousTimelineExtension)
+    try movePreviousTimelineSeed(from: previous, to: url)
+    guard let data = try boundedData(url, maximum: MusicTimelineSeed.byteLimit) else { return nil }
+    return try PropertyListDecoder().decode(MusicTimelineSeed.self, from: data).accepted(
+      for: library)
+  }
+  func saveTimelineSeed(_ items: [MusicItem], access: CatalogSnapshotAccess, library: String) throws
+  {
     guard
-      let url = try catalogFile(access, library: library, suffix: "web"),
-      items.count <= MusicWebSeed.limit
+      let url = try catalogFile(access, library: library, suffix: "timeline"),
+      items.count <= MusicTimelineSeed.limit
     else { return }
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
-    let data = try encoder.encode(MusicWebSeed(version: 1, library: library, items: items))
-    guard data.count <= MusicWebSeed.byteLimit else {
+    let data = try encoder.encode(MusicTimelineSeed(version: 1, library: library, items: items))
+    guard data.count <= MusicTimelineSeed.byteLimit else {
       try removeCatalogFile(url)
       return
     }
@@ -350,11 +371,18 @@ actor LibraryStorage {
       urls = try FileManager.default.contentsOfDirectory(
         at: folder, includingPropertiesForKeys: nil)
     }
-    for url in urls
-    where ["plist", "web"].contains(url.pathExtension)
-      && !ids.contains(url.deletingPathExtension().lastPathComponent)
-    {
-      try removeCatalogFile(url)
+    for url in urls {
+      let suffix = url.pathExtension
+      let library = url.deletingPathExtension().lastPathComponent
+      guard musicIdentifier(library) else { continue }
+      if suffix == Self.previousTimelineExtension, ids.contains(library) {
+        let destination = url.deletingPathExtension().appendingPathExtension("timeline")
+        try? movePreviousTimelineSeed(from: url, to: destination)
+      } else if !ids.contains(library),
+        ["plist", "timeline", Self.previousTimelineExtension].contains(suffix)
+      {
+        try removeCatalogFile(url)
+      }
     }
   }
   func connections() throws -> [Connection] {

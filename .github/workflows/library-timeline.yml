@@ -1,0 +1,60 @@
+name: Library Timeline UI
+
+on:
+  pull_request:
+    paths:
+      - 'App/Features/Library/**'
+      - 'Sources/JukeboxCore/Catalog/*Timeline*.swift'
+      - 'UITests/**'
+      - 'Jukebox.xcodeproj/**'
+      - '.github/workflows/library-timeline.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  library:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare invented music
+        run: python3 -B -m tools.prepare
+      - name: Build the app and UI tests
+        run: >-
+          xcodebuild build-for-testing -project Jukebox.xcodeproj -scheme Jukebox
+          -configuration Debug -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/Jukebox" -jobs 1
+          CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES
+          SWIFT_COMPILATION_MODE=wholemodule SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION=NO
+          SWIFT_ENABLE_BATCH_MODE=NO COMPILER_INDEX_STORE_ENABLE=NO
+          'OTHER_SWIFT_FLAGS=$(inherited) -j1 -num-threads 1'
+      - name: Exercise Library layouts, gestures and Back
+        shell: bash
+        run: |
+          tests=(
+            testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog
+            testLibraryTimelineControlsStayAboveTheMiniPlayer
+            testTimelineReturnsToTheSameScrolledAlbumList
+            testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight
+            testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum
+            testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage
+          )
+          selectors=()
+          for test in "${tests[@]}"; do
+            selectors+=("-only-testing:JukeboxUITests/JukeboxUITests/$test")
+          done
+          result="$RUNNER_TEMP/Library.xcresult"
+          xcodebuild test-without-building \
+            -xctestrun "$RUNNER_TEMP/Jukebox/Build/Products/"*.xctestrun \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' \
+            -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -resultBundlePath "$result" "${selectors[@]}"
+          xcrun xcresulttool get test-results tests --path "$result" | jq -e --args '
+            [.. | objects | select(.nodeType? == "Test Case")] as $cases
+            | all($cases[]; .result == "Passed")
+              and (([$cases[].name | rtrimstr("()")] | sort) == ($ARGS.positional | sort))
+          ' "${tests[@]}"

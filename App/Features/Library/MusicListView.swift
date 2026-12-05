@@ -15,6 +15,10 @@ struct MusicListView: View {
   @State private var createPlaylist = false
   @State private var createdPlaylist: MusicPlaylist?
   @State private var playlistPosition: MusicPlaylist.ID?
+  private var supportsTimeline: Bool {
+    !artist && !showingPlaylists && (browser.category == .artists || browser.category == .albums)
+  }
+  private var showingTimeline: Bool { supportsTimeline && browser.libraryPresentation == .timeline }
 
   var body: some View {
     BrowseScrollViewport(canvas: libraryBounds) { insets, _ in
@@ -27,6 +31,13 @@ struct MusicListView: View {
           guard browser.scope == owner, browser.metadataIsCurrent else { return }
           openPlaylist(playlist, owner)
         }.id(owner).scrollEdgeEffectStyle(.soft, for: .vertical)
+      } else if showingTimeline, let library = browser.authorizedLibrary {
+        let model = browser.activeTimeline
+        LibraryTimelineView(
+          store: store, browser: browser, catalog: model, scope: browser.scope,
+          library: library, insets: insets, open: open
+        )
+        .id(model.id)
       } else {
         catalog(insets: insets)
       }
@@ -50,10 +61,14 @@ struct MusicListView: View {
               MusicUtilityLabel(title: "New playlist", symbol: "plus")
             }
             .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-          } else {
+          } else if !showingTimeline {
             filterButton
           }
-          CatalogLayoutButton(store: store, library: true)
+          if supportsTimeline {
+            LibraryLayoutMenu(store: store, browser: browser)
+          } else {
+            CatalogLayoutButton(store: store, library: true)
+          }
         }
       }
     }
@@ -226,27 +241,5 @@ struct MusicListView: View {
     }.accessibilityIdentifier("music-sort-filter").accessibilityValue(
       browser.options.sort.label + (browser.options.favoritesOnly ? ", Favorites" : ", All")
     ).accessibilityAddTraits(browser.options != CatalogBrowseOptions() ? [.isSelected] : [])
-  }
-}
-
-struct CatalogLayoutButton: View {
-  let store: PlayerStore
-  var library = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  var body: some View {
-    Button {
-      store.toggleCatalogLayout()
-    } label: {
-      MusicUtilityLabel(
-        title: store.catalogLayout == .grid ? "Grid" : "List",
-        symbol: store.catalogLayout == .grid ? "square.grid.2x2" : "list.bullet"
-      )
-      .contentTransition(library && !reduceMotion ? .symbolEffect(.replace) : .identity)
-      .animation(
-        library && !reduceMotion ? .easeOut(duration: 0.16) : nil, value: store.catalogLayout)
-    }.accessibilityLabel("Layout").accessibilityValue(
-      store.catalogLayout == .grid ? "Grid" : "List"
-    )
-    .accessibilityHint("Switch between grid and list").accessibilityIdentifier("music-layout")
   }
 }

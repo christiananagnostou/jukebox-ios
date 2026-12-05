@@ -742,7 +742,7 @@ import XCTest
       let lease = await storage.lease(account: account)
       let browser = MusicBrowser(
         service: try client(http, manifests: true),
-        playlistSnapshot: .init(storage: storage, account: account, lease: lease))
+        catalogSnapshot: .init(storage: storage, account: account, lease: lease))
       await browser.start()
       return browser
     }
@@ -804,13 +804,13 @@ import XCTest
     defer { try? FileManager.default.removeItem(at: directory) }
     let storage = try LibraryStorage(directory: directory)
     let account = String(repeating: "a", count: 64)
-    let access = PlaylistSnapshotAccess(
+    let access = CatalogSnapshotAccess(
       storage: storage, account: account, lease: await storage.lease(account: account))
     try await storage.savePlaylists([], details: [], access: access, library: "music")
     let file = directory.appendingPathComponent(account + ".playlists/music.plist")
     try Data("incomplete write".utf8).write(to: file)
     let browser = MusicBrowser(
-      service: try client(parentHTTP(verified: true), manifests: true), playlistSnapshot: access)
+      service: try client(parentHTTP(verified: true), manifests: true), catalogSnapshot: access)
     await browser.start()
     await browser.loadPlaylistIndex(scope: browser.scope)
     XCTAssertNil(browser.playlistIndex.error)
@@ -826,9 +826,9 @@ import XCTest
     for storage in [LibraryStorage(), try LibraryStorage(directory: directory)] {
       let account = String(repeating: "a", count: 64)
       let other = String(repeating: "b", count: 64)
-      let access = PlaylistSnapshotAccess(
+      let access = CatalogSnapshotAccess(
         storage: storage, account: account, lease: await storage.lease(account: account))
-      let foreign = PlaylistSnapshotAccess(
+      let foreign = CatalogSnapshotAccess(
         storage: storage, account: other, lease: await storage.lease(account: other))
       let list = MusicPlaylist(id: "mix", title: "Invented", songCount: 3, primaryImageTag: "art")
       let scope = UUID()
@@ -841,10 +841,10 @@ import XCTest
       let otherRoot = try await storage.savedPlaylists(access, library: "two", scope: scope)
       XCTAssertNil(outside)
       XCTAssertEqual(otherRoot?.playlists, [])
-      try await storage.retainPlaylistLibraries(["one"], access: access)
+      try await storage.retainCatalogLibraries(["one"], access: access)
       let removedRoot = try await storage.savedPlaylists(access, library: "two", scope: scope)
       XCTAssertNil(removedRoot)
-      let latest = PlaylistSnapshotAccess(
+      let latest = CatalogSnapshotAccess(
         storage: storage, account: account, lease: await storage.lease(account: account))
       try await storage.clearPlaylists(access, library: "one")
       try await storage.savePlaylists([], details: [], access: access, library: "one")
@@ -853,7 +853,7 @@ import XCTest
         owned?.details.contents(for: list.id)?.tracks.map(\.id), details.tracks.map(\.id))
       XCTAssertNil(owned?.details.contents(for: list.id, freshAt: .now))
       try await storage.retire(account: account, erase: true)
-      let signedIn = PlaylistSnapshotAccess(
+      let signedIn = CatalogSnapshotAccess(
         storage: storage, account: account, lease: await storage.lease(account: account))
       let loggedOut = try await storage.savedPlaylists(signedIn, library: "one", scope: scope)
       XCTAssertNil(loggedOut)
@@ -922,6 +922,7 @@ import XCTest
     } catch is CancellationError {}
     let after = await http.paths.filter { $0.hasSuffix("/Playlists/mix") }.count
     XCTAssertEqual(before, after)
+    browser.librariesRevoked = { removed in XCTAssertFalse(removed.contains("music")) }
     await http.holdNext("mix")
     let removed = Task { try await browser.playlistContents(list, scope: scope, refresh: true) }
     for _ in 0..<200 where !(await http.waiting) { try await Task.sleep(for: .milliseconds(5)) }
@@ -932,6 +933,8 @@ import XCTest
     } catch ClientError.forbidden {}
     XCTAssertNil(browser.cachedPlaylistContents(list, scope: scope))
     XCTAssertEqual(browser.playlistIndex.items, [])
+    XCTAssertEqual(browser.authorizedLibrary, "music")
+    XCTAssertEqual(browser.scope, scope)
   }
 
   func testDetailCacheBoundsOccurrencesAndKeepsStaleRowsAvailableDuringRefresh() {
@@ -956,6 +959,9 @@ import XCTest
     cache.insert(contents("huge", count: PlaylistDetailCache.occurrenceLimit + 1), at: now)
     XCTAssertNil(cache.contents(for: "huge"))
     XCTAssertNotNil(cache.contents(for: "second"))
+    let ids = (0...PlaylistDetailCache.listLimit).map { "small-\($0)" }
+    for id in ids { cache.insert(contents(id, count: 1), at: now) }
+    XCTAssertEqual(Set(cache.verifiedContents.map(\.source.id)), Set(ids.dropFirst()))
   }
   func testCompactPlaylistWithUnresolvedMembersNeverReadsItsTitleOrQueuesItsPrefix() async throws {
     let ids = (0..<22).map { "track-" + String($0) }

@@ -164,9 +164,8 @@ import Observation
       if !rejectAuthorization(error) { appearanceFailure = offset }
     }
   }
-  private(set) var recentLoadingCount = 0
+  private(set) var recentPhase = RecentAlbumPhase.unread
   private(set) var recentAlbums: [MusicItem] = []
-  private(set) var recentError: String?
   @ObservationIgnored private var recentRequest = UUID()
   private(set) var shelves: [CatalogShelf: HomeShelfState<MusicItem>] = [:]
   private(set) var homeGenres = HomeShelfState<HomeGenre>(loading: false)
@@ -370,6 +369,9 @@ import Observation
     searchRecentItems = [:]
   }
   private var started = false
+  var awaitingMusicLibrary: Bool {
+    authorizedLibrary == nil && libraryError == nil && (!started || loadingLibraries)
+  }
   private struct RootAdmission: Sendable {
     let parentScope: UUID
     let acceptedScope: UUID
@@ -467,9 +469,8 @@ import Observation
             self.shelves = [:]
             self.recentRequest = UUID()
             self.recentAlbums = []
-            self.recentLoadingCount = 0
+            self.recentPhase = .unread
             self.acceptedArtistMetadata = nil
-            self.recentError = nil
           }
         }
         let admission = RootAdmission(
@@ -548,9 +549,8 @@ import Observation
     shelves = [:]
     recentRequest = UUID()
     recentAlbums = []
-    recentLoadingCount = 0
+    recentPhase = .unread
     acceptedArtistMetadata = nil
-    recentError = nil
     loadListing()
     if !isSearch { loadDashboard() }
   }
@@ -862,9 +862,8 @@ import Observation
     shelves = [:]
     recentRequest = UUID()
     recentAlbums = []
-    recentLoadingCount = 0
+    recentPhase = .unread
     acceptedArtistMetadata = nil
-    recentError = nil
     let removed = Set(libraries.map(\.id))
     libraries = []
     libraryID = nil
@@ -874,18 +873,20 @@ import Observation
     authorizationFailed?(reason)
     return true
   }
-  func loadRecentAlbums(_ ids: [String], scope expectedScope: UUID) async {
+  func loadRecentAlbums(_ history: [String]?, scope expectedScope: UUID) async {
     guard scope == expectedScope, let service, let libraryID, ownerIsCurrent() else { return }
     let token = UUID()
     recentRequest = token
-    recentLoadingCount = min(6, Set(ids.prefix(24)).count)
-    guard !ids.isEmpty else {
-      recentAlbums = []
-      recentLoadingCount = 0
-      acceptedArtistMetadata = nil
-      recentError = nil
+    guard let ids = history else {
+      recentPhase = .failed
       return
     }
+    guard !ids.isEmpty else {
+      recentAlbums = []
+      recentPhase = .ready
+      return
+    }
+    recentPhase = .fetching(min(6, Set(ids.prefix(24)).count))
     do {
       let rows = try await service.catalog(
         CatalogQuery(library: libraryID, ids: Array(ids.prefix(24))))
@@ -893,14 +894,12 @@ import Observation
       else { return }
       let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       recentAlbums = Array(ids.compactMap { byID[$0] }.prefix(6))
-      recentLoadingCount = 0
-      recentError = nil
+      recentPhase = .ready
     } catch {
       guard scope == expectedScope, recentRequest == token, ownerIsCurrent(), !Task.isCancelled
       else { return }
       if rejectAuthorization(error) { return }
-      recentLoadingCount = 0
-      recentError = "Recently played couldn’t refresh. Try again."
+      recentPhase = .failed
     }
   }
   func loadDashboard(force: Bool = false) {
@@ -1479,9 +1478,8 @@ import Observation
     shelves = [:]
     recentRequest = UUID()
     recentAlbums = []
-    recentLoadingCount = 0
+    recentPhase = .unread
     acceptedArtistMetadata = nil
-    recentError = nil
     searchText = ""
   }
 }

@@ -118,7 +118,11 @@ import Observation
   @ObservationIgnored private var devicePreferenceRevision: UInt64 = 0
   @ObservationIgnored private var browseRevision: UInt64 = 0
   func toggleCatalogLayout() {
-    catalogLayout = catalogLayout == .grid ? .list : .grid
+    setCatalogLayout(catalogLayout == .grid ? .list : .grid)
+  }
+  func setCatalogLayout(_ layout: CatalogLayout) {
+    guard layout != catalogLayout else { return }
+    catalogLayout = layout
     persistCatalogDevicePreferences()
   }
   func setCatalogSelectionFeedback(_ value: Bool) {

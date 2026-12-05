@@ -1686,14 +1686,19 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertEqual(restored.frame.minY, y, accuracy: 3)
   }
 
-  @MainActor func testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight() throws {
-    let app = launchMutedPlaylistFixture()
+  @MainActor private func openLibraryTimeline(_ app: XCUIApplication) -> XCUIElement {
     let library = app.tabBars.buttons["Library"]
     XCTAssertTrue(library.waitForExistence(timeout: 8))
     library.tap()
     chooseBrowseLayout(app, "Timeline")
     let rail = app.collectionViews["music-timeline"]
     XCTAssertTrue(rail.waitForExistence(timeout: 8))
+    return rail
+  }
+
+  @MainActor func testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight() throws {
+    let app = launchMutedPlaylistFixture()
+    let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
     let previous = app.buttons["music-timeline-previous"]
@@ -1731,11 +1736,7 @@ final class JukeboxUITests: XCTestCase {
 
   @MainActor func testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
-    let library = app.tabBars.buttons["Library"]
-    XCTAssertTrue(library.waitForExistence(timeout: 8))
-    library.tap()
-    chooseBrowseLayout(app, "Timeline")
-    let rail = app.collectionViews["music-timeline"]
+    let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
     app.buttons["music-timeline-previous"].tap()
@@ -1818,11 +1819,7 @@ final class JukeboxUITests: XCTestCase {
 
   @MainActor func testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
-    let library = app.tabBars.buttons["Library"]
-    XCTAssertTrue(library.waitForExistence(timeout: 8))
-    library.tap()
-    chooseBrowseLayout(app, "Timeline")
-    let rail = app.collectionViews["music-timeline"]
+    let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
     let previous = app.buttons["music-timeline-previous"]

@@ -58,17 +58,8 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
 
     override func viewDidLoad() {
       super.viewDidLoad()
-      rail.backgroundColor = .clear
-      rail.semanticContentAttribute = .forceLeftToRight
-      rail.contentInsetAdjustmentBehavior = .never
-      rail.alwaysBounceVertical = false
-      rail.isDirectionalLockEnabled = true
       rail.panGestureRecognizer.maximumNumberOfTouches = 1
-      rail.showsHorizontalScrollIndicator = false
-      rail.showsVerticalScrollIndicator = false
-      rail.scrollsToTop = false
       rail.accessibilityIdentifier = "music-timeline"
-      rail.allowsSelection = false
       rail.register(TimelineCell.self, forCellWithReuseIdentifier: "stop")
       rail.dataSource = self
       rail.delegate = self
@@ -172,28 +163,27 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
     private func drawCursor() {
       guard viewport.width > 0 else { return }
       let y = MusicTimelinePageLayout.rulerY(height: viewport.height)
-      let x =
-        input.collage.flatMap { input.timeline.index(of: $0.period) }.map {
-          viewport.width / 2 + CGFloat($0) * layout.spacing - rail.contentOffset.x
-        } ?? viewport.width / 2
+      let span = input.span.flatMap { years -> ClosedRange<Int>? in
+        guard let first = input.timeline.index(of: .year(years.lowerBound)),
+          let last = input.timeline.index(of: .year(years.upperBound))
+        else { return nil }
+        return first...last
+      }
+      let marks = layout.ruler.markers(
+        focus: input.collage.flatMap { input.timeline.index(of: $0.period) },
+        artistSpan: span, offset: rail.contentOffset.x)
       let marker = UIBezierPath()
-      marker.move(to: CGPoint(x: x, y: y - 21))
-      marker.addLine(to: CGPoint(x: x, y: y - 14))
+      marker.move(to: CGPoint(x: marks.cursor, y: y - 21))
+      marker.addLine(to: CGPoint(x: marks.cursor, y: y - 14))
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       cursor.path = marker.cgPath
       cursor.strokeColor = view.tintColor.cgColor
       cursor.lineWidth = 3
-      if let span = input.span, let first = input.timeline.index(of: .year(span.lowerBound)),
-        let last = input.timeline.index(of: .year(span.upperBound))
-      {
-        let start = x + Double(first) * layout.spacing - rail.contentOffset.x
-        let end = x + Double(last) * layout.spacing - rail.contentOffset.x
+      if let span = marks.artist {
         let line = UIBezierPath()
-        if end >= 0 && start <= viewport.width {
-          line.move(to: CGPoint(x: max(0, start), y: y))
-          line.addLine(to: CGPoint(x: min(viewport.width, max(start + 2, end)), y: y))
-        }
+        line.move(to: CGPoint(x: span.lowerBound, y: y))
+        line.addLine(to: CGPoint(x: span.upperBound, y: y))
         spanLine.path = line.cgPath
         spanLine.strokeColor = view.tintColor.withAlphaComponent(0.65).cgColor
         spanLine.lineWidth = 3
@@ -206,7 +196,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
     private func stackFrame(_ period: MusicReleaseTimeline.Period) -> CGRect {
       let y = MusicTimelinePageLayout.rulerY(height: viewport.height)
       let index = input.timeline.index(of: period).map(Double.init) ?? center
-      let x = viewport.width / 2 + index * layout.spacing - rail.contentOffset.x
+      let x = layout.ruler.x(for: index, offset: rail.contentOffset.x)
       return MusicTimelineMark.artworkFrame(at: x, rulerY: y, spacing: layout.spacing)
     }
 
@@ -226,8 +216,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       if let previous {
         previous.isUserInteractionEnabled = false
         previous.accessibilityElementsHidden = true
-        previous.choose = nil
-        previous.pageChanged = nil
+        previous.onAlbumAction = nil
         if animated && selection == nil {
           retiring = previous
           previous.transition(
@@ -246,16 +235,11 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
         view.addSubview(collection)
         albumCollage = collection
         collection.update(size: viewport, selection: selection, largeText: input.largeText)
-        collection.pageChanged = { [weak self, weak collection] album in
+        collection.onAlbumAction = { [weak self, weak collection] album, action in
           guard let self, let collection, albumCollage === collection else { return }
           input.catalog.timelineCollage = MusicTimelineCollage(
             period: collection.period, albumID: album.id)
-        }
-        collection.choose = { [weak self, weak collection] album in
-          guard let self, let collection, albumCollage === collection else { return }
-          input.catalog.timelineCollage = MusicTimelineCollage(
-            period: collection.period, albumID: album.id)
-          input.open(album)
+          if action == .open { input.open(album) }
         }
         if animated {
           collection.transition(
@@ -273,9 +257,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       case .began:
         input.catalog.timelineCollage = nil
         scrubbing = false
-        pinchAnchor = (
-          (rail.contentOffset.x + x - viewport.width / 2) / layout.spacing, layout.spacing
-        )
+        pinchAnchor = (layout.ruler.index(at: x, offset: rail.contentOffset.x), layout.spacing)
       case .changed:
         if let anchor = pinchAnchor {
           zoom(to: anchor.spacing * gesture.scale, anchor: anchor.index, x: x)
@@ -292,8 +274,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       layout.spacing = spacing
       layout.invalidateLayout()
       rail.layoutIfNeeded()
-      let target = MusicTimelinePosition.offset(
-        anchoring: anchor, at: x, width: viewport.width, spacing: spacing)
+      let target = layout.ruler.x(for: anchor) - x
       move(to: target / spacing)
       resizing = false
       remember()
@@ -368,42 +349,11 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
   }
 }
 
-class HorizontalTimelineCollection: UICollectionView {
-  override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    if recognizer === panGestureRecognizer {
-      let velocity = panGestureRecognizer.velocity(in: self)
-      if abs(velocity.y) > abs(velocity.x) { return false }
-    }
-    return super.gestureRecognizerShouldBegin(recognizer)
-  }
-}
-
-final class TimelineCell: UICollectionViewCell {
-  var activate: (() -> Void)?
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    clipsToBounds = false
-    contentView.clipsToBounds = false
-    addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
-  }
-  required init?(coder: NSCoder) { nil }
-  override func prepareForReuse() {
-    super.prepareForReuse()
-    activate = nil
-    contentView.layer.removeAllAnimations()
-    contentView.transform = .identity
-    contentView.alpha = 1
-  }
-  @objc private func tap() { activate?() }
-  override func accessibilityActivate() -> Bool {
-    guard let activate else { return false }
-    activate()
-    return true
-  }
-}
-
 private final class TimelineLayout: UICollectionViewLayout {
-  var spacing: CGFloat = 84
+  var spacing = MusicTimelinePosition().spacing
+  var ruler: MusicTimelineRuler {
+    MusicTimelineRuler(width: collectionView?.bounds.width ?? 0, spacing: spacing)
+  }
   private var count: Int {
     guard let collectionView, collectionView.numberOfSections > 0 else { return 0 }
     return collectionView.numberOfItems(inSection: 0)
@@ -417,12 +367,9 @@ private final class TimelineLayout: UICollectionViewLayout {
   }
   override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]?
   {
-    guard let collectionView, count > 0 else { return [] }
-    let origin = (collectionView.bounds.width - spacing) / 2
-    let first = max(0, Int(floor((rect.minX - origin) / spacing)))
-    let end = min(count, Int(ceil((rect.maxX - origin) / spacing)))
-    guard first < end else { return [] }
-    return (first..<end).compactMap { layoutAttributesForItem(at: IndexPath(item: $0, section: 0)) }
+    ruler.visibleIndices(in: rect, count: count).compactMap {
+      layoutAttributesForItem(at: IndexPath(item: $0, section: 0))
+    }
   }
   override func layoutAttributesForItem(at indexPath: IndexPath)
     -> UICollectionViewLayoutAttributes?
@@ -430,7 +377,7 @@ private final class TimelineLayout: UICollectionViewLayout {
     guard let collectionView else { return nil }
     let cell = UICollectionViewLayoutAttributes(forCellWith: indexPath)
     cell.frame = CGRect(
-      x: (collectionView.bounds.width - spacing) / 2 + CGFloat(indexPath.item) * spacing,
+      x: ruler.x(for: Double(indexPath.item)) - spacing / 2,
       y: 0, width: spacing, height: collectionView.bounds.height)
     return cell
   }

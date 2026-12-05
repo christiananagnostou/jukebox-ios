@@ -65,34 +65,7 @@ struct MusicListView: View {
             filterButton
           }
           if supportsTimeline {
-            Menu {
-              Section("Library view") {
-                modeButton(
-                  "Grid", "square.grid.2x2",
-                  active: !showingTimeline && store.catalogLayout == .grid
-                ) {
-                  browser.libraryPresentation = .catalog
-                  if store.catalogLayout != .grid { store.toggleCatalogLayout() }
-                }
-                modeButton(
-                  "List", "list.bullet", active: !showingTimeline && store.catalogLayout == .list
-                ) {
-                  browser.libraryPresentation = .catalog
-                  if store.catalogLayout != .list { store.toggleCatalogLayout() }
-                }
-                modeButton(
-                  "Timeline", "chart.xyaxis.line", active: browser.libraryPresentation == .timeline
-                ) { browser.libraryPresentation = .timeline }
-              }
-              if showingTimeline {
-                Section {
-                  Toggle("Favorites only", isOn: $browser.timelineFavoritesOnly)
-                }
-              }
-            } label: {
-              MusicUtilityLabel(title: "Library view", symbol: viewSymbol)
-            }.accessibilityLabel("Library view").accessibilityValue(viewName)
-              .accessibilityIdentifier("music-layout")
+            LibraryLayoutMenu(store: store, browser: browser)
           } else {
             CatalogLayoutButton(store: store, library: true)
           }
@@ -137,25 +110,6 @@ struct MusicListView: View {
     .sheet(item: $sheet) { input in
       MusicBrowseSheetView(store: store, browser: browser, input: input)
         .environment(\.layoutDirection, direction)
-    }
-  }
-  private var viewName: String {
-    switch browser.libraryPresentation {
-    case .catalog: store.catalogLayout == .grid ? "Grid" : "List"
-    case .timeline: "Timeline"
-    }
-  }
-  private var viewSymbol: String {
-    switch browser.libraryPresentation {
-    case .catalog: store.catalogLayout == .grid ? "square.grid.2x2" : "list.bullet"
-    case .timeline: "chart.xyaxis.line"
-    }
-  }
-  private func modeButton(
-    _ title: String, _ symbol: String, active: Bool, action: @escaping () -> Void
-  ) -> some View {
-    Button(action: action) {
-      Label(title, systemImage: active ? "checkmark" : symbol)
     }
   }
   private func catalog(insets: EdgeInsets) -> some View {
@@ -287,27 +241,5 @@ struct MusicListView: View {
     }.accessibilityIdentifier("music-sort-filter").accessibilityValue(
       browser.options.sort.label + (browser.options.favoritesOnly ? ", Favorites" : ", All")
     ).accessibilityAddTraits(browser.options != CatalogBrowseOptions() ? [.isSelected] : [])
-  }
-}
-
-struct CatalogLayoutButton: View {
-  let store: PlayerStore
-  var library = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  var body: some View {
-    Button {
-      store.toggleCatalogLayout()
-    } label: {
-      MusicUtilityLabel(
-        title: store.catalogLayout == .grid ? "Grid" : "List",
-        symbol: store.catalogLayout == .grid ? "square.grid.2x2" : "list.bullet"
-      )
-      .contentTransition(library && !reduceMotion ? .symbolEffect(.replace) : .identity)
-      .animation(
-        library && !reduceMotion ? .easeOut(duration: 0.16) : nil, value: store.catalogLayout)
-    }.accessibilityLabel("Layout").accessibilityValue(
-      store.catalogLayout == .grid ? "Grid" : "List"
-    )
-    .accessibilityHint("Switch between grid and list").accessibilityIdentifier("music-layout")
   }
 }

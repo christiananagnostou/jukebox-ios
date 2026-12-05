@@ -5,6 +5,12 @@
 	};
 	objectVersion = 56;
 	objects = {
+C4E4FAB8D24FFE0DA93CE8CA = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Library/LibraryLayoutControls.swift"; sourceTree = "<group>"; };
+8072A0FCE46653A6E3B610D6 = { isa = PBXBuildFile; fileRef = C4E4FAB8D24FFE0DA93CE8CA; };
+DD51140B4F804EEB334F8C74 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Library/TimelineCollection.swift"; sourceTree = "<group>"; };
+4E577A405A32211CEA5F4EE2 = { isa = PBXBuildFile; fileRef = DD51140B4F804EEB334F8C74; };
+14C784028D160DAE2E259C99 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Catalog/MusicTimelineRuler.swift"; sourceTree = "<group>"; };
+99F8470194A4FAD49097F548 = { isa = PBXBuildFile; fileRef = 14C784028D160DAE2E259C99; };
 F55E21F9C73EDD6350F8B45D = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Catalog/MusicTimelinePageLayout.swift"; sourceTree = "<group>"; };
 31D0BD5F782EC96E133FB968 = { isa = PBXBuildFile; fileRef = F55E21F9C73EDD6350F8B45D; };
 B0A0DB1907C347599EAFAB0F = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Library/TimelineAlbumCollage.swift"; sourceTree = "<group>"; };
@@ -246,6 +252,9 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				C4E4FAB8D24FFE0DA93CE8CA,
+				DD51140B4F804EEB334F8C74,
+				14C784028D160DAE2E259C99,
 				F55E21F9C73EDD6350F8B45D,
 				B0A0DB1907C347599EAFAB0F,
 				7914C6CE7E69C5483F0A9C0B,
@@ -436,6 +445,9 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8072A0FCE46653A6E3B610D6,
+				4E577A405A32211CEA5F4EE2,
+				99F8470194A4FAD49097F548,
 				31D0BD5F782EC96E133FB968,
 				8CB600C1AA23FE33AF267526,
 				E29F1D1798BCB0D5A7086BC8,

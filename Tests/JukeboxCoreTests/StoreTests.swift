@@ -16,6 +16,8 @@ import XCTest
     let browser = try XCTUnwrap(store.browser)
     await browser.start()
     store.toggleCatalogLayout()
+    store.setCatalogLayout(.list)
+    XCTAssertEqual(store.catalogLayout, .list)
     store.setCatalogSelectionFeedback(false)
     var options = browser.options
     options.favoritesOnly = true

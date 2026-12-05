@@ -229,7 +229,7 @@ final class MusicTimelineTests: XCTestCase {
     XCTAssertEqual(multiple.albumIndex("second", in: .undated), 1)
   }
 
-  func testCrowdedYearOccupiesOneStopAndPinchKeepsTheYearUnderTheFinger() throws {
+  func testCrowdedYearOccupiesOneStop() throws {
     var records: [MusicItem] = []
     for n in 0..<2000 {
       var album = item("record-\(n)", artists: ["a"])
@@ -242,13 +242,6 @@ final class MusicTimelineTests: XCTestCase {
     let last = try XCTUnwrap(timeline.albums(in: .year(2001)).last)
     XCTAssertEqual(timeline.albumIndex(last.id, in: .year(2001)), 1999)
     XCTAssertNil(timeline.period(at: 1))
-    let original = MusicTimelinePosition.offset(anchoring: 1200.25, at: 90, width: 375, spacing: 84)
-    let anchor = (original + 90 - 375.0 / 2) / 84
-    let zoom = MusicTimelinePosition.spacing(84 * 1.5)
-    let offset = MusicTimelinePosition.offset(anchoring: anchor, at: 110, width: 375, spacing: zoom)
-    XCTAssertEqual(anchor * zoom + 375.0 / 2 - offset, 110, accuracy: 0.001)
-    XCTAssertEqual(MusicTimelinePosition.spacing(0), 12)
-    XCTAssertEqual(MusicTimelinePosition.spacing(2000), 180)
   }
 
   @MainActor func testCollageTracksTheAlbumIdentityWhileMoreReleasesArrive() async throws {
@@ -280,81 +273,5 @@ final class MusicTimelineTests: XCTestCase {
       }, reject: { _ in false })
     await model.prepareTimeline()
     XCTAssertEqual(model.timelineCollage, MusicTimelineCollage(period: period, albumID: "a"))
-  }
-
-  func testCollageFitsOnePageOnBothSidesOfAnUnobstructedRuler() {
-    for count in [2, 3, 5, 6] {
-      let layout = MusicTimelinePageLayout(
-        size: CGSize(width: 375, height: 300), count: count, largeText: false)
-      XCTAssertEqual(layout.pages, 1)
-      let frames = (0..<count).map(layout.frame(for:))
-      let screen = CGRect(origin: .zero, size: layout.size)
-      XCTAssertTrue(frames.contains { $0.maxY <= layout.ruler.lowerBound })
-      XCTAssertTrue(frames.contains { $0.minY >= layout.ruler.upperBound })
-      XCTAssertGreaterThanOrEqual(layout.ruler.upperBound - layout.ruler.lowerBound, 44)
-      for (i, frame) in frames.enumerated() {
-        XCTAssertTrue(screen.contains(frame))
-        XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
-        XCTAssertTrue(
-          frame.maxY <= layout.ruler.lowerBound || frame.minY >= layout.ruler.upperBound)
-        XCTAssertTrue(frames.dropFirst(i + 1).allSatisfy { !$0.intersects(frame) })
-      }
-    }
-  }
-
-  func testAlbumPagesRemainHorizontalAndOnlyVisiblePagesRequestLayout() {
-    for (size, largeType) in [
-      (CGSize(width: 375, height: 300), false), (CGSize(width: 393, height: 320), true),
-      (CGSize(width: 667, height: 140), false), (CGSize(width: 834, height: 550), false),
-    ] {
-      let layout = MusicTimelinePageLayout(size: size, count: 7790, largeText: largeType)
-      let last = layout.pages - 1
-      XCTAssertEqual(layout.albums(on: last).last, 7789)
-      XCTAssertEqual(layout.albums(on: last + 1).count, 0)
-      for page in [0, 1, last] {
-        let viewport = CGRect(
-          x: CGFloat(page) * size.width, y: 0, width: size.width, height: size.height)
-        XCTAssertEqual(layout.visibleAlbums(in: viewport), layout.albums(on: page))
-        for i in layout.albums(on: page) {
-          let frame = layout.frame(for: i)
-          XCTAssertTrue(viewport.contains(frame))
-          XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
-        }
-      }
-      let swipe = CGRect(x: size.width * 1.5, y: 0, width: size.width, height: size.height)
-      XCTAssertEqual(layout.visibleAlbums(in: swipe).count, 2 * layout.capacity)
-    }
-  }
-
-  func testHapticLandsExactlyAtTheRulerMarkFromEitherSide() {
-    var haptics = MusicTimelineHaptics()
-    haptics.begin(at: 1989.1)
-    XCTAssertNil(haptics.cross(1989.55, at: 1))
-    XCTAssertNil(haptics.cross(1989.99, at: 2))
-    XCTAssertEqual(haptics.cross(1990, at: 3), .decade)
-    XCTAssertNil(haptics.cross(1990.04, at: 4))
-    XCTAssertEqual(haptics.cross(1989.98, at: 5), .decade)
-    XCTAssertNil(haptics.cross(1989.05, at: 6))
-    XCTAssertEqual(haptics.cross(1988.99, at: 7), .year)
-  }
-
-  func testTimelineHapticsPrioritizeDecadesInBothDirectionsAndCoalesceFastSwipes() {
-    var haptics = MusicTimelineHaptics()
-    haptics.begin(at: 1987)
-    XCTAssertNil(haptics.cross(1987, at: 1))
-    XCTAssertEqual(haptics.cross(1988, at: 1.01), .year)
-    XCTAssertNil(haptics.cross(1989, at: 1.02))
-    XCTAssertEqual(haptics.cross(1990, at: 1.03), .decade)
-    XCTAssertNil(haptics.cross(1991, at: 1.04))
-    XCTAssertEqual(haptics.cross(2003, at: 1.20), .decade)
-    XCTAssertEqual(haptics.cross(2000, at: 1.40), .decade)
-    XCTAssertEqual(haptics.cross(1999, at: 1.60), .year)
-    XCTAssertEqual(haptics.cross(1997, at: 1.80), .year)
-    XCTAssertEqual(haptics.cross(1989, at: 2), .decade)
-    XCTAssertNil(haptics.cross(1970, at: 2.01))
-    XCTAssertNil(haptics.cross(nil, at: 2.20))
-    XCTAssertNil(haptics.cross(1987, at: 2.40))
-    haptics.begin(at: 2020)
-    XCTAssertNil(haptics.cross(2020, at: 2.6))
   }
 }

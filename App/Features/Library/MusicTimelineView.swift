@@ -62,7 +62,7 @@ struct MusicTimelineView: View {
               caption(
                 album: album, credits: credits, period: period, albums: albums, timeline: timeline)
               if let index, layout.pages > 1 {
-                pageControls(index / layout.capacity, total: layout.pages)
+                pageControls(layout.page(containing: index), total: layout.pages)
               }
             }.frame(height: captionHeight).padding(.horizontal, 16)
           }
@@ -77,7 +77,7 @@ struct MusicTimelineView: View {
             }.modifier(BrowseControlGlass())
             Spacer(minLength: 0)
             if compact, let index, layout.pages > 1 {
-              pageControls(index / layout.capacity, total: layout.pages)
+              pageControls(layout.page(containing: index), total: layout.pages)
               Spacer(minLength: 0)
             }
             HStack(spacing: 0) {

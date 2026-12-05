@@ -19,6 +19,14 @@ struct MusicTimelinePageLayout: Equatable {
   var capacity: Int { columns * rows }
   var pages: Int { (count + capacity - 1) / capacity }
 
+  func page(containing index: Int) -> Int { index / capacity }
+
+  func anchor(on page: Int, keeping index: Int?) -> Int? {
+    let range = albums(on: page)
+    if let index, range.contains(index) { return index }
+    return range.first
+  }
+
   func albums(on page: Int) -> Range<Int> {
     guard page >= 0, page < pages else { return count..<count }
     let first = page * capacity
@@ -42,7 +50,7 @@ struct MusicTimelinePageLayout: Equatable {
 
   func frame(for index: Int) -> CGRect {
     guard index >= 0, index < count, size.width > 0, size.height > 0 else { return .zero }
-    let page = index / capacity
+    let page = page(containing: index)
     let total = albums(on: page).count
     let slot = index % capacity
     let upperCount = rows == 1 ? total : (total + 1) / 2

@@ -13,8 +13,8 @@ final class TimelineAlbumCollage: HorizontalTimelineCollection, UICollectionView
   private let tiles = AlbumPageLayout()
   private var anchor: String
   private var pagingTo: Int?
-  var choose: ((MusicItem) -> Void)?
-  var pageChanged: ((MusicItem) -> Void)?
+  enum AlbumAction { case focus, open }
+  var onAlbumAction: ((MusicItem, AlbumAction) -> Void)?
 
   init(
     timeline: MusicReleaseTimeline, selection: MusicTimelineCollage, store: PlayerStore,
@@ -27,16 +27,7 @@ final class TimelineAlbumCollage: HorizontalTimelineCollection, UICollectionView
     self.store = store
     self.origin = origin
     super.init(frame: .zero, collectionViewLayout: tiles)
-    backgroundColor = .clear
-    semanticContentAttribute = .forceLeftToRight
-    contentInsetAdjustmentBehavior = .never
-    showsHorizontalScrollIndicator = false
-    showsVerticalScrollIndicator = false
-    scrollsToTop = false
     isPagingEnabled = true
-    isDirectionalLockEnabled = true
-    alwaysBounceVertical = false
-    allowsSelection = false
     accessibilityIdentifier = "timeline-collage"
     register(TimelineCell.self, forCellWithReuseIdentifier: "album")
     dataSource = self
@@ -62,7 +53,7 @@ final class TimelineAlbumCollage: HorizontalTimelineCollection, UICollectionView
       layoutIfNeeded()
     }
     if let index = timeline.albumIndex(anchor, in: period) {
-      let x = CGFloat(index / metrics.capacity) * size.width
+      let x = CGFloat(metrics.page(containing: index)) * size.width
       if abs(contentOffset.x - x) > 0.5 {
         pagingTo = nil
         setContentOffset(CGPoint(x: x, y: 0), animated: false)
@@ -99,11 +90,10 @@ final class TimelineAlbumCollage: HorizontalTimelineCollection, UICollectionView
     let page = Int((contentOffset.x / bounds.width).rounded())
     if let pagingTo, pagingTo != page { return }
     pagingTo = nil
-    guard let first = tiles.metrics.albums(on: page).first else { return }
-    if let i = timeline.albumIndex(anchor, in: period), i / tiles.metrics.capacity == page {
-      return
+    let current = timeline.albumIndex(anchor, in: period)
+    if let next = tiles.metrics.anchor(on: page, keeping: current), next != current {
+      onAlbumAction?(albums[next], .focus)
     }
-    pageChanged?(albums[first])
   }
 
   func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int)
@@ -119,7 +109,7 @@ final class TimelineAlbumCollage: HorizontalTimelineCollection, UICollectionView
         guard let self, let tile, let i = self.indexPath(for: tile)?.item,
           albums.indices.contains(i)
         else { return }
-        choose?(albums[i])
+        onAlbumAction?(albums[i], .open)
       }
     }
     return cell

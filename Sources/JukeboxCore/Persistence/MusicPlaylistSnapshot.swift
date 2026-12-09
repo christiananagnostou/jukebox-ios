@@ -65,6 +65,19 @@ struct MusicPlaylistSnapshot: Codable, Sendable {
         indices.map { songs[$0] }, source: .init(id: id, library: library, scope: scope))
       cache.insert(contents, at: nil)
     }
-    return Restored(playlists: playlists, details: cache)
+    let restored = playlists.map { playlist in
+      var summary = playlist
+      if let covers = playlist.memberCovers {
+        summary.memberCovers = PlaylistMemberCover.representatives(
+          covers.lazy.map {
+            PlaylistMemberCover(albumID: $0.albumID, imageID: $0.imageID, tag: $0.tag)
+          })
+      } else if let detail = cache.contents(for: playlist.id) {
+        let covers = PlaylistMemberCover.fromTracks(detail.tracks)
+        if !covers.isEmpty { summary.memberCovers = covers }
+      }
+      return summary
+    }
+    return Restored(playlists: restored, details: cache)
   }
 }

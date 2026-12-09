@@ -5,6 +5,7 @@ struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
   let title: String
   var songCount: Int? = nil
   var primaryImageTag: String? = nil
+  var memberCovers: [PlaylistMemberCover]? = nil
 
   var artworkItem: MusicItem? {
     guard let primaryImageTag else { return nil }
@@ -13,18 +14,69 @@ struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
       kind: "Playlist", imageID: id, imageTag: primaryImageTag)
   }
 
-  func sleeveArtwork(from cached: PlaylistContents?) -> [MusicItem] {
-    var result = artworkItem.map { [$0] } ?? []
-    guard let cached, cached.source.id == id else { return result }
+  var sleeveArtwork: [MusicItem] {
+    (artworkItem.map { [$0] } ?? []) + (memberCovers ?? []).map(\.item)
+  }
+}
+
+struct PlaylistMemberCover: Codable, Hashable, Sendable {
+  let albumID: String?
+  let imageID: String
+  let tag: String
+
+  init?(albumID: String?, imageID: String?, tag: String?) {
+    guard let imageID, PlaylistSummaryDTO.validID(imageID),
+      let tag, !tag.isEmpty, tag.utf8.count <= 128
+    else { return nil }
+    self.albumID = albumID.flatMap { PlaylistSummaryDTO.validID($0) ? $0 : nil }
+    self.imageID = imageID
+    self.tag = tag
+  }
+  private enum ImageKeys: String, CodingKey {
+    case albumTag = "AlbumPrimaryImageTag", imageTags = "ImageTags"
+  }
+  struct ImageOptions {
+    let album: PlaylistMemberCover?
+    let track: PlaylistMemberCover?
+    init?(from decoder: any Decoder, trackID: String, albumID: String?) {
+      guard let fields = try? decoder.container(keyedBy: ImageKeys.self) else { return nil }
+      let albumTag = try? fields.decode(String.self, forKey: .albumTag)
+      let tags = try? fields.decode([String: String].self, forKey: .imageTags)
+      album = PlaylistMemberCover(albumID: albumID, imageID: albumID, tag: albumTag)
+      track = PlaylistMemberCover(albumID: albumID, imageID: trackID, tag: tags?["Primary"])
+      if album == nil && track == nil { return nil }
+    }
+    func preferred(allowedParents: Set<String>? = nil) -> PlaylistMemberCover? {
+      if let album, allowedParents?.contains(playlistTrackKey(album.imageID)) != false {
+        return album
+      }
+      return track
+    }
+  }
+  static let candidateLimit = 6
+  static func fromTracks(_ tracks: [MusicItem]) -> [Self] {
+    representatives(
+      tracks.lazy.map { track in
+        guard track.kind == "Audio" else { return nil }
+        return Self(albumID: track.albumID, imageID: track.imageID, tag: track.imageTag)
+      })
+  }
+  static func representatives(_ candidates: some Sequence<Self?>) -> [Self] {
     var albums = Set<String>()
-    for track in cached.tracks.prefix(12) {
-      guard track.kind == "Audio", track.imageTag?.isEmpty == false,
-        albums.insert(track.albumID ?? track.imageID ?? track.id).inserted
-      else { continue }
-      result.append(track)
-      if result.count == 3 { break }
+    var result: [Self] = []
+    for case let cover? in candidates {
+      guard albums.insert(playlistTrackKey(cover.albumID ?? cover.imageID)).inserted else {
+        continue
+      }
+      result.append(cover)
+      if result.count == candidateLimit { break }
     }
     return result
+  }
+  var item: MusicItem {
+    MusicItem(
+      id: imageID, title: "", artist: "", album: "", duration: 0, number: 0,
+      kind: imageID == albumID ? "MusicAlbum" : "Audio", imageID: imageID, imageTag: tag)
   }
 }
 
@@ -120,6 +172,10 @@ struct PlaylistContents: Sendable {
 }
 
 struct PlaylistSummaryDTO: Decodable {
+  struct Membership {
+    let count: Int
+    var covers: [PlaylistMemberCover] = []
+  }
   static let confirmedMusic = CodingUserInfoKey(rawValue: "confirmed-music-playlists")!
   let id: String?
   private(set) var canDelete = false
@@ -153,8 +209,8 @@ struct PlaylistSummaryDTO: Decodable {
     guard Self.validID(id) else { throw ClientError.invalidResponse }
     self.id = id
     canDelete = (try? fields.decode(Bool.self, forKey: .canDelete)) == true
-    let verifiedCount = (decoder.userInfo[Self.confirmedMusic] as? [String: Int])?[id]
-    guard let verifiedCount else {
+    guard let membership = (decoder.userInfo[Self.confirmedMusic] as? [String: Membership])?[id]
+    else {
       playlist = nil
       return
     }
@@ -162,8 +218,9 @@ struct PlaylistSummaryDTO: Decodable {
     let tag = (try? fields.decode([String: String].self, forKey: .images))?["Primary"]
     playlist = MusicPlaylist(
       id: id, title: name.isEmpty ? "Untitled playlist" : name,
-      songCount: verifiedCount,
-      primaryImageTag: tag.flatMap { !$0.isEmpty && $0.utf8.count <= 128 ? $0 : nil })
+      songCount: membership.count,
+      primaryImageTag: tag.flatMap { !$0.isEmpty && $0.utf8.count <= 128 ? $0 : nil },
+      memberCovers: membership.covers)
   }
   static func validID(_ id: String) -> Bool {
     !id.isEmpty && id.utf8.count <= 128
@@ -193,16 +250,19 @@ struct PlaylistManifest: Decodable {
 struct PlaylistEntryDTO: Decodable {
   let trackID: String?
   let parentID: String?
+  let images: PlaylistMemberCover.ImageOptions?
   private enum CodingKeys: String, CodingKey {
     case kind = "Type"
     case id = "Id"
     case parent = "ParentId"
+    case album = "AlbumId"
   }
   init(from decoder: any Decoder) throws {
     let f = try decoder.container(keyedBy: CodingKeys.self)
     guard try f.decodeIfPresent(String.self, forKey: .kind) == "Audio" else {
       trackID = nil
       parentID = nil
+      images = nil
       return
     }
     let id = try f.decode(String.self, forKey: .id)
@@ -210,6 +270,8 @@ struct PlaylistEntryDTO: Decodable {
     trackID = id
     let parent = try? f.decode(String.self, forKey: .parent)
     parentID = parent.flatMap { PlaylistSummaryDTO.validID($0) ? playlistTrackKey($0) : nil }
+    let album = try? f.decode(String.self, forKey: .album)
+    images = .init(from: decoder, trackID: id, albumID: album)
   }
 }
 

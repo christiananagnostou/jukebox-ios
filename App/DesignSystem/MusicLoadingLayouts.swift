@@ -40,7 +40,7 @@ struct RecentAlbumTileLabel<Artwork: View>: View {
       if placeholder {
         MusicSkeleton().frame(maxWidth: 72).frame(height: 10)
       } else {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+        Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
           .lineLimit(2)
       }
       Spacer(minLength: 0)

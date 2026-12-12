@@ -4009,18 +4009,20 @@ final class JukeboxUITests: XCTestCase {
   }
   @MainActor func testShortLandscapePlayerControlsAndReturn() throws {
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
+    continueAfterFailure = false
+    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--paused-album"]
     XCUIDevice.shared.orientation = .portrait
     defer { XCUIDevice.shared.orientation = .portrait }
     app.launch()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    app.buttons["Play The quiet hours"].tap()
-    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 10))
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
     app.buttons["Open now playing"].tap()
     let toggle = app.buttons["player-toggle"]
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    if toggle.label == "Pause" { toggle.tap() }
+    XCTAssertEqual(toggle.label, "Play")
     let title = currentPlayerTitle(app)
+    XCTAssertEqual(title, "First light")
+    XCTAssertTrue(app.buttons["player-lyrics"].waitForExistence(timeout: 6))
     let scroll = app.scrollViews["player-scroll"]
     XCTAssertTrue(scroll.waitForExistence(timeout: 5))
     XCTAssertGreaterThan(scroll.frame.height, scroll.frame.width)

@@ -21,7 +21,7 @@ struct MusicPlaylistSnapshot: Codable, Sendable {
     var remaining = PlaylistDetailCache.occurrenceLimit
     for detail in details where detail.source.library == library && ids.contains(detail.source.id) {
       guard orders.count < PlaylistDetailCache.listLimit, detail.tracks.count <= remaining,
-        detail.tracks.allSatisfy({ $0.kind == "Audio" && PlaylistSummaryDTO.validID($0.id) })
+        detail.tracks.allSatisfy({ $0.kind == "Audio" && JellyfinID.valid($0.id) })
       else { continue }
       orders[detail.source.id] = detail.tracks.map { track in
         if let offset = offsets[track.id] { return offset }
@@ -47,9 +47,9 @@ struct MusicPlaylistSnapshot: Codable, Sendable {
     guard version == 2, self.library == library, playlists.count <= Self.indexLimit,
       orders.count <= PlaylistDetailCache.listLimit,
       songs.count <= PlaylistDetailCache.occurrenceLimit,
-      playlists.allSatisfy({ PlaylistSummaryDTO.validID($0.id) }),
+      playlists.allSatisfy({ JellyfinID.valid($0.id) }),
       songs.allSatisfy({
-        $0.kind == "Audio" && PlaylistSummaryDTO.validID($0.id) && $0.details == nil
+        $0.kind == "Audio" && JellyfinID.valid($0.id) && $0.details == nil
       })
     else { return nil }
     let ids = Set(playlists.map(\.id))

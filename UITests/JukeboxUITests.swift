@@ -1875,6 +1875,99 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertEqual(year.frame, yearFrame)
   }
 
+  @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
+    let picker = app.buttons["media-picker"]
+    XCTAssertTrue(picker.waitForExistence(timeout: 20), "Cold launch did not reach the media picker")
+    picker.tap()
+    let choice = app.buttons["media-" + title]
+    XCTAssertTrue(choice.waitForExistence(timeout: 3))
+    choice.tap()
+    XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 6))
+  }
+
+  @MainActor func testMovieStartsAndReturnsToMusic() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    openCollection("Movies", app: app)
+    let movie = app.buttons["media-item-tide"]
+    XCTAssertTrue(movie.waitForExistence(timeout: 4))
+    capture("movies-shelf", app: app)
+    movie.tap()
+    let play = app.buttons["media-play"]
+    XCTAssertTrue(play.waitForExistence(timeout: 4))
+    capture("movie-detail", app: app)
+    play.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
+    capture("movie-playing", app: app)
+    app.buttons["media-close"].tap()
+    XCTAssertTrue(play.waitForExistence(timeout: 3))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(movie.waitForExistence(timeout: 4))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(app.buttons["media-picker"].waitForExistence(timeout: 4))
+  }
+
+  @MainActor func testPhotoPagingAndGamesFolderChoice() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    openCollection("Photos", app: app)
+    let photo = app.buttons["media-item-sea"]
+    XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    capture("photo-grid", app: app)
+    photo.tap()
+    XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 4))
+    app.swipeLeft()
+    XCTAssertTrue(app.navigationBars["Last light"].waitForExistence(timeout: 4))
+    capture("photo-focus", app: app)
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(photo.waitForExistence(timeout: 4))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    openCollection("Games", app: app)
+    XCTAssertTrue(app.buttons["games-choose"].waitForExistence(timeout: 5))
+    capture("games-folder", app: app)
+  }
+
+  @MainActor func testPDFReaderFollowsPageNavigation() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"]
+    XCTAssertTrue(book.waitForExistence(timeout: 4))
+    capture("book-shelf", app: app)
+    book.tap()
+    let position = app.staticTexts["book-position"]
+    XCTAssertTrue(position.waitForExistence(timeout: 6))
+    XCTAssertEqual(position.label, "1 of 3")
+    let page = app.sliders["Page"]
+    XCTAssertTrue(page.waitForExistence(timeout: 5), "Page scrubber missing from the PDF")
+    XCTAssertTrue(page.isHittable)
+    page.adjust(toNormalizedSliderPosition: 1)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
+    capture("book-reader", app: app)
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
+  }
+
+  @MainActor func testAudiobookPauseSkipAndResume() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    openCollection("Books", app: app)
+    let recording = app.buttons["media-item-sound"]
+    XCTAssertTrue(recording.waitForExistence(timeout: 4))
+    recording.tap()
+    let listen = app.buttons["media-play"]
+    XCTAssertTrue(listen.waitForExistence(timeout: 4))
+    listen.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
+    let pause = app.buttons["book-toggle"]
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 10), "Audio did not start")
+    pause.tap()
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Play", timeout: 6), "Audio did not pause")
+    app.buttons["book-back"].tap()
+    pause.tap()
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 6), "Audio did not resume")
+    capture("audiobook-playing", app: app)
+    app.buttons["media-close"].tap()
+    XCTAssertTrue(listen.waitForExistence(timeout: 3))
+  }
+
   @MainActor func testLibraryHubHeaderMenusAndIndependentScopes() throws {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
@@ -1923,9 +2016,7 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(selectedMusic.isSelected)
     XCTAssertFalse(app.buttons["Done"].exists, "Menus have no Done footer")
     for title in ["Movies", "Photos", "Books", "Games"] {
-      let future = app.buttons["media-future-" + title]
-      XCTAssertTrue(future.exists)
-      XCTAssertFalse(future.isEnabled, "Future media never admit a workflow or data request")
+      XCTAssertTrue(app.buttons["media-" + title].isEnabled)
     }
     selectedMusic.tap()
     XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))

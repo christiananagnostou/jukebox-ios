@@ -196,6 +196,11 @@ import Observation
   private let preparationSleep: @Sendable (Duration) async throws -> Void
   private let factory: @Sendable (Connection, String) throws -> any MusicCatalogServing
   private var service: (any MusicCatalogServing)?
+  var mediaCatalog: (any MediaCatalogServing)? { service as? any MediaCatalogServing }
+  var mediaStorage: CatalogSnapshotAccess? {
+    guard let active, let storageLease else { return nil }
+    return CatalogSnapshotAccess(storage: storage, account: active.id, lease: storageLease)
+  }
   private struct DiagnosticOwner: Equatable {
     let account: UUID
     let library: UUID?
@@ -1540,6 +1545,12 @@ import Observation
     driver.pause()
     guard ownsCommand(generation, request, occurrence) else { return }
     persist()
+  }
+  func yieldToMedia() {
+    if playbackRequested { pause() }
+    stopDriver()
+    if current != nil { phase = .paused }
+    cancelSleepTimer()
   }
   func toggle() { playbackRequested ? pause() : play() }
   func select(_ id: UUID) {

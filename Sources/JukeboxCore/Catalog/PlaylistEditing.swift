@@ -49,9 +49,9 @@ struct PlaylistEditEntry: Decodable, Equatable, Sendable {
       throw PlaylistEditError.limitedToLibrary
     }
     let track = try c.decode(String.self, forKey: .track)
-    guard PlaylistSummaryDTO.validID(track) else { throw ClientError.invalidResponse }
+    guard JellyfinID.valid(track) else { throw ClientError.invalidResponse }
     let entry = try c.decodeIfPresent(String.self, forKey: .entry)
-    self.init(track: track, entry: entry.flatMap { PlaylistSummaryDTO.validID($0) ? $0 : nil })
+    self.init(track: track, entry: entry.flatMap { JellyfinID.valid($0) ? $0 : nil })
   }
 }
 

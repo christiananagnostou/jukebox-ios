@@ -204,7 +204,7 @@ actor LibraryStorage {
     var failure: Error?
     for url in [
       queueURL, progressPath(queueURL), try browsePath(account), try searchPath(account),
-      try recentPath(account), catalogDirectory,
+      try recentPath(account), try mediaPath(account), catalogDirectory,
     ] {
       if memory != nil {
         memory![url] = nil
@@ -217,6 +217,45 @@ actor LibraryStorage {
   private struct RecentAlbum: Codable {
     let library: String
     let album: String
+  }
+  private struct MediaPreferences: Codable {
+    struct Place: Codable {
+      let item: String
+      let position: Double
+    }
+    var folder: Data?
+    var places: [Place] = []
+  }
+  private func mediaPath(_ account: String) throws -> URL {
+    try path(account).deletingPathExtension().appendingPathExtension("media.json")
+  }
+  private func mediaPreferences(_ access: CatalogSnapshotAccess) throws -> MediaPreferences {
+    guard leases[access.account] == access.lease else { throw CancellationError() }
+    let url = try mediaPath(access.account)
+    guard let data = try boundedData(url, maximum: 256_000) else { return MediaPreferences() }
+    return try JSONDecoder().decode(MediaPreferences.self, from: data)
+  }
+  func gamesFolder(_ access: CatalogSnapshotAccess) throws -> Data? {
+    try mediaPreferences(access).folder
+  }
+  func saveGamesFolder(_ data: Data?, access: CatalogSnapshotAccess) throws {
+    guard (data?.count ?? 0) <= 128_000 else { throw ClientError.invalidResponse }
+    var preferences = try mediaPreferences(access)
+    preferences.folder = data
+    try write(preferences, to: mediaPath(access.account))
+  }
+  func mediaPosition(_ item: String, access: CatalogSnapshotAccess) throws -> Double? {
+    try mediaPreferences(access).places.first { $0.item == item }?.position
+  }
+  func saveMediaPosition(_ position: Double, item: String, access: CatalogSnapshotAccess) throws {
+    guard JellyfinID.valid(item), position.isFinite, position >= 0 else {
+      throw ClientError.invalidResponse
+    }
+    var preferences = try mediaPreferences(access)
+    preferences.places.removeAll { $0.item == item }
+    preferences.places.insert(.init(item: item, position: position), at: 0)
+    preferences.places = Array(preferences.places.prefix(100))
+    try write(preferences, to: mediaPath(access.account))
   }
   private func recentPath(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("recent.json")

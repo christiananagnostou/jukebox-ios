@@ -130,30 +130,54 @@ extension CoverArt {
             kCGImageSourceShouldCacheImmediately: true,
           ] as CFDictionary)
       else { return nil }
-      var pixels = [UInt8](repeating: 0, count: 16 * 16 * 4)
-      let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
-        guard
-          let context = CGContext(
-            data: bytes.baseAddress, width: 16, height: 16,
-            bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return false }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
-        return true
-      }
-      guard drawn, !Task.isCancelled else { return nil }
-      var red = 0.0
-      var green = 0.0
-      var blue = 0.0
-      var count = 0.0
-      for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] > 32 {
-        red += Double(pixels[index])
-        green += Double(pixels[index + 1])
-        blue += Double(pixels[index + 2])
-        count += 255
-      }
-      guard count > 0 else { return nil }
-      return ArtworkTone(red: red / count, green: green / count, blue: blue / count)
+      return tone(of: image)
     }.value
+  }
+
+  nonisolated static func tone(of image: CGImage) -> ArtworkTone? {
+    var pixels = [UInt8](repeating: 0, count: 16 * 16 * 4)
+    let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+      guard
+        let context = CGContext(
+          data: bytes.baseAddress, width: 16, height: 16,
+          bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+      return true
+    }
+    guard drawn, !Task.isCancelled else { return nil }
+    var red = 0.0
+    var green = 0.0
+    var blue = 0.0
+    var count = 0.0
+    for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] > 32 {
+      red += Double(pixels[index])
+      green += Double(pixels[index + 1])
+      blue += Double(pixels[index + 2])
+      count += 255
+    }
+    guard count > 0 else { return nil }
+    return ArtworkTone(red: red / count, green: green / count, blue: blue / count)
+  }
+}
+
+struct ArtworkToneGradient: View {
+  let tone: ArtworkTone?
+  var startPoint: UnitPoint = .top
+  var strength: Double = 1
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  var body: some View {
+    let color = tone.map { Color(red: $0.red, green: $0.green, blue: $0.blue) } ?? MusicUI.canvas
+    Group {
+      if reduceTransparency {
+        MusicUI.canvas
+      } else {
+        LinearGradient(
+          colors: [color.opacity((scheme == .dark ? 0.38 : 0.18) * strength), .clear],
+          startPoint: startPoint, endPoint: .bottom)
+      }
+    }.allowsHitTesting(false).accessibilityHidden(true)
   }
 }

@@ -2,6 +2,10 @@
 
 Jukebox is a native iPhone and iPad music player for stock Jellyfin servers in the 12.1, 12.2 and 12.4 release families. Browse albums, artists, songs and playlists, search your music library, and control playback from the app or the Lock Screen.
 
+Tap **Music** in the upper left to switch media. Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. Browse photos, pinch to zoom and swipe between images. Books includes PDF reading, handoff to other readers for formats such as EPUB, and audiobook playback with adjustable speed. Reading and viewing positions are saved locally per account.
+
+Games uses a folder in Files. For a network drive, open **Files → Browse → … → Connect to Server**, connect to the SMB share, then choose the folder with the disc images in **Jukebox → Games**. Browsing reads filenames and sizes. Opening a game requires a compatible emulator and can transfer the entire file.
+
 ## Build and run
 
 1. On a Mac with Xcode and the iOS 27 SDK, run `python3 -B -m tools.prepare` from the repository root to generate the bundled demo media. Regenerating any missing encoded test audio requires FFmpeg.
@@ -40,7 +44,7 @@ For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fi
 
 For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
 
-GitHub Actions runs the Core suite on macOS for pull requests and pushes to `main`. Library Timeline changes also run six fixture UI tests on an iPhone 17 simulator. Run `swift test --jobs 1` locally and `python3 -B -m tools.add_source --check` to check Xcode source membership. The JukeboxUITests target exercises the native interface with invented music.
+GitHub Actions runs the Core suite on macOS for pull requests and pushes to `main`. Native UI checks run on an iPhone simulator. Use `python3 -B -m tools.ui_test library media` for both suites, or pass just the suite you changed. Add `--simulator` with a simulator UUID to reuse a specific device. Run `swift test --jobs 1` locally and `python3 -B -m tools.add_source --check` to check Xcode source membership. The JukeboxUITests target exercises the native interface with invented music.
 
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
 
@@ -52,4 +56,4 @@ python3 -B -m tools.stock_test --scratch-path .build/stock \
   --jellyfin /path/to/jellyfin --ffmpeg /path/to/ffmpeg
 ```
 
-The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It removes the fixture server and accounts when it finishes.
+The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, photo decoding and PDF pages. It removes the fixture server and accounts when it finishes.

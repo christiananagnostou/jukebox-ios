@@ -25,10 +25,10 @@ struct PlaylistMemberCover: Codable, Hashable, Sendable {
   let tag: String
 
   init?(albumID: String?, imageID: String?, tag: String?) {
-    guard let imageID, PlaylistSummaryDTO.validID(imageID),
+    guard let imageID, JellyfinID.valid(imageID),
       let tag, !tag.isEmpty, tag.utf8.count <= 128
     else { return nil }
-    self.albumID = albumID.flatMap { PlaylistSummaryDTO.validID($0) ? $0 : nil }
+    self.albumID = albumID.flatMap { JellyfinID.valid($0) ? $0 : nil }
     self.imageID = imageID
     self.tag = tag
   }
@@ -206,7 +206,7 @@ struct PlaylistSummaryDTO: Decodable {
       return
     }
     let id = try fields.decode(String.self, forKey: .id)
-    guard Self.validID(id) else { throw ClientError.invalidResponse }
+    guard JellyfinID.valid(id) else { throw ClientError.invalidResponse }
     self.id = id
     canDelete = (try? fields.decode(Bool.self, forKey: .canDelete)) == true
     guard let membership = (decoder.userInfo[Self.confirmedMusic] as? [String: Membership])?[id]
@@ -221,10 +221,6 @@ struct PlaylistSummaryDTO: Decodable {
       songCount: membership.count,
       primaryImageTag: tag.flatMap { !$0.isEmpty && $0.utf8.count <= 128 ? $0 : nil },
       memberCovers: membership.covers)
-  }
-  static func validID(_ id: String) -> Bool {
-    !id.isEmpty && id.utf8.count <= 128
-      && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
   }
 }
 
@@ -266,10 +262,10 @@ struct PlaylistEntryDTO: Decodable {
       return
     }
     let id = try f.decode(String.self, forKey: .id)
-    guard PlaylistSummaryDTO.validID(id) else { throw ClientError.invalidResponse }
+    guard JellyfinID.valid(id) else { throw ClientError.invalidResponse }
     trackID = id
     let parent = try? f.decode(String.self, forKey: .parent)
-    parentID = parent.flatMap { PlaylistSummaryDTO.validID($0) ? playlistTrackKey($0) : nil }
+    parentID = parent.flatMap { JellyfinID.valid($0) ? playlistTrackKey($0) : nil }
     let album = try? f.decode(String.self, forKey: .album)
     images = .init(from: decoder, trackID: id, albumID: album)
   }
@@ -288,7 +284,7 @@ struct PlaylistMusicFolder: Decodable {
       return
     }
     let value = try fields.decode(String.self, forKey: .id)
-    id = PlaylistSummaryDTO.validID(value) ? playlistTrackKey(value) : nil
+    id = JellyfinID.valid(value) ? playlistTrackKey(value) : nil
   }
 }
 

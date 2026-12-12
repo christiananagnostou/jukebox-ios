@@ -163,6 +163,7 @@ struct QueueState: Codable, Equatable, Sendable {
   }
 }
 struct MediaSource: Sendable {
+  let playlist: VideoPlaylist?
   let url: URL
   private let authorization: String?
   var usesBridge: Bool {
@@ -184,8 +185,9 @@ struct MediaSource: Sendable {
     url: URL, quality: StreamQuality, preferPreciseTiming: Bool = false,
     preciseSeekingRequired: Bool = false,
     serverTimeSeek: Bool = false, timeOrigin: Double = 0, maximumTimeOrigin: Double? = nil,
-    serverDuration: Double? = nil, authorization: String? = nil
+    serverDuration: Double? = nil, authorization: String? = nil, playlist: VideoPlaylist? = nil
   ) {
+    self.playlist = playlist
     self.url = url
     self.authorization = authorization
     self.quality = quality

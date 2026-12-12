@@ -375,10 +375,11 @@ struct MusicMenuRow: View {
   }
 }
 
-struct MusicMediaPicker: View {
+struct MediaPicker: View {
   let identity: AnyHashable
   let isCurrent: () -> Bool
   let search: () -> Void
+  let select: (MediaSection) -> Void
   var body: some View {
     MusicPopover(
       "Media type", identity: identity, identifier: "media-picker", isCurrent: isCurrent
@@ -388,12 +389,14 @@ struct MusicMediaPicker: View {
       } label: {
         MusicMenuRow(title: "Music", symbol: "music.note", selected: true)
       }.accessibilityIdentifier("media-Music")
-      ForEach(["Movies", "Photos", "Books", "Games"], id: \.self) { title in
+      ForEach(MediaSection.allCases) { section in
         Button {
+          guard current() else { return }
+          close()
+          select(section)
         } label: {
-          MusicMenuRow(title: title, symbol: symbol(title), subtitle: "Coming later")
-        }.disabled(true).accessibilityLabel(title + ", coming later")
-          .accessibilityIdentifier("media-future-" + title)
+          MusicMenuRow(title: section.rawValue, symbol: section.symbol)
+        }.accessibilityIdentifier("media-" + section.rawValue)
       }
     } label: {
       HStack(spacing: 6) {
@@ -407,14 +410,7 @@ struct MusicMediaPicker: View {
           .keyboardShortcut("f", modifiers: .command)
       }
   }
-  private func symbol(_ title: String) -> String {
-    switch title {
-    case "Movies": "film"
-    case "Photos": "photo.on.rectangle"
-    case "Books": "book"
-    default: "gamecontroller"
-    }
-  }
+
 }
 
 private struct MusicLibraryPicker: View {

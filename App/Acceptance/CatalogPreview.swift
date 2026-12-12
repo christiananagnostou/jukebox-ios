@@ -101,6 +101,36 @@
     }
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
+  private struct CollectionPreview: View {
+    let section: MediaSection
+    @State private var store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    var body: some View {
+      NavigationStack {
+        MediaLibraryScreen(section: section, service: FixtureCatalog(
+          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")), store: store)
+      }.tint(MusicUI.tint)
+    }
+  }
+
+  #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }
+  #Preview("Photos — different aspect ratios") { CollectionPreview(section: .photos) }
+  #Preview("Audiobook — transport") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    AudiobookPlayer(item: LibraryMedia(id: "story", title: "Between two shores",
+      kind: .audioBook, duration: 8703, imageTag: "square", authors: ["R. Newell"]),
+      artwork: MediaArtwork(service: catalog), player: .init())
+      .preferredColorScheme(.dark)
+  }
+  #Preview("Movies — title and poster") { CollectionPreview(section: .movies) }
+  #Preview("Games — choose a folder") { NavigationStack { GamesView(access: nil) } }
+  #Preview("Media chooser — signed in") {
+    NavigationStack {
+      MediaPicker(identity: "preview", isCurrent: { true }, search: {}, select: { _ in })
+    }.tint(MusicUI.tint)
+  }
   #Preview("Library Timeline — horizontal year scrubber") { LibraryTimelinePreview() }
   #Preview("Library Timeline — open year collage") {
     LibraryTimelinePreview(showYear: true)

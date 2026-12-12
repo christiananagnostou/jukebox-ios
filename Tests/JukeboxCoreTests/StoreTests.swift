@@ -38,6 +38,29 @@ import XCTest
     XCTAssertFalse(store.playbackRequested)
     XCTAssertTrue(store.queue.entries.isEmpty)
   }
+  func testOtherMediaReleasesMusicDriverWithoutLosingQueueOrResumePoint() async throws {
+    let (directory, storage, vault, driver) = try context()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    await store.enterFixture(
+      service: FixtureCatalog(source: URL(string: "https://invented.invalid/audio")!))
+    let browser = try XCTUnwrap(store.browser)
+    await browser.start()
+    store.playItems(CatalogFixtures.tracks(CatalogFixtures.album(0)), library: "fixture-music")
+    try await wait { store.playing }
+    let ids = store.queue.entries.map(\.id)
+    driver.sampledPausePosition = 7.25
+    store.yieldToMedia()
+    XCTAssertNil(driver.current)
+    XCTAssertFalse(store.playbackRequested)
+    XCTAssertEqual(store.queue.entries.map(\.id), ids)
+    XCTAssertEqual(store.queue.position, 7.25)
+    store.play()
+    try await wait { store.playing }
+    XCTAssertEqual(driver.current, ids.first)
+    XCTAssertEqual(driver.starts, 2)
+    await store.logout()
+  }
   func testRecentAlbumsRequireAcceptedPlayingAndKeepQueueRootAcrossBrowsing() async throws {
     let (directory, storage, vault, driver) = try context()
     defer { try? FileManager.default.removeItem(at: directory) }

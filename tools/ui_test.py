@@ -16,6 +16,7 @@ SUITES = {
         "testArtistPortraitGlassEdgesAndAlbumBack",
         "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",
         "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
+        "testMusicSearchLinksAndPersistentPlayer",
     ),
     "library": (
         "testOverviewScrubsAcrossGapsWithoutChangingZoom",

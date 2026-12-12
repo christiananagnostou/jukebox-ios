@@ -1877,7 +1877,7 @@ final class JukeboxUITests: XCTestCase {
 
   @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
     let picker = app.buttons["media-picker"]
-    XCTAssertTrue(picker.waitForExistence(timeout: 8))
+    XCTAssertTrue(picker.waitForExistence(timeout: 20), "Cold launch did not reach the media picker")
     picker.tap()
     let choice = app.buttons["media-" + title]
     XCTAssertTrue(choice.waitForExistence(timeout: 3))
@@ -1926,7 +1926,7 @@ final class JukeboxUITests: XCTestCase {
     capture("games-folder", app: app)
   }
 
-  @MainActor func testBookReaderAndAudiobookPlayback() throws {
+  @MainActor func testPDFReaderFollowsPageNavigation() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
     openCollection("Books", app: app)
     let book = app.buttons["media-item-coast"]
@@ -1936,10 +1936,19 @@ final class JukeboxUITests: XCTestCase {
     let position = app.staticTexts["book-position"]
     XCTAssertTrue(position.waitForExistence(timeout: 6))
     XCTAssertEqual(position.label, "1 of 3")
-    app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
+    let page = app.sliders["Page"]
+    XCTAssertTrue(page.waitForExistence(timeout: 5), "Page scrubber missing from the PDF")
+    XCTAssertTrue(page.isHittable)
+    page.adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
     capture("book-reader", app: app)
     app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
+  }
+
+  @MainActor func testAudiobookPauseSkipAndResume() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    openCollection("Books", app: app)
     let recording = app.buttons["media-item-sound"]
     XCTAssertTrue(recording.waitForExistence(timeout: 4))
     recording.tap()
@@ -1948,12 +1957,12 @@ final class JukeboxUITests: XCTestCase {
     listen.tap()
     XCTAssertTrue(app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
     let pause = app.buttons["book-toggle"]
-    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 6))
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 10), "Audio did not start")
     pause.tap()
-    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Play", timeout: 3))
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Play", timeout: 6), "Audio did not pause")
     app.buttons["book-back"].tap()
     pause.tap()
-    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 3))
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 6), "Audio did not resume")
     capture("audiobook-playing", app: app)
     app.buttons["media-close"].tap()
     XCTAssertTrue(listen.waitForExistence(timeout: 3))

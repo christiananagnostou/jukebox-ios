@@ -20,7 +20,8 @@ SUITES = {
     "media": (
         "testMovieStartsAndReturnsToMusic",
         "testPhotoPagingAndGamesFolderChoice",
-        "testBookReaderAndAudiobookPlayback",
+        "testPDFReaderFollowsPageNavigation",
+        "testAudiobookPauseSkipAndResume",
     ),
 }
 
@@ -70,6 +71,12 @@ def output(*args):
     return json.loads(subprocess.check_output(args, cwd=ROOT))
 
 
+def diagnostic(line):
+    return line.startswith(("Test Case ", "Testing failed:", "Failing tests:", "** TEST")) or (
+        " error:" in line or " failed:" in line or "XCTAssert" in line
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
     parser.add_argument("suites", nargs="+", choices=SUITES)
@@ -84,15 +91,23 @@ def main():
     result = derived / f"Checks-{uuid4().hex[:10]}.xcresult"
     print(f"Running {len(tests)} checks. Results in {result}", flush=True)
     subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
-    subprocess.run([
-        "xcodebuild", "-quiet", "test", "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox",
+    command = [
+        "xcodebuild", "test", "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox",
         "-configuration", "Debug", "-destination", f"platform=iOS Simulator,id={udid}",
         "-derivedDataPath", str(derived), "-jobs", "3", "-parallel-testing-enabled", "NO",
         "-collect-test-diagnostics", "never", "-resultBundlePath", str(result),
         "CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "COMPILER_INDEX_STORE_ENABLE=NO",
         "SWIFT_OPTIMIZATION_LEVEL=-Onone",
         *(f"-only-testing:JukeboxUITests/JukeboxUITests/{name}" for name in tests),
-    ], cwd=ROOT, check=True)
+    ]
+    with subprocess.Popen(
+        command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+    ) as process:
+        for line in process.stdout:
+            if diagnostic(line):
+                print(line.rstrip(), flush=True)
+    if process.returncode:
+        raise SystemExit(f"Xcode failed with status {process.returncode}. Details in {result}")
     verify(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)), tests)
     print(f"All {len(tests)} simulator checks passed.")
 

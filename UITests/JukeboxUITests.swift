@@ -4010,7 +4010,7 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func testShortLandscapePlayerControlsAndReturn() throws {
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
     app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
-    XCUIDevice.shared.orientation = .landscapeLeft
+    XCUIDevice.shared.orientation = .portrait
     defer { XCUIDevice.shared.orientation = .portrait }
     app.launch()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
@@ -4021,12 +4021,19 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
     if toggle.label == "Pause" { toggle.tap() }
     let title = currentPlayerTitle(app)
+    let scroll = app.scrollViews["player-scroll"]
+    XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+    XCTAssertGreaterThan(scroll.frame.height, scroll.frame.width)
+    XCUIDevice.shared.orientation = .landscapeLeft
     expectation(
-      for: NSPredicate { _, _ in app.frame.width > app.frame.height }, evaluatedWith: app)
-    waitForExpectations(timeout: 3)
+      for: NSPredicate { _, _ in
+        let frame = scroll.frame
+        return frame.width > 540 && frame.width > frame.height
+      }, evaluatedWith: scroll)
+    waitForExpectations(timeout: 8)
     capture("player-short-landscape-top", app: app, screen: true)
     XCTAssertTrue(toggle.isHittable)
-    let viewport = app.scrollViews["player-scroll"].frame.insetBy(dx: -1, dy: -1)
+    let viewport = scroll.frame.insetBy(dx: -1, dy: -1)
     for control in [toggle, app.buttons["player-queue"], app.buttons["player-lyrics"]] {
       XCTAssertTrue(control.isHittable)
       XCTAssertTrue(viewport.contains(control.frame), "Control \(control.frame) exceeds \(viewport)")

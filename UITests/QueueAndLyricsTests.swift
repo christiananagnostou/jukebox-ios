@@ -1,0 +1,295 @@
+import UIKit
+import XCTest
+
+extension JukeboxUITests {
+  @MainActor func testAlbumPlayerQueue() throws {
+    let app = launchMutedPlaylistFixture(slow: true)
+    let open = app.buttons["Open The quiet hours"]
+    XCTAssertTrue(open.waitForExistence(timeout: 8))
+    capture("library", app: app)
+    open.tap()
+    let playAlbum = app.buttons["Play album"]
+    XCTAssertTrue(playAlbum.waitForExistence(timeout: 5))
+    let before = playAlbum.frame
+    capture("album-loading", app: app)
+    let first = app.buttons["Play First light"]
+    XCTAssertTrue(first.waitForExistence(timeout: 5))
+    let delta = playAlbum.frame.minY - before.minY
+    print("Loading geometry delta: \(delta) pt")
+    XCTAssertEqual(delta, 0, accuracy: 0)
+    capture("album-ready", app: app)
+    playAlbum.tap()
+    let mini = app.buttons["Open now playing"]
+    XCTAssertTrue(mini.waitForExistence(timeout: 8))
+    XCTAssertGreaterThanOrEqual(app.buttons["mini-toggle"].frame.height, 44)
+    capture("mini-player-ready", app: app)
+    mini.tap()
+    let pause = app.buttons["player-toggle"]
+    XCTAssertTrue(pause.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["player-queue"].isHittable)
+    capture("player-playing", app: app)
+    pause.tap()
+    XCTAssertEqual(pause.label, "Play")
+    capture("player-paused", app: app)
+    app.buttons["player-queue"].tap()
+    XCTAssertTrue(app.staticTexts["A place to return"].waitForExistence(timeout: 5))
+    let current = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS %@", "First light")
+    ).firstMatch
+    XCTAssertEqual(current.value as? String, "Paused")
+    XCTAssertGreaterThanOrEqual(current.frame.height, 44)
+    XCTAssertTrue(current.label.contains("Duration: 0:18"))
+    capture("queue", app: app)
+  }
+  @MainActor func testQueueSearchShowsOneMatchAndReturnsToCurrentSong() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    openSearch(app)
+    app.textFields["global-search-field"].typeText("After the last train\n")
+    app.buttons["search-filter-Albums"].tap()
+    let album = app.buttons["Open After the last train"].firstMatch
+    XCTAssertTrue(album.waitForExistence(timeout: 8))
+    album.tap()
+    XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
+    app.buttons["album-play"].tap()
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    if toggle.label == "Pause" { toggle.tap() }
+    openPlayerQueue(app)
+    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    let first = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "First light")).firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 5))
+    capture("queue-long", app: app)
+    let search = app.searchFields.firstMatch
+    if !search.waitForExistence(timeout: 1) || !search.isHittable { list.swipeDown() }
+    XCTAssertTrue(search.waitForExistence(timeout: 3))
+    search.tap()
+    search.typeText("Slow current")
+    let slow = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Slow current")).firstMatch
+    XCTAssertTrue(first.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(slow.waitForExistence(timeout: 3))
+    capture("queue-search", app: app)
+    XCTAssertTrue(slow.isEnabled)
+    XCTAssertTrue(slow.isHittable)
+    let playing = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS %@ AND value == %@", "Slow current", "Playing")
+    ).firstMatch
+    slow.tap()
+    XCTAssertTrue(playing.waitForExistence(timeout: 5), "The selected queue result must start playing")
+    XCTAssertTrue(first.waitForExistence(timeout: 5))
+    let jump = app.buttons["queue-current"]
+    XCTAssertTrue(jump.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+    capture("queue-after-search", app: app)
+    jump.tap()
+    XCTAssertTrue(first.waitForExistence(timeout: 4))
+    XCTAssertEqual(first.value as? String, "Queued")
+  }
+
+  @MainActor func testLyricsFollowAndBrowseIndependently() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let album = app.buttons["Open The quiet hours"]
+    XCTAssertTrue(album.waitForExistence(timeout: 10))
+    album.tap()
+    XCTAssertTrue(app.buttons["album-play"].waitForExistence(timeout: 5))
+    app.buttons["album-play"].tap()
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    if toggle.label == "Pause" { toggle.tap() }
+    app.buttons["Open now playing"].tap()
+    let lyrics = app.buttons["player-lyrics"]
+    XCTAssertTrue(lyrics.waitForExistence(timeout: 5))
+    lyrics.tap()
+    let line = app.buttons["Seek to Paper windows catch the light"]
+    XCTAssertTrue(line.waitForExistence(timeout: 5))
+    if !line.isHittable { app.swipeUp() }
+    line.tap()
+    let elapsed = app.staticTexts["lyrics-clock"]
+    XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:06", timeout: 5))
+    XCTAssertTrue(line.isSelected)
+    XCTAssertTrue(line.isHittable)
+    capture("lyrics-six-seconds", app: app)
+    app.swipeUp()
+    let follow = app.buttons["lyrics-follow"]
+    XCTAssertTrue(follow.waitForExistence(timeout: 4))
+    capture("lyrics-browsing", app: app)
+    follow.tap()
+    XCTAssertTrue(follow.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(line.isHittable)
+    XCTAssertTrue(line.isSelected)
+    let play = app.buttons["lyrics-toggle"]
+    play.tap()
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    let advanced = NSPredicate(format: "label != %@", "0:06")
+    expectation(for: advanced, evaluatedWith: elapsed)
+    waitForExpectations(timeout: 6)
+    play.tap()
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Play", timeout: 3))
+    app.buttons["close-player-lyrics"].tap()
+    XCTAssertTrue(app.buttons["player-toggle"].waitForExistence(timeout: 4))
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+  }
+
+  @MainActor func testFocusPlayerConditionalLyricsArtistShelfAndQueue() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
+    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
+    app.launch()
+    let album = app.buttons["Open The quiet hours"]
+    XCTAssertTrue(album.waitForExistence(timeout: 8))
+    album.tap()
+    XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 5))
+    app.buttons["Play album"].tap()
+    let mini = app.buttons["mini-toggle"]
+    XCTAssertTrue(mini.waitForExistence(timeout: 5))
+    if mini.label == "Pause" { mini.tap() }
+    app.tabBars.buttons["Library"].tap()
+    selectMusicLibrary(app, id: "fixture-concerts")
+    XCTAssertEqual(app.buttons["music-library-picker"].value as? String, "Live recordings")
+    app.buttons["Open now playing"].tap()
+    let scroll = app.scrollViews["player-scroll"]
+    let lyrics = app.buttons["player-lyrics"]
+    XCTAssertTrue(lyrics.waitForExistence(timeout: 3))
+    let utilities = app.otherElements["player-utilities"]
+    let firstShelfAlbum = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")
+    ).firstMatch
+    XCTAssertTrue(firstShelfAlbum.waitForExistence(timeout: 3))
+    let shelfHeading = app.staticTexts["player-artist-shelf-heading"]
+    XCTAssertTrue(shelfHeading.exists)
+    XCTAssertFalse(shelfHeading.isHittable)
+    XCTAssertGreaterThanOrEqual(shelfHeading.frame.minY + 2, scroll.frame.maxY)
+    XCTAssertTrue(app.buttons["player-queue"].isHittable)
+    XCTAssertFalse(
+      firstShelfAlbum.isHittable, "More from the artist starts below the first viewport")
+    XCTAssertLessThanOrEqual(utilities.frame.maxY, scroll.frame.maxY + 2)
+    XCTAssertEqual(scroll.frame.minX, app.frame.minX, accuracy: 2)
+    XCTAssertEqual(scroll.frame.width, app.frame.width, accuracy: 2)
+    let openingHeight = scroll.frame.height
+    for _ in 0..<3 {
+      if app.buttons["player-queue"].isHittable { break }
+      scroll.swipeUp()
+    }
+    let route = app.otherElements["player-route"].firstMatch
+    let quality = app.buttons["player-quality"]
+    let queue = app.buttons["player-queue"]
+    XCTAssertTrue(route.exists)
+    let centers = [route.frame.midX, quality.frame.midX, lyrics.frame.midX, queue.frame.midX]
+    XCTAssertEqual(centers[1] - centers[0], centers[2] - centers[1], accuracy: 3)
+    XCTAssertEqual(centers[2] - centers[1], centers[3] - centers[2], accuracy: 3)
+    for control in [
+      quality, lyrics, queue, app.buttons["player-shuffle"], app.buttons["player-repeat"],
+    ] {
+      XCTAssertTrue(control.isHittable)
+      XCTAssertGreaterThanOrEqual(control.frame.height + 1e-9, 44)
+    }
+    app.buttons["player-shuffle"].tap()
+    XCTAssertEqual(app.buttons["player-shuffle"].value as? String, "On")
+    app.buttons["player-shuffle"].tap()
+    XCTAssertEqual(app.buttons["player-shuffle"].value as? String, "Off")
+    app.buttons["player-repeat"].tap()
+    XCTAssertEqual(app.buttons["player-repeat"].value as? String, "all")
+    app.buttons["player-repeat"].tap()
+    XCTAssertEqual(app.buttons["player-repeat"].value as? String, "one")
+    app.buttons["player-repeat"].tap()
+    XCTAssertEqual(app.buttons["player-repeat"].value as? String, "off")
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play", "Mode edits retain Pause")
+    lyrics.tap()
+    let line = app.buttons["Seek to Paper windows catch the light"]
+    XCTAssertTrue(line.waitForExistence(timeout: 3))
+    line.tap()
+    app.buttons["close-player-lyrics"].tap()
+    XCTAssertEqual(
+      XCTWaiter.wait(
+        for: [
+          XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "0:06"),
+            object: app.staticTexts["player-elapsed"]
+          )
+        ], timeout: 3), .completed)
+    quality.tap()
+    XCTAssertTrue(app.buttons["Original"].waitForExistence(timeout: 3))
+    app.buttons["Original"].tap()
+    app.buttons["player-more"].tap()
+    app.buttons["Track information"].tap()
+    XCTAssertTrue(app.staticTexts["Original file"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["FLAC"].waitForExistence(timeout: 3))
+    app.buttons["close-player-information"].tap()
+    queue.tap()
+    XCTAssertTrue(
+      app.otherElements["queue-list"].waitForExistence(timeout: 3)
+        || app.collectionViews["queue-list"].exists || app.tables["queue-list"].exists)
+    app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
+    let openAlbum = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")
+    ).firstMatch
+    for _ in 0..<4 {
+      if openAlbum.isHittable { break }
+      scroll.swipeUp()
+    }
+    XCTAssertTrue(openAlbum.isHittable)
+    XCTAssertGreaterThanOrEqual(scroll.frame.height + 2, openingHeight)
+    XCTAssertLessThanOrEqual(
+      app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-"))
+        .count, 8)
+    XCTAssertFalse(app.buttons["player-album-open-fixture-album"].exists)
+    let title = String(openAlbum.label.dropFirst("Open ".count))
+    openAlbum.tap()
+    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts["album-heading"].label, title)
+    app.navigationBars.buttons["BackButton"].tap()
+    XCTAssertTrue(app.buttons["music-library-picker"].waitForExistence(timeout: 4))
+    XCTAssertEqual(
+      app.buttons["music-library-picker"].value as? String, "Music", "Open uses the queue root")
+    XCTAssertEqual(mini.label, "Play")
+    app.buttons["Open now playing"].tap()
+    let playAlbum = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "player-album-play-")
+    ).firstMatch
+    XCTAssertTrue(app.buttons["player-queue"].waitForExistence(timeout: 3))
+    XCTAssertFalse(
+      playAlbum.isHittable, "A fresh sheet opening returns to the primary first viewport")
+    XCTAssertEqual(scroll.frame.height, openingHeight, accuracy: 2)
+    for _ in 0..<4 {
+      if playAlbum.isHittable { break }
+      scroll.swipeUp()
+    }
+    XCTAssertTrue(playAlbum.isHittable)
+    let playedTitle = String(playAlbum.label.dropFirst("Play ".count))
+    playAlbum.tap()
+    let toggle = app.buttons["player-toggle"]
+    for _ in 0..<4 {
+      if toggle.isHittable { break }
+      scroll.swipeDown()
+    }
+    XCTAssertTrue(toggle.isHittable)
+    XCTAssertEqual(
+      XCTWaiter.wait(
+        for: [
+          XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", playedTitle),
+            object: app.staticTexts["player-album-context"]
+          )
+        ], timeout: 5), .completed)
+    if toggle.label == "Pause" { toggle.tap() }
+    let expandedHeight = scroll.frame.height
+    app.buttons["player-next"].tap()
+    XCTAssertEqual(
+      XCTWaiter.wait(
+        for: [
+          XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: lyrics
+          )
+        ], timeout: 3), .completed)
+    if toggle.label == "Pause" { toggle.tap() }
+    let three = [route.frame.midX, quality.frame.midX, queue.frame.midX]
+    XCTAssertEqual(three[1] - three[0], three[2] - three[1], accuracy: 3)
+    XCTAssertTrue(quality.isHittable)
+    XCTAssertTrue(queue.isHittable)
+    XCTAssertEqual(
+      scroll.frame.height, expandedHeight, accuracy: 2, "Track/Lyrics changes retain expansion")
+    XCTAssertFalse(app.buttons["Done"].exists)
+    app.buttons["close-player"].tap()
+    XCTAssertTrue(mini.exists)
+  }
+}

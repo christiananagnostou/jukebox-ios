@@ -1,0 +1,266 @@
+import UIKit
+import XCTest
+
+extension JukeboxUITests {
+  @MainActor func testRecentlyPlayedIsFirstAndOpensCanonicalAlbum() throws {
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = ["--fixture", "--muted"]
+    app.launch()
+    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.staticTexts["Recently added"].exists)
+    revealInBrowse(app.buttons["Open The quiet hours"], app: app)
+    app.buttons["Open The quiet hours"].tap()
+    XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 5))
+    app.buttons["Play album"].tap()
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    let recent = app.staticTexts["Recently played"]
+    XCTAssertTrue(recent.waitForExistence(timeout: 8))
+    XCTAssertLessThan(recent.frame.minY, app.staticTexts["Discover"].frame.minY)
+    revealInBrowse(app.buttons["Open recent album The quiet hours"], app: app, up: false)
+    XCTAssertTrue(app.buttons["Open recent album The quiet hours"].isHittable)
+    XCTAssertFalse(app.buttons["Play recent album The quiet hours"].exists)
+    let toggle = app.buttons["mini-toggle"]
+    if toggle.label == "Pause" { toggle.tap() }
+    capture("home-recently-played", app: app)
+    app.buttons["Open recent album The quiet hours"].tap()
+    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Play album"].exists)
+    XCTAssertEqual(toggle.label, "Play")
+    if app.buttons["mini-toggle"].label == "Pause" { app.buttons["mini-toggle"].tap() }
+    app.buttons["North Window"].tap()
+    XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    capture("artist-shared-identity", app: app)
+  }
+
+  @MainActor func testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets() throws {
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = ["--fixture", "--muted", "--appearance-dark"]
+    app.launch()
+    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+    app.tabBars.buttons["Library"].tap()
+    let albums = [
+      ("The quiet hours", "North Window"),
+      ("A field guide to distant weather", "Mira Sol"),
+      (
+        "Tides and timber · Complete orchestral soundtrack and extended anniversary edition",
+        "The Lantern Quartet"
+      ),
+      ("After the last train", "Étienne Marchand"),
+      ("Soft geometry", "Aki Sato"),
+      ("The river remembers", "Elena & the Satellites"),
+      ("Small hours, wide skies", "North Window"),
+    ]
+    for (title, artist) in albums {
+      let play = app.buttons["Play " + title]
+      for _ in 0..<6 where !play.isHittable { app.scrollViews["music-collection"].swipeUp() }
+      XCTAssertTrue(play.isHittable, title)
+      play.tap()
+      let accepted = NSPredicate(format: "label == %@", artist)
+      expectation(for: accepted, evaluatedWith: app.staticTexts["mini-artist"])
+      waitForExpectations(timeout: 8)
+      XCTAssertEqual(app.buttons["mini-toggle"].label, "Pause")
+      app.buttons["mini-toggle"].tap()
+    }
+    app.tabBars.buttons["Home"].tap()
+    let recent = app.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Open recent album "))
+    expectation(for: NSPredicate(format: "count == 6"), evaluatedWith: recent)
+    waitForExpectations(timeout: 5)
+    XCTAssertFalse(app.buttons["Open recent album The quiet hours"].exists)
+    XCTAssertEqual(recent.element(boundBy: 0).label, "Open recent album Small hours, wide skies")
+    for index in 0..<recent.count { XCTAssertTrue(recent.element(boundBy: index).isHittable) }
+    XCTAssertEqual(
+      app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Play recent album ")).count,
+      0)
+    capture("home-six-recent-albums", app: app)
+  }
+
+  @MainActor func showsFixturePlaylistArtwork(_ card: XCUIElement) -> Bool {
+    guard let image = card.screenshot().image.cgImage else { return false }
+    let side = min(image.width, image.height)
+    guard side > 32, let cover = image.cropping(to: CGRect(x: 0, y: 0, width: side, height: side))
+    else { return false }
+    var rgba = [UInt8](repeating: 0, count: 24 * 24 * 4)
+    return rgba.withUnsafeMutableBytes { buffer in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: 24, height: 24,
+          bitsPerComponent: 8, bytesPerRow: 96, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.draw(cover, in: CGRect(x: 0, y: 0, width: 24, height: 24))
+      var blue = 0
+      var gold = 0
+      for i in stride(from: 0, to: buffer.count, by: 4) {
+        let r = Int(buffer[i])
+        let g = Int(buffer[i + 1])
+        let b = Int(buffer[i + 2])
+        if r < 120, b > r + 20, g > r + 8 { blue += 1 }
+        if r > 165, g > 145, r > b + 30, g > b + 15 { gold += 1 }
+      }
+      return blue > 100 && gold > 12
+    }
+  }
+
+  @MainActor func testHomeGlassShelvesResumeBothAxesAfterAlbumBack() throws {
+    let app = launchMutedPlaylistFixture()
+    let scroll = app.scrollViews["home-scroll"]
+    XCTAssertTrue(scroll.waitForExistence(timeout: 8))
+    let play = scroll.buttons["Play The quiet hours"]
+    XCTAssertTrue(scroll.staticTexts["home-heading-recent"].waitForExistence(timeout: 5))
+    capture("home-glass-overview", app: app)
+    revealInBrowse(play, app: app)
+    play.tap()
+    let mini = app.buttons["Open now playing"]
+    XCTAssertTrue(mini.waitForExistence(timeout: 6))
+    let toggle = app.buttons["mini-toggle"]
+    if toggle.label == "Pause" { toggle.tap() }
+    let rail = scroll.scrollViews["home-rail-discover"]
+    revealInBrowse(rail, app: app)
+    XCTAssertEqual(scroll.frame.minY, app.frame.minY, accuracy: 1)
+    XCTAssertEqual(scroll.frame.maxY, app.frame.maxY, accuracy: 1)
+    let railCenter = rail.frame.midY
+    let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: app.frame.width * 0.85, dy: railCenter))
+    start.press(
+      forDuration: 0.10, thenDragTo: start.withOffset(CGVector(dx: -app.frame.width * 0.62, dy: 0)),
+      withVelocity: .slow, thenHoldForDuration: 0.25)
+    let bounds = app.frame
+    let upper = app.navigationBars.firstMatch.frame.maxY
+    let lower = mini.frame.minY
+    let selected = try XCTUnwrap(
+      try browseRows(rail).first { row in
+        row.label.hasPrefix("Open ") && row.label != "Open The quiet hours"
+          && !row.frame.isEmpty && row.frame.minX >= bounds.minX && row.frame.maxX <= bounds.maxX
+          && row.frame.midY > upper && row.frame.midY < lower
+      }?.label)
+    let open = rail.buttons[selected]
+    XCTAssertTrue(open.isHittable)
+    let before = open.frame
+    open.tap()
+    let heading = app.staticTexts["album-heading"]
+    XCTAssertTrue(heading.waitForExistence(timeout: 5))
+    XCTAssertEqual(heading.label, String(selected.dropFirst(5)))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    let returned = rail.buttons[selected]
+    XCTAssertTrue(returned.waitForExistence(timeout: 5))
+    let after = returned.frame
+    XCTContext.runActivity(
+      named: "Home Back x=\(before.minX),\(after.minX) y=\(before.minY),\(after.minY)"
+    ) { _ in }
+    XCTAssertEqual(before.minX, after.minX, accuracy: 2)
+    XCTAssertEqual(before.minY, after.minY, accuracy: 2)
+    XCTAssertTrue(returned.isHittable)
+    var underHeader = false
+    var underPlayer = false
+    for step in 0..<12 {
+      let rails = ["favorites", "playlists", "discover", "artists", "genres"].map {
+        scroll.scrollViews["home-rail-" + $0]
+      }
+      for visible in rails where visible.exists {
+        let rect = visible.frame
+        if rect.height > 24 {
+          underHeader = underHeader || (rect.minY < upper - 5 && rect.maxY > upper + 5)
+          underPlayer = underPlayer || (rect.minY < lower - 5 && rect.maxY > lower + 5)
+        }
+      }
+      if underHeader && underPlayer { break }
+      dragBrowsePage(app, points: step < 6 ? -82 : 89)
+    }
+    XCTAssertTrue(underHeader)
+    XCTAssertTrue(underPlayer)
+    XCTAssertEqual(toggle.label, "Play")
+    capture("home-glass-shelves", app: app)
+  }
+
+  @MainActor func testHomeReordersHidesAndRestoresSixSections() throws {
+    let app = launchMutedPlaylistFixture()
+    let editor = app.buttons["home-customize"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 8))
+    editor.tap()
+    let titles = [
+      "Recently played", "Favorites", "Your playlists", "Discover", "Artists", "Genres",
+    ]
+    let order = titles.map { app.buttons["Move " + $0] }
+    XCTAssertTrue(order.last!.waitForExistence(timeout: 5))
+    for (earlier, later) in zip(order, order.dropFirst()) {
+      XCTAssertLessThan(earlier.frame.midY, later.frame.midY)
+    }
+    app.buttons["Move Your playlists"].tap()
+    app.buttons["Move earlier"].tap()
+    app.buttons["Hide Discover"].tap()
+    XCTAssertTrue(app.buttons["Show Discover"].exists)
+    app.buttons["Done"].tap()
+    let favorites = app.staticTexts["home-heading-favorites"]
+    let playlists = app.staticTexts["home-heading-playlists"]
+    XCTAssertTrue(playlists.waitForExistence(timeout: 5))
+    XCTAssertLessThan(playlists.frame.minY, favorites.frame.minY)
+    XCTAssertFalse(app.staticTexts["home-heading-discover"].exists)
+    app.tabBars.buttons["Library"].tap()
+    app.tabBars.buttons["Home"].tap()
+    editor.tap()
+    XCTAssertTrue(app.buttons["Show Discover"].exists)
+    XCTAssertLessThan(
+      app.buttons["Move Your playlists"].frame.midY, app.buttons["Move Favorites"].frame.midY)
+    app.buttons["Restore default layout"].tap()
+    app.buttons["Done"].tap()
+    XCTAssertTrue(app.staticTexts["home-heading-discover"].waitForExistence(timeout: 5))
+    XCTAssertLessThan(favorites.frame.minY, playlists.frame.minY)
+  }
+
+  @MainActor func testHomeOpensPlaylistArtistAndPagedGenreAlbums() throws {
+    let app = launchMutedPlaylistFixture()
+    let home = app.scrollViews["home-scroll"]
+    XCTAssertTrue(home.waitForExistence(timeout: 8))
+    let playlists = home.scrollViews["home-rail-playlists"]
+    revealInBrowse(playlists, app: app)
+    let playlist = playlists.buttons.firstMatch
+    XCTAssertTrue(playlist.waitForExistence(timeout: 5))
+    let title = String(playlist.label.dropFirst("Open playlist ".count))
+    playlist.tap()
+    XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    let artist = home.buttons["Open North Window"].firstMatch
+    revealInBrowse(artist, app: app)
+    artist.tap()
+    XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts["artist-heading"].label, "North Window")
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    let genre = home.buttons["Open genre Instrumental"]
+    revealInBrowse(genre, app: app)
+    genre.tap()
+    XCTAssertTrue(app.navigationBars["Instrumental"].waitForExistence(timeout: 5))
+    let album = app.buttons["Open The quiet hours"]
+    XCTAssertTrue(album.waitForExistence(timeout: 5))
+    album.tap()
+    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts["album-heading"].label, "The quiet hours")
+  }
+
+  @MainActor func testDashboardLoadingCardGeometry() throws {
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    for large in [false, true] {
+      app.launchArguments =
+        ["--fixture", "--muted", "--slow-catalog"]
+        + (large ? ["--large-text", "--appearance-dark"] : [])
+      app.launch()
+      let nextShelf = app.staticTexts["home-heading-playlists"]
+      let albums = app.staticTexts["home-heading-favorites"]
+      XCTAssertTrue(nextShelf.waitForExistence(timeout: 3))
+      XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
+      let before = nextShelf.frame.minY - albums.frame.minY
+      capture(large ? "dashboard-loading-accessibility" : "dashboard-loading", app: app)
+      XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+      let delta = nextShelf.frame.minY - albums.frame.minY - before
+      XCTAssertEqual(delta, 0, accuracy: 0)
+      let shortCaption = app.buttons["album-caption-fixture-album"]
+      let longCaption = app.buttons["album-caption-fixture-album-2"]
+      XCTAssertTrue(shortCaption.exists)
+      XCTAssertTrue(longCaption.exists)
+      XCTAssertEqual(shortCaption.frame.height, longCaption.frame.height, accuracy: 0)
+      capture(large ? "dashboard-ready-accessibility" : "dashboard-ready", app: app)
+      app.terminate()
+    }
+  }
+}

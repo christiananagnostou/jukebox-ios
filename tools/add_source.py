@@ -10,6 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = 'Jukebox.xcodeproj/project.pbxproj'
+APP_ROOTS = ('App/', 'Sources/JukeboxCore/')
+UI_ROOTS = ('UITests/',)
+SOURCE_ROOTS = APP_ROOTS + UI_ROOTS
 
 def ident(name):
     return hashlib.sha256(name.encode()).hexdigest()[:24].upper()
@@ -22,8 +25,6 @@ def add_references(text, names):
     for name in names:
         asset = name == 'App/Assets.xcassets'
         if not asset: source_name(name)
-        if not asset and (not name.endswith('.swift') or not name.startswith(('App/', 'Sources/JukeboxCore/'))):
-            raise ValueError('Only authored native Swift source or the app asset catalog is supported')
         existing = source_objects(text).get(name) if not asset else None
         if existing:
             builds = [body for _, body, _ in project_objects(text).values()
@@ -44,7 +45,8 @@ def add_references(text, names):
                 raise ValueError('Expected source owner is missing or ambiguous; project was not written')
             return result
         updated = insert_list(text, 'group', 'children', fid)
-        updated = insert_list(updated, 'resources' if asset else 'sources', 'files', bid)
+        phase = 'resources' if asset else 'ui-sources' if name.startswith(UI_ROOTS) else 'sources'
+        updated = insert_list(updated, phase, 'files', bid)
         kind = 'folder.assetcatalog' if asset else 'sourcecode.swift'
         definitions = f'\n{fid} = {{ isa = PBXFileReference; lastKnownFileType = {kind}; path = {q(name)}; sourceTree = "<group>"; }};\n{bid} = {{ isa = PBXBuildFile; fileRef = {fid}; }};'
         updated, count = re.subn(r'(\bobjects\s*=\s*\{)', lambda m: m[1] + definitions, updated, count=1)
@@ -70,7 +72,7 @@ def source_name(name):
     path = Path(name)
     if (path.is_absolute() or '..' in path.parts or str(path) != name
             or not name.endswith('.swift')
-            or not name.startswith(('App/', 'Sources/JukeboxCore/'))):
+            or not name.startswith(SOURCE_ROOTS)):
         raise ValueError('Only canonical authored Swift source paths are supported')
     return name
 
@@ -130,7 +132,7 @@ def source_objects(text):
     for identity, body, definition in project_objects(text).values():
         if scalar(body, 'isa') != 'PBXFileReference': continue
         name = scalar(body, 'path')
-        if name and name.startswith(('App/', 'Sources/JukeboxCore/')) and name.endswith('.swift'):
+        if name and name.startswith(SOURCE_ROOTS) and name.endswith('.swift'):
             source_name(name)
             if name in result: raise ValueError('Duplicate authored source reference')
             field = re.search(r'\bpath\s*=\s*("(?:[^"\\]|\\.)*"|[^;]+);', body)
@@ -146,16 +148,28 @@ def source_membership(text):
     project = objects[root][1]
     targets = identifiers(project, 'targets')
     if any(target not in objects for target in targets): raise ValueError('Unresolved project target')
-    app = [objects[target][1] for target in targets
+    result = {}
+    for name, product, roots in (
+        ('Jukebox', 'com.apple.product-type.application', APP_ROOTS),
+        ('JukeboxUITests', 'com.apple.product-type.bundle.ui-testing', UI_ROOTS),
+    ):
+        result.update(target_sources(objects, targets, name, product, roots))
+    if set(result) != set(source_objects(text)):
+        raise ValueError('Orphan or uncompiled authored source reference')
+    return result
+
+
+def target_sources(objects, targets, target_name, product_type, roots):
+    matches = [objects[target][1] for target in targets
            if scalar(objects[target][1], 'isa') == 'PBXNativeTarget'
-           and scalar(objects[target][1], 'name') == 'Jukebox'
-           and scalar(objects[target][1], 'productType') == 'com.apple.product-type.application']
-    if len(app) != 1: raise ValueError('Missing or ambiguous Jukebox app target')
-    phases = identifiers(app[0], 'buildPhases')
+           and scalar(objects[target][1], 'name') == target_name
+           and scalar(objects[target][1], 'productType') == product_type]
+    if len(matches) != 1: raise ValueError(f'Missing or ambiguous target {target_name}')
+    phases = identifiers(matches[0], 'buildPhases')
     if any(phase not in objects for phase in phases): raise ValueError('Unresolved target phase')
     sources = [objects[phase][1] for phase in phases
                if scalar(objects[phase][1], 'isa') == 'PBXSourcesBuildPhase']
-    if len(sources) != 1: raise ValueError('Missing or ambiguous app source phase')
+    if len(sources) != 1: raise ValueError(f'Missing or ambiguous source phase for {target_name}')
     result = {}
     for build in identifiers(sources[0], 'files'):
         if build not in objects or scalar(objects[build][1], 'isa') != 'PBXBuildFile':
@@ -168,9 +182,9 @@ def source_membership(text):
         if scalar(body, 'sourceTree') not in ['<group>', 'SOURCE_ROOT']:
             raise ValueError('Source must remain project-relative')
         if name in result: raise ValueError('Source compiled more than once')
+        if not name.startswith(roots):
+            raise ValueError(f'{name} does not belong to {target_name}')
         result[name] = (fid, build)
-    if set(result) != set(source_objects(text)):
-        raise ValueError('Orphan or uncompiled authored source reference')
     return result
 
 
@@ -208,8 +222,8 @@ def safe_path(root, name, *, missing=False):
 
 def authored_sources(root):
     result = set()
-    for folder in ['App', 'Sources/JukeboxCore']:
-        start = safe_path(root, folder, missing=True)
+    for folder in SOURCE_ROOTS:
+        start = safe_path(root, folder.rstrip('/'), missing=True)
         if not start.exists(): continue
         for directory, folders, files in os.walk(start, followlinks=False):
             for child in folders:

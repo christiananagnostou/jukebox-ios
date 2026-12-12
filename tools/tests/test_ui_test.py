@@ -1,7 +1,8 @@
 import unittest
 from uuid import uuid4
 
-from tools.ui_test import SUITES, ROOT, destination, diagnostic, verify
+from tools.ui_test import SUITES, ROOT, destination, diagnostic, selected_tests, diagnostic_lines, verify
+from tools.add_source import PROJECT, source_membership
 
 
 class SimulatorTests(unittest.TestCase):
@@ -35,8 +36,35 @@ class SimulatorTests(unittest.TestCase):
         self.assertFalse(diagnostic("CompileSwift normal arm64"))
         self.assertFalse(diagnostic("    t =   2.0s     Tap the button"))
 
+    def test_keeps_the_launch_error_following_xcodes_failure_heading(self):
+        report = list(diagnostic_lines([
+            "CompileSwift normal arm64\n", "Testing failed:\n",
+            "\tUnable to open the simulator.\n", "** TEST FAILED **\n",
+        ]))
+        self.assertEqual(report, [
+            "Testing failed:", "\tUnable to open the simulator.", "** TEST FAILED **",
+        ])
+        report = list(diagnostic_lines(["Failing tests:", "  MissingCase()"] + ["detail"] * 30))
+        self.assertIn("  MissingCase()", report)
+        self.assertLessEqual(len(report), 16)
+
+    def test_individual_checks_are_scoped_and_deduplicated(self):
+        first, *rest = SUITES["media"]
+        self.assertEqual(selected_tests([first, "media", first]), [first, *rest])
+        self.assertEqual(selected_tests([first]), [first])
+        with self.assertRaises(ValueError):
+            selected_tests(["media", "testMissing"])
+
+    def test_target_sources_cannot_cross_into_the_app(self):
+        project = (ROOT / PROJECT).read_text()
+        name = next(n for n in source_membership(project) if n.startswith("UITests/"))
+        swapped = project.replace(name, "App/InvalidTestFile.swift")
+        with self.assertRaisesRegex(ValueError, "does not belong"):
+            source_membership(swapped)
+
     def test_suites_match_the_test_target(self):
-        source = (ROOT / "UITests/JukeboxUITests.swift").read_text()
+        sources = source_membership((ROOT / PROJECT).read_text())
+        source = "\n".join((ROOT / name).read_text() for name in sources if name.startswith("UITests/"))
         for names in SUITES.values():
             for name in names:
                 self.assertEqual(source.count(f"func {name}("), 1, name)

@@ -40,7 +40,10 @@ def main(arguments=None):
     for name, width, height, palette in [
         ('wide', 800, 120, cool), ('portrait', 120, 800, warm), ('square', 400, 400, cool),
     ]:
-        (folder/(name+'.png')).write_bytes(png(width, height, *palette))
+        output = folder / (name + '.png')
+        pixels = png(width, height, *palette)
+        if not output.exists() or output.read_bytes() != pixels:
+            output.write_bytes(pixels)
 
     import subprocess
     from tempfile import TemporaryDirectory

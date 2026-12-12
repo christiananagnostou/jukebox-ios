@@ -1,0 +1,332 @@
+import UIKit
+import XCTest
+
+extension JukeboxUITests {
+  @MainActor func testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList() throws {
+    let app = launchMutedPlaylistFixture()
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Playlists"].tap()
+    let morning = app.descendants(matching: .any)["playlist-fixture-playlist-morning"].firstMatch
+    XCTAssertTrue(morning.waitForExistence(timeout: 5))
+    morning.tap()
+    let first = app.buttons["playlist-track-1"]
+    let third = app.buttons["playlist-track-3"]
+    XCTAssertTrue(third.waitForExistence(timeout: 5))
+    XCTAssertTrue(third.isHittable)
+    XCTAssertEqual(first.label, third.label)
+    XCTAssertTrue((third.value as? String)?.hasPrefix("Track 3 of 3") == true)
+    let mini = app.buttons["Open now playing"]
+    let toggle = app.buttons["mini-toggle"]
+    third.tap()
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    XCTAssertEqual(toggle.label, "Pause")
+    toggle.tap()
+    XCTAssertEqual(toggle.label, "Play")
+    XCTAssertTrue(mini.waitForExistence(timeout: 5))
+    XCTAssertTrue((mini.value as? String)?.hasPrefix("First light,") == true)
+    mini.tap()
+    app.buttons["player-queue"].tap()
+    let queue = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    let copies = queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", "First light"))
+    XCTAssertTrue(copies.element(boundBy: 1).waitForExistence(timeout: 5))
+    XCTAssertEqual(copies.count, 2)
+    XCTAssertEqual(copies.element(boundBy: 0).value as? String, "Queued")
+    XCTAssertEqual(copies.element(boundBy: 1).value as? String, "Paused")
+    app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
+    app.buttons["close-player"].tap()
+    toggle.tap()
+    XCTAssertEqual(toggle.label, "Pause")
+    app.navigationBars["Morning rotation"].buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(app.buttons["music-category-Playlists"].isSelected)
+    let evening = app.descendants(matching: .any)["playlist-fixture-playlist-evening"].firstMatch
+    XCTAssertTrue(evening.waitForExistence(timeout: 5))
+    evening.tap()
+    let play = app.buttons["playlist-play"]
+    XCTAssertTrue(play.waitForExistence(timeout: 5))
+    XCTAssertEqual(play.label, "Play playlist")
+    play.tap()
+    let playing = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value BEGINSWITH %@", "A place to return,"), object: mini)
+    XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 5), .completed)
+    XCTAssertEqual(toggle.label, "Pause")
+  }
+
+  @MainActor func testPlaylistDetailGlassAndLongList() throws {
+    try verifyLongPlaylist(dark: false)
+  }
+
+  @MainActor func testPlaylistDetailGlassAndLongListInDarkAppearance() throws {
+    try verifyLongPlaylist(dark: true)
+  }
+
+  @MainActor private func verifyLongPlaylist(dark: Bool) throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: dark)
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Playlists"].tap()
+    let card = app.buttons["playlist-fixture-playlist-long"]
+    XCTAssertTrue(card.waitForExistence(timeout: 7))
+    card.tap()
+    let list = app.descendants(matching: .any)["playlist-detail-songs"].firstMatch
+    let row = app.buttons["playlist-track-1"]
+    XCTAssertTrue(row.waitForExistence(timeout: 6))
+    XCTAssertTrue(
+      (row.value as? String)?.hasPrefix("Track 1 of 7790") == true
+        || (row.value as? String)?.hasPrefix("Track 1 of 7,790") == true)
+    let screen = app.frame
+    let viewport = list.frame
+    XCTAssertEqual(viewport.minY, screen.minY, accuracy: 1)
+    XCTAssertEqual(viewport.maxY, screen.maxY, accuracy: 1)
+    let y = app.navigationBars.firstMatch.frame.maxY + 28
+    let songY = row.frame.midY
+    let deadline = Date().addingTimeInterval(5)
+    var hero: [Int]
+    var canvas: [Int]
+    repeat {
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      hero = try screenColor(image, screen: screen, y: y)
+      canvas = try screenColor(image, screen: screen, y: songY)
+    } while hero[2] - hero[0] < 5 && Date() < deadline
+    capture(dark ? "playlist-gradient-dark" : "playlist-gradient", app: app)
+    let colors = "Playlist header \(hero), song canvas \(canvas)"
+    XCTAssertGreaterThanOrEqual(hero[2] - hero[0], 5, colors)
+    XCTAssertLessThanOrEqual(canvas.max()! - canvas.min()!, 3, colors)
+    if dark {
+      XCTAssertLessThan(canvas[0], 128, colors)
+    } else {
+      XCTAssertGreaterThan(canvas[0], 128, colors)
+    }
+    let difference = zip(hero, canvas).map { abs($0 - $1) }.max()!
+    XCTAssertGreaterThanOrEqual(difference, 10, colors)
+    row.tap()
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    if toggle.label == "Pause" { toggle.tap() }
+    let mini = app.buttons["Open now playing"]
+    XCTAssertTrue(mini.exists)
+    var top = false
+    var bottom = false
+    for _ in 0..<12 {
+      let upper = app.navigationBars.firstMatch.frame.maxY
+      let lower = mini.frame.minY
+      let visible = try browseRows(list).filter { $0.id.hasPrefix("playlist-track-") }
+      top = top || visible.contains { $0.frame.minY < upper - 1 && $0.frame.maxY > upper + 1 }
+      bottom = bottom || visible.contains { $0.frame.minY < lower - 1 && $0.frame.maxY > lower + 1 }
+      if top && bottom { break }
+      dragBrowsePage(app, points: -113)
+    }
+    XCTAssertTrue(top)
+    XCTAssertTrue(bottom)
+    XCTAssertEqual(toggle.label, "Play")
+    XCTContext.runActivity(
+      named: "\(colors), viewport=\(viewport.minY),\(viewport.maxY)"
+    ) { _ in }
+  }
+  @MainActor func testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable() throws {
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = ["--fixture", "--muted", "--slow-catalog"]
+    app.launch()
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Playlists"].tap()
+    let playlist = app.buttons["playlist-fixture-playlist-morning"]
+    XCTAssertTrue(playlist.waitForExistence(timeout: 12))
+    playlist.tap()
+    let loading = app.descendants(matching: .any)["playlist-detail-loading"].firstMatch
+    XCTAssertTrue(loading.waitForExistence(timeout: 3))
+    let reserved = loading.frame
+    XCTAssertTrue(app.buttons["playlist-actions"].isHittable)
+    capture("playlist-songs-loading", app: app)
+    let first = app.buttons["playlist-track-1"]
+    let repeatRow = app.buttons["playlist-track-3"]
+    XCTAssertTrue(repeatRow.waitForExistence(timeout: 10))
+    XCTAssertEqual(first.label, repeatRow.label)
+    XCTAssertEqual(first.frame.minY, reserved.minY, accuracy: 2)
+    XCTAssertEqual(repeatRow.frame.maxY, reserved.maxY, accuracy: 2)
+    capture("playlist-songs-ready", app: app)
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    playlist.tap()
+    XCTAssertFalse(loading.exists)
+    XCTAssertTrue(repeatRow.isHittable)
+    repeatRow.tap()
+    XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 8))
+  }
+
+  @MainActor func testReadOnlyPlaylistOpensEditableCopyWithOriginalOrderAndRepeats() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = [
+      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString,
+      "--read-only-mix",
+    ]
+    app.launch()
+    defer { app.terminate() }
+    let library = app.tabBars.buttons["Library"]
+    XCTAssertTrue(library.waitForExistence(timeout: 8))
+    library.tap()
+    app.buttons["music-category-Playlists"].tap()
+    let list = app.buttons["playlist-fixture-playlist-morning"]
+    XCTAssertTrue(list.waitForExistence(timeout: 6))
+    list.tap()
+    let heading = app.staticTexts["playlist-heading"]
+    let actions = app.buttons["playlist-actions"]
+    let rows = (1...3).map { app.buttons["playlist-track-" + String($0)] }
+    XCTAssertTrue(rows[2].waitForExistence(timeout: 6))
+    let original = rows.map(\.label)
+    XCTAssertEqual(original[0], original[2])
+    XCTAssertNotEqual(original[0], original[1])
+    actions.tap()
+    app.buttons["Make an editable copy"].tap()
+    let name = app.textFields["playlist-name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    XCTAssertEqual(name.value as? String, "Morning rotation (Editable copy)")
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(actions.waitForExistence(timeout: 5))
+    actions.tap()
+    app.buttons["Edit playlist"].tap()
+    let copy = app.buttons["playlist-readonly-copy"]
+    XCTAssertTrue(copy.waitForExistence(timeout: 5))
+    copy.tap()
+    app.buttons["playlist-create-save"].tap()
+    XCTAssertTrue(
+      heading.wait(for: \.label, toEqual: "Morning rotation (Editable copy)", timeout: 10))
+    XCTAssertTrue(rows[2].waitForExistence(timeout: 5))
+    XCTAssertEqual(rows.map(\.label), original)
+    actions.tap()
+    app.buttons["Edit playlist"].tap()
+    let sharing = app.buttons["playlist-sharing"]
+    XCTAssertTrue(sharing.waitForExistence(timeout: 5))
+    sharing.tap()
+    let visibility = app.switches["playlist-public"].firstMatch
+    XCTAssertTrue(visibility.waitForExistence(timeout: 5))
+    XCTAssertEqual(visibility.value as? String, "0")
+    app.navigationBars["Sharing"].buttons["BackButton"].tap()
+    app.buttons["playlist-edit-order"].tap()
+    app.buttons["playlist-entry-3"].tap()
+    app.buttons["Move up"].firstMatch.tap()
+    app.navigationBars["Song order"].buttons["BackButton"].tap()
+    app.buttons["playlist-editor-done"].tap()
+    XCTAssertTrue(rows[2].waitForExistence(timeout: 5))
+    XCTAssertTrue(rows[1].wait(for: \.label, toEqual: original[2], timeout: 5))
+    XCTAssertEqual(rows.map(\.label), [original[0], original[2], original[1]])
+    app.navigationBars["Morning rotation (Editable copy)"].buttons["BackButton"].tap()
+    XCTAssertTrue(heading.wait(for: \.label, toEqual: "Morning rotation", timeout: 5))
+    XCTAssertEqual(rows.map(\.label), original)
+  }
+
+  @MainActor func testPlaylistCreateAddRenameAndDelete() throws {
+    let app = launchMutedPlaylistFixture()
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Playlists"].tap()
+    app.buttons["playlist-create"].tap()
+    let name = app.textFields["playlist-name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 4))
+    name.tap()
+    name.typeText("Road mix")
+    app.buttons["playlist-create-save"].tap()
+    let actions = app.buttons["playlist-actions"]
+    let edit = app.buttons["Edit playlist"]
+    XCTAssertTrue(actions.waitForExistence(timeout: 6))
+    XCTAssertEqual(app.staticTexts["playlist-heading"].label, "Road mix")
+    actions.tap()
+    edit.tap()
+    let add = app.buttons["playlist-add-songs"]
+    XCTAssertTrue(add.waitForExistence(timeout: 6))
+    add.tap()
+    let song = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "playlist-add-fixture")
+    ).firstMatch
+    XCTAssertTrue(song.waitForExistence(timeout: 6))
+    song.tap()
+    let saved = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@ AND enabled == true", "Added 1"), object: song)
+    XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 6), .completed)
+    song.tap()
+    let repeated = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@ AND enabled == true", "Added 2"), object: song)
+    XCTAssertEqual(XCTWaiter.wait(for: [repeated], timeout: 6), .completed)
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    name.tap()
+    name.typeText(" two")
+    app.buttons["Save name"].tap()
+    app.buttons["playlist-editor-done"].tap()
+    XCTAssertTrue(app.buttons["playlist-track-1"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons["playlist-track-1"].label, app.buttons["playlist-track-2"].label)
+    XCTAssertEqual(app.staticTexts["playlist-heading"].label, "Road mix two")
+    actions.tap()
+    edit.tap()
+    app.buttons["playlist-edit-order"].tap()
+    app.buttons["playlist-entry-2"].tap()
+    app.buttons["Remove song"].firstMatch.tap()
+    let removal = app.sheets["Remove this copy from the playlist?"]
+      .buttons["Remove song"].firstMatch
+    XCTAssertTrue(removal.waitForExistence(timeout: 5))
+    removal.tap()
+    XCTAssertTrue(app.buttons["playlist-entry-1"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["playlist-entry-2"].waitForNonExistence(timeout: 5))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    let delete = app.buttons["Delete playlist"].firstMatch
+    XCTAssertTrue(delete.waitForExistence(timeout: 5))
+    if !delete.isHittable { app.swipeUp() }
+    delete.tap()
+    let confirm = app.sheets["Delete “Road mix two”?"].buttons["playlist-confirm-delete"].firstMatch
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    confirm.tap()
+    XCTAssertTrue(app.buttons["playlist-create"].waitForExistence(timeout: 5))
+    XCTAssertEqual(
+      app.buttons.matching(NSPredicate(format: "label == %@", "Road mix two")).count, 0)
+  }
+
+  @MainActor func testPlaylistCoverSharingAndRepeatedEntryEdit() throws {
+    let app = launchMutedPlaylistFixture()
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Playlists"].tap()
+    let card = app.buttons["playlist-fixture-playlist-morning"]
+    XCTAssertTrue(card.waitForExistence(timeout: 5))
+    card.tap()
+    app.buttons["playlist-actions"].tap()
+    app.buttons["Edit playlist"].tap()
+    let cover = app.buttons["playlist-track-cover"]
+    XCTAssertTrue(cover.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["playlist-choose-cover"].exists)
+    let removeCover = app.buttons["Remove cover"].firstMatch
+    removeCover.tap()
+    let removeConfirmation = app.sheets["Remove the playlist cover?"]
+      .buttons["playlist-confirm-remove-cover"].firstMatch
+    XCTAssertTrue(removeConfirmation.waitForExistence(timeout: 5))
+    removeConfirmation.tap()
+    XCTAssertTrue(removeCover.waitForNonExistence(timeout: 6))
+    cover.tap()
+    XCTAssertTrue(removeCover.waitForExistence(timeout: 6))
+    let sharing = app.buttons["playlist-sharing"]
+    XCTAssertTrue(sharing.waitForExistence(timeout: 5))
+    sharing.tap()
+    let access = app.switches["playlist-public"].firstMatch
+    XCTAssertTrue(access.waitForExistence(timeout: 5))
+    XCTAssertEqual(access.value as? String, "0")
+    let control = access.switches.firstMatch
+    (control.exists ? control : access).tap()
+    let enabled = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == '1'"), object: access)
+    XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+    let person = app.buttons["playlist-person-fixture-listener"].firstMatch
+    person.tap()
+    app.buttons["Can edit"].firstMatch.tap()
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    sharing.tap()
+    XCTAssertTrue(person.waitForExistence(timeout: 5))
+    XCTAssertEqual(access.value as? String, "1")
+    XCTAssertTrue(
+      app.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@ OR value == %@", "Can edit", "Can edit")
+      ).firstMatch.waitForExistence(timeout: 5))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    app.buttons["playlist-edit-order"].tap()
+    let entry = app.buttons["playlist-entry-3"]
+    XCTAssertTrue(entry.waitForExistence(timeout: 5))
+    entry.tap()
+    app.buttons["Move up"].firstMatch.tap()
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    app.buttons["playlist-editor-done"].tap()
+    XCTAssertEqual(app.buttons["playlist-track-1"].label, app.buttons["playlist-track-2"].label)
+    XCTAssertNotEqual(app.buttons["playlist-track-1"].label, app.buttons["playlist-track-3"].label)
+  }
+}

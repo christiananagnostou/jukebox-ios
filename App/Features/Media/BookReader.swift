@@ -63,7 +63,7 @@ struct BookReader: View {
               guard let access else { return }
               Task {
                 try? await access.storage.saveMediaPosition(
-                  Double(value), item: item.id, access: access)
+                  Double(value), item: item.id, library: item.libraryID, access: access)
               }
             }
             .sheet(isPresented: $browsing) {

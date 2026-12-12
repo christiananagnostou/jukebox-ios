@@ -1,12 +1,13 @@
 import Foundation
 
 struct FixtureCatalog {
-  private actor Favorites {
+  actor ItemFlags {
     var values: [String: Bool] = [:]
     func set(_ id: String, _ value: Bool) { values[id] = value }
     func snapshot() -> [String: Bool] { values }
   }
-  private let favorites = Favorites()
+  let favorites = ItemFlags()
+  let played = ItemFlags()
   private let savedLists: FixturePlaylists
   let source: URL
   let delay: Duration

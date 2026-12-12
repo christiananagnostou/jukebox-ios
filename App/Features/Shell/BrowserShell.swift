@@ -1,15 +1,13 @@
 import SwiftUI
 
-private enum MainTab: Hashable { case dashboard, search, music }
-
 private struct ShellMenuIdentity: Hashable {
   let account: String?
   let scope: UUID?
-  let tab: MainTab
+  let tab: MediaTab
+  let mode: MediaMode
 }
 
 private enum BrowseRoute: Hashable {
-  case media(MediaSection)
   case item(MusicItem)
   case scopedItem(CatalogResultRoute)
   case artistCatalog(CatalogResultRoute, MusicCategory)
@@ -20,7 +18,7 @@ private enum BrowseRoute: Hashable {
     switch self {
     case .item(let item): item.kind == "MusicAlbum" || item.kind == "MusicArtist"
     case .scopedItem(let route): route.item.kind == "MusicAlbum" || route.item.kind == "MusicArtist"
-    case .artistCatalog, .playlist, .media: true
+    case .artistCatalog, .playlist: true
     case .genre: false
     }
   }
@@ -47,7 +45,12 @@ private struct CatalogResultRoute: Hashable {
 struct BrowserShell: View {
   @Bindable var store: PlayerStore
   @Bindable var browser: MusicBrowser
-  @State private var tab = MainTab.dashboard
+  @State private var tab = MediaTab.home
+  @State private var mode = MediaMode.music
+  @State private var spaces: [MediaSection: MediaSpace] = [:]
+  @State private var artwork: MediaArtwork?
+  @State private var games = GameCollection()
+  @State private var mediaRoutes: [MediaTab: MediaLibraryScreen.Route] = [:]
   @State private var hasPlayback = false
   @State private var dashboardPath: [BrowseRoute] = []
   @State private var musicPath: [BrowseRoute] = []
@@ -70,13 +73,13 @@ struct BrowserShell: View {
         x: bounds.minX, y: bounds.minY - safe.top, width: bounds.width,
         height: bounds.height + safe.top + safe.bottom)
       TabView(selection: tabSelection) {
-        Tab("Home", systemImage: "house", value: MainTab.dashboard) {
-          navigation(path: $dashboardPath, canvas: browseBounds) {
+        Tab("Home", systemImage: "house", value: MediaTab.home) {
+          navigation(.home, path: $dashboardPath, canvas: browseBounds) {
             let owner = browser.scope
             DashboardView(
               store: store, browser: browser, canvas: browseBounds, positions: homePositions,
               isCurrent: {
-                tab == .dashboard && (dashboardPath.isEmpty || sizeClass == .regular)
+                mode == .music && tab == .home && (dashboardPath.isEmpty || sizeClass == .regular)
                   && browser.scope == owner
               },
               open: open, openPlaylist: { append(.playlist($0, scope: owner)) },
@@ -85,27 +88,27 @@ struct BrowserShell: View {
             .id(owner)
           }
         }
-        Tab("Search", systemImage: "magnifyingglass", value: MainTab.search) {
+        Tab("Search", systemImage: "magnifyingglass", value: MediaTab.search) {
           let account = store.active?.id
           let owner = browser.scope
-          navigation(path: $searchPath, canvas: browseBounds) {
+          navigation(.search, path: $searchPath, canvas: browseBounds) {
             SearchDestination(
               store: store, parent: browser, model: $searchModel, open: openScopedItem,
               focused: $headerSearchFocused, canvas: browseBounds, positions: searchPositions,
               isCurrent: {
-                tab == .search && searchRootIsVisible && store.active?.id == account
+                mode == .music && tab == .search && searchRootIsVisible && store.active?.id == account
                   && browser.scope == owner
               })
           }
         }
-        Tab("Library", systemImage: "folder", value: MainTab.music) {
-          navigation(path: $musicPath, canvas: browseBounds) {
+        Tab("Library", systemImage: "folder", value: MediaTab.library) {
+          navigation(.library, path: $musicPath, canvas: browseBounds) {
             let owner = browser.scope
             MusicListView(
               store: store, browser: browser, open: open,
               libraryBounds: browseBounds,
               openPlaylist: { playlist, visibleScope in
-                guard tab == .music, browser.scope == visibleScope else { return }
+                guard tab == .library, browser.scope == visibleScope else { return }
                 append(.playlist(playlist, scope: visibleScope))
               },
               search: { find($0, $1, source: browser, owner: owner) })
@@ -190,20 +193,22 @@ struct BrowserShell: View {
       Text(relatedError ?? "")
     }
   }
-  private var searchRootIsVisible: Bool { sizeClass == .regular || searchPath.isEmpty }
+  private var searchRootIsVisible: Bool {
+    mode == .music ? (sizeClass == .regular || searchPath.isEmpty) : mediaRoutes[.search] == nil
+  }
   private var activePath: Binding<[BrowseRoute]> {
     switch tab {
-    case .dashboard: $dashboardPath
+    case .home: $dashboardPath
     case .search: $searchPath
-    case .music: $musicPath
+    case .library: $musicPath
     }
   }
-  private var tabSelection: Binding<MainTab> {
+  private var tabSelection: Binding<MediaTab> {
     Binding(
       get: { tab },
       set: { value in
         if value == tab {
-          if value == .search, searchRootIsVisible, searchModel != nil {
+          if value == .search, searchRootIsVisible, mode != .music || searchModel != nil {
             headerSearchFocused = true
           }
         } else {
@@ -217,7 +222,7 @@ struct BrowserShell: View {
     func settle() async { try? await Task.sleep(for: .seconds(1)) }
     for _ in 0..<3 {
       guard !Task.isCancelled, store.isFixture else { return }
-      tab = .music
+      tab = .library
       musicPath = []
       browser.selectCategory(.albums)
       await settle()
@@ -247,15 +252,35 @@ struct BrowserShell: View {
       searchModel?.selectCategory(.songs)
       await settle()
       musicPath = []
-      tab = .dashboard
+      tab = .home
       await settle()
     }
   }
   private func navigation<Content: View>(
-    path: Binding<[BrowseRoute]>, canvas: CGRect, @ViewBuilder content: () -> Content
+    _ page: MediaTab, path: Binding<[BrowseRoute]>, canvas: CGRect, @ViewBuilder content: () -> Content
   ) -> some View {
     Group {
-      if sizeClass == .regular {
+      if case .collection(let section) = mode {
+        NavigationStack {
+          Group {
+            if section == .games {
+              GamesView(model: games, page: page, access: store.mediaStorage,
+                sample: store.isFixture, focused: $headerSearchFocused)
+            } else if let space = spaces[section], let artwork {
+              MediaLibraryScreen(
+                space: space, page: page, store: store, artwork: artwork,
+                focused: $headerSearchFocused, showLibrary: {
+                  mediaRoutes[.library] = nil
+                  tab = .library
+                }, route: $mediaRoutes[page])
+            } else {
+              ContentUnavailableView("Library unavailable", systemImage: section.symbol)
+            }
+          }
+          .toolbar { controls() }
+          .modifier(MusicNavigationChrome(glass: true))
+        }.id(section)
+      } else if sizeClass == .regular {
         NavigationSplitView {
           content().toolbar { controls() }.modifier(MusicNavigationChrome(glass: true))
             .navigationSplitViewColumnWidth(
@@ -284,23 +309,22 @@ struct BrowserShell: View {
     }
   }
   private var representedBrowser: MusicBrowser? {
-    tab == .search ? searchModel : browser
+    mode == .music ? (tab == .search ? searchModel : browser) : nil
   }
   private var menuIdentity: ShellMenuIdentity {
-    ShellMenuIdentity(account: store.active?.id, scope: representedBrowser?.scope, tab: tab)
+    ShellMenuIdentity(account: store.active?.id, scope: representedBrowser?.scope, tab: tab, mode: mode)
   }
   @ToolbarContentBuilder private func controls() -> some ToolbarContent {
     let context = menuIdentity
     let source = representedBrowser
-    let background: Visibility = tab == .dashboard ? .automatic : .hidden
+    let background: Visibility = .hidden
     ToolbarItem(placement: .topBarLeading) {
       MediaPicker(
-        identity: context, isCurrent: { menuIdentity == context },
+        mode: mode, identity: context, isCurrent: { menuIdentity == context },
         search: { if menuIdentity == context { openSearch() } },
         select: { section in
           guard menuIdentity == context else { return }
-          headerSearchFocused = false
-          append(.media(section))
+          switchMedia(to: section)
         }
       )
       .background {
@@ -310,7 +334,7 @@ struct BrowserShell: View {
         }
       }
     }.sharedBackgroundVisibility(background)
-    if let source, tab == .dashboard, dashboardPath.isEmpty || sizeClass == .regular {
+    if let source, tab == .home, dashboardPath.isEmpty || sizeClass == .regular {
       ToolbarItem(placement: .topBarTrailing) {
         Button {
           if menuIdentity == context { homeEditor = source.scope }
@@ -329,15 +353,6 @@ struct BrowserShell: View {
     let sourceScope = browser.scope
     Group {
       switch route {
-      case .media(let section):
-        if section == .games {
-          GamesView(access: store.mediaStorage, sample: store.isFixture)
-        } else if let service = store.mediaCatalog {
-          MediaLibraryScreen(section: section, service: service, store: store)
-            .id(section)
-        } else {
-          ContentUnavailableView("Library unavailable", systemImage: section.symbol)
-        }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
           GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, open: open)
@@ -440,8 +455,24 @@ struct BrowserShell: View {
     searchModel = model
     return model
   }
+  private func switchMedia(to next: MediaMode) {
+    guard next != mode else { return }
+    headerSearchFocused = false
+    dashboardPath = []
+    searchPath = []
+    musicPath = []
+    pendingRoute = nil
+    mediaRoutes.removeAll()
+    if case .collection(let section) = next, section != .games, let service = store.mediaCatalog {
+      if spaces[section] == nil { spaces[section] = MediaSpace(section: section, service: service) }
+      if artwork == nil { artwork = MediaArtwork(service: service) }
+    }
+    mode = next
+  }
+
   private func openSearch() {
-    guard ensureSearch() != nil else { return }
+    guard mode != .music || ensureSearch() != nil else { return }
+    mediaRoutes[.search] = nil
     tab = .search
     headerSearchFocused = searchPath.isEmpty
   }
@@ -460,10 +491,11 @@ struct BrowserShell: View {
   }
   private func related(_ item: MusicItem, origin: PlaybackOrigin) {
     guard store.playbackOrigin(library: origin.library) == origin else { return }
+    switchMedia(to: .music)
     let owner = browser.scope
     browser.selectLibrary(origin.library)
     store.showPlayer = false
-    tab = .music
+    tab = .library
     let target: MusicItem
     if item.kind == "Audio" {
       guard let id = item.albumID else {

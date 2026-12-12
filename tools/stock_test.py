@@ -192,7 +192,10 @@ def smoke(args, work):
             )
             print(result.stdout, flush=True)
             result.check_returncode()
-            if not re.search(r"Executed 6 tests, with 0 failures", result.stdout):
+            suite = ROOT / "Tests/JukeboxCoreTests/StockJellyfinTests.swift"
+            expected = re.findall(r"\bfunc (test\w+)\(", suite.read_text())
+            passed = re.findall(r"StockJellyfinTests (test\w+)\]' passed", result.stdout)
+            if not expected or sorted(passed) != sorted(expected):
                 raise RuntimeError("Build the stock test target with -DSTOCK_JELLYFIN_TEST before running")
         finally:
             if server.poll() is None:

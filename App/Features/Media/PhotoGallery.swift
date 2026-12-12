@@ -3,6 +3,7 @@ import SwiftUI
 struct PhotoGallery: View {
   let browser: MediaBrowser
   let artwork: MediaArtwork
+  let space: MediaSpace
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var current: String?
   @State private var display: Display = .loading
@@ -19,7 +20,8 @@ struct PhotoGallery: View {
     let attempt: Int
   }
 
-  init(browser: MediaBrowser, artwork: MediaArtwork, initial: LibraryMedia) {
+  init(browser: MediaBrowser, artwork: MediaArtwork, initial: LibraryMedia, space: MediaSpace) {
+    self.space = space
     self.browser = browser
     self.artwork = artwork
     _current = State(initialValue: initial.id)
@@ -45,6 +47,7 @@ struct PhotoGallery: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
     .toolbar {
+      if let selected { MediaFavoriteAction(item: selected, space: space) }
       if case .image(let id, let photo) = display, let selected, selected.id == id {
         ToolbarItem(placement: .topBarTrailing) {
           ShareLink(

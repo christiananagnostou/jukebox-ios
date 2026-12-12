@@ -48,6 +48,13 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
     private var lastCommand: UUID?
     private var pinchAnchor: (index: Double, spacing: CGFloat)?
     private var selected: MusicReleaseTimeline.Period?
+    private struct MarkerState: Equatable {
+      let height: CGFloat
+      let cursor: CGFloat
+      let span: ClosedRange<CGFloat>?
+      let dark: Bool
+    }
+    private var markers: MarkerState?
 
     init(_ input: MusicTimelineRail) {
       self.input = input
@@ -86,7 +93,8 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       let size = view.bounds.size
       guard !resizing, size.width > 0, size.height > 0 else { return }
       let firstLayout = rendered == nil
-      let changed = rendered !== input.timeline || viewport != size
+      let differentCatalog = rendered !== input.timeline
+      let changed = differentCatalog || viewport != size
       if changed {
         let saved = input.catalog.timelinePosition
         scrubbing = false
@@ -95,7 +103,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
         rendered = input.timeline
         rail.frame = view.bounds
         layout.spacing = MusicTimelinePosition.spacing(saved.spacing)
-        rail.reloadData()
+        if differentCatalog { rail.reloadData() }
         layout.invalidateLayout()
         rail.layoutIfNeeded()
         let index =
@@ -172,9 +180,13 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       let marks = layout.ruler.markers(
         focus: input.collage.flatMap { input.timeline.index(of: $0.period) },
         artistSpan: span, offset: rail.contentOffset.x)
+      let next = MarkerState(height: y, cursor: marks.cursor, span: marks.artist,
+        dark: view.traitCollection.userInterfaceStyle == .dark)
+      guard markers != next else { return }
+      markers = next
       let marker = UIBezierPath()
-      marker.move(to: CGPoint(x: marks.cursor, y: y - 21))
-      marker.addLine(to: CGPoint(x: marks.cursor, y: y - 14))
+      marker.move(to: CGPoint(x: marks.cursor, y: y - 10))
+      marker.addLine(to: CGPoint(x: marks.cursor, y: y + 7))
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       cursor.path = marker.cgPath
@@ -271,9 +283,11 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       scrubbing = false
       resizing = true
       let spacing = MusicTimelinePosition.spacing(proposed)
-      layout.spacing = spacing
-      layout.invalidateLayout()
-      rail.layoutIfNeeded()
+      if spacing != layout.spacing {
+        layout.spacing = spacing
+        layout.invalidateLayout()
+        rail.layoutIfNeeded()
+      }
       let target = layout.ruler.x(for: anchor) - x
       move(to: target / spacing)
       resizing = false

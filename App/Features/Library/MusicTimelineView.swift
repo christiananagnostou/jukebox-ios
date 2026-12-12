@@ -45,6 +45,13 @@ struct MusicTimelineView: View {
             }
           }
           .frame(minHeight: 44).padding(.horizontal, 20).padding(.top, compact ? 0 : 8)
+          if !compact, timeline.count > 1 {
+            TimelineOverview(timeline: timeline, period: period) { target in
+              catalog.timelineCollage = nil
+              command = .init(.go(target))
+            }
+            .padding(.horizontal, 20).padding(.top, 6)
+          }
           MusicTimelineRail(
             timeline: timeline, catalog: catalog, store: store, origin: origin,
             span: credits.first.flatMap { timeline.artistSpans[$0.id] },
@@ -148,8 +155,19 @@ struct MusicTimelineView: View {
         Button {
           catalog.timelineCollage = MusicTimelineCollage(period: period, albumID: first.id)
         } label: {
-          Label("Explore albums", systemImage: "square.stack").font(.headline).frame(minHeight: 44)
+          HStack(spacing: 12) {
+            Image(systemName: "square.stack").font(.title3).foregroundStyle(MusicUI.tint)
+            VStack(alignment: .leading, spacing: 3) {
+              Text("Explore albums").font(.headline).lineLimit(1)
+              Text(albums.prefix(3).map(\.title).joined(separator: " · "))
+                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(
+              .secondary)
+          }.frame(minHeight: 44).contentShape(.rect)
         }.accessibilityIdentifier("timeline-expand")
+      } else {
+        Text("No releases this year").font(.subheadline).foregroundStyle(.secondary)
       }
     }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -240,17 +258,82 @@ struct MusicTimelineMark: View {
           Circle().fill(MusicUI.tint).frame(width: side, height: side)
             .position(x: artwork.midX, y: artwork.midY)
         }
-        if focused || spacing >= 45 || decade || period == .undated {
+        if focused || spacing >= 50 || decade || period == .undated {
+          let labelWidth = max(10, spacing >= 50 ? spacing - 3 : spacing * 4)
           Text(period.title).font(.caption.weight(focused || decade ? .bold : .regular))
             .monospacedDigit()
             .foregroundStyle(
               focused
                 ? AnyShapeStyle(MusicUI.tint)
                 : AnyShapeStyle(decade ? Color.primary : Color.secondary)
-            ).fixedSize()
-            .position(x: geo.size.width / 2, y: y + 16)
+            ).lineLimit(1).minimumScaleFactor(0.65).frame(width: labelWidth)
+            .position(x: geo.size.width / 2, y: y + 18)
         }
       }.accessibilityHidden(true)
+    }
+  }
+}
+
+private struct TimelineOverview: View {
+  let timeline: MusicReleaseTimeline
+  let period: MusicReleaseTimeline.Period
+  let jump: (MusicReleaseTimeline.Period) -> Void
+  @State private var target: MusicReleaseTimeline.Period?
+
+  var body: some View {
+    let selected =
+      (timeline.index(of: period) ?? 0) * timeline.histogram.count / max(1, timeline.count)
+    VStack(spacing: 0) {
+      GeometryReader { geometry in
+        Canvas { context, size in
+          let bins = timeline.histogram
+          let step = size.width / CGFloat(max(1, bins.count))
+          let width = min(16, max(1, step - 2))
+          for (index, value) in bins.enumerated() {
+            let height = 3 + (size.height - 10) * value
+            let rect = CGRect(
+              x: (CGFloat(index) + 0.5) * step - width / 2,
+              y: size.height - 4 - height, width: width, height: height)
+            let color =
+              index == selected ? MusicUI.tint : Color.secondary.opacity(value == 0 ? 0.2 : 0.5)
+            context.fill(
+              Path(roundedRect: rect, cornerRadius: min(3, width / 2)), with: .color(color))
+          }
+          let x = (CGFloat(selected) + 0.5) * step
+          context.fill(
+            Path(ellipseIn: CGRect(x: x - 2, y: 0, width: 4, height: 4)), with: .color(MusicUI.tint)
+          )
+        }
+        .contentShape(.rect)
+        .gesture(
+          DragGesture(minimumDistance: 0).onChanged { value in
+            let width = geometry.size.width
+            guard width > 0 else { return }
+            let halfStop = width / CGFloat(max(1, timeline.count)) / 2
+            let fraction = (value.location.x - halfStop) / max(1, width - halfStop * 2)
+            guard let year = timeline.nearestRelease(at: fraction), year != target else { return }
+            target = year
+            jump(year)
+          }.onEnded { _ in target = nil }
+        )
+        .sensoryFeedback(.selection, trigger: target) { _, new in new != nil }
+      }.frame(height: 44)
+      HStack {
+        Text(timeline.populated.first?.title ?? "")
+        Spacer()
+        Text(timeline.populated.last?.title ?? "")
+      }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+    }
+    .environment(\.layoutDirection, .leftToRight)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Jump to release year")
+    .accessibilityValue(period.title)
+    .accessibilityIdentifier("timeline-overview")
+    .accessibilityAdjustableAction { direction in
+      guard let year = timeline.adjacentRelease(to: period, forward: direction == .increment) else {
+        return
+      }
+      jump(year)
     }
   }
 }

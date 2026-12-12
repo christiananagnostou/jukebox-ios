@@ -34,7 +34,7 @@ struct MusicTimelineRuler {
 struct MusicTimelinePosition: Sendable {
   var period: MusicReleaseTimeline.Period?
   var fraction = 0.0
-  var spacing = 84.0
+  var spacing = 106.0
 
   static func spacing(_ proposed: Double) -> Double { min(180, max(12, proposed)) }
 }

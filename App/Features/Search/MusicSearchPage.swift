@@ -228,29 +228,10 @@ struct MusicSearchPage: View {
   private func header(current: @escaping () -> Bool) -> some View {
     GlassEffectContainer(spacing: 4) {
       VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 8) {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-          TextField(
-            "Search music",
-            text: Binding(
-              get: { model.searchText }, set: { if current() { model.updateSearchText($0) } })
-          )
-          .font(MusicType.primary).frame(minHeight: MusicUI.target)
-          .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
-          .onSubmit { if current() { focused.wrappedValue = false } }.focused(focused)
-          .accessibilityIdentifier(
-            "global-search-field"
-          )
-          Button {
-            guard current() else { return }
-            model.updateSearchText("")
-            focused.wrappedValue = true
-          } label: {
-            MusicDismissLabel(title: "Clear search")
-          }.buttonStyle(MusicButtonStyle()).opacity(model.searchText.isEmpty ? 0 : 1)
-            .disabled(model.searchText.isEmpty).accessibilityHidden(model.searchText.isEmpty)
-        }.padding(.leading, 12).frame(minHeight: 44).modifier(
-          MusicSearchSurface(focused: focused.wrappedValue))
+        MediaSearchField(
+          title: "Search music",
+          text: Binding(get: { model.searchText }, set: { if current() { model.updateSearchText($0) } }),
+          focused: focused, isCurrent: current)
         ScrollView(.horizontal) {
           HStack(spacing: 4) {
             filter(nil, current: current)

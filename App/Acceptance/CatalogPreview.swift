@@ -175,27 +175,51 @@
 
   private struct CollectionPreview: View {
     let section: MediaSection
+    let page: MediaTab
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @State private var route: MediaLibraryScreen.Route?
+    @State private var space: MediaSpace
+    @State private var artwork: MediaArtwork
+    @State private var games = GameCollection()
+    @FocusState private var focused: Bool
+
+    init(section: MediaSection, page: MediaTab = .home) {
+      self.section = section
+      self.page = page
+      let service = FixtureCatalog(
+        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+      _space = State(initialValue: MediaSpace(section: section, service: service))
+      _artwork = State(initialValue: MediaArtwork(service: service))
+    }
+
     var body: some View {
       NavigationStack {
-        MediaLibraryScreen(section: section, service: FixtureCatalog(
-          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")), store: store)
+        if section == .games {
+          GamesView(model: games, page: page, access: nil, sample: true, focused: $focused)
+        } else {
+          MediaLibraryScreen(space: space, page: page, store: store, artwork: artwork,
+            focused: $focused, showLibrary: {}, route: $route)
+        }
       }.tint(MusicUI.tint)
     }
   }
 
   private struct PhotoPreview: View {
-    @State private var browser = MediaBrowser(
+    @State private var space = MediaSpace(
       section: .photos, service: FixtureCatalog(
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
     var body: some View {
       NavigationStack {
-        if let image = browser.items.first(where: { $0.id == "light" }) {
-          PhotoGallery(browser: browser, artwork: MediaArtwork(service: browser.service), initial: image)
+        if let image = space.library.items.first(where: { $0.id == "light" }) {
+          PhotoGallery(browser: space.library, artwork: MediaArtwork(service: space.service),
+            initial: image, space: space)
         }
-      }.task { await browser.open() }
+      }.task {
+        await space.open()
+        if let query = space.libraryOptions { await space.library.prepare(query) }
+      }
     }
   }
 
@@ -239,20 +263,31 @@
       artwork: MediaArtwork(service: catalog), player: .init())
       .preferredColorScheme(.dark)
   }
-  #Preview("Movies — title and poster") { CollectionPreview(section: .movies) }
+  #Preview("Movies — Home shelves") { CollectionPreview(section: .movies) }
+  #Preview("Photos — compact collection, larger text") {
+    CollectionPreview(section: .photos, page: .library).environment(\.dynamicTypeSize, .accessibility1)
+  }
+  #Preview("Books — Search, right to left") {
+    CollectionPreview(section: .books, page: .search).environment(\.layoutDirection, .rightToLeft)
+  }
+  #Preview("Movies — title and poster") { CollectionPreview(section: .movies, page: .library) }
+  #Preview("Movies — opening the library") {
+    MediaPlaceholders(section: .movies, page: .library, layout: .grid)
+  }
   #Preview("Games — folders and disc images") {
+    @Previewable @FocusState var focused: Bool
     let root = URL(filePath: "/Example")
     NavigationStack {
       GameShelf(directory: GameDirectory(
         url: root, folders: [root.appending(path: "Collections")],
-        games: [GameFile(url: root.appending(path: "Cloud Relay.iso"), bytes: 2_000_000_000)]))
+        games: [GameFile(url: root.appending(path: "Cloud Relay.iso"), bytes: 2_000_000_000)]), model: GameCollection(), page: .home, focused: $focused)
     }
   }
   #Preview("Games — before transferring a file") {
     GameHandoff(file: GameFile(url: URL(filePath: "/Example/Cloud Relay.iso"), bytes: 2_000_000_000))
       .environment(\.dynamicTypeSize, .accessibility1)
   }
-  #Preview("Games — choose a folder") { NavigationStack { GamesView(access: nil) } }
+  #Preview("Games — choose a folder") { CollectionPreview(section: .games) }
   #Preview("Media chooser — signed in") {
     NavigationStack {
       MediaPicker(identity: "preview", isCurrent: { true }, search: {}, select: { _ in })

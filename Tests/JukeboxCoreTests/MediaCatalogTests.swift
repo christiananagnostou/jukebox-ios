@@ -51,7 +51,8 @@ import XCTest
     for batch in 0..<100 {
       let page = (0..<60).map { index -> LibraryMedia in
         let n = batch * 60 + index
-        return LibraryMedia(id: String(n), title: "Coast", kind: n.isMultiple(of: 3) ? .video : .photo)
+        return LibraryMedia(
+          id: String(n), title: "Coast", kind: n.isMultiple(of: 3) ? .video : .photo)
       }
       sequence.append(page)
       sequence.append(page)
@@ -77,8 +78,10 @@ import XCTest
       "StartIndex": 0, "TotalRecordCount": 2,
     ]
     let api = ScriptedHTTP([(200, views), (200, response), (403, [:])])
-    let browser = MediaBrowser(section: .photos, service: try client(api))
-    await browser.open()
+    let space = MediaSpace(section: .photos, service: try client(api))
+    let browser = space.library
+    await space.open()
+    await browser.prepare(try XCTUnwrap(space.libraryOptions))
     XCTAssertEqual(browser.photos.image("sea")?.title, "Blue hour")
     await browser.more()
     XCTAssertTrue(browser.photos.images.isEmpty)
@@ -91,10 +94,12 @@ import XCTest
       (200, views), (200, page(["a", "b"], total: 4)),
       (200, page(["b", "c"], start: 2)), (200, page(["d"])),
     ])
-    let browser = MediaBrowser(section: .movies, service: try client(http))
-    await browser.open()
+    let space = MediaSpace(section: .movies, service: try client(http))
+    let browser = space.library
+    await space.open()
+    await browser.prepare(try XCTUnwrap(space.libraryOptions))
     XCTAssertEqual(browser.items.map(\.id), ["a", "b"])
-    XCTAssertEqual(browser.libraries.map(\.id), ["films"])
+    XCTAssertEqual(space.libraries.map(\.id), ["films"])
     XCTAssertEqual(browser.nextOffset, 2)
     await browser.more()
     XCTAssertEqual(browser.items.map(\.id), ["a", "b", "c"])
@@ -128,8 +133,10 @@ import XCTest
       (200, views), (200, page(["first"], total: 2)),
       (200, page(["second"], start: 1)), (200, page(["search"])), (403, [:]),
     ])
-    let browser = MediaBrowser(section: .movies, service: try client(http))
-    await browser.open()
+    let space = MediaSpace(section: .movies, service: try client(http))
+    let browser = space.library
+    await space.open()
+    await browser.prepare(try XCTUnwrap(space.libraryOptions))
     await http.holdNext("Items")
     let pending = Task { await browser.more() }
     for _ in 0..<500 where !(await http.waiting) { await Task.yield() }
@@ -143,9 +150,9 @@ import XCTest
     XCTAssertEqual(browser.items.map(\.id), ["search"])
     await browser.reload(query)
     XCTAssertTrue(browser.items.isEmpty)
-    XCTAssertTrue(browser.libraries.isEmpty)
+    XCTAssertTrue(space.libraries.isEmpty)
     XCTAssertNil(browser.query)
-    guard case .failed = browser.phase else { return XCTFail("Access loss needs a retry path") }
+    guard case .failed = space.phase else { return XCTFail("Access loss needs a retry path") }
   }
 
   func testFailedRefreshDoesNotAppendStalePagesOrDropSavedResults() async throws {
@@ -153,20 +160,25 @@ import XCTest
       (200, views), (200, page(["first"], total: 3)),
       (503, [:]), (200, views), (200, page(["new"])),
     ])
-    let browser = MediaBrowser(section: .movies, service: try client(http))
-    await browser.open()
-    await browser.open()
+    let space = MediaSpace(section: .movies, service: try client(http))
+    let browser = space.library
+    await space.open()
+    await browser.prepare(try XCTUnwrap(space.libraryOptions))
+    await space.open(refresh: true)
     XCTAssertEqual(browser.items.map(\.id), ["first"])
     XCTAssertNil(browser.nextOffset)
-    await browser.open()
+    await space.open(refresh: true)
+    await browser.prepare(try XCTUnwrap(space.libraryOptions))
     XCTAssertEqual(browser.items.map(\.id), ["new"])
   }
 
   func testCrossLibraryRowsAndMalformedIDsFailBeforeCreatingPlaybackURL() async throws {
     let http = ScriptedHTTP([(200, views), (200, page(["movie"]))])
     let service = try client(http)
-    let browser = MediaBrowser(section: .photos, service: service)
-    await browser.open()
+    let space = MediaSpace(section: .photos, service: service)
+    let browser = space.library
+    await space.open()
+    await browser.prepare(try XCTUnwrap(space.libraryOptions))
     XCTAssertTrue(browser.items.isEmpty)
     guard case .failed = browser.phase else { return XCTFail("Unexpected movie on photo page") }
     do {
@@ -262,5 +274,212 @@ import XCTest
     let resumed = try await storage.mediaPosition("movie", access: next)
     XCTAssertNil(folder)
     XCTAssertNil(resumed)
+  }
+
+  func testSeparateTabsReuseLibraryDiscoveryAndDoNotOverwriteEachOthersPages() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, page(["movie", "other"])), (200, page(["search"])),
+      (200, page(["new"])), (403, [:]),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let request = try XCTUnwrap(space.request(for: .library))
+    space.layout = .wall
+    await space.library.prepare(request)
+    space.searchText = "   hello   "
+    let search = try XCTUnwrap(space.request(for: .search))
+    XCTAssertEqual(search.text, "hello")
+    await space.search.prepare(search)
+    await space.open()
+    await space.library.prepare(request)
+    let newest = try XCTUnwrap(MediaShelf.newest.request(in: request.library, places: []))
+    await space.shelves[.newest]?.prepare(newest)
+    XCTAssertEqual(space.library.items.map(\.id), ["movie", "other"])
+    XCTAssertEqual(space.search.items.map(\.id), ["search"])
+    XCTAssertEqual(space.shelves[.newest]?.items.map(\.id), ["new"])
+    XCTAssertEqual(space.layout, .wall)
+    let paths = await http.paths
+    XCTAssertEqual(paths, ["/base/UserViews", "/base/Items", "/base/Items", "/base/Items"])
+    await space.search.reload(search)
+    XCTAssertNil(space.selected)
+    XCTAssertTrue(space.searchText.isEmpty)
+    XCTAssertTrue(space.library.items.isEmpty)
+    XCTAssertTrue(space.shelves.values.allSatisfy { $0.items.isEmpty })
+    guard case .failed = space.phase else { return XCTFail("Show the account error") }
+  }
+
+  func testSwitchingCollectionsClearsOldPhotosFiltersAnchorsAndLateResponses() async throws {
+    let both = [
+      "Items": [
+        ["Type": "UserView", "Name": "Photo", "CollectionType": "photos", "Id": "one"],
+        ["Type": "UserView", "Name": "Scans", "CollectionType": "photos", "Id": "two"],
+      ]
+    ]
+    let response = ["Items": [["Id": "photo", "Type": "Photo", "Name": "Light"]]]
+    let http = ScriptedHTTP([(200, both), (200, response), (200, response)])
+    let space = MediaSpace(section: .photos, service: try client(http))
+    await space.open()
+    let old = try XCTUnwrap(space.libraryOptions)
+    await space.library.prepare(old)
+    XCTAssertEqual(space.library.photos.images.count, 1)
+    space.searchText = "Light"
+    space.searchAnchor = "photo"
+    space.layout = .list
+    await http.holdNext("Items")
+    let delayed = Task { await space.search.prepare(old) }
+    for _ in 0..<1000 where !(await http.waiting) { await Task.yield() }
+    let waiting = await http.waiting
+    XCTAssertTrue(waiting)
+    space.select(try XCTUnwrap(space.libraries.last))
+    await http.release()
+    await delayed.value
+    XCTAssertEqual(space.layout, .list)
+    XCTAssertEqual(space.libraryOptions?.library.id, "two")
+    XCTAssertEqual(space.searchOptions?.library.id, "two")
+    XCTAssertTrue(space.searchText.isEmpty)
+    XCTAssertNil(space.searchAnchor)
+    XCTAssertTrue(space.library.photos.images.isEmpty)
+    XCTAssertTrue(space.search.items.isEmpty)
+  }
+
+  func testOverviewUsesScopedJellyfinFacetsAndDrillsDownWithoutScanningAllPages() async throws {
+    let filters: [String: Any] = [
+      "Years": [1990, 1998, 2001, 2001, 0, 11000],
+      "Genres": [
+        ["Id": "a", "Name": "Drama"], ["Id": "a", "Name": "Drama"],
+        ["Id": "../invalid", "Name": "Unknown"],
+      ],
+    ]
+    let http = ScriptedHTTP([(200, views), (200, filters), (200, page(["a"]))])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    await space.loadIndex()
+    await space.loadIndex()
+    let index = try XCTUnwrap(space.index)
+    XCTAssertEqual(index.decades.map(\.start), [2000, 1990])
+    XCTAssertEqual(index.decades.last?.years, [1998, 1990])
+    XCTAssertEqual(index.genres.map(\.name), ["Drama"])
+    var query = try XCTUnwrap(space.libraryOptions)
+    query.year = 1990
+    query.genre = index.genres.first
+    query.playback = .unplayed
+    query.sort = .rating
+    space.layout = .index
+    space.configure(query, on: .library)
+    XCTAssertEqual(space.layout, .grid)
+    await space.library.prepare(query)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 3)
+    XCTAssertEqual(requests[1].url?.path, "/base/Items/Filters2")
+    for request in requests.dropFirst() {
+      let url = try XCTUnwrap(request.url)
+      let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+      func value(_ name: String) -> String? { params?.first { $0.name == name }?.value }
+      XCTAssertEqual(value("ParentId"), "films")
+      XCTAssertEqual(value("UserId"), "listener")
+      XCTAssertEqual(value("IncludeItemTypes"), "Movie")
+      if url.path.hasSuffix("Items") {
+        XCTAssertEqual(value("Years"), "1990")
+        XCTAssertEqual(value("GenreIds"), "a")
+        XCTAssertEqual(value("IsPlayed"), "false")
+        XCTAssertEqual(value("SortBy"), "CommunityRating,SortName")
+      }
+    }
+  }
+
+  func testReturningToTheOverviewWhileThePreviousRequestCancelsLoadsTheNewIndex() async throws {
+    let http = ScriptedHTTP([(200, views), (200, ["Years": [1990]]), (200, ["Years": [2001]])])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    await http.holdNext("Filters2")
+    let previous = Task { await space.loadIndex() }
+    for _ in 0..<1000 where !(await http.waiting) { await Task.yield() }
+    let waiting = await http.waiting
+    XCTAssertTrue(waiting)
+    previous.cancel()
+    await space.loadIndex()
+    await http.release()
+    await previous.value
+    XCTAssertEqual(space.index?.years, [2001])
+    XCTAssertFalse(space.indexFailed)
+  }
+
+  func testFavoriteChangesOnlyAfterServerAcceptanceAndNeverForAnotherLibrary() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, page(["a"])),
+      (200, ["IsFavorite": true]), (200, page(["a"])), (200, ["IsFavorite": true]),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    var film = LibraryMedia(id: "a", title: "A", kind: .movie, libraryID: "another")
+    await space.toggle(.favorite, on: film)
+    XCTAssertFalse(space.has(.favorite, on: film))
+    film.libraryID = "films"
+    await space.toggle(.favorite, on: film)
+    XCTAssertTrue(space.has(.favorite, on: film))
+    await space.toggle(.favorite, on: film)
+    XCTAssertTrue(space.has(.favorite, on: film))
+    XCTAssertNotNil(space.notice)
+    let requests = await http.requests
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "POST", "GET", "DELETE"])
+    XCTAssertEqual(requests.last?.url?.path, "/base/UserFavoriteItems/a")
+  }
+
+  func testContinueUsesOnlySameLibraryCheckpointsAndRespectsCompletion() async throws {
+    let storage = LibraryStorage()
+    let account = String(repeating: "c", count: 64)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: account,
+      lease: await storage.lease(account: account))
+    try await storage.saveMediaPosition(10, item: "foreign", library: "other", access: access)
+    try await storage.saveMediaPosition(3, item: "legacy", access: access)
+    try await storage.saveMediaPosition(6, item: "a", library: "films", access: access)
+    try await storage.saveMediaPosition(0, item: "b", library: "films", access: access)
+    try await storage.saveMediaPosition(9, item: "c", library: "films", access: access)
+    let places = try await storage.mediaPlaces(in: "films", access: access)
+    XCTAssertEqual(places.map(\.id), ["c", "b", "a"])
+    let library = MediaLibrary(id: "films", title: "Films", section: .movies)
+    let request = MediaShelf.local.request(in: library, places: places)
+    XCTAssertEqual(request?.ids, ["c", "a"])
+    XCTAssertEqual(request?.limit, 12)
+    XCTAssertNil(MediaShelf.local.request(in: library, places: []))
+    XCTAssertEqual(MediaShelf.resume.request(in: library, places: [])?.playback, .resume)
+  }
+
+  func testSearchSubfoldersStaysBoundedAndSkipsLinks() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    for name in ["A", "B"] {
+      let folder = root.appendingPathComponent(name)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try Data().write(to: folder.appendingPathComponent("Relay.iso"))
+      try FileManager.default.createSymbolicLink(
+        at: folder.appendingPathComponent("loop"),
+        withDestinationURL: root)
+    }
+    let directory = try await GameDirectory.read(root)
+    let limited = try await directory.subfolderIndex(maximumFolders: 1)
+    XCTAssertEqual(limited.games.count, 1)
+    XCTAssertTrue(limited.incomplete)
+    let all = try await directory.subfolderIndex()
+    XCTAssertEqual(all.games.count, 2)
+    XCTAssertEqual(Set(all.games.map(\.id)).count, 2)
+    XCTAssertFalse(all.incomplete)
+  }
+
+  func testHomePrioritizesContinueWithoutRepeatingTheSameTitleOnEveryShelf() async throws {
+    let catalog = FixtureCatalog(source: URL(fileURLWithPath: "/sample"))
+    let space = MediaSpace(section: .books, service: catalog)
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    for shelf in MediaShelf.allCases.reversed() {
+      if let request = shelf.request(in: root, places: []) {
+        await space.shelves[shelf]?.prepare(request)
+      }
+    }
+    XCTAssertEqual(space.homeRows(.resume).map(\.id), ["sound"])
+    XCTAssertEqual(space.homeRows(.newest).map(\.id), ["coast"])
+    XCTAssertTrue(space.homeRows(.recordings).isEmpty)
+    XCTAssertEqual(space.shelves[.newest]?.items.count, 2)
   }
 }

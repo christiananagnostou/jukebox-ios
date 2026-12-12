@@ -1,6 +1,22 @@
 import Foundation
 import Observation
 
+enum MediaMode: Hashable, Sendable {
+  case music
+  case collection(MediaSection)
+
+  var title: String {
+    switch self {
+    case .music: "Music"
+    case .collection(let section): section.rawValue
+    }
+  }
+}
+
+enum MediaTab: Hashable, Sendable {
+  case home, search, library
+}
+
 enum MediaSection: String, CaseIterable, Identifiable, Sendable {
   case movies = "Movies"
   case photos = "Photos"
@@ -45,6 +61,11 @@ struct LibraryMedia: Identifiable, Hashable, Sendable {
   var authors: [String] = []
   var resume: Double = 0
   var sourceID: String?
+  var libraryID: String?
+  var favorite = false
+  var played = false
+  var genres: [String] = []
+  var rating: Double?
 
   var subtitle: String {
     var parts: [String] = []
@@ -73,26 +94,91 @@ struct MediaResumePoint: Equatable, Sendable, Identifiable {
   }
 }
 
+struct MediaIndex: Sendable, Equatable {
+  struct Genre: Identifiable, Decodable, Sendable, Hashable {
+    let id: String
+    let name: String
+    enum CodingKeys: String, CodingKey {
+      case id = "Id"
+      case name = "Name"
+    }
+  }
+
+  struct Decade: Equatable, Sendable {
+    let start: Int
+    let years: [Int]
+  }
+  let years: [Int]
+  let decades: [Decade]
+  let genres: [Genre]
+
+  init(years: [Int], genres: [Genre]) {
+    self.years = Set(years.filter { (1...9999).contains($0) }).sorted(by: >)
+    let groups = Dictionary(grouping: self.years) { $0 / 10 * 10 }
+    decades = groups.keys.sorted(by: >).map { Decade(start: $0, years: groups[$0] ?? []) }
+    var seen: Set<String> = []
+    self.genres = genres.filter {
+      JellyfinID.valid($0.id) && !$0.name.isEmpty && seen.insert($0.id).inserted
+    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+}
+
+enum MediaMark: Sendable {
+  case favorite, played
+
+  func allows(_ kind: LibraryMedia.Kind) -> Bool {
+    self == .favorite || kind == .movie || kind == .video
+  }
+}
+
 struct MediaQuery: Equatable, Sendable {
+  enum Playback: String, Sendable, CaseIterable {
+    case any = "Any"
+    case unplayed = "Unplayed"
+    case played = "Played"
+    case resume = "In progress"
+  }
   enum Sort: String, CaseIterable, Sendable {
     case title = "Title"
     case newest = "Recently added"
     case released = "Release date"
+    case rating = "Top rated"
+    case time = "Shortest first"
+    case recent = "Recently played"
   }
-  let library: MediaLibrary
+  var library: MediaLibrary
   var text = ""
   var sort = Sort.title
   var favorites = false
+  var kind: LibraryMedia.Kind?
+  var playback = Playback.any
+  var year: Int?
+  var genre: MediaIndex.Genre?
+  var ids: [String] = []
+  var limit = MediaPage.size
+
+  var kinds: [LibraryMedia.Kind] {
+    guard let kind else { return library.section.kinds }
+    return library.section.kinds.contains(kind) ? [kind] : []
+  }
+
+  var filtered: Bool {
+    favorites || kind != nil || playback != .any || year != nil || genre != nil
+  }
 }
 
 struct MediaPage: Sendable {
   static let size = 60
   let items: [LibraryMedia]
   let next: Int?
+  var total: Int?
 }
 
 protocol MediaCatalogServing: Sendable {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary]
+  func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex
+  func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
+    async throws
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data
   func stream(_ item: LibraryMedia, transcode: Bool) async throws -> MediaSource
@@ -135,47 +221,60 @@ struct PhotoSequence: Sendable {
     case failed(String)
   }
 
-  let section: MediaSection
-  let service: any MediaCatalogServing
-  private(set) var libraries: [MediaLibrary] = []
+  private let section: MediaSection
+  private let service: any MediaCatalogServing
+  private var library: MediaLibrary?
   private(set) var query: MediaQuery?
   private(set) var items: [LibraryMedia] = []
   private(set) var photos = PhotoSequence()
   private(set) var phase = Phase.opening
   private(set) var nextOffset: Int?
+  private(set) var total: Int?
+  @ObservationIgnored var revoked: (() -> Void)?
+  @ObservationIgnored private var needsRefresh = true
   @ObservationIgnored private var generation = UUID()
   @ObservationIgnored private var seen = Set<String>()
+  private(set) var refreshToken = 0
 
   init(section: MediaSection, service: any MediaCatalogServing) {
     self.section = section
     self.service = service
   }
 
-  func open() async {
-    let ticket = begin()
-    do {
-      let available = try await service.mediaLibraries(for: section)
-      guard ticket == generation else { return }
-      libraries = available
-      guard let library = available.first(where: { $0.id == query?.library.id }) ?? available.first
-      else {
-        query = nil
-        resetItems()
-        phase = .ready
-        return
-      }
-      var request = MediaQuery(library: library)
-      if let query, query.library.id == library.id {
-        request = MediaQuery(
-          library: library, text: query.text, sort: query.sort, favorites: query.favorites)
-      }
-      await reload(request)
-    } catch { fail(error, ticket: ticket) }
+  func connect(_ target: MediaLibrary?) {
+    generation = UUID()
+    library = target?.section == section ? target : nil
+    query = nil
+    resetItems()
+    phase = .opening
+    needsRefresh = true
+  }
+
+  func stopPaging() {
+    guard nextOffset != nil else { return }
+    generation = UUID()
+    nextOffset = nil
+    needsRefresh = true
+    phase = .ready
+  }
+
+  func markForRefresh() {
+    needsRefresh = true
+    refreshToken &+= 1
+  }
+
+  func prepare(_ request: MediaQuery, debounce: Bool = false) async {
+    if !needsRefresh, query == request { return }
+    await reload(request, debounce: debounce)
   }
 
   func reload(_ request: MediaQuery, debounce: Bool = false) async {
-    guard libraries.contains(request.library) else { return }
-    let ticket = begin()
+    guard library == request.library else { return }
+    let ticket = UUID()
+    generation = ticket
+    phase = .opening
+    needsRefresh = true
+    nextOffset = nil
     if query != request { resetItems() }
     query = request
     do {
@@ -198,15 +297,9 @@ struct PhotoSequence: Sendable {
     return false
   }
 
-  private func begin() -> UUID {
-    generation = UUID()
-    phase = .opening
-    nextOffset = nil
-    return generation
-  }
-
   private func resetItems() {
     items = []
+    total = nil
     photos = PhotoSequence()
     seen.removeAll()
     nextOffset = nil
@@ -227,6 +320,8 @@ struct PhotoSequence: Sendable {
     items.append(contentsOf: additions)
     if section == .photos { photos.append(additions) }
     nextOffset = result.next
+    total = result.total
+    needsRefresh = false
     phase = .ready
   }
 
@@ -235,10 +330,8 @@ struct PhotoSequence: Sendable {
     if error is CancellationError || Task.isCancelled {
       phase = .ready
     } else if error as? ClientError == .unauthorized || error as? ClientError == .forbidden {
-      resetItems()
-      libraries = []
-      query = nil
-      phase = .failed("This library is unavailable. Check your account and try again.")
+      connect(nil)
+      revoked?()
     } else {
       phase = .failed("Couldn’t reach this library. Check your connection and try again.")
     }

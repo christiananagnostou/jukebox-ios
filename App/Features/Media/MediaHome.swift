@@ -1,0 +1,171 @@
+import SwiftUI
+
+struct MediaHome: View {
+  let space: MediaSpace
+  let library: MediaLibrary
+  let artwork: MediaArtwork
+  let access: CatalogSnapshotAccess?
+  let showLibrary: () -> Void
+  let open: (LibraryMedia, MediaShelf) -> Void
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        if space.libraries.count > 1 {
+          MediaLibraryName(space: space, title: library.title).musicPagePadding()
+        }
+        ForEach(MediaShelf.allCases) { shelf in
+          if let request = shelf.request(in: library, places: space.places),
+            let feed = space.shelves[shelf]
+          {
+            MediaHomeShelf(
+              space: space, shelf: shelf, feed: feed, request: request,
+              artwork: artwork, showLibrary: showLibrary, open: { open($0, shelf) })
+          }
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.top, 8)
+    }
+    .scrollEdgeEffectStyle(.soft, for: .vertical)
+    .task { await space.loadPlaces(access) }
+    .refreshable {
+      await space.open(refresh: true)
+      guard space.selected == library else { return }
+      await space.loadPlaces(access)
+    }
+  }
+}
+
+private struct MediaHomeShelf: View {
+  let space: MediaSpace
+  let shelf: MediaShelf
+  let feed: MediaBrowser
+  let request: MediaQuery
+  let artwork: MediaArtwork
+  let showLibrary: () -> Void
+  let open: (LibraryMedia) -> Void
+  @Environment(\.dynamicTypeSize) private var type
+
+  private var title: String {
+    switch shelf {
+    case .local: "Continue here"
+    case .resume: "In progress"
+    case .newest: "Recently added"
+    case .favorites: "Favorites"
+    case .unwatched: "Unwatched"
+    case .recordings: "Audiobooks"
+    case .videos: "Videos"
+    }
+  }
+
+  var body: some View {
+    let rows = space.homeRows(shelf)
+    VStack(alignment: .leading, spacing: 12) {
+      if case .failed(let message) = feed.phase {
+        RetryNotice(message: "\(title) · \(message)") {
+          Task { await feed.reload(request) }
+        }.musicPagePadding().padding(.bottom, 12)
+      }
+      if rows.isEmpty {
+        if shelf == .newest {
+          if feed.phase == .opening {
+            MediaPlaceholders(section: space.section, page: .home, layout: .grid)
+          } else if feed.phase == .ready, feed.items.isEmpty {
+            ContentUnavailableView(
+              "Library empty", systemImage: space.section.symbol,
+              description: Text("Pull down to refresh."))
+          }
+        }
+      } else {
+        HStack {
+          Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+          Spacer()
+          if shelf != .local, shelf != .resume || space.places.isEmpty {
+            Button {
+              var query = request
+              query.limit = MediaPage.size
+              space.configure(query, on: .library)
+              showLibrary()
+            } label: {
+              Label("See all", systemImage: "chevron.right").labelStyle(.titleOnly)
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }.accessibilityLabel("See all \(title.lowercased())")
+              .accessibilityIdentifier("media-all-\(shelf)")
+          }
+        }.musicPagePadding()
+        if shelf == .newest, let featured = rows.first {
+          MediaItemButton(item: featured, space: space, open: open) {
+            MediaHighlight(item: featured, artwork: artwork)
+          }.musicPagePadding()
+        }
+        let rest = rows.dropFirst(shelf == .newest ? 1 : 0)
+        if !rest.isEmpty {
+          ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 12) {
+              ForEach(rest) { item in
+                MediaItemButton(item: item, space: space, open: open) {
+                  MediaTile(
+                    item: item, space: space, layout: .grid, artwork: artwork,
+                    position: space.places.first(where: { $0.id == item.id })?.position)
+                }.frame(
+                  width: type.isAccessibilitySize ? 188 : space.section == .photos ? 154 : 130)
+              }
+            }.scrollTargetLayout().musicPagePadding()
+          }.scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
+        }
+      }
+    }
+    .padding(.bottom, rows.isEmpty ? 0 : 20)
+    .task(id: MediaLoad(request: request, refresh: feed.refreshToken)) {
+      await feed.prepare(request)
+    }
+  }
+}
+
+private struct MediaHighlight: View {
+  let item: LibraryMedia
+  let artwork: MediaArtwork
+  @State private var tone: ArtworkTone?
+  @Environment(\.dynamicTypeSize) private var type
+
+  @ViewBuilder var body: some View {
+    if item.kind == .photo || item.kind == .video {
+      MediaCover(item: item, artwork: artwork, aspect: 1.62, radius: 18)
+        .overlay(alignment: .bottomLeading) {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(item.title).font(.title3.bold()).lineLimit(2)
+            if let year = item.year { Text(String(year)).font(.subheadline) }
+          }.foregroundStyle(.white).padding(16).padding(.top, 48)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+              LinearGradient(
+                colors: [.clear, .black.opacity(0.8)],
+                startPoint: .top, endPoint: .bottom))
+        }.clipShape(.rect(cornerRadius: 18))
+    } else {
+      let vertical = type.isAccessibilitySize
+      let layout =
+        vertical
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        : AnyLayout(HStackLayout(spacing: 16))
+      layout {
+        MediaCover(item: item, artwork: artwork, aspect: 0.69, radius: 10) { tone = $0 }
+          .frame(width: vertical ? 124 : 112)
+        VStack(alignment: .leading, spacing: 7) {
+          if let genre = item.genres.first {
+            Text(genre).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+          }
+          Text(item.title).font(.title2.bold()).lineLimit(3)
+          Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+          if let overview = item.overview {
+            Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+          }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(16).background {
+        ArtworkToneGradient(tone: tone).background(MusicUI.panel)
+      }.clipShape(.rect(cornerRadius: 18))
+    }
+  }
+}

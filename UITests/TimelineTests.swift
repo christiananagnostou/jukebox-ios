@@ -264,4 +264,22 @@ extension JukeboxUITests {
         for: \.label, toEqual: "Album page " + String(total) + " of " + String(total), timeout: 4))
     XCTAssertEqual(year.frame, yearFrame)
   }
+
+  @MainActor func testOverviewScrubsAcrossGapsWithoutChangingZoom() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    let rail = openLibraryTimeline(app)
+    let overview = app.descendants(matching: .any)["timeline-overview"].firstMatch
+    let focus = app.staticTexts["timeline-focus"]
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 8))
+    XCTAssertTrue(overview.waitForExistence(timeout: 5))
+    let frame = rail.frame
+    let start = overview.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4))
+    let end = overview.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.4))
+    end.press(forDuration: 0.1, thenDragTo: start)
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "1951", timeout: 5))
+    XCTAssertEqual(rail.frame, frame)
+    end.tap()
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
+    XCTAssertEqual(rail.frame, frame)
+  }
 }

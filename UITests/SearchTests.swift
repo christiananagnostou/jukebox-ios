@@ -307,10 +307,8 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "First light")
   }
 
-  @MainActor func testMusicSearchLinksAndPersistentPlayer() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+  @MainActor func testMusicSearchLinksAndPersistentPlayer() async throws {
+    let app = launchMutedPlaylistFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     capture("dashboard", app: app)
     let header = app.tabBars.buttons["Search"]
@@ -320,8 +318,7 @@ extension JukeboxUITests {
     app.buttons["Songs"].tap()
     let search = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(search.waitForExistence(timeout: 3))
-    search.tap()
-    search.typeText("Mira Sol")
+    try await enterText("Mira Sol", into: search, in: app, expecting: "Mira Sol")
     XCTAssertTrue(app.keyboards.firstMatch.exists)
     let searchSurface = app.otherElements["music-search-surface"].firstMatch
     XCTAssertTrue(searchSurface.exists)
@@ -366,8 +363,8 @@ extension JukeboxUITests {
     app.tabBars.buttons["Home"].tap()
     XCTAssertTrue(app.buttons["Open The quiet hours"].exists)
     app.buttons["Open now playing"].tap()
-    XCTAssertTrue(app.buttons["Related music"].waitForExistence(timeout: 3))
-    app.buttons["Related music"].tap()
+    XCTAssertTrue(app.buttons["player-more"].waitForExistence(timeout: 3))
+    app.buttons["player-more"].tap()
     app.buttons["Go to album"].tap()
     XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 5))
   }

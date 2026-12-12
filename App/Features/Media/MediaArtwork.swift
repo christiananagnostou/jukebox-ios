@@ -78,6 +78,7 @@ struct MediaCover: View {
       .clipShape(.rect(cornerRadius: radius))
       .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(0.08)) }
       .accessibilityHidden(true)
+      .onDisappear { image = nil }
       .task(id: item) {
         image = nil
         guard item.imageTag != nil || item.kind == .photo else { return }

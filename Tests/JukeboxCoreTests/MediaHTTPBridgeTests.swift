@@ -1566,11 +1566,11 @@ private final class BridgeHeldSocket: Sendable {
     let expected = data
     let wire = header + expected
     let pauseAt = header.count + prefix
-    async let directClock: MediaHTTPBridge = Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: false)
-    async let bridgeClock: MediaHTTPBridge = Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: true)
     async let directBody: Void = Self.verifyPausedBody(wire, pauseAt: pauseAt, bridged: false, expected: expected)
     async let bridgeBody: Void = Self.verifyPausedBody(wire, pauseAt: pauseAt, bridged: true, expected: expected)
-    let (direct, bridge, _, _) = try await (directClock, bridgeClock, directBody, bridgeBody)
+    let direct = try await Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: false)
+    let bridge = try await Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: true)
+    _ = try await (directBody, bridgeBody)
     for playerBridge in [direct, bridge] {
       try await wait { await playerBridge.activeCount == 0 }
     }
@@ -1593,11 +1593,11 @@ private final class BridgeHeldSocket: Sendable {
       server.stop()
     }
     let url = try await pausedSource(server, bridge: bridge, bridged: bridged)
-    try await verifyClock(url, bridged: bridged)
+    try await verifyClock(url, server: server, bridged: bridged)
     return bridge
   }
 
-  private static func verifyClock(_ url: URL, bridged: Bool) async throws {
+  private static func verifyClock(_ url: URL, server: BridgeWireServer, bridged: Bool) async throws {
     let item = AVPlayerItem(url: url)
     let player = AVPlayer(playerItem: item)
     player.isMuted = true
@@ -1615,7 +1615,13 @@ private final class BridgeHeldSocket: Sendable {
     for second in [1, 12, 15, 24, 30] {
       try await Task.sleep(until: start.advanced(by: .seconds(second)), clock: .continuous)
       let clock = player.currentTime().seconds
-      print("GAP-NATIVE bridge=\(bridged) wall=\(second) clock=\(clock) status=\(item.status.rawValue)")
+      let loaded = item.loadedTimeRanges.last?.timeRangeValue.end.seconds ?? 0
+      let ranges = server.receivedRanges.map { $0 ?? "full" }.joined(separator: ",")
+      print(
+        "GAP-NATIVE bridge=\(bridged) wall=\(second) clock=\(clock) status=\(item.status.rawValue)"
+          + " control=\(player.timeControlStatus.rawValue) loaded=\(loaded) ranges=\(ranges)"
+          + " stalls=\(item.accessLog()?.events.last?.numberOfStalls ?? 0)"
+          + " native=\((item.error as NSError?)?.code ?? 0)")
       XCTAssertNotEqual(item.status, .failed, "bridge=\(bridged)")
     }
     XCTAssertGreaterThan(

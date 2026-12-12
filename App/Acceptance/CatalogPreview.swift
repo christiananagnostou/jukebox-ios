@@ -101,6 +101,43 @@
     }
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
+  private struct QueuePreview: View {
+    private let storage: LibraryStorage
+    private let player: Bool
+    @State private var store: PlayerStore
+
+    init(player: Bool = false) {
+      self.player = player
+      let library = LibraryStorage()
+      storage = library
+      _store = State(initialValue: PlayerStore(
+        storage: library, vault: MemoryVault(),
+        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"))
+    }
+
+    var body: some View {
+      NavigationStack {
+        if player { PlayerScreen(store: store) }
+        else { QueueScreen(store: store, standalone: true) }
+      }
+        .task {
+          guard let server = try? ServerAddress("https://fixture.invalid") else { return }
+          let listener = Connection(server: server, userID: "invented-listener", username: "Demo listener")
+          let songs = CatalogFixtures.tracks(CatalogFixtures.album(0))
+          let entries = (songs + songs).map { QueueEntry($0, libraryID: "fixture-music") }
+          try? await storage.save(QueueState(entries: entries, index: 4, position: 7), account: listener.id)
+          await store.enterFixture(service: FixtureCatalog(
+            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
+        }
+    }
+  }
+
+  #Preview("Now playing — paused") { QueuePreview(player: true) }
+  #Preview("Queue — second occurrence, paused") { QueuePreview() }
+  #Preview("Queue — large type") {
+    QueuePreview().environment(\.dynamicTypeSize, .accessibility2)
+  }
+
   private struct CollectionPreview: View {
     let section: MediaSection
     @State private var store = PlayerStore(

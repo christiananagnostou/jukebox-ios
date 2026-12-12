@@ -38,6 +38,84 @@ import XCTest
     XCTAssertFalse(store.playbackRequested)
     XCTAssertTrue(store.queue.entries.isEmpty)
   }
+  func testQueueClockIsolation() async throws {
+    let (directory, storage, vault, driver) = try context()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    await store.enterFixture(service: ControlledCatalog())
+    let source = try await acceptedAlbumSelection(store)
+    let songs = (0..<7_790).map { source.items[$0 % source.items.count] }
+    store.playSelection(PlaybackSelection(items: songs, origin: source.origin), startAt: 3_896)
+    try await wait { store.playing }
+    let occurrence = try XCTUnwrap(store.current?.id)
+    let invalidations = Mutex(0)
+    var times: [Double] = []
+    var needed = true
+    for tick in 0..<300 {
+      let start = ContinuousClock.now
+      if needed {
+        withObservationTracking {
+          let rows = store.queueContents.entries
+          XCTAssertEqual(rows.count, 7_790)
+          XCTAssertEqual(store.queueContents.library, rows.first?.libraryID)
+          XCTAssertEqual(rows[store.queueIndex].id, store.current?.id)
+          _ = store.nextRequiresRetry
+          _ = store.streamQuality
+        } onChange: {
+          invalidations.withLock { $0 += 1 }
+        }
+      }
+      let before = invalidations.withLock { $0 }
+      driver.onEvent?(.position(occurrence, 1 + Double(tick) / 100))
+      needed = invalidations.withLock { $0 } != before
+      times.append(Double(start.duration(to: .now).components.attoseconds) / 1e12)
+    }
+    times.sort()
+    print("QUEUE-CLOCK ticks=300 size=7790 observed_changes=\(invalidations.withLock { $0 }) p50_us=\(times[150]) p95_us=\(times[284])")
+    XCTAssertEqual(invalidations.withLock { $0 }, 0)
+    XCTAssertEqual(store.playbackPosition, 3.99, accuracy: 0.001)
+    store.next()
+    XCTAssertEqual(invalidations.withLock { $0 }, 1)
+    XCTAssertEqual(store.queueIndex, 3_897)
+    XCTAssertEqual(store.current, store.queue.current)
+    await store.logout()
+  }
+  func testQueueSearchIsOrderedAndPlayNextMovesOnlyTheChosenOccurrence() async throws {
+    let (directory, storage, vault, driver) = try context()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    await store.enterFixture(
+      service: FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
+    await store.browser?.start()
+    let songs = CatalogFixtures.tracks(CatalogFixtures.album(0))
+    store.playItems(songs + songs, startAt: 2, library: "fixture-music")
+    try await wait { store.playing }
+    let before = store.queueContents
+    let ids = before.entries.map(\.id)
+    XCTAssertEqual(before.duration, 144)
+    let matches = try await before.search("  North   light ")
+    XCTAssertEqual(matches.map(\.id), [ids[0], ids[4]])
+    let album = try await before.search("quiet")
+    XCTAssertEqual(album.map(\.id), ids)
+    driver.onEvent?(.position(ids[2], 7))
+    store.moveNext(ids[4])
+    XCTAssertEqual(store.queueContents.entries.map(\.id), [0, 1, 2, 4, 3, 5, 6, 7].map { ids[$0] })
+    XCTAssertEqual(store.current?.id, ids[2])
+    XCTAssertEqual(store.playbackPosition, 7)
+    XCTAssertEqual(store.queueContents.entries, store.queue.entries)
+    XCTAssertNotEqual(store.queueContents.id, before.id)
+    store.moveNext(ids[0])
+    XCTAssertEqual(store.current?.id, ids[2])
+    XCTAssertEqual(store.queueIndex, 1)
+    XCTAssertEqual(store.queue.successor?.id, ids[0])
+    store.remove([ids[0]])
+    XCTAssertEqual(store.queue.successor?.id, ids[4])
+    XCTAssertEqual(store.queueContents.duration, 126)
+    await store.logout()
+    XCTAssertNil(store.current)
+    XCTAssertTrue(store.queueContents.entries.isEmpty)
+  }
+
   func testOtherMediaReleasesMusicDriverWithoutLosingQueueOrResumePoint() async throws {
     let (directory, storage, vault, driver) = try context()
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -314,7 +392,7 @@ import XCTest
     let connection = Connection(
       server: try ServerAddress("https://invented.invalid"), userID: "invented",
       username: "Invented")
-    try await vault.write("invented-token", account: connection.id)
+    await vault.write("invented-token", account: connection.id)
     let activation = Task { await store.activateTransportAcceptance(connection) }
     try await wait { await held.identityEntered }
     store.addConnection()

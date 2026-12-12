@@ -2,87 +2,247 @@ import SwiftUI
 
 struct QueueScreen: View {
   @Environment(\.playlistPicker) private var playlistPicker
-  @Bindable var store: PlayerStore
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  let store: PlayerStore
   var standalone = false
-  var body: some View {
-    List {
-      if store.hasRemainingQueue {
-        if store.queueRestoreFailed {
-          Button("Retry loading saved queue") { store.retryQueueRestoration() }
-        } else {
-          ProgressView("Loading saved queue…")
-        }
-      }
-      if store.nextRequiresRetry {
-        Section {
-          Text("The next track couldn’t prepare. Your current track can keep playing.")
-            .font(MusicType.notice).foregroundStyle(.secondary)
-          Button("Retry next track") { store.retryNext() }
-        }
-      }
+  @State private var query = ""
+  @State private var searching = false
+  @State private var result: SearchResult?
+  @State private var focusRequest = 0
 
-      if store.queue.entries.isEmpty && !store.hasRemainingQueue {
-        MusicEmptyState(
-          title: "The queue is open", systemImage: "list.bullet",
-          message: "Play an album or add a track to begin.")
-      }
-      ForEach(store.queue.entries) { entry in
-        Button {
-          store.select(entry.id)
-        } label: {
-          HStack(spacing: 12) {
-            Image(
-              systemName: entry.id == store.current?.id
-                ? (store.playbackRequested ? "waveform" : "pause.fill") : "music.note"
-            )
-            .frame(width: 24).foregroundStyle(
-              entry.id == store.current?.id ? MusicUI.tint : .secondary)
-            MusicIdentityLabel(
-              title: entry.track.title, subtitle: entry.track.artist,
-              current: entry.id == store.current?.id, context: .occurrence(entry.id))
-            MusicDurationLabel(seconds: entry.track.duration)
-          }.frame(minHeight: 56).padding(.horizontal, 8)
-            .background(
-              entry.id == store.current?.id ? MusicUI.quiet : .clear,
-              in: .rect(cornerRadius: 8)
-            ).contentShape(.rect)
-        }.buttonStyle(MusicButtonStyle(radius: 8))
-          .deleteDisabled(store.hasRemainingQueue)
-          .moveDisabled(store.hasRemainingQueue)
-          .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-          .listRowBackground(MusicUI.canvas).listRowSeparator(.hidden)
-          .accessibilityValue(
-            entry.id == store.current?.id ? store.phase.accessibilityDescription : "Queued")
-      }.onDelete { offsets in store.remove(Set(offsets.map { store.queue.entries[$0].id })) }.onMove
-      { offsets, destination in
-        if let first = offsets.first { store.move(from: first, to: destination) }
-      }
-    }.accessibilityIdentifier("queue-list").listStyle(.plain)
-      .scrollContentBackground(.hidden).background(MusicUI.canvas)
-      .toolbarBackground(MusicUI.canvas, for: .navigationBar)
-      .toolbarBackground(.visible, for: .navigationBar).navigationTitle("Queue")
-      .navigationBarTitleDisplayMode(.inline).toolbar {
-        if standalone {
-          ToolbarItem(placement: .cancellationAction) {
-            MusicSheetClose(title: "Close queue", symbol: "xmark", identifier: "close-queue")
-          }.sharedBackgroundVisibility(.hidden)
+  private struct Search: Equatable {
+    let queue: UUID
+    let text: String
+  }
+
+  private struct SearchResult {
+    let search: Search
+    let entries: [QueueEntry]
+  }
+
+  var body: some View {
+    let contents = store.queueContents
+    let search = Search(
+      queue: contents.id, text: query.trimmingCharacters(in: .whitespacesAndNewlines))
+    let rows =
+      search.text.isEmpty ? contents.entries : result?.search == search ? result?.entries : nil
+    ScrollViewReader { proxy in
+      List {
+        restoration
+        if !contents.entries.isEmpty {
+          QueueSummary(
+            contents: contents, index: store.queueIndex,
+            matches: search.text.isEmpty ? nil : rows?.count
+          )
+          .listRowSeparator(.hidden).listRowBackground(Color.clear)
         }
-        if !store.hasRemainingQueue, let library = store.queue.entries.first?.libraryID,
-          store.queue.entries.allSatisfy({ $0.libraryID == library })
-        {
-          ToolbarItem(placement: .secondaryAction) {
-            Button("Save to playlist", systemImage: "music.note.list") {
-              playlistPicker?.present(
-                store.queue.entries.map(\.track), from: store.playbackOrigin(library: library),
-                store: store)
+        if let rows {
+          if rows.isEmpty && !store.hasRemainingQueue {
+            if search.text.isEmpty {
+              MusicEmptyState(
+                title: "The queue is open", systemImage: "list.bullet",
+                message: "Play an album or add a track to begin.")
+            } else {
+              ContentUnavailableView.search(text: search.text)
             }
           }
+          ForEach(rows) { entry in
+            QueueSong(store: store, entry: entry) {
+              guard searching || !query.isEmpty else { return }
+              searching = false
+              query = ""
+              focusRequest += 1
+            }
+            .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+          }
+          .onDelete { offsets in
+            store.remove(Set(offsets.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }))
+          }
+          .onMove(perform: !search.text.isEmpty || store.hasRemainingQueue ? nil : { offsets, destination in
+            guard search.text.isEmpty, contents.id == store.queueContents.id,
+              let from = offsets.first
+            else { return }
+            store.move(from: from, to: destination)
+          })
+        } else {
+          loading
         }
-        ToolbarItem(placement: .primaryAction) {
-          EditButton().font(MusicType.control).frame(minWidth: 44, minHeight: 44)
-            .buttonStyle(MusicButtonStyle())
-            .disabled(store.hasRemainingQueue)
-        }.sharedBackgroundVisibility(.hidden)
       }
+      .listStyle(.plain)
+      .accessibilityIdentifier("queue-list")
+      .scrollContentBackground(.hidden).background(MusicUI.canvas)
+      .scrollDismissesKeyboard(.interactively)
+      .scrollEdgeEffectStyle(.soft, for: .vertical)
+      .navigationTitle("Queue")
+      .navigationBarTitleDisplayMode(.inline)
+      .searchable(text: $query, isPresented: $searching, prompt: "Song, artist or album")
+      .toolbar { controls(contents) }
+      .task(id: search) {
+        result = nil
+        guard !search.text.isEmpty else { return }
+        do {
+          try await Task.sleep(for: .milliseconds(140))
+          let matches = try await contents.search(search.text)
+          try Task.checkCancellation()
+          result = SearchResult(search: search, entries: matches)
+        } catch { return }
+      }
+      .task(id: focusRequest) {
+        guard let current = store.current, search.text.isEmpty else { return }
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+        withAnimation(focusRequest == 0 || reduceMotion ? nil : .snappy) {
+          proxy.scrollTo(current.id, anchor: .center)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var restoration: some View {
+    if store.hasRemainingQueue {
+      if store.queueRestoreFailed {
+        Button("Retry loading saved queue") { store.retryQueueRestoration() }
+      } else {
+        loading
+      }
+    }
+    if store.nextRequiresRetry {
+      Section {
+        Text("The next track couldn’t prepare. Your current track can keep playing.")
+          .font(MusicType.notice).foregroundStyle(.secondary)
+        Button("Retry next track") { store.retryNext() }
+      }
+    }
+  }
+
+  private var loading: some View {
+    ForEach(0..<3) { _ in
+      HStack(spacing: 12) {
+        MusicSkeleton(radius: 6).frame(width: 44, height: 44)
+        VStack(alignment: .leading, spacing: 6) {
+          MusicSkeleton().frame(height: 14).padding(.trailing, 40)
+          MusicSkeleton().frame(width: 92, height: 10)
+        }
+      }.frame(minHeight: 56)
+        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+        .accessibilityHidden(true)
+    }.accessibilityElement(children: .ignore).accessibilityLabel("Loading songs")
+  }
+
+  @ToolbarContentBuilder private func controls(_ contents: QueueContents) -> some ToolbarContent {
+    if standalone {
+      ToolbarItem(placement: .cancellationAction) {
+        MusicSheetClose(title: "Close queue", symbol: "xmark", identifier: "close-queue")
+      }.sharedBackgroundVisibility(.hidden)
+    }
+    if store.current != nil && (contents.entries.count > 8 || !query.isEmpty) {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button("Go to current song", systemImage: "scope") {
+          query = ""
+          focusRequest += 1
+        }.accessibilityIdentifier("queue-current")
+      }
+    }
+    if !store.hasRemainingQueue, let library = contents.library {
+      ToolbarItem(placement: .secondaryAction) {
+        Button("Save to playlist", systemImage: "music.note.list") {
+          guard contents.id == store.queueContents.id else { return }
+          playlistPicker?.present(
+            contents.entries.map(\.track), from: store.playbackOrigin(library: library),
+            store: store)
+        }
+      }
+    }
+    ToolbarItem(placement: .primaryAction) {
+      EditButton().font(MusicType.control).frame(minWidth: 44, minHeight: 44)
+        .buttonStyle(MusicButtonStyle())
+        .disabled(store.hasRemainingQueue || !query.isEmpty || contents.entries.isEmpty)
+    }.sharedBackgroundVisibility(.hidden)
+  }
+}
+
+private struct QueueSummary: View {
+  let contents: QueueContents
+  let index: Int
+  let matches: Int?
+
+  var body: some View {
+    HStack {
+      if let matches {
+        Text(matches == 1 ? "1 match" : "\(matches) matches")
+      } else {
+        Text("Song \(index + 1) of \(contents.entries.count)").monospacedDigit()
+        Spacer()
+        if let seconds = contents.duration {
+          let units: Set<Duration.UnitsFormatStyle.Unit> =
+            seconds < 3600 ? [.minutes, .seconds] : [.hours, .minutes]
+          Text(
+            Duration.seconds(seconds).formatted(
+              .units(allowed: units, width: .abbreviated, maximumUnitCount: 2))
+          )
+          .accessibilityLabel("Total duration")
+          .accessibilityValue(listeningTime(seconds) ?? "")
+        }
+      }
+    }.font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+      .accessibilityElement(children: .combine).accessibilityIdentifier("queue-summary")
+  }
+}
+
+struct QueueSong: View {
+  let store: PlayerStore
+  let entry: QueueEntry
+  var onSelect: (() -> Void)? = nil
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let current = entry.id == store.current?.id
+    Button {
+      store.select(entry.id)
+      onSelect?()
+    } label: {
+      HStack(spacing: 12) {
+        CatalogCover(
+          store: store, item: entry.track, origin: store.playbackOrigin(library: entry.libraryID)
+        )
+        .frame(width: 44, height: 44)
+        .overlay {
+          if current {
+            Image(systemName: store.playbackRequested ? "waveform" : "pause.fill")
+              .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+              .background(.black.opacity(0.52), in: .rect(cornerRadius: MusicUI.artworkRadius))
+          }
+        }.accessibilityHidden(true)
+        if typeSize.isAccessibilitySize {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(entry.track.title).font(MusicType.primary).fixedSize(
+              horizontal: false, vertical: true)
+            Text(entry.track.artist).font(MusicType.notice).foregroundStyle(.secondary)
+            MusicDurationLabel(seconds: entry.track.duration)
+          }.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+          MusicIdentityLabel(
+            title: entry.track.title, subtitle: entry.track.artist,
+            current: current, context: .occurrence(entry.id))
+          MusicDurationLabel(seconds: entry.track.duration)
+        }
+      }
+      .padding(.vertical, 8).padding(.horizontal, 8)
+      .background(current ? MusicUI.tint.opacity(0.12) : .clear, in: .rect(cornerRadius: 13))
+      .contentShape(.rect)
+    }
+    .buttonStyle(MusicButtonStyle(radius: 13))
+    .accessibilityValue(current ? store.phase.accessibilityDescription : "Queued")
+    .contextMenu {
+      if !current {
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+          store.moveNext(entry.id)
+        }
+      }
+      Button("Remove from queue", systemImage: "minus.circle", role: .destructive) {
+        store.remove([entry.id])
+      }
+    }
   }
 }

@@ -730,12 +730,13 @@ final class APITests: XCTestCase {
       connection: Connection(
         server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
       token: "invented-token", deviceID: "test", transport: http)
-    var observeStart = false
+    let observation = MediaCallerLifetime()
+    observation.live = false
     var entered = false
     let browser = MusicBrowser(
       service: api,
       isCurrent: {
-        if observeStart { entered = true }
+        if observation.live { entered = true }
         return true
       })
     var refresh: Task<Void, Never>?
@@ -753,10 +754,10 @@ final class APITests: XCTestCase {
       await http.holdNext("UserViews")
       refresh = Task { await browser.loadLibraries() }
       try await waitForMediaHold(http)
-      observeStart = true
+      observation.live = true
       oldStart = Task { await browser.start() }
       try await StoreTests().wait { entered }
-      observeStart = false
+      observation.live = false
       browser.selectLibrary("r2")
       await http.release()
       await refresh?.value
@@ -774,7 +775,7 @@ final class APITests: XCTestCase {
         afterNew.filter { $0.url?.lastPathComponent == "UserViews" }.count,
         beforeNew.filter { $0.url?.lastPathComponent == "UserViews" }.count)
     } catch {
-      observeStart = false
+      observation.live = false
       browser.retire()
       await http.release()
       await refresh?.value

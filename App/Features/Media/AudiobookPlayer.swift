@@ -1,14 +1,6 @@
 import AVFoundation
 import SwiftUI
 
-func listeningTime(_ value: Double) -> String? {
-  guard value.isFinite, value >= 0, let seconds = Int(exactly: value.rounded(.down)) else {
-    return nil
-  }
-  if seconds < 3600 { return musicTimeText(value) }
-  return "\(seconds / 3600):" + String(format: "%02d:%02d", seconds / 60 % 60, seconds % 60)
-}
-
 struct AudiobookPlayer: View {
   let item: LibraryMedia
   let artwork: MediaArtwork

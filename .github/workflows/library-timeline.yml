@@ -5,6 +5,8 @@ on:
     paths:
       - 'App/Features/Library/**'
       - 'Sources/JukeboxCore/Catalog/*Timeline*.swift'
+      - 'App/Features/Player/**'
+      - 'Sources/JukeboxCore/Playback/**'
       - 'App/Features/Media/**'
       - 'Sources/JukeboxCore/Media/**'
       - 'App/Features/Shell/**'
@@ -20,12 +22,16 @@ permissions:
   contents: read
 
 jobs:
-  library:
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [library, media, player]
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify Library, movies, books, photos and game folder setup
-        run: python3 -B -m tools.ui_test library media --derived-data "$RUNNER_TEMP/Jukebox"
+      - name: Verify ${{ matrix.suite }}
+        run: python3 -B -m tools.ui_test ${{ matrix.suite }} --derived-data "$RUNNER_TEMP/Jukebox"

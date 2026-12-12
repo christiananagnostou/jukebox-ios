@@ -17,6 +17,12 @@ SUITES = {
         "testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum",
         "testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage",
     ),
+    "player": (
+        "testAlbumPlayerQueue",
+        "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",
+        "testPlayerSheetReturnQualityAndQueueActions",
+        "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
+    ),
     "media": (
         "testMovieStartsAndReturnsToMusic",
         "testPhotoPagingAndGamesFolderChoice",

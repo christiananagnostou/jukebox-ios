@@ -9,6 +9,14 @@ from uuid import UUID, uuid4
 
 ROOT = Path(__file__).resolve().parent.parent
 SUITES = {
+    "opening": (
+        "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
+        "testQuickConnectSignInCancellationAndDeviceApproval",
+        "testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable",
+        "testArtistPortraitGlassEdgesAndAlbumBack",
+        "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",
+        "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
+    ),
     "library": (
         "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
         "testLibraryTimelineControlsStayAboveTheMiniPlayer",
@@ -33,6 +41,15 @@ SUITES = {
         "testAudiobookPauseSkipAndResume",
     ),
 }
+
+
+def selected_tests(names):
+    available = {case: (case,) for suite in SUITES.values() for case in suite}
+    available.update(SUITES)
+    unknown = set(names) - available.keys()
+    if unknown:
+        raise ValueError("Unknown suite or check: " + ", ".join(sorted(unknown)))
+    return list(dict.fromkeys(case for name in names for case in available[name]))
 
 
 def destination(devices, requested):
@@ -88,13 +105,19 @@ def diagnostic(line):
 
 def main():
     parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
-    parser.add_argument("suites", nargs="+", choices=SUITES)
+    parser.add_argument("checks", nargs="+", help="Suite (" + ", ".join(SUITES) + ") or a case in one of those suites")
+    parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
     parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
     parser.add_argument("--derived-data", type=Path, default=ROOT / ".build" / "ui")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    try:
+        tests = selected_tests(args.checks)
+    except ValueError as error:
+        parser.error(str(error))
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
-    tests = list(dict.fromkeys(name for suite in args.suites for name in SUITES[suite]))
     derived = args.derived_data.resolve()
     derived.mkdir(exist_ok=True, parents=True)
     result = derived / f"Checks-{uuid4().hex[:10]}.xcresult"
@@ -103,7 +126,7 @@ def main():
     command = [
         "xcodebuild", "test", "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox",
         "-configuration", "Debug", "-destination", f"platform=iOS Simulator,id={udid}",
-        "-derivedDataPath", str(derived), "-jobs", "3", "-parallel-testing-enabled", "NO",
+        "-derivedDataPath", str(derived), "-jobs", str(args.jobs), "-parallel-testing-enabled", "NO",
         "-collect-test-diagnostics", "never", "-resultBundlePath", str(result),
         "CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "COMPILER_INDEX_STORE_ENABLE=NO",
         "SWIFT_OPTIMIZATION_LEVEL=-Onone",

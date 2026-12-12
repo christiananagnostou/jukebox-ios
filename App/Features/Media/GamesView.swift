@@ -70,7 +70,7 @@ struct GamesView: View {
           if disconnected { Button("Forget folder", role: .destructive) { forget() } }
         }
       case .ready(let folder, let directory):
-        GameShelf(directory: directory)
+        GameShelf(directory: directory, showFolderName: true)
           .id(directory.url)
           .refreshable {
             open(folder)

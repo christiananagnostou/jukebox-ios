@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GameShelf: View {
   let directory: GameDirectory
+  var showFolderName = false
   @State private var search = ""
   @State private var selection: GameFile?
 
@@ -45,7 +46,7 @@ struct GameShelf: View {
             .buttonStyle(.plain).accessibilityHint("Show file size and opening options")
           }
         } header: {
-          Text(directory.url.lastPathComponent).textCase(nil)
+          if showFolderName { Text(directory.url.lastPathComponent).textCase(nil) }
         }
       }
     }

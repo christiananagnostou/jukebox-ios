@@ -5,6 +5,8 @@
 	};
 	objectVersion = 56;
 	objects = {
+769688E55C05C3509DD9059F = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Media/AudiobookRemote.swift"; sourceTree = "<group>"; };
+300452F46FB7A821D5D984AA = { isa = PBXBuildFile; fileRef = 769688E55C05C3509DD9059F; };
 85CA004B91217352027B574A = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Media/GameShelf.swift"; sourceTree = "<group>"; };
 F92FC2739064CC46237D55D2 = { isa = PBXBuildFile; fileRef = 85CA004B91217352027B574A; };
 B0825C825C1D4D96E1C29CFF = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Media/BookPages.swift"; sourceTree = "<group>"; };
@@ -316,6 +318,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				769688E55C05C3509DD9059F,
 				85CA004B91217352027B574A,
 				B0825C825C1D4D96E1C29CFF,
 				95FC71FB50DF4EFAC74E084D,
@@ -553,6 +556,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				300452F46FB7A821D5D984AA,
 				F92FC2739064CC46237D55D2,
 				C0425D8DF33070911EA66FEA,
 				ADFFA5461CC1C1043F88AB5F,

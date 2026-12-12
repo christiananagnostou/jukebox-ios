@@ -5,6 +5,7 @@ import Observation
   enum State { case preparing, ready, failed }
   private(set) var state = State.preparing
   private(set) var player = AVPlayer()
+  private var bookRemote: AudiobookRemote?
   private var bridge: MediaHTTPBridge?
   private var status: NSKeyValueObservation?
   private var failure: NSObjectProtocol?
@@ -89,7 +90,7 @@ import Observation
       } else {
         recordPosition(item, access: access)
         state = .failed
-        player.pause()
+        resetPlayer()
       }
     }
     player.replaceCurrentItem(with: nativeItem)
@@ -143,6 +144,9 @@ import Observation
             self.recordPosition(item, access: access)
           }
         }
+        if item.kind == .audioBook {
+          self.bookRemote = AudiobookRemote(player: self.player, item: nativeItem, book: item)
+        }
         self.player.play()
       }
     }
@@ -187,6 +191,8 @@ import Observation
     ended = nil
     observer = nil
     player.pause()
+    bookRemote?.stop()
+    bookRemote = nil
     player.replaceCurrentItem(with: nil)
     bridge?.stop()
     bridge = nil

@@ -30,14 +30,14 @@ private final class GameFolder: Sendable {
 
 struct GamesView: View {
   let access: CatalogSnapshotAccess?
+  var sample = false
   private enum Phase {
     case opening, empty
-    case ready(GameFolder, [GameFile])
+    case ready(GameFolder, GameDirectory)
     case disconnected
   }
   @State private var phase = Phase.opening
   @State private var picking = false
-  @State private var text = ""
   @State private var operation: Task<Void, Never>?
   @State private var warning: String?
 
@@ -45,18 +45,7 @@ struct GamesView: View {
     Group {
       switch phase {
       case .opening:
-        VStack(spacing: 20) {
-          ForEach(0..<5) { _ in
-            HStack(spacing: 14) {
-              MusicSkeleton(radius: 12).frame(width: 50, height: 50)
-              VStack(alignment: .leading) {
-                MusicSkeleton().frame(height: 16)
-                MusicSkeleton().frame(width: 100, height: 12)
-              }
-            }
-          }
-          Spacer()
-        }.padding().accessibilityElement(children: .ignore).accessibilityLabel("Opening folder")
+        GameShelfPlaceholder()
       case .empty, .disconnected:
         let disconnected = if case .disconnected = phase { true } else { false }
         ContentUnavailableView {
@@ -65,17 +54,36 @@ struct GamesView: View {
           Text(
             disconnected
               ? "Reconnect the drive in Files and try again, or choose another folder."
-              : "Choose a folder of disc images. For a network drive, open Files, tap Browse, then ••• and Connect to Server."
+              : "Choose a folder of games or disc images. For a network drive, open Files, tap Browse, then ••• and Connect to Server."
           )
         } actions: {
           if disconnected { Button("Retry") { open() } }
           Button("Choose folder", systemImage: "folder.badge.plus") { picking = true }
             .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
             .accessibilityIdentifier("games-choose")
+          if sample,
+            let folder = Bundle.main.resourceURL?.appending(path: "Fixtures/Sample collection")
+          {
+            Button("Browse sample folder") { open(GameFolder(folder)) }
+              .accessibilityIdentifier("games-sample")
+          }
           if disconnected { Button("Forget folder", role: .destructive) { forget() } }
         }
-      case .ready(let folder, let files):
-        fileList(folder: folder, files: files)
+      case .ready(let folder, let directory):
+        GameShelf(directory: directory)
+          .id(directory.url)
+          .refreshable {
+            open(folder)
+            await operation?.value
+          }
+          .toolbar {
+            Menu("Folder options", systemImage: "ellipsis") {
+              Button("Choose folder", systemImage: "folder") { picking = true }
+              Button("Forget folder", systemImage: "folder.badge.minus", role: .destructive) {
+                forget()
+              }
+            }
+          }
       }
     }
     .background(MusicUI.canvas)
@@ -100,65 +108,6 @@ struct GamesView: View {
     .onDisappear { operation?.cancel() }
   }
 
-  private func fileList(folder: GameFolder, files: [GameFile]) -> some View {
-    let matches = text.isEmpty ? files : files.filter { $0.title.localizedStandardContains(text) }
-    return List {
-      Section {
-        ForEach(matches) { file in
-          ShareLink(
-            item: file.url,
-            preview: SharePreview(file.title, image: Image(systemName: "opticaldisc"))
-          ) {
-            HStack(spacing: 14) {
-              Image(systemName: "opticaldisc").font(.title2).foregroundStyle(MusicUI.tint)
-                .frame(width: 46, height: 46).background(MusicUI.quiet, in: .rect(cornerRadius: 10))
-              VStack(alignment: .leading, spacing: 4) {
-                Text(file.title).font(.headline).foregroundStyle(.primary)
-                Text(
-                  [
-                    file.format,
-                    file.bytes.map {
-                      ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
-                    },
-                  ]
-                  .compactMap { $0 }.joined(separator: " · ")
-                ).font(.subheadline).foregroundStyle(.secondary)
-              }
-              Spacer()
-              Image(systemName: "square.and.arrow.up").foregroundStyle(.secondary)
-            }.contentShape(.rect)
-          }.buttonStyle(.plain).accessibilityHint("Share with a compatible player")
-        }
-      } header: {
-        Text(folder.url.lastPathComponent).textCase(nil)
-      } footer: {
-        if files.isEmpty {
-          Text("No supported disc images in this folder. Choose the folder containing the files.")
-        } else if matches.isEmpty {
-          Text("No matching games")
-        } else {
-          Text(
-            "Tap a game to share it with a compatible emulator. Opening a network file can transfer its full size."
-          )
-        }
-      }
-    }.listStyle(.plain)
-      .searchable(text: $text, prompt: "Search games")
-      .scrollDismissesKeyboard(.interactively)
-      .refreshable {
-        open(folder)
-        await operation?.value
-      }
-      .toolbar {
-        Menu("Folder options", systemImage: "ellipsis") {
-          Button("Choose folder", systemImage: "folder") { picking = true }
-          Button("Forget folder", systemImage: "folder.badge.minus", role: .destructive) {
-            forget()
-          }
-        }
-      }
-  }
-
   private func open(_ selected: GameFolder? = nil) {
     operation?.cancel()
     operation = Task {
@@ -172,7 +121,7 @@ struct GamesView: View {
           if !Task.isCancelled { phase = .empty }
           return
         }
-        let files = try await GameDirectory.read(folder.url)
+        let listing = try await GameDirectory.read(folder.url)
         try Task.checkCancellation()
         if let access {
           do {
@@ -186,8 +135,7 @@ struct GamesView: View {
           }
         }
         try Task.checkCancellation()
-        text = ""
-        phase = .ready(folder, files)
+        phase = .ready(folder, listing)
       } catch {
         if !Task.isCancelled { phase = .disconnected }
       }

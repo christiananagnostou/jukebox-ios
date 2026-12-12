@@ -14,6 +14,7 @@ struct BookReader: View {
   @State private var attempt = 0
   @State private var state = ReadingState.loading
   @State private var page = 0
+  @State private var browsing = false
 
   private enum ReadingState {
     case loading
@@ -65,7 +66,12 @@ struct BookReader: View {
                   Double(value), item: item.id, access: access)
               }
             }
+            .sheet(isPresented: $browsing) {
+              BookPages(url: copy.url, count: document.pageCount, current: page) { page = $0 }
+            }
             .toolbar {
+              Button("Browse pages", systemImage: "rectangle.grid.2x2") { browsing = true }
+                .accessibilityIdentifier("book-pages")
               ShareLink(
                 item: copy.url, preview: SharePreview(item.title, image: Image(systemName: "book")))
             }

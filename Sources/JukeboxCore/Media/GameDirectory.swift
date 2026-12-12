@@ -8,22 +8,38 @@ struct GameFile: Identifiable, Hashable, Sendable {
   var format: String { url.pathExtension.uppercased() }
 }
 
-enum GameDirectory {
+struct GameDirectory: Sendable {
+  let url: URL
+  let folders: [URL]
+  let games: [GameFile]
+
   static let formats: Set<String> = ["iso", "chd", "cso", "rvz", "gcm", "pbp", "cue", "m3u"]
 
-  static func read(_ folder: URL) async throws -> [GameFile] {
+  static func read(_ folder: URL) async throws -> GameDirectory {
     try Task.checkCancellation()
     guard folder.isFileURL else { throw ClientError.invalidResponse }
-    let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+    let keys: Set<URLResourceKey> = [
+      .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey,
+    ]
     let files = try FileManager.default.contentsOfDirectory(
       at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
     var games: [GameFile] = []
-    for url in files where formats.contains(url.pathExtension.lowercased()) {
+    var folders: [URL] = []
+    for url in files {
       try Task.checkCancellation()
       let values = try url.resourceValues(forKeys: keys)
-      guard values.isSymbolicLink != true, values.isRegularFile == true else { continue }
-      games.append(GameFile(url: url, bytes: values.fileSize.map(Int64.init)))
+      guard values.isSymbolicLink != true, values.isPackage != true else { continue }
+      if values.isDirectory == true {
+        folders.append(url)
+      } else if values.isRegularFile == true, formats.contains(url.pathExtension.lowercased()) {
+        games.append(GameFile(url: url, bytes: values.fileSize.map(Int64.init)))
+      }
     }
-    return games.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    return GameDirectory(
+      url: folder,
+      folders: folders.sorted {
+        $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+      },
+      games: games.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })
   }
 }

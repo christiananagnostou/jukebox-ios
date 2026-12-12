@@ -204,6 +204,23 @@
         resume: 2), artwork: MediaArtwork(service: catalog), access: nil, store: store)
     }.preferredColorScheme(.dark)
   }
+  #Preview("Reader — find a page") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    NavigationStack {
+      BookReader(
+        item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
+        service: catalog, access: nil)
+    }.tint(MusicUI.tint)
+  }
+
+  #Preview("Reader — search results, large text") {
+    BookPages(
+      url: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/shores.pdf"),
+      count: 3, current: 0, text: "water", choose: { _ in })
+      .environment(\.dynamicTypeSize, .accessibility1)
+  }
+
   #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }
   #Preview("Photos — different aspect ratios") { CollectionPreview(section: .photos) }
   #Preview("Audiobook — transport") {
@@ -215,6 +232,18 @@
       .preferredColorScheme(.dark)
   }
   #Preview("Movies — title and poster") { CollectionPreview(section: .movies) }
+  #Preview("Games — folders and disc images") {
+    let root = URL(filePath: "/Example")
+    NavigationStack {
+      GameShelf(directory: GameDirectory(
+        url: root, folders: [root.appending(path: "Collections")],
+        games: [GameFile(url: root.appending(path: "Cloud Relay.iso"), bytes: 2_000_000_000)]))
+    }
+  }
+  #Preview("Games — before transferring a file") {
+    GameHandoff(file: GameFile(url: URL(filePath: "/Example/Cloud Relay.iso"), bytes: 2_000_000_000))
+      .environment(\.dynamicTypeSize, .accessibility1)
+  }
   #Preview("Games — choose a folder") { NavigationStack { GamesView(access: nil) } }
   #Preview("Media chooser — signed in") {
     NavigationStack {

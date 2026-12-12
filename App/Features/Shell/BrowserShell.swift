@@ -331,7 +331,7 @@ struct BrowserShell: View {
       switch route {
       case .media(let section):
         if section == .games {
-          GamesView(access: store.mediaStorage)
+          GamesView(access: store.mediaStorage, sample: store.isFixture)
         } else if let service = store.mediaCatalog {
           MediaLibraryScreen(section: section, service: service, store: store)
             .id(section)

@@ -223,7 +223,16 @@ import XCTest
     try FileManager.default.createSymbolicLink(
       at: folder.appendingPathComponent("link.iso"),
       withDestinationURL: folder.appendingPathComponent("notes.txt"))
-    let games = try await GameDirectory.read(folder)
+    let console = folder.appendingPathComponent("Console")
+    try FileManager.default.createDirectory(at: console, withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(
+      at: folder.appendingPathComponent("linked folder"), withDestinationURL: console)
+    try Data([0]).write(to: console.appendingPathComponent("Cloud Relay.iso"))
+    let listing = try await GameDirectory.read(folder)
+    XCTAssertEqual(listing.folders.map(\.lastPathComponent), ["Console"])
+    let nested = try await GameDirectory.read(XCTUnwrap(listing.folders.first))
+    XCTAssertEqual(nested.games.map(\.title), ["Cloud Relay"])
+    let games = listing.games
     XCTAssertEqual(games.map(\.title), ["Race 2", "Race 10"])
     XCTAssertEqual(games.map(\.bytes), [2, 2])
   }

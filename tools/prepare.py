@@ -23,6 +23,10 @@ def main(arguments=None):
             for i in range(18*48000):
                 value=round(600*min(1,i/4800,(18*48000-i)/4800)*math.sin(2*math.pi*220*i/48000));data.extend(struct.pack('<hh',value,value))
             stream.writeframes(data)
+    disc_set = folder / "Sample collection" / "Console" / "Cloud Relay.m3u"
+    disc_set.parent.mkdir(parents=True, exist_ok=True)
+    if not disc_set.exists():
+        disc_set.write_text("#EXTM3U\n")
     print('Invented demo media ready')
 
     def png(width,height,sky,horizon):

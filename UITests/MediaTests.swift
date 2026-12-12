@@ -68,6 +68,20 @@ extension JukeboxUITests {
     openCollection("Games", app: app)
     XCTAssertTrue(app.buttons["games-choose"].waitForExistence(timeout: 5))
     capture("games-folder", app: app)
+    app.buttons["games-sample"].tap()
+    let folder = app.buttons["Console"].firstMatch
+    XCTAssertTrue(folder.waitForExistence(timeout: 5))
+    folder.tap()
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cloud Relay")).firstMatch
+    XCTAssertTrue(game.waitForExistence(timeout: 5))
+    capture("games-shelf", app: app)
+    game.tap()
+    let close = app.buttons["game-close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "M3U")).firstMatch.exists)
+    capture("games-file", app: app)
+    close.tap()
+    XCTAssertTrue(game.waitForExistence(timeout: 4))
   }
 
   @MainActor func testPDFReaderFollowsPageNavigation() throws {
@@ -86,6 +100,20 @@ extension JukeboxUITests {
     page.adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
     capture("book-reader", app: app)
+    app.buttons["book-pages"].tap()
+    let second = app.buttons["book-page-2"]
+    XCTAssertTrue(second.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["book-page-3"].isSelected)
+    capture("book-overview", app: app)
+    let field = app.searchFields.firstMatch
+    field.tap()
+    field.typeText("water")
+    XCTAssertTrue(app.buttons["book-page-1"].waitForNonExistence(timeout: 5))
+    XCTAssertTrue(second.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["book-page-3"].exists)
+    capture("book-match", app: app)
+    second.tap()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     app.navigationBars.buttons.element(boundBy: 0).tap()
     XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
   }

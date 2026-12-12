@@ -41,6 +41,9 @@ struct AudiobookPlayer: View {
 private struct ListeningControls: View {
   let player: AVPlayer
   let duration: Double?
+  private var transport: AudiobookTransport {
+    AudiobookTransport(player: player, duration: duration)
+  }
   @State private var clock = 0.0
   @State private var dragging: Double?
   @State private var length = 0.0
@@ -64,7 +67,7 @@ private struct ListeningControls: View {
           }.accessibilityLabel("Position")
             .accessibilityValue(listeningTime(dragging ?? clock) ?? "")
             .accessibilityAdjustableAction { direction in
-              seek(clock + (direction == .increment ? 15 : -15))
+              skip(direction == .increment ? 15 : -15)
             }
         }
         HStack {
@@ -75,18 +78,13 @@ private struct ListeningControls: View {
         }.monospacedDigit().font(.footnote).foregroundStyle(.secondary)
       }
       HStack(spacing: 25) {
-        Button("Back 15 seconds", systemImage: "gobackward.15") { seek(clock - 15) }
+        Button("Back 15 seconds", systemImage: "gobackward.15") { skip(-15) }
           .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("book-back")
         Button(running ? "Pause" : "Play", systemImage: running ? "pause.fill" : "play.fill") {
-          if running {
-            player.pause()
-          } else {
-            if length > 0, clock >= length - 0.1 { seek(0) }
-            player.play()
-          }
+          transport.toggle()
         }.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.extraLarge)
           .accessibilityIdentifier("book-toggle")
-        Button("Forward 30 seconds", systemImage: "goforward.30") { seek(clock + 30) }
+        Button("Forward 30 seconds", systemImage: "goforward.30") { skip(30) }
           .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("book-forward")
       }.labelStyle(.iconOnly).font(.title).foregroundStyle(.white)
       Menu {
@@ -108,8 +106,7 @@ private struct ListeningControls: View {
       }
     }
     .onAppear {
-      let end = player.currentItem?.duration.seconds ?? 0
-      length = end.isFinite && end > 0 ? end : duration ?? 0
+      length = transport.length ?? 0
       let start = player.currentTime().seconds
       if start.isFinite { clock = max(0, start) }
       speed = player.defaultRate
@@ -130,10 +127,11 @@ private struct ListeningControls: View {
     }
   }
 
+  private func skip(_ interval: Double) {
+    if let target = transport.skip(interval) { clock = target }
+  }
+
   private func seek(_ value: Double) {
-    clock = max(0, length > 0 ? min(value, length) : value)
-    player.seek(
-      to: CMTime(seconds: clock, preferredTimescale: 600), toleranceBefore: .zero,
-      toleranceAfter: .zero)
+    if let target = transport.seek(value) { clock = target }
   }
 }

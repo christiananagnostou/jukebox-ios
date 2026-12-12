@@ -2,13 +2,16 @@
   import SwiftUI
 
   private struct CatalogPreview: View {
+    var opening = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
     private let fixture = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
     var body: some View {
-      AppRoot(store: store, fixture: fixture).task { await store.enterFixture(service: fixture) }
+      AppRoot(store: store, fixture: fixture).task {
+        if !opening { await store.enterFixture(service: fixture) }
+      }
     }
   }
   struct HomeShelfArtworkPreview: View {
@@ -99,6 +102,15 @@
         }.musicPagePadding().padding(.vertical, MusicUI.section)
       }.background(MusicUI.canvas).tint(MusicUI.tint)
     }
+  }
+  #Preview("Home — reconnecting to a saved library") {
+    CatalogPreview(opening: true)
+  }
+  #Preview("Home — reconnecting with large type") {
+    CatalogPreview(opening: true)
+      .environment(\.dynamicTypeSize, .accessibility3)
+      .environment(\.layoutDirection, .rightToLeft)
+      .preferredColorScheme(.dark)
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {

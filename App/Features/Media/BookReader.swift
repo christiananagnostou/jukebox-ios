@@ -9,12 +9,17 @@ private final class ReadingCopy: Sendable {
 
 struct BookReader: View {
   let item: LibraryMedia
-  let service: any MediaCatalogServing
+  let artwork: MediaArtwork
   let access: CatalogSnapshotAccess?
   @State private var attempt = 0
   @State private var state = ReadingState.loading
   @State private var page = 0
-  @State private var browsing = false
+  @State private var panel: Panel?
+
+  private enum Panel: Int, Identifiable {
+    case pages, information
+    var id: Int { rawValue }
+  }
 
   private enum ReadingState {
     case loading
@@ -66,12 +71,20 @@ struct BookReader: View {
                   Double(value), item: item.id, library: item.libraryID, access: access)
               }
             }
-            .sheet(isPresented: $browsing) {
-              BookPages(url: copy.url, count: document.pageCount, current: page) { page = $0 }
+            .sheet(item: $panel) { selection in
+              switch selection {
+              case .pages:
+                BookPages(url: copy.url, count: document.pageCount, current: page) { page = $0 }
+              case .information:
+                BookInformation(
+                  item: item, pages: document.pageCount, attributes: document.documentAttributes ?? [:])
+              }
             }
             .toolbar {
-              Button("Browse pages", systemImage: "rectangle.grid.2x2") { browsing = true }
+              Button("Browse pages", systemImage: "rectangle.grid.2x2") { panel = .pages }
                 .accessibilityIdentifier("book-pages")
+              Button("Book information", systemImage: "info.circle") { panel = .information }
+                .accessibilityIdentifier("book-info")
               ShareLink(
                 item: copy.url, preview: SharePreview(item.title, image: Image(systemName: "book")))
             }
@@ -95,7 +108,7 @@ struct BookReader: View {
     .task(id: attempt) {
       state = .loading
       do {
-        let copy = try await ReadingCopy(service.document(item))
+        let copy = try await ReadingCopy(artwork.service.document(item))
         try Task.checkCancellation()
         let document = copy.url.pathExtension == "pdf" ? PDFDocument(url: copy.url) : nil
         if let document, let access,
@@ -106,6 +119,9 @@ struct BookReader: View {
         }
         try Task.checkCancellation()
         state = .document(copy, document)
+        if let document, !document.isLocked {
+          await artwork.rememberFirstPage(copy.url, for: item)
+        }
       } catch {
         guard !Task.isCancelled else { return }
         if (error as? URLError)?.code == .dataLengthExceedsMaximum {
@@ -116,6 +132,45 @@ struct BookReader: View {
           state = .failed("Check the connection and try again.")
         }
       }
+    }
+  }
+}
+
+struct BookInformation: View {
+  let item: LibraryMedia
+  let pages: Int
+  let attributes: [AnyHashable: Any]
+
+  private func embedded(_ key: PDFDocumentAttribute) -> String? {
+    guard let value = attributes[key] as? String else { return nil }
+    let text = value.prefix(500).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    return text.isEmpty ? nil : text
+  }
+
+  private var facts: [MusicFact] {
+    var facts = [
+      MusicFact(title: "Format", value: "PDF"), MusicFact(title: "Pages", value: pages.formatted()),
+    ]
+    if let year = item.year { facts.append(.init(title: "Year", value: String(year))) }
+    let authors = item.authors.joined(separator: ", ")
+    if !authors.isEmpty { facts.append(.init(title: "Author", value: authors)) }
+    if let title = embedded(.titleAttribute), title != item.title {
+      facts.append(.init(title: "PDF title", value: title))
+    }
+    if let author = embedded(.authorAttribute), author != authors {
+      facts.append(.init(title: "PDF author", value: author))
+    }
+    if let subject = embedded(.subjectAttribute) {
+      facts.append(.init(title: "PDF subject", value: subject))
+    }
+    return facts
+  }
+
+  var body: some View {
+    MusicInformationSheet(title: "Book information", closeID: "close-book-information") {
+      Text(item.title).font(.title2.bold()).textSelection(.enabled)
+      MusicMetadataContent(
+        details: MusicDetails(genres: item.genres, overview: item.overview), kind: "Book", facts: facts)
     }
   }
 }

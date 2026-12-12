@@ -40,7 +40,14 @@ struct AlbumCard: View {
     let origin = store.playbackOrigin(library: browser.authorizedLibrary)
     VStack(alignment: .leading, spacing: 9) {
       ZStack(alignment: .bottomTrailing) {
-        Button(action: open) { CatalogCover(store: store, item: album, origin: origin) }
+        Button(action: open) {
+          CatalogCover(store: store, item: album, origin: origin, cornerRadius: 14)
+            .overlay {
+              RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(.white.opacity(0.11), lineWidth: 0.7)
+            }
+            .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+        }
           .buttonStyle(
             MusicButtonStyle()
           )

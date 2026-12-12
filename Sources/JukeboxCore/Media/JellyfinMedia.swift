@@ -49,6 +49,7 @@ private struct MediaDTO: Decodable {
   let artists: [String]?
   let user: User?
   let sources: [Source]?
+  let container: String?
   let genres: [String]?
   let rating: Double?
 
@@ -81,6 +82,7 @@ private struct MediaDTO: Decodable {
     case artists = "Artists"
     case user = "UserData"
     case sources = "MediaSources"
+    case container = "Container"
     case genres = "Genres"
     case rating = "CommunityRating"
   }
@@ -95,7 +97,7 @@ private struct MediaDTO: Decodable {
     return LibraryMedia(
       id: id, title: title.isEmpty ? "Untitled" : title, kind: kind, year: year,
       duration: duration, overview: overview, imageTag: images?["Primary"],
-      format: sources?.first?.container?.lowercased(), authors: artists ?? [],
+      format: (sources?.first?.container ?? container)?.lowercased(), authors: artists ?? [],
       resume: position < (duration ?? .infinity) ? position : 0, sourceID: sources?.first?.id,
       libraryID: query.library.id, favorite: user?.favorite == true, played: user?.played == true,
       genres: genres ?? [], rating: rating.flatMap { (0...10).contains($0) ? $0 : nil })
@@ -138,17 +140,68 @@ extension JellyfinClient: MediaCatalogServing {
       let Years: [Int]?
       let Genres: [MediaIndex.Genre]?
     }
-    let data = try await request(
-      "Items/Filters2",
-      query: [
+    let query = [
+      URLQueryItem(name: "UserId", value: connection.userID),
+      .init(name: "ParentId", value: library.id),
+      .init(name: "IncludeItemTypes", value: library.section.kinds.map(\.rawValue).joined(separator: ",")),
+    ]
+    let data = try await request("Items/Filters2", query: query)
+    let response = try JSONDecoder().decode(Filters.self, from: data)
+    var years = response.Years ?? []
+    if years.isEmpty {
+      struct Dates: Decodable { let Years: [Int]? }
+      do {
+        let dates = try await request("Items/Filters", query: query)
+        years = try JSONDecoder().decode(Dates.self, from: dates).Years ?? []
+      } catch {
+        guard error as? ClientError != .unauthorized, error as? ClientError != .forbidden,
+          response.Genres?.isEmpty == false else { throw error }
+        try Task.checkCancellation()
+      }
+    }
+    return MediaIndex(years: years, genres: response.Genres ?? [])
+  }
+
+  func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder] {
+    guard library.section == .photos, JellyfinID.valid(library.id) else {
+      throw ClientError.invalidResponse
+    }
+    struct Folder: Decodable {
+      let Id: String
+      let Name: String
+      let ParentId: String?
+      let `Type`: String
+    }
+    var folders: [MediaFolder] = []
+    var seen = Set<String>()
+    let limit = 200
+    while folders.count < 10_000 {
+      try Task.checkCancellation()
+      let data = try await request("Items", query: [
         .init(name: "UserId", value: connection.userID),
         .init(name: "ParentId", value: library.id),
-        .init(
-          name: "IncludeItemTypes",
-          value: library.section.kinds.map(\.rawValue).joined(separator: ",")),
+        .init(name: "Recursive", value: "true"),
+        .init(name: "IncludeItemTypes", value: "PhotoAlbum,Folder"),
+        .init(name: "Fields", value: "ParentId"),
+        .init(name: "EnableImages", value: "false"),
+        .init(name: "EnableUserData", value: "false"),
+        .init(name: "StartIndex", value: String(folders.count)),
+        .init(name: "Limit", value: String(limit)),
       ])
-    let response = try JSONDecoder().decode(Filters.self, from: data)
-    return MediaIndex(years: response.Years ?? [], genres: response.Genres ?? [])
+      let page = try JSONDecoder().decode(MediaResults<Folder>.self, from: data)
+      guard (page.start ?? folders.count) == folders.count, page.items.count <= limit else {
+        throw ClientError.invalidResponse
+      }
+      for item in page.items {
+        guard ["Folder", "PhotoAlbum"].contains(item.Type), JellyfinID.valid(item.Id),
+          item.Id != library.id, seen.insert(item.Id).inserted else { throw ClientError.invalidResponse }
+        folders.append(MediaFolder(id: item.Id, name: item.Name, parentID: item.ParentId, library: library))
+      }
+      if page.items.isEmpty || (page.count.map { folders.count >= $0 } ?? (page.items.count < limit)) {
+        return folders
+      }
+    }
+    throw ClientError.invalidResponse
   }
 
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
@@ -174,6 +227,10 @@ extension JellyfinClient: MediaCatalogServing {
   }
 
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
+    if let folder = query.folder {
+      guard folder.library == query.library, query.library.section == .photos, JellyfinID.valid(folder.id)
+      else { throw ClientError.invalidResponse }
+    }
     let kinds = query.kinds
     guard (1...MediaPage.size).contains(query.limit), query.ids.count <= MediaPage.size,
       query.ids.allSatisfy(JellyfinID.valid), query.genre.map({ JellyfinID.valid($0.id) }) ?? true
@@ -188,10 +245,11 @@ extension JellyfinClient: MediaCatalogServing {
       case .time: "Runtime,SortName"
       case .recent: "DatePlayed,SortName"
       case .rating: "CommunityRating,SortName"
+      case .random: "Random"
       }
     var params = [
       URLQueryItem(name: "UserId", value: connection.userID),
-      .init(name: "ParentId", value: query.library.id),
+      .init(name: "ParentId", value: query.folder?.id ?? query.library.id),
       .init(name: "Recursive", value: "true"),
       .init(name: "IncludeItemTypes", value: kinds.map(\.rawValue).joined(separator: ",")),
       .init(name: "Fields", value: "Overview,MediaSources,Genres"),

@@ -2,6 +2,14 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor private func edgeBack(_ app: XCUIApplication) {
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.45))
+    start.press(
+      forDuration: 0.08,
+      thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
+      withVelocity: .fast, thenHoldForDuration: 0.08)
+  }
+
   @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(
@@ -21,6 +29,36 @@ extension JukeboxUITests {
     XCTAssertFalse(app.navigationBars.buttons["Back"].exists)
   }
 
+  @MainActor func testDismissAndRestoreMiniPlayerAcrossMedia() throws {
+    continueAfterFailure = false
+    let app = launchMutedPlaylistFixture()
+    loadPausedFixtureAlbum(app)
+    openCollection("Movies", app: app)
+    let mini = app.buttons["Open now playing"].firstMatch
+    XCTAssertTrue(mini.waitForExistence(timeout: 6))
+    let origin = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+    origin.press(
+      forDuration: 0.08, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: 59)),
+      withVelocity: .slow, thenHoldForDuration: 0.1)
+    XCTAssertTrue(mini.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["mini-toggle"].waitForNonExistence(timeout: 4))
+    capture("media-after-player-gesture", app: app)
+    let picker = app.buttons["media-picker"]
+    XCTAssertTrue(picker.isHittable)
+    picker.tap()
+    let menu = app.buttons["media-Music"].waitForExistence(timeout: 3)
+    XCTAssertTrue(menu)
+    let restore = app.buttons["restore-mini-player"]
+    let visible = restore.waitForExistence(timeout: 5)
+    capture("media-menu-hidden-player", app: app)
+    XCTAssertTrue(visible)
+    restore.tap()
+    XCTAssertTrue(mini.waitForExistence(timeout: 4))
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    mini.tap()
+    XCTAssertTrue(app.navigationBars["Now playing"].waitForExistence(timeout: 4))
+  }
+
   @MainActor func testMovieStartsAndReturnsToMusic() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
     openCollection("Movies", app: app)
@@ -36,7 +74,11 @@ extension JukeboxUITests {
     XCTAssertTrue(
       app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
     capture("movie-playing", app: app)
-    app.buttons["media-close"].tap()
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93)),
+        withVelocity: .fast, thenHoldForDuration: 0)
     XCTAssertTrue(play.waitForExistence(timeout: 3))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(movie.waitForExistence(timeout: 4))
@@ -53,7 +95,17 @@ extension JukeboxUITests {
     photo.tap()
     XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 4))
+    let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    middle.tap()
+    XCTAssertTrue(app.buttons["Share photo"].waitForNonExistence(timeout: 5))
     app.swipeLeft()
+    middle.tap()
+    XCTAssertTrue(app.navigationBars["Print study"].waitForExistence(timeout: 5))
+    let left = app.buttons["photo-thumb-print"].coordinate(
+      withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    left.press(
+      forDuration: 0.15, thenDragTo: left.withOffset(CGVector(dx: 24, dy: 0)), withVelocity: .fast,
+      thenHoldForDuration: 0.16)
     XCTAssertTrue(app.navigationBars["Last light"].waitForExistence(timeout: 4))
     let current = app.buttons["photo-thumb-light"]
     XCTAssertTrue(current.waitForExistence(timeout: 5))
@@ -67,14 +119,30 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["media-library"].exists)
+    app.tabBars.buttons["Library"].tap()
     let library = app.buttons["media-library"]
     XCTAssertTrue(library.waitForExistence(timeout: 4))
+    chooseMediaLayout("Folders and years", in: app)
+    let trips = app.buttons["media-folder-trips"]
+    XCTAssertTrue(trips.waitForExistence(timeout: 5))
+    trips.tap()
+    let coast = app.buttons["media-folder-shore"]
+    XCTAssertTrue(coast.waitForExistence(timeout: 4))
+    coast.tap()
+    XCTAssertTrue(photo.waitForExistence(timeout: 4))
+    edgeBack(app)
+    XCTAssertTrue(coast.waitForExistence(timeout: 4))
+    edgeBack(app)
+    XCTAssertTrue(trips.waitForExistence(timeout: 4))
+    chooseMediaLayout("Grid", in: app)
     library.tap()
     let scans = app.buttons["Scans"].firstMatch
     XCTAssertTrue(scans.waitForExistence(timeout: 3))
     scans.tap()
     XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 4))
     XCTAssertFalse(photo.exists)
+    app.tabBars.buttons["Home"].tap()
     openCollection("Games", app: app)
     XCTAssertTrue(app.buttons["games-choose"].waitForExistence(timeout: 5))
     capture("games-folder", app: app)
@@ -113,6 +181,13 @@ extension JukeboxUITests {
     page.adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
     capture("book-reader", app: app)
+    app.buttons["book-info"].tap()
+    let close = app.buttons["close-book-information"]
+    XCTAssertTrue(close.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Pages"].exists)
+    capture("book-information", app: app)
+    close.tap()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
     app.buttons["book-pages"].tap()
     let second = app.buttons["book-page-2"]
     XCTAssertTrue(second.waitForExistence(timeout: 4))
@@ -258,10 +333,10 @@ extension JukeboxUITests {
     XCTAssertTrue(watched.wait(for: \.label, toEqual: "Mark watched", timeout: 4))
     favorite.tap()
     XCTAssertTrue(favorite.wait(for: \.label, toEqual: "Add to favorites", timeout: 4))
-    app.navigationBars.buttons["Back"].firstMatch.tap()
+    edgeBack(app)
     XCTAssertTrue(result.waitForExistence(timeout: 4))
-    app.buttons["Remove 1996 filter"].tap()
-    XCTAssertTrue(app.buttons["media-item-tide"].waitForExistence(timeout: 4))
+    edgeBack(app)
+    XCTAssertTrue(year.waitForExistence(timeout: 4))
     chooseMediaLayout("List", in: app)
     capture("movie-list", app: app)
     result.tap()

@@ -4,6 +4,7 @@ import SwiftUI
 struct MiniPlayer: View {
   @Bindable var store: PlayerStore
   var systemGlass = false
+  var hide: (() -> Void)?
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   var body: some View {
     HStack(spacing: 12) {
@@ -48,13 +49,17 @@ struct MiniPlayer: View {
       .padding(.horizontal, 12).padding(.vertical, 4)
       .background(systemGlass && !reduceTransparency ? Color.clear : MusicUI.panel)
       .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
-      .simultaneousGesture(
-        DragGesture(minimumDistance: 24).onEnded { value in
-          if value.translation.height < -24,
-            abs(value.translation.height) > abs(value.translation.width)
-          {
-            store.showPlayer = true
-          }
+      .accessibilityAction(named: "Pause and hide player") { hide?() }
+      .contextMenu {
+        if let hide {
+          Button(store.playbackRequested ? "Pause and hide player" : "Hide player", systemImage: "chevron.down", action: hide)
+        }
+      }
+      .highPriorityGesture(
+        DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { value in
+          guard abs(value.translation.height) > abs(value.translation.width) else { return }
+          if value.translation.height < -24 { store.showPlayer = true }
+          if value.translation.height > 36 { hide?() }
         })
   }
 }

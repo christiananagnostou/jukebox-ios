@@ -61,7 +61,7 @@ struct MusicListView: View {
               MusicUtilityLabel(title: "New playlist", symbol: "plus")
             }
             .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-          } else if !showingTimeline {
+          } else {
             filterButton
           }
           if supportsTimeline {
@@ -229,9 +229,9 @@ struct MusicListView: View {
   }
   private var filterButton: some View {
     Button {
-      sheet = MusicBrowseSheet(owner: browser.scope, category: browser.category)
+      sheet = MusicBrowseSheet(owner: browser.scope, category: browser.category, timeline: showingTimeline)
     } label: {
-      MusicUtilityLabel(title: "Sort & filter", symbol: "slider.horizontal.3")
+      MusicUtilityLabel(title: showingTimeline ? "Filter" : "Sort & filter", symbol: "slider.horizontal.3")
         .overlay(alignment: .topTrailing) {
           if browser.options != CatalogBrowseOptions() {
             Circle().fill(MusicUI.tint).frame(width: 5, height: 5).padding(5)

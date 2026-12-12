@@ -11,6 +11,17 @@ extension FixtureCatalog: MediaCatalogServing {
     return [MediaLibrary(id: "demo", title: "Sample \(section.rawValue)", section: section)]
   }
 
+  func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder] {
+    guard library.section == .photos else { return [] }
+    if library.id == "scans" {
+      return [MediaFolder(id: "paper", name: "Paper prints", parentID: library.id, library: library)]
+    }
+    return [
+      MediaFolder(id: "trips", name: "Trips", parentID: library.id, library: library),
+      MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: library),
+    ]
+  }
+
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex {
     let items = samples(library)
     return MediaIndex(
@@ -56,6 +67,7 @@ extension FixtureCatalog: MediaCatalogServing {
     case .rating: items.sort { ($0.rating ?? 0) > ($1.rating ?? 0) }
     case .time: items.sort { ($0.duration ?? 0) < ($1.duration ?? 0) }
     case .recent, .newest: break
+    case .random: items.reverse()
     }
     let page = Array(items.dropFirst(offset).prefix(query.limit))
     let end = offset + page.count
@@ -86,7 +98,7 @@ extension FixtureCatalog: MediaCatalogServing {
       items = [
         LibraryMedia(
           id: "coast", title: "On distant shores", kind: .book,
-          imageTag: "square", format: "pdf", authors: ["A. Rowan"], genres: ["Travel"]),
+          format: "pdf", authors: ["A. Rowan"], genres: ["Travel"]),
         LibraryMedia(
           id: "sound", title: "A field recording", kind: .audioBook,
           duration: 18, imageTag: "portrait", format: "wav", resume: 6),

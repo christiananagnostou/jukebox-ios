@@ -13,17 +13,19 @@ import Observation
   @ObservationIgnored var timelinePosition = MusicTimelinePosition()
   private(set) var timeline: MusicReleaseTimeline?
   @ObservationIgnored private var timelineRevision = -1
-  func prepareTimeline() async {
-    guard timelineRevision != revision else { return }
+  @ObservationIgnored private var projectedYears = CatalogYearRange.all
+  func prepareTimeline(years: CatalogYearRange = .all) async {
+    guard timelineRevision != revision || projectedYears != years else { return }
     let source = items.values
     let version = revision
-    let work = Task.detached(priority: .userInitiated) { try MusicReleaseTimeline(source) }
+    let work = Task.detached(priority: .userInitiated) { try MusicReleaseTimeline(source, years: years) }
     let result = await withTaskCancellationHandler {
       try? await work.value
     } onCancel: {
       work.cancel()
     }
     guard !Task.isCancelled, version >= timelineRevision, let result else { return }
+    projectedYears = years
     timelineRevision = version
     if let focus = timelineCollage {
       let albums = result.albums(in: focus.period)

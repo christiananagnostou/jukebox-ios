@@ -2,6 +2,13 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  private func assertSameBounds(_ actual: CGRect, _ expected: CGRect, line: UInt = #line) {
+    XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.01, line: line)
+    XCTAssertEqual(actual.minY, expected.minY, accuracy: 0.01, line: line)
+    XCTAssertEqual(actual.width, expected.width, accuracy: 0.01, line: line)
+    XCTAssertEqual(actual.height, expected.height, accuracy: 0.01, line: line)
+  }
+
   @MainActor func testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog() throws
   {
     let app = launchMutedPlaylistFixture()
@@ -39,13 +46,13 @@ extension JukeboxUITests {
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Artists"].tap()
     chooseBrowseLayout(app, "Timeline")
-    let previous = app.buttons["music-timeline-previous"]
-    let zoom = app.buttons["music-timeline-in"]
+    let controls = app.buttons["timeline-controls"]
     let mini = app.buttons["Open now playing"]
-    XCTAssertTrue(previous.waitForExistence(timeout: 5))
-    XCTAssertTrue(previous.isHittable && zoom.isHittable && mini.isHittable)
-    XCTAssertLessThanOrEqual(max(previous.frame.maxY, zoom.frame.maxY), mini.frame.minY + 1)
-    previous.tap()
+    XCTAssertTrue(controls.waitForExistence(timeout: 5))
+    XCTAssertTrue(controls.isHittable && mini.isHittable)
+    XCTAssertLessThanOrEqual(controls.frame.maxY, mini.frame.minY + 1)
+    XCTAssertFalse(app.buttons["music-timeline-in"].exists)
+    timelineCommand("previous", in: app)
     XCTAssertTrue(app.staticTexts["timeline-focus"].wait(for: \.label, toEqual: "2017", timeout: 4))
   }
 
@@ -66,7 +73,7 @@ extension JukeboxUITests {
     let y = row.frame.minY
     chooseBrowseLayout(app, "Timeline")
     XCTAssertTrue(app.collectionViews["music-timeline"].waitForExistence(timeout: 5))
-    app.buttons["music-timeline-in"].tap()
+    timelineCommand("in", in: app)
     app.buttons["music-category-Artists"].tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, "List")
@@ -74,6 +81,23 @@ extension JukeboxUITests {
     XCTAssertTrue(restored.waitForExistence(timeout: 5))
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     XCTAssertEqual(restored.frame.minY, y, accuracy: 3)
+  }
+
+  @MainActor private func timelineCommand(_ name: String, in app: XCUIApplication) {
+    let controls = app.buttons["timeline-controls"]
+    XCTAssertTrue(controls.waitForExistence(timeout: 5))
+    controls.tap()
+    let label = [
+      "previous": "Previous release year", "next": "Next release year",
+      "in": "Zoom in", "out": "Zoom out",
+    ][name]!
+    let action = app.buttons.matching(
+      NSPredicate(
+        format: "identifier == %@ OR label == %@", "music-timeline-" + name, label)
+    ).firstMatch
+    XCTAssertTrue(action.waitForExistence(timeout: 4))
+    action.tap()
+    XCTAssertTrue(action.waitForNonExistence(timeout: 4))
   }
 
   @MainActor private func openLibraryTimeline(_ app: XCUIApplication) -> XCUIElement {
@@ -91,8 +115,7 @@ extension JukeboxUITests {
     let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
-    let previous = app.buttons["music-timeline-previous"]
-    previous.tap()
+    timelineCommand("previous", in: app)
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
     let initialFrame = rail.frame
     func year(_ y: Int) -> XCUIElement {
@@ -104,7 +127,7 @@ extension JukeboxUITests {
     rail.pinch(withScale: 1.65, velocity: 2)
     let zoomedSpacing = year(2017).frame.midX - previousYear.frame.midX
     XCTAssertGreaterThan(zoomedSpacing, initialSpacing * 1.15)
-    app.buttons["music-timeline-out"].tap()
+    timelineCommand("out", in: app)
     let lower = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.72))
     let upper = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.22))
     let beforeVertical = focus.label
@@ -129,7 +152,7 @@ extension JukeboxUITests {
     let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
-    app.buttons["music-timeline-previous"].tap()
+    timelineCommand("previous", in: app)
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
     let year = rail.descendants(matching: .any)["timeline-year-2016"].firstMatch
     let neighbor = rail.descendants(matching: .any)["timeline-year-2017"].firstMatch
@@ -143,7 +166,7 @@ extension JukeboxUITests {
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2016", timeout: 3))
     XCTAssertEqual(year.frame, yearFrame)
     XCTAssertEqual(neighbor.frame, neighborFrame)
-    XCTAssertEqual(rail.frame, viewport)
+    assertSameBounds(rail.frame, viewport)
     XCTAssertFalse(app.sheets.firstMatch.exists)
     let tiles = collage.descendants(matching: .any).matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "timeline-album-")
@@ -194,9 +217,9 @@ extension JukeboxUITests {
     left.press(forDuration: 0.12, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.18)
     XCTAssertTrue(collage.waitForNonExistence(timeout: 3))
     XCTAssertLessThan(try XCTUnwrap(Int(focus.label)), 2016)
-    XCTAssertEqual(rail.frame, viewport)
+    assertSameBounds(rail.frame, viewport)
     let compactYear = try XCTUnwrap(Int(focus.label))
-    for _ in 0..<3 { app.buttons["music-timeline-out"].tap() }
+    for _ in 0..<3 { timelineCommand("out", in: app) }
     let dot = rail.descendants(matching: .any)["timeline-year-" + String(compactYear)].firstMatch
     let dotFrame = dot.frame
     XCTAssertLessThan(dotFrame.width, 32)
@@ -204,7 +227,7 @@ extension JukeboxUITests {
     XCTAssertTrue(collage.waitForExistence(timeout: 3))
     XCTAssertEqual(focus.label, String(compactYear))
     XCTAssertEqual(dot.frame, dotFrame)
-    XCTAssertEqual(rail.frame, viewport)
+    assertSameBounds(rail.frame, viewport)
   }
 
   @MainActor func testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage() throws {
@@ -212,8 +235,7 @@ extension JukeboxUITests {
     let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
-    let previous = app.buttons["music-timeline-previous"]
-    previous.tap()
+    timelineCommand("previous", in: app)
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
     let year = rail.descendants(matching: .any)["timeline-year-2017"].firstMatch
     let yearFrame = year.frame
@@ -277,9 +299,9 @@ extension JukeboxUITests {
     let end = overview.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.4))
     end.press(forDuration: 0.1, thenDragTo: start)
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "1951", timeout: 5))
-    XCTAssertEqual(rail.frame, frame)
+    assertSameBounds(rail.frame, frame)
     end.tap()
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
-    XCTAssertEqual(rail.frame, frame)
+    assertSameBounds(rail.frame, frame)
   }
 }

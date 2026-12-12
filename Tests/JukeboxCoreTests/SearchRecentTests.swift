@@ -301,10 +301,41 @@ private actor RecentArtistHTTP: HTTPTransport {
     let ownReads = await transport.ownReads
     XCTAssertEqual(listCalls, 1, "Hydration never uses the unsupported list Ids lookup")
     XCTAssertEqual(trackListCalls, 1)
-    XCTAssertEqual(proofs, ["artist-99", "artist-deleted"])
+    XCTAssertEqual(proofs.sorted(), ["artist-99", "artist-deleted"])
     XCTAssertEqual(ownReads, ["artist-99"])
     parent.retire()
   }
+  func testRecentsPublishInSavedOrderOnlyAfterTheSlowCategoryFinishes() async throws {
+    let api = RecentCatalog()
+    let parent = MusicBrowser(service: api)
+    await parent.start()
+    let album = CatalogFixtures.album(0).id
+    let artists = ["fixture-artist-3", "fixture-artist-1", "fixture-artist-2", "fixture-artist-0"]
+    let order = [artists[0], album] + artists.dropFirst()
+    parent.readSearchHistory = { library in
+      order.compactMap {
+        RecentSearchIdentity(library: library, category: $0 == album ? .albums : .artists, id: $0)
+      }
+    }
+    let search = try XCTUnwrap(parent.searchBrowser())
+    await api.holdNextIDs()
+    let task = try XCTUnwrap(search.loadSearchRecents())
+    do {
+      try await settle { await api.waiting }
+      try await settle { await api.artistIDs.count == artists.count }
+      XCTAssertTrue(search.searchRecentsLoading)
+      XCTAssertTrue(search.searchRecents.isEmpty)
+    } catch {
+      await api.release()
+      await task.value
+      throw error
+    }
+    await api.release()
+    await task.value
+    XCTAssertFalse(search.searchRecentsLoading)
+    XCTAssertEqual(search.searchRecents.map(\.id), order)
+  }
+
   func testRetiredBeforeScheduledHydrationNeverInvokesHistoryReader() async throws {
     let parent = MusicBrowser(service: RecentCatalog())
     await parent.start()

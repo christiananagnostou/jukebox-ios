@@ -17,6 +17,7 @@ struct LibraryTimelineView: View {
   var body: some View {
     MusicTimelineView(
       catalog: catalog, store: store, favoritesOnly: browser.timelineFavoritesOnly,
+      years: browser.options.years,
       origin: store.playbackOrigin(library: library),
       insets: insets
     ) { item in

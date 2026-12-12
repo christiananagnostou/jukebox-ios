@@ -71,19 +71,17 @@ struct MediaLibraryScreen: View {
     .onChange(of: space.selected) { route = nil }
     .navigationDestination(item: $route) { target in
       let item = target.item
-      if item.libraryID == space.selected?.id {
-        switch item.kind {
-        case .photo:
-          let source = target.shelf.flatMap { space.shelves[$0] } ?? browser
-          PhotoGallery(browser: source, artwork: artwork, initial: item, space: space)
-        case .book:
-          BookReader(item: item, service: space.service, access: store.mediaStorage)
-            .toolbar { MediaFavoriteAction(item: item, space: space) }
-        case .audioBook, .movie, .video:
-          MediaDetail(item: item, artwork: artwork, access: store.mediaStorage, store: store)
-            .toolbar { MediaFavoriteAction(item: item, space: space) }
-        }
+      if space.libraries.contains(where: { $0.id == item.libraryID }) {
+        detail(item, source: target.shelf.flatMap { space.shelves[$0] } ?? browser)
       }
+    }
+    .navigationDestination(for: MediaGroup.self) { group in
+      if space.libraries.contains(group.request.library) {
+        MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
+      }
+    }
+    .task(id: space.libraries) {
+      if space.section == .photos, !space.libraries.isEmpty { await space.loadFolders() }
     }
     .alert(
       "Jellyfin",
@@ -93,6 +91,69 @@ struct MediaLibraryScreen: View {
       Button("OK") {}
     } message: {
       Text(space.notice ?? "")
+    }
+  }
+  @ViewBuilder private func detail(_ item: LibraryMedia, source: MediaBrowser) -> some View {
+    switch item.kind {
+    case .photo:
+      PhotoGallery(browser: source, artwork: artwork, initial: item, space: space)
+    case .book:
+      BookReader(item: item, artwork: artwork, access: store.mediaStorage)
+        .toolbar { MediaFavoriteAction(item: item, space: space) }
+    case .audioBook, .movie, .video:
+      MediaDetail(
+        item: item, artwork: artwork, access: store.mediaStorage, store: store, space: space)
+    }
+  }
+}
+
+private struct MediaGroupView<Detail: View>: View {
+  let group: MediaGroup
+  let space: MediaSpace
+  let artwork: MediaArtwork
+  let detail: (LibraryMedia, MediaBrowser) -> Detail
+  @State private var feed: MediaBrowser?
+  @State private var selected: LibraryMedia?
+
+  var body: some View {
+    ScrollView {
+      if let folder = group.request.folder {
+        LazyVStack(alignment: .leading, spacing: 8) {
+          FolderLinks(space: space, parent: folder.id)
+        }.musicPagePadding()
+      }
+      if let feed {
+        if case .failed(let message) = feed.phase {
+          RetryNotice(message: message) { Task { await feed.reload(group.request) } }
+        } else if feed.phase == .opening {
+          MediaPlaceholders(section: space.section, page: .library, layout: .grid)
+        } else if feed.items.isEmpty {
+          ContentUnavailableView("No matches", systemImage: space.section.symbol)
+        }
+        MediaGrid(section: space.section, layout: .grid) {
+          ForEach(feed.items) { item in
+            MediaItemButton(item: item, space: space, open: { selected = $0 }) {
+              MediaTile(item: item, space: space, layout: .grid, artwork: artwork)
+            }
+          }
+          if let next = feed.nextOffset, feed.phase == .ready || feed.phase == .loadingMore {
+            MusicSkeleton().frame(height: 50).task(id: next) { await feed.more() }
+          }
+        }
+      }
+    }
+    .navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
+    .task(id: group) {
+      let source = feed ?? MediaBrowser(section: space.section, service: space.service)
+      if feed == nil {
+        source.connect(group.request.library)
+        source.revoked = space.library.revoked
+        feed = source
+      }
+      await source.prepare(group.request)
+    }
+    .navigationDestination(item: $selected) { item in
+      if let feed { detail(item, feed) }
     }
   }
 }
@@ -115,16 +176,19 @@ struct MediaFavoriteAction: ToolbarContent {
 struct MediaWatchedButton: View {
   let item: LibraryMedia
   let space: MediaSpace
+  var compact = false
 
   var body: some View {
     let watched = space.has(.played, on: item)
     Button(
-      watched ? "Mark unwatched" : "Mark watched",
+      compact
+        ? (watched ? "Watched" : "Mark watched") : (watched ? "Mark unwatched" : "Mark watched"),
       systemImage: watched ? "checkmark.circle.fill" : "checkmark.circle"
     ) {
       Task { await space.toggle(.played, on: item) }
     }
     .disabled(space.edits.contains(item.id))
+    .accessibilityLabel(watched ? "Mark unwatched" : "Mark watched")
     .accessibilityIdentifier("media-watched")
     .accessibilityValue(watched ? "Watched" : "Unwatched")
   }
@@ -133,16 +197,20 @@ struct MediaWatchedButton: View {
 struct MediaFavoriteButton: View {
   let item: LibraryMedia
   let space: MediaSpace
+  var compact = false
 
   var body: some View {
     let favorite = space.has(.favorite, on: item)
     Button(
-      favorite ? "Remove from favorites" : "Add to favorites",
+      compact
+        ? (favorite ? "Favorited" : "Favorite")
+        : (favorite ? "Remove from favorites" : "Add to favorites"),
       systemImage: favorite ? "heart.fill" : "heart"
     ) {
       Task { await space.toggle(.favorite, on: item) }
     }
     .disabled(space.edits.contains(item.id))
+    .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
     .accessibilityIdentifier("media-favorite")
     .accessibilityValue(favorite ? "Favorite" : "Not a favorite")
   }

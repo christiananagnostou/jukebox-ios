@@ -4,6 +4,11 @@ struct MusicTimelineView: View {
   let catalog: MusicTimelineCatalog
   let store: PlayerStore
   var favoritesOnly = false
+  var years = CatalogYearRange.all
+  private struct Projection: Equatable {
+    let batch: MusicTimelineCatalog.ProjectionBatch
+    let years: CatalogYearRange
+  }
   let origin: PlaybackOrigin?
   let insets: EdgeInsets
   let open: (MusicItem) -> Void
@@ -35,7 +40,32 @@ struct MusicTimelineView: View {
             Text(albums.count == 1 ? "1 album" : "\(albums.count) albums")
               .font(.subheadline).foregroundStyle(.secondary)
             Spacer()
-            if collage != nil {
+            if collage == nil {
+              Menu {
+                ForEach([false, true], id: \.self) { forward in
+                  Button(
+                    forward ? "Next release year" : "Previous release year",
+                    systemImage: forward ? "chevron.right" : "chevron.left"
+                  ) { jump(timeline, from: period, forward: forward) }
+                  .disabled(timeline.adjacentRelease(to: period, forward: forward) == nil)
+                  .accessibilityIdentifier(
+                    forward ? "music-timeline-next" : "music-timeline-previous")
+                }
+                Section {
+                  Button("Zoom in", systemImage: "plus.magnifyingglass") {
+                    command = .init(.zoom(1.6))
+                  }
+                  .accessibilityIdentifier("music-timeline-in")
+                  Button("Zoom out", systemImage: "minus.magnifyingglass") {
+                    command = .init(.zoom(1 / 1.6))
+                  }
+                  .accessibilityIdentifier("music-timeline-out")
+                }
+              } label: {
+                MusicUtilityLabel(title: "Timeline controls", symbol: "ellipsis")
+              }
+              .accessibilityIdentifier("timeline-controls")
+            } else {
               Button {
                 catalog.timelineCollage = nil
               } label: {
@@ -73,33 +103,17 @@ struct MusicTimelineView: View {
               }
             }.frame(height: captionHeight).padding(.horizontal, 16)
           }
-          HStack(spacing: 6) {
-            HStack(spacing: 0) {
-              control("Previous release year", "chevron.left", "previous") {
-                jump(timeline, from: period, forward: false)
-              }.disabled(timeline.adjacentRelease(to: period, forward: false) == nil)
-              control("Next release year", "chevron.right", "next") {
-                jump(timeline, from: period, forward: true)
-              }.disabled(timeline.adjacentRelease(to: period, forward: true) == nil)
-            }.modifier(BrowseControlGlass())
-            Spacer(minLength: 0)
-            if compact, let index, layout.pages > 1 {
-              pageControls(layout.page(containing: index), total: layout.pages)
-              Spacer(minLength: 0)
-            }
-            HStack(spacing: 0) {
-              control("Zoom out", "minus", "out") { command = .init(.zoom(1 / 1.6)) }
-              control("Zoom in", "plus", "in") { command = .init(.zoom(1.6)) }
-            }.modifier(BrowseControlGlass())
-          }.padding(.horizontal, 12).padding(.top, compact ? 0 : 8)
+          if compact, let index, layout.pages > 1 {
+            pageControls(layout.page(containing: index), total: layout.pages)
+          }
         }
         .padding(.top, insets.top).padding(.bottom, insets.bottom + 6)
       } else if catalog.phase == .ready, catalog.timeline != nil {
         MusicEmptyState(
           title: favoritesOnly ? "No favorite album releases" : "No album releases",
           systemImage: "calendar",
-          message: favoritesOnly
-            ? "Turn off Favorites only to see all releases."
+          message: favoritesOnly || !years.isAll
+            ? "Change the filters to see other releases."
             : "Albums in this library will appear along their release years."
         ).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if case .failed = catalog.phase {
@@ -114,7 +128,9 @@ struct MusicTimelineView: View {
           .accessibilityElement(children: .ignore).accessibilityLabel("Loading release years")
       }
     }
-    .task(id: catalog.projectionBatch) { await catalog.prepareTimeline() }
+    .task(id: Projection(batch: catalog.projectionBatch, years: years)) {
+      await catalog.prepareTimeline(years: years)
+    }
   }
 
   @ViewBuilder private func caption(
@@ -155,19 +171,12 @@ struct MusicTimelineView: View {
         Button {
           catalog.timelineCollage = MusicTimelineCollage(period: period, albumID: first.id)
         } label: {
-          HStack(spacing: 12) {
-            Image(systemName: "square.stack").font(.title3).foregroundStyle(MusicUI.tint)
-            VStack(alignment: .leading, spacing: 3) {
-              Text("Explore albums").font(.headline).lineLimit(1)
-              Text(albums.prefix(3).map(\.title).joined(separator: " · "))
-                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(
-              .secondary)
-          }.frame(minHeight: 44).contentShape(.rect)
+          Text(albums.prefix(3).map(\.title).joined(separator: " · "))
+            .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
         }.accessibilityIdentifier("timeline-expand")
-      } else {
-        Text("No releases this year").font(.subheadline).foregroundStyle(.secondary)
+          .accessibilityHint("Show albums from this year")
       }
     }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -282,7 +291,8 @@ private struct TimelineOverview: View {
 
   var body: some View {
     let selected =
-      (timeline.index(of: period) ?? 0) * timeline.histogram.count / max(1, timeline.count)
+      min(timeline.overviewCount - 1, timeline.index(of: period) ?? 0) * timeline.histogram.count
+      / max(1, timeline.overviewCount)
     VStack(spacing: 0) {
       GeometryReader { geometry in
         Canvas { context, size in
@@ -309,7 +319,7 @@ private struct TimelineOverview: View {
           DragGesture(minimumDistance: 0).onChanged { value in
             let width = geometry.size.width
             guard width > 0 else { return }
-            let halfStop = width / CGFloat(max(1, timeline.count)) / 2
+            let halfStop = width / CGFloat(max(1, timeline.overviewCount)) / 2
             let fraction = (value.location.x - halfStop) / max(1, width - halfStop * 2)
             guard let year = timeline.nearestRelease(at: fraction), year != target else { return }
             target = year
@@ -321,7 +331,7 @@ private struct TimelineOverview: View {
       HStack {
         Text(timeline.populated.first?.title ?? "")
         Spacer()
-        Text(timeline.populated.last?.title ?? "")
+        Text(timeline.initial?.title ?? "")
       }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
     }
     .environment(\.layoutDirection, .leftToRight)

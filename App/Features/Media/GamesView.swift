@@ -31,7 +31,7 @@ final class GameFolder: Sendable {
 @MainActor @Observable final class GameCollection {
   enum Phase {
     case opening, empty
-    case ready(GameFolder, GameDirectory)
+    case ready(GameFolder?, GameDirectory)
     case disconnected
   }
   private(set) var phase = Phase.opening
@@ -49,6 +49,10 @@ final class GameFolder: Sendable {
         let folder: GameFolder
         if let selected {
           folder = selected
+        } else if let access, let catalog = try await access.storage.gameCatalog(access) {
+          try Task.checkCancellation()
+          phase = .ready(nil, catalog.directory)
+          return
         } else if let access, let data = try await access.storage.gamesFolder(access) {
           folder = try await GameFolder.restore(data)
         } else {
@@ -65,6 +69,7 @@ final class GameFolder: Sendable {
             let bookmark = try await folder.bookmark()
             try Task.checkCancellation()
             try await access.storage.saveGamesFolder(bookmark, access: access)
+            if selected != nil { try await access.storage.saveGameCatalog(nil, access: access) }
           } catch {
             if !Task.isCancelled {
               warning = "Choose this folder again next time. Files couldn’t save access."
@@ -80,6 +85,27 @@ final class GameFolder: Sendable {
     }
   }
 
+  func importCatalog(_ url: URL, access: CatalogSnapshotAccess?) {
+    operation?.cancel()
+    operation = Task {
+      do {
+        let catalog = try await GameCatalog.read(url)
+        try Task.checkCancellation()
+        if let access {
+          try await access.storage.saveGameCatalog(catalog, access: access)
+          try await access.storage.saveGamesFolder(nil, access: access)
+        }
+        try Task.checkCancellation()
+        reset()
+        phase = .ready(nil, catalog.directory)
+      } catch {
+        if !Task.isCancelled {
+          warning = "Couldn’t import this catalog. Choose a Jukebox catalog JSON file."
+        }
+      }
+    }
+  }
+
   private func reset() {
     term = ""
     format = nil
@@ -90,7 +116,10 @@ final class GameFolder: Sendable {
     operation?.cancel()
     operation = Task {
       do {
-        if let access { try await access.storage.saveGamesFolder(nil, access: access) }
+        if let access {
+          try await access.storage.saveGamesFolder(nil, access: access)
+          try await access.storage.saveGameCatalog(nil, access: access)
+        }
         if !Task.isCancelled {
           reset()
           phase = .empty
@@ -109,6 +138,7 @@ struct GamesView: View {
   var sample = false
   let focused: FocusState<Bool>.Binding
   @State private var picking = false
+  @State private var importing = false
 
   var body: some View {
     Group {
@@ -118,17 +148,27 @@ struct GamesView: View {
       case .empty, .disconnected:
         let disconnected = if case .disconnected = model.phase { true } else { false }
         ContentUnavailableView {
-          Label(disconnected ? "Folder unavailable" : "Your games", systemImage: "gamecontroller")
+          Label(
+            disconnected ? "Collection unavailable" : "Your games", systemImage: "gamecontroller")
         } description: {
           Text(
             disconnected
               ? "Reconnect the drive in Files and try again, or choose another folder."
-              : "Choose a folder of games or disc images. For a network drive, open Files, tap Browse, then ••• and Connect to Server."
+              : "Import a game catalog from your computer to browse without copying discs. For local games, choose a folder in Files."
           )
         } actions: {
           if disconnected { Button("Retry") { model.open(access: access) } }
-          Button("Choose folder", systemImage: "folder.badge.plus") { picking = true }
+          Button("Import catalog", systemImage: "square.and.arrow.down") { importing = true }
             .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+          DisclosureGroup("Create a catalog") {
+            Text(
+              "On your computer, run the game catalog tool from the Jukebox repository. Transfer the JSON file to Files or iCloud Drive."
+            )
+            .font(.footnote)
+            Text("python3 -m tools.game_catalog Games > games.json").font(.footnote.monospaced())
+              .textSelection(.enabled)
+          }
+          Button("Choose folder", systemImage: "folder.badge.plus") { picking = true }
             .accessibilityIdentifier("games-choose")
           if sample,
             let folder = Bundle.main.resourceURL?.appending(path: "Fixtures/Sample collection")
@@ -146,9 +186,13 @@ struct GamesView: View {
             await model.operation?.value
           }
           .toolbar {
-            Menu("Folder options", systemImage: "ellipsis") {
+            Menu("Collection options", systemImage: "ellipsis") {
+              Button("Import catalog", systemImage: "square.and.arrow.down") { importing = true }
               Button("Choose folder", systemImage: "folder") { picking = true }
-              Button("Forget folder", systemImage: "folder.badge.minus", role: .destructive) {
+              Button(
+                folder == nil ? "Forget catalog" : "Forget folder",
+                systemImage: "folder.badge.minus", role: .destructive
+              ) {
                 model.forget(access)
               }
             }
@@ -157,6 +201,15 @@ struct GamesView: View {
     }
     .background(MusicUI.canvas)
     .navigationBarTitleDisplayMode(.inline)
+    .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+      switch result {
+      case .success(let url): model.importCatalog(url, access: access)
+      case .failure(let error):
+        if (error as NSError).code != NSUserCancelledError {
+          model.warning = "Couldn’t open this catalog."
+        }
+      }
+    }
     .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
       switch result {
       case .success(let url): model.open(GameFolder(url), access: access)

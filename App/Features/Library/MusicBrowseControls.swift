@@ -3,6 +3,7 @@ import SwiftUI
 struct MusicBrowseSheet: Identifiable {
   let owner: UUID
   let category: MusicCategory
+  var timeline = false
   var id: UUID { owner }
 }
 struct MusicBrowseSheetView: View {
@@ -18,16 +19,18 @@ struct MusicBrowseSheetView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           if current {
-            VStack(alignment: .leading, spacing: 0) {
-              sectionTitle("Sort")
-              ForEach(CatalogSort.choices(for: input.category)) { sort in
-                choice(
-                  label: label(sort), selected: browser.options.sort == sort,
-                  identifier: "browse-sort-" + sort.rawValue
-                ) {
-                  var options = browser.options
-                  options.sort = sort
-                  browser.selectOptions(options)
+            if !input.timeline {
+              VStack(alignment: .leading, spacing: 0) {
+                sectionTitle("Sort")
+                ForEach(CatalogSort.choices(for: input.category)) { sort in
+                  choice(
+                    label: label(sort), selected: browser.options.sort == sort,
+                    identifier: "browse-sort-" + sort.rawValue
+                  ) {
+                    var options = browser.options
+                    options.sort = sort
+                    browser.selectOptions(options)
+                  }
                 }
               }
             }
@@ -50,10 +53,9 @@ struct MusicBrowseSheetView: View {
                 sectionTitle("Library release years").accessibilityIdentifier(
                   "browse-release-years")
                 Group {
-                  if let bounds = browser.releaseYearBounds {
+                  if browser.releaseYearBounds != nil {
                     ReleaseYearControl(
-                      bounds: bounds, selection: browser.options.years,
-                      decades: browser.releaseYearDecades,
+                      years: browser.releaseYearValues, selection: browser.options.years,
                       feedbackEnabled: { store.catalogSelectionFeedback }, isCurrent: { current }
                     ) { range in
                       guard current, input.category != .artists, !browser.isSearch else { return }
@@ -109,7 +111,7 @@ struct MusicBrowseSheetView: View {
           }
         }.musicPagePadding().padding(.vertical, 16)
       }.accessibilityIdentifier("music-browse-sheet").background(MusicUI.canvas).navigationTitle(
-        "Sort & filter"
+        input.timeline ? "Filter" : "Sort & filter"
       )
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

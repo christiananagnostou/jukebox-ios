@@ -11,11 +11,12 @@ struct MediaHome: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        if space.libraries.count > 1 {
+        if space.section != .photos, space.libraries.count > 1 {
           MediaLibraryName(space: space, title: library.title).musicPagePadding()
         }
-        ForEach(MediaShelf.allCases) { shelf in
-          if let request = shelf.request(in: library, places: space.places),
+        MediaShortcuts(space: space, library: library)
+        ForEach(space.homeShelves) { shelf in
+          if let request = space.homeQuery(shelf),
             let feed = space.shelves[shelf]
           {
             MediaHomeShelf(
@@ -47,6 +48,12 @@ private struct MediaHomeShelf: View {
   let open: (LibraryMedia) -> Void
   @Environment(\.dynamicTypeSize) private var type
 
+  private var allQuery: MediaQuery {
+    var query = request
+    query.limit = MediaPage.size
+    return query
+  }
+
   private var title: String {
     switch shelf {
     case .local: "Continue here"
@@ -56,11 +63,13 @@ private struct MediaHomeShelf: View {
     case .unwatched: "Unwatched"
     case .recordings: "Audiobooks"
     case .videos: "Videos"
+    case .rediscover: space.section == .books ? "From the stacks" : "Rediscover"
     }
   }
 
   var body: some View {
     let rows = space.homeRows(shelf)
+    let featuredShelf = space.section == .books ? shelf == .rediscover : shelf == .newest
     VStack(alignment: .leading, spacing: 12) {
       if case .failed(let message) = feed.phase {
         RetryNotice(message: "\(title) · \(message)") {
@@ -68,10 +77,10 @@ private struct MediaHomeShelf: View {
         }.musicPagePadding().padding(.bottom, 12)
       }
       if rows.isEmpty {
-        if shelf == .newest {
+        if featuredShelf || shelf == .newest {
           if feed.phase == .opening {
             MediaPlaceholders(section: space.section, page: .home, layout: .grid)
-          } else if feed.phase == .ready, feed.items.isEmpty {
+          } else if shelf == .newest, feed.phase == .ready, feed.items.isEmpty {
             ContentUnavailableView(
               "Library empty", systemImage: space.section.symbol,
               description: Text("Pull down to refresh."))
@@ -81,11 +90,21 @@ private struct MediaHomeShelf: View {
         HStack {
           Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
           Spacer()
-          if shelf != .local, shelf != .resume || space.places.isEmpty {
+          if shelf == .rediscover {
             Button {
-              var query = request
-              query.limit = MediaPage.size
-              space.configure(query, on: .library)
+              Task { await feed.reload(request) }
+            } label: {
+              MusicUtilityLabel(
+                title: space.section == .books ? "Suggest another book" : "Shuffle photos",
+                symbol: "shuffle")
+            }.disabled(feed.phase == .opening)
+          } else if !request.sources.isEmpty {
+            NavigationLink(value: MediaGroup(title: title, request: allQuery)) {
+              Text("See all").font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }
+          } else if shelf != .local, shelf != .resume || space.places.isEmpty {
+            Button {
+              space.configure(allQuery, on: .library)
               showLibrary()
             } label: {
               Label("See all", systemImage: "chevron.right").labelStyle(.titleOnly)
@@ -94,12 +113,12 @@ private struct MediaHomeShelf: View {
               .accessibilityIdentifier("media-all-\(shelf)")
           }
         }.musicPagePadding()
-        if shelf == .newest, let featured = rows.first {
+        if featuredShelf, let featured = rows.first {
           MediaItemButton(item: featured, space: space, open: open) {
             MediaHighlight(item: featured, artwork: artwork)
           }.musicPagePadding()
         }
-        let rest = rows.dropFirst(shelf == .newest ? 1 : 0)
+        let rest = rows.dropFirst(featuredShelf ? 1 : 0)
         if !rest.isEmpty {
           ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
@@ -158,6 +177,7 @@ private struct MediaHighlight: View {
           }
           Text(item.title).font(.title2.bold()).lineLimit(3)
           Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+          if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
           if let overview = item.overview {
             Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
           }

@@ -73,6 +73,11 @@ struct CatalogBrowsePreferences: Equatable, Codable, Sendable {
   var years = CatalogYearRange.all
   var sorts: [MusicCategory: CatalogSort] = [:]
   var home: HomeLayout?
+  var lastSection: String?
+  var mediaMode: MediaMode {
+    get { lastSection.flatMap(MediaSection.init(rawValue:)).map(MediaMode.collection) ?? .music }
+    set { lastSection = newValue == .music ? nil : newValue.title }
+  }
   func options(for category: MusicCategory) -> CatalogBrowseOptions {
     let requested = sorts[category] ?? .title
     return CatalogBrowseOptions(

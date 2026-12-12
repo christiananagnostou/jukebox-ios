@@ -232,15 +232,17 @@ struct MusicSearchPage: View {
           title: "Search music",
           text: Binding(get: { model.searchText }, set: { if current() { model.updateSearchText($0) } }),
           focused: focused, isCurrent: current)
-        ScrollView(.horizontal) {
-          HStack(spacing: 4) {
-            filter(nil, current: current)
-            ForEach([MusicCategory.songs, .artists, .albums]) { category in
-              filter(category, current: current)
-            }
-          }.padding(.horizontal, 3).modifier(BrowseControlGlass())
-        }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
-          .modifier(MusicFocusDismissal(focused: focused, isCurrent: current))
+        if focused.wrappedValue || !model.searchText.isEmpty || model.searchCategory != nil {
+          ScrollView(.horizontal) {
+            HStack(spacing: 4) {
+              filter(nil, current: current)
+              ForEach([MusicCategory.songs, .artists, .albums]) { category in
+                filter(category, current: current)
+              }
+            }.padding(.horizontal, 3).modifier(BrowseControlGlass())
+          }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+            .modifier(MusicFocusDismissal(focused: focused, isCurrent: current))
+        }
       }
     }.musicPagePadding().padding(.vertical, 8)
       .background(reduceTransparency ? MusicUI.canvas : .clear)

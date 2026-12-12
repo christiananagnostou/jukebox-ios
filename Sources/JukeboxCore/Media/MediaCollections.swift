@@ -1,0 +1,122 @@
+import Foundation
+
+struct MediaFolder: Identifiable, Hashable, Sendable {
+  let id: String
+  let name: String
+  let parentID: String?
+  let library: MediaLibrary
+}
+
+struct PhotoFolders: Sendable {
+  let entries: [MediaFolder]
+  private let parents: [String: MediaFolder]
+  private let children: [String: [MediaFolder]]
+
+  init(_ folders: [MediaFolder] = []) {
+    var seen = Set<String>()
+    entries = folders.filter { seen.insert($0.id).inserted }.sorted {
+      $0.name.localizedStandardCompare($1.name) == .orderedAscending
+    }
+    let lookup = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+    parents = lookup
+    children = Dictionary(grouping: entries) { folder in
+      if let id = folder.parentID, let parent = lookup[id], parent.library == folder.library,
+        id != folder.id
+      {
+        return id
+      }
+      return folder.library.id
+    }
+  }
+
+  func children(of id: String) -> [MediaFolder] { children[id] ?? [] }
+
+  func path(to folder: MediaFolder) -> String {
+    var names = [String]()
+    var seen: Set<String> = [folder.id]
+    var parent = folder.parentID
+    while let id = parent, let item = parents[id], item.library == folder.library,
+      seen.insert(id).inserted
+    {
+      names.append(item.name)
+      parent = item.parentID
+    }
+    return ([folder.library.title] + names.reversed()).joined(separator: " › ")
+  }
+}
+
+extension MediaCatalogServing {
+  func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder] { [] }
+}
+
+struct CombinedPhotoPage {
+  var offsets: [String: Int] = [:]
+  private var counts: [String: Int] = [:]
+
+  mutating func load(
+    _ query: MediaQuery, service: any MediaCatalogServing, offset: Int
+  ) async throws -> MediaPage {
+    let roots = query.sources
+    guard roots.count <= 128, roots.contains(query.library), query.folder == nil,
+      roots.allSatisfy({ $0.section == .photos }), Set(roots.map(\.id)).count == roots.count
+    else { throw ClientError.invalidResponse }
+    let pending = roots.filter { offset == 0 || offsets[$0.id] != nil }
+    var pages: [String: MediaPage] = [:]
+    for start in stride(from: 0, to: pending.count, by: 4) {
+      try Task.checkCancellation()
+      try await withThrowingTaskGroup(of: (String, MediaPage).self) { group in
+        for root in pending.dropFirst(start).prefix(4) {
+          let cursor = offsets[root.id] ?? 0
+          var scoped = query
+          scoped.sources = []
+          scoped.library = root
+          group.addTask { [scoped] in
+            let page = try await service.mediaPage(scoped, offset: cursor)
+            guard page.items.allSatisfy({ $0.libraryID == root.id }),
+              page.next.map({ $0 > cursor && !page.items.isEmpty }) ?? true
+            else { throw ClientError.invalidResponse }
+            return (root.id, page)
+          }
+        }
+        for try await (id, result) in group { pages[id] = result }
+      }
+    }
+    let ordered = pending.compactMap { pages[$0.id]?.items }
+    var items: [LibraryMedia] = []
+    for index in 0..<(ordered.map(\.count).max() ?? 0) {
+      for rows in ordered where index < rows.count { items.append(rows[index]) }
+    }
+    for (id, page) in pages {
+      offsets[id] = page.next
+      counts[id] = page.total
+    }
+    let total =
+      counts.count == roots.count && counts.values.allSatisfy { (0...Int(Int32.max)).contains($0) }
+      ? counts.values.reduce(0, +) : nil
+    return MediaPage(items: items, next: offsets.isEmpty ? nil : offset + items.count, total: total)
+  }
+}
+
+struct PhotoScrub: Equatable, Sendable {
+  let level: Int
+  init(displacement: Double, width: Double) {
+    guard width > 0, width.isFinite, displacement.isFinite, abs(displacement) > 10 else {
+      level = 0
+      return
+    }
+    let fraction = min(1, abs(displacement) / max(1, width * 0.46))
+    level = (displacement > 0 ? 1 : -1) * max(1, Int((fraction * 8).rounded()))
+  }
+
+  var direction: Int { level.signum() }
+  var interval: Duration {
+    .milliseconds(550 / (1 + abs(level) * abs(level) / 6))
+  }
+
+  func next(in photos: PhotoSequence, after current: String?) -> String? {
+    guard direction != 0, let index = photos.index(of: current),
+      photos.images.indices.contains(index + direction)
+    else { return nil }
+    return photos.images[index + direction].id
+  }
+}

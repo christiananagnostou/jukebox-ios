@@ -257,6 +257,21 @@ struct Connection: Identifiable, Codable, Hashable, Sendable {
   let userID: String
   let username: String
   var serverInfo: JellyfinServerInfo? = nil
+
+  func menuDetail(in connections: [Connection]) -> String? {
+    let namesakes = connections.filter { $0.username == username }
+    guard namesakes.count > 1 else { return nil }
+    if let name = serverInfo?.name, namesakes.filter({ $0.serverInfo?.name == name }).count == 1 {
+      return name
+    }
+    let url = server.url
+    let host = (url.host ?? "") + (url.port.map { ":" + String($0) } ?? "")
+    let sameHost = namesakes.filter { $0.server.url.host == url.host && $0.server.url.port == url.port }
+    guard sameHost.count > 1 else { return host }
+    let path = sameHost.filter { $0.server.url.scheme == url.scheme }.count > 1 ? url.path : ""
+    return host + path + " · " + (url.scheme?.uppercased() ?? "")
+  }
+
   var id: String {
     SHA256.hash(data: Data((server.url.absoluteString + "\n" + userID).utf8)).map {
       String(format: "%02x", $0)

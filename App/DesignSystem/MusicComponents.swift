@@ -417,6 +417,8 @@ struct MediaPicker: View {
   let isCurrent: () -> Bool
   let search: () -> Void
   let select: (MediaMode) -> Void
+  var playerIsHidden: () -> Bool = { false }
+  var restorePlayer: () -> Void = {}
 
   var body: some View {
     MusicPopover(
@@ -430,6 +432,16 @@ struct MediaPicker: View {
         } label: {
           MusicMenuRow(title: option.title, symbol: symbol(option), selected: mode == option)
         }.accessibilityIdentifier("media-" + option.title)
+      }
+      if playerIsHidden() {
+        Divider()
+        Button {
+          guard current() else { return }
+          close()
+          restorePlayer()
+        } label: {
+          MusicMenuRow(title: "Show player", symbol: "play.circle", selected: false)
+        }.accessibilityIdentifier("restore-mini-player")
       }
     } label: {
       HStack(spacing: 6) {
@@ -525,7 +537,9 @@ struct MusicHeaderActions: ToolbarContent {
             } label: {
               Label(
                 account.username, systemImage: account.id == owner.account ? "checkmark" : "person")
-              Text(verbatim: account.server.url.absoluteString)
+              if let detail = account.menuDetail(in: store.connections) {
+                Text(verbatim: detail)
+              }
             }
             .accessibilityIdentifier("saved-connection-" + account.id)
           }

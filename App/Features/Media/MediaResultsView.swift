@@ -30,6 +30,11 @@ struct MediaResultsView: View {
           space.configure(query, on: page)
         }
       } else {
+        if page == .search, section == .photos, !request.text.isEmpty {
+          LazyVStack(alignment: .leading, spacing: 8) {
+            FolderLinks(space: space, parent: nil, search: request.text)
+          }.musicPagePadding()
+        }
         results
       }
     }
@@ -68,21 +73,24 @@ struct MediaResultsView: View {
           title: "Search \(section.rawValue.lowercased())", text: $space.searchText,
           focused: focused)
       }
-      HStack(spacing: 8) {
-        MediaLibraryName(
-          space: space, title: page == .search ? (discovering ? "Explore" : "Results") : "Library")
-        if !showingIndex, browser.query == request, let total = browser.total, total > 0 {
-          Text(total.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-            .lineLimit(1)
-        }
-        Spacer(minLength: 0)
-        if !discovering {
+      if !discovering {
+        HStack(spacing: 8) {
+          if page == .library {
+            MediaLibraryName(space: space, title: "Library")
+          } else {
+            Text("Results").font(.headline)
+          }
+          if !showingIndex, browser.query == request, let total = browser.total, total > 0 {
+            Text(total.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+              .lineLimit(1)
+          }
+          Spacer(minLength: 0)
           HStack(spacing: 0) {
-            if layout != .index { options }
+            if layout != .index, page == .library { options }
             MediaLayoutControl(layout: $layout, section: section, allowsIndex: page == .library)
           }.modifier(BrowseControlGlass())
-        }
-      }.frame(minHeight: 44)
+        }.frame(minHeight: 44)
+      }
       if request.filtered && !showingIndex {
         ScrollView(.horizontal) {
           HStack(spacing: 6) {
@@ -175,7 +183,13 @@ struct MediaResultsView: View {
           Button("Clear filters") { clearFilters() }
         }
       } else if page == .search {
-        ContentUnavailableView.search(text: request.text)
+        if section != .photos
+          || space.folders?.entries.contains(where: {
+            $0.name.localizedStandardContains(request.text)
+          }) != true
+        {
+          ContentUnavailableView.search(text: request.text)
+        }
       } else {
         ContentUnavailableView("Library empty", systemImage: section.symbol)
       }
@@ -257,7 +271,7 @@ struct MediaLayoutControl: View {
     case (.wall, .books): "Bookshelf"
     case (.wall, .games): "Compact"
     case (.index, .games): "Formats"
-    case (.index, .photos): "Years"
+    case (.index, .photos): "Folders and years"
     case (.index, _): "Years and genres"
     default: option.rawValue
     }

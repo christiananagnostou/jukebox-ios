@@ -204,7 +204,7 @@ actor LibraryStorage {
     var failure: Error?
     for url in [
       queueURL, progressPath(queueURL), try browsePath(account), try searchPath(account),
-      try recentPath(account), try mediaPath(account), catalogDirectory,
+      try recentPath(account), try mediaPath(account), try gamePath(account), catalogDirectory,
     ] {
       if memory != nil {
         memory![url] = nil
@@ -236,6 +236,30 @@ actor LibraryStorage {
     guard let data = try boundedData(url, maximum: 256_000) else { return MediaPreferences() }
     return try JSONDecoder().decode(MediaPreferences.self, from: data)
   }
+  private func gamePath(_ account: String) throws -> URL {
+    try path(account).deletingPathExtension().appendingPathExtension("games.json")
+  }
+
+  func gameCatalog(_ access: CatalogSnapshotAccess) throws -> GameCatalog? {
+    guard leases[access.account] == access.lease else { throw CancellationError() }
+    let data = try boundedData(gamePath(access.account), maximum: GameCatalog.maximumBytes)
+    return try data.map(GameCatalog.parse)
+  }
+
+  func saveGameCatalog(_ catalog: GameCatalog?, access: CatalogSnapshotAccess) throws {
+    guard leases[access.account] == access.lease else { throw CancellationError() }
+    let url = try gamePath(access.account)
+    if let catalog {
+      let data = try JSONEncoder().encode(catalog)
+      guard data.count <= GameCatalog.maximumBytes else { throw ClientError.invalidResponse }
+      try writeData(data, to: url)
+    } else if memory != nil {
+      memory?[url] = nil
+    } else if FileManager.default.fileExists(atPath: url.path) {
+      try FileManager.default.removeItem(at: url)
+    }
+  }
+
   func gamesFolder(_ access: CatalogSnapshotAccess) throws -> Data? {
     try mediaPreferences(access).folder
   }

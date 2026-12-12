@@ -37,6 +37,16 @@ extension MediaSection {
   var aspect: CGFloat { self == .photos || self == .games ? 1 : 2.0 / 3.0 }
 }
 
+struct MediaRating: View {
+  let rating: Double
+
+  var body: some View {
+    Label(rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
+      .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      .accessibilityLabel("Rating \(rating.formatted()) out of 10")
+  }
+}
+
 struct MediaTile: View {
   let item: LibraryMedia
   let space: MediaSpace
@@ -93,19 +103,20 @@ struct MediaTile: View {
   private var title: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(item.title).font(layout == .list ? .headline : MusicType.control)
-        .lineLimit(type.isAccessibilitySize ? nil : 2)
+        .lineLimit(2, reservesSpace: section == .books && layout != .list)
+        .fixedSize(horizontal: false, vertical: true)
       if !item.subtitle.isEmpty {
         Text(item.subtitle).font(MusicType.secondary).foregroundStyle(.secondary).lineLimit(2)
       }
       if item.kind == .book, let position, position > 0 && position < Double(Int.max) {
         Text("Page \(Int(position) + 1)").font(.caption.weight(.medium)).foregroundStyle(
           MusicUI.tint)
-      } else if layout == .list {
+      } else if layout == .list || item.rating != nil {
         HStack {
           if let rating = item.rating, rating > 0 {
-            Label(rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
+            MediaRating(rating: rating)
           }
-          if let genre = item.genres.first { Text(genre).lineLimit(1) }
+          if layout == .list, let genre = item.genres.first { Text(genre).lineLimit(1) }
         }.font(.caption).foregroundStyle(.secondary)
       }
     }.multilineTextAlignment(.leading)

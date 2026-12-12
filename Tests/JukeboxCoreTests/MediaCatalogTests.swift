@@ -478,8 +478,160 @@ import XCTest
       }
     }
     XCTAssertEqual(space.homeRows(.resume).map(\.id), ["sound"])
-    XCTAssertEqual(space.homeRows(.newest).map(\.id), ["coast"])
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["coast"])
+    XCTAssertTrue(space.homeRows(.newest).isEmpty)
     XCTAssertTrue(space.homeRows(.recordings).isEmpty)
     XCTAssertEqual(space.shelves[.newest]?.items.count, 2)
+  }
+
+  func testRestoresLastMediaModePerAccountWithoutChangingMusicPreferences() async throws {
+    let storage = LibraryStorage()
+    let account = String(repeating: "a", count: 64)
+    let lease = await storage.lease(account: account)
+    var prefs = CatalogBrowsePreferences()
+    prefs.favoritesOnly = true
+    for (index, section) in MediaSection.allCases.enumerated() {
+      prefs.mediaMode = .collection(section)
+      try await storage.saveCatalogPreferencesIfCurrent(
+        prefs, account: account, lease: lease, revision: UInt64(index + 1))
+      let saved = try await storage.catalogPreferences(account: account)
+      XCTAssertEqual(saved.mediaMode, .collection(section))
+      XCTAssertTrue(saved.favoritesOnly)
+    }
+    let first = try await storage.catalogPreferences(account: String(repeating: "b", count: 64))
+    XCTAssertEqual(first.mediaMode, .music)
+    prefs.lastSection = "Unrecognized"
+    XCTAssertEqual(prefs.mediaMode, .music)
+    prefs.mediaMode = .music
+    XCTAssertNil(prefs.lastSection)
+  }
+
+  func testPhotoRootsShareHomeAndSearchButKeepLibraryAndEditsScoped() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
+    let space = MediaSpace(section: .photos, service: fixture)
+    await space.open()
+    let library = try XCTUnwrap(space.request(for: .library))
+    let home = try XCTUnwrap(space.homeQuery(.newest))
+    XCTAssertTrue(library.sources.isEmpty)
+    XCTAssertEqual(home.sources.count, 2)
+    await space.shelves[.newest]?.prepare(home)
+    XCTAssertEqual(space.homeRows(.newest).map(\.id), ["sea", "print", "light", "sunrise"])
+    space.searchText = "print"
+    await space.search.prepare(try XCTUnwrap(space.request(for: .search)))
+    XCTAssertEqual(space.search.items.map(\.id), ["print"])
+    let scan = try XCTUnwrap(space.search.items.first)
+    XCTAssertEqual(scan.libraryID, "scans")
+    await space.toggle(.favorite, on: scan)
+    XCTAssertTrue(space.has(.favorite, on: scan))
+    await space.library.prepare(library)
+    XCTAssertFalse(space.library.items.contains { $0.id == scan.id })
+    var request = home
+    request.limit = 1
+    let feed = try XCTUnwrap(space.shelves[.newest])
+    await feed.prepare(request)
+    XCTAssertEqual(feed.items.map(\.id), ["sea", "print"])
+    let page = try XCTUnwrap(feed.pendingPhotoPage(near: "sea"))
+    XCTAssertEqual(feed.pendingPhotoPage(near: "print"), page)
+    await feed.more()
+    XCTAssertNotEqual(feed.pendingPhotoPage(near: "print"), page)
+    await feed.more()
+    XCTAssertEqual(feed.items.map(\.id), ["sea", "print", "light", "sunrise"])
+    XCTAssertNil(feed.nextOffset)
+    XCTAssertNil(feed.pendingPhotoPage(near: "sunrise"))
+  }
+
+  func testScopedYearsFallbackAndPhotoFolderHierarchyUseStockEndpoints() async throws {
+    let folders = [
+      ["Id": "parent", "Name": "Trips", "ParentId": "pics", "Type": "Folder"],
+      ["Id": "child", "Name": "Coast", "ParentId": "parent", "Type": "PhotoAlbum"],
+    ]
+    let http = ScriptedHTTP([
+      (200, views), (200, ["Genres": []]), (200, ["Years": [1971, 2021]]),
+      (200, ["Items": folders]),
+      (200, ["Items": [["Id": "abc", "Name": "View", "Type": "Photo"]]]),
+    ])
+    let space = MediaSpace(section: .photos, service: try client(http))
+    await space.open()
+    await space.loadIndex()
+    XCTAssertEqual(space.index?.years, [2021, 1971])
+    await space.loadFolders()
+    let tree = try XCTUnwrap(space.folders)
+    XCTAssertEqual(tree.children(of: "pics").map(\.id), ["parent"])
+    let folder = try XCTUnwrap(tree.children(of: "parent").first)
+    XCTAssertEqual(tree.path(to: folder), "Photos › Trips")
+    var query = try XCTUnwrap(space.libraryOptions)
+    query.folder = folder
+    await space.library.prepare(query)
+    XCTAssertEqual(space.library.items.first?.libraryID, "pics")
+    let requests = await http.requests
+    XCTAssertEqual(
+      requests.compactMap { $0.url?.lastPathComponent },
+      ["UserViews", "Filters2", "Filters", "Items", "Items"])
+    let url = try XCTUnwrap(requests.last?.url)
+    let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+    XCTAssertEqual(params?.first { $0.name == "ParentId" }?.value, "child")
+  }
+
+  func testFilmstripStopsAtEdgesAndSpeedsUpWithDistance() {
+    var sequence = PhotoSequence()
+    sequence.append(["a", "b", "c"].map { LibraryMedia(id: $0, title: $0, kind: .photo) })
+    let still = PhotoScrub(displacement: 9, width: 360)
+    let slow = PhotoScrub(displacement: 14, width: 360)
+    let fast = PhotoScrub(displacement: -180, width: 360)
+    XCTAssertNil(still.next(in: sequence, after: "b"))
+    XCTAssertEqual(slow.next(in: sequence, after: "b"), "c")
+    XCTAssertNil(slow.next(in: sequence, after: "c"))
+    XCTAssertEqual(fast.next(in: sequence, after: "b"), "a")
+    XCTAssertNil(fast.next(in: sequence, after: "a"))
+    XCTAssertLessThan(fast.interval, slow.interval)
+    XCTAssertEqual(PhotoScrub(displacement: .infinity, width: 0).direction, 0)
+  }
+
+  func testRemovingProgressSuppressesServerResumeWithoutMarkingWatched() async throws {
+    let space = MediaSpace(
+      section: .books, service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))
+    await space.open()
+    let request = try XCTUnwrap(space.homeQuery(.resume))
+    await space.shelves[.resume]?.prepare(request)
+    let title = try XCTUnwrap(space.homeRows(.resume).first)
+    space.setLocalPosition(0, for: title)
+    XCTAssertTrue(space.homeRows(.resume).isEmpty)
+    XCTAssertNil(space.homeQuery(.local))
+    XCTAssertFalse(space.has(.played, on: title))
+  }
+
+  func testCatalogContainsNoLocalLaunchURLsAndIsRemovedWithItsAccount() async throws {
+    let entry = GameCatalog.Entry(
+      title: "Cloud Relay", system: "Console", format: "iso", bytes: 1024)
+    let encoder = JSONEncoder()
+    let catalog = try GameCatalog.parse(
+      encoder.encode(GameCatalog(version: 1, games: [entry, entry])))
+    let files = catalog.directory.games
+    XCTAssertNil(files.first?.url)
+    XCTAssertEqual(Set(files.map(\.id)).count, 2)
+    XCTAssertThrowsError(
+      try GameCatalog.parse(encoder.encode(GameCatalog(version: 9, games: [entry]))))
+    let invalid = GameCatalog.Entry(title: "../title", system: "", format: "iso", bytes: 10)
+    XCTAssertThrowsError(
+      try GameCatalog.parse(encoder.encode(GameCatalog(version: 1, games: [invalid]))))
+    let storage = LibraryStorage()
+    let account = String(repeating: "d", count: 64)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: account, lease: await storage.lease(account: account))
+    try await storage.saveGameCatalog(catalog, access: access)
+    let saved = try await storage.gameCatalog(access)
+    XCTAssertEqual(saved?.directory.games.count, 2)
+    try await storage.erase(account: account)
+    let after = try await storage.gameCatalog(access)
+    XCTAssertNil(after)
+  }
+
+  func testProfileMenuOnlyDisambiguatesNamesakes() throws {
+    let primary = Connection(
+      server: try ServerAddress("https://example.invalid/library"), userID: "a", username: "Demo")
+    let other = Connection(
+      server: try ServerAddress("https://other.invalid/library"), userID: "b", username: "Demo")
+    XCTAssertNil(primary.menuDetail(in: [primary]))
+    XCTAssertEqual(primary.menuDetail(in: [primary, other]), "example.invalid")
   }
 }

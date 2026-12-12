@@ -146,8 +146,8 @@ import Observation
         }
         if item.kind == .audioBook {
           self.bookRemote = AudiobookRemote(player: self.player, item: nativeItem, book: item)
+          self.player.play()
         }
-        self.player.play()
       }
     }
     try await Task.sleep(for: .seconds(20))

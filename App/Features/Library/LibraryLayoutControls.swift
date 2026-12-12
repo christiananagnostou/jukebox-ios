@@ -46,9 +46,6 @@ struct LibraryLayoutMenu: View {
           }
         }
       }
-      if current == .timeline {
-        Section { Toggle("Favorites only", isOn: $browser.timelineFavoritesOnly) }
-      }
     } label: {
       MusicUtilityLabel(title: "Library view", symbol: current.symbol)
     }.accessibilityLabel("Library view").accessibilityValue(current.title)

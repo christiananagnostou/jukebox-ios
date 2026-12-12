@@ -1,7 +1,7 @@
 import unittest
 from uuid import uuid4
 
-from tools.ui_test import SUITES, ROOT, destination, verify
+from tools.ui_test import SUITES, ROOT, destination, diagnostic, verify
 
 
 class SimulatorTests(unittest.TestCase):
@@ -28,6 +28,12 @@ class SimulatorTests(unittest.TestCase):
         for actual in ([], [case, case], [dict(case, result="Skipped")], [dict(case, name="other()")]):
             with self.assertRaises(RuntimeError):
                 verify(actual, ["first"])
+
+    def test_reports_failing_assertions_and_skips_build_noise(self):
+        self.assertTrue(diagnostic("JukeboxUITests.swift:47: error: assertion failed"))
+        self.assertTrue(diagnostic("Test Case 'Queue test' passed"))
+        self.assertFalse(diagnostic("CompileSwift normal arm64"))
+        self.assertFalse(diagnostic("    t =   2.0s     Tap the button"))
 
     def test_suites_match_the_test_target(self):
         source = (ROOT / "UITests/JukeboxUITests.swift").read_text()

@@ -30,6 +30,10 @@ In Library, choose Albums or Artists and open the **Library view** menu next to 
 
 **Timeline** places every album on one horizontal release calendar. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Use the arrows to skip to the next year with releases. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. Choose **Favorites only** in the view menu to narrow the timeline. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
 
+## Playing next
+
+In Now Playing, open **Queue** to find songs by title, artist or album. Selecting a result returns you to its position in the queue. The crosshair returns to the current song. Touch and hold an entry to move it next or remove it. Each repeat has its own position. Editing the queue leaves the source playlist unchanged.
+
 ## Playlists
 
 Jukebox uses your signed-in account’s playlist permissions. It can create private playlists, edit songs and their order, change covers, and manage sharing on playlists you own. A shared editor can make the changes Jellyfin permits.
@@ -44,7 +48,7 @@ For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fi
 
 For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
 
-GitHub Actions runs the Core suite on macOS for pull requests and pushes to `main`. Native UI checks run on an iPhone simulator. Use `python3 -B -m tools.ui_test library media` for both suites, or pass just the suite you changed. Add `--simulator` with a simulator UUID to reuse a specific device. Run `swift test --jobs 1` locally and `python3 -B -m tools.add_source --check` to check Xcode source membership. The JukeboxUITests target exercises the native interface with invented music.
+GitHub Actions runs the Core suite on macOS for pull requests and pushes to `main`. Native UI checks run on an iPhone simulator. Use `python3 -B -m tools.ui_test library media player` for all three suites, or pass just the suite you changed. Add `--simulator` with a simulator UUID to reuse a specific device. Run `swift test --jobs 1` locally and `python3 -B -m tools.add_source --check` to check Xcode source membership. The JukeboxUITests target exercises the native interface with invented music.
 
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
 

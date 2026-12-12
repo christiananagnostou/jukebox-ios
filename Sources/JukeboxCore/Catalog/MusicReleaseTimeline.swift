@@ -13,6 +13,8 @@ final class MusicReleaseTimeline: Sendable {
   private let locations: [String: (period: Period, index: Int)]
   let range: ClosedRange<Int>?
   let populated: [Period]
+  let histogram: [Double]
+  private let stops: [Int]
   let artistSpans: [String: ClosedRange<Int>]
 
   init(_ records: some Sequence<MusicItem>) throws {
@@ -42,6 +44,16 @@ final class MusicReleaseTimeline: Sendable {
     let years = groups.keys.compactMap(\.year).sorted()
     range = years.first.flatMap { first in years.last.map { first...$0 } }
     populated = years.map(Period.year) + (groups[.undated] == nil ? [] : [.undated])
+    let firstYear = years.first ?? 0
+    let yearCount = range?.count ?? 0
+    let total = yearCount + (groups[.undated] == nil ? 0 : 1)
+    stops = populated.map { $0.year.map { $0 - firstYear } ?? yearCount }
+    var bins = Array(repeating: 0, count: min(total, 80))
+    for (period, stop) in zip(populated, stops) {
+      bins[stop * bins.count / total] += groups[period]?.count ?? 0
+    }
+    let maximum = Double(bins.max() ?? 1)
+    histogram = bins.map { (Double($0) / maximum).squareRoot() }
     self.groups = groups
     self.locations = locations
     artistSpans = spans
@@ -78,6 +90,20 @@ final class MusicReleaseTimeline: Sendable {
 
   func year(at position: Double) -> Double? {
     range.map { min(Double($0.upperBound), Double($0.lowerBound) + max(0, position)) }
+  }
+
+  func nearestRelease(at fraction: Double) -> Period? {
+    guard !stops.isEmpty, fraction.isFinite else { return nil }
+    let position = max(0, min(1, fraction)) * Double(count - 1)
+    var low = 0
+    var high = stops.count
+    while low < high {
+      let middle = (low + high) / 2
+      if Double(stops[middle]) < position { low = middle + 1 } else { high = middle }
+    }
+    if low == 0 { return populated.first }
+    if low == stops.count { return populated.last }
+    return populated[position - Double(stops[low - 1]) < Double(stops[low]) - position ? low - 1 : low]
   }
 
   func adjacentRelease(to period: Period, forward: Bool) -> Period? {

@@ -4,12 +4,21 @@ import XCTest
 extension JukeboxUITests {
   @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
     let picker = app.buttons["media-picker"]
-    XCTAssertTrue(picker.waitForExistence(timeout: 20), "Cold launch did not reach the media picker")
+    XCTAssertTrue(
+      picker.waitForExistence(timeout: 20), "Cold launch did not reach the media picker")
     picker.tap()
     let choice = app.buttons["media-" + title]
     XCTAssertTrue(choice.waitForExistence(timeout: 3))
+    if title == "Books", app.tabBars.buttons["Search"].isSelected {
+      capture("media-menu", app: app)
+    }
     choice.tap()
-    XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 6))
+    let active = app.buttons.matching(
+      NSPredicate(
+        format: "identifier == 'media-picker' AND value == %@", title)
+    ).firstMatch
+    XCTAssertTrue(active.waitForExistence(timeout: 6))
+    XCTAssertFalse(app.navigationBars.buttons["Back"].exists)
   }
 
   @MainActor func testMovieStartsAndReturnsToMusic() throws {
@@ -21,16 +30,18 @@ extension JukeboxUITests {
     movie.tap()
     let play = app.buttons["media-play"]
     XCTAssertTrue(play.waitForExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["media-picker"].exists)
     capture("movie-detail", app: app)
     play.tap()
-    XCTAssertTrue(app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
     capture("movie-playing", app: app)
     app.buttons["media-close"].tap()
     XCTAssertTrue(play.waitForExistence(timeout: 3))
-    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(movie.waitForExistence(timeout: 4))
-    app.navigationBars.buttons.element(boundBy: 0).tap()
-    XCTAssertTrue(app.buttons["media-picker"].waitForExistence(timeout: 4))
+    openCollection("Music", app: app)
+    XCTAssertTrue(app.buttons["home-customize"].waitForExistence(timeout: 4))
   }
 
   @MainActor func testPhotoPagingAndGamesFolderChoice() throws {
@@ -54,7 +65,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.navigationBars["Morning"].waitForExistence(timeout: 5))
     XCTAssertTrue(next.isSelected)
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 5))
-    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
     let library = app.buttons["media-library"]
     XCTAssertTrue(library.waitForExistence(timeout: 4))
@@ -64,7 +75,6 @@ extension JukeboxUITests {
     scans.tap()
     XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 4))
     XCTAssertFalse(photo.exists)
-    app.navigationBars.buttons.element(boundBy: 0).tap()
     openCollection("Games", app: app)
     XCTAssertTrue(app.buttons["games-choose"].waitForExistence(timeout: 5))
     capture("games-folder", app: app)
@@ -72,13 +82,16 @@ extension JukeboxUITests {
     let folder = app.buttons["Console"].firstMatch
     XCTAssertTrue(folder.waitForExistence(timeout: 5))
     folder.tap()
-    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cloud Relay")).firstMatch
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cloud Relay"))
+      .firstMatch
     XCTAssertTrue(game.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["media-picker"].exists)
     capture("games-shelf", app: app)
     game.tap()
     let close = app.buttons["game-close"]
     XCTAssertTrue(close.waitForExistence(timeout: 4))
-    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "M3U")).firstMatch.exists)
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "M3U")).firstMatch.exists)
     capture("games-file", app: app)
     close.tap()
     XCTAssertTrue(game.waitForExistence(timeout: 4))
@@ -114,7 +127,7 @@ extension JukeboxUITests {
     capture("book-match", app: app)
     second.tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
-    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
   }
 
@@ -129,7 +142,8 @@ extension JukeboxUITests {
     XCTAssertEqual(listen.label, "Resume at 0:06")
     capture("audiobook-resume", app: app)
     listen.tap()
-    XCTAssertTrue(app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
     let pause = app.buttons["book-toggle"]
     XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 10), "Audio did not start")
     pause.tap()
@@ -152,5 +166,160 @@ extension JukeboxUITests {
     capture("audiobook-playing", app: app)
     app.buttons["media-close"].tap()
     XCTAssertTrue(listen.waitForExistence(timeout: 3))
+  }
+
+  @MainActor private func chooseMediaLayout(_ choice: String, in app: XCUIApplication) {
+    let control = app.buttons["media-layout"]
+    XCTAssertTrue(control.waitForExistence(timeout: 5))
+    control.tap()
+    let option = app.buttons[choice].firstMatch
+    XCTAssertTrue(option.waitForExistence(timeout: 4))
+    option.tap()
+    XCTAssertEqual(control.value as? String, choice)
+  }
+
+  @MainActor func testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    openCollection("Movies", app: app)
+    let title = app.buttons["media-item-tide"]
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons.matching(identifier: "media-item-tide").count, 1)
+    app.tabBars.buttons["Library"].tap()
+    chooseMediaLayout("Poster wall", in: app)
+    XCTAssertTrue(title.waitForExistence(timeout: 4))
+    capture("poster-wall", app: app)
+    openCollection("Photos", app: app)
+    XCTAssertTrue(app.tabBars.buttons["Library"].isSelected)
+    chooseMediaLayout("Contact sheet", in: app)
+    XCTAssertTrue(app.buttons["media-item-light"].waitForExistence(timeout: 4))
+    capture("contact-sheet", app: app)
+    let sheet = app.scrollViews["media-results"]
+    let mode = app.buttons["media-layout"]
+    let cover = app.buttons["media-item-light"]
+    let width = cover.frame.width
+    sheet.pinch(withScale: 1.7, velocity: 2)
+    XCTAssertEqual(mode.value as? String, "Grid")
+    XCTAssertGreaterThan(cover.frame.width, width)
+    capture("photo-covers", app: app)
+    sheet.pinch(withScale: 0.55, velocity: -2)
+    XCTAssertEqual(mode.value as? String, "Contact sheet")
+    XCTAssertEqual(cover.frame.width, width, accuracy: 1)
+    openCollection("Movies", app: app)
+    XCTAssertTrue(app.tabBars.buttons["Library"].isSelected)
+    XCTAssertEqual(app.buttons["media-layout"].value as? String, "Poster wall")
+    app.tabBars.buttons["Search"].tap()
+    let field = app.textFields["global-search-field"]
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    field.tap()
+    field.typeText("Tide")
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["media-item-alps"].exists)
+    capture("film-search", app: app)
+    openCollection("Books", app: app)
+    XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    XCTAssertNotEqual(field.value as? String, "Tide")
+    XCTAssertFalse(title.exists)
+    field.tap()
+    field.typeText("shores")
+    XCTAssertTrue(app.buttons["media-item-coast"].waitForExistence(timeout: 4))
+    openCollection("Movies", app: app)
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    XCTAssertEqual(field.value as? String, "Tide")
+    title.tap()
+    XCTAssertTrue(app.buttons["media-play"].waitForExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["media-picker"].exists)
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    XCTAssertEqual(field.value as? String, "Tide")
+    XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
+    openCollection("Music", app: app)
+    XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)
+    XCTAssertFalse(title.exists)
+  }
+
+  @MainActor func testMediaOverviewNarrowsLibraryAndChangesFavorite() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    openCollection("Movies", app: app)
+    app.tabBars.buttons["Library"].tap()
+    chooseMediaLayout("Years and genres", in: app)
+    let year = app.buttons["media-year-1996"]
+    XCTAssertTrue(year.waitForExistence(timeout: 5))
+    capture("movie-overview", app: app)
+    year.tap()
+    let result = app.buttons["media-item-alps"]
+    XCTAssertTrue(result.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["media-item-tide"].exists)
+    result.tap()
+    let favorite = app.buttons["media-favorite"]
+    XCTAssertTrue(favorite.waitForExistence(timeout: 5))
+    XCTAssertTrue(favorite.wait(for: \.label, toEqual: "Remove from favorites", timeout: 3))
+    let watched = app.buttons["media-watched"]
+    XCTAssertTrue(watched.wait(for: \.label, toEqual: "Mark unwatched", timeout: 3))
+    watched.tap()
+    XCTAssertTrue(watched.wait(for: \.label, toEqual: "Mark watched", timeout: 4))
+    favorite.tap()
+    XCTAssertTrue(favorite.wait(for: \.label, toEqual: "Add to favorites", timeout: 4))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(result.waitForExistence(timeout: 4))
+    app.buttons["Remove 1996 filter"].tap()
+    XCTAssertTrue(app.buttons["media-item-tide"].waitForExistence(timeout: 4))
+    chooseMediaLayout("List", in: app)
+    capture("movie-list", app: app)
+    result.tap()
+    XCTAssertTrue(app.buttons["media-play"].waitForExistence(timeout: 4))
+    app.tabBars.buttons["Home"].tap()
+    let all = app.buttons["media-all-newest"]
+    XCTAssertTrue(all.waitForExistence(timeout: 5))
+    all.tap()
+    XCTAssertTrue(app.tabBars.buttons["Library"].isSelected)
+    XCTAssertTrue(app.buttons["media-item-tide"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["media-play"].exists)
+    app.tabBars.buttons["Search"].tap()
+    let genre = app.buttons["media-genre-Drama"]
+    XCTAssertTrue(genre.waitForExistence(timeout: 4))
+    genre.tap()
+    XCTAssertTrue(result.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["media-item-sand"].waitForExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["media-item-tide"].exists)
+  }
+
+  @MainActor func testGameCollectionHasSeparateSearchAndFormatViews() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    openCollection("Games", app: app)
+    let sample = app.buttons["games-sample"]
+    XCTAssertTrue(sample.waitForExistence(timeout: 4))
+    sample.tap()
+    let folder = app.buttons["Console"].firstMatch
+    XCTAssertTrue(folder.waitForExistence(timeout: 5))
+    capture("games-home", app: app)
+    app.tabBars.buttons["Search"].tap()
+    let field = app.textFields["global-search-field"]
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    field.tap()
+    field.typeText("Cloud")
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cloud Relay"))
+      .firstMatch
+    XCTAssertFalse(game.exists)
+    let recursive = app.switches["Include subfolders"].firstMatch
+    XCTAssertTrue(recursive.waitForExistence(timeout: 4))
+    recursive.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    XCTAssertTrue(game.waitForExistence(timeout: 5))
+    game.tap()
+    let close = app.buttons["game-close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 5))
+    close.tap()
+    app.tabBars.buttons["Library"].tap()
+    chooseMediaLayout("Formats", in: app)
+    let format = app.buttons["games-format-M3U"]
+    XCTAssertTrue(format.waitForExistence(timeout: 4))
+    format.tap()
+    XCTAssertTrue(
+      app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Drift Circuit"))
+        .firstMatch.waitForExistence(timeout: 4))
+    XCTAssertFalse(game.exists)
+    app.tabBars.buttons["Search"].tap()
+    XCTAssertTrue(game.waitForExistence(timeout: 5))
+    XCTAssertEqual(field.value as? String, "Cloud")
   }
 }

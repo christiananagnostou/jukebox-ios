@@ -11,44 +11,104 @@ extension FixtureCatalog: MediaCatalogServing {
     return [MediaLibrary(id: "demo", title: "Sample \(section.rawValue)", section: section)]
   }
 
+  func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex {
+    let items = samples(library)
+    return MediaIndex(
+      years: items.compactMap(\.year),
+      genres: items.flatMap(\.genres).map { .init(id: $0, name: $0) })
+  }
+
+  func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
+    async throws
+  {
+    guard mark.allows(item.kind), samples(library).contains(where: { $0.id == item.id }) else {
+      throw ClientError.forbidden
+    }
+    await (mark == .favorite ? favorites : played).set(item.id, value)
+  }
+
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
-    guard offset == 0 else { return MediaPage(items: [], next: nil) }
+    let marked = await favorites.snapshot()
+    let watched = await played.snapshot()
+    let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    var items = samples(query.library).compactMap { sample -> LibraryMedia? in
+      var item = sample
+      item.libraryID = query.library.id
+      item.favorite = marked[item.id] ?? item.favorite
+      item.played = watched[item.id] ?? item.played
+      guard query.kinds.contains(item.kind),
+        query.ids.isEmpty || query.ids.contains(item.id),
+        !query.favorites || item.favorite, query.year == nil || query.year == item.year,
+        query.genre.map({ item.genres.contains($0.name) }) ?? true,
+        text.isEmpty || item.title.localizedStandardContains(text)
+      else { return nil }
+      switch query.playback {
+      case .any: break
+      case .played: if !item.played { return nil }
+      case .unplayed: if item.played { return nil }
+      case .resume: if item.resume == 0 { return nil }
+      }
+      return item
+    }
+    switch query.sort {
+    case .title: items.sort { $0.title < $1.title }
+    case .released: items.sort { ($0.year ?? 0) > ($1.year ?? 0) }
+    case .rating: items.sort { ($0.rating ?? 0) > ($1.rating ?? 0) }
+    case .time: items.sort { ($0.duration ?? 0) < ($1.duration ?? 0) }
+    case .recent, .newest: break
+    }
+    let page = Array(items.dropFirst(offset).prefix(query.limit))
+    let end = offset + page.count
+    return MediaPage(items: page, next: end < items.count ? end : nil, total: items.count)
+  }
+
+  private func samples(_ library: MediaLibrary) -> [LibraryMedia] {
     var items: [LibraryMedia]
-    switch query.library.section {
+    switch library.section {
     case .movies:
       items = [
         LibraryMedia(
           id: "tide", title: "The Turning Tide", kind: .movie, year: 2026,
           duration: 6, overview: "A short study of light moving over water.",
-          imageTag: "square", format: "mp4")
+          imageTag: "wide", format: "mp4", genres: ["Documentary"], rating: 8.3),
+        LibraryMedia(
+          id: "alps", title: "Out of the Blue", kind: .movie, year: 1996,
+          duration: 6, imageTag: "portrait", format: "mp4", favorite: true, played: true,
+          genres: ["Drama"]),
+        LibraryMedia(
+          id: "sand", title: "Sand and Sky", kind: .movie, year: 2008,
+          duration: 6, imageTag: "square", format: "mp4", genres: ["Drama"]),
+        LibraryMedia(
+          id: "island", title: "The Island", kind: .movie, year: 1998,
+          duration: 6, imageTag: "wide", format: "mp4", favorite: true, genres: ["Documentary"]),
       ]
     case .books:
       items = [
         LibraryMedia(
           id: "coast", title: "On distant shores", kind: .book,
-          imageTag: "square", format: "pdf", authors: ["A. Rowan"]),
+          imageTag: "square", format: "pdf", authors: ["A. Rowan"], genres: ["Travel"]),
         LibraryMedia(
           id: "sound", title: "A field recording", kind: .audioBook,
           duration: 18, imageTag: "portrait", format: "wav", resume: 6),
       ]
     case .photos:
       items = [
-        LibraryMedia(id: "light", title: "Last light", kind: .photo, imageTag: "square"),
-        LibraryMedia(id: "sunrise", title: "Morning", kind: .photo, imageTag: "portrait"),
-        LibraryMedia(id: "sea", title: "Breakwater", kind: .photo, imageTag: "wide"),
+        LibraryMedia(id: "sea", title: "Breakwater", kind: .photo, year: 2025, imageTag: "wide"),
+        LibraryMedia(
+          id: "light", title: "Last light", kind: .photo, year: 2024, imageTag: "square",
+          favorite: true),
+        LibraryMedia(
+          id: "sunrise", title: "Morning", kind: .photo, year: 2023, imageTag: "portrait"),
       ]
-      if query.library.id == "scans" {
-        items = [LibraryMedia(id: "print", title: "Print study", kind: .photo, imageTag: "portrait")]
+      if library.id == "scans" {
+        items = [
+          LibraryMedia(id: "print", title: "Print study", kind: .photo, imageTag: "portrait")
+        ]
       }
     case .games:
       items = []
     }
-    if query.favorites { items = Array(items.prefix(1)) }
-    if !query.text.isEmpty {
-      items = items.filter { $0.title.localizedStandardContains(query.text) }
-    }
-    if query.sort == .title { items.sort { $0.title < $1.title } }
-    return MediaPage(items: items, next: nil)
+    return items
   }
 
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data {

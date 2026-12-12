@@ -296,4 +296,26 @@ final class MusicTimelineTests: XCTestCase {
     await model.prepareTimeline()
     XCTAssertEqual(model.timelineCollage, MusicTimelineCollage(period: period, albumID: "a"))
   }
+
+  func testReleaseOverviewKeepsTheFullRangeAndSnapsToRealReleases() throws {
+    let empty = try MusicReleaseTimeline([MusicItem]())
+    XCTAssertNil(empty.nearestRelease(at: 0.5))
+    XCTAssertTrue(empty.histogram.isEmpty)
+    var records: [MusicItem] = []
+    for year in [1900, 1910, 2020, 2020] {
+      var album = item(String(records.count), artists: [])
+      album.details = MusicDetails(year: year)
+      records.append(album)
+    }
+    let timeline = try MusicReleaseTimeline(records)
+    XCTAssertEqual(timeline.histogram.count, 80)
+    XCTAssertEqual(timeline.histogram.last, 1)
+    XCTAssertEqual(timeline.nearestRelease(at: -1), .year(1900))
+    XCTAssertEqual(timeline.nearestRelease(at: 0.25), .year(1910))
+    XCTAssertEqual(timeline.nearestRelease(at: 0.9), .year(2020))
+    XCTAssertEqual(timeline.nearestRelease(at: 2), .year(2020))
+    XCTAssertNil(timeline.nearestRelease(at: .nan))
+    let undated = try MusicReleaseTimeline([item("single", artists: [])])
+    XCTAssertEqual(undated.nearestRelease(at: 0.5), .undated)
+  }
 }

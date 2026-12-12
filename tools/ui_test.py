@@ -18,6 +18,7 @@ SUITES = {
         "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
     ),
     "library": (
+        "testOverviewScrubsAcrossGapsWithoutChangingZoom",
         "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
         "testLibraryTimelineControlsStayAboveTheMiniPlayer",
         "testTimelineReturnsToTheSameScrolledAlbumList",
@@ -35,6 +36,9 @@ SUITES = {
         "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
     ),
     "media": (
+        "testGameCollectionHasSeparateSearchAndFormatViews",
+        "testMediaOverviewNarrowsLibraryAndChangesFavorite",
+        "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches",
         "testMovieStartsAndReturnsToMusic",
         "testPhotoPagingAndGamesFolderChoice",
         "testPDFReaderFollowsPageNavigation",

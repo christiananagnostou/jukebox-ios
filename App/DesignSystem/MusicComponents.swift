@@ -200,6 +200,33 @@ struct MusicDismissLabel: View {
   }
 }
 
+struct MediaSearchField: View {
+  let title: String
+  @Binding var text: String
+  let focused: FocusState<Bool>.Binding
+  var isCurrent: () -> Bool = { true }
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+      TextField(title, text: $text)
+        .font(MusicType.primary).frame(minHeight: MusicUI.target)
+        .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+        .onSubmit { if isCurrent() { focused.wrappedValue = false } }.focused(focused)
+        .accessibilityIdentifier("global-search-field")
+      Button {
+        guard isCurrent() else { return }
+        text = ""
+        focused.wrappedValue = true
+      } label: {
+        MusicDismissLabel(title: "Clear search")
+      }.buttonStyle(MusicButtonStyle()).opacity(text.isEmpty ? 0 : 1)
+        .disabled(text.isEmpty).accessibilityHidden(text.isEmpty)
+    }.padding(.leading, 12).frame(minHeight: MusicUI.target)
+      .modifier(MusicSearchSurface(focused: focused.wrappedValue))
+  }
+}
+
 struct MusicSearchSurface: ViewModifier {
   let focused: Bool
   func body(content: Content) -> some View {
@@ -376,41 +403,45 @@ struct MusicMenuRow: View {
 }
 
 struct MediaPicker: View {
+  var mode: MediaMode = .music
   let identity: AnyHashable
   let isCurrent: () -> Bool
   let search: () -> Void
-  let select: (MediaSection) -> Void
+  let select: (MediaMode) -> Void
+
   var body: some View {
     MusicPopover(
       "Media type", identity: identity, identifier: "media-picker", isCurrent: isCurrent
     ) { current, close in
-      Button {
-        if current() { close() }
-      } label: {
-        MusicMenuRow(title: "Music", symbol: "music.note", selected: true)
-      }.accessibilityIdentifier("media-Music")
-      ForEach(MediaSection.allCases) { section in
+      ForEach([MediaMode.music] + MediaSection.allCases.map(MediaMode.collection), id: \.self) { option in
         Button {
           guard current() else { return }
           close()
-          select(section)
+          select(option)
         } label: {
-          MusicMenuRow(title: section.rawValue, symbol: section.symbol)
-        }.accessibilityIdentifier("media-" + section.rawValue)
+          MusicMenuRow(title: option.title, symbol: symbol(option), selected: mode == option)
+        }.accessibilityIdentifier("media-" + option.title)
       }
     } label: {
       HStack(spacing: 6) {
-        Text("Music").font(MusicType.identity)
+        Text(mode.title).font(MusicType.identity)
         Image(systemName: "chevron.down").font(MusicType.support)
       }.fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(.primary).frame(minHeight: MusicUI.target).contentShape(.rect)
-    }.accessibilityLabel("Media type").accessibilityValue("Music")
+    }.accessibilityLabel("Media type").accessibilityValue(mode.title)
       .contextMenu {
-        Button("Search music", systemImage: "magnifyingglass") { if isCurrent() { search() } }
-          .keyboardShortcut("f", modifiers: .command)
+        Button("Search \(mode.title.lowercased())", systemImage: "magnifyingglass") {
+          if isCurrent() { search() }
+        }.keyboardShortcut("f", modifiers: .command)
       }
   }
 
+  private func symbol(_ mode: MediaMode) -> String {
+    switch mode {
+    case .music: "music.note"
+    case .collection(let section): section.symbol
+    }
+  }
 }
 
 private struct MusicLibraryPicker: View {

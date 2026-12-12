@@ -15,7 +15,7 @@ struct GameDirectory: Sendable {
 
   static let formats: Set<String> = ["iso", "chd", "cso", "rvz", "gcm", "pbp", "cue", "m3u"]
 
-  static func read(_ folder: URL) async throws -> GameDirectory {
+  @concurrent static func read(_ folder: URL) async throws -> GameDirectory {
     try Task.checkCancellation()
     guard folder.isFileURL else { throw ClientError.invalidResponse }
     let keys: Set<URLResourceKey> = [
@@ -41,5 +41,48 @@ struct GameDirectory: Sendable {
         $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
       },
       games: games.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })
+  }
+}
+
+extension GameDirectory {
+  struct SearchIndex: Sendable {
+    var games: [GameFile] = []
+    var incomplete = false
+  }
+
+  @concurrent func subfolderIndex(maximumFolders: Int = 150, maximumFiles: Int = 5_000) async throws
+    -> SearchIndex
+  {
+    guard maximumFolders > 0, maximumFiles > 0 else {
+      return SearchIndex(incomplete: !folders.isEmpty)
+    }
+    var result = SearchIndex()
+    var pending = Array(folders.prefix(maximumFolders))
+    result.incomplete = pending.count < folders.count
+    var index = 0
+    while index < pending.count {
+      try Task.checkCancellation()
+      if result.games.count >= maximumFiles {
+        result.incomplete = true
+        break
+      }
+      let url = pending[index]
+      index += 1
+      do {
+        let directory = try await Self.read(url)
+        let games = directory.games.prefix(maximumFiles - result.games.count)
+        let children = directory.folders.prefix(maximumFolders - pending.count)
+        if children.count != directory.folders.count || games.count != directory.games.count {
+          result.incomplete = true
+        }
+        pending.append(contentsOf: children)
+        result.games.append(contentsOf: games)
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        result.incomplete = true
+      }
+    }
+    return result
   }
 }

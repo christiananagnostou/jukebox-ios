@@ -2,9 +2,13 @@
 
 Jukebox is a native iPhone and iPad music player for stock Jellyfin servers in the 12.1, 12.2 and 12.4 release families. Browse albums, artists, songs and playlists, search your music library, and control playback from the app or the Lock Screen.
 
-Tap **Music** in the upper left to switch media. Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. In Photos, tap the library name to switch collections. Swipe between images, tap a nearby thumbnail or double-tap a photo to zoom. Books includes PDF reading, handoff to other readers for formats such as EPUB, and audiobook playback with adjustable speed. Use the player or system controls to go back 15 seconds or forward 30 seconds. Open the page grid in a PDF to jump to a page or search its selectable text. PDF pages and playback positions are saved on this device for each account. Movies and audiobooks offer **Resume** and **Start over** when you return.
+Use the menu in the upper left of **Home**, **Search** or **Library** to switch between Music, Movies, Photos, Books and Games. Switching keeps you on the same tab. Each collection keeps its own search and layout during the session. Inside an item, tap Back to return to the collection.
 
-Games uses a folder in Files. For a network drive, open **Files → Browse → … → Connect to Server**, connect to the SMB share, then choose the folder with the disc images in **Jukebox → Games**. Browse subfolders one at a time and search by name. Tap a file to check its format and size. Choose **Open in…** to hand it to a compatible emulator. This can transfer the entire file.
+In Movies, Photos and Books, Home brings together in-progress items, recent additions and favorites. Search by title or pick a year, genre or filter. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use the overview to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Use the checkmark on a movie or video to mark it watched or unwatched on your server.
+
+Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. In Photos, tap the library name to switch collections. Swipe between images, tap a nearby thumbnail or double-tap a photo to zoom. Books includes PDF reading, handoff to other readers for formats such as EPUB, and audiobook playback with adjustable speed. Use the player or system controls to go back 15 seconds or forward 30 seconds. Open the page grid in a PDF to jump to a page or search its selectable text. PDF pages and playback positions are saved on this device for each account. Movies and audiobooks offer **Resume** and **Start over** when you return.
+
+Games uses a folder in Files. For a network drive, open **Files → Browse → … → Connect to Server**, connect to the SMB share, then choose the folder with the disc images in **Jukebox → Games**. Use Home to browse folders, Search to find files by name and Library to compare file formats and sizes. Turn on **Include subfolders** to search up to 150 folders and 5,000 additional files. Tap a file to check its format and size. Choose **Open in…** to hand it to a compatible emulator. This can transfer the entire file.
 
 ## Build and run
 
@@ -28,7 +32,7 @@ Home opens while Jellyfin checks the saved queue. Your saved song stays paused a
 
 In Library, choose Albums or Artists and open the **Library view** menu next to the category tabs. It offers Grid, List and Timeline.
 
-**Timeline** places every album on one horizontal release calendar. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Use the arrows to skip to the next year with releases. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. Choose **Favorites only** in the view menu to narrow the timeline. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
+**Timeline** places every album on one horizontal release calendar. Drag across the overview to jump to a year with releases. Taller bars mean more albums. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Use the arrows to skip to the next year with releases. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. Choose **Favorites only** in the view menu to narrow the timeline. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
 
 ## Playing next
 
@@ -64,4 +68,4 @@ python3 -B -m tools.stock_test --scratch-path .build/stock \
   --jellyfin /path/to/jellyfin --ffmpeg /path/to/ffmpeg
 ```
 
-The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, photo decoding and PDF pages. It removes the fixture server and accounts when it finishes.
+The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. It removes the fixture server and accounts when it finishes.

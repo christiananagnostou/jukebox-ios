@@ -93,6 +93,42 @@
       XCTAssertTrue(sharing.people.allSatisfy { $0.canEdit == nil })
     }
 
+    func testHomeIndexAndFavoritesStayInTheSelectedLibrary() async throws {
+      let (client, _) = try await signedIn()
+      for section in [MediaSection.movies, .photos, .books] {
+        let roots = try await client.mediaLibraries(for: section)
+        let root = try XCTUnwrap(roots.first)
+        let index = try await client.mediaIndex(root)
+        let newest = try XCTUnwrap(MediaShelf.newest.request(in: root, places: []))
+        let page = try await client.mediaPage(newest, offset: 0)
+        let item = try XCTUnwrap(page.items.first)
+        if let year = index.years.first {
+          let filtered = try await client.mediaPage(MediaQuery(library: root, year: year), offset: 0)
+          XCTAssertTrue(filtered.items.allSatisfy { $0.year == year })
+        }
+        let saved = MediaPlace(id: item.id, position: 1)
+        let local = try XCTUnwrap(MediaShelf.local.request(in: root, places: [saved]))
+        let exact = try await client.mediaPage(local, offset: 0)
+        XCTAssertEqual(exact.items.map(\.id), [item.id])
+        for shelf in MediaShelf.allCases where shelf != .local {
+          if let query = shelf.request(in: root, places: []) {
+            let result = try await client.mediaPage(query, offset: 0)
+            XCTAssertTrue(result.items.allSatisfy { query.kinds.contains($0.kind) })
+          }
+        }
+        try await client.setMediaMark(.favorite, item: item, in: root, value: true)
+        let marked = try await client.mediaPage(MediaQuery(library: root, favorites: true), offset: 0)
+        XCTAssertTrue(marked.items.contains { $0.id == item.id && $0.favorite })
+        try await client.setMediaMark(.favorite, item: item, in: root, value: false)
+        if section == .movies {
+          try await client.setMediaMark(.played, item: item, in: root, value: true)
+          let played = try await client.mediaPage(MediaQuery(library: root, playback: .played), offset: 0)
+          XCTAssertTrue(played.items.contains { $0.id == item.id && $0.played })
+          try await client.setMediaMark(.played, item: item, in: root, value: false)
+        }
+      }
+    }
+
     func testAdditionalLibraries() async throws {
       let (client, token) = try await signedIn()
       for section in [MediaSection.movies, .photos, .books] {

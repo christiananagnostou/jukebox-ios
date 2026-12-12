@@ -159,7 +159,7 @@ import Observation
     pendingWrite?.cancel()
     pendingWrite = Task {
       guard !Task.isCancelled else { return }
-      try? await access.storage.saveMediaPosition(checkpoint, item: item.id, access: access)
+      try? await access.storage.saveMediaPosition(checkpoint, item: item.id, library: item.libraryID, access: access)
     }
   }
 

@@ -220,6 +220,7 @@ actor LibraryStorage {
   }
   private struct MediaPreferences: Codable {
     struct Place: Codable {
+      var library: String?
       let item: String
       let position: Double
     }
@@ -247,13 +248,22 @@ actor LibraryStorage {
   func mediaPosition(_ item: String, access: CatalogSnapshotAccess) throws -> Double? {
     try mediaPreferences(access).places.first { $0.item == item }?.position
   }
-  func saveMediaPosition(_ position: Double, item: String, access: CatalogSnapshotAccess) throws {
+  func mediaPlaces(in library: String, access: CatalogSnapshotAccess) throws -> [MediaPlace] {
+    try mediaPreferences(access).places.compactMap { place in
+      guard place.library == library, JellyfinID.valid(place.item) else { return nil }
+      return MediaPlace(id: place.item, position: place.position)
+    }
+  }
+
+  func saveMediaPosition(
+    _ position: Double, item: String, library: String? = nil, access: CatalogSnapshotAccess
+  ) throws {
     guard JellyfinID.valid(item), position.isFinite, position >= 0 else {
       throw ClientError.invalidResponse
     }
     var preferences = try mediaPreferences(access)
     preferences.places.removeAll { $0.item == item }
-    preferences.places.insert(.init(item: item, position: position), at: 0)
+    preferences.places.insert(.init(library: library, item: item, position: position), at: 0)
     preferences.places = Array(preferences.places.prefix(100))
     try write(preferences, to: mediaPath(access.account))
   }

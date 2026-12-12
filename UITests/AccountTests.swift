@@ -53,15 +53,24 @@ extension JukeboxUITests {
   @MainActor private func typeAccountText(
     _ text: String, into field: XCUIElement, in app: XCUIApplication,
     expecting value: String? = nil,
-    verticalOffset: CGFloat = 0
+    verticalOffset: CGFloat = 0,
+    file: StaticString = #filePath, line: UInt = #line
   ) async throws {
     try await tapAccountField(field, in: app, verticalOffset: verticalOffset)
+    let keyboard = app.keyboards.firstMatch
+    guard keyboard.waitForExistence(timeout: 8) else {
+      return XCTFail("The keyboard did not open for the tapped field", file: file, line: line)
+    }
     field.typeText(text)
     if let value {
       let entered = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "value == %@", value), object: field)
       let result = await XCTWaiter.fulfillment(of: [entered], timeout: 4)
-      XCTAssertEqual(result, .completed, "The tapped field did not receive the expected text")
+      if result != .completed {
+        let empty = field.value == nil || (field.value as? String) == field.placeholderValue
+        let reason = empty ? "Field still empty" : "Unexpected input"
+        XCTFail("\(reason) after typing. Keyboard visible \(keyboard.exists)", file: file, line: line)
+      }
     }
   }
 

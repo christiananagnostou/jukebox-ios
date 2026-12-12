@@ -67,7 +67,7 @@ struct AudioOutputPicker: UIViewRepresentable {
   }
   func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
-private struct PlayerPresentation {
+struct PlayerPresentation {
   let entry: QueueEntry
   let origin: PlaybackOrigin
   let revision: UUID
@@ -87,12 +87,14 @@ struct PlayerScreen: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var presentation: PlayerPresentation?
+  @State private var showLyrics = false
   var body: some View {
     NavigationStack {
       GeometryReader { geometry in
         let horizontal = geometry.size.width > 540 && !typeSize.isAccessibilitySize
-        let contentInset: CGFloat = 24
-        let artSize = horizontal ? 200 :
+        let compact = horizontal && geometry.size.height < 430
+        let contentInset: CGFloat = compact ? 12 : 24
+        let artSize = horizontal ? min(200, max(96, geometry.size.height - 100)) :
           min(340, max(0, geometry.size.width - 2 * contentInset), max(190, geometry.size.height * 0.45))
         ScrollView {
           if let presentation, presentation.isCurrent(store) {
@@ -108,15 +110,20 @@ struct PlayerScreen: View {
                 ? AnyLayout(HStackLayout(alignment: .center, spacing: 24))
                 : AnyLayout(VStackLayout(spacing: 18))
               arrangement {
-                CatalogCover(store: store, item: content.album, origin: presentation.origin, cornerRadius: 14)
-                  #if DEBUG
-                    .measuredPlayerArtwork()
-                  #endif
-                  .frame(width: max(96, artSize), height: max(96, artSize))
-                  .shadow(color: .black.opacity(0.13), radius: 14, y: 8)
-                  .frame(maxWidth: .infinity)
-                  .accessibilityIdentifier("player-artwork")
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
+                  CatalogCover(store: store, item: content.album, origin: presentation.origin, cornerRadius: 14)
+                    #if DEBUG
+                      .measuredPlayerArtwork()
+                    #endif
+                    .frame(width: max(96, artSize), height: max(96, artSize))
+                    .shadow(color: .black.opacity(0.13), radius: 14, y: 8)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("player-artwork")
+                  if compact {
+                    PlayerUtilities(store: store, presentation: presentation, showLyrics: $showLyrics)
+                  }
+                }.frame(maxWidth: .infinity)
+                VStack(spacing: compact ? 6 : 12) {
                   HStack(alignment: .top, spacing: 8) {
                     PlayerIdentity(
                       track: content.album, related: related == nil ? nil : open, isCurrent: current
@@ -133,7 +140,9 @@ struct PlayerScreen: View {
                   .id(presentation.revision)
                   PlayerTransport(store: store, isCurrent: current)
                   PlayerPreparationStatus(store: store, isCurrent: current)
-                  PlayerUtilities(store: store, presentation: presentation)
+                  if !compact {
+                    PlayerUtilities(store: store, presentation: presentation, showLyrics: $showLyrics)
+                  }
                 }.frame(maxWidth: .infinity)
               }
               .frame(minHeight: geometry.size.height, alignment: .top)
@@ -196,6 +205,9 @@ struct PlayerScreen: View {
           guard !Task.isCancelled, value.isCurrent(store) else { return }
           await content.loadRelatedAlbums()
         }
+    }
+    .sheet(isPresented: $showLyrics) {
+      PlayerLyricsSheet(store: store, presentation: presentation)
     }
     .presentationDetents([.large])
     .presentationContentInteraction(.resizes)
@@ -294,46 +306,53 @@ private struct PlayerUtilities: View {
   let store: PlayerStore
   let presentation: PlayerPresentation
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var showLyrics = false
+  @Binding var showLyrics: Bool
+  @Environment(\.dynamicTypeSize) private var typeSize
   private var utilities: [PlayerUtility] {
     presentation.content.lyricsAvailable
       ? [.route, .quality, .lyrics, .queue] : [.route, .quality, .queue]
   }
   var body: some View {
-    HStack(alignment: .top, spacing: 0) {
-      ForEach(utilities) { utility in
-        Group {
-          switch utility {
-          case .route:
-            VStack(spacing: 0) {
-              AudioOutputPicker().frame(width: 44, height: 44)
-              Text("Route").font(MusicType.support)
-            }.frame(maxWidth: .infinity, minHeight: 60)
-              .accessibilityElement(children: .contain).accessibilityIdentifier("player-route")
-          case .quality:
-            QualityMenu(store: store, compact: true, isCurrent: { presentation.isCurrent(store) })
-          case .lyrics:
-            Button {
-              guard presentation.isCurrent(store) else { return }
-              showLyrics = true
-            } label: {
-              PlayerUtilityLabel(title: "Lyrics", symbol: "quote.bubble")
-            }
-            .accessibilityIdentifier("player-lyrics")
-          case .queue:
-            NavigationLink(value: PlayerDestination.queue) {
-              PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
-            }
-            .accessibilityIdentifier("player-queue")
-          }
-        }.frame(maxWidth: .infinity).transition(.opacity)
+    Group {
+      if typeSize.isAccessibilitySize {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
+          controls
+        }
+      } else {
+        HStack(alignment: .top, spacing: 0) { controls }
       }
     }.buttonStyle(MusicButtonStyle()).foregroundStyle(.primary)
       .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: utilities)
       .accessibilityElement(children: .contain).accessibilityIdentifier("player-utilities")
-      .sheet(isPresented: $showLyrics) {
-        PlayerLyricsSheet(store: store, presentation: presentation)
-      }
+  }
+  private var controls: some View {
+    ForEach(utilities) { utility in
+      Group {
+        switch utility {
+        case .route:
+          VStack(spacing: 0) {
+            AudioOutputPicker().frame(width: 44, height: 44)
+            Text("Route").font(MusicType.support)
+          }.frame(maxWidth: .infinity, minHeight: 60)
+            .accessibilityElement(children: .contain).accessibilityIdentifier("player-route")
+        case .quality:
+          QualityMenu(store: store, compact: true, isCurrent: { presentation.isCurrent(store) })
+        case .lyrics:
+          Button {
+            guard presentation.isCurrent(store) else { return }
+            showLyrics = true
+          } label: {
+            PlayerUtilityLabel(title: "Lyrics", symbol: "quote.bubble")
+          }
+          .accessibilityIdentifier("player-lyrics")
+        case .queue:
+          NavigationLink(value: PlayerDestination.queue) {
+            PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
+          }
+          .accessibilityIdentifier("player-queue")
+        }
+      }.frame(maxWidth: .infinity).transition(.opacity)
+    }
   }
 }
 struct QualityMenu: View {
@@ -444,61 +463,6 @@ private struct PlayerQueuePreview: View {
     }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("player-queue-preview")
   }
 }
-private struct PlayerLyricsSheet: View {
-  let store: PlayerStore
-  let presentation: PlayerPresentation
-  var body: some View {
-    MusicInformationSheet(title: "Lyrics", closeID: "close-player-lyrics") {
-      if presentation.isCurrent(store) {
-        let content = presentation.content
-        if content.lyricsLoading
-          || (content.lyrics == nil && content.lyricsError == nil && content.lyricsAvailable)
-        {
-          ProgressView("Loading lyrics…").frame(minHeight: 80)
-        } else if let lyrics = content.lyrics {
-          PlayerLyricLines(
-            store: store, lyrics: lyrics, isCurrent: { presentation.isCurrent(store) })
-        } else if let error = content.lyricsError {
-          RetryNotice(message: error) { Task { await content.loadLyrics() } }
-        } else {
-          Text("No lyrics available").font(MusicType.notice).foregroundStyle(.secondary)
-        }
-      }
-    }.task {
-      guard presentation.isCurrent(store) else { return }
-      await presentation.content.loadLyrics()
-    }
-  }
-}
-private struct PlayerLyricLines: View {
-  let store: PlayerStore
-  let lyrics: MusicLyrics
-  let isCurrent: () -> Bool
-  var body: some View {
-    let position = store.queue.position
-    let active =
-      lyrics.synchronized
-      ? lyrics.lines.last(where: { ($0.seconds ?? .infinity) <= position })?.id : nil
-    VStack(alignment: .leading, spacing: 18) {
-      ForEach(lyrics.lines) { line in
-        if lyrics.synchronized, let seconds = line.seconds {
-          Button {
-            guard isCurrent() else { return }
-            store.seek(seconds)
-          } label: {
-            Text(line.text).font(MusicType.identity).foregroundStyle(
-              active == line.id ? .primary : .secondary
-            )
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
-          }.accessibilityLabel("Seek to " + line.text)
-            .accessibilityAddTraits(active == line.id ? [.isSelected] : [])
-        } else {
-          Text(line.text).font(MusicType.primary).textSelection(.enabled)
-        }
-      }
-    }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("player-lyric-lines")
-  }
-}
 private struct PlayerMore: View {
   @Environment(\.playlistPicker) private var playlistPicker
   let store: PlayerStore
@@ -558,7 +522,7 @@ private struct PlayerMore: View {
           MusicHeroTitle(text: content.album.title)
           Text("Original file").font(MusicType.control).foregroundStyle(.secondary)
           if content.trackInformationLoading {
-            ProgressView().frame(minHeight: 80)
+            MusicLoadingText(label: "Loading track details").frame(minHeight: 80)
           } else if let info = content.trackInformation, info.hasContent {
             MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(info))
           } else if let error = content.trackInformationError {

@@ -36,7 +36,7 @@ struct SignInForward: View {
     Button(action: action) {
       Group {
         if busy {
-          ProgressView().tint(MusicUI.onTint)
+          Image(systemName: "ellipsis").font(.headline).foregroundStyle(MusicUI.onTint)
         } else {
           Image(systemName: "arrow.forward").font(.title3.weight(.semibold))
             .foregroundStyle(MusicUI.onTint)

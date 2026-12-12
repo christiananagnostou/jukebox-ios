@@ -3129,6 +3129,37 @@ extension CatalogTests {
 }
 
 extension CatalogTests {
+  func testSynchronizedLyricsFollowTimeRatherThanArrayIndices() throws {
+    let lyrics = MusicLyrics(lines: [
+      .init(id: 2, text: "An opening", seconds: 2),
+      .init(id: 4, text: "An echo", seconds: 3),
+      .init(id: 5, text: "A reply", seconds: 3),
+      .init(id: 17, text: "A closing", seconds: 4.75),
+    ], synchronized: true)
+    XCTAssertNil(lyrics.activeLine(at: 1.99))
+    XCTAssertEqual(lyrics.activeLine(at: 2)?.id, 2)
+    XCTAssertEqual(lyrics.activeLine(at: 3)?.id, 5)
+    XCTAssertEqual(lyrics.activeLine(at: 4.749)?.id, 5)
+    XCTAssertEqual(lyrics.activeLine(at: 65)?.id, 17)
+    XCTAssertEqual(lyrics.activeLine(at: 2.1)?.id, 2)
+    XCTAssertNil(lyrics.activeLine(at: .infinity))
+    XCTAssertNil(lyrics.activeLine(at: .nan))
+    XCTAssertNil(MusicLyrics(lines: lyrics.lines, synchronized: false).activeLine(at: 3))
+    XCTAssertNil(MusicLyrics(lines: [], synchronized: true).activeLine(at: 0))
+  }
+
+  func testLargeLyricSheetMatchesFinalPriorLineOnForwardAndReverseSeeks() {
+    let lyrics = MusicLyrics(
+      lines: (0..<1_000).map {
+        .init(id: $0 * 2, text: "Verse", seconds: Double($0) / 2)
+      }, synchronized: true)
+    for index in (-2...2_002).reversed() {
+      let seconds = Double(index) / 4
+      let expected = index < 0 ? nil : min(999, index / 2) * 2
+      XCTAssertEqual(lyrics.activeLine(at: seconds)?.id, expected)
+    }
+  }
+
   func testCanonicalLyricsBoundsPlainTextAndTickTimingWithoutInventedSynchronization() throws {
     let data = Data(
       #"{"Metadata":{"IsSynced":true},"Lyrics":[{"Text":"<b>Invented first line</b>","Start":20000000},{"Text":"Invented second line","Start":40000000}]}"#

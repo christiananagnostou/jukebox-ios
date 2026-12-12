@@ -12,6 +12,10 @@ struct GenreAlbumsView: View {
   @State private var retry = 0
   @Environment(\.dynamicTypeSize) private var typeSize
 
+  private var columns: [GridItem] {
+    [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 240 : 145))]
+  }
+
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: MusicUI.group) {
@@ -22,7 +26,7 @@ struct GenreAlbumsView: View {
             Text("No albums on this page.").font(MusicType.notice).foregroundStyle(.secondary)
           }
           LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 240 : 145))],
+            columns: columns,
             alignment: .leading, spacing: 18
           ) {
             ForEach(page.items) { album in
@@ -33,7 +37,15 @@ struct GenreAlbumsView: View {
             }
           }
         } else {
-          ProgressView("Loading albums")
+          LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+            ForEach(0..<6) { _ in
+              VStack(alignment: .leading, spacing: 8) {
+                MusicSkeleton(radius: MusicUI.artworkRadius).aspectRatio(1, contentMode: .fit)
+                AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
+                  .redacted(reason: .placeholder)
+              }
+            }
+          }.accessibilityElement(children: .ignore).accessibilityLabel("Loading albums")
         }
         HStack {
           if offset > 0 { Button("Previous albums") { offset -= 40 } }

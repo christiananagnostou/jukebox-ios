@@ -21,6 +21,9 @@ SUITES = {
         "testAlbumPlayerQueue",
         "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",
         "testPlayerSheetReturnQualityAndQueueActions",
+        "testLyricsFollowAndBrowseIndependently",
+        "testShortLandscapePlayerControlsAndReturn",
+        "testLargeTextPlayerAndMiniPlayer",
         "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
     ),
     "media": (

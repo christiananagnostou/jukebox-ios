@@ -1,14 +1,29 @@
 #if DEBUG
   import SwiftUI
 
+  extension FixtureCatalog {
+    static func savePausedAlbum(in storage: LibraryStorage) async throws {
+      let listener = Connection(
+        server: try ServerAddress("https://fixture.invalid"), userID: "invented-listener",
+        username: "Demo listener")
+      let songs = CatalogFixtures.tracks(CatalogFixtures.album(0))
+      let entries = (songs + songs).map { QueueEntry($0, libraryID: "fixture-music") }
+      try await storage.save(
+        QueueState(entries: entries, index: songs.count, position: 7), account: listener.id)
+    }
+  }
+
   private struct CatalogPreview: View {
+    var opening = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
     private let fixture = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
     var body: some View {
-      AppRoot(store: store, fixture: fixture).task { await store.enterFixture(service: fixture) }
+      AppRoot(store: store, fixture: fixture).task {
+        if !opening { await store.enterFixture(service: fixture) }
+      }
     }
   }
   struct HomeShelfArtworkPreview: View {
@@ -100,13 +115,24 @@
       }.background(MusicUI.canvas).tint(MusicUI.tint)
     }
   }
+  #Preview("Home — reconnecting to a saved library") {
+    CatalogPreview(opening: true)
+  }
+  #Preview("Home — reconnecting with large type") {
+    CatalogPreview(opening: true)
+      .environment(\.dynamicTypeSize, .accessibility3)
+      .environment(\.layoutDirection, .rightToLeft)
+      .preferredColorScheme(.dark)
+  }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
     private let player: Bool
+    private let lyrics: Bool
     @State private var store: PlayerStore
 
-    init(player: Bool = false) {
+    init(player: Bool = false, lyrics: Bool = false) {
+      self.lyrics = lyrics
       self.player = player
       let library = LibraryStorage()
       storage = library
@@ -117,21 +143,30 @@
 
     var body: some View {
       NavigationStack {
-        if player { PlayerScreen(store: store) }
+        if lyrics, let entry = store.current {
+          PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
+            .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
+        } else if player { PlayerScreen(store: store) }
         else { QueueScreen(store: store, standalone: true) }
       }
         .task {
-          guard let server = try? ServerAddress("https://fixture.invalid") else { return }
-          let listener = Connection(server: server, userID: "invented-listener", username: "Demo listener")
-          let songs = CatalogFixtures.tracks(CatalogFixtures.album(0))
-          let entries = (songs + songs).map { QueueEntry($0, libraryID: "fixture-music") }
-          try? await storage.save(QueueState(entries: entries, index: 4, position: 7), account: listener.id)
+          try? await FixtureCatalog.savePausedAlbum(in: storage)
           await store.enterFixture(service: FixtureCatalog(
             source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
         }
     }
   }
 
+  #Preview("Lyrics — paused midway through a verse") { QueuePreview(lyrics: true) }
+  #Preview("Lyrics — large type") {
+    QueuePreview(lyrics: true).environment(\.dynamicTypeSize, .accessibility2)
+  }
+  #Preview("Now playing — compact landscape", traits: .landscapeLeft) {
+    QueuePreview(player: true)
+  }
+  #Preview("Now playing — reading size") {
+    QueuePreview(player: true).environment(\.dynamicTypeSize, .accessibility3)
+  }
   #Preview("Now playing — paused") { QueuePreview(player: true) }
   #Preview("Queue — second occurrence, paused") { QueuePreview() }
   #Preview("Queue — large type") {

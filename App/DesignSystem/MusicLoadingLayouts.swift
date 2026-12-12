@@ -99,3 +99,70 @@ struct PlaylistSongSkeleton: View {
     }.accessibilityHidden(true)
   }
 }
+
+struct MusicLoadingRows: View {
+  let label: LocalizedStringKey
+  var count = 3
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(0..<count, id: \.self) { _ in PlaylistSongSkeleton() }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(label))
+    .allowsHitTesting(false)
+  }
+}
+
+struct MusicLoadingText: View {
+  let label: LocalizedStringKey
+  var lines = 3
+  @ScaledMetric(relativeTo: .body) private var height = 11
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      ForEach(0..<lines, id: \.self) { index in
+        MusicSkeleton().frame(height: height)
+          .padding(.trailing, index == lines - 1 ? 82 : 14)
+      }
+    }.padding(.vertical, 8)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(label))
+      .allowsHitTesting(false)
+  }
+}
+
+struct OpeningLibrary: View {
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 28) {
+        ForEach([HomeSection.recent, .favorites, .playlists]) { section in
+          VStack(alignment: .leading, spacing: 9) {
+            Text(section.title).font(MusicType.section).redacted(reason: .placeholder)
+              .musicPagePadding()
+            HomeShelfSkeleton(section: section)
+          }
+        }
+      }.padding(.top, 12)
+    }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      HStack(spacing: 12) {
+        MusicSkeleton(radius: 22).frame(width: 98, height: 40)
+        Spacer()
+        ForEach(0..<2) { _ in MusicSkeleton(radius: 22).frame(width: 40, height: 40) }
+      }.musicPagePadding().frame(height: 54)
+    }
+    .scrollDisabled(true)
+    .background(MusicUI.canvas)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Opening your music")
+    .accessibilityIdentifier("account-opening")
+  }
+}
+
+#if DEBUG
+  #Preview("Song rows and metadata — loading") {
+    VStack(alignment: .leading, spacing: 16) {
+      MusicLoadingRows(label: "Loading songs")
+      MusicLoadingText(label: "Loading details")
+    }.musicPagePadding()
+  }
+#endif

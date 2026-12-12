@@ -101,7 +101,7 @@ private struct PlaylistDestinationPicker: View {
             Task { await browser.loadPlaylistIndex(scope: scope, refresh: true) }
           }
         } else {
-          ProgressView("Loading playlists")
+          MusicLoadingRows(label: "Loading playlists")
         }
       }.navigationTitle("Add to playlist")
         .toolbar {
@@ -162,7 +162,7 @@ struct PlaylistCreateForm: View {
       if let error {
         Text(error).foregroundStyle(.secondary).accessibilityIdentifier("playlist-create-error")
       }
-      if busy && source != nil { ProgressView("Copying playlist…") }
+      if busy && source != nil { Text("Copying playlist…").font(MusicType.notice).foregroundStyle(.secondary) }
     }.navigationTitle(source == nil ? "New playlist" : "Make an editable copy")
       .navigationBarTitleDisplayMode(.inline)
       .navigationBarBackButtonHidden(busy || source != nil)

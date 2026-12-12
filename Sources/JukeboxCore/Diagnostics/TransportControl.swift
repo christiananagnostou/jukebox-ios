@@ -49,6 +49,8 @@ enum TransportControlLaunch {
           options.isSubset(of: ["--slow-fixture", "--long-album", "--saved-account-fixture"])
           || options == ["--long-album", "--appearance-light"]
           || options == ["--long-album", "--appearance-dark"]
+          || options == ["--large-text", "--appearance-dark"]
+          || options == ["--paused-album"]
           || options == ["--read-only-mix"]
           || options == ["--quick-connect-fixture"]
           || options == ["--quick-connect-fixture", "--codes-disabled"]

@@ -34,6 +34,8 @@ In Library, choose Albums or Artists and open the **Library view** menu next to 
 
 In Now Playing, open **Queue** to find songs by title, artist or album. Selecting a result returns you to its position in the queue. The crosshair returns to the current song. Touch and hold an entry to move it next or remove it. Each repeat has its own position. Editing the queue leaves the source playlist unchanged.
 
+When a song has lyrics, tap **Lyrics** in Now Playing. Timed lyrics follow the music. Tap a line to seek, scroll to read ahead, or tap **Follow** to return to the current line. Untimed lyrics remain selectable text.
+
 ## Playlists
 
 Jukebox uses your signed-in account’s playlist permissions. It can create private playlists, edit songs and their order, change covers, and manage sharing on playlists you own. A shared editor can make the changes Jellyfin permits.

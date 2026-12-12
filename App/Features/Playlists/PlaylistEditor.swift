@@ -183,7 +183,7 @@ struct PlaylistEditorView: View {
             Section { Button("Delete playlist", role: .destructive) { deleteConfirmation = true } }
           }
         } else if model.error == nil {
-          ProgressView("Loading playlist editor")
+          MusicLoadingText(label: "Loading playlist editor")
         }
         if model.readOnly {
           Section {
@@ -337,7 +337,7 @@ private struct PlaylistSongSearch: View {
       if !loading, songs.isEmpty, error == nil {
         Text("No matching songs").foregroundStyle(.secondary)
       }
-      if loading { ProgressView("Loading songs") }
+      if loading { MusicLoadingRows(label: "Loading songs") }
       if hasMore && !loading { Button("More songs") { offset += 40 } }
     }.navigationTitle("Add songs").searchable(text: $query, prompt: "Search this library")
       .task(id: query) {
@@ -403,7 +403,7 @@ private struct PlaylistAccessView: View {
           }
         }
       } else if error == nil {
-        ProgressView("Loading sharing")
+        MusicLoadingText(label: "Loading sharing")
       }
       if let message = error ?? model.error {
         RetryNotice(message: message) { Task { await load() } }

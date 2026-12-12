@@ -51,16 +51,17 @@ extension JukeboxUITests {
       ("The river remembers", "Elena & the Satellites"),
       ("Small hours, wide skies", "North Window"),
     ]
+    let toggle = app.buttons["mini-toggle"]
+    let currentArtist = app.staticTexts["mini-artist"]
+    XCTAssertTrue(app.buttons["Play The quiet hours"].waitForExistence(timeout: 5))
     for (title, artist) in albums {
       let play = app.buttons["Play " + title]
-      for _ in 0..<6 where !play.isHittable { app.scrollViews["music-collection"].swipeUp() }
-      XCTAssertTrue(play.isHittable, title)
+      revealInBrowse(play, app: app)
       play.tap()
-      let accepted = NSPredicate(format: "label == %@", artist)
-      expectation(for: accepted, evaluatedWith: app.staticTexts["mini-artist"])
-      waitForExpectations(timeout: 8)
-      XCTAssertEqual(app.buttons["mini-toggle"].label, "Pause")
-      app.buttons["mini-toggle"].tap()
+      XCTAssertTrue(currentArtist.wait(for: \.label, toEqual: artist, timeout: 8), title)
+      XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5), title)
+      toggle.tap()
+      XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5), title)
     }
     app.tabBars.buttons["Home"].tap()
     let recent = app.buttons.matching(

@@ -245,14 +245,25 @@ extension JukeboxUITests {
     XCTAssertTrue(listen.waitForExistence(timeout: 3))
   }
 
-  @MainActor private func chooseMediaLayout(_ choice: String, in app: XCUIApplication) {
+  @MainActor private func chooseMediaLayout(
+    _ choice: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let picker = app.buttons["media-picker"]
     let control = app.buttons["media-layout"]
-    XCTAssertTrue(control.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      picker.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      "Library root unavailable before choosing \(choice)", file: file, line: line)
+    XCTAssertTrue(
+      control.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      "Layout control unavailable for \(choice)", file: file, line: line)
     control.tap()
     let option = app.buttons[choice].firstMatch
-    XCTAssertTrue(option.waitForExistence(timeout: 4))
+    XCTAssertTrue(
+      option.waitForExistence(timeout: 4),
+      "Missing menu option \(choice) from \(control.value as? String ?? "unknown")",
+      file: file, line: line)
     option.tap()
-    XCTAssertEqual(control.value as? String, choice)
+    XCTAssertEqual(control.value as? String, choice, file: file, line: line)
   }
 
   @MainActor func testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches() async throws {
@@ -379,7 +390,10 @@ extension JukeboxUITests {
     XCTAssertFalse(game.exists)
     let recursive = app.switches["Include subfolders"].firstMatch
     XCTAssertTrue(recursive.waitForExistence(timeout: 4))
-    recursive.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    XCTAssertEqual(recursive.value as? String, "0")
+    let trailing = recursive.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+    trailing.withOffset(CGVector(dx: -min(24, recursive.frame.width / 2), dy: 0)).tap()
+    XCTAssertEqual(recursive.value as? String, "1")
     XCTAssertTrue(game.waitForExistence(timeout: 5))
     game.tap()
     let close = app.buttons["game-close"]

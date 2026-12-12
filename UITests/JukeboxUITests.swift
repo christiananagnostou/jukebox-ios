@@ -72,7 +72,12 @@ final class JukeboxUITests: XCTestCase {
     verticalOffset: CGFloat = 0,
     file: StaticString = #filePath, line: UInt = #line
   ) async throws {
-    try await tapSettledField(field, in: app, verticalOffset: verticalOffset)
+    if verticalOffset == 0 {
+      XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
+      field.tap()
+    } else {
+      try await tapSettledField(field, in: app, verticalOffset: verticalOffset)
+    }
     let keyboard = app.keyboards.firstMatch
     guard keyboard.waitForExistence(timeout: 8) else {
       return XCTFail("The keyboard did not open for the tapped field", file: file, line: line)

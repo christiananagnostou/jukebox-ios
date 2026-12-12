@@ -315,7 +315,10 @@ extension JukeboxUITests {
     XCTAssertTrue(header.isHittable)
     openSearch(app)
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
-    app.buttons["Songs"].tap()
+    let songs = app.buttons["search-filter-Songs"]
+    songs.tap()
+    XCTAssertTrue(songs.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    assertSearchKeyboardDismissed(app)
     let search = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(search.waitForExistence(timeout: 3))
     try await enterText("Mira Sol", into: search, in: app, expecting: "Mira Sol")

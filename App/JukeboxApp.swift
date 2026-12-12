@@ -272,6 +272,9 @@ import SwiftUI
                 }
                 await store.bootstrap(autoConnect: false)
               } else {
+                if arguments.contains("--paused-album") {
+                  try? await FixtureCatalog.savePausedAlbum(in: storageForAcceptance)
+                }
                 await store.enterFixture(service: fixture)
               }
             case .cleanup(let runID):

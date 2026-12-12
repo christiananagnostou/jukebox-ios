@@ -296,7 +296,7 @@ final class TransportControlEntryTests: XCTestCase {
     let id = UUID()
     let base = ["--fixture", "--muted", "--transport-ui=" + id.uuidString]
     for options in [
-      ["--large-text", "--appearance-dark"],
+      ["--large-text", "--appearance-dark"], ["--paused-album"],
       ["--read-only-mix"], ["--quick-connect-fixture", "--codes-disabled"],
       ["--quick-connect-fixture", "--example-saved-connections"],
       ["--quick-connect-fixture", "--example-saved-connections", "--offline-first-reconnect"],

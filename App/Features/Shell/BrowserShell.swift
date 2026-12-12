@@ -9,6 +9,7 @@ private struct ShellMenuIdentity: Hashable {
 }
 
 private enum BrowseRoute: Hashable {
+  case media(MediaSection)
   case item(MusicItem)
   case scopedItem(CatalogResultRoute)
   case artistCatalog(CatalogResultRoute, MusicCategory)
@@ -19,7 +20,7 @@ private enum BrowseRoute: Hashable {
     switch self {
     case .item(let item): item.kind == "MusicAlbum" || item.kind == "MusicArtist"
     case .scopedItem(let route): route.item.kind == "MusicAlbum" || route.item.kind == "MusicArtist"
-    case .artistCatalog, .playlist: true
+    case .artistCatalog, .playlist, .media: true
     case .genre: false
     }
   }
@@ -293,9 +294,14 @@ struct BrowserShell: View {
     let source = representedBrowser
     let background: Visibility = tab == .dashboard ? .automatic : .hidden
     ToolbarItem(placement: .topBarLeading) {
-      MusicMediaPicker(
+      MediaPicker(
         identity: context, isCurrent: { menuIdentity == context },
-        search: { if menuIdentity == context { openSearch() } }
+        search: { if menuIdentity == context { openSearch() } },
+        select: { section in
+          guard menuIdentity == context else { return }
+          headerSearchFocused = false
+          append(.media(section))
+        }
       )
       .background {
         if tab == .search, searchRootIsVisible, headerSearchFocused {
@@ -323,6 +329,15 @@ struct BrowserShell: View {
     let sourceScope = browser.scope
     Group {
       switch route {
+      case .media(let section):
+        if section == .games {
+          GamesView(access: store.mediaStorage)
+        } else if let service = store.mediaCatalog {
+          MediaLibraryScreen(section: section, service: service, store: store)
+            .id(section)
+        } else {
+          ContentUnavailableView("Library unavailable", systemImage: section.symbol)
+        }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
           GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, open: open)

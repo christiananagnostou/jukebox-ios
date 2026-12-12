@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 
 actor MusicAudioSession {
+  static let shared = MusicAudioSession()
   private var owner: UUID?
   func activate(owner: UUID) throws {
     try Task.checkCancellation()

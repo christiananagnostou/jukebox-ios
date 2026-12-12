@@ -1,5 +1,6 @@
 import argparse
 import math
+import shutil
 import struct
 import wave
 import zlib
@@ -44,6 +45,9 @@ def main(arguments=None):
     import subprocess
     from tempfile import TemporaryDirectory
     fixtures=folder.parent.parent/'Tests/JukeboxCoreTests/Fixtures';fixtures.mkdir(exist_ok=True)
+    for name in ('tide.mp4', 'shores.pdf'):
+        if not (folder / name).exists() or (folder / name).read_bytes() != (fixtures / name).read_bytes():
+            shutil.copyfile(fixtures / name, folder / name)
     cases = [
         ('bridge.wav', 'pcm_s16le', 24000, 1, []),
         ('bridge.mp3', 'libmp3lame', 24000, 1, ['-b:a', '96000']),

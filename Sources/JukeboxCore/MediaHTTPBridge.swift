@@ -7,6 +7,8 @@ import Synchronization
 struct MediaBridgeRequest: Sendable {
   let method: String
   let path: String
+  var token: String { String(path.dropFirst(3).prefix(64)) }
+  var resource: String { String(path.dropFirst(68)) }
   let range: String?
   static func parse(_ bytes: Data, port: UInt16) throws -> Self {
     guard bytes.count <= 16_384,
@@ -17,9 +19,14 @@ struct MediaBridgeRequest: Sendable {
     guard lines.count <= 33, let line = lines.first else { throw ClientError.invalidResponse }
     let start = line.split(separator: " ", omittingEmptySubsequences: false)
     guard start.count == 3, ["GET", "HEAD"].contains(String(start[0])),
-      ["HTTP/1.0", "HTTP/1.1"].contains(String(start[2])), start[1].count == 67,
+      ["HTTP/1.0", "HTTP/1.1"].contains(String(start[2])), (67...80).contains(start[1].count),
       start[1].hasPrefix("/m/"),
-      start[1].dropFirst(3).allSatisfy({ $0.isHexDigit && !$0.isUppercase })
+      start[1].dropFirst(3).prefix(64).allSatisfy({ $0.isHexDigit && !$0.isUppercase })
+    else { throw ClientError.invalidResponse }
+    let suffix = start[1].dropFirst(67)
+    guard suffix.isEmpty || suffix == "/index.m3u8"
+      || (suffix.count >= 5 && suffix.first == "/" && suffix.hasSuffix(".ts")
+        && suffix.dropFirst().dropLast(3).allSatisfy(\.isNumber))
     else { throw ClientError.invalidResponse }
     var headers: [String: String] = [:]
     for line in lines.dropFirst() {
@@ -63,6 +70,7 @@ struct MediaBridgeRange: Sendable {
   }
 }
 struct MediaBridgeResponse: Sendable {
+  enum Content: Sendable { case audio, video }
   struct Rejection: Error, Sendable {
     let status: Int?
     let reason: DiagnosticResponseRejection
@@ -74,7 +82,7 @@ struct MediaBridgeResponse: Sendable {
   let noBody: Bool
   let ignoresTwoByteProbe: Bool
   private(set) var lengthlessMP3 = false
-  init(_ response: HTTPURLResponse, request: MediaBridgeRequest) throws {
+  init(_ response: HTTPURLResponse, request: MediaBridgeRequest, content: Content = .audio) throws {
     let status = response.statusCode
     self.status = status
     ignoresTwoByteProbe = status == 200 && request.range == "bytes=0-1"
@@ -106,13 +114,14 @@ struct MediaBridgeResponse: Sendable {
       else { throw Rejection(status: status, reason: .contentLength) }
       expected = number
     }
-    let allowed = [
+    let audio = [
       "audio/mpeg", "audio/mp3", "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav",
       "audio/wave", "audio/aac", "audio/aacp", "audio/mp4", "audio/ogg", "audio/opus", "audio/aiff",
       "audio/x-aiff", "audio/x-ms-wma", "application/ogg", "application/octet-stream",
     ]
     let mime = response.mimeType?.lowercased() ?? "application/octet-stream"
-    guard allowed.contains(mime) else {
+    let video = ["video/mp2t", "video/mp4", "video/quicktime", "video/x-m4v", "application/octet-stream"]
+    guard (content == .audio ? audio : video).contains(mime) else {
       throw Rejection(status: status, reason: .contentType)
     }
     var fields =
@@ -333,6 +342,8 @@ actor MediaHTTPBridge {
   }
   private struct Source: Sendable {
     let upstream: URLRequest
+    let playlist: VideoPlaylist?
+    let content: MediaBridgeResponse.Content
     let progressiveTranscode: Bool
     let diagnostic: DiagnosticContext?
     var requestOrdinal = 0
@@ -407,7 +418,10 @@ actor MediaHTTPBridge {
     default: break
     }
   }
-  nonisolated func register(_ source: MediaSource, diagnostic: DiagnosticContext? = nil) throws
+  nonisolated func register(
+    _ source: MediaSource, diagnostic: DiagnosticContext? = nil,
+    content: MediaBridgeResponse.Content = .audio
+  ) throws
     -> URL
   {
     return try catalog.withLock { state in
@@ -423,17 +437,18 @@ actor MediaHTTPBridge {
       }
       let token = random.map { String(format: "%02x", $0) }.joined()
       state.sources[token] = Source(
-        upstream: source.upstreamRequest,
+        upstream: source.upstreamRequest, playlist: source.playlist, content: content,
         progressiveTranscode: source.serverTimeSeek && source.quality != .original,
         diagnostic: diagnostic)
-      return URL(string: "http://127.0.0.1:\(port)/m/\(token)")!
+      let resource = source.playlist == nil ? "" : "/index.m3u8"
+      return URL(string: "http://127.0.0.1:\(port)/m/\(token)\(resource)")!
     }
   }
   nonisolated func retire(_ url: URL) {
-    let token = String(url.path.dropFirst(3))
+    let token = String(url.path.dropFirst(3).prefix(64))
     let cancelled: [Task<Void, Never>]? = catalog.withLock { state in
       guard url.scheme == "http", url.host == "127.0.0.1", url.port == state.port.map(Int.init),
-        url.path == "/m/" + token, state.sources.removeValue(forKey: token) != nil
+        url.path == "/m/" + token + (state.sources[token]?.playlist == nil ? "" : "/index.m3u8"), state.sources.removeValue(forKey: token) != nil
       else { return nil }
       let ids = state.workers.keys.filter { state.workers[$0]?.token == token }
       return ids.compactMap { state.workers.removeValue(forKey: $0)?.task }
@@ -450,9 +465,9 @@ actor MediaHTTPBridge {
     for url: URL, at now: Double, _ body: ([PlaybackTransferEvidence]) -> T
   ) -> T? {
     catalog.withLock { state in
-      let token = String(url.path.dropFirst(3))
+      let token = String(url.path.dropFirst(3).prefix(64))
       guard !state.stopped, url.scheme == "http", url.host == "127.0.0.1",
-        url.port == state.port.map(Int.init), url.path == "/m/" + token,
+        url.port == state.port.map(Int.init), url.path == "/m/" + token + (state.sources[token]?.playlist == nil ? "" : "/index.m3u8"),
         let source = state.sources[token]
       else { return nil }
       let evidence = source.transfers.values.sorted { $0.evidence.ordinal < $1.evidence.ordinal }
@@ -603,7 +618,7 @@ actor MediaHTTPBridge {
     if let end = job.header.range(of: Data("\r\n\r\n".utf8)) {
       guard end.upperBound == job.header.endIndex, let port,
         let request = try? MediaBridgeRequest.parse(job.header, port: port),
-        let source = catalog.withLock({ $0.sources[String(request.path.dropFirst(3))] })
+        let source = catalog.withLock({ $0.sources[request.token] })
       else {
         close(id)
         return
@@ -611,8 +626,14 @@ actor MediaHTTPBridge {
       job.deadline?.cancel()
       job.deadline = nil
       job.header = Data()
-      job.token = String(request.path.dropFirst(3))
-      beginTransfer(id, token: String(request.path.dropFirst(3)), request: request)
+      job.token = request.token
+      if let playlist = source.playlist, request.resource == "index.m3u8" {
+        job.task = Task { [weak self] in
+          await self?.serveManifest(playlist.manifest, id: id, head: request.method == "HEAD")
+        }
+        return
+      }
+      beginTransfer(id, token: request.token, request: request)
       monitorDisconnect(id)
       upstream(id, request: request, source: source)
     } else if ended {
@@ -620,6 +641,18 @@ actor MediaHTTPBridge {
     } else {
       readHeader(id)
     }
+  }
+  private func serveManifest(_ body: Data, id: UUID, head: Bool) async {
+    defer { close(id) }
+    let header = "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+    do {
+      try await send(Data(header.utf8), id: id, isFinal: head)
+      guard !head else { return }
+      for start in stride(from: 0, to: body.count, by: 16_384) {
+        let end = min(body.count, start + 16_384)
+        try await send(body.subdata(in: start..<end), id: id, isFinal: end == body.count)
+      }
+    } catch { close(id, aborting: true) }
   }
   private func monitorDisconnect(_ id: UUID) {
     guard let job = jobs[id] else { return }
@@ -650,12 +683,20 @@ actor MediaHTTPBridge {
   private func upstream(_ id: UUID, request: MediaBridgeRequest, source: Source) {
     guard let job = jobs[id], live(id) else { return }
     var wire = source.upstream
+    if let playlist = source.playlist {
+      guard let origin = wire.url, let segment = playlist.segment(request.resource, from: origin)
+      else { close(id); return }
+      wire.url = segment
+    } else if !request.resource.isEmpty {
+      close(id)
+      return
+    }
     wire.httpMethod = request.method
     if let range = request.range { wire.setValue(range, forHTTPHeaderField: "Range") }
     wire.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
     let session = session
     let readTimeout = readTimeout
-    let token = String(request.path.dropFirst(3))
+    let token = request.token
     let task = Task.detached { [weak self] in
       var status: Int?
       var body = MediaBridgeBody()
@@ -682,7 +723,8 @@ actor MediaHTTPBridge {
           let (bytes, response) = try await session.bytes(for: transportRequest, delegate: read)
           defer { bytes.task.cancel() }
           try Task.checkCancellation()
-          guard let plan = try await self?.response(response, request: request, id: id) else {
+          guard let plan = try await self?.response(
+            response, request: request, id: id, content: source.content) else {
             throw CancellationError()
           }
           status = plan.status
@@ -774,7 +816,10 @@ actor MediaHTTPBridge {
     }
     emission?.publish()
   }
-  private func response(_ response: URLResponse, request: MediaBridgeRequest, id: UUID) throws
+  private func response(
+    _ response: URLResponse, request: MediaBridgeRequest, id: UUID,
+    content: MediaBridgeResponse.Content
+  ) throws
     -> MediaBridgeResponse
   {
     guard let token = jobs[id]?.token else { throw CancellationError() }
@@ -782,7 +827,7 @@ actor MediaHTTPBridge {
       guard let response = response as? HTTPURLResponse else {
         throw MediaBridgeResponse.Rejection(status: nil, reason: .nonHTTP)
       }
-      return try MediaBridgeResponse(response, request: request)
+      return try MediaBridgeResponse(response, request: request, content: content)
     }
   }
   private func send(_ data: Data, id: UUID, isFinal: Bool) async throws {

@@ -1,5 +1,7 @@
 #if STOCK_JELLYFIN_TEST && os(macOS)
   import AVFoundation
+  import CoreGraphics
+  import ImageIO
   import Synchronization
   import XCTest
 
@@ -89,6 +91,47 @@
         library: library, playlist: copyModel, isCurrent: { true })
       XCTAssertFalse(sharing.isPublic)
       XCTAssertTrue(sharing.people.allSatisfy { $0.canEdit == nil })
+    }
+
+    func testAdditionalLibraries() async throws {
+      let (client, token) = try await signedIn()
+      for section in [MediaSection.movies, .photos, .books] {
+        let libraries = try await client.mediaLibraries(for: section)
+        let root = try XCTUnwrap(libraries.first)
+        let page = try await client.mediaPage(MediaQuery(library: root), offset: 0)
+        XCTAssertEqual(Set(page.items.map(\.kind)), Set(section.kinds.filter { $0 != .video }))
+        for item in page.items {
+          switch item.kind {
+          case .photo:
+            let bytes = try await client.mediaImage(item, fullSize: true)
+            XCTAssertNotNil(CGImageSourceCreateWithData(bytes as CFData, nil))
+          case .book:
+            let url = try await client.document(item)
+            defer { try? FileManager.default.removeItem(at: url) }
+            XCTAssertEqual(CGPDFDocument(url as CFURL)?.numberOfPages, 3)
+          case .movie, .audioBook, .video:
+            for transcoding in [false, true] {
+              let media = try await client.stream(item, transcode: transcoding)
+              XCTAssertFalse(media.url.absoluteString.contains(token))
+              let bridge = MediaHTTPBridge()
+              try await bridge.start()
+              defer { bridge.stop() }
+              let url = try bridge.register(media, content: item.kind == .audioBook ? .audio : .video)
+              let player = AVPlayer(url: url)
+              player.isMuted = true
+              defer { player.pause() }
+              player.play()
+              let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+              while player.currentTime().seconds < 0.3, player.currentItem?.status != .failed,
+                ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+              }
+              XCTAssertGreaterThanOrEqual(player.currentTime().seconds, 0.3,
+                "\(item.kind) transcode=\(transcoding) \(String(describing: player.currentItem?.error))")
+            }
+          }
+        }
+      }
     }
 
     func testOriginalPlayback() async throws { try await playToEnd(.original) }

@@ -256,26 +256,6 @@ struct MusicArtworkBackdrop: View {
   }
 }
 
-struct ArtworkToneGradient: View {
-  let tone: ArtworkTone?
-  var startPoint: UnitPoint = .top
-  var strength: Double = 1
-  @Environment(\.colorScheme) private var scheme
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  var body: some View {
-    let color = tone.map { Color(red: $0.red, green: $0.green, blue: $0.blue) } ?? MusicUI.canvas
-    Group {
-      if reduceTransparency {
-        MusicUI.canvas
-      } else {
-        LinearGradient(
-          colors: [color.opacity((scheme == .dark ? 0.38 : 0.18) * strength), .clear],
-          startPoint: startPoint, endPoint: .bottom)
-      }
-    }.allowsHitTesting(false).accessibilityHidden(true)
-  }
-}
-
 struct CatalogArtistRow: View {
   let store: PlayerStore
   let artist: MusicItem

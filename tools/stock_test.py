@@ -127,6 +127,33 @@ class Fixture:
         if [row["Id"] for row in entries] != order:
             raise RuntimeError("Stock Jellyfin did not save all three positions in the source playlist")
 
+        for kind, files in [
+            ("movies", [(FIXTURES / "tide.mp4", "Tide (2026).mp4")]),
+            ("homevideos", [(ROOT / "Resources/Fixtures/square.png", "Shore.png")]),
+            ("books", [(FIXTURES / "shores.pdf", "Shores.pdf"), (FIXTURES / "bridge.mp3", "Sound.mp3")]),
+        ]:
+            folder = music.parent / kind
+            folder.mkdir()
+            for source_file, name in files:
+                shutil.copyfile(source_file, folder / name)
+            self.request(
+                "Library/VirtualFolders",
+                {"LibraryOptions": {"EnableRealtimeMonitor": False, "EnableInternetProviders": False}},
+                {"name": "Fixture " + kind, "collectionType": kind, "paths": str(folder),
+                 "refreshLibrary": "true" if kind == "books" else "false"},
+            )
+        deadline = time.monotonic() + 60
+        kinds = {"Movie", "Photo", "Book", "AudioBook"}
+        while time.monotonic() < deadline:
+            rows = self.request("Items", query={
+                "userId": owner, "recursive": "true", "includeItemTypes": ",".join(sorted(kinds)),
+            })["Items"]
+            if {row["Type"] for row in rows} == kinds:
+                return
+            time.sleep(0.5)
+        missing = kinds - {row["Type"] for row in rows}
+        raise RuntimeError(f"Missing fixture media types: {sorted(missing)}")
+
 
 def smoke(args, work):
     music = work / "music"
@@ -165,7 +192,7 @@ def smoke(args, work):
             )
             print(result.stdout, flush=True)
             result.check_returncode()
-            if not re.search(r"Executed 5 tests, with 0 failures", result.stdout):
+            if not re.search(r"Executed 6 tests, with 0 failures", result.stdout):
                 raise RuntimeError("Build the stock test target with -DSTOCK_JELLYFIN_TEST before running")
         finally:
             if server.poll() is None:

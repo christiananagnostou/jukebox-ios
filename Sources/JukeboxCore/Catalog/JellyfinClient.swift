@@ -24,7 +24,7 @@ private struct GenreRow: Decodable {
     let id = try fields.decode(String.self, forKey: .id)
     let name = try fields.decode(String.self, forKey: .name).trimmingCharacters(
       in: .whitespacesAndNewlines)
-    guard PlaylistSummaryDTO.validID(id), !name.isEmpty else { throw ClientError.invalidResponse }
+    guard JellyfinID.valid(id), !name.isEmpty else { throw ClientError.invalidResponse }
     genre = HomeGenre(id: id, name: name)
   }
 }
@@ -285,10 +285,10 @@ private struct RootedPlaylistSong: Decodable, Sendable {
       throw ClientError.invalidResponse
     }
     let raw = try c.decode(String.self, forKey: .id)
-    guard PlaylistSummaryDTO.validID(raw) else { throw ClientError.invalidResponse }
+    guard JellyfinID.valid(raw) else { throw ClientError.invalidResponse }
     id = playlistTrackKey(raw)
     album = try c.decodeIfPresent(String.self, forKey: .album).flatMap {
-      PlaylistSummaryDTO.validID($0) ? $0 : nil
+      JellyfinID.valid($0) ? $0 : nil
     }
     cover =
       decoder.userInfo[playlistCoversKey] as? Bool == true
@@ -307,7 +307,9 @@ actor JellyfinClient {
   let connection: Connection
   private let token: String
   private let transport: any HTTPTransport
-  private let deviceID: String
+  lazy var largeMediaTransport: any HTTPTransport =
+    transport is LiveHTTP ? LiveHTTP(maximumBytes: 12_000_000) : transport
+  let deviceID: String
   private var firstVerifiedPlaylist: (library: String, id: String)?
   private var playlistFolderIndexes: [String: PlaylistFolderIndex] = [:]
   private var musicRoots: [MusicLibrary]?
@@ -341,7 +343,7 @@ actor JellyfinClient {
     return
       "MediaBrowser Client=\"Jukebox iOS\", Device=\"Jukebox\", DeviceId=\"\(safe)\", Version=\"0.1\""
   }
-  private var authenticatedHeader: String {
+  var authenticatedHeader: String {
     Self.authorization(device: deviceID) + ", Token=\"\(token)\""
   }
   func endSession() async throws {
@@ -352,14 +354,19 @@ actor JellyfinClient {
     if [403, 404].contains(code) { throw ClientError.forbidden }
     guard (200..<300).contains(code) else { throw PlaybackProblem.httpStatus(code) }
   }
-  private func request(
+  func authorizedRequest(_ path: String, query: [URLQueryItem] = []) throws -> URLRequest {
+    var request = URLRequest(url: try connection.server.endpoint(path, query: query))
+    request.setValue(authenticatedHeader, forHTTPHeaderField: "Authorization")
+    return request
+  }
+  func request(
     _ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil, method: String? = nil,
-    allowMissing: Bool = false, jpeg: Data? = nil
+    allowMissing: Bool = false, jpeg: Data? = nil,
+    transportOverride: (any HTTPTransport)? = nil
   )
     async throws -> Data
   {
-    var request = URLRequest(url: try connection.server.endpoint(path, query: query))
-    request.setValue(authenticatedHeader, forHTTPHeaderField: "Authorization")
+    var request = try authorizedRequest(path, query: query)
     if let body {
       request.httpMethod = "POST"
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -371,7 +378,7 @@ actor JellyfinClient {
       request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
     }
     if let method { request.httpMethod = method }
-    let response = try await transport.send(request)
+    let response = try await (transportOverride ?? transport).send(request)
     try Task.checkCancellation()
     if allowMissing, response.status == 404 { return Data() }
     try Self.status(response.status)
@@ -803,7 +810,7 @@ extension JellyfinClient: MusicCatalogServing {
       try await musicLibraries(refresh: false).contains(where: { $0.id == input.library })
     else { throw ClientError.forbidden }
     if let genre = input.genreID {
-      guard input.category == .albums, PlaylistSummaryDTO.validID(genre) else {
+      guard input.category == .albums, JellyfinID.valid(genre) else {
         throw ClientError.forbidden
       }
     }
@@ -1099,7 +1106,7 @@ extension JellyfinClient: MusicCatalogServing {
       }
       guard !data.isEmpty else { return nil }
       let ids = try JSONDecoder().decode(PlaylistManifest.self, from: data).itemIDs
-      guard ids.count <= 100_000, ids.allSatisfy(PlaylistSummaryDTO.validID) else {
+      guard ids.count <= 100_000, ids.allSatisfy(JellyfinID.valid) else {
         throw ClientError.invalidResponse
       }
       return ids.map(playlistTrackKey)
@@ -1464,7 +1471,7 @@ extension JellyfinClient: MusicCatalogServing {
   func playlistTracks(
     library: String, playlistID: String, isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> [MusicItem] {
-    guard PlaylistSummaryDTO.validID(playlistID) else { throw ClientError.invalidResponse }
+    guard JellyfinID.valid(playlistID) else { throw ClientError.invalidResponse }
     let read = try await playlistRead(library: library, isCurrent: isCurrent)
     guard
       let candidate = try await playlistIndex(read, id: playlistID).first(where: {
@@ -1683,7 +1690,7 @@ extension JellyfinClient: MusicPlaylistEditing {
     -> PlaylistEditState
   {
     let id = playlist.id
-    guard PlaylistSummaryDTO.validID(id), PlaylistSummaryDTO.validID(connection.userID),
+    guard JellyfinID.valid(id), JellyfinID.valid(connection.userID),
       let candidate = try await playlistIndex(read, id: id, editing: true).first(where: {
         $0.id == id
       })
@@ -1760,11 +1767,11 @@ extension JellyfinClient: MusicPlaylistEditing {
     }
     let people = try JSONDecoder().decode([Person].self, from: directory)
     var names: [String: String] = [:]
-    for person in people where PlaylistSummaryDTO.validID(person.id) {
+    for person in people where JellyfinID.valid(person.id) {
       names[playlistTrackKey(person.id)] = person.name
     }
     var grants: [String: Bool] = [:]
-    for person in details.shares where PlaylistSummaryDTO.validID(person.user) {
+    for person in details.shares where JellyfinID.valid(person.user) {
       grants[playlistTrackKey(person.user)] = person.canEdit
     }
     let all = Set(names.keys).union(grants.keys).subtracting([playlistTrackKey(connection.userID)])
@@ -1776,7 +1783,7 @@ extension JellyfinClient: MusicPlaylistEditing {
   }
 
   private func verifiedSongs(_ songs: [MusicItem], read: PlaylistRead) async throws -> [String] {
-    guard songs.allSatisfy({ $0.kind == "Audio" && PlaylistSummaryDTO.validID($0.id) }) else {
+    guard songs.allSatisfy({ $0.kind == "Audio" && JellyfinID.valid($0.id) }) else {
       throw ClientError.forbidden
     }
     let ids = songs.map { playlistTrackKey($0.id) }
@@ -1873,7 +1880,7 @@ extension JellyfinClient: MusicPlaylistEditing {
       guard fresh.canShare else { throw PlaylistEditError.readOnly }
       _ = try await readPlaylistValue(read) { try await request(path, body: ["IsPublic": value]) }
     case .share(let person, let edit):
-      guard fresh.canShare, PlaylistSummaryDTO.validID(person),
+      guard fresh.canShare, JellyfinID.valid(person),
         playlistTrackKey(person) != playlistTrackKey(connection.userID)
       else { throw PlaylistEditError.readOnly }
       let target = path + "/Users/" + person
@@ -1891,7 +1898,7 @@ extension JellyfinClient: MusicPlaylistEditing {
     -> PlaylistSave
   {
     let name = try PlaylistMutation.name(name)
-    guard PlaylistSummaryDTO.validID(source.id), PlaylistSummaryDTO.validID(connection.userID),
+    guard JellyfinID.valid(source.id), JellyfinID.valid(connection.userID),
       let candidate = try await playlistIndex(read, id: source.id).first(where: {
         $0.id == source.id
       })
@@ -1966,7 +1973,7 @@ extension JellyfinClient: MusicPlaylistEditing {
       enum CodingKeys: String, CodingKey { case id = "Id" }
     }
     guard let id = try? JSONDecoder().decode(Created.self, from: data).id,
-      PlaylistSummaryDTO.validID(id)
+      JellyfinID.valid(id)
     else { throw PlaylistEditError.uncertain }
     return id
   }

@@ -19,7 +19,7 @@ jobs:
       - name: Verify app sources and transport settings
         run: |
           python3 -B -m tools.add_source --check
-          python3 -B -m unittest tools.tests.test_app_transport
+          python3 -B -m unittest tools.tests.test_app_transport tools.tests.test_ui_test
           python3 -B -m tools.app_transport
       - name: Run the Swift Core suite
         run: >-

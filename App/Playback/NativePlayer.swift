@@ -26,7 +26,7 @@ import UIKit
     }
   #endif
   private var player = AVQueuePlayer()
-  private let session = MusicAudioSession()
+  private let session = MusicAudioSession.shared
   private var revision = UUID()
   private let sessionState = PlaybackAudioSessionState()
   private let muted: Bool

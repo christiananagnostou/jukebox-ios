@@ -161,6 +161,13 @@ struct ConnectionStepError: Error, LocalizedError, Sendable {
     return "\(step.rawValue): \(reason)"
   }
 }
+enum JellyfinID {
+  static func valid(_ id: String) -> Bool {
+    !id.isEmpty && id.utf8.count <= 128
+      && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+  }
+}
+
 struct ServerAddress: Codable, Hashable, Sendable {
   let url: URL
   init(_ text: String) throws {

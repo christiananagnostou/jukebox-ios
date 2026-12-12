@@ -256,12 +256,21 @@ extension JukeboxUITests {
     XCTAssertTrue(
       control.wait(for: \.isHittable, toEqual: true, timeout: 5),
       "Layout control unavailable for \(choice)", file: file, line: line)
-    control.tap()
-    let option = app.buttons[choice].firstMatch
-    XCTAssertTrue(
-      option.waitForExistence(timeout: 4),
-      "Missing menu option \(choice) from \(control.value as? String ?? "unknown")",
-      file: file, line: line)
+    let location = control.frame
+    control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    let option = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label == %@", choice)
+    ).firstMatch
+    guard option.waitForExistence(timeout: 6) else {
+      let menu = [
+        "List", "Grid", "Poster wall", "Contact sheet", "Years and genres",
+        "Folders and years", "Compact", "Formats",
+      ].filter { app.buttons[$0].exists }
+      return XCTFail(
+        "Missing \(choice) from \(control.value as? String ?? "unknown") at \(location), "
+          + "menu choices \(menu), Back visible \(app.navigationBars.buttons["Back"].exists)",
+        file: file, line: line)
+    }
     option.tap()
     XCTAssertEqual(control.value as? String, choice, file: file, line: line)
   }

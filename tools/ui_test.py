@@ -126,6 +126,7 @@ def main():
     parser.add_argument("checks", nargs="+", help="Suite (" + ", ".join(SUITES) + ") or a case in one of those suites")
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
     parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
+    parser.add_argument("--boot", action="store_true", help="Boot the selected simulator before testing")
     parser.add_argument("--derived-data", type=Path, default=ROOT / ".build" / "ui")
     args = parser.parse_args()
     if args.jobs < 1:
@@ -136,6 +137,8 @@ def main():
         parser.error(str(error))
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
+    if args.boot:
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=240)
     derived = args.derived_data.resolve()
     derived.mkdir(exist_ok=True, parents=True)
     result = derived / f"Checks-{uuid4().hex[:10]}.xcresult"

@@ -454,7 +454,7 @@ private struct PlayerLyricsSheet: View {
         if content.lyricsLoading
           || (content.lyrics == nil && content.lyricsError == nil && content.lyricsAvailable)
         {
-          ProgressView("Loading lyrics…").frame(minHeight: 80)
+          MusicLoadingText(label: "Loading lyrics").frame(minHeight: 80)
         } else if let lyrics = content.lyrics {
           PlayerLyricLines(
             store: store, lyrics: lyrics, isCurrent: { presentation.isCurrent(store) })
@@ -558,7 +558,7 @@ private struct PlayerMore: View {
           MusicHeroTitle(text: content.album.title)
           Text("Original file").font(MusicType.control).foregroundStyle(.secondary)
           if content.trackInformationLoading {
-            ProgressView().frame(minHeight: 80)
+            MusicLoadingText(label: "Loading track details").frame(minHeight: 80)
           } else if let info = content.trackInformation, info.hasContent {
             MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(info))
           } else if let error = content.trackInformationError {

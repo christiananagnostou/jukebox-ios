@@ -128,7 +128,7 @@ struct LibraryStatus: View {
     if let error = browser.libraryError {
       RetryNotice(message: error) { Task { await browser.loadLibraries() } }
     } else if browser.loadingLibraries {
-      ProgressView("Loading music libraries…").font(MusicType.notice).frame(minHeight: 80)
+      MusicLoadingText(label: "Loading music libraries").frame(minHeight: 80)
     } else if browser.libraries.isEmpty {
       MusicEmptyState(
         title: "No music libraries", systemImage: "music.note",

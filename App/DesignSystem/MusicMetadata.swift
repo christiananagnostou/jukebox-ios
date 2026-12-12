@@ -187,9 +187,7 @@ struct MusicFavoriteAction: View {
       Image(systemName: content.favoriteValue == true ? "heart.fill" : "heart")
         .frame(width: 44, height: 44)
         .foregroundStyle(content.favoriteValue == true ? MusicUI.tint : .primary)
-        .overlay(alignment: .bottomTrailing) {
-          if content.favoritePending { ProgressView().controlSize(.mini).accessibilityHidden(true) }
-        }
+        .opacity(content.favoritePending ? 0.6 : 1)
     }.buttonStyle(MusicButtonStyle()).disabled(content.favoriteValue == nil)
       .accessibilityLabel(
         content.favoriteValue == true ? "Remove from favorites" : "Add to favorites"

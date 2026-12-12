@@ -56,7 +56,7 @@ struct CatalogAlbumView: View {
           MusicHeroTitle(text: track.title)
           Text("Original file").font(MusicType.control).foregroundStyle(.secondary)
           if content.trackInformationLoading {
-            ProgressView().frame(minHeight: 80).accessibilityLabel("Loading track information")
+            MusicLoadingText(label: "Loading track information").frame(minHeight: 80)
           } else if let value = content.trackInformation, value.hasContent {
             MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(value))
           } else if let error = content.trackInformationError {
@@ -249,7 +249,7 @@ private struct AlbumDetailActions: View {
       } label: {
         HStack(spacing: 8) {
           if preparing {
-            ProgressView().tint(MusicUI.onTint)
+            Image(systemName: "ellipsis").font(.headline).foregroundStyle(MusicUI.onTint)
           } else {
             Image(systemName: requested ? "pause.fill" : "play.fill")
           }

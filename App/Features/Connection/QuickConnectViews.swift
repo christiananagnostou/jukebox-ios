@@ -23,22 +23,26 @@ struct QuickConnectSignIn: View {
   var body: some View {
     SignInPage("Use your other device") {
       switch phase {
-      case .starting:
-        ProgressView("Getting a sign-in code…")
-      case .waiting(let code):
+      case .starting, .waiting:
         Text(
           "In a browser already signed in to this Jellyfin server, open **Settings → Quick Connect** and enter this code."
         )
         .foregroundStyle(.secondary)
         VStack(spacing: 6) {
           Text("Sign-in code").font(.subheadline).foregroundStyle(.secondary)
-          Text(verbatim: "\(code.digits.prefix(3)) \(code.digits.suffix(3))")
-            .font(.largeTitle.weight(.semibold).monospacedDigit())
-            .accessibilityLabel("Sign-in code")
-            .accessibilityValue(code.digits.map(String.init).joined(separator: " "))
-            .accessibilityIdentifier("quick-connect-code").privacySensitive()
-          Label("Waiting for approval", systemImage: "clock").font(.footnote)
-            .foregroundStyle(.secondary)
+          if case .waiting(let code) = phase {
+            Text(verbatim: "\(code.digits.prefix(3)) \(code.digits.suffix(3))")
+              .font(.largeTitle.weight(.semibold).monospacedDigit())
+              .accessibilityLabel("Sign-in code")
+              .accessibilityValue(code.digits.map(String.init).joined(separator: " "))
+              .accessibilityIdentifier("quick-connect-code").privacySensitive()
+            Label("Waiting for approval", systemImage: "clock").font(.footnote)
+              .foregroundStyle(.secondary)
+          } else {
+            Text("000 000").font(.largeTitle.weight(.semibold).monospacedDigit())
+              .hidden().overlay { MusicSkeleton(radius: 8) }.accessibilityHidden(true)
+            Text("Getting a sign-in code…").font(.footnote).foregroundStyle(.secondary)
+          }
         }
         .padding().frame(maxWidth: .infinity)
         .background(MusicUI.panel, in: .rect(cornerRadius: 16))

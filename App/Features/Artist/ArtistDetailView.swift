@@ -47,7 +47,7 @@ struct ArtistAppearanceSection: View {
       }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 24)
     }
     if browser.appearancesLoading {
-      ProgressView("Loading appearances…").font(MusicType.notice).padding(.vertical, 12)
+      MusicLoadingRows(label: "Loading appearances", count: 2).padding(.vertical, 12)
     } else if let offset = browser.appearanceFailure {
       RetryNotice(message: "Appearances couldn’t load.") {
         if current() { Task { await browser.loadAppearances(at: offset) } }
@@ -88,7 +88,7 @@ struct ArtistDetailView: View {
             accountSheet: $accountSheet)
         }
       } else {
-        ProgressView("Loading artist…")
+        MusicLoadingRows(label: "Loading artist", count: 5).musicPagePadding()
       }
     }.task {
       if model == nil { model = parent.artistBrowser(artist) }
@@ -106,7 +106,7 @@ struct ArtistDetailView: View {
               })
           } else {
             switch model.artistMetadataState {
-            case .loading: ProgressView("Loading artist details…").font(MusicType.notice)
+            case .loading: MusicLoadingText(label: "Loading artist details")
             case .empty:
               Text("Jellyfin hasn’t supplied additional details for this artist.").font(
                 MusicType.notice
@@ -168,7 +168,7 @@ private struct ArtistOverview: View {
                   if current() { Task { await songs?.load() } }
                 }
               } else if songs == nil || songs?.loading == true {
-                ProgressView().accessibilityLabel("Loading artist songs")
+                MusicLoadingRows(label: "Loading artist songs", count: 5)
               } else {
                 Text("No songs in this library.").font(MusicType.primary).foregroundStyle(
                   .secondary)
@@ -179,7 +179,7 @@ private struct ArtistOverview: View {
               if let error = model.window.error {
                 RetryNotice(message: error) { if current() { model.retryListing() } }
               } else if model.window.items.isEmpty && model.window.loading {
-                ProgressView().accessibilityLabel("Loading releases")
+                MusicLoadingRows(label: "Loading releases")
               } else if model.window.items.isEmpty {
                 Text("No albums in this view.").font(MusicType.primary).foregroundStyle(.secondary)
               }
@@ -264,7 +264,7 @@ struct ArtistCatalogView: View {
             accountSheet: $accountSheet)
         }
       } else {
-        ProgressView("Loading music…")
+        MusicLoadingRows(label: "Loading music", count: 5).musicPagePadding()
       }
     }.task { if model == nil { model = parent.artistBrowser(artist, category: category) } }
   }

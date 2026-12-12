@@ -11,14 +11,11 @@ struct AppRoot: View {
     Group {
       switch store.session {
       case .opening, .reconnecting:
-        ZStack {
-          MusicUI.canvas.ignoresSafeArea()
-          ProgressView("Opening your music…")
-            .accessibilityIdentifier("account-opening")
-        }
+        OpeningLibrary()
       case .ending:
         if store.busy {
-          ProgressView("Signing out…").frame(maxWidth: .infinity, maxHeight: .infinity)
+          Text("Signing out…").font(MusicType.notice).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(MusicUI.canvas)
         } else {
           ContentUnavailableView {

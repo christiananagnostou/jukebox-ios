@@ -4476,6 +4476,8 @@ final class JukeboxUITests: XCTestCase {
     defer { app.terminate() }
     let opening = app.descendants(matching: .any).matching(identifier: "account-opening").firstMatch
     XCTAssertTrue(opening.waitForExistence(timeout: 4))
+    XCTAssertGreaterThan(opening.frame.height, app.frame.height * 0.70)
+    capture("account-opening", app: app)
     XCTAssertFalse(app.textFields["sign-in-server"].exists)
     let retry = app.buttons["Try again"]
     XCTAssertTrue(retry.waitForExistence(timeout: 12))

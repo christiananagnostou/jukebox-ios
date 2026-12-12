@@ -153,7 +153,7 @@ struct ArtistProfileActions: View {
           ZStack {
             Circle().fill(MusicUI.tint)
             if pending != nil {
-              ProgressView().tint(MusicUI.onTint)
+              Image(systemName: "ellipsis").font(.headline).foregroundStyle(MusicUI.onTint)
             } else {
               Image(systemName: playing ? "pause.fill" : "play.fill").font(.title3.bold())
                 .foregroundStyle(MusicUI.onTint)

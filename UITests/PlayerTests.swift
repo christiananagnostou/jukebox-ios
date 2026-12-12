@@ -161,17 +161,22 @@ extension JukeboxUITests {
     capture(large ? "presence-large-cleared" : "presence-cleared", app: app, screen: true)
   }
 
-  @MainActor func testPlayerSheetReturnQualityAndQueueActions() throws {
-    let app = launchMutedPlaylistFixture()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    app.buttons["Open The quiet hours"].tap()
-    XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
-    app.buttons["Play album"].tap()
-    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 5))
+  @MainActor private func openPausedPlayer() -> XCUIApplication {
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    continueAfterFailure = false
+    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--paused-album"]
+    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
+    app.launch()
+    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 10))
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
     app.buttons["Open now playing"].tap()
+    XCTAssertTrue(app.buttons["player-toggle"].waitForExistence(timeout: 5))
+    return app
+  }
+
+  @MainActor func testPlayerSheetReturnQualityAndQueueActions() throws {
+    let app = openPausedPlayer()
     let toggle = app.buttons["player-toggle"]
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    if toggle.label == "Pause" { toggle.tap() }
     XCTAssertEqual(toggle.label, "Play")
     let close = app.buttons["close-player"]
     XCTAssertTrue(close.isHittable)
@@ -196,10 +201,11 @@ extension JukeboxUITests {
       app.frame.contains(queueAction.frame), "Queue must be inside the presented player")
     queueAction.tap()
     let queueList = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
-    let queued = queueList.buttons.matching(
+    let copies = queueList.buttons.matching(
       NSPredicate(format: "label CONTAINS %@", "A place to return")
-    ).firstMatch
-    XCTAssertTrue(queued.waitForExistence(timeout: 5))
+    )
+    XCTAssertTrue(copies.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(copies.count, 2)
     XCTAssertFalse(app.buttons["close-queue"].exists, "Pushed Queue uses native Back")
     app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
     XCTAssertTrue(close.waitForExistence(timeout: 3))
@@ -212,11 +218,12 @@ extension JukeboxUITests {
     XCTAssertTrue(queueClose.waitForExistence(timeout: 3))
     XCTAssertTrue(queueClose.isHittable)
     XCTAssertGreaterThanOrEqual(queueClose.frame.height, 44)
-    queued.swipeLeft()
+    copies.firstMatch.swipeLeft()
     let delete = app.buttons["Delete"]
     XCTAssertTrue(delete.waitForExistence(timeout: 3))
     delete.tap()
-    XCTAssertTrue(queued.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(delete.waitForNonExistence(timeout: 4))
+    XCTAssertEqual(copies.count, 1, "Deleting one occurrence must preserve the other")
     XCTAssertTrue(
       app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists)
     queueClose.tap()
@@ -250,17 +257,10 @@ extension JukeboxUITests {
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
   }
   @MainActor func testShortLandscapePlayerControlsAndReturn() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    continueAfterFailure = false
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--paused-album"]
     XCUIDevice.shared.orientation = .portrait
     defer { XCUIDevice.shared.orientation = .portrait }
-    app.launch()
-    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 10))
-    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
-    app.buttons["Open now playing"].tap()
+    let app = openPausedPlayer()
     let toggle = app.buttons["player-toggle"]
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
     XCTAssertEqual(toggle.label, "Play")
     let title = currentPlayerTitle(app)
     XCTAssertEqual(title, "First light")

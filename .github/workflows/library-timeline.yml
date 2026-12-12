@@ -3,20 +3,18 @@ name: Native UI
 on:
   pull_request:
     paths:
-      - 'App/Features/Library/**'
-      - 'Sources/JukeboxCore/Catalog/*Timeline*.swift'
-      - 'App/Features/Player/**'
-      - 'Sources/JukeboxCore/Playback/**'
-      - 'App/Features/Media/**'
-      - 'Sources/JukeboxCore/Media/**'
-      - 'App/Features/Shell/**'
-      - 'App/DesignSystem/**'
+      - 'App/**'
+      - 'Sources/JukeboxCore/**'
       - 'tools/ui_test.py'
       - 'tools/prepare.py'
       - 'UITests/**'
       - 'Jukebox.xcodeproj/**'
       - '.github/workflows/library-timeline.yml'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -26,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [library, media, player]
+        suite: [opening, library, media, player]
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

@@ -1563,93 +1563,80 @@ private final class BridgeHeldSocket: Sendable {
     let header = Data(
       "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n"
         .utf8)
-    for bridged in [false, true] {
-      let server = try BridgeWireServer(
-        header + data, pauseAt: header.count + prefix, pauseFor: 13)
-      let upstream = try await server.start()
-      let bridge = MediaHTTPBridge()
-      let url: URL
-      if bridged {
-        try await bridge.start()
-        url = try bridge.register(MediaSource(url: upstream, quality: .high))
-      } else {
-        url = upstream
-      }
-      let item = AVPlayerItem(url: url)
-      let player = AVPlayer(playerItem: item)
-      player.isMuted = true
-      let ends = Mutex(0)
-      let observer = NotificationCenter.default.addObserver(
-        forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
-      ) { _ in ends.withLock { $0 += 1 } }
-      do {
-        let start = ProcessInfo.processInfo.systemUptime
-        player.play()
-        for second in 1...30 {
-          try await Task.sleep(for: .seconds(1))
-          let clock = player.currentTime().seconds
-          let nativeCode = (item.error as NSError?)?.code ?? 0
-          if second == 1 || second == 12 || second == 15 || second == 24 || second == 30 {
-            print(
-              "GAP-NATIVE bridge=\(bridged) wall=\(second) clock=\(clock) status=\(item.status.rawValue) native=\(nativeCode) requests=\(server.receivedRanges.count) end=\(ends.withLock { $0 })"
-            )
-          }
-        }
-        let clock = player.currentTime().seconds
-        XCTAssertGreaterThan(
-          clock, 27, "Buffered source must survive the authored13s upstream pause")
-        XCTAssertEqual(ends.withLock { $0 }, 0, "A48s file cannot finish within30s")
-        XCTAssertNotEqual(item.status, .failed)
-        print(
-          "GAP-ELAPSED bridge=\(bridged) seconds=\(ProcessInfo.processInfo.systemUptime - start)")
-      } catch {
-        player.pause()
-        player.replaceCurrentItem(with: nil)
-        NotificationCenter.default.removeObserver(observer)
-        bridge.stop()
-        server.stop()
-        throw error
-      }
+    let expected = data
+    let wire = header + expected
+    let pauseAt = header.count + prefix
+    async let directClock: MediaHTTPBridge = Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: false)
+    async let bridgeClock: MediaHTTPBridge = Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: true)
+    async let directBody: Void = Self.verifyPausedBody(wire, pauseAt: pauseAt, bridged: false, expected: expected)
+    async let bridgeBody: Void = Self.verifyPausedBody(wire, pauseAt: pauseAt, bridged: true, expected: expected)
+    let (direct, bridge, _, _) = try await (directClock, bridgeClock, directBody, bridgeBody)
+    for playerBridge in [direct, bridge] {
+      try await wait { await playerBridge.activeCount == 0 }
+    }
+  }
+
+  private static func pausedSource(_ server: BridgeWireServer, bridge: MediaHTTPBridge, bridged: Bool)
+    async throws -> URL
+  {
+    let upstream = try await server.start()
+    guard bridged else { return upstream }
+    try await bridge.start()
+    return try bridge.register(MediaSource(url: upstream, quality: .high))
+  }
+
+  private static func verifyPausedStream(_ wire: Data, pauseAt: Int, bridged: Bool) async throws -> MediaHTTPBridge {
+    let server = try BridgeWireServer(wire, pauseAt: pauseAt, pauseFor: 13)
+    let bridge = MediaHTTPBridge()
+    defer {
+      bridge.stop()
+      server.stop()
+    }
+    let url = try await pausedSource(server, bridge: bridge, bridged: bridged)
+    try await verifyClock(url, bridged: bridged)
+    return bridge
+  }
+
+  private static func verifyClock(_ url: URL, bridged: Bool) async throws {
+    let item = AVPlayerItem(url: url)
+    let player = AVPlayer(playerItem: item)
+    player.isMuted = true
+    let ends = Mutex(0)
+    let observer = NotificationCenter.default.addObserver(
+      forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+    ) { _ in ends.withLock { $0 += 1 } }
+    defer {
       player.pause()
       player.replaceCurrentItem(with: nil)
       NotificationCenter.default.removeObserver(observer)
+    }
+    let start = ContinuousClock.now
+    player.play()
+    for second in [1, 12, 15, 24, 30] {
+      try await Task.sleep(until: start.advanced(by: .seconds(second)), clock: .continuous)
+      let clock = player.currentTime().seconds
+      print("GAP-NATIVE bridge=\(bridged) wall=\(second) clock=\(clock) status=\(item.status.rawValue)")
+      XCTAssertNotEqual(item.status, .failed, "bridge=\(bridged)")
+    }
+    XCTAssertGreaterThan(
+      player.currentTime().seconds, 27, "Buffered source must survive a 13s pause, bridge=\(bridged)")
+    XCTAssertEqual(ends.withLock { $0 }, 0, "A 48s track cannot finish in 30s, bridge=\(bridged)")
+  }
+
+  private static func verifyPausedBody(_ wire: Data, pauseAt: Int, bridged: Bool, expected: Data) async throws {
+    let server = try BridgeWireServer(wire, pauseAt: pauseAt, pauseFor: 13)
+    let bridge = MediaHTTPBridge()
+    let session = URLSession(configuration: .ephemeral)
+    defer {
       bridge.stop()
       server.stop()
-      try await wait { await bridge.activeCount == 0 }
+      session.invalidateAndCancel()
     }
-    for bridged in [false, true] {
-      let server = try BridgeWireServer(
-        header + data, pauseAt: header.count + prefix, pauseFor: 13)
-      let upstream = try await server.start()
-      let bridge = MediaHTTPBridge()
-      let session = URLSession(configuration: .ephemeral)
-      defer {
-        bridge.stop()
-        server.stop()
-        session.invalidateAndCancel()
-      }
-      let url: URL
-      if bridged {
-        try await bridge.start()
-        url = try bridge.register(MediaSource(url: upstream, quality: .high))
-      } else {
-        url = upstream
-      }
-      var delivered = Data()
-      var code = 0
-      do {
-        let (bytes, _) = try await session.bytes(from: url)
-        for try await byte in bytes { delivered.append(byte) }
-      } catch { code = (error as NSError).code }
-      print(
-        "GAP-BYTES bridge=\(bridged) delivered=\(delivered.count) expected=\(data.count) code=\(code)"
-      )
-      XCTAssertEqual(
-        delivered, Data(data.prefix(delivered.count)), "No body replay or substituted prefix")
-      XCTAssertEqual(
-        delivered.count, data.count, "A buffered silence interval must not truncate the response")
-      XCTAssertEqual(code, 0)
-    }
+    let url = try await pausedSource(server, bridge: bridge, bridged: bridged)
+    let (delivered, response) = try await session.data(from: url)
+    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    XCTAssertEqual(delivered, expected, "Truncated or replayed bytes, bridge=\(bridged)")
+    print("GAP-BYTES bridge=\(bridged) delivered=\(delivered.count) expected=\(expected.count)")
   }
 
   func testMixedOriginalFormatsAdvanceSeekAndEndOnceInOrder() async throws {

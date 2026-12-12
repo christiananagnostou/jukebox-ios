@@ -56,8 +56,13 @@ extension JukeboxUITests {
     verticalOffset: CGFloat = 0
   ) async throws {
     try await tapAccountField(field, in: app, verticalOffset: verticalOffset)
-    app.typeText(text)
-    if let value { XCTAssertEqual(field.value as? String, value) }
+    field.typeText(text)
+    if let value {
+      let entered = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value == %@", value), object: field)
+      let result = await XCTWaiter.fulfillment(of: [entered], timeout: 4)
+      XCTAssertEqual(result, .completed, "The tapped field did not receive the expected text")
+    }
   }
 
   @MainActor private func tapAccountField(

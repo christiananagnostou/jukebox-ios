@@ -5,6 +5,8 @@
 	};
 	objectVersion = 56;
 	objects = {
+4F11836DB5B3B67FDF6EA352 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Catalog/ArtworkCache.swift"; sourceTree = "<group>"; };
+BA9C75F7184EC4821E0D7160 = { isa = PBXBuildFile; fileRef = 4F11836DB5B3B67FDF6EA352; };
 5211685F459CB33563B82D45 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Playback/QueueContents.swift"; sourceTree = "<group>"; };
 FE46DE2B51F026932EC165C7 = { isa = PBXBuildFile; fileRef = 5211685F459CB33563B82D45; };
 0B41A8897FA8AB5D499EDDAF = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Media/AudiobookPlayer.swift"; sourceTree = "<group>"; };
@@ -280,6 +282,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				4F11836DB5B3B67FDF6EA352,
 				5211685F459CB33563B82D45,
 				0B41A8897FA8AB5D499EDDAF,
 				B0156F973D0F47D62851B69C,
@@ -487,6 +490,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BA9C75F7184EC4821E0D7160,
 				FE46DE2B51F026932EC165C7,
 				90E7ADD27562FBD765EDAF03,
 				72C34B7FE0965B873CCC300C,

@@ -1,8 +1,71 @@
+import Observation
+import Synchronization
 import XCTest
 
 @testable import JukeboxCore
 
 extension StoreTests {
+  func testArtworkBudgetProtectsNowPlayingAndEvictsBytesWithTheirTone() {
+    let cache = ArtworkCache(countLimit: 2, byteLimit: 6)
+    let album = ArtworkCache.Key(library: "a", image: "cover", tag: "original")
+    let edit = ArtworkCache.Key(library: "a", image: "cover", tag: "edit")
+    let otherRoot = ArtworkCache.Key(library: "b", image: "cover", tag: "edit")
+    let tone = ArtworkTone(red: 0.4, green: 0.2, blue: 0.6)
+    let first = ArtworkCache.Artwork(data: Data([1, 2]), tone: tone)
+    let second = ArtworkCache.Artwork(data: Data([3, 4, 5]), tone: nil)
+    cache.insert(first, for: album, keeping: album)
+    cache.insert(second, for: edit, keeping: album)
+    let evictions = Mutex(0)
+    withObservationTracking {
+      XCTAssertEqual(cache[edit], second)
+    } onChange: {
+      evictions.withLock { $0 += 1 }
+    }
+    cache.insert(first, for: otherRoot, keeping: album)
+    XCTAssertEqual(evictions.withLock { $0 }, 1)
+    XCTAssertNil(cache[edit])
+    XCTAssertEqual(cache[album]?.tone, tone)
+    XCTAssertEqual(cache.byteCount, 4)
+    cache.insert(second, for: otherRoot, keeping: album)
+    XCTAssertEqual(cache.byteCount, 5)
+    cache.insert(.init(data: Data(repeating: 2, count: 5), tone: nil), for: edit, keeping: album)
+    XCTAssertEqual(cache.byteCount, 2)
+    XCTAssertNil(cache[otherRoot])
+    XCTAssertNil(cache[edit])
+    XCTAssertEqual(cache[album], first)
+    cache.removeAll()
+    XCTAssertNil(cache[album])
+    XCTAssertEqual(cache.byteCount, 0)
+  }
+
+  func testCatalogCoverRedrawsOnlyForItsOwnBytesAndSignOut() async throws {
+    let (directory, storage, vault, driver) = try context()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
+    await api.respondWithArtwork(Data([1]))
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    await store.enterFixture(service: api)
+    await store.browser?.start()
+    let changes = Mutex(0)
+    let target = CatalogFixtures.album(0)
+    func watch() {
+      _ = withObservationTracking { store.cover(target) } onChange: {
+        changes.withLock { $0 += 1 }
+      }
+    }
+    watch()
+    await store.loadCover(target)
+    XCTAssertEqual(changes.withLock { $0 }, 1)
+    XCTAssertEqual(store.cover(target), Data([1]))
+    watch()
+    for index in 1...40 { await store.loadCover(CatalogFixtures.album(index)) }
+    let calls = await api.coverCalls
+    XCTAssertEqual(calls, 33)
+    XCTAssertEqual(changes.withLock { $0 }, 1, "Unrelated artwork must leave a visible cover alone")
+    await store.logout()
+    XCTAssertEqual(changes.withLock { $0 }, 2)
+    XCTAssertNil(store.cover(target))
+  }
   func testAlbumPlayRequiresAcceptedInitialRootBeforeAnyDetailRequest() async throws {
     let (directory, storage, vault, driver) = try context()
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -91,13 +91,8 @@ import Observation
   private(set) var busy = false
   private(set) var error: String?
   private(set) var lastPlaybackFailure: PlaybackFailure?
-  private struct CoverKey: Hashable {
-    let library: String?
-    let image: String
-    let tag: String?
-  }
-  private var covers: [CoverKey: Data] = [:]
-  private var coverTones: [CoverKey: ArtworkTone] = [:]
+  private typealias CoverKey = ArtworkCache.Key
+  private let covers = ArtworkCache()
   private let artworkTone: @Sendable (Data) async -> ArtworkTone?
   private let prepareCover: @Sendable (Data) async -> Data?
   @ObservationIgnored private var playCommandRevision: UInt64 = 0
@@ -106,10 +101,6 @@ import Observation
     guard case .ending(let account, _) = session else { return nil }
     return account.id
   }
-  @ObservationIgnored private var coverOrder: [CoverKey] = []
-  @ObservationIgnored private var coverBytes = 0
-  private static let coverCountLimit = 64
-  private static let coverByteLimit = 12_000_000
   private struct LibraryOwner: Sendable {
     let account: UUID
     let library: String?
@@ -313,10 +304,7 @@ import Observation
     stopDriver(reason: .accountRetired)
     service = nil
     retireCovers(except: nil)
-    covers = [:]
-    coverTones = [:]
-    coverOrder = []
-    coverBytes = 0
+    covers.removeAll()
     libraryOwners = [:]
     queue = QueueState()
     storageLease = nil
@@ -769,8 +757,8 @@ import Observation
       if let pending = self.preparation.pendingAlbum, !self.accepts(pending.origin) {
         self.cancelAlbumPlay(reason: .rootRetired)
       }
-      for key in self.coverOrder where key.library.map({ !authorized.contains($0) }) == true {
-        self.removeCover(key)
+      self.covers.removeAll { key in
+        key.library.map { !authorized.contains($0) } == true
       }
     }
     model.librariesRevoked = { [weak self] removed in
@@ -1128,7 +1116,7 @@ import Observation
     CoverKey(library: library, image: item.imageID ?? item.id, tag: item.imageTag)
   }
   private func cover(_ item: MusicItem, library: String?) -> Data? {
-    covers[coverKey(item, library: library)]
+    covers[coverKey(item, library: library)]?.data
   }
   func cover(_ item: MusicItem?, origin: PlaybackOrigin? = nil) -> Data? {
     if let origin, !accepts(origin) { return nil }
@@ -1136,7 +1124,7 @@ import Observation
   }
   func coverTone(_ item: MusicItem, origin: PlaybackOrigin?) -> ArtworkTone? {
     guard let origin, accepts(origin) else { return nil }
-    return coverTones[coverKey(item, library: origin.library)]
+    return covers[coverKey(item, library: origin.library)]?.tone
   }
   var playbackArtwork: Data? {
     current.flatMap { cover($0.track, library: $0.libraryID) }
@@ -1185,7 +1173,7 @@ import Observation
     guard let owner, acceptsLibraryOwner(owner), !Task.isCancelled else { return nil }
     let library = owner.library
     let key = coverKey(item, library: library)
-    if let cached = covers[key] { return Task.isCancelled ? nil : cached }
+    if let cached = covers[key]?.data { return Task.isCancelled ? nil : cached }
     let consumer = UUID()
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
@@ -1244,8 +1232,8 @@ import Observation
     let accepted = acceptsLibraryOwner(owner)
     let bounded = accepted ? data.flatMap { $0.count <= 3_000_000 ? $0 : nil } : nil
     if let bounded {
-      insertCover(bounded, key: key)
-      coverTones[key] = tone
+      let currentKey = current.map { coverKey($0.track, library: $0.libraryID) }
+      covers.insert(.init(data: bounded, tone: tone), for: key, keeping: currentKey)
     }
     for consumer in request.consumers.values { consumer.resume(returning: bounded) }
   }
@@ -1265,22 +1253,6 @@ import Observation
       coverRequests[key] = nil
       request.producer?.cancel()
       for consumer in request.consumers.values { consumer.resume(returning: nil) }
-    }
-  }
-  private func removeCover(_ key: CoverKey) {
-    if let old = covers.removeValue(forKey: key) { coverBytes -= old.count }
-    coverTones[key] = nil
-    coverOrder.removeAll { $0 == key }
-  }
-  private func insertCover(_ data: Data, key: CoverKey) {
-    removeCover(key)
-    covers[key] = data
-    coverBytes += data.count
-    coverOrder.append(key)
-    let currentKey = current.map { coverKey($0.track, library: $0.libraryID) }
-    while covers.count > Self.coverCountLimit || coverBytes > Self.coverByteLimit {
-      guard let oldest = coverOrder.first(where: { $0 != currentKey }) else { break }
-      removeCover(oldest)
     }
   }
   func saveNow() async throws {

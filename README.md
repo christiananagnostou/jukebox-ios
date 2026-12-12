@@ -32,6 +32,8 @@ In Library, choose Albums or Artists and open the **Library view** menu next to 
 
 ## Playing next
 
+Shuffle spaces songs by the same lead artist apart when the selection allows it. Within a single artist, it separates repeated songs. Your listening history and current song stay put. Switch Shuffle off to put the remaining songs back in order.
+
 In Now Playing, open **Queue** to find songs by title, artist or album. Selecting a result returns you to its position in the queue. The crosshair returns to the current song. Touch and hold an entry to move it next or remove it. Each repeat has its own position. Editing the queue leaves the source playlist unchanged.
 
 When a song has lyrics, tap **Lyrics** in Now Playing. Timed lyrics follow the music. Tap a line to seek, scroll to read ahead, or tap **Follow** to return to the current line. Untimed lyrics remain selectable text.

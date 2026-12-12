@@ -45,14 +45,19 @@ struct QueueState: Codable, Equatable, Sendable {
     case awaitRetry(at: Int)
   }
   func orderingFuture(restoring canonical: [UUID]?) -> [QueueEntry] {
-    guard entries.indices.contains(index + 1) else { return entries }
-    var result = entries
-    let future = (index + 1)...
-    if let canonical {
-      let order = Dictionary(uniqueKeysWithValues: canonical.enumerated().map { ($1, $0) })
-      result[future].sort { (order[$0.id] ?? Int.max) < (order[$1.id] ?? Int.max) }
-    } else {
-      result[future].shuffle()
+    guard entries.indices.contains(index), index < entries.count - 1 else { return entries }
+    guard let canonical else { return entries.shuffledSongs(from: index + 1) }
+    let future = entries[(index + 1)...]
+    var remaining = Dictionary(uniqueKeysWithValues: future.indices.map { (entries[$0].id, $0) })
+    var result = Array(entries[...index])
+    result.reserveCapacity(entries.count)
+    for id in canonical {
+      if let position = remaining.removeValue(forKey: id) {
+        result.append(entries[position])
+      }
+    }
+    if !remaining.isEmpty {
+      result.append(contentsOf: future.filter { remaining[$0.id] != nil })
     }
     return result
   }

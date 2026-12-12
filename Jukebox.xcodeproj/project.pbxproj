@@ -5,6 +5,8 @@
 	};
 	objectVersion = 56;
 	objects = {
+95FC71FB50DF4EFAC74E084D = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Playback/QueueShuffle.swift"; sourceTree = "<group>"; };
+ADFFA5461CC1C1043F88AB5F = { isa = PBXBuildFile; fileRef = 95FC71FB50DF4EFAC74E084D; };
 66B933C85A9441C2E2109DFE = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITests/TimelineTests.swift"; sourceTree = "<group>"; };
 3F25B10A58C31C9EF36C43A2 = { isa = PBXBuildFile; fileRef = 66B933C85A9441C2E2109DFE; };
 640DE26FD16D08BB5991C80A = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITests/SearchTests.swift"; sourceTree = "<group>"; };
@@ -310,6 +312,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				95FC71FB50DF4EFAC74E084D,
 				66B933C85A9441C2E2109DFE,
 				640DE26FD16D08BB5991C80A,
 				87F6EA4696371B2AF2F78962,
@@ -544,6 +547,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADFFA5461CC1C1043F88AB5F,
 				43E27E83B60C09EF28EB4D1F,
 				8BF441EE1A2A013045B51940,
 				BA9C75F7184EC4821E0D7160,

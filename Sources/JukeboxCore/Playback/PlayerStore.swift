@@ -964,7 +964,7 @@ import Observation
     let accepted = origin ?? playbackOrigin(library: library)
     var entries = items.map { QueueEntry($0, libraryID: accepted?.library) }
     let canonicalOrder = entries.map(\.id)
-    if shuffleEnabled { entries[(index + 1)...].shuffle() }
+    if shuffleEnabled { entries = entries.shuffledSongs(from: index + 1) }
     replaceQueueTarget(
       entries: entries, at: index, diagnostic: diagnostic, canonicalOrder: canonicalOrder,
       playlistID: playlistID)
@@ -989,7 +989,7 @@ import Observation
     consumeElapsedSleepTimer()
     let entries = selection.items.map { QueueEntry($0, libraryID: selection.origin.library) }
     replaceQueueTarget(
-      entries: entries.shuffled(), at: 0, canonicalOrder: entries.map(\.id), shuffle: true,
+      entries: entries.shuffledSongs(), at: 0, canonicalOrder: entries.map(\.id), shuffle: true,
       playlistID: selection.playlist?.id)
   }
   private func retainCurrentBeforeFutureEdit(keeping successor: () -> UUID? = { nil }) -> Bool {

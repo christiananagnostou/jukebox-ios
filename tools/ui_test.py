@@ -2,6 +2,7 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from uuid import UUID, uuid4
@@ -27,9 +28,10 @@ SUITES = {
 def destination(devices, requested):
     candidates = []
     for runtime, rows in devices.items():
-        if not runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
+        match = re.match(r"com\.apple\.CoreSimulator\.SimRuntime\.iOS-(\d+)-(\d+)(?:-|$)", runtime)
+        if not match:
             continue
-        version = tuple(int(v) for v in runtime.split(".iOS-")[1].split("-"))
+        version = tuple(map(int, match.groups()))
         if version < (27, 0):
             continue
         for row in rows:

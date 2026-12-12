@@ -12,8 +12,10 @@ class SimulatorTests(unittest.TestCase):
         default, custom = phone("iPhone 17"), phone("Disposable")
         key = "com.apple.CoreSimulator.SimRuntime.iOS-"
         devices = {
+            key + "iPhone19-27-1": [],
             key + "26-4": [phone("iPhone 17")],
-            key + "27-0": [default, custom, phone("iPhone 17", available=False), phone("iPhone 17", "iPad")],
+            key + "27-0-iPhone19": [default],
+            key + "27-0": [custom, phone("iPhone 17", available=False), phone("iPhone 17", "iPad")],
         }
         self.assertEqual(destination(devices, None), default["udid"])
         self.assertEqual(destination(devices, custom["udid"]), custom["udid"])

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,13 +46,19 @@ def python_ranges(source):
 
 
 def swift_ranges(sources):
-    compiler = Path(subprocess.check_output(['xcrun', '--find', 'swiftc'], text=True).strip())
-    sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
-    host = compiler.parents[1] / 'lib/swift/host'
+    if sys.platform == 'darwin':
+        compiler = subprocess.check_output(['xcrun', '--find', 'swiftc'], text=True).strip()
+        sdk = ['-sdk', subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()]
+    else:
+        compiler = shutil.which('swiftc')
+        if not compiler:
+            raise RuntimeError('Install a Swift toolchain with SwiftParser to check Swift comments')
+        sdk = []
+    host = Path(compiler).resolve().parents[1] / 'lib/swift/host'
     WORK.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='comment-lint-', dir=WORK) as temp:
         binary = Path(temp) / 'swift-comments'
-        subprocess.run([str(compiler), '-sdk', sdk, '-j1', '-num-threads', '1', '-whole-module-optimization',
+        subprocess.run([compiler, *sdk, '-j1', '-num-threads', '1', '-whole-module-optimization',
                         '-module-cache-path', str(Path(temp) / 'module-cache'),
                         '-I', str(host), '-L', str(host), '-Xlinker', '-rpath', '-Xlinker', str(host),
                         str(ROOT / 'tools/lint/SwiftComments.swift'), '-o', str(binary)], check=True)

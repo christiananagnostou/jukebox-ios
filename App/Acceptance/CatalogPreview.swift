@@ -178,6 +178,32 @@
     }
   }
 
+  private struct PhotoPreview: View {
+    @State private var browser = MediaBrowser(
+      section: .photos, service: FixtureCatalog(
+        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
+    var body: some View {
+      NavigationStack {
+        if let image = browser.items.first(where: { $0.id == "light" }) {
+          PhotoGallery(browser: browser, artwork: MediaArtwork(service: browser.service), initial: image)
+        }
+      }.task { await browser.open() }
+    }
+  }
+
+  #Preview("Photos — middle of a collection") { PhotoPreview() }
+  #Preview("Movies — partway through a film") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    let store = PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    NavigationStack {
+      MediaDetail(item: LibraryMedia(
+        id: "tide", title: "The Turning Tide", kind: .movie, year: 2026, duration: 6,
+        overview: "A short study of light moving over water.", imageTag: "square", format: "mp4",
+        resume: 2), artwork: MediaArtwork(service: catalog), access: nil, store: store)
+    }.preferredColorScheme(.dark)
+  }
   #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }
   #Preview("Photos — different aspect ratios") { CollectionPreview(section: .photos) }
   #Preview("Audiobook — transport") {

@@ -56,6 +56,23 @@ struct LibraryMedia: Identifiable, Hashable, Sendable {
   }
 }
 
+struct MediaResumePoint: Equatable, Sendable, Identifiable {
+  let seconds: Double
+  let fraction: Double?
+  var id: Double { seconds }
+
+  init(_ position: Double?, duration: Double?) {
+    let value = position.flatMap { $0.isFinite && $0 >= 1 && $0 < Double(Int.max) ? $0 : nil } ?? 0
+    if let duration, duration.isFinite, duration > 0 {
+      seconds = value < duration - 0.2 ? value : 0
+      fraction = seconds / duration
+    } else {
+      seconds = value
+      fraction = nil
+    }
+  }
+}
+
 struct MediaQuery: Equatable, Sendable {
   enum Sort: String, CaseIterable, Sendable {
     case title = "Title"
@@ -82,6 +99,36 @@ protocol MediaCatalogServing: Sendable {
   func document(_ item: LibraryMedia) async throws -> URL
 }
 
+struct PhotoSequence: Sendable {
+  private(set) var images: [LibraryMedia] = []
+  private var indices: [String: Int] = [:]
+
+  mutating func append(_ items: [LibraryMedia]) {
+    for photo in items where photo.kind == .photo && indices[photo.id] == nil {
+      indices[photo.id] = images.count
+      images.append(photo)
+    }
+  }
+
+  func index(of id: String?) -> Int? { id.flatMap { indices[$0] } }
+
+  func image(_ id: String?) -> LibraryMedia? {
+    index(of: id).map { images[$0] }
+  }
+
+  func neighbors(of id: String?, count: Int) -> ArraySlice<LibraryMedia> {
+    guard let index = index(of: id), count > 0 else { return [] }
+    let size = min(images.count, count)
+    let start = max(0, min(index - size / 2, images.count - size))
+    return images[start..<(start + size)]
+  }
+
+  func isNearEnd(_ id: String?) -> Bool {
+    guard let index = index(of: id) else { return false }
+    return images.count - index <= 3
+  }
+}
+
 @MainActor @Observable final class MediaBrowser {
   enum Phase: Equatable {
     case opening, ready, loadingMore
@@ -93,6 +140,7 @@ protocol MediaCatalogServing: Sendable {
   private(set) var libraries: [MediaLibrary] = []
   private(set) var query: MediaQuery?
   private(set) var items: [LibraryMedia] = []
+  private(set) var photos = PhotoSequence()
   private(set) var phase = Phase.opening
   private(set) var nextOffset: Int?
   @ObservationIgnored private var generation = UUID()
@@ -159,6 +207,7 @@ protocol MediaCatalogServing: Sendable {
 
   private func resetItems() {
     items = []
+    photos = PhotoSequence()
     seen.removeAll()
     nextOffset = nil
   }
@@ -176,6 +225,7 @@ protocol MediaCatalogServing: Sendable {
     let additions = result.items.filter { seen.insert($0.id).inserted }
     guard result.next == nil || !additions.isEmpty else { throw ClientError.invalidResponse }
     items.append(contentsOf: additions)
+    if section == .photos { photos.append(additions) }
     nextOffset = result.next
     phase = .ready
   }

@@ -69,6 +69,7 @@ private struct ListeningControls: View {
         }
         HStack {
           Text(listeningTime(dragging ?? clock) ?? "0:00")
+            .accessibilityIdentifier("book-elapsed")
           Spacer()
           if length > 0 { Text(listeningTime(length) ?? "") }
         }.monospacedDigit().font(.footnote).foregroundStyle(.secondary)
@@ -109,6 +110,8 @@ private struct ListeningControls: View {
     .onAppear {
       let end = player.currentItem?.duration.seconds ?? 0
       length = end.isFinite && end > 0 ? end : duration ?? 0
+      let start = player.currentTime().seconds
+      if start.isFinite { clock = max(0, start) }
       speed = player.defaultRate
       status = player.observe(\.timeControlStatus, options: [.initial, .new]) { player, _ in
         Task { @MainActor in running = player.timeControlStatus != .paused }

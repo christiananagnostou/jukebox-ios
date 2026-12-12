@@ -25,6 +25,9 @@ struct MediaLibraryScreen: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: MusicUI.group) {
+        if let query = browser.query, browser.libraries.count > 1 {
+          libraryPicker(query: query)
+        }
         if case .failed(let message) = browser.phase {
           RetryNotice(message: message) {
             Task {
@@ -87,6 +90,7 @@ struct MediaLibraryScreen: View {
       request.text = text
       await browser.reload(request, debounce: !text.isEmpty)
     }
+    .onChange(of: browser.query?.library.id) { selected = nil }
     .navigationDestination(item: $selected) { item in
       switch item.kind {
       case .photo:
@@ -123,22 +127,38 @@ struct MediaLibraryScreen: View {
     }
   }
 
+  private func libraryPicker(query: MediaQuery) -> some View {
+    Menu {
+      Picker(
+        "Library",
+        selection: Binding(
+          get: { query.library },
+          set: { library in
+            update {
+              $0 = MediaQuery(
+                library: library, text: text, sort: query.sort, favorites: query.favorites)
+            }
+          }
+        )
+      ) {
+        ForEach(browser.libraries) { library in Text(library.title).tag(library) }
+      }.pickerStyle(.inline)
+    } label: {
+      HStack(spacing: 8) {
+        Text(query.library.title).font(.headline).multilineTextAlignment(.leading)
+        Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(
+          .secondary)
+      }.frame(minHeight: 44).contentShape(.rect)
+    }
+    .foregroundStyle(.primary).padding(.horizontal, 16)
+    .accessibilityLabel("Change library").accessibilityValue(query.library.title)
+    .accessibilityIdentifier("media-library")
+  }
+
   @ToolbarContentBuilder private var controls: some ToolbarContent {
     if let query = browser.query {
       ToolbarItem(placement: .topBarTrailing) {
         Menu {
-          if browser.libraries.count > 1 {
-            Picker(
-              "Library",
-              selection: Binding(
-                get: { query.library },
-                set: { library in
-                  update { $0 = MediaQuery(library: library, text: text, sort: query.sort) }
-                })
-            ) {
-              ForEach(browser.libraries) { Text($0.title).tag($0) }
-            }.pickerStyle(.inline)
-          }
           Picker(
             "Sort by",
             selection: Binding(

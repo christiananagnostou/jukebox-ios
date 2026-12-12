@@ -46,7 +46,8 @@ struct BrowserShell: View {
   @Bindable var store: PlayerStore
   @Bindable var browser: MusicBrowser
   @State private var tab = MediaTab.home
-  @State private var mode = MediaMode.music
+  private var mode: MediaMode { browser.mediaMode }
+  @State private var hiddenPlayer: UUID?
   @State private var spaces: [MediaSection: MediaSpace] = [:]
   @State private var artwork: MediaArtwork?
   @State private var games = GameCollection()
@@ -118,13 +119,14 @@ struct BrowserShell: View {
       .tabViewStyle(.tabBarOnly)
       .tabViewBottomAccessory(isEnabled: hasPlayback && !typeSize.isAccessibilitySize) {
         PlaybackAccessory(
-          store: store,
+          store: store, hide: hidePlayer,
           systemGlass: sizeClass == .regular || (activePath.wrappedValue.last?.usesGlass ?? true))
       }
     }
     .playlistActions(store: store)
     .musicTextMotion(allowed: accountSheet == nil && !store.showPlayer && !store.showQueue)
-    .background { PlaybackPresenceObserver(store: store, present: $hasPlayback) }
+    .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
+    .onChange(of: mode, initial: true) { _, next in prepareCollection(next) }
     .task { await browser.start() }
     .onReceive(NotificationCenter.default.publisher(for: ProfilingRun.browseNotification)) { _ in
       guard ProfilingRun.isEnabled, store.isFixture else { return }
@@ -274,7 +276,11 @@ struct BrowserShell: View {
                   tab = .library
                 }, route: $mediaRoutes[page])
             } else {
-              ContentUnavailableView("Library unavailable", systemImage: section.symbol)
+              if section != .games, store.mediaCatalog != nil {
+                MediaPlaceholders(section: section, page: page, layout: .grid)
+              } else {
+                ContentUnavailableView("Library unavailable", systemImage: section.symbol)
+              }
             }
           }
           .toolbar { controls() }
@@ -305,8 +311,13 @@ struct BrowserShell: View {
         }
       }
     }.safeAreaInset(edge: .bottom, spacing: 0) {
-      if typeSize.isAccessibilitySize { PlaybackAccessory(store: store) }
+      if typeSize.isAccessibilitySize, hasPlayback { PlaybackAccessory(store: store, hide: hidePlayer) }
     }
+  }
+  private func hidePlayer() {
+    guard let entry = store.current else { return }
+    if store.playbackRequested { store.toggle() }
+    hiddenPlayer = entry.id
   }
   private var representedBrowser: MusicBrowser? {
     mode == .music ? (tab == .search ? searchModel : browser) : nil
@@ -325,7 +336,9 @@ struct BrowserShell: View {
         select: { section in
           guard menuIdentity == context else { return }
           switchMedia(to: section)
-        }
+        },
+        playerIsHidden: { hiddenPlayer != nil && hiddenPlayer == store.current?.id },
+        restorePlayer: { hiddenPlayer = nil }
       )
       .background {
         if tab == .search, searchRootIsVisible, headerSearchFocused {
@@ -463,11 +476,14 @@ struct BrowserShell: View {
     musicPath = []
     pendingRoute = nil
     mediaRoutes.removeAll()
+    browser.mediaMode = next
+  }
+
+  private func prepareCollection(_ next: MediaMode) {
     if case .collection(let section) = next, section != .games, let service = store.mediaCatalog {
       if spaces[section] == nil { spaces[section] = MediaSpace(section: section, service: service) }
       if artwork == nil { artwork = MediaArtwork(service: service) }
     }
-    mode = next
   }
 
   private func openSearch() {
@@ -519,9 +535,13 @@ struct BrowserShell: View {
 private struct PlaybackPresenceObserver: View {
   let store: PlayerStore
   @Binding var present: Bool
+  @Binding var hidden: UUID?
   var body: some View {
-    Color.clear.frame(width: 0, height: 0).accessibilityHidden(true).allowsHitTesting(false)
-      .onChange(of: store.current != nil, initial: true) { _, exists in
+    Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+      .onChange(of: store.playbackRequested, initial: true) { _, requested in
+        if requested { hidden = nil }
+      }
+      .onChange(of: store.current != nil && hidden != store.current?.id, initial: true) { _, exists in
         if present != exists { present = exists }
       }
   }
@@ -529,8 +549,9 @@ private struct PlaybackPresenceObserver: View {
 
 private struct PlaybackAccessory: View {
   let store: PlayerStore
+  let hide: () -> Void
   var systemGlass = false
   var body: some View {
-    if store.current != nil { MiniPlayer(store: store, systemGlass: systemGlass) }
+    if store.current != nil { MiniPlayer(store: store, systemGlass: systemGlass, hide: hide) }
   }
 }

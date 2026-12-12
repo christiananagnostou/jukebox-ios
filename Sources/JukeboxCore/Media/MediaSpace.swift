@@ -14,7 +14,7 @@ enum MediaLayout: String, CaseIterable, Sendable {
 }
 
 enum MediaShelf: CaseIterable, Identifiable, Sendable {
-  case local, resume, newest, favorites, unwatched, recordings, videos
+  case local, resume, newest, favorites, unwatched, recordings, videos, rediscover
 
   var id: Self { self }
 
@@ -36,6 +36,11 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     case .recordings:
       guard library.section == .books else { return nil }
       query.kind = .audioBook
+    case .rediscover:
+      guard library.section == .photos || library.section == .books else { return nil }
+      query.sort = .random
+      if library.section == .books { query.kind = .book }
+      query.limit = 10
     case .videos:
       guard library.section == .photos else { return nil }
       query.kind = .video
@@ -58,6 +63,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   private(set) var libraries: [MediaLibrary] = []
   private(set) var selected: MediaLibrary?
   private(set) var phase: Phase = .idle
+  private(set) var folders: PhotoFolders?
+  private(set) var folderError = false
+  @ObservationIgnored private var folderRequest: UUID?
   private(set) var index: MediaIndex?
   private(set) var indexFailed = false
   private(set) var places: [MediaPlace] = []
@@ -117,6 +125,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         select(next)
       } else {
         changes.removeAll()
+        folders = nil
+        folderError = false
+        folderRequest = nil
         indexRequest = nil
         index = nil
         indexFailed = false
@@ -153,6 +164,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     index = nil
     indexFailed = false
     places = []
+    folders = nil
+    folderRequest = nil
+    folderError = false
     searchText = ""
     libraryOptions = nil
     searchOptions = nil
@@ -179,7 +193,51 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     if page == .library { return libraryOptions }
     guard var request = searchOptions else { return nil }
     request.text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-    return request
+    return acrossPhotos(request)
+  }
+
+  func acrossPhotos(_ request: MediaQuery) -> MediaQuery {
+    var value = request
+    if section == .photos, libraries.count > 1, value.folder == nil {
+      value.sources = libraries
+    }
+    return value
+  }
+
+  var homeShelves: [MediaShelf] {
+    switch section {
+    case .movies: [.local, .resume, .newest, .favorites, .unwatched]
+    case .books: [.local, .resume, .rediscover, .favorites, .newest, .recordings]
+    case .photos: [.local, .newest, .favorites, .rediscover, .videos]
+    case .games: []
+    }
+  }
+
+  func homeQuery(_ shelf: MediaShelf) -> MediaQuery? {
+    guard let selected, let request = shelf.request(in: selected, places: places) else {
+      return nil
+    }
+    return shelf == .local ? request : acrossPhotos(request)
+  }
+
+  func loadFolders() async {
+    guard section == .photos, folders == nil, !libraries.isEmpty else { return }
+    let ticket = UUID()
+    folderRequest = ticket
+    folderError = false
+    defer { if ticket == folderRequest { folderRequest = nil } }
+    do {
+      var entries: [MediaFolder] = []
+      for library in libraries {
+        try Task.checkCancellation()
+        entries += try await service.mediaFolders(library)
+      }
+      guard ticket == folderRequest, !Task.isCancelled else { return }
+      folders = PhotoFolders(entries)
+    } catch {
+      guard ticket == folderRequest, !Task.isCancelled else { return }
+      if denied(error) { revoke() } else { folderError = true }
+    }
   }
 
   func configure(_ query: MediaQuery, on page: MediaTab) {
@@ -188,7 +246,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       searchOptions = query
       searchAnchor = nil
     } else {
-      libraryOptions = query
+      var scoped = query
+      scoped.sources = []
+      libraryOptions = scoped
       libraryAnchor = nil
       if layout == .index { layout = .grid }
     }
@@ -218,11 +278,17 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     if places != values { places = values }
   }
 
+  func setLocalPosition(_ position: Double, for item: LibraryMedia) {
+    guard item.libraryID == selected?.id else { return }
+    placeRequest = nil
+    places.removeAll { $0.id == item.id }
+    places.insert(MediaPlace(id: item.id, position: position), at: 0)
+  }
+
   func homeRows(_ target: MediaShelf) -> [LibraryMedia] {
-    guard let selected else { return [] }
     var seen = Set<String>()
-    for shelf in MediaShelf.allCases {
-      guard let query = shelf.request(in: selected, places: places), let feed = shelves[shelf],
+    for shelf in homeShelves {
+      guard let query = homeQuery(shelf), let feed = shelves[shelf],
         feed.query == query
       else { continue }
       var items = Array(feed.items.prefix(query.limit))
@@ -231,7 +297,11 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       } else if shelf == .resume {
         items.removeAll { item in places.contains { $0.id == item.id } }
       }
-      let rows = items.filter { seen.insert($0.id).inserted }
+      var rows: [LibraryMedia] = []
+      for item in items where seen.insert(item.id).inserted {
+        rows.append(item)
+        if shelf == .rediscover && section == .books { break }
+      }
       if shelf == target { return rows }
     }
     return []
@@ -242,7 +312,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   func toggle(_ mark: MediaMark, on item: LibraryMedia) async {
-    guard let library = selected, library.id == item.libraryID, mark.allows(item.kind),
+    guard let library = libraries.first(where: { $0.id == item.libraryID }),
+      library == selected || section == .photos, mark.allows(item.kind),
       edits.insert(item.id).inserted
     else { return }
     let value = !has(mark, on: item)

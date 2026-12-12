@@ -4,6 +4,7 @@ import Synchronization
 struct HTTPReply: Sendable {
   let data: Data
   let status: Int
+  var contentRange: String?
 }
 protocol HTTPTransport: Sendable { func send(_ request: URLRequest) async throws -> HTTPReply }
 
@@ -55,7 +56,9 @@ private final class BoundedHTTPBody: NSObject, URLSessionDataDelegate, @unchecke
     if let problem = failure ?? error {
       result = .failure(problem)
     } else if let response {
-      result = .success(HTTPReply(data: data, status: response.statusCode))
+      result = .success(HTTPReply(
+        data: data, status: response.statusCode,
+        contentRange: response.value(forHTTPHeaderField: "Content-Range")))
     } else {
       result = .failure(ClientError.invalidResponse)
     }

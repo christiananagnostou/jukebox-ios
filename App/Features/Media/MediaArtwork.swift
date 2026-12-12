@@ -3,24 +3,56 @@ import SwiftUI
 
 @MainActor final class MediaArtwork {
   private let cache = NSCache<NSString, UIImage>()
+  private let retryAfter = NSCache<NSString, NSDate>()
   let service: any MediaCatalogServing
 
   init(service: any MediaCatalogServing) {
     self.service = service
     cache.totalCostLimit = 24 * 1024 * 1024
     cache.countLimit = 80
+    retryAfter.countLimit = 128
+  }
+
+  private func key(for item: LibraryMedia) -> NSString {
+    (item.id + ":" + (item.imageTag ?? "")) as NSString
+  }
+
+  private func store(_ bitmap: CGImage, for key: NSString) -> UIImage {
+    let image = UIImage(cgImage: bitmap)
+    cache.setObject(image, forKey: key, cost: bitmap.bytesPerRow * bitmap.height)
+    retryAfter.removeObject(forKey: key)
+    return image
+  }
+
+  func rememberFirstPage(_ url: URL, for item: LibraryMedia) async {
+    let key = key(for: item)
+    guard item.needsPDFCover, cache.object(forKey: key) == nil,
+      let page = try? await PDFCover.file(url).image(), !Task.isCancelled
+    else { return }
+    _ = store(page, for: key)
   }
 
   func image(for item: LibraryMedia, fullSize: Bool = false) async throws -> UIImage {
-    let key = (item.id + ":" + (item.imageTag ?? "")) as NSString
+    let key = key(for: item)
     if !fullSize, let image = cache.object(forKey: key) { return image }
+    if item.needsPDFCover, !fullSize {
+      guard (retryAfter.object(forKey: key)?.timeIntervalSinceNow ?? 0) <= 0 else {
+        throw ClientError.unavailable
+      }
+      do {
+        let page = try await service.pdfCover(item)
+        try Task.checkCancellation()
+        return store(page, for: key)
+      } catch {
+        if !Task.isCancelled { retryAfter.setObject(NSDate(timeIntervalSinceNow: 120), forKey: key) }
+        throw error
+      }
+    }
     let data = try await service.mediaImage(item, fullSize: fullSize)
     try Task.checkCancellation()
     let bitmap = try await Self.decode(data, edge: fullSize ? 3072 : 480)
     try Task.checkCancellation()
-    let image = UIImage(cgImage: bitmap)
-    if !fullSize { cache.setObject(image, forKey: key, cost: bitmap.bytesPerRow * bitmap.height) }
-    return image
+    return fullSize ? UIImage(cgImage: bitmap) : store(bitmap, for: key)
   }
 
   @concurrent private static func decode(_ data: Data, edge: Int) async throws -> CGImage {
@@ -81,7 +113,7 @@ struct MediaCover: View {
       .onDisappear { image = nil }
       .task(id: item) {
         image = nil
-        guard item.imageTag != nil || item.kind == .photo else { return }
+        guard item.imageTag != nil || item.kind == .photo || item.needsPDFCover else { return }
         if let result = try? await artwork.image(for: item), !Task.isCancelled {
           image = result
           if let onTone, let source = result.cgImage {

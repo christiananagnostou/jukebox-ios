@@ -21,6 +21,14 @@ import Observation
   }
   @ObservationIgnored var preferencesChanged: (@MainActor (CatalogBrowsePreferences) -> Void)?
   private var preferenceRoot: MusicBrowser { preferenceOwner ?? self }
+  var mediaMode: MediaMode {
+    get { preferenceRoot.browsePreferences.mediaMode }
+    set {
+      guard self === preferenceRoot, ownerIsCurrent(), newValue != mediaMode else { return }
+      browsePreferences.mediaMode = newValue
+      preferencesChanged?(browsePreferences)
+    }
+  }
   var homeLayout: HomeLayout { preferenceRoot.browsePreferences.home ?? HomeLayout() }
   func setHomeLayout(_ value: HomeLayout, scope expected: UUID) {
     guard scope == expected, metadataIsCurrent, self === preferenceRoot, value != homeLayout else {
@@ -79,6 +87,9 @@ import Observation
       acceptedYears.library == authorizedLibrary
     else { return nil }
     return acceptedYears.value.bounds
+  }
+  var releaseYearValues: [Int] {
+    releaseYearsLoaded ? acceptedYears?.value.values ?? [] : []
   }
   var releaseYearDecades: [ClosedRange<Int>] {
     guard releaseYearBounds != nil, let acceptedYears else { return [] }
@@ -178,7 +189,7 @@ import Observation
   private(set) var favoriteTimelineCatalog = MusicTimelineCatalog()
   enum LibraryPresentation { case catalog, timeline }
   var libraryPresentation = LibraryPresentation.catalog
-  var timelineFavoritesOnly = false
+  var timelineFavoritesOnly: Bool { options.favoritesOnly }
   var activeTimeline: MusicTimelineCatalog {
     timelineFavoritesOnly ? favoriteTimelineCatalog : timelineCatalog
   }
@@ -216,7 +227,6 @@ import Observation
       timelineCatalog = MusicTimelineCatalog()
       favoriteTimelineCatalog = MusicTimelineCatalog()
       libraryPresentation = .catalog
-      timelineFavoritesOnly = false
       appearanceRequest = UUID()
       appearancesLoading = false
       appearancePage = nil
@@ -335,61 +345,26 @@ import Observation
       guard self.metadataIsCurrent(scope: owner, library: library),
         self.searchRecentRequest == token, !Task.isCancelled
       else { return }
-      self.searchRecentIDs = Array(
-        ids.filter { $0.library == library }.prefix(RecentSearchIdentity.limit))
-      let retained = Set(self.searchRecentIDs)
-      self.searchRecentItems = self.searchRecentItems.filter { retained.contains($0.key) }
-      for category in MusicCategory.allCases {
-        let missing = self.searchRecentIDs.filter {
-          $0.category == category && self.searchRecentItems[$0] == nil
-        }
-        guard !missing.isEmpty else { continue }
-        if category == .artists {
-          for identity in missing {
-            guard self.metadataIsCurrent(scope: owner, library: library),
-              self.searchRecentRequest == token, !Task.isCancelled
-            else { return }
-            let seed = MusicItem(
-              id: identity.id, title: "", artist: "", album: "", duration: 0, number: 0,
-              kind: "MusicArtist", imageID: nil, imageTag: nil)
-            do {
-              let row = try await service.artistDetail(library: library, artist: seed)
-              guard self.metadataIsCurrent(scope: owner, library: library),
-                self.searchRecentRequest == token, !Task.isCancelled
-              else { return }
-              if row.id == identity.id && row.kind == "MusicArtist" {
-                self.searchRecentItems[identity] = row
-              }
-            } catch {
-              guard self.metadataIsCurrent(scope: owner, library: library),
-                self.searchRecentRequest == token, !Task.isCancelled
-              else { return }
-              if error as? ClientError == .unauthorized {
-                _ = self.rejectAuthorization(error)
-                return
-              }
-            }
-          }
-        } else {
-          do {
-            let rows = try await service.catalog(
-              CatalogQuery(library: library, category: category, ids: missing.map(\.id)))
-            guard self.metadataIsCurrent(scope: owner, library: library),
-              self.searchRecentRequest == token, !Task.isCancelled
-            else { return }
-            for row in rows where row.kind == category.itemType {
-              if let identity = missing.first(where: { $0.id == row.id }) {
-                self.searchRecentItems[identity] = row
-              }
-            }
-          } catch {
-            guard self.metadataIsCurrent(scope: owner, library: library),
-              self.searchRecentRequest == token, !Task.isCancelled
-            else { return }
-            if self.rejectAuthorization(error) { return }
+      let entries = Array(ids.filter { $0.library == library }.prefix(RecentSearchIdentity.limit))
+      self.searchRecentIDs = entries
+      let retained = Set(entries)
+      var items = self.searchRecentItems.filter { retained.contains($0.key) }
+      let missing = entries.filter { items[$0] == nil }
+      do {
+        let rows = try await service.recentSearchResults(missing, library: library)
+        for row in rows {
+          if let identity = missing.first(where: { $0.id == row.id && $0.category.itemType == row.kind }) {
+            items[identity] = row
           }
         }
+      } catch {
+        guard self.metadataIsCurrent(scope: owner, library: library),
+          self.searchRecentRequest == token, !Task.isCancelled else { return }
+        if self.rejectAuthorization(error) { return }
       }
+      guard self.metadataIsCurrent(scope: owner, library: library),
+        self.searchRecentRequest == token, !Task.isCancelled else { return }
+      self.searchRecentItems = items
       self.searchRecentScope = owner
       self.searchRecentsLoading = false
     }
@@ -1517,5 +1492,45 @@ import Observation
     recentPhase = .unread
     acceptedArtistMetadata = nil
     searchText = ""
+  }
+}
+
+private extension MusicCatalogServing {
+  func recentSearchResults(_ identities: [RecentSearchIdentity], library: String) async throws
+    -> [MusicItem]
+  {
+    var batches: [[RecentSearchIdentity]] = []
+    for category in MusicCategory.allCases {
+      let group = identities.filter { $0.category == category }
+      if category == .artists { batches += group.map { [$0] } }
+      else if !group.isEmpty { batches.append(group) }
+    }
+    return try await withThrowingTaskGroup(of: [MusicItem].self) { tasks in
+      var result: [MusicItem] = []
+      for (index, batch) in batches.enumerated() {
+        if index >= 4 { result += try await tasks.next() ?? [] }
+        try Task.checkCancellation()
+        tasks.addTask {
+          do {
+            let entry = batch[0]
+            if entry.category == .artists {
+              let seed = MusicItem(
+                id: entry.id, title: "", artist: "", album: "", duration: 0, number: 0,
+                kind: "MusicArtist", imageID: nil, imageTag: nil)
+              let artist = try await artistDetail(library: library, artist: seed)
+              return artist.id == entry.id && artist.kind == seed.kind ? [artist] : []
+            }
+            let rows = try await catalog(
+              CatalogQuery(library: library, category: entry.category, ids: batch.map(\.id)))
+            return rows.filter { $0.kind == entry.category.itemType }
+          } catch {
+            if error as? ClientError == .unauthorized || Task.isCancelled { throw error }
+            return []
+          }
+        }
+      }
+      for try await rows in tasks { result += rows }
+      return result
+    }
   }
 }

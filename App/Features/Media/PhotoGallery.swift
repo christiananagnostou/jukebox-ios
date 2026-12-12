@@ -6,14 +6,12 @@ struct PhotoGallery: View {
   let space: MediaSpace
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var current: String?
-  @State private var display: Display = .loading
+  @State private var chrome = true
+  @State private var full: (id: String, photo: UIImage)?
+  @State private var failure: String?
   @State private var attempt = 0
-
-  private enum Display {
-    case loading
-    case image(String, UIImage)
-    case failed(String)
-  }
+  @State private var scrolling = false
+  @GestureState private var scrub = PhotoScrub(displacement: 0, width: 0)
 
   private struct Request: Equatable {
     let id: String?
@@ -29,115 +27,163 @@ struct PhotoGallery: View {
 
   private var selected: LibraryMedia? { browser.photos.image(current) }
 
+  private var still: String? { scrolling || scrub.level != 0 ? nil : current }
+
   var body: some View {
     ScrollView(.horizontal) {
       LazyHStack(spacing: 0) {
         ForEach(browser.photos.images) { item in
-          page(item).containerRelativeFrame([.horizontal, .vertical])
+          PhotoPage(
+            item: item, artwork: artwork, full: full?.id == item.id ? full?.photo : nil,
+            failed: failure == item.id, retry: { attempt += 1 },
+            toggle: {
+              withAnimation(reduceMotion ? nil : .easeOut(duration: 0.17)) { chrome.toggle() }
+            }
+          ).containerRelativeFrame([.horizontal, .vertical])
         }
       }.scrollTargetLayout()
     }
     .scrollIndicators(.hidden)
     .scrollTargetBehavior(.paging)
     .scrollPosition(id: $current)
-    .safeAreaInset(edge: .bottom) { filmstrip }
+    .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
+    .ignoresSafeArea()
     .background(Color.black.ignoresSafeArea())
+    .overlay(alignment: .bottom) {
+      if chrome && (browser.photos.images.count > 1 || browser.nextOffset != nil) {
+        filmstrip.padding(.bottom, 8).transition(.opacity)
+      }
+    }
+    .environment(\.colorScheme, .dark)
     .toolbarColorScheme(.dark, for: .navigationBar)
     .navigationTitle(selected?.title ?? "Photos")
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar(chrome ? .visible : .hidden, for: .navigationBar)
     .toolbar(.hidden, for: .tabBar)
+    .statusBarHidden(!chrome)
     .toolbar {
-      if let selected { MediaFavoriteAction(item: selected, space: space) }
-      if case .image(let id, let photo) = display, let selected, selected.id == id {
+      if let selected {
+        MediaFavoriteAction(item: selected, space: space)
         ToolbarItem(placement: .topBarTrailing) {
-          ShareLink(
-            item: Image(uiImage: photo),
-            preview: SharePreview(selected.title, image: Image(uiImage: photo))
-          ) {
-            Label("Share photo", systemImage: "square.and.arrow.up")
+          if let full, full.id == selected.id {
+            ShareLink(
+              item: Image(uiImage: full.photo),
+              preview: SharePreview(selected.title, image: Image(uiImage: full.photo))
+            ) {
+              Label("Share photo", systemImage: "square.and.arrow.up")
+            }
+          } else {
+            Button("Share photo", systemImage: "square.and.arrow.up") {}.disabled(true)
           }
         }
       }
     }
-    .task(id: Request(id: current, attempt: attempt)) { await load() }
-    .task(id: current) {
-      if browser.photos.isNearEnd(current), browser.phase == .ready {
+    .task(id: Request(id: still, attempt: attempt)) {
+      guard let item = selected, still == item.id, full?.id != item.id else { return }
+      failure = nil
+      full = nil
+      do {
+        let photo = try await artwork.image(for: item, fullSize: true)
+        if !Task.isCancelled, still == item.id { full = (item.id, photo) }
+      } catch {
+        if !Task.isCancelled, still == item.id { failure = item.id }
+      }
+    }
+    .task(id: browser.pendingPhotoPage(near: current)) {
+      if browser.pendingPhotoPage(near: current) != nil, browser.phase == .ready {
         await browser.more()
       }
     }
-  }
-
-  @ViewBuilder private func page(_ item: LibraryMedia) -> some View {
-    ZStack {
-      switch display {
-      case .image(let id, let photo) where id == item.id:
-        ZoomPhoto(image: photo)
-          .accessibilityLabel(item.title)
-          .accessibilityIdentifier("photo-image-" + item.id)
-      case .failed(let id) where id == item.id:
-        ContentUnavailableView {
-          Label("Photo unavailable", systemImage: "photo")
-        } actions: {
-          Button("Try again") { attempt += 1 }
+    .task(id: scrub) {
+      let rate = scrub
+      guard rate.direction != 0 else { return }
+      while !Task.isCancelled {
+        if let next = rate.next(in: browser.photos, after: current) {
+          current = next
+        } else {
+          guard rate.direction > 0, browser.pendingPhotoPage(near: current) != nil,
+            browser.phase == .ready || browser.phase == .loadingMore else { return }
         }
-      default:
-        MediaCover(item: item, artwork: artwork, aspect: 1, radius: 0)
-          .opacity(0.5).accessibilityLabel("Opening photo")
+        do { try await Task.sleep(for: rate.interval) } catch { return }
       }
-    }.environment(\.colorScheme, .dark)
-  }
-
-  private func load() async {
-    display = .loading
-    guard let item = selected else { return }
-    do {
-      let image = try await artwork.image(for: item, fullSize: true)
-      guard !Task.isCancelled, item.id == current else { return }
-      display = .image(item.id, image)
-    } catch {
-      if !Task.isCancelled, item.id == current { display = .failed(item.id) }
     }
   }
 
-  @ViewBuilder private var filmstrip: some View {
-    let collection = browser.photos
-    if collection.images.count > 1 || browser.nextOffset != nil {
+  private var filmstrip: some View {
+    GeometryReader { frame in
+      let width = frame.size.width
+      let slots = max(1, Int(width / 46))
       HStack(spacing: 2) {
-        ForEach(collection.neighbors(of: current, count: 5)) { item in
+        ForEach(browser.photos.neighbors(of: current, count: slots)) { item in
           let highlighted = current == item.id
           Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { current = item.id }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.17)) { current = item.id }
           } label: {
-            MediaCover(item: item, artwork: artwork, aspect: 1, radius: 6)
-              .frame(width: 38, height: 38)
-              .opacity(highlighted ? 1 : 0.72)
+            Color.clear.frame(maxWidth: .infinity).frame(height: 48)
+              .overlay {
+                MediaCover(item: item, artwork: artwork, aspect: 1, radius: 0)
+                  .scaledToFill().allowsHitTesting(false)
+              }.clipShape(.rect(cornerRadius: 5))
               .overlay {
                 if highlighted {
-                  RoundedRectangle(cornerRadius: 6).strokeBorder(.white, lineWidth: 2)
+                  RoundedRectangle(cornerRadius: 5).strokeBorder(.white, lineWidth: 2)
                 }
-              }
-              .frame(width: 44, height: 44).contentShape(.rect)
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel(item.title)
-          .accessibilityAddTraits(highlighted ? [.isSelected] : [])
-          .accessibilityIdentifier("photo-thumb-" + item.id)
+              }.contentShape(.rect)
+          }.buttonStyle(.plain)
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(highlighted ? [.isSelected] : [])
+            .accessibilityIdentifier("photo-thumb-" + item.id)
         }
-        if browser.nextOffset != nil, current == collection.images.last?.id {
-          Button {
+        if case .failed = browser.phase, browser.nextOffset != nil {
+          Button("Load more photos", systemImage: "arrow.clockwise") {
             Task { await browser.more() }
-          } label: {
-            Image(systemName: "arrow.right.circle").frame(width: 44, height: 44)
-          }.accessibilityLabel("Load more photos").disabled(browser.phase == .loadingMore)
+          }.labelStyle(.iconOnly).frame(width: 44, height: 44)
         }
-      }.padding(4).glassEffect(in: .rect(cornerRadius: 14))
-        .environment(\.colorScheme, .dark).padding(.bottom, 8)
+      }.padding(4).background(.ultraThinMaterial, in: .rect(cornerRadius: 10))
+        .contentShape(.rect)
+        .highPriorityGesture(
+          DragGesture(minimumDistance: 10, coordinateSpace: .local)
+            .updating($scrub) { drag, rate, _ in
+              rate = PhotoScrub(displacement: drag.translation.width, width: width)
+            })
+    }.frame(height: 56).padding(.horizontal, 8)
+  }
+}
+
+private struct PhotoPage: View {
+  let item: LibraryMedia
+  let artwork: MediaArtwork
+  let full: UIImage?
+  let failed: Bool
+  let retry: () -> Void
+  let toggle: () -> Void
+  @State private var preview: UIImage?
+
+  var body: some View {
+    ZStack {
+      Color.black
+      if let photo = full ?? preview {
+        ZoomPhoto(image: photo, toggle: toggle)
+          .accessibilityLabel(item.title)
+          .accessibilityIdentifier("photo-image-" + item.id)
+      }
+      if failed {
+        Button("Retry full resolution", systemImage: "arrow.clockwise", action: retry)
+          .buttonStyle(.glass)
+      }
+    }
+    .onDisappear { preview = nil }
+    .task(id: item.id) {
+      guard preview == nil else { return }
+      let image = try? await artwork.image(for: item)
+      if !Task.isCancelled { preview = image }
     }
   }
 }
 
 private struct ZoomPhoto: UIViewRepresentable {
   let image: UIImage
+  let toggle: () -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator() }
   func makeUIView(context: Context) -> UIScrollView {
@@ -164,12 +210,21 @@ private struct ZoomPhoto: UIViewRepresentable {
       target: context.coordinator, action: #selector(Coordinator.tap))
     doubleTap.numberOfTapsRequired = 2
     view.addGestureRecognizer(doubleTap)
+    let single = UITapGestureRecognizer(
+      target: context.coordinator, action: #selector(Coordinator.toggle))
+    single.require(toFail: doubleTap)
+    view.addGestureRecognizer(single)
     return view
   }
-  func updateUIView(_ view: UIScrollView, context: Context) {}
+  func updateUIView(_ view: UIScrollView, context: Context) {
+    context.coordinator.action = toggle
+    if context.coordinator.photo.image !== image { context.coordinator.photo.image = image }
+  }
 
   @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
     let photo = UIImageView()
+    var action: (() -> Void)?
+    @objc func toggle() { action?() }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { photo }
     @objc func tap(_ gesture: UITapGestureRecognizer) {
       guard let view = gesture.view as? UIScrollView else { return }

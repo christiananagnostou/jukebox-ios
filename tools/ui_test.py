@@ -19,6 +19,7 @@ SUITES = {
         "testMusicSearchLinksAndPersistentPlayer",
     ),
     "library": (
+        "testReleaseYearsSharedRangeAllAndArtistExclusion",
         "testOverviewScrubsAcrossGapsWithoutChangingZoom",
         "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
         "testLibraryTimelineControlsStayAboveTheMiniPlayer",
@@ -37,6 +38,7 @@ SUITES = {
         "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
     ),
     "media": (
+        "testDismissAndRestoreMiniPlayerAcrossMedia",
         "testGameCollectionHasSeparateSearchAndFormatViews",
         "testMediaOverviewNarrowsLibraryAndChangesFavorite",
         "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches",

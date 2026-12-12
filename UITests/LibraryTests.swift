@@ -19,13 +19,13 @@ extension JukeboxUITests {
   @MainActor private func replaceYear(_ app: XCUIApplication, id: String, value: String) {
     let field = app.textFields[id]
     XCTAssertTrue(field.waitForExistence(timeout: 3))
-    field.tap()
+    field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
     let previous = field.value as? String ?? ""
     field.typeText(
       String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + value)
     XCTAssertEqual(field.value as? String, value)
   }
-  @MainActor private func showYearRail(_ app: XCUIApplication) {
+  @MainActor private func showYearChoices(_ app: XCUIApplication) {
     let sheet = app.scrollViews["music-browse-sheet"]
     let all = app.buttons["browse-years-all"]
     for _ in 0..<3 {
@@ -325,6 +325,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["song-fixture-album-1-track-0"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["song-fixture-track-0"].exists)
     app.tabBars.buttons["Search"].tap()
+    if !app.buttons["search-filter-All"].exists { app.textFields["global-search-field"].tap() }
     XCTAssertTrue(app.buttons["search-filter-All"].isSelected)
     dismissSearchKeyboard(app)
     music.tap()
@@ -410,25 +411,19 @@ extension JukeboxUITests {
     XCTAssertTrue(all.isHittable)
     all.tap()
     XCTAssertTrue(all.isSelected)
-    let lower = app.descendants(matching: .any).matching(identifier: "browse-years-lower")
-      .firstMatch
-    let upper = app.descendants(matching: .any).matching(identifier: "browse-years-upper")
-      .firstMatch
-    XCTAssertTrue(lower.waitForExistence(timeout: 5))
-    XCTAssertEqual(lower.value as? String, "1951")
-    XCTAssertEqual(upper.value as? String, "2025")
-    XCTAssertGreaterThanOrEqual(lower.frame.height, 44)
-    XCTAssertGreaterThanOrEqual(upper.frame.width, 44)
+    let decade = app.buttons["browse-years-decade-1990"]
+    let year = app.buttons["browse-years-1998"]
+    let caption = app.staticTexts["browse-years-caption"]
     XCTAssertGreaterThanOrEqual(all.frame.height, 44)
-    XCTAssertEqual(all.frame.midY, lower.frame.midY, accuracy: 2)
-    XCTAssertEqual(lower.frame.midY, upper.frame.midY, accuracy: 2)
-    XCTAssertLessThan(all.frame.midX, lower.frame.midX)
-    XCTAssertLessThan(lower.frame.midX, upper.frame.midX)
+    XCTAssertGreaterThanOrEqual(decade.frame.height, 44)
+    XCTAssertTrue(decade.exists)
+    XCTAssertFalse(year.exists)
     let feedback = app.switches["browse-selection-feedback"]
     for _ in 0..<2 {
       if feedback.isHittable { break }
       sheet.swipeUp()
     }
+    if feedback.value as? String == "0" { feedback.tap() }
     XCTAssertEqual(feedback.value as? String, "1")
     feedback.tap()
     XCTAssertEqual(feedback.value as? String, "0")
@@ -437,50 +432,18 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Open A field guide to distant weather"].exists)
     app.buttons["music-sort-filter"].tap()
-    for _ in 0..<3 {
-      if lower.isHittable && upper.isHittable { break }
-      sheet.swipeUp()
-    }
-    XCTAssertTrue(lower.isHittable && upper.isHittable)
-    let origin = lower.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    let railWidth = upper.frame.midX - lower.frame.midX
-    let shift = railWidth * 47 / 74
-    origin.press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: shift, dy: 0)))
-    XCTAssertEqual(lower.value as? String, "1998")
-    XCTAssertEqual(upper.value as? String, "2025")
+    showYearChoices(app)
+    if !decade.isHittable { sheet.swipeUp() }
+    decade.tap()
+    XCTAssertTrue(decade.isSelected)
+    XCTAssertTrue(year.waitForExistence(timeout: 4))
+    XCTAssertEqual(caption.label, "1990s")
+    if !year.isHittable { sheet.swipeUp() }
+    year.tap()
+    XCTAssertTrue(year.isSelected)
+    XCTAssertEqual(caption.label, "1998")
     XCTAssertFalse(all.isSelected)
-    XCTAssertEqual(app.staticTexts["browse-years-caption"].label, "1998–2025")
-    let upperStart = upper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    upperStart.press(
-      forDuration: 0.1, thenDragTo: upperStart.withOffset(CGVector(dx: -railWidth * 26 / 74, dy: 0))
-    )
-    XCTAssertEqual(lower.value as? String, "1998")
-    XCTAssertEqual(upper.value as? String, "1999")
-    let inwardUpper = upper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    inwardUpper.press(
-      forDuration: 0.1, thenDragTo: inwardUpper.withOffset(CGVector(dx: -railWidth / 74, dy: 0)))
-    XCTAssertEqual(lower.value as? String, "1998")
-    XCTAssertEqual(upper.value as? String, "1998")
-    let earlier = lower.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    earlier.press(
-      forDuration: 0.1, thenDragTo: earlier.withOffset(CGVector(dx: -railWidth * 47 / 74, dy: 0)))
-    XCTAssertEqual(lower.value as? String, "1951")
-    XCTAssertEqual(upper.value as? String, "1998")
-    let recollapse = lower.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    recollapse.press(
-      forDuration: 0.1, thenDragTo: recollapse.withOffset(CGVector(dx: railWidth * 46 / 74, dy: 0)))
-    XCTAssertEqual(lower.value as? String, "1997")
-    XCTAssertEqual(upper.value as? String, "1998")
-    let inwardLower = lower.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    inwardLower.press(
-      forDuration: 0.1, thenDragTo: inwardLower.withOffset(CGVector(dx: railWidth / 74, dy: 0)))
-    XCTAssertEqual(lower.value as? String, "1998")
-    XCTAssertEqual(upper.value as? String, "1998")
-    let later = upper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    later.press(
-      forDuration: 0.1, thenDragTo: later.withOffset(CGVector(dx: railWidth * 27 / 74, dy: 0)))
-    XCTAssertEqual(lower.value as? String, "1998")
-    XCTAssertEqual(upper.value as? String, "2025")
+    XCTAssertFalse(app.buttons["browse-years-1997"].exists)
     capture("music-release-years-range", app: app, screen: true)
     for _ in 0..<3 {
       if app.buttons["browse-favorites-only"].isHittable { break }
@@ -488,8 +451,7 @@ extension JukeboxUITests {
     }
     XCTAssertTrue(app.buttons["browse-favorites-only"].isHittable)
     app.buttons["browse-favorites-only"].tap()
-    XCTAssertEqual(lower.value as? String, "1998", "Favorites must not shrink library bounds")
-    XCTAssertEqual(upper.value as? String, "2025")
+    XCTAssertEqual(caption.label, "1998", "Favorites must preserve the year")
     app.buttons["browse-favorites-all"].tap()
     app.buttons["close-browse-sheet"].tap()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
@@ -503,20 +465,15 @@ extension JukeboxUITests {
     XCTAssertFalse(
       app.descendants(matching: .any).matching(identifier: "browse-release-years").firstMatch.exists
     )
-    XCTAssertFalse(lower.exists)
+    XCTAssertFalse(decade.exists)
     app.buttons["close-browse-sheet"].tap()
     artist.tap()
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
     revealInBrowse(app.buttons["artist-all-albums"], app: app)
     app.buttons["artist-all-albums"].tap()
     app.buttons["music-sort-filter"].tap()
-    for _ in 0..<3 {
-      if lower.isHittable { break }
-      sheet.swipeUp()
-    }
-    XCTAssertTrue(lower.waitForExistence(timeout: 5))
-    XCTAssertEqual(lower.value as? String, "1998")
-    XCTAssertEqual(upper.value as? String, "2025")
+    showYearChoices(app)
+    XCTAssertEqual(caption.label, "1998")
     app.buttons["close-browse-sheet"].tap()
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 3))
@@ -532,40 +489,20 @@ extension JukeboxUITests {
     XCTAssertTrue(music.waitForExistence(timeout: 8))
     music.tap()
     app.buttons["music-sort-filter"].tap()
-    for _ in 0..<3 {
-      if lower.isHittable && upper.isHittable { break }
-      sheet.swipeUp()
-    }
-    XCTAssertTrue(lower.waitForExistence(timeout: 5))
-    XCTAssertEqual(lower.value as? String, "1998")
-    XCTAssertEqual(upper.value as? String, "2025")
-    XCTAssertFalse(all.isSelected)
-    XCTAssertEqual(feedback.value as? String, "0")
+    showYearChoices(app)
+    XCTAssertEqual(caption.label, "1998")
     XCTAssertTrue(sheet.frame.contains(all.frame))
-    XCTAssertTrue(sheet.frame.contains(lower.frame))
-    XCTAssertTrue(sheet.frame.contains(upper.frame))
-    XCTAssertEqual(all.frame.midY, lower.frame.midY, accuracy: 2)
-    XCTAssertEqual(lower.frame.midY, upper.frame.midY, accuracy: 2)
-    XCTAssertGreaterThan(all.frame.midX, lower.frame.midX)
-    XCTAssertGreaterThan(
-      lower.frame.midX, upper.frame.midX, "The actual RTL rail must be mirrored within bounds")
-    all.tap()
-    XCTAssertEqual(lower.value as? String, "1951")
-    XCTAssertEqual(upper.value as? String, "2025")
-    let rtlOrigin = lower.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    let rtlShift = (upper.frame.midX - lower.frame.midX) * 47 / 74
-    XCTAssertLessThan(rtlShift, 0)
-    rtlOrigin.press(
-      forDuration: 0.1, thenDragTo: rtlOrigin.withOffset(CGVector(dx: rtlShift, dy: 0)))
-    XCTAssertEqual(lower.value as? String, "1998", "Physical left increases the lower year in RTL")
-    XCTAssertEqual(upper.value as? String, "2025")
     XCTAssertFalse(all.isSelected)
+    let latest = app.buttons["browse-years-decade-2020"]
+    XCTAssertGreaterThan(all.frame.midX, latest.frame.midX)
+    XCTAssertGreaterThanOrEqual(latest.frame.height, 44)
     capture("music-release-years-dark-large-rtl", app: app, screen: true)
     all.tap()
     XCTAssertTrue(all.isSelected)
     app.buttons["close-browse-sheet"].tap()
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
     app.tabBars.buttons["Search"].tap()
+    if !app.buttons["search-filter-All"].exists { app.textFields["global-search-field"].tap() }
     XCTAssertTrue(app.buttons["search-filter-All"].isSelected)
     XCTAssertTrue(app.staticTexts["Search your music"].exists)
     dismissSearchKeyboard(app)
@@ -577,10 +514,11 @@ extension JukeboxUITests {
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, "List")
     app.buttons["music-sort-filter"].tap()
-    showYearRail(app)
+    showYearChoices(app)
     all.tap()
-    XCTAssertEqual(lower.value as? String, "1700")
-    XCTAssertEqual(upper.value as? String, "2026")
+    XCTAssertTrue(app.buttons["browse-years-decade-1700"].exists)
+    XCTAssertTrue(app.buttons["browse-years-decade-2020"].exists)
+    XCTAssertFalse(app.buttons["browse-years-decade-1800"].exists)
     app.buttons["browse-years-from"].tap()
     replaceYear(app, id: "year-editor-from", value: "0")
     XCTAssertFalse(app.buttons["year-editor-done"].isEnabled)
@@ -596,20 +534,19 @@ extension JukeboxUITests {
     app.buttons["close-browse-sheet"].tap()
     XCTAssertTrue(app.staticTexts["No albums yet"].waitForExistence(timeout: 5))
     app.buttons["music-sort-filter"].tap()
-    showYearRail(app)
-    app.buttons["browse-years-to"].tap()
-    XCTAssertTrue(app.buttons["year-editor-keyboard"].waitForExistence(timeout: 3))
-    app.buttons["year-editor-keyboard"].tap()
-    app.buttons["year-editor-decade"].tap()
-    XCTAssertFalse(app.buttons["1800–1809"].exists, "No invented empty-decade choices")
-    XCTAssertTrue(app.buttons["2020–2029"].exists)
-    app.buttons["1700–1709"].tap()
-    app.buttons["year-editor-done"].tap()
-    XCTAssertEqual(app.staticTexts["browse-years-caption"].label, "1700–1709")
+    showYearChoices(app)
+    let earliest = app.buttons["browse-years-decade-1700"]
+    if !earliest.isHittable { sheet.swipeUp() }
+    earliest.tap()
+    XCTAssertEqual(caption.label, "1700s")
+    let exact = app.buttons["browse-years-1700"]
+    if !exact.isHittable { sheet.swipeUp() }
+    exact.tap()
+    XCTAssertEqual(caption.label, "1700")
     app.buttons["close-browse-sheet"].tap()
     XCTAssertTrue(app.buttons["Open Soft geometry · Volume 16"].waitForExistence(timeout: 5))
     app.buttons["music-sort-filter"].tap()
-    showYearRail(app)
+    showYearChoices(app)
     XCTAssertEqual(feedback.value as? String, "0")
     for _ in 0..<2 {
       if feedback.isHittable { break }

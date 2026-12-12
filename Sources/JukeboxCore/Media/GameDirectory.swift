@@ -1,15 +1,80 @@
 import Foundation
 
 struct GameFile: Identifiable, Hashable, Sendable {
-  let url: URL
+  let id: String
+  let url: URL?
   let bytes: Int64?
-  var id: URL { url }
-  var title: String { url.deletingPathExtension().lastPathComponent }
-  var format: String { url.pathExtension.uppercased() }
+  let title: String
+  let format: String
+  let system: String?
+
+  init(url: URL, bytes: Int64?) {
+    self.id = url.absoluteString
+    self.url = url
+    self.bytes = bytes
+    title = url.deletingPathExtension().lastPathComponent
+    format = url.pathExtension.uppercased()
+    system = nil
+  }
+
+  fileprivate init(_ entry: GameCatalog.Entry, index: Int) {
+    id = "game-\(index)"
+    url = nil
+    bytes = entry.bytes
+    title = entry.title
+    format = entry.format.uppercased()
+    system = entry.system.isEmpty ? nil : entry.system
+  }
+}
+
+struct GameCatalog: Codable, Sendable {
+  static let maximumBytes = 2 * 1024 * 1024
+  struct Entry: Codable, Sendable {
+    let title: String
+    let system: String
+    let format: String
+    let bytes: Int64
+  }
+  let version: Int
+  let games: [Entry]
+
+  static func parse(_ data: Data) throws -> GameCatalog {
+    guard data.count <= maximumBytes else { throw ClientError.invalidResponse }
+    let catalog = try JSONDecoder().decode(GameCatalog.self, from: data)
+    guard catalog.version == 1, (1...5000).contains(catalog.games.count) else {
+      throw ClientError.invalidResponse
+    }
+    for game in catalog.games {
+      guard GameDirectory.formats.contains(game.format.lowercased()), game.bytes >= 0,
+        !game.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        [game.title, game.system].allSatisfy({
+          $0.utf8.count <= 512 && !$0.contains("/")
+            && $0.rangeOfCharacter(from: .controlCharacters) == nil
+        })
+      else { throw ClientError.invalidResponse }
+    }
+    return catalog
+  }
+
+  @concurrent static func read(_ url: URL) async throws -> GameCatalog {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    let file = try FileHandle(forReadingFrom: url)
+    defer { try? file.close() }
+    return try parse(file.read(upToCount: maximumBytes + 1) ?? Data())
+  }
+
+  var directory: GameDirectory {
+    let rows = games.enumerated().map { GameFile($1, index: $0) }.sorted {
+      $0.title.localizedStandardCompare($1.title) == .orderedAscending
+    }
+    return GameDirectory(url: nil, folders: [], games: rows)
+  }
 }
 
 struct GameDirectory: Sendable {
-  let url: URL
+  let url: URL?
+  var title: String { url?.lastPathComponent ?? "Server collection" }
   let folders: [URL]
   let games: [GameFile]
 

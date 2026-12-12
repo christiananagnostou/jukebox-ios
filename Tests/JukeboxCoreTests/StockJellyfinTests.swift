@@ -142,6 +142,10 @@
             let bytes = try await client.mediaImage(item, fullSize: true)
             XCTAssertNotNil(CGImageSourceCreateWithData(bytes as CFData, nil))
           case .book:
+            if item.imageTag == nil {
+              let cover = try await client.pdfCover(item)
+              XCTAssertEqual(max(cover.width, cover.height), 480)
+            }
             let url = try await client.document(item)
             defer { try? FileManager.default.removeItem(at: url) }
             XCTAssertEqual(CGPDFDocument(url as CFURL)?.numberOfPages, 3)

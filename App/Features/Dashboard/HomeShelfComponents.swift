@@ -84,7 +84,7 @@ extension HomeSection {
     switch self {
     case .playlists, .genres: 119
     case .artists: 116
-    default: 162
+    default: 146
     }
   }
 }

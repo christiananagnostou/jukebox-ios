@@ -186,29 +186,38 @@ struct ConnectionDetails: View {
   var body: some View {
     NavigationStack {
       Form {
-        Section("Account") {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: connection.username).font(.headline).accessibilityIdentifier(
-              "connection-username")
-            Text(isCurrent ? "Current account" : "Saved on this device").font(.subheadline)
-              .foregroundStyle(.secondary)
-          }.accessibilityElement(children: .contain)
+        Section {
+          HStack(spacing: 14) {
+            Text(String(connection.username.prefix(1)).uppercased())
+              .font(.title.weight(.medium)).foregroundStyle(MusicUI.tint)
+              .frame(width: 56, height: 56).background(MusicUI.tint.opacity(0.14), in: .circle)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+              Text(verbatim: connection.username).font(.title3.bold())
+                .accessibilityIdentifier("connection-username")
+              Text(isCurrent ? "Current account" : "Saved on this device")
+                .font(.subheadline).foregroundStyle(.secondary)
+            }
+          }.padding(.vertical, 6)
           if let library = selectedMusicLibrary {
             LabeledContent("Music library") { Text(verbatim: library.title) }
           }
         }
         Section {
-          Text(verbatim: connection.server.url.absoluteString).font(MusicType.primary.monospaced())
-            .textSelection(.enabled).accessibilityIdentifier("connection-server-address")
-          if let info = serverInfo ?? connection.serverInfo {
-            if let name = info.name, !name.isEmpty {
-              LabeledContent("Server name") { Text(verbatim: name) }
-            }
-            LabeledContent("Jellyfin version") { Text(verbatim: info.version) }
+          let info = serverInfo ?? connection.serverInfo
+          HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Label(info?.name ?? "Jellyfin", systemImage: "server.rack").font(.headline)
+            Spacer()
+            if let info { Text(verbatim: info.version).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
           }
-          LabeledContent("Transport") {
-            Text(verbatim: connection.server.url.scheme?.uppercased() ?? "")
-          }
+          VStack(alignment: .leading, spacing: 10) {
+            let secure = connection.server.url.scheme == "https"
+            Label(secure ? "HTTPS" : "HTTP", systemImage: secure ? "lock.fill" : "exclamationmark.triangle")
+              .font(.caption.weight(.semibold)).foregroundStyle(secure ? MusicUI.tint : Color.orange)
+            Text(verbatim: connection.server.url.absoluteString).font(.subheadline.monospaced())
+              .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier("connection-server-address")
+          }.padding(.vertical, 6)
           Button("Copy server address", systemImage: "doc.on.doc") {
             UIPasteboard.general.string = connection.server.url.absoluteString
           }

@@ -28,11 +28,19 @@ struct GameShelf: View {
         if page == .home {
           VStack(alignment: .leading, spacing: 10) {
             Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(MusicUI.tint)
-            Text(directory.url.lastPathComponent).font(.title2.bold())
-            Text(
-              "^[\(directory.folders.count) folder](inflect: true) · ^[\(directory.games.count) file](inflect: true)"
-            )
-            .font(.subheadline).foregroundStyle(.secondary)
+            Text(directory.title).font(.title2.bold())
+            if directory.url == nil {
+              Text("^[\(directory.games.count) game](inflect: true) · Catalog only")
+                .font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier(
+                  "games-count")
+              Text("Play on a streaming host with Moonlight. Disc images stay on the server.")
+                .font(.footnote).foregroundStyle(.secondary)
+            } else {
+              Text(
+                "^[\(directory.folders.count) folder](inflect: true) · ^[\(directory.games.count) file](inflect: true)"
+              )
+              .font(.subheadline).foregroundStyle(.secondary)
+            }
           }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
             .background(
               LinearGradient(
@@ -113,7 +121,7 @@ struct GameShelf: View {
           Button("\(format)", systemImage: "xmark.circle.fill") { model.format = nil }
             .accessibilityLabel("Clear format filter").frame(minHeight: 44)
         } else {
-          Text(nested ? "Games" : directory.url.lastPathComponent).font(.headline).lineLimit(1)
+          Text(nested ? "Games" : directory.title).font(.headline).lineLimit(1)
         }
         Spacer()
         MediaLayoutControl(
@@ -177,8 +185,8 @@ struct GameShelf: View {
           if layout != .wall {
             Text(file.summary).font(.subheadline).foregroundStyle(.secondary)
           }
-          if includeFolders && file.url.deletingLastPathComponent() != directory.url {
-            Text(file.url.deletingLastPathComponent().lastPathComponent)
+          if includeFolders, let url = file.url, url.deletingLastPathComponent() != directory.url {
+            Text(url.deletingLastPathComponent().lastPathComponent)
               .font(.caption).foregroundStyle(.secondary)
           }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -186,6 +194,7 @@ struct GameShelf: View {
       }.padding(grid ? 14 : 0).frame(minHeight: 44)
         .background(grid ? MusicUI.panel : .clear, in: .rect(cornerRadius: 16))
         .contentShape(.rect)
-    }.buttonStyle(.plain).accessibilityHint("Show file size and opening options")
+    }.buttonStyle(.plain).accessibilityHint("Show game details")
+      .accessibilityIdentifier(file.url == nil ? "server-" + file.id : "game-file")
   }
 }

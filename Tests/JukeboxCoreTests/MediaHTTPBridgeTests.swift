@@ -1882,7 +1882,7 @@ private final class BridgeHeldSocket: Sendable {
       let consumer = client()
       let url = try bridge.register(source, diagnostic: context)
       let delivered = Mutex(0)
-      let request = Task {
+      let request = Task.detached {
         let (bytes, _) = try await consumer.bytes(from: url)
         var count = 0
         for try await _ in bytes {

@@ -1,4 +1,5 @@
 #if DEBUG
+  import PDFKit
   import SwiftUI
 
   extension FixtureCatalog {
@@ -242,8 +243,18 @@
     NavigationStack {
       BookReader(
         item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
-        service: catalog, access: nil)
+        artwork: MediaArtwork(service: catalog), access: nil)
     }.tint(MusicUI.tint)
+  }
+
+  #Preview("Reader — embedded PDF information") {
+    BookInformation(
+      item: LibraryMedia(
+        id: "coast", title: "On distant shores", kind: .book, year: 2020, format: "pdf"),
+      pages: 184, attributes: [
+        PDFDocumentAttribute.authorAttribute: "A. Rowan",
+        PDFDocumentAttribute.subjectAttribute: "A study of changing shorelines",
+      ])
   }
 
   #Preview("Reader — search results, large text") {
@@ -251,6 +262,21 @@
       url: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/shores.pdf"),
       count: 3, current: 0, text: "water", choose: { _ in })
       .environment(\.dynamicTypeSize, .accessibility1)
+  }
+
+  #Preview("Books — PDF first page and supplied cover") {
+    let service = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    let artwork = MediaArtwork(service: service)
+    HStack(spacing: 14) {
+      MediaCover(
+        item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
+        artwork: artwork, aspect: 2.0 / 3.0)
+      MediaCover(
+        item: LibraryMedia(
+          id: "photo", title: "A coastline", kind: .book, imageTag: "portrait", format: "pdf"),
+        artwork: artwork, aspect: 2.0 / 3.0)
+    }.padding()
   }
 
   #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }
@@ -286,6 +312,13 @@
   #Preview("Games — before transferring a file") {
     GameHandoff(file: GameFile(url: URL(filePath: "/Example/Cloud Relay.iso"), bytes: 2_000_000_000))
       .environment(\.dynamicTypeSize, .accessibility1)
+  }
+  #Preview("Connection — saved server") {
+    ConnectionDetails(
+      store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
+        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
+      connection: Connection(server: try! ServerAddress("https://music.invalid/library"),
+        userID: "invented", username: "Demo listener"))
   }
   #Preview("Games — choose a folder") { CollectionPreview(section: .games) }
   #Preview("Media chooser — signed in") {

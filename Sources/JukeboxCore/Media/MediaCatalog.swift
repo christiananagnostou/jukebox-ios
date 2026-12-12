@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -131,7 +132,7 @@ enum MediaMark: Sendable {
   }
 }
 
-struct MediaQuery: Equatable, Sendable {
+struct MediaQuery: Hashable, Sendable {
   enum Playback: String, Sendable, CaseIterable {
     case any = "Any"
     case unplayed = "Unplayed"
@@ -145,8 +146,11 @@ struct MediaQuery: Equatable, Sendable {
     case rating = "Top rated"
     case time = "Shortest first"
     case recent = "Recently played"
+    case random = "Shuffle"
   }
   var library: MediaLibrary
+  var sources: [MediaLibrary] = []
+  var folder: MediaFolder?
   var text = ""
   var sort = Sort.title
   var favorites = false
@@ -163,7 +167,7 @@ struct MediaQuery: Equatable, Sendable {
   }
 
   var filtered: Bool {
-    favorites || kind != nil || playback != .any || year != nil || genre != nil
+    folder != nil || favorites || kind != nil || playback != .any || year != nil || genre != nil
   }
 }
 
@@ -176,6 +180,7 @@ struct MediaPage: Sendable {
 
 protocol MediaCatalogServing: Sendable {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary]
+  func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder]
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws
@@ -183,6 +188,7 @@ protocol MediaCatalogServing: Sendable {
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data
   func stream(_ item: LibraryMedia, transcode: Bool) async throws -> MediaSource
   func document(_ item: LibraryMedia) async throws -> URL
+  func pdfCover(_ item: LibraryMedia) async throws -> CGImage
 }
 
 struct PhotoSequence: Sendable {
@@ -234,6 +240,7 @@ struct PhotoSequence: Sendable {
   @ObservationIgnored private var needsRefresh = true
   @ObservationIgnored private var generation = UUID()
   @ObservationIgnored private var seen = Set<String>()
+  @ObservationIgnored private var combined = CombinedPhotoPage()
   private(set) var refreshToken = 0
 
   init(section: MediaSection, service: any MediaCatalogServing) {
@@ -283,6 +290,10 @@ struct PhotoSequence: Sendable {
     } catch { fail(error, ticket: ticket) }
   }
 
+  func pendingPhotoPage(near id: String?) -> Int? {
+    photos.isNearEnd(id) ? nextOffset : nil
+  }
+
   func more() async {
     guard let query, let nextOffset, phase == .ready || canRetryPage else { return }
     phase = .loadingMore
@@ -301,6 +312,7 @@ struct PhotoSequence: Sendable {
     items = []
     total = nil
     photos = PhotoSequence()
+    combined = CombinedPhotoPage()
     seen.removeAll()
     nextOffset = nil
   }
@@ -308,7 +320,13 @@ struct PhotoSequence: Sendable {
   private func fetch(_ request: MediaQuery, offset: Int, ticket: UUID) async throws {
     guard ticket == generation else { return }
     try Task.checkCancellation()
-    let result = try await service.mediaPage(request, offset: offset)
+    var cursor = offset == 0 ? CombinedPhotoPage() : combined
+    let result: MediaPage
+    if request.sources.isEmpty {
+      result = try await service.mediaPage(request, offset: offset)
+    } else {
+      result = try await cursor.load(request, service: service, offset: offset)
+    }
     guard ticket == generation else { return }
     try Task.checkCancellation()
     if let next = result.next, next <= offset || result.items.isEmpty {
@@ -319,6 +337,7 @@ struct PhotoSequence: Sendable {
     guard result.next == nil || !additions.isEmpty else { throw ClientError.invalidResponse }
     items.append(contentsOf: additions)
     if section == .photos { photos.append(additions) }
+    combined = cursor
     nextOffset = result.next
     total = result.total
     needsRefresh = false
@@ -332,6 +351,10 @@ struct PhotoSequence: Sendable {
     } else if error as? ClientError == .unauthorized || error as? ClientError == .forbidden {
       connect(nil)
       revoked?()
+    } else if case PlaybackProblem.httpStatus(let code) = error {
+      phase = .failed("Jellyfin couldn’t load these items (HTTP \(code)). Try again.")
+    } else if error is DecodingError || error as? ClientError == .invalidResponse {
+      phase = .failed("Jellyfin returned an unexpected list of items. Try again.")
     } else {
       phase = .failed("Couldn’t reach this library. Check your connection and try again.")
     }

@@ -307,6 +307,8 @@ actor JellyfinClient {
   let connection: Connection
   private let token: String
   private let transport: any HTTPTransport
+  lazy var pdfCoverTransport: any HTTPTransport =
+    transport is LiveHTTP ? LiveHTTP(maximumBytes: PDFCover.blockSize, resourceTimeout: 5) : transport
   lazy var largeMediaTransport: any HTTPTransport =
     transport is LiveHTTP ? LiveHTTP(maximumBytes: 12_000_000) : transport
   let deviceID: String

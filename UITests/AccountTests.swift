@@ -384,8 +384,7 @@ extension JukeboxUITests {
     menu.tap()
     XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 5))
     for (index, origin) in [
-      "https://music.invalid/jellyfin", "http://music.invalid/jellyfin",
-      "https://offline.invalid/jellyfin",
+      "music.invalid · HTTPS", "music.invalid · HTTP", "offline.invalid",
     ].enumerated() {
       try assertMenuAddress(origin, on: rows.element(boundBy: index))
     }

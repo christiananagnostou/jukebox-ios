@@ -72,7 +72,7 @@ struct GameShelfPlaceholder: View {
 
 extension GameFile {
   var summary: String {
-    [format, bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }]
+    [system, format, bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }]
       .compactMap { $0 }.joined(separator: " · ")
   }
 }
@@ -91,20 +91,31 @@ struct GameHandoff: View {
             Text(file.title).font(.title2.bold())
             Text(file.summary).font(.subheadline).foregroundStyle(.secondary)
           }
-          Text(
-            "Choose a compatible emulator in the share sheet. Opening a game from a network drive may copy the entire file to this device."
-          )
-          .font(.callout).foregroundStyle(.secondary)
-          ShareLink(
-            item: file.url,
-            preview: SharePreview(file.title, image: Image(systemName: "opticaldisc"))
-          ) {
-            Label("Open in…", systemImage: "square.and.arrow.up")
-          }.buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+          if let url = file.url {
+            Text(
+              "Choose a compatible emulator in the share sheet. Opening a game from a network drive may copy the entire file to this device."
+            )
+            .font(.callout).foregroundStyle(.secondary)
+            ShareLink(
+              item: url,
+              preview: SharePreview(file.title, image: Image(systemName: "opticaldisc"))
+            ) {
+              Label("Open in…", systemImage: "square.and.arrow.up")
+            }.buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+          } else {
+            Text(
+              "This catalog contains titles only. Run your game on a computer with Sunshine, then pair Moonlight on this device. Connect a controller in Bluetooth settings."
+            )
+            .font(.callout).foregroundStyle(.secondary)
+            Link(
+              "Moonlight on the App Store",
+              destination: URL(string: "https://apps.apple.com/app/id1000551566")!)
+          }
         }.multilineTextAlignment(.center).padding(.horizontal, 24).padding(.bottom, 24)
       }
       .scrollBounceBehavior(.basedOnSize)
-      .navigationTitle("Game file").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle(file.url == nil ? "Game details" : "Game file")
+      .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close", systemImage: "xmark") { dismiss() }.accessibilityIdentifier("game-close")

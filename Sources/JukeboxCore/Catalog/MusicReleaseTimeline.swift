@@ -14,16 +14,18 @@ final class MusicReleaseTimeline: Sendable {
   let range: ClosedRange<Int>?
   let populated: [Period]
   let histogram: [Double]
-  private let stops: [Int]
+  let overviewCount: Int
+  private let positions: [Period: Int]
   let artistSpans: [String: ClosedRange<Int>]
 
-  init(_ records: some Sequence<MusicItem>) throws {
+  init(_ records: some Sequence<MusicItem>, years selection: CatalogYearRange = .all) throws {
     var groups: [Period: [MusicItem]] = [:]
     var spans: [String: ClosedRange<Int>] = [:]
     for album in records {
       try Task.checkCancellation()
       guard album.kind == "MusicAlbum" else { continue }
       let year = album.details?.releaseYear(for: album.kind)
+      guard selection.contains(year) else { continue }
       groups[year.map(Period.year) ?? .undated, default: []].append(album)
       if let year {
         for artist in album.albumArtistIDs ?? [] {
@@ -44,12 +46,11 @@ final class MusicReleaseTimeline: Sendable {
     let years = groups.keys.compactMap(\.year).sorted()
     range = years.first.flatMap { first in years.last.map { first...$0 } }
     populated = years.map(Period.year) + (groups[.undated] == nil ? [] : [.undated])
-    let firstYear = years.first ?? 0
-    let yearCount = range?.count ?? 0
-    let total = yearCount + (groups[.undated] == nil ? 0 : 1)
-    stops = populated.map { $0.year.map { $0 - firstYear } ?? yearCount }
+    let total = years.isEmpty ? populated.count : years.count
+    overviewCount = total
+    positions = Dictionary(uniqueKeysWithValues: populated.enumerated().map { ($1, $0) })
     var bins = Array(repeating: 0, count: min(total, 80))
-    for (period, stop) in zip(populated, stops) {
+    for (stop, period) in populated.prefix(total).enumerated() {
       bins[stop * bins.count / total] += groups[period]?.count ?? 0
     }
     let maximum = Double(bins.max() ?? 1)
@@ -70,40 +71,23 @@ final class MusicReleaseTimeline: Sendable {
     range.map { .year($0.upperBound) } ?? populated.first
   }
 
-  func index(of period: Period) -> Int? {
-    switch period {
-    case .year(let year):
-      guard let range, range.contains(year) else { return nil }
-      return year - range.lowerBound
-    case .undated:
-      return groups[.undated] == nil ? nil : (range?.count ?? 0)
-    }
-  }
+  func index(of period: Period) -> Int? { positions[period] }
 
-  var count: Int { (range?.count ?? 0) + (groups[.undated] == nil ? 0 : 1) }
+  var count: Int { populated.count }
 
   func period(at index: Int) -> Period? {
-    guard index >= 0, index < count else { return nil }
-    if let range, index < range.count { return .year(range.lowerBound + index) }
-    return .undated
+    populated.indices.contains(index) ? populated[index] : nil
   }
 
   func year(at position: Double) -> Double? {
-    range.map { min(Double($0.upperBound), Double($0.lowerBound) + max(0, position)) }
+    guard let range, position.isFinite else { return nil }
+    let stop = Int(min(max(position.rounded(), 0), Double(count - 1)))
+    return Double(populated[stop].year ?? range.upperBound)
   }
 
   func nearestRelease(at fraction: Double) -> Period? {
-    guard !stops.isEmpty, fraction.isFinite else { return nil }
-    let position = max(0, min(1, fraction)) * Double(count - 1)
-    var low = 0
-    var high = stops.count
-    while low < high {
-      let middle = (low + high) / 2
-      if Double(stops[middle]) < position { low = middle + 1 } else { high = middle }
-    }
-    if low == 0 { return populated.first }
-    if low == stops.count { return populated.last }
-    return populated[position - Double(stops[low - 1]) < Double(stops[low]) - position ? low - 1 : low]
+    guard !populated.isEmpty, fraction.isFinite else { return nil }
+    return populated[Int((max(0, min(1, fraction)) * Double(overviewCount - 1)).rounded())]
   }
 
   func adjacentRelease(to period: Period, forward: Bool) -> Period? {

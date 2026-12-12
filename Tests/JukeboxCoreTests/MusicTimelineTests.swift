@@ -211,9 +211,12 @@ final class MusicTimelineTests: XCTestCase {
     XCTAssertEqual(timeline.albums(in: .year(1990)).map(\.id), ["first", "shared"])
     XCTAssertEqual(timeline.albums(in: .undated).map(\.id), ["undated", "unknown"])
     XCTAssertEqual(timeline.initial, .year(2005))
-    XCTAssertEqual(timeline.count, 17)
-    XCTAssertEqual(timeline.year(at: 0.6), 1990.6)
-    XCTAssertEqual(timeline.year(at: 2.6), 1992.6)
+    XCTAssertEqual(timeline.overviewCount, 2)
+    XCTAssertEqual(timeline.nearestRelease(at: 1), .year(2005))
+    XCTAssertEqual(timeline.period(at: 2), .undated)
+    XCTAssertEqual(timeline.count, 3)
+    XCTAssertEqual(timeline.year(at: 0.6), 2005)
+    XCTAssertEqual(timeline.year(at: 2.6), 2005)
     XCTAssertEqual(timeline.year(at: 18), 2005)
     XCTAssertEqual(timeline.albumIndex("shared", in: .year(1990)), 1)
     XCTAssertNil(timeline.albumIndex("shared", in: .year(1991)))
@@ -229,7 +232,7 @@ final class MusicTimelineTests: XCTestCase {
       let period = try XCTUnwrap(timeline.period(at: ordinal))
       XCTAssertEqual(timeline.index(of: period), ordinal)
     }
-    XCTAssertEqual(timeline.index(of: .year(1991)), 1)
+    XCTAssertNil(timeline.index(of: .year(1991)))
     XCTAssertNil(timeline.period(at: timeline.count))
     XCTAssertNil(timeline.period(at: -1))
     XCTAssertNil(timeline.index(of: .year(1989)))
@@ -297,7 +300,7 @@ final class MusicTimelineTests: XCTestCase {
     XCTAssertEqual(model.timelineCollage, MusicTimelineCollage(period: period, albumID: "a"))
   }
 
-  func testReleaseOverviewKeepsTheFullRangeAndSnapsToRealReleases() throws {
+  func testReleaseOverviewAllocatesSpaceOnlyToPopulatedYears() throws {
     let empty = try MusicReleaseTimeline([MusicItem]())
     XCTAssertNil(empty.nearestRelease(at: 0.5))
     XCTAssertTrue(empty.histogram.isEmpty)
@@ -308,7 +311,7 @@ final class MusicTimelineTests: XCTestCase {
       records.append(album)
     }
     let timeline = try MusicReleaseTimeline(records)
-    XCTAssertEqual(timeline.histogram.count, 80)
+    XCTAssertEqual(timeline.histogram.count, 3)
     XCTAssertEqual(timeline.histogram.last, 1)
     XCTAssertEqual(timeline.nearestRelease(at: -1), .year(1900))
     XCTAssertEqual(timeline.nearestRelease(at: 0.25), .year(1910))

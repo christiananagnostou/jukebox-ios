@@ -1,6 +1,18 @@
 #if DEBUG
   import SwiftUI
 
+  extension FixtureCatalog {
+    static func savePausedAlbum(in storage: LibraryStorage) async throws {
+      let listener = Connection(
+        server: try ServerAddress("https://fixture.invalid"), userID: "invented-listener",
+        username: "Demo listener")
+      let songs = CatalogFixtures.tracks(CatalogFixtures.album(0))
+      let entries = (songs + songs).map { QueueEntry($0, libraryID: "fixture-music") }
+      try await storage.save(
+        QueueState(entries: entries, index: songs.count, position: 7), account: listener.id)
+    }
+  }
+
   private struct CatalogPreview: View {
     var opening = false
     @State private var store = PlayerStore(
@@ -138,11 +150,7 @@
         else { QueueScreen(store: store, standalone: true) }
       }
         .task {
-          guard let server = try? ServerAddress("https://fixture.invalid") else { return }
-          let listener = Connection(server: server, userID: "invented-listener", username: "Demo listener")
-          let songs = CatalogFixtures.tracks(CatalogFixtures.album(0))
-          let entries = (songs + songs).map { QueueEntry($0, libraryID: "fixture-music") }
-          try? await storage.save(QueueState(entries: entries, index: 4, position: 7), account: listener.id)
+          try? await FixtureCatalog.savePausedAlbum(in: storage)
           await store.enterFixture(service: FixtureCatalog(
             source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
         }

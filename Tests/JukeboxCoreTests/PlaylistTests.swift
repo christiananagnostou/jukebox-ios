@@ -57,7 +57,8 @@ import XCTest
         let rows: [[String: Any]] = ["b", "a", "b"].map { id in
           [
             "Type": "Audio", "Id": id, "ParentId": id == "b" ? "parent-b" : "parent-a",
-            "AlbumId": "untrusted-album",
+            "AlbumId": id == "b" ? "record-b" : "untrusted-album",
+            "AlbumPrimaryImageTag": "album-art", "ImageTags": ["Primary": "track-art"],
             "Name": q["EnableImages"] == "true" ? id as Any : [0] as Any,
           ]
         }
@@ -78,7 +79,8 @@ import XCTest
         body = [
           "Items": [
             ["Type": "Folder", "Id": "parent-a", "Name": [0]],
-            ["Type": "MusicAlbum", "Id": verified ? "parent-b" : "other", "Name": [0]],
+            ["Type": "Folder", "Id": verified ? "parent-b" : "other", "Name": [0]],
+            ["Type": "MusicAlbum", "Id": "record-b", "Name": [0]],
           ]
         ]
       } else {
@@ -108,6 +110,9 @@ import XCTest
     let lists = try await api.playlists(library: "music", isCurrent: { true }, onUpdate: { _ in })
     let playlist = try XCTUnwrap(lists.first)
     XCTAssertEqual(playlist.songCount, 3)
+    XCTAssertEqual(playlist.sleeveArtwork.compactMap(\.imageID), ["mix", "record-b", "a"])
+    XCTAssertEqual(
+      playlist.sleeveArtwork.compactMap(\.imageTag), ["mix-art", "album-art", "track-art"])
     let cover = try XCTUnwrap(playlist.artworkItem)
     XCTAssertEqual(cover.imageID, playlist.id)
     let initial = await http.requests
@@ -122,7 +127,8 @@ import XCTest
     XCTAssertEqual(request.url?.path, "/base/Items/mix/Images/Primary")
     XCTAssertEqual(query(request)["tag"], "mix-art")
   }
-  func testHomePlaylistSleevesUseOnlyDistinctCoversFromTheCachedPrefix() {
+  func testPlaylistCoversPreserveAlbumOrderAcrossThousandsOfRepeatsAndRestoreWithoutDetails() throws
+  {
     func track(_ id: String, album: String) -> MusicItem {
       MusicItem(
         id: id, title: id, artist: "", album: album, duration: 20, number: 1,
@@ -132,16 +138,23 @@ import XCTest
     let b = track("second", album: "two")
     let sameAlbum = track("another", album: "one")
     let later = track("last", album: "three")
-    let tracks = [a, a, sameAlbum, b] + Array(repeating: a, count: 8) + [later]
+    let tracks = [a, a, sameAlbum, b] + Array(repeating: a, count: 7_785) + [later]
     let contents = PlaylistContents(
       tracks, source: .init(id: "mix", library: "music", scope: UUID()))
-    var list = MusicPlaylist(id: "mix", title: "Mix", songCount: tracks.count)
-    XCTAssertEqual(list.sleeveArtwork(from: contents).map(\.id), ["first", "second"])
-    XCTAssertTrue(list.sleeveArtwork(from: nil).isEmpty)
-    list.primaryImageTag = "custom"
-    XCTAssertEqual(list.sleeveArtwork(from: contents).map(\.id), ["mix", "first", "second"])
-    XCTAssertEqual(list.sleeveArtwork(from: nil).map(\.id), ["mix"])
-    XCTAssertTrue(MusicPlaylist(id: "other", title: "Other").sleeveArtwork(from: contents).isEmpty)
+    var list = MusicPlaylist(
+      id: "mix", title: "Mix", songCount: tracks.count, primaryImageTag: "custom")
+    let legacy = try XCTUnwrap(
+      MusicPlaylistSnapshot(library: "music", playlists: [list], details: [contents]))
+    let upgraded = try XCTUnwrap(legacy.restore(library: "music", scope: UUID())?.playlists.first)
+    list.memberCovers = PlaylistMemberCover.fromTracks(tracks)
+    XCTAssertEqual(upgraded, list)
+    XCTAssertEqual(list.sleeveArtwork.map(\.id), ["mix", "one", "two", "three"])
+    let snapshot = try XCTUnwrap(
+      MusicPlaylistSnapshot(library: "music", playlists: [list], details: []))
+    let saved = try JSONEncoder().encode(snapshot)
+    let cold = try JSONDecoder().decode(MusicPlaylistSnapshot.self, from: saved)
+    XCTAssertEqual(cold.restore(library: "music", scope: UUID())?.playlists, [list])
+    XCTAssertNil(cold.restore(library: "elsewhere", scope: UUID()))
     XCTAssertEqual(contents.tracks, tracks)
     XCTAssertEqual(contents.rows.prefix(2).map(\.id.occurrence), [0, 1])
   }
@@ -151,11 +164,29 @@ import XCTest
         .utf8)
     let decoder = JSONDecoder()
     XCTAssertNil(try decoder.decode(PlaylistSummaryDTO.self, from: data).playlist)
-    decoder.userInfo[PlaylistSummaryDTO.confirmedMusic] = ["mix": 0]
+    decoder.userInfo[PlaylistSummaryDTO.confirmedMusic] = [
+      "mix": PlaylistSummaryDTO.Membership(count: 0)
+    ]
     let summary = try XCTUnwrap(decoder.decode(PlaylistSummaryDTO.self, from: data).playlist)
     XCTAssertEqual(summary.title, "Mix")
     XCTAssertNil(summary.artworkItem)
     XCTAssertEqual(summary.songCount, 0)
+  }
+  func testUnusableMemberArtworkDoesNotHideAudioOrPublishAnUnverifiedAlbumImage() throws {
+    let page = Data(
+      #"""
+      [
+        {"Type":"Audio","Id":"a","ParentId":"disc","AlbumId":"elsewhere","AlbumPrimaryImageTag":"tag"},
+        {"Type":"Audio","Id":"b","ParentId":"album","AlbumId":"album","ImageTags":{"Primary":23}},
+        {"Type":"Movie","Id":"movie","ImageTags":{"Primary":"video"}},
+        {"Type":"Audio","Id":"c","ParentId":"album","AlbumId":"album","AlbumPrimaryImageTag":"real"}
+      ]
+      """#.utf8)
+    let entries = try JSONDecoder().decode([PlaylistEntryDTO].self, from: page)
+    XCTAssertEqual(entries.compactMap(\.trackID), ["a", "b", "c"])
+    XCTAssertEqual(
+      entries.compactMap { $0.images?.preferred(allowedParents: ["album"]) }.map(\.imageID),
+      ["album"])
   }
   func testEqualSizedFolderResultCannotAuthorizeAnOutsideEntryOrItsPlaylistName() async throws {
     let http = parentHTTP(verified: false)
@@ -321,7 +352,11 @@ import XCTest
     let privateList: [String: Any] = ["Type": "Playlist", "Id": "private-list", "Name": [0]]
     let gone: [String: Any] = ["Type": "Playlist", "Id": "gone", "Name": [0]]
     func links(_ ids: [String]) -> [String: Any] {
-      page(ids.map { ["Type": "Audio", "Id": $0, "Name": [0]] as [String: Any] })
+      page(
+        ids.map {
+          ["Type": "Audio", "Id": $0, "Name": [0], "ImageTags": ["Primary": $0 + "-art"]]
+            as [String: Any]
+        })
     }
     let http = ScriptedHTTP([
       (200, ["Items": roots]), (200, page([cross, shared, gone, privateList])),
@@ -331,9 +366,11 @@ import XCTest
     ])
     let lists = try await client(http).playlists(library: "music", isCurrent: { true })
     XCTAssertEqual(lists.map(\.id), ["cross", "shared"])
+    XCTAssertEqual(lists.map { $0.sleeveArtwork.map(\.id) }, [["a"], ["a"]])
     let requests = await http.requests
     let lookups = requests.map(query).filter { $0["ParentId"] != nil }
     XCTAssertEqual(lookups.compactMap { $0["ParentId"] }, ["music", "second"])
+    XCTAssertEqual(lookups.compactMap { $0["EnableImages"] }, ["true", "false"])
     XCTAssertTrue(lookups.allSatisfy { $0["Ids"] == nil })
   }
 
@@ -692,6 +729,10 @@ import XCTest
     defer { Task { await http.release() } }
     let large = try XCTUnwrap(browser.playlistIndex.items?.first)
     XCTAssertTrue(browser.playlistIndex.loading)
+    var seen = Set<String>()
+    let expectedCovers = order.filter { seen.insert($0).inserted }.prefix(
+      PlaylistMemberCover.candidateLimit)
+    XCTAssertEqual(large.sleeveArtwork.map(\.id), Array(expectedCovers))
     let atPublication = try XCTUnwrap(browser.cachedPlaylistContents(large, scope: scope))
     XCTAssertEqual(atPublication.rows.count, 7_790)
     XCTAssertEqual(atPublication.tracks.map(\.id), order)

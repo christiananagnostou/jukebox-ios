@@ -227,12 +227,9 @@ struct DashboardView: View {
         actionLabel: "Open playlist " + playlist.title,
         action: { if current() { openPlaylist(playlist) } }
       ) {
-        let saved = browser.cachedPlaylistContents(playlist, scope: browser.scope)
-        let covers = playlist.sleeveArtwork(from: saved)
         HomeCollectionArt(
-          store: store, origin: origin, covers: covers,
-          sleeveCount: min(3, max(covers.count, playlist.songCount ?? 1)),
-          fallbackTitle: playlist.title, useCachedBacks: true)
+          store: store, origin: origin, covers: playlist.sleeveArtwork,
+          fallbackTitle: playlist.title)
       }
     }
   }
@@ -248,8 +245,7 @@ struct DashboardView: View {
         action: { if current() { openGenre(genre) } }
       ) {
         HomeCollectionArt(
-          store: store, origin: origin, covers: genre.covers,
-          sleeveCount: min(3, genre.covers.count), fallbackTitle: genre.name)
+          store: store, origin: origin, covers: genre.covers, fallbackTitle: genre.name)
       }
     }
   }

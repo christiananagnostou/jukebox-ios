@@ -209,6 +209,7 @@ private struct ItemDTO: Decodable {
   }
 }
 private let playlistDetailsKey = CodingUserInfoKey(rawValue: "playlist-track-details")!
+private let playlistCoversKey = CodingUserInfoKey(rawValue: "playlist-member-covers")!
 private let artistPlaysKey = CodingUserInfoKey(rawValue: "artist-song-plays")!
 
 private struct ArtistDirectoryCursor {
@@ -272,6 +273,7 @@ private struct RootedPlaylistSong: Decodable, Sendable {
   let id: String
   let album: String?
   let track: MusicItem?
+  let cover: PlaylistMemberCover?
   private enum CodingKeys: String, CodingKey {
     case kind = "Type"
     case id = "Id"
@@ -288,6 +290,10 @@ private struct RootedPlaylistSong: Decodable, Sendable {
     album = try c.decodeIfPresent(String.self, forKey: .album).flatMap {
       PlaylistSummaryDTO.validID($0) ? $0 : nil
     }
+    cover =
+      decoder.userInfo[playlistCoversKey] as? Bool == true
+      ? PlaylistMemberCover.ImageOptions(from: decoder, trackID: raw, albumID: album)?.preferred()
+      : nil
     if let wanted = decoder.userInfo[playlistDetailsKey] as? Set<String>, wanted.contains(id) {
       track = try ItemDTO(from: decoder).item
     } else if decoder.userInfo[playlistDetailsKey] as? Bool == true {
@@ -1044,7 +1050,9 @@ extension JellyfinClient: MusicCatalogServing {
         if let id = row.id, !seen.insert(id).inserted { throw ClientError.invalidResponse }
       }
       guard id == nil else { return page }
-      func summaries(_ confirmed: [String: Int]) throws -> [PlaylistSummaryDTO] {
+      func summaries(_ confirmed: [String: PlaylistSummaryDTO.Membership]) throws
+        -> [PlaylistSummaryDTO]
+      {
         guard !confirmed.isEmpty else { return page }
         let decoder = JSONDecoder()
         decoder.userInfo[PlaylistSummaryDTO.confirmedMusic] = confirmed
@@ -1120,8 +1128,10 @@ extension JellyfinClient: MusicCatalogServing {
             .init(
               name: "Fields",
               value: details
-                ? "ParentId,Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio" : "ParentId"),
-            .init(name: "EnableImages", value: details ? "true" : "false"),
+                ? "ParentId,Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio"
+                : "ParentId,AlbumId"),
+            .init(name: "EnableImages", value: "true"),
+            .init(name: "EnableImageTypes", value: "Primary"),
             .init(name: "EnableUserData", value: details ? "true" : "false"),
           ])
       }
@@ -1136,15 +1146,15 @@ extension JellyfinClient: MusicCatalogServing {
       return nil
     }
   }
-  private func parentsInMusic(_ page: PlaylistWirePage<PlaylistEntryDTO>, read: PlaylistRead)
-    async throws -> Bool
+  private func verifiedMusicParents(_ page: PlaylistWirePage<PlaylistEntryDTO>, read: PlaylistRead)
+    async throws -> Set<String>?
   {
     guard !page.items.isEmpty, page.items.count == page.total,
       page.items.allSatisfy({ $0.trackID != nil && $0.parentID != nil })
-    else { return false }
+    else { return nil }
     let wanted = Set(page.items.compactMap(\.parentID)).subtracting([playlistTrackKey(read.library)]
     )
-    if wanted.isEmpty { return true }
+    if wanted.isEmpty { return [] }
     do {
       let data = try await readPlaylistValue(read) {
         try await request(
@@ -1165,30 +1175,42 @@ extension JellyfinClient: MusicCatalogServing {
         enum CodingKeys: String, CodingKey { case items = "Items" }
       }
       let found = try JSONDecoder().decode(Folders.self, from: data).items
-      return wanted.isSubset(of: Set(found.compactMap(\.id)))
+      let parents = Set(found.compactMap(\.id))
+      return wanted.isSubset(of: parents) ? parents : nil
     } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
-      return false
-    } catch is DecodingError { return false } catch ClientError.forbidden {
-      return false
-    } catch PlaybackProblem.httpStatus(400) { return false }
+      return nil
+    } catch is DecodingError { return nil } catch ClientError.forbidden {
+      return nil
+    } catch PlaybackProblem.httpStatus(400) { return nil }
   }
   private func firstPlaylist(_ id: String, read: PlaylistRead, emptyAudio: Bool) async throws -> (
-    links: [String?], verified: Bool
+    links: [String?], membership: PlaylistSummaryDTO.Membership?
   ) {
     async let compact = compactPlaylist(id, read: read)
     guard let (_, page) = try await smallPlaylistPage(id, read: read) else {
-      if let compact = try await compact { return (compact, emptyAudio && compact.isEmpty) }
-      return (try await pagedPlaylist(id, read: read), false)
+      if let compact = try await compact {
+        return (compact, emptyAudio && compact.isEmpty ? .init(count: 0) : nil)
+      }
+      return (try await pagedPlaylist(id, read: read), nil)
     }
     let ids = page.items.map { $0.trackID.map(playlistTrackKey) }
     if !ids.isEmpty, page.total == ids.count, page.items.allSatisfy({ $0.parentID != nil }) {
-      async let rooted = parentsInMusic(page, read: read)
+      async let rooted = verifiedMusicParents(page, read: read)
       let links: [String?] = try await compact.map { $0.map(Optional.some) } ?? ids
-      return (links, try await rooted && links == ids)
+      guard let parents = try await rooted, links == ids else { return (links, nil) }
+      return (
+        links,
+        .init(
+          count: links.count,
+          covers: PlaylistMemberCover.representatives(
+            page.items.lazy.map { $0.images?.preferred(allowedParents: parents) }))
+      )
     }
-    if let compact = try await compact { return (compact, emptyAudio && compact.isEmpty) }
-    if page.items.count == page.total { return (ids, false) }
-    return (try await pagedPlaylist(id, read: read), false)
+    if let compact = try await compact {
+      return (compact, emptyAudio && compact.isEmpty ? .init(count: 0) : nil)
+    }
+    if page.items.count == page.total { return (ids, nil) }
+    return (try await pagedPlaylist(id, read: read), nil)
   }
   private func playlistMembership(
     in library: String, read: PlaylistRead, cache: inout [String: Set<String>]
@@ -1201,13 +1223,13 @@ extension JellyfinClient: MusicCatalogServing {
   private func confirmMusicPlaylists(
     _ page: [PlaylistSummaryDTO], read: PlaylistRead, onSongs: PlaylistSongsUpdate?,
     prioritizeFirst: Bool,
-    onConfirm: ([String: Int]) async throws -> Void
-  ) async throws -> [String: Int] {
+    onConfirm: ([String: PlaylistSummaryDTO.Membership]) async throws -> Void
+  ) async throws -> [String: PlaylistSummaryDTO.Membership] {
     let candidates = page.compactMap(\.id)
     let typedAudio = Set(page.filter { !$0.needsMusicProof }.compactMap(\.id))
     var catalogs: [String: Set<String>] = [:]
     var selectedSongs: [String: RootedPlaylistSong]?
-    var confirmed: [String: Int] = [:]
+    var confirmed: [String: PlaylistSummaryDTO.Membership] = [:]
     typealias Membership = (links: [String?], confirmedEmpty: Bool)
     var nextLinks: Membership?
     func visibleReferences(_ id: String) async throws -> Membership {
@@ -1223,20 +1245,21 @@ extension JellyfinClient: MusicCatalogServing {
     for (index, id) in candidates.enumerated() {
       let membership: Membership
       if index == 0 && prioritizeFirst {
-        let first: (links: [String?], verified: Bool)
+        let first: (links: [String?], membership: PlaylistSummaryDTO.Membership?)
         do {
           first = try await firstPlaylist(id, read: read, emptyAudio: typedAudio.contains(id))
         } catch ClientError.forbidden {
           continue
         }
-        if first.verified {
+        if let proof = first.membership {
           try await requireMediaCurrent(
             library: read.library, generation: read.generation, isCurrent: read.isCurrent)
           firstVerifiedPlaylist = (read.library, id)
-          confirmed[id] = first.links.count
+          confirmed[id] = proof
           try await onConfirm(confirmed)
           if candidates.count > 1 {
-            async let root = playlistRoot(read.library, read: read, prepareDetails: onSongs != nil)
+            async let root = playlistRoot(
+              read.library, read: read, prepareDetails: onSongs != nil, collectCovers: true)
             nextLinks = try await visibleReferences(candidates[1])
             selectedSongs = try await root
           }
@@ -1252,14 +1275,14 @@ extension JellyfinClient: MusicCatalogServing {
       let entries = membership.links
       let ids = Set(entries.compactMap { $0 })
       if membership.confirmedEmpty {
-        confirmed[id] = 0
+        confirmed[id] = .init(count: 0)
         try await onConfirm(confirmed)
         continue
       }
       guard !ids.isEmpty, entries.allSatisfy({ $0 != nil }) else { continue }
       if selectedSongs == nil {
         selectedSongs = try await playlistRoot(
-          read.library, read: read, prepareDetails: onSongs != nil)
+          read.library, read: read, prepareDetails: onSongs != nil, collectCovers: true)
       }
       guard let selectedSongs else { continue }
       var missing = ids.filter { selectedSongs[$0] == nil }
@@ -1280,7 +1303,9 @@ extension JellyfinClient: MusicCatalogServing {
             }
           }
         }
-        confirmed[id] = entries.count
+        let covers = PlaylistMemberCover.representatives(
+          entries.lazy.map { $0.flatMap { selectedSongs[$0]?.cover } })
+        confirmed[id] = .init(count: entries.count, covers: covers)
         try await onConfirm(confirmed)
       }
     }
@@ -1289,7 +1314,7 @@ extension JellyfinClient: MusicCatalogServing {
   private func playlistRoot(
     _ library: String, read: PlaylistRead, albums: Set<String> = [],
     windows: [Range<Int>]? = nil, wanted: Set<String>? = nil, hydrate: Bool = false,
-    prepareDetails: Bool = false
+    prepareDetails: Bool = false, collectCovers: Bool = false
   ) async throws -> [String: RootedPlaylistSong] {
     let limit = 500
     var fields = [
@@ -1303,12 +1328,14 @@ extension JellyfinClient: MusicCatalogServing {
       fields.append(.init(name: "AlbumIds", value: albums.sorted().joined(separator: ",")))
     }
     let query = fields
-    @Sendable func page(_ offset: Int, _ count: Int, prepare: Bool) async throws
+    @Sendable func page(_ offset: Int, _ count: Int, prepare: Bool, includeArt: Bool = true)
+      async throws
       -> PlaylistWirePage<
         RootedPlaylistSong
       >
     {
       let details = hydrate || prepare
+      let covers = collectCovers && includeArt
       let data: Data
       do {
         data = try await self.readPlaylistValue(read) {
@@ -1318,19 +1345,22 @@ extension JellyfinClient: MusicCatalogServing {
               .init(
                 name: "Fields",
                 value: details ? "Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio" : "AlbumId"),
-              .init(name: "EnableImages", value: details ? "true" : "false"),
+              .init(name: "EnableImages", value: details || covers ? "true" : "false"),
               .init(name: "EnableImageTypes", value: "Primary"),
               .init(name: "EnableUserData", value: details ? "true" : "false"),
               .init(name: "StartIndex", value: String(offset)),
               .init(name: "Limit", value: String(count)),
             ])
         }
-      } catch let error as URLError where prepare && error.code == .dataLengthExceedsMaximum {
-        return try await page(offset, count, prepare: false)
-      } catch PlaybackProblem.httpStatus(400) where prepare {
-        return try await page(offset, count, prepare: false)
+      } catch let error as URLError
+        where (prepare || covers) && error.code == .dataLengthExceedsMaximum
+      {
+        return try await page(offset, count, prepare: false, includeArt: false)
+      } catch PlaybackProblem.httpStatus(400) where prepare || covers {
+        return try await page(offset, count, prepare: false, includeArt: false)
       }
       let decoder = JSONDecoder()
+      if covers { decoder.userInfo[playlistCoversKey] = true }
       if hydrate { decoder.userInfo[playlistDetailsKey] = wanted }
       if prepare { decoder.userInfo[playlistDetailsKey] = true }
       let result = try decoder.decode(PlaylistWirePage<RootedPlaylistSong>.self, from: data)
@@ -1452,7 +1482,7 @@ extension JellyfinClient: MusicCatalogServing {
     {
       if let (data, page) = try await smallPlaylistPage(playlistID, read: read, details: true),
         links == page.items.map({ $0.trackID.map(playlistTrackKey) }),
-        try await parentsInMusic(page, read: read)
+        try await verifiedMusicParents(page, read: read) != nil
       {
         try await requireMediaCurrent(
           library: read.library, generation: read.generation, isCurrent: read.isCurrent)

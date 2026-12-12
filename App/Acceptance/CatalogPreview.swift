@@ -11,6 +11,50 @@
       AppRoot(store: store, fixture: fixture).task { await store.enterFixture(service: fixture) }
     }
   }
+  struct HomeShelfArtworkPreview: View {
+    @State private var store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    private let stacks: [(title: String, covers: [Int])] = [
+      ("Three albums", [0, 4, 3, 1, 2]), ("One album", [0, 3]), ("Empty", []),
+    ]
+    var body: some View {
+      let origin = store.playbackOrigin(library: store.browser?.authorizedLibrary)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          HomeShelfHeading(section: .recent, loading: false, canRefresh: false) {}
+          HomeRecentGrid {
+            ForEach([3, 7], id: \.self) { index in
+              let album = CatalogFixtures.album(index)
+              RecentAlbumTileLabel(title: album.title) {
+                CatalogCover(store: store, item: album, origin: origin, cornerRadius: 0)
+              }
+            }
+          }
+          HomeShelfHeading(section: .playlists, loading: false, canRefresh: false) {}
+          ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+              ForEach(stacks, id: \.title) { stack in
+                HomeTile(title: stack.title, subtitle: nil, actionLabel: stack.title, action: {}) {
+                  HomeCollectionArt(
+                    store: store, origin: origin,
+                    covers: stack.covers.map { CatalogFixtures.album($0) },
+                    fallbackTitle: stack.title)
+                }.frame(width: HomeSection.playlists.cardWidth)
+              }
+            }.musicPagePadding()
+          }.scrollIndicators(.hidden)
+        }
+      }.background(MusicUI.canvas).task {
+        await store.enterFixture(
+          service: FixtureCatalog(
+            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+            singleLibrary: true))
+        await store.browser?.loadLibraries()
+      }
+    }
+  }
+  #Preview("Home — recent titles and playlist covers") { HomeShelfArtworkPreview() }
   private struct MusicComponentGallery: View {
     private let details = MusicDetails(
       year: 2014, genres: ["Instrumental"],

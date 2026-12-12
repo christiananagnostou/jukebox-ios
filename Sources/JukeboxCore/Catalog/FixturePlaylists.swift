@@ -36,7 +36,13 @@ actor FixturePlaylists {
       lists[list.summary.id] = list
     }
   }
-  func index() -> [MusicPlaylist] { lists.values.map(\.summary).sorted { $0.title < $1.title } }
+  func index() -> [MusicPlaylist] {
+    lists.values.map { list in
+      var summary = list.summary
+      summary.memberCovers = PlaylistMemberCover.fromTracks(list.tracks)
+      return summary
+    }.sorted { $0.title < $1.title }
+  }
   func list(_ id: String) throws -> List {
     guard let list = lists[id] else { throw ClientError.forbidden }
     return list

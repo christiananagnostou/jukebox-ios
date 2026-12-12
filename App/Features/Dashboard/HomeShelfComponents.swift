@@ -235,30 +235,43 @@ struct HomeCollectionArt: View {
   let store: PlayerStore
   let origin: PlaybackOrigin?
   let covers: [MusicItem]
-  let sleeveCount: Int
   let fallbackTitle: String
-  var useCachedBacks = false
 
-  var body: some View {
-    CollectionSleeves(count: sleeveCount) { index in
-      if covers.indices.contains(index), let origin {
-        let item = covers[index]
-        if index == 0 || !useCachedBacks {
-          CatalogCover(store: store, item: item, origin: origin)
-        } else if let data = store.cover(item, origin: origin) {
-          CoverArt(data: data, demo: false)
-        } else {
-          sleeveColor(index)
-        }
-      } else if index == 0 {
-        CoverArt(data: nil, demo: false, fallbackTitle: fallbackTitle)
-      } else {
-        sleeveColor(index)
-      }
+  private struct Request: Equatable {
+    let origin: PlaybackOrigin?
+    let covers: [MusicItem]
+  }
+  private struct Photos {
+    var images: [Data] = []
+    mutating func add(_ data: Data?) -> Bool {
+      if let data, !images.contains(data) { images.append(data) }
+      return images.count == 3
     }
   }
-  private func sleeveColor(_ index: Int) -> some View {
-    MusicUI.panel.overlay(.primary.opacity(index == 1 ? 0.09 : 0.04))
+  private var available: [Data] {
+    guard let origin else { return [] }
+    var photos = Photos()
+    for item in covers {
+      if photos.add(store.cover(item, origin: origin)) { break }
+    }
+    return photos.images
+  }
+
+  var body: some View {
+    let images = available
+    CollectionSleeves(count: images.count) { index in
+      CoverArt(
+        data: images.indices.contains(index) ? images[index] : nil,
+        demo: false, fallbackTitle: fallbackTitle)
+    }.task(id: Request(origin: origin, covers: covers)) {
+      guard let origin else { return }
+      var photos = Photos()
+      for item in covers {
+        guard !Task.isCancelled else { return }
+        await store.loadCover(item, origin: origin)
+        if photos.add(store.cover(item, origin: origin)) { return }
+      }
+    }
   }
 }
 

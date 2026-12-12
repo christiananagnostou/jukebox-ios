@@ -325,12 +325,14 @@ extension JukeboxUITests {
     XCTAssertTrue(search.waitForExistence(timeout: 3))
     tapVisible(search, in: app)
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-    search.typeText("Mira")
-    XCTAssertEqual(search.value as? String, "Mira")
     let song = app.buttons["Play First light"].firstMatch
-    XCTAssertTrue(song.waitForExistence(timeout: 5))
-    search.typeText(" Sol")
-    XCTAssertEqual(search.value as? String, "Mira Sol")
+    var input = ""
+    for letter in "Mira Sol" {
+      search.typeText(String(letter))
+      input.append(letter)
+      XCTAssertEqual(search.value as? String, input)
+      if input == "Mira" { XCTAssertTrue(song.waitForExistence(timeout: 5)) }
+    }
     XCTAssertTrue(app.keyboards.firstMatch.exists)
     let searchSurface = app.otherElements["music-search-surface"].firstMatch
     XCTAssertTrue(searchSurface.exists)

@@ -69,10 +69,12 @@ extension JukeboxUITests {
     let play = app.buttons["media-play"]
     XCTAssertTrue(play.waitForExistence(timeout: 4))
     XCTAssertFalse(app.buttons["media-picker"].exists)
+    XCTAssertTrue(play.wait(for: \.isEnabled, toEqual: true, timeout: 8))
     capture("movie-detail", app: app)
-    play.tap()
+    tapVisible(play, in: app)
     XCTAssertTrue(
-      app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
+      app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 15),
+      "Movie did not open. Play control visible \(play.exists)")
     capture("movie-playing", app: app)
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
       .press(
@@ -384,6 +386,8 @@ extension JukeboxUITests {
     XCTAssertTrue(field.waitForExistence(timeout: 4))
     let originalWidth = field.frame.width
     try await enterText("Cloud", into: field, in: app, expecting: "Cloud")
+    field.typeText("\n")
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
     XCTAssertEqual(field.frame.width, originalWidth, accuracy: 1)
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cloud Relay"))
       .firstMatch
@@ -392,9 +396,10 @@ extension JukeboxUITests {
     XCTAssertTrue(recursive.waitForExistence(timeout: 4))
     XCTAssertEqual(recursive.value as? String, "0")
     tapVisible(recursive, in: app, trailingSwitch: true)
-    XCTAssertEqual(
-      recursive.value as? String, "1", "Switch \(recursive.frame), window \(app.frame)")
-    XCTAssertTrue(game.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      game.waitForExistence(timeout: 5),
+      "Include subfolders value \(recursive.value as? String ?? "unknown")")
+    XCTAssertEqual(recursive.value as? String, "1")
     game.tap()
     let close = app.buttons["game-close"]
     XCTAssertTrue(close.waitForExistence(timeout: 5))

@@ -77,6 +77,10 @@ private struct PlayerPresentation {
       && store.playbackOrigin(library: origin.library) == origin
   }
 }
+private enum PlayerDestination: Hashable {
+  case queue
+}
+
 struct PlayerScreen: View {
   let store: PlayerStore
   var related: ((MusicItem, PlaybackOrigin) -> Void)? = nil
@@ -88,7 +92,8 @@ struct PlayerScreen: View {
       GeometryReader { geometry in
         let horizontal = geometry.size.width > 540 && !typeSize.isAccessibilitySize
         let contentInset: CGFloat = 24
-        let artSize = horizontal ? 200 : min(300, geometry.size.width - 2 * contentInset)
+        let artSize = horizontal ? 200 :
+          min(340, max(0, geometry.size.width - 2 * contentInset), max(190, geometry.size.height * 0.45))
         ScrollView {
           if let presentation, presentation.isCurrent(store) {
             let content = presentation.content
@@ -103,11 +108,12 @@ struct PlayerScreen: View {
                 ? AnyLayout(HStackLayout(alignment: .center, spacing: 24))
                 : AnyLayout(VStackLayout(spacing: 18))
               arrangement {
-                CatalogCover(store: store, item: content.album, origin: presentation.origin)
+                CatalogCover(store: store, item: content.album, origin: presentation.origin, cornerRadius: 14)
                   #if DEBUG
                     .measuredPlayerArtwork()
                   #endif
                   .frame(width: max(96, artSize), height: max(96, artSize))
+                  .shadow(color: .black.opacity(0.13), radius: 14, y: 8)
                   .frame(maxWidth: .infinity)
                   .accessibilityIdentifier("player-artwork")
                 VStack(spacing: 12) {
@@ -130,7 +136,7 @@ struct PlayerScreen: View {
                   PlayerUtilities(store: store, presentation: presentation)
                 }.frame(maxWidth: .infinity)
               }
-              .frame(minHeight: max(0, geometry.size.height - 2 * contentInset), alignment: .top)
+              .frame(minHeight: geometry.size.height, alignment: .top)
               PlayerArtistShelf(
                 store: store, presentation: presentation, open: related == nil ? nil : open
               )
@@ -140,6 +146,13 @@ struct PlayerScreen: View {
               maxWidth: horizontal ? 900 : 540
             )
             .frame(maxWidth: .infinity)
+          } else if let current = store.current {
+            VStack(spacing: 18) {
+              CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 14)
+                .frame(width: artSize, height: artSize)
+              MusicIdentityLabel(title: current.track.title, subtitle: current.track.artist)
+              MusicSkeleton().frame(height: 8)
+            }.padding(contentInset)
           } else {
             MusicEmptyState(
               title: "Nothing queued", systemImage: "music.note",
@@ -161,6 +174,11 @@ struct PlayerScreen: View {
             }
           }.sharedBackgroundVisibility(.hidden)
         }.symbolEffectsRemoved(reduceMotion)
+        .navigationDestination(for: PlayerDestination.self) { destination in
+          switch destination {
+          case .queue: QueueScreen(store: store)
+          }
+        }
         .task(id: store.playerContentRevision) {
           let revision = store.playerContentRevision
           guard !Task.isCancelled, let entry = store.current,
@@ -303,9 +321,7 @@ private struct PlayerUtilities: View {
             }
             .accessibilityIdentifier("player-lyrics")
           case .queue:
-            NavigationLink {
-              if presentation.isCurrent(store) { QueueScreen(store: store) }
-            } label: {
+            NavigationLink(value: PlayerDestination.queue) {
               PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
             }
             .accessibilityIdentifier("player-queue")
@@ -329,7 +345,7 @@ struct QualityMenu: View {
       Picker(
         "Streaming quality",
         selection: Binding(
-          get: { store.queue.quality },
+          get: { store.streamQuality },
           set: {
             guard isCurrent() else { return }
             store.quality($0)
@@ -340,12 +356,12 @@ struct QualityMenu: View {
         PlayerUtilityLabel(title: "Quality", symbol: "waveform.path")
       } else {
         HStack(spacing: 6) {
-          Label(store.queue.quality.title, systemImage: "waveform.path")
+          Label(store.streamQuality.title, systemImage: "waveform.path")
           Image(systemName: "chevron.up.chevron.down").font(.caption2)
         }.font(MusicType.control).frame(minHeight: 44).padding(.horizontal, 10)
       }
     }.buttonStyle(MusicButtonStyle(radius: 8))
-      .accessibilityLabel("Streaming quality: \(store.queue.quality.title)")
+      .accessibilityLabel("Streaming quality: \(store.streamQuality.title)")
       .accessibilityIdentifier("player-quality")
   }
 }
@@ -397,14 +413,13 @@ private struct PlayerQueuePreview: View {
   let store: PlayerStore
   let isCurrent: () -> Bool
   var body: some View {
-    let upcoming = Array(store.queue.entries.dropFirst(store.queue.index + 1).prefix(2))
+    let upcoming = Array(store.queueContents.entries.dropFirst(store.queueIndex + 1).prefix(2))
     VStack(alignment: .leading, spacing: 8) {
       HStack {
         Text("Up next").font(MusicType.section)
         Spacer(minLength: 8)
-        NavigationLink("View queue") {
-          if isCurrent() { QueueScreen(store: store) }
-        }.font(MusicType.control)
+        NavigationLink("View queue", value: PlayerDestination.queue)
+          .font(MusicType.control)
           .frame(minHeight: 44).accessibilityIdentifier("player-view-queue")
       }
       if store.repeatMode == .one {
@@ -414,19 +429,9 @@ private struct PlayerQueuePreview: View {
           .font(MusicType.notice).foregroundStyle(.secondary)
       } else {
         ForEach(upcoming) { entry in
-          Button {
-            guard isCurrent() else { return }
-            store.select(entry.id)
-          } label: {
-            HStack(spacing: 12) {
-              Image(systemName: "music.note").foregroundStyle(.secondary).frame(width: 24)
-              MusicIdentityLabel(
-                title: entry.track.title, subtitle: entry.track.artist,
-                context: .occurrence(entry.id))
-              MusicDurationLabel(seconds: entry.track.duration)
-            }.frame(minHeight: 56).contentShape(.rect)
-          }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier(
-            "player-up-next-" + entry.id.uuidString)
+          QueueSong(store: store, entry: entry)
+            .disabled(!isCurrent())
+            .accessibilityIdentifier("player-up-next-" + entry.id.uuidString)
         }
       }
       if store.nextRequiresRetry {

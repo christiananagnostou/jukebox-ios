@@ -2167,7 +2167,7 @@ private final class BridgeHeldSocket: Sendable {
     try await wait { BridgeFixtureProtocol.state.count == 1 }
     task.cancel()
     do {
-      try await task.value
+      _ = try await task.value
       XCTFail("A canceled preparation cannot publish a file")
     } catch {
       XCTAssertTrue(error is CancellationError || (error as? URLError)?.code == .cancelled)

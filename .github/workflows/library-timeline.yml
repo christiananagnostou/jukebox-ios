@@ -5,6 +5,8 @@ on:
     paths:
       - 'App/Features/Library/**'
       - 'Sources/JukeboxCore/Catalog/*Timeline*.swift'
+      - 'App/Features/Player/**'
+      - 'Sources/JukeboxCore/Playback/**'
       - 'App/Features/Media/**'
       - 'Sources/JukeboxCore/Media/**'
       - 'App/Features/Shell/**'
@@ -24,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [library, media]
+        suite: [library, media, player]
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

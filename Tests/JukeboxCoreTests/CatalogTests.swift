@@ -2493,11 +2493,12 @@ final class CatalogTests: XCTestCase {
     try await settle { queried.window.loaded }
     XCTAssertTrue(queried.window.items.allSatisfy { $0.id.hasPrefix("musicnew") })
     queried.retire()
-    var current = false
-    let retired = MusicBrowser(service: api, isCurrent: { current })
+    let owner = RenderLifetimeProbe()
+    owner.live = false
+    let retired = MusicBrowser(service: api, isCurrent: { owner.live })
     let before = await api.queries.count
     await retired.start()
-    current = true
+    owner.live = true
     await retired.start()
     try await Task.sleep(for: .milliseconds(20))
     let after = await api.queries.count

@@ -14,82 +14,23 @@ import Observation
   }
   private(set) var queue = QueueState() {
     didSet {
-      if queue.current != oldValue.current { playerContentRevision = UUID() }
-      if queue.membershipRevision != oldValue.membershipRevision
-        || queue.playlistID != oldValue.playlistID
-      {
-        queueMembership = QueueMembership(queue, account: active == nil ? nil : epoch)
+      let changed = queue.membershipRevision != oldValue.membershipRevision
+      if changed || queue.playlistID != oldValue.playlistID {
+        queueContents = QueueContents(queue, account: active == nil ? nil : epoch)
+      }
+      if queue.index != oldValue.index { queueIndex = queue.index }
+      if queue.quality != oldValue.quality { streamQuality = queue.quality }
+      if (changed || queue.index != oldValue.index) && queue.current != oldValue.current {
+        current = queue.current
+        playerContentRevision = UUID()
       }
     }
   }
-  private struct QueueMembership: Equatable {
-    let account: UUID?
-    let library: String?
-    let count: Int
-    let tracks: [String: Int]
-    let playlistID: String?
-    let playlistOrder: [String]?
-    init(_ queue: QueueState, account: UUID?) {
-      let entries = queue.entries
-      playlistID = queue.playlistID
-      playlistOrder = playlistID == nil ? nil : entries.map(\.track.id)
-      self.account = account
-      count = entries.count
-      let first = entries.first?.libraryID
-      library = entries.allSatisfy { $0.libraryID == first } ? first : nil
-      tracks = Dictionary(entries.map { ($0.track.id, 1) }, uniquingKeysWith: +)
-    }
-    func matches(_ selection: PlaybackSelection, shuffled: Bool) -> Bool {
-      guard account == selection.origin.account, library == selection.origin.library,
-        count == selection.items.count, count > 0
-      else { return false }
-      if let source = selection.playlist?.id {
-        guard playlistID == source else { return false }
-        if !shuffled { return playlistOrder?.elementsEqual(selection.items.lazy.map(\.id)) == true }
-      }
-      var remaining = tracks
-      for item in selection.items {
-        guard let count = remaining[item.id], count > 0 else { return false }
-        if count == 1 { remaining[item.id] = nil } else { remaining[item.id] = count - 1 }
-      }
-      return remaining.isEmpty
-    }
-  }
+  private(set) var queueContents = QueueContents()
+  private(set) var current: QueueEntry?
+  private(set) var queueIndex = 0
+  private(set) var streamQuality = StreamQuality.original
   private(set) var playerContentRevision = UUID()
-  private var queueMembership = QueueMembership(QueueState(), account: nil)
-  @MainActor private final class QueueRestoration {
-    var saved: QueueState
-    enum Stage {
-      case current
-      case remaining([MusicItem])
-    }
-    let stage: Stage
-    var task: Task<Void, Never>?
-    var actions: [(PlayerStore) -> Void] = []
-    private var membership: (UUID, QueueMembership)?
-    init(_ saved: QueueState, stage: Stage) {
-      self.saved = saved
-      self.stage = stage
-    }
-    func checkpoint(_ ready: QueueState) -> QueueState {
-      var result = saved
-      result.quality = ready.quality
-      if case .current = stage { return result }
-      let index = ready.current.flatMap { entry in
-        saved.entries.firstIndex { $0.id == entry.id }
-      }
-      result.index = index ?? 0
-      result.position = index == nil ? 0 : ready.position
-      return result
-    }
-    func matches(_ selection: PlaybackSelection, account: UUID) -> Bool {
-      guard selection.items.count == saved.entries.count else { return false }
-      if membership?.0 != saved.membershipRevision {
-        membership = (saved.membershipRevision, QueueMembership(saved, account: account))
-      }
-      return membership?.1.matches(selection, shuffled: false) == true
-    }
-  }
   private var restoringQueue: QueueRestoration?
   var hasRemainingQueue: Bool { restoringQueue != nil }
   private(set) var queueRestoreFailed = false
@@ -97,7 +38,9 @@ import Observation
   private var successorPreparation: SuccessorPreparation?
   var nextRequiresRetry: Bool {
     guard let successorPreparation, case .failed = successorPreparation.phase else { return false }
-    return successorPreparation.occurrence == queue.successor?.id
+    let next = queueIndex + 1
+    guard queueContents.entries.indices.contains(next) else { return false }
+    return successorPreparation.occurrence == queueContents.entries[next].id
   }
   typealias RepeatMode = QueueState.RepeatMode
   private(set) var repeatMode: RepeatMode = .off
@@ -283,7 +226,6 @@ import Observation
     self.factory = factory
     driver.onEvent = { [weak self] event in self?.receive(event) }
   }
-  var current: QueueEntry? { queue.current }
   var playing: Bool { phase == .playing }
   var playbackRequested: Bool { phase.requestsPlayback }
   var playbackPosition: Double {
@@ -1045,7 +987,7 @@ import Observation
       guard current != nil else { return false }
       return pending.matches(selection, account: epoch)
     }
-    return queueMembership.matches(
+    return queueContents.matches(
       selection, shuffled: selection.playlist?.id != nil && shuffleEnabled)
   }
   func toggleSelection(_ selection: PlaybackSelection) {
@@ -1731,6 +1673,12 @@ import Observation
     if afterQueueRestoration({ $0.remove(ids) }) { return }
     editQueue(
       { $0.remove(ids) }, commitOrder: { canonicalQueueOrder.removeAll { ids.contains($0) } })
+  }
+  func moveNext(_ id: UUID) {
+    if afterQueueRestoration({ $0.moveNext(id) }) { return }
+    guard observeCurrentForCommand(), let current, current.id != id, queue.successor?.id != id,
+      let from = queue.entries.firstIndex(where: { $0.id == id }) else { return }
+    move(from: from, to: queue.index + 1)
   }
   func move(from: Int, to: Int) {
     guard queue.entries.indices.contains(from), to >= 0, to <= queue.entries.count else { return }

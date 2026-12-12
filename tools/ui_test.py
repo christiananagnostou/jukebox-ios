@@ -137,13 +137,13 @@ def main():
         parser.error(str(error))
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
-    if args.boot:
-        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=240)
     derived = args.derived_data.resolve()
     derived.mkdir(exist_ok=True, parents=True)
     result = derived / f"Checks-{uuid4().hex[:10]}.xcresult"
     print(f"Running {len(tests)} checks. Results in {result}", flush=True)
     subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
+    if args.boot:
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=240)
     command = [
         "xcodebuild", "test", "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox",
         "-configuration", "Debug", "-destination", f"platform=iOS Simulator,id={udid}",

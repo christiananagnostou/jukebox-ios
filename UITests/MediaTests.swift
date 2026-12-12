@@ -256,21 +256,12 @@ extension JukeboxUITests {
     XCTAssertTrue(
       control.wait(for: \.isHittable, toEqual: true, timeout: 5),
       "Layout control unavailable for \(choice)", file: file, line: line)
-    let location = control.frame
-    control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    let option = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label == %@", choice)
-    ).firstMatch
-    guard option.waitForExistence(timeout: 6) else {
-      let menu = [
-        "List", "Grid", "Poster wall", "Contact sheet", "Years and genres",
-        "Folders and years", "Compact", "Formats",
-      ].filter { app.buttons[$0].exists }
-      return XCTFail(
-        "Missing \(choice) from \(control.value as? String ?? "unknown") at \(location), "
-          + "menu choices \(menu), Back visible \(app.navigationBars.buttons["Back"].exists)",
-        file: file, line: line)
-    }
+    tapVisible(control, in: app, file: file, line: line)
+    let option = app.buttons[choice].firstMatch
+    XCTAssertTrue(
+      option.waitForExistence(timeout: 6),
+      "Missing \(choice) from \(control.value as? String ?? "unknown") in \(control.frame), window \(app.frame)",
+      file: file, line: line)
     option.tap()
     XCTAssertEqual(control.value as? String, choice, file: file, line: line)
   }
@@ -400,9 +391,9 @@ extension JukeboxUITests {
     let recursive = app.switches["Include subfolders"].firstMatch
     XCTAssertTrue(recursive.waitForExistence(timeout: 4))
     XCTAssertEqual(recursive.value as? String, "0")
-    let trailing = recursive.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-    trailing.withOffset(CGVector(dx: -min(24, recursive.frame.width / 2), dy: 0)).tap()
-    XCTAssertEqual(recursive.value as? String, "1")
+    tapVisible(recursive, in: app, trailingSwitch: true)
+    XCTAssertEqual(
+      recursive.value as? String, "1", "Switch \(recursive.frame), window \(app.frame)")
     XCTAssertTrue(game.waitForExistence(timeout: 5))
     game.tap()
     let close = app.buttons["game-close"]

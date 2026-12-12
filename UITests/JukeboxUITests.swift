@@ -66,6 +66,21 @@ final class JukeboxUITests: XCTestCase {
     attachment.lifetime = .keepAlways
     add(attachment)
   }
+  @MainActor func tapVisible(
+    _ element: XCUIElement, in app: XCUIApplication, trailingSwitch: Bool = false,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let window = app.frame
+    let visible = element.frame.intersection(window)
+    guard !visible.isNull, !visible.isEmpty, element.isHittable else {
+      return XCTFail("Control not reachable in the app window", file: file, line: line)
+    }
+    let x = trailingSwitch ? visible.maxX - min(24, visible.width / 2) : visible.midX
+    app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: x - window.minX, dy: visible.midY - window.minY)
+    ).tap()
+  }
+
   @MainActor func enterText(
     _ text: String, into field: XCUIElement, in app: XCUIApplication,
     expecting value: String? = nil,
@@ -73,7 +88,8 @@ final class JukeboxUITests: XCTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) async throws {
     if verticalOffset == 0 {
-      XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
+      XCTAssertTrue(
+        field.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
       field.tap()
     } else {
       try await tapSettledField(field, in: app, verticalOffset: verticalOffset)
@@ -90,7 +106,8 @@ final class JukeboxUITests: XCTestCase {
       if result != .completed {
         let empty = field.value == nil || (field.value as? String) == field.placeholderValue
         let reason = empty ? "Field still empty" : "Unexpected input"
-        XCTFail("\(reason) after typing. Keyboard visible \(keyboard.exists)", file: file, line: line)
+        XCTFail(
+          "\(reason) after typing. Keyboard visible \(keyboard.exists)", file: file, line: line)
       }
     }
   }

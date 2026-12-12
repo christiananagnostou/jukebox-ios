@@ -307,7 +307,7 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "First light")
   }
 
-  @MainActor func testMusicSearchLinksAndPersistentPlayer() async throws {
+  @MainActor func testMusicSearchLinksAndPersistentPlayer() throws {
     let app = launchMutedPlaylistFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     capture("dashboard", app: app)
@@ -323,7 +323,14 @@ extension JukeboxUITests {
       "Selecting Songs left the search keyboard open")
     let search = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(search.waitForExistence(timeout: 3))
-    try await enterText("Mira Sol", into: search, in: app, expecting: "Mira Sol")
+    tapVisible(search, in: app)
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    search.typeText("Mira")
+    XCTAssertEqual(search.value as? String, "Mira")
+    let song = app.buttons["Play First light"].firstMatch
+    XCTAssertTrue(song.waitForExistence(timeout: 5))
+    search.typeText(" Sol")
+    XCTAssertEqual(search.value as? String, "Mira Sol")
     XCTAssertTrue(app.keyboards.firstMatch.exists)
     let searchSurface = app.otherElements["music-search-surface"].firstMatch
     XCTAssertTrue(searchSurface.exists)
@@ -333,7 +340,6 @@ extension JukeboxUITests {
     searchSurface.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.1)).tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     search.typeText("\n")
-    let song = app.buttons["Play First light"].firstMatch
     XCTAssertTrue(song.waitForExistence(timeout: 5))
     XCTAssertEqual(song.value as? String, "Mira Sol, A field guide to distant weather")
     capture("music-search", app: app)

@@ -178,7 +178,7 @@ extension JukeboxUITests {
     XCTAssertEqual(control.value as? String, choice)
   }
 
-  @MainActor func testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches() throws {
+  @MainActor func testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches() async throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
     openCollection("Movies", app: app)
     let title = app.buttons["media-item-tide"]
@@ -210,8 +210,7 @@ extension JukeboxUITests {
     app.tabBars.buttons["Search"].tap()
     let field = app.textFields["global-search-field"]
     XCTAssertTrue(field.waitForExistence(timeout: 4))
-    field.tap()
-    field.typeText("Tide")
+    try await enterText("Tide", into: field, in: app, expecting: "Tide")
     XCTAssertTrue(title.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["media-item-alps"].exists)
     capture("film-search", app: app)
@@ -220,8 +219,7 @@ extension JukeboxUITests {
     XCTAssertTrue(field.waitForExistence(timeout: 4))
     XCTAssertNotEqual(field.value as? String, "Tide")
     XCTAssertFalse(title.exists)
-    field.tap()
-    field.typeText("shores")
+    try await enterText("shores", into: field, in: app, expecting: "shores")
     XCTAssertTrue(app.buttons["media-item-coast"].waitForExistence(timeout: 4))
     openCollection("Movies", app: app)
     XCTAssertTrue(title.waitForExistence(timeout: 5))
@@ -284,7 +282,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["media-item-tide"].exists)
   }
 
-  @MainActor func testGameCollectionHasSeparateSearchAndFormatViews() throws {
+  @MainActor func testGameCollectionHasSeparateSearchAndFormatViews() async throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
     openCollection("Games", app: app)
     let sample = app.buttons["games-sample"]
@@ -296,8 +294,9 @@ extension JukeboxUITests {
     app.tabBars.buttons["Search"].tap()
     let field = app.textFields["global-search-field"]
     XCTAssertTrue(field.waitForExistence(timeout: 4))
-    field.tap()
-    field.typeText("Cloud")
+    let originalWidth = field.frame.width
+    try await enterText("Cloud", into: field, in: app, expecting: "Cloud")
+    XCTAssertEqual(field.frame.width, originalWidth, accuracy: 1)
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cloud Relay"))
       .firstMatch
     XCTAssertFalse(game.exists)
@@ -321,5 +320,20 @@ extension JukeboxUITests {
     app.tabBars.buttons["Search"].tap()
     XCTAssertTrue(game.waitForExistence(timeout: 5))
     XCTAssertEqual(field.value as? String, "Cloud")
+    let surface = app.otherElements["music-search-surface"].firstMatch
+    XCTAssertTrue(surface.waitForExistence(timeout: 5))
+    let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 4))
+    surface.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).tap()
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+    capture("games-search-focused", app: app)
+    app.buttons["Clear search"].tap()
+    XCTAssertTrue(app.buttons["Clear search"].waitForNonExistence(timeout: 3))
+    let value = field.value as? String
+    XCTAssertTrue((value ?? "").isEmpty || value == field.placeholderValue)
+    XCTAssertEqual(field.frame.width, originalWidth, accuracy: 1)
+    XCTAssertTrue(folder.waitForExistence(timeout: 4))
+    capture("games-search-cleared", app: app)
+    XCTAssertTrue(keyboard.exists)
   }
 }

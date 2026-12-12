@@ -214,16 +214,25 @@ struct MediaSearchField: View {
         .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
         .onSubmit { if isCurrent() { focused.wrappedValue = false } }.focused(focused)
         .accessibilityIdentifier("global-search-field")
-      Button {
-        guard isCurrent() else { return }
-        text = ""
-        focused.wrappedValue = true
-      } label: {
-        MusicDismissLabel(title: "Clear search")
-      }.buttonStyle(MusicButtonStyle()).opacity(text.isEmpty ? 0 : 1)
-        .disabled(text.isEmpty).accessibilityHidden(text.isEmpty)
+      if text.isEmpty {
+        Color.clear.frame(width: MusicUI.target, height: MusicUI.target)
+      } else {
+        Button {
+          guard isCurrent() else { return }
+          text = ""
+          focused.wrappedValue = true
+        } label: {
+          MusicDismissLabel(title: "Clear search")
+        }.buttonStyle(MusicButtonStyle())
+      }
     }.padding(.leading, 12).frame(minHeight: MusicUI.target)
       .modifier(MusicSearchSurface(focused: focused.wrappedValue))
+      .contentShape(.capsule)
+      .simultaneousGesture(
+        TapGesture().onEnded {
+          guard isCurrent(), !focused.wrappedValue else { return }
+          focused.wrappedValue = true
+        })
   }
 }
 

@@ -50,48 +50,6 @@ extension JukeboxUITests {
     }
   }
 
-  @MainActor private func typeAccountText(
-    _ text: String, into field: XCUIElement, in app: XCUIApplication,
-    expecting value: String? = nil,
-    verticalOffset: CGFloat = 0,
-    file: StaticString = #filePath, line: UInt = #line
-  ) async throws {
-    try await tapAccountField(field, in: app, verticalOffset: verticalOffset)
-    let keyboard = app.keyboards.firstMatch
-    guard keyboard.waitForExistence(timeout: 8) else {
-      return XCTFail("The keyboard did not open for the tapped field", file: file, line: line)
-    }
-    field.typeText(text)
-    if let value {
-      let entered = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "value == %@", value), object: field)
-      let result = await XCTWaiter.fulfillment(of: [entered], timeout: 4)
-      if result != .completed {
-        let empty = field.value == nil || (field.value as? String) == field.placeholderValue
-        let reason = empty ? "Field still empty" : "Unexpected input"
-        XCTFail("\(reason) after typing. Keyboard visible \(keyboard.exists)", file: file, line: line)
-      }
-    }
-  }
-
-  @MainActor private func tapAccountField(
-    _ field: XCUIElement, in app: XCUIApplication, verticalOffset: CGFloat
-  ) async throws {
-    let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: .seconds(5))
-    var previousFrame = CGRect.null
-    while clock.now < deadline {
-      let frame = field.frame
-      if field.isHittable, !frame.isEmpty, app.frame.contains(frame), frame == previousFrame {
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-          .withOffset(CGVector(dx: 0, dy: verticalOffset)).tap()
-        return
-      }
-      previousFrame = frame
-      try await Task.sleep(for: .milliseconds(180))
-    }
-    XCTFail("The text field did not settle inside the app window")
-  }
   @MainActor func testQuickConnectSignInCancellationAndDeviceApproval() async throws {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
@@ -109,7 +67,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.secureTextFields.firstMatch.exists)
     checkForwardField(address, arrow: next)
     let url = "https://music.invalid/jellyfin"
-    try await typeAccountText(url, into: address, in: app, expecting: url, verticalOffset: -22)
+    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: -22)
     next.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 8))
     XCTAssertEqual(start.label, "Show a sign-in code")
@@ -142,7 +100,7 @@ extension JukeboxUITests {
         NSPredicate(format: "label CONTAINS %@ OR value == %@", "Demo listener", "Demo listener")
       ).firstMatch.exists)
     XCTAssertFalse(approve.isEnabled)
-    try await typeAccountText("999999", into: field, in: app, expecting: "999999")
+    try await enterText("999999", into: field, in: app, expecting: "999999")
     XCTAssertTrue(approve.isEnabled)
     approve.tap()
     let error = app.descendants(matching: .any).matching(identifier: "quick-connect-approval-error")
@@ -150,7 +108,7 @@ extension JukeboxUITests {
     XCTAssertTrue(error.waitForExistence(timeout: 5))
     XCTAssertTrue(error.label.contains("invalid or has expired"))
     let clear = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6)
-    try await typeAccountText(clear + "246810", into: field, in: app, expecting: "246810")
+    try await enterText(clear + "246810", into: field, in: app, expecting: "246810")
     XCTAssertTrue(approve.isEnabled)
     let success = app.descendants(matching: .any).matching(identifier: "quick-connect-approved")
       .firstMatch
@@ -170,7 +128,7 @@ extension JukeboxUITests {
     XCTAssertTrue(address.waitForExistence(timeout: 8))
     XCTAssertFalse(app.textFields["Username"].exists)
     let url = "https://music.invalid/jellyfin"
-    try await typeAccountText(url, into: address, in: app, expecting: url, verticalOffset: 22)
+    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: 22)
     app.buttons["sign-in-continue"].tap()
     XCTAssertTrue(app.staticTexts["sign-in-codes-disabled"].waitForExistence(timeout: 6))
     XCTAssertFalse(app.buttons["sign-in-show-code"].exists)
@@ -196,7 +154,7 @@ extension JukeboxUITests {
         image, screen: screen, xOffset: arrowFrame.midX - screen.minX, y: y)
       XCTAssertGreaterThan(color[2] - color[0], 12, "The circle must reach both field edges")
     }
-    try await typeAccountText(
+    try await enterText(
       "Listener", into: username, in: app, expecting: "Listener", verticalOffset: 22)
     dismissCredentialSuggestions(in: app)
     password.tap()
@@ -245,7 +203,7 @@ extension JukeboxUITests {
     let url = try await openPasswordFixture(in: app)
     let username = app.textFields["sign-in-username"]
     let password = app.secureTextFields["sign-in-password"]
-    try await tapAccountField(username, in: app, verticalOffset: 0)
+    try await tapSettledField(username, in: app, verticalOffset: 0)
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     let baseline = try passwordEdgeColors(password, in: app)
     username.typeText("Listener")
@@ -263,7 +221,7 @@ extension JukeboxUITests {
     XCTAssertEqual(
       clearSamples, 2, "The upper edge stayed covered after dismissing the username suggestion")
     XCTAssertTrue(app.keyboards.firstMatch.exists)
-    try await tapAccountField(password, in: app, verticalOffset: 4 - password.frame.height / 2)
+    try await tapSettledField(password, in: app, verticalOffset: 4 - password.frame.height / 2)
     try recordPasswordFocus(password, in: app)
     password.typeText("fixture")
     dismissCredentialSuggestions(in: app)
@@ -277,7 +235,7 @@ extension JukeboxUITests {
     defer { app.terminate() }
     let url = try await openPasswordFixture(in: app)
     let username = app.textFields["sign-in-username"]
-    try await typeAccountText("Listener", into: username, in: app, expecting: "Listener")
+    try await enterText("Listener", into: username, in: app, expecting: "Listener")
     username.typeText("\n")
     app.secureTextFields["sign-in-password"].typeText("fixture")
     dismissCredentialSuggestions(in: app)
@@ -304,7 +262,7 @@ extension JukeboxUITests {
     defer { app.terminate() }
     let url = try await openPasswordFixture(in: app)
     let username = app.textFields["sign-in-username"]
-    try await typeAccountText("Listener", into: username, in: app, expecting: "Listener")
+    try await enterText("Listener", into: username, in: app, expecting: "Listener")
     username.typeText("\n")
     app.secureTextFields["sign-in-password"].typeText("fixture\n")
     assertPasswordFixtureAccount(in: app, server: url)
@@ -331,7 +289,7 @@ extension JukeboxUITests {
     defer { app.terminate() }
     let address = app.textFields["sign-in-server"]
     XCTAssertTrue(address.waitForExistence(timeout: 8))
-    try await typeAccountText(input, into: address, in: app, expecting: input)
+    try await enterText(input, into: address, in: app, expecting: input)
     app.buttons["sign-in-continue"].tap()
     let show = app.buttons["sign-in-show-code"]
     XCTAssertTrue(show.waitForExistence(timeout: 15))

@@ -66,6 +66,49 @@ final class JukeboxUITests: XCTestCase {
     attachment.lifetime = .keepAlways
     add(attachment)
   }
+  @MainActor func enterText(
+    _ text: String, into field: XCUIElement, in app: XCUIApplication,
+    expecting value: String? = nil,
+    verticalOffset: CGFloat = 0,
+    file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
+    try await tapSettledField(field, in: app, verticalOffset: verticalOffset)
+    let keyboard = app.keyboards.firstMatch
+    guard keyboard.waitForExistence(timeout: 8) else {
+      return XCTFail("The keyboard did not open for the tapped field", file: file, line: line)
+    }
+    field.typeText(text)
+    if let value {
+      let entered = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value == %@", value), object: field)
+      let result = await XCTWaiter.fulfillment(of: [entered], timeout: 4)
+      if result != .completed {
+        let empty = field.value == nil || (field.value as? String) == field.placeholderValue
+        let reason = empty ? "Field still empty" : "Unexpected input"
+        XCTFail("\(reason) after typing. Keyboard visible \(keyboard.exists)", file: file, line: line)
+      }
+    }
+  }
+
+  @MainActor func tapSettledField(
+    _ field: XCUIElement, in app: XCUIApplication, verticalOffset: CGFloat
+  ) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: .seconds(5))
+    var previousFrame = CGRect.null
+    while clock.now < deadline {
+      let frame = field.frame
+      if field.isHittable, !frame.isEmpty, app.frame.contains(frame), frame == previousFrame {
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+          .withOffset(CGVector(dx: 0, dy: verticalOffset)).tap()
+        return
+      }
+      previousFrame = frame
+      try await Task.sleep(for: .milliseconds(180))
+    }
+    XCTFail("The text field did not settle inside the app window")
+  }
+
   @MainActor func openSearch(_ app: XCUIApplication) {
     app.tabBars.buttons["Search"].tap()
     let field = app.textFields["global-search-field"].firstMatch

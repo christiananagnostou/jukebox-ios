@@ -3,91 +3,133 @@ import SwiftUI
 struct PhotoGallery: View {
   let browser: MediaBrowser
   let artwork: MediaArtwork
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var current: String?
-  @State private var pages: [LibraryMedia]
+  @State private var display: Display = .loading
+  @State private var attempt = 0
+
+  private enum Display {
+    case loading
+    case image(String, UIImage)
+    case failed(String)
+  }
+
+  private struct Request: Equatable {
+    let id: String?
+    let attempt: Int
+  }
 
   init(browser: MediaBrowser, artwork: MediaArtwork, initial: LibraryMedia) {
     self.browser = browser
     self.artwork = artwork
     _current = State(initialValue: initial.id)
-    _pages = State(initialValue: browser.items.filter { $0.kind == .photo })
   }
+
+  private var selected: LibraryMedia? { browser.photos.image(current) }
 
   var body: some View {
     ScrollView(.horizontal) {
       LazyHStack(spacing: 0) {
-        ForEach(pages) { item in
-          PhotoPage(item: item, artwork: artwork, selected: item.id == current)
-            .containerRelativeFrame([.horizontal, .vertical])
+        ForEach(browser.photos.images) { item in
+          page(item).containerRelativeFrame([.horizontal, .vertical])
         }
       }.scrollTargetLayout()
     }
     .scrollIndicators(.hidden)
     .scrollTargetBehavior(.paging)
     .scrollPosition(id: $current)
+    .safeAreaInset(edge: .bottom) { filmstrip }
     .background(Color.black.ignoresSafeArea())
     .toolbarColorScheme(.dark, for: .navigationBar)
-    .navigationTitle(pages.first { $0.id == current }?.title ?? "Photos")
+    .navigationTitle(selected?.title ?? "Photos")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
+    .toolbar {
+      if case .image(let id, let photo) = display, let selected, selected.id == id {
+        ToolbarItem(placement: .topBarTrailing) {
+          ShareLink(
+            item: Image(uiImage: photo),
+            preview: SharePreview(selected.title, image: Image(uiImage: photo))
+          ) {
+            Label("Share photo", systemImage: "square.and.arrow.up")
+          }
+        }
+      }
+    }
+    .task(id: Request(id: current, attempt: attempt)) { await load() }
     .task(id: current) {
-      guard let index = pages.firstIndex(where: { $0.id == current }) else { return }
-      while index + 3 >= pages.count, browser.nextOffset != nil, browser.phase == .ready,
-        !Task.isCancelled
-      {
+      if browser.photos.isNearEnd(current), browser.phase == .ready {
         await browser.more()
-        pages = browser.items.filter { $0.kind == .photo }
       }
     }
   }
-}
 
-private struct PhotoPage: View {
-  let item: LibraryMedia
-  let artwork: MediaArtwork
-  let selected: Bool
-  @State private var photo: UIImage?
-  @State private var failed = false
-  @State private var attempt = 0
-
-  var body: some View {
+  @ViewBuilder private func page(_ item: LibraryMedia) -> some View {
     ZStack {
-      if let photo {
+      switch display {
+      case .image(let id, let photo) where id == item.id:
         ZoomPhoto(image: photo)
           .accessibilityLabel(item.title)
           .accessibilityIdentifier("photo-image-" + item.id)
-          .overlay(alignment: .bottomTrailing) {
-            ShareLink(
-              item: Image(uiImage: photo),
-              preview: SharePreview(item.title, image: Image(uiImage: photo))
-            ) {
-              Label("Share photo", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
-            }.buttonStyle(.glass).controlSize(.large).padding(20)
-          }
-      } else if failed {
+      case .failed(let id) where id == item.id:
         ContentUnavailableView {
           Label("Photo unavailable", systemImage: "photo")
         } actions: {
           Button("Try again") { attempt += 1 }
         }
-      } else {
+      default:
         MediaCover(item: item, artwork: artwork, aspect: 1, radius: 0)
           .opacity(0.5).accessibilityLabel("Opening photo")
       }
     }.environment(\.colorScheme, .dark)
-      .task(id: selected ? attempt : nil) {
-        guard selected else {
-          photo = nil
-          return
+  }
+
+  private func load() async {
+    display = .loading
+    guard let item = selected else { return }
+    do {
+      let image = try await artwork.image(for: item, fullSize: true)
+      guard !Task.isCancelled, item.id == current else { return }
+      display = .image(item.id, image)
+    } catch {
+      if !Task.isCancelled, item.id == current { display = .failed(item.id) }
+    }
+  }
+
+  @ViewBuilder private var filmstrip: some View {
+    let collection = browser.photos
+    if collection.images.count > 1 || browser.nextOffset != nil {
+      HStack(spacing: 2) {
+        ForEach(collection.neighbors(of: current, count: 5)) { item in
+          let highlighted = current == item.id
+          Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { current = item.id }
+          } label: {
+            MediaCover(item: item, artwork: artwork, aspect: 1, radius: 6)
+              .frame(width: 38, height: 38)
+              .opacity(highlighted ? 1 : 0.72)
+              .overlay {
+                if highlighted {
+                  RoundedRectangle(cornerRadius: 6).strokeBorder(.white, lineWidth: 2)
+                }
+              }
+              .frame(width: 44, height: 44).contentShape(.rect)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(item.title)
+          .accessibilityAddTraits(highlighted ? [.isSelected] : [])
+          .accessibilityIdentifier("photo-thumb-" + item.id)
         }
-        failed = false
-        do {
-          let image = try await artwork.image(for: item, fullSize: true)
-          if !Task.isCancelled { photo = image }
-        } catch {
-          if !Task.isCancelled { failed = true }
+        if browser.nextOffset != nil, current == collection.images.last?.id {
+          Button {
+            Task { await browser.more() }
+          } label: {
+            Image(systemName: "arrow.right.circle").frame(width: 44, height: 44)
+          }.accessibilityLabel("Load more photos").disabled(browser.phase == .loadingMore)
         }
-      }
+      }.padding(4).glassEffect(in: .rect(cornerRadius: 14))
+        .environment(\.colorScheme, .dark).padding(.bottom, 8)
+    }
   }
 }
 

@@ -2,7 +2,13 @@ import Foundation
 
 extension FixtureCatalog: MediaCatalogServing {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary] {
-    [MediaLibrary(id: "demo", title: "Sample \(section.rawValue)", section: section)]
+    if section == .photos && longAlbum {
+      return [
+        MediaLibrary(id: "demo", title: "Camera roll", section: section),
+        MediaLibrary(id: "scans", title: "Scans", section: section),
+      ]
+    }
+    return [MediaLibrary(id: "demo", title: "Sample \(section.rawValue)", section: section)]
   }
 
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
@@ -23,7 +29,7 @@ extension FixtureCatalog: MediaCatalogServing {
           imageTag: "square", format: "pdf", authors: ["A. Rowan"]),
         LibraryMedia(
           id: "sound", title: "A field recording", kind: .audioBook,
-          duration: 18, imageTag: "portrait", format: "wav"),
+          duration: 18, imageTag: "portrait", format: "wav", resume: 6),
       ]
     case .photos:
       items = [
@@ -31,6 +37,9 @@ extension FixtureCatalog: MediaCatalogServing {
         LibraryMedia(id: "sunrise", title: "Morning", kind: .photo, imageTag: "portrait"),
         LibraryMedia(id: "sea", title: "Breakwater", kind: .photo, imageTag: "wide"),
       ]
+      if query.library.id == "scans" {
+        items = [LibraryMedia(id: "print", title: "Print study", kind: .photo, imageTag: "portrait")]
+      }
     case .games:
       items = []
     }

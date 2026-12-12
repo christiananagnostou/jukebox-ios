@@ -27,6 +27,65 @@ import XCTest
     ]
   }
 
+  func testResumeAcceptsPartialPlaybackAndNeverSeeksPastTheEnd() {
+    for seconds in [Double.nan, .infinity, -.infinity, -2, 0.8, 89.9, 90, 100] {
+      let point = MediaResumePoint(seconds, duration: 90)
+      XCTAssertEqual(point.seconds, 0)
+      XCTAssertEqual(point.fraction, 0)
+    }
+    let partial = MediaResumePoint(22.5, duration: 90)
+    XCTAssertEqual(partial.seconds, 22.5)
+    XCTAssertEqual(partial.fraction, 0.25)
+    for unknown in [nil, Double.nan, .infinity, -5, 0] {
+      let point = MediaResumePoint(12, duration: unknown)
+      XCTAssertEqual(point.seconds, 12)
+      XCTAssertNil(point.fraction)
+    }
+    XCTAssertEqual(MediaResumePoint(nil, duration: nil).seconds, 0)
+    XCTAssertEqual(MediaResumePoint(.greatestFiniteMagnitude, duration: nil).seconds, 0)
+  }
+
+  func testFilmstripFollowsMixedPagesInOrderAndStaysBounded() {
+    var sequence = PhotoSequence()
+    XCTAssertTrue(sequence.neighbors(of: nil, count: 5).isEmpty)
+    for batch in 0..<100 {
+      let page = (0..<60).map { index -> LibraryMedia in
+        let n = batch * 60 + index
+        return LibraryMedia(id: String(n), title: "Coast", kind: n.isMultiple(of: 3) ? .video : .photo)
+      }
+      sequence.append(page)
+      sequence.append(page)
+    }
+    XCTAssertEqual(sequence.images.count, 4_000)
+    XCTAssertNil(sequence.image("0"))
+    XCTAssertEqual(sequence.neighbors(of: "1", count: 5).map(\.id), ["1", "2", "4", "5", "7"])
+    for (index, image) in sequence.images.enumerated() {
+      let visible = sequence.neighbors(of: image.id, count: 5)
+      XCTAssertEqual(visible.count, 5)
+      XCTAssertTrue(visible.contains(image))
+      XCTAssertEqual(sequence.index(of: image.id), index)
+      XCTAssertEqual(sequence.isNearEnd(image.id), index >= 3_997)
+    }
+    XCTAssertTrue(sequence.neighbors(of: "invalid", count: 5).isEmpty)
+    XCTAssertTrue(sequence.neighbors(of: "1", count: 0).isEmpty)
+    XCTAssertEqual(sequence.neighbors(of: "5999", count: 5).last?.id, "5999")
+  }
+
+  func testPhotoGalleryDropsAllItemsWhenScopeIsLost() async throws {
+    let response: [String: Any] = [
+      "Items": [["Id": "sea", "Name": "Blue hour", "Type": "Photo"]],
+      "StartIndex": 0, "TotalRecordCount": 2,
+    ]
+    let api = ScriptedHTTP([(200, views), (200, response), (403, [:])])
+    let browser = MediaBrowser(section: .photos, service: try client(api))
+    await browser.open()
+    XCTAssertEqual(browser.photos.image("sea")?.title, "Blue hour")
+    await browser.more()
+    XCTAssertTrue(browser.photos.images.isEmpty)
+    XCTAssertNil(browser.photos.index(of: "sea"))
+    XCTAssertTrue(browser.items.isEmpty)
+  }
+
   func testScopedPagesRejectMusicAndHonorSearchSortAndFavorites() async throws {
     let http = ScriptedHTTP([
       (200, views), (200, page(["a", "b"], total: 4)),

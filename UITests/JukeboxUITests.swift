@@ -1925,9 +1925,26 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 4))
     app.swipeLeft()
     XCTAssertTrue(app.navigationBars["Last light"].waitForExistence(timeout: 4))
+    let current = app.buttons["photo-thumb-light"]
+    XCTAssertTrue(current.waitForExistence(timeout: 5))
+    XCTAssertTrue(current.isSelected)
     capture("photo-focus", app: app)
+    let next = app.buttons["photo-thumb-sunrise"]
+    XCTAssertGreaterThanOrEqual(next.frame.height, 44)
+    next.tap()
+    XCTAssertTrue(app.navigationBars["Morning"].waitForExistence(timeout: 5))
+    XCTAssertTrue(next.isSelected)
+    XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 5))
     app.navigationBars.buttons.element(boundBy: 0).tap()
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
+    let library = app.buttons["media-library"]
+    XCTAssertTrue(library.waitForExistence(timeout: 4))
+    library.tap()
+    let scans = app.buttons["Scans"].firstMatch
+    XCTAssertTrue(scans.waitForExistence(timeout: 3))
+    scans.tap()
+    XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 4))
+    XCTAssertFalse(photo.exists)
     app.navigationBars.buttons.element(boundBy: 0).tap()
     openCollection("Games", app: app)
     XCTAssertTrue(app.buttons["games-choose"].waitForExistence(timeout: 5))
@@ -1962,13 +1979,27 @@ final class JukeboxUITests: XCTestCase {
     recording.tap()
     let listen = app.buttons["media-play"]
     XCTAssertTrue(listen.waitForExistence(timeout: 4))
+    XCTAssertEqual(listen.label, "Resume at 0:06")
+    capture("audiobook-resume", app: app)
     listen.tap()
     XCTAssertTrue(app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 8))
     let pause = app.buttons["book-toggle"]
     XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 10), "Audio did not start")
     pause.tap()
     XCTAssertTrue(pause.wait(for: \.label, toEqual: "Play", timeout: 6), "Audio did not pause")
+    let elapsed = app.staticTexts["book-elapsed"]
+    XCTAssertGreaterThanOrEqual(elapsed.label, "0:06")
+    app.buttons["media-close"].tap()
+    let restart = app.buttons["media-restart"]
+    XCTAssertTrue(restart.waitForExistence(timeout: 4))
+    XCTAssertTrue(listen.label.hasPrefix("Resume at "))
+    restart.tap()
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 10))
+    pause.tap()
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Play", timeout: 6))
+    XCTAssertLessThan(elapsed.label, "0:06")
     app.buttons["book-back"].tap()
+    XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:00", timeout: 3))
     pause.tap()
     XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 6), "Audio did not resume")
     capture("audiobook-playing", app: app)
@@ -3907,29 +3938,37 @@ final class JukeboxUITests: XCTestCase {
     capture("queue-search", app: app)
     XCTAssertTrue(slow.isEnabled)
     XCTAssertTrue(slow.isHittable)
+    let playing = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS %@ AND value == %@", "Slow current", "Playing")
+    ).firstMatch
     slow.tap()
-    capture("queue-after-search", app: app)
+    XCTAssertTrue(playing.waitForExistence(timeout: 5), "The selected queue result must start playing")
     XCTAssertTrue(first.waitForExistence(timeout: 5))
-    expectation(for: NSPredicate(format: "value == %@", "Playing"), evaluatedWith: slow)
-    waitForExpectations(timeout: 5)
     let jump = app.buttons["queue-current"]
     XCTAssertTrue(jump.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+    capture("queue-after-search", app: app)
     jump.tap()
     XCTAssertTrue(first.waitForExistence(timeout: 4))
     XCTAssertEqual(first.value as? String, "Queued")
   }
 
-  @MainActor func testPlayerSheetReturnQualityAndQueueActions() throws {
-    let app = launchMutedPlaylistFixture()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    app.buttons["Open The quiet hours"].tap()
-    XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
-    app.buttons["Play album"].tap()
-    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 5))
+  @MainActor private func openPausedPlayer() -> XCUIApplication {
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    continueAfterFailure = false
+    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--paused-album"]
+    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
+    app.launch()
+    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 10))
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
     app.buttons["Open now playing"].tap()
+    XCTAssertTrue(app.buttons["player-toggle"].waitForExistence(timeout: 5))
+    return app
+  }
+
+  @MainActor func testPlayerSheetReturnQualityAndQueueActions() throws {
+    let app = openPausedPlayer()
     let toggle = app.buttons["player-toggle"]
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    if toggle.label == "Pause" { toggle.tap() }
     XCTAssertEqual(toggle.label, "Play")
     let close = app.buttons["close-player"]
     XCTAssertTrue(close.isHittable)
@@ -3954,10 +3993,11 @@ final class JukeboxUITests: XCTestCase {
       app.frame.contains(queueAction.frame), "Queue must be inside the presented player")
     queueAction.tap()
     let queueList = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
-    let queued = queueList.buttons.matching(
+    let copies = queueList.buttons.matching(
       NSPredicate(format: "label CONTAINS %@", "A place to return")
-    ).firstMatch
-    XCTAssertTrue(queued.waitForExistence(timeout: 5))
+    )
+    XCTAssertTrue(copies.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(copies.count, 2)
     XCTAssertFalse(app.buttons["close-queue"].exists, "Pushed Queue uses native Back")
     app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
     XCTAssertTrue(close.waitForExistence(timeout: 3))
@@ -3970,11 +4010,12 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertTrue(queueClose.waitForExistence(timeout: 3))
     XCTAssertTrue(queueClose.isHittable)
     XCTAssertGreaterThanOrEqual(queueClose.frame.height, 44)
-    queued.swipeLeft()
+    copies.firstMatch.swipeLeft()
     let delete = app.buttons["Delete"]
     XCTAssertTrue(delete.waitForExistence(timeout: 3))
     delete.tap()
-    XCTAssertTrue(queued.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(delete.waitForNonExistence(timeout: 4))
+    XCTAssertEqual(copies.count, 1, "Deleting one occurrence must preserve the other")
     XCTAssertTrue(
       app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists)
     queueClose.tap()
@@ -4008,17 +4049,10 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
   }
   @MainActor func testShortLandscapePlayerControlsAndReturn() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    continueAfterFailure = false
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--paused-album"]
     XCUIDevice.shared.orientation = .portrait
     defer { XCUIDevice.shared.orientation = .portrait }
-    app.launch()
-    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 10))
-    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
-    app.buttons["Open now playing"].tap()
+    let app = openPausedPlayer()
     let toggle = app.buttons["player-toggle"]
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
     XCTAssertEqual(toggle.label, "Play")
     let title = currentPlayerTitle(app)
     XCTAssertEqual(title, "First light")

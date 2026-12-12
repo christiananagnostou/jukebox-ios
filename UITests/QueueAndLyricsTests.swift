@@ -70,10 +70,12 @@ extension JukeboxUITests {
     capture("queue-search", app: app)
     XCTAssertTrue(slow.isEnabled)
     XCTAssertTrue(slow.isHittable)
+    let playing = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS %@ AND value == %@", "Slow current", "Playing")
+    ).firstMatch
     slow.tap()
+    XCTAssertTrue(playing.waitForExistence(timeout: 5), "The selected queue result must start playing")
     XCTAssertTrue(first.waitForExistence(timeout: 5))
-    expectation(for: NSPredicate(format: "value == %@", "Playing"), evaluatedWith: slow)
-    waitForExpectations(timeout: 5)
     let jump = app.buttons["queue-current"]
     XCTAssertTrue(jump.waitForExistence(timeout: 3))
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))

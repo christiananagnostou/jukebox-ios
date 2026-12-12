@@ -1,7 +1,7 @@
 import unittest
 from uuid import uuid4
 
-from tools.ui_test import SUITES, ROOT, destination, diagnostic, selected_tests, verify
+from tools.ui_test import SUITES, ROOT, destination, diagnostic, selected_tests, diagnostic_lines, verify
 from tools.add_source import PROJECT, source_membership
 
 
@@ -35,6 +35,18 @@ class SimulatorTests(unittest.TestCase):
         self.assertTrue(diagnostic("Test Case 'Queue test' passed"))
         self.assertFalse(diagnostic("CompileSwift normal arm64"))
         self.assertFalse(diagnostic("    t =   2.0s     Tap the button"))
+
+    def test_keeps_the_launch_error_following_xcodes_failure_heading(self):
+        report = list(diagnostic_lines([
+            "CompileSwift normal arm64\n", "Testing failed:\n",
+            "\tUnable to open the simulator.\n", "** TEST FAILED **\n",
+        ]))
+        self.assertEqual(report, [
+            "Testing failed:", "\tUnable to open the simulator.", "** TEST FAILED **",
+        ])
+        report = list(diagnostic_lines(["Failing tests:", "  MissingCase()"] + ["detail"] * 30))
+        self.assertIn("  MissingCase()", report)
+        self.assertLessEqual(len(report), 16)
 
     def test_individual_checks_are_scoped_and_deduplicated(self):
         first, *rest = SUITES["media"]

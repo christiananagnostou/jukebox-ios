@@ -103,6 +103,17 @@ def diagnostic(line):
     )
 
 
+def diagnostic_lines(lines):
+    remaining = 0
+    for line in lines:
+        if line.lstrip().startswith(("Testing failed:", "Failing tests:")):
+            remaining = 16
+        if remaining or diagnostic(line):
+            yield line.rstrip()
+        if remaining:
+            remaining -= 1
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
     parser.add_argument("checks", nargs="+", help="Suite (" + ", ".join(SUITES) + ") or a case in one of those suites")
@@ -135,9 +146,8 @@ def main():
     with subprocess.Popen(
         command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
     ) as process:
-        for line in process.stdout:
-            if diagnostic(line):
-                print(line.rstrip(), flush=True)
+        for line in diagnostic_lines(process.stdout):
+            print(line, flush=True)
     if process.returncode:
         raise SystemExit(f"Xcode failed with status {process.returncode}. Details in {result}")
     verify(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)), tests)

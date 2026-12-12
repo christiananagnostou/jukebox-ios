@@ -52,6 +52,20 @@ struct FixtureCatalog {
     await favorites.set(item.id, value)
     return value
   }
+  static let verse = MusicLyrics(
+    lines: [
+      "An invented morning opens slowly", "Small clouds cross the paper moon",
+      "The radio takes a breath", "And the day comes back in tune",
+      "We make a path along the shore", "One quiet step and then one more",
+      "Paper windows catch the light", "Tracing rivers through the room",
+      "A thousand silver threads", "Unwind along the avenue",
+      "And when the last train leaves", "And the platforms fill with blue",
+      "We leave a little room for quiet", "For an echo of the evening",
+      "For the notes we almost knew", "As the streetlights count the hours",
+      "And the boats come into view", "We leave a little room for quiet",
+    ].enumerated().map { .init(id: $0.offset, text: $0.element, seconds: Double($0.offset)) },
+    synchronized: true)
+
   func lyrics(
     library: String, track: MusicItem,
     isCurrent: @escaping @MainActor @Sendable () -> Bool
@@ -64,6 +78,7 @@ struct FixtureCatalog {
         })
     else { return nil }
     guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
+    if longAlbum { return Self.verse }
     return MusicLyrics(
       lines: [
         .init(id: 0, text: "An invented morning opens slowly", seconds: 0),

@@ -116,9 +116,11 @@
   private struct QueuePreview: View {
     private let storage: LibraryStorage
     private let player: Bool
+    private let lyrics: Bool
     @State private var store: PlayerStore
 
-    init(player: Bool = false) {
+    init(player: Bool = false, lyrics: Bool = false) {
+      self.lyrics = lyrics
       self.player = player
       let library = LibraryStorage()
       storage = library
@@ -129,7 +131,10 @@
 
     var body: some View {
       NavigationStack {
-        if player { PlayerScreen(store: store) }
+        if lyrics, let entry = store.current {
+          PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
+            .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
+        } else if player { PlayerScreen(store: store) }
         else { QueueScreen(store: store, standalone: true) }
       }
         .task {
@@ -144,6 +149,16 @@
     }
   }
 
+  #Preview("Lyrics — paused midway through a verse") { QueuePreview(lyrics: true) }
+  #Preview("Lyrics — large type") {
+    QueuePreview(lyrics: true).environment(\.dynamicTypeSize, .accessibility2)
+  }
+  #Preview("Now playing — compact landscape", traits: .landscapeLeft) {
+    QueuePreview(player: true)
+  }
+  #Preview("Now playing — reading size") {
+    QueuePreview(player: true).environment(\.dynamicTypeSize, .accessibility3)
+  }
   #Preview("Now playing — paused") { QueuePreview(player: true) }
   #Preview("Queue — second occurrence, paused") { QueuePreview() }
   #Preview("Queue — large type") {

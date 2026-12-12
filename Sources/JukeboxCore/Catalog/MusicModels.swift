@@ -160,6 +160,22 @@ struct MusicLyrics: Equatable, Sendable {
   }
   let lines: [Line]
   let synchronized: Bool
+  func activeLine(at seconds: Double) -> Line? {
+    guard synchronized, seconds.isFinite else { return nil }
+    var low = lines.startIndex
+    var high = lines.endIndex
+    while low < high {
+      let middle = low + (high - low) / 2
+      guard let start = lines[middle].seconds else { return nil }
+      if start <= seconds {
+        low = middle + 1
+      } else {
+        high = middle
+      }
+    }
+    return low == lines.startIndex ? nil : lines[low - 1]
+  }
+
   static func decode(_ data: Data) throws -> Self? {
     guard data.count <= 512_000 else { throw ClientError.invalidResponse }
     struct Reply: Decodable {

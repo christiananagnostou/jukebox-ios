@@ -1,5 +1,25 @@
 import Foundation
 
+private extension MediaQuery.Sort {
+  enum Direction: String {
+    case ascending = "Ascending"
+    case descending = "Descending"
+  }
+
+  var fields: [(name: String, direction: Direction)] {
+    let title = ("SortName", Direction.ascending)
+    switch self {
+    case .title: return [title]
+    case .newest: return [("DateCreated", .descending), title]
+    case .released: return [("PremiereDate", .descending), title]
+    case .time: return [("Runtime", .ascending), title]
+    case .recent: return [("DatePlayed", .descending), title]
+    case .rating: return [("CommunityRating", .descending), title]
+    case .random: return [("Random", .ascending)]
+    }
+  }
+}
+
 private struct MediaResults<Row: Decodable>: Decodable {
   let items: [Row]
   let count: Int?
@@ -237,16 +257,7 @@ extension JellyfinClient: MediaCatalogServing {
     else { throw ClientError.invalidResponse }
     guard !kinds.isEmpty, JellyfinID.valid(query.library.id), (0...Int(Int32.max)).contains(offset)
     else { throw ClientError.invalidResponse }
-    let sort: String =
-      switch query.sort {
-      case .title: "SortName"
-      case .newest: "DateCreated,SortName"
-      case .released: "PremiereDate,SortName"
-      case .time: "Runtime,SortName"
-      case .recent: "DatePlayed,SortName"
-      case .rating: "CommunityRating,SortName"
-      case .random: "Random"
-      }
+    let sort = query.sort.fields
     var params = [
       URLQueryItem(name: "UserId", value: connection.userID),
       .init(name: "ParentId", value: query.folder?.id ?? query.library.id),
@@ -257,11 +268,8 @@ extension JellyfinClient: MediaCatalogServing {
       .init(name: "EnableImageTypes", value: "Primary"),
       .init(name: "StartIndex", value: String(offset)),
       .init(name: "Limit", value: String(query.limit)),
-      .init(name: "SortBy", value: sort),
-      .init(
-        name: "SortOrder",
-        value: query.sort == .title
-          ? "Ascending" : query.sort == .time ? "Ascending,Ascending" : "Descending,Ascending"),
+      .init(name: "SortBy", value: sort.map(\.name).joined(separator: ",")),
+      .init(name: "SortOrder", value: sort.map(\.direction.rawValue).joined(separator: ",")),
     ]
     let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
     if !text.isEmpty { params.append(.init(name: "SearchTerm", value: text)) }

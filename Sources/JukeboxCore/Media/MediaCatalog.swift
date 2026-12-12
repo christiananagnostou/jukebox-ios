@@ -351,6 +351,10 @@ struct PhotoSequence: Sendable {
     } else if error as? ClientError == .unauthorized || error as? ClientError == .forbidden {
       connect(nil)
       revoked?()
+    } else if case PlaybackProblem.httpStatus(let code) = error {
+      phase = .failed("Jellyfin couldn’t load these items (HTTP \(code)). Try again.")
+    } else if error is DecodingError || error as? ClientError == .invalidResponse {
+      phase = .failed("Jellyfin returned an unexpected list of items. Try again.")
     } else {
       phase = .failed("Couldn’t reach this library. Check your connection and try again.")
     }

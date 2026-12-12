@@ -170,6 +170,8 @@ extension JukeboxUITests {
     openCollection("Books", app: app)
     let book = app.buttons["media-item-coast"]
     XCTAssertTrue(book.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["media-shelf-rediscover"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["media-reshuffle"].isHittable)
     capture("book-shelf", app: app)
     book.tap()
     let position = app.staticTexts["book-position"]

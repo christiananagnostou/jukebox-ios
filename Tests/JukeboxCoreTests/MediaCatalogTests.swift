@@ -89,6 +89,56 @@ import XCTest
     XCTAssertTrue(browser.items.isEmpty)
   }
 
+  func testEveryMediaSortPairsOneDirectionWithEachKeyIncludingRandomShelves() async throws {
+    let photos = MediaLibrary(id: "pics", title: "Photos", section: .photos)
+    let books = MediaLibrary(id: "books", title: "Books", section: .books)
+    var queries = MediaQuery.Sort.allCases.map { MediaQuery(library: photos, sort: $0) }
+    for library in [photos, books] {
+      let query = try XCTUnwrap(MediaShelf.rediscover.request(in: library, places: []))
+      XCTAssertEqual(query.sort, .random)
+      queries.append(query)
+    }
+    let http = ScriptedHTTP { _ in
+      HTTPReply(data: Data(#"{"Items":[],"TotalRecordCount":0}"#.utf8), status: 200)
+    }
+    let service = try client(http)
+    for query in queries { _ = try await service.mediaPage(query, offset: 0) }
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, queries.count)
+    for (query, request) in zip(queries, requests) {
+      let url = try XCTUnwrap(request.url)
+      let args = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+      func fields(_ name: String) -> [String] {
+        args.filter { $0.name == name }.compactMap(\.value)
+          .flatMap { $0.split(separator: ",").map(String.init) }
+      }
+      let keys = fields("SortBy")
+      let orders = fields("SortOrder")
+      XCTAssertFalse(keys.isEmpty)
+      XCTAssertEqual(keys.count, orders.count, query.sort.rawValue)
+      if query.sort == .random {
+        XCTAssertEqual(keys, ["Random"])
+        XCTAssertEqual(orders, ["Ascending"])
+      }
+    }
+  }
+
+  func testShelfServerErrorIsDistinctFromLostConnectivityAndRetryRecovers() async throws {
+    let http = ScriptedHTTP([(200, views), (500, ["error": "private"]), (200, page(["a"]))])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let shelf = try XCTUnwrap(space.shelves[.newest])
+    let query = try XCTUnwrap(space.homeQuery(.newest))
+    await shelf.prepare(query)
+    guard case .failed(let message) = shelf.phase else { return XCTFail("Expected a failed shelf") }
+    XCTAssertTrue(message.contains("HTTP 500"))
+    XCTAssertFalse(message.contains("connection"))
+    XCTAssertFalse(message.contains("private"))
+    await shelf.reload(query)
+    XCTAssertEqual(shelf.phase, .ready)
+    XCTAssertEqual(space.homeRows(.newest).map(\.id), ["a"])
+  }
+
   func testScopedPagesRejectMusicAndHonorSearchSortAndFavorites() async throws {
     let http = ScriptedHTTP([
       (200, views), (200, page(["a", "b"], total: 4)),

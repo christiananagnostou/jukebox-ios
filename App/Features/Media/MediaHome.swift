@@ -89,6 +89,7 @@ private struct MediaHomeShelf: View {
       } else {
         HStack {
           Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("media-shelf-\(shelf)")
           Spacer()
           if shelf == .rediscover {
             Button {
@@ -97,7 +98,7 @@ private struct MediaHomeShelf: View {
               MusicUtilityLabel(
                 title: space.section == .books ? "Suggest another book" : "Shuffle photos",
                 symbol: "shuffle")
-            }.disabled(feed.phase == .opening)
+            }.disabled(feed.phase == .opening).accessibilityIdentifier("media-reshuffle")
           } else if !request.sources.isEmpty {
             NavigationLink(value: MediaGroup(title: title, request: allQuery)) {
               Text("See all").font(.subheadline.weight(.medium)).frame(minHeight: 44)

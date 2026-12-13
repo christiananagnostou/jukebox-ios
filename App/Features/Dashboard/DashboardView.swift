@@ -10,6 +10,7 @@ struct DashboardView: View {
   let openPlaylist: (MusicPlaylist) -> Void
   let openGenre: (HomeGenre) -> Void
   let customize: () -> Void
+  @State private var confirmDiscard = false
 
   var body: some View {
     let owner = browser.scope
@@ -25,8 +26,21 @@ struct DashboardView: View {
             LibraryStatus(browser: browser).musicPagePadding()
           }
           if store.queueRestoreFailed && store.current == nil {
-            Button("Retry loading saved queue") { store.retryQueueRestoration() }
-              .frame(minHeight: MusicUI.target).musicPagePadding()
+            VStack {
+              Button("Retry loading saved queue") { store.retryQueueRestoration() }
+                .frame(minHeight: MusicUI.target)
+              if store.canDiscardUnreadableQueue {
+                Button("Discard saved queue", role: .destructive) { confirmDiscard = true }
+                  .confirmationDialog(
+                    "Discard the unreadable queue on this device?", isPresented: $confirmDiscard,
+                    titleVisibility: .visible
+                  ) {
+                    Button("Discard queue", role: .destructive) {
+                      Task { await store.discardUnreadableQueue() }
+                    }
+                  }
+              }
+            }.musicPagePadding()
           }
           if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
             ForEach(sections) { section in

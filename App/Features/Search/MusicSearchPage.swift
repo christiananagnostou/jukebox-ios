@@ -150,9 +150,7 @@ struct MusicSearchPage: View {
         open: { if current() { open($0, model) } },
         find: { value, category in
           guard current() else { return }
-          model.searchText = value
-          model.selectSearchCategory(category)
-          model.searchChanged()
+          _ = model.seedSearch(value, category: category, from: model, scope: model.scope)
         }, selection: store.playbackSelection([item], library: model.authorizedLibrary),
         subtitle: recent ? "Song · " + item.artist : nil, actionsAreCurrent: current,
         performAction: { action in select(item, action: action) })

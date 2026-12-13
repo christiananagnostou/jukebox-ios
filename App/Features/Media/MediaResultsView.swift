@@ -152,13 +152,7 @@ struct MediaResultsView: View {
   @ViewBuilder private var results: some View {
     if case .failed(let message) = browser.phase, request == browser.query {
       RetryNotice(message: message) {
-        Task {
-          if browser.nextOffset != nil {
-            await browser.more()
-          } else {
-            await browser.reload(request)
-          }
-        }
+        Task { await browser.retry() }
       }.musicPagePadding()
     }
     if browser.query != request || (browser.items.isEmpty && browser.phase == .opening) {

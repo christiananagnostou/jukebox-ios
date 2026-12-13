@@ -65,7 +65,10 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   private(set) var phase: Phase = .idle
   private(set) var folders: PhotoFolders?
   private(set) var folderError = false
-  @ObservationIgnored private var folderRequest: UUID?
+  private(set) var folderRevision = UUID()
+  @ObservationIgnored private var loadedFolders: UUID?
+  @ObservationIgnored private var folderRequest: Task<Void, Never>?
+  @ObservationIgnored private let groups = NSHashTable<MediaBrowser>.weakObjects()
   private(set) var index: MediaIndex?
   private(set) var indexFailed = false
   private(set) var places: [MediaPlace] = []
@@ -99,6 +102,14 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   private var feeds: [MediaBrowser] { [library, search] + shelves.values }
 
+  func groupBrowser(for target: MediaLibrary) -> MediaBrowser {
+    let group = MediaBrowser(section: section, service: service)
+    group.connect(libraries.contains(target) ? target : nil)
+    group.revoked = library.revoked
+    groups.add(group)
+    return group
+  }
+
   func open(refresh: Bool = false) async {
     if !refresh, phase != .idle, phase != .opening { return }
     if selected == nil {
@@ -115,6 +126,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       let available = try await service.mediaLibraries(for: section)
       guard generation == ticket, !Task.isCancelled else { return }
       let previous = selected
+      let previousRoots = libraries
       libraries = available.filter { $0.section == section }
       guard let next = libraries.first(where: { $0.id == previous?.id }) ?? libraries.first else {
         clear()
@@ -125,9 +137,14 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         select(next)
       } else {
         changes.removeAll()
-        folders = nil
-        folderError = false
-        folderRequest = nil
+        invalidateFolders(clear: previousRoots != libraries)
+        for group in groups.allObjects {
+          if let root = group.query?.library, !libraries.contains(root) || previousRoots != libraries {
+            group.connect(nil)
+          } else {
+            group.markForRefresh()
+          }
+        }
         indexRequest = nil
         index = nil
         indexFailed = false
@@ -164,9 +181,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     index = nil
     indexFailed = false
     places = []
-    folders = nil
-    folderRequest = nil
-    folderError = false
+    invalidateFolders(clear: true)
+    for group in groups.allObjects { group.connect(nil) }
+    groups.removeAllObjects()
     searchText = ""
     libraryOptions = nil
     searchOptions = nil
@@ -220,24 +237,33 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     return shelf == .local ? request : acrossPhotos(request)
   }
 
-  func loadFolders() async {
-    guard section == .photos, folders == nil, !libraries.isEmpty else { return }
-    let ticket = UUID()
-    folderRequest = ticket
+  private func invalidateFolders(clear: Bool) {
+    folderRequest?.cancel()
+    folderRequest = nil
+    folderRevision = UUID()
     folderError = false
-    defer { if ticket == folderRequest { folderRequest = nil } }
-    do {
-      var entries: [MediaFolder] = []
-      for library in libraries {
-        try Task.checkCancellation()
-        entries += try await service.mediaFolders(library)
+    if clear { folders = nil }
+  }
+
+  func loadFolders() async {
+    guard section == .photos, !libraries.isEmpty, loadedFolders != folderRevision else { return }
+    if let folderRequest { return await folderRequest.value }
+    let revision = folderRevision
+    folderError = false
+    let task = Task { [weak self, service, libraries] in
+      do {
+        let tree = try await PhotoFolders.load(libraries, from: service)
+        guard let self, self.folderRevision == revision else { return }
+        self.folders = tree
+        self.loadedFolders = revision
+      } catch {
+        guard let self, self.folderRevision == revision else { return }
+        if self.denied(error) { self.revoke() } else { self.folderError = true }
       }
-      guard ticket == folderRequest, !Task.isCancelled else { return }
-      folders = PhotoFolders(entries)
-    } catch {
-      guard ticket == folderRequest, !Task.isCancelled else { return }
-      if denied(error) { revoke() } else { folderError = true }
     }
+    folderRequest = task
+    await task.value
+    if revision == folderRevision { folderRequest = nil }
   }
 
   func configure(_ query: MediaQuery, on page: MediaTab) {
@@ -323,7 +349,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       try await service.setMediaMark(mark, item: item, in: library, value: value)
       guard scope == owner else { return }
       changes[mark, default: [:]][item.id] = value
-      for feed in feeds {
+      for feed in feeds + groups.allObjects {
         guard let query = feed.query else { continue }
         if mark == .favorite ? query.favorites : query.playback != .any || query.sort == .recent {
           feed.markForRefresh()

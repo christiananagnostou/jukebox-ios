@@ -279,6 +279,73 @@ private actor LockedVault: TokenVault {
     }
   }
 
+  func testNonMusicLaunchDefersMusicListingUntilFirstMusicVisit() async throws {
+    let catalog = StartupQueueCatalog()
+    var preferences = CatalogBrowsePreferences()
+    preferences.mediaMode = .collection(.photos)
+    let browser = MusicBrowser(service: catalog, preferences: preferences)
+    for section in MediaSection.allCases {
+      browser.mediaMode = .collection(section)
+      await browser.start()
+    }
+    let before = await catalog.rootRequests
+    XCTAssertEqual(before, 0)
+    browser.mediaMode = .music
+    await browser.start()
+    await browser.start()
+    let after = await catalog.rootRequests
+    XCTAssertEqual(after, 1)
+    XCTAssertEqual(browser.authorizedLibrary, "fixture-music")
+  }
+
+  func testDamagedQueueDoesNotBlockVerifiedAccountOrGetOverwrittenByAutosave() async throws {
+    let connection = try account
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    try await storage.saveConnections([connection])
+    let url = directory.appendingPathComponent(connection.id + ".json")
+    let damaged = Data("{".utf8)
+    try damaged.write(to: url)
+    let catalog = StartupQueueCatalog()
+    await catalog.release()
+    let store = PlayerStore(
+      storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
+      factory: { _, _ in catalog })
+    await store.bootstrap()
+    XCTAssertEqual(store.active, connection)
+    XCTAssertNotNil(store.browser)
+    XCTAssertTrue(store.queueRestoreFailed)
+    try await store.saveNow()
+    XCTAssertEqual(try Data(contentsOf: url), damaged)
+    let track = MusicItem.fixtureTracks[0]
+    let saved = QueueState(entries: [QueueEntry(track), QueueEntry(track)], index: 1, position: 5)
+    try await storage.save(saved, account: connection.id)
+    store.retryQueueRestoration()
+    try await waitUntil { !store.hasRemainingQueue }
+    XCTAssertEqual(store.queue, saved)
+    await store.discardUnreadableQueue()
+    XCTAssertEqual(store.queue, saved)
+  }
+
+  func testDiscardUnreadableQueueRequiresAnExplicitAction() async throws {
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    let connection = try account
+    try await storage.saveConnections([connection])
+    try Data("broken".utf8).write(to: directory.appendingPathComponent(connection.id + ".json"))
+    let catalog = StartupQueueCatalog()
+    let store = PlayerStore(
+      storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
+      factory: { _, _ in catalog })
+    await store.bootstrap()
+    XCTAssertTrue(store.canDiscardUnreadableQueue)
+    await store.discardUnreadableQueue()
+    XCTAssertFalse(store.hasRemainingQueue)
+    XCTAssertFalse(store.queueRestoreFailed)
+    let saved = try await storage.restore(account: connection.id)
+    XCTAssertEqual(saved?.entries.count, 0)
+  }
+
   func testSavedQueueFailureLeavesHomeUsableAndRetryRestoresPosition() async throws {
     let account = try account
     let storage = LibraryStorage()

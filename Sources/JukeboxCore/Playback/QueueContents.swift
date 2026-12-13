@@ -68,10 +68,15 @@ struct QueueContents: Sendable {
 @MainActor final class QueueRestoration {
   var saved: QueueState
   enum Stage {
+    case reading(String)
     case current
     case remaining([MusicItem])
   }
-  let stage: Stage
+  var stage: Stage
+  var reading: Bool {
+    if case .reading = stage { return true }
+    return false
+  }
   var task: Task<Void, Never>?
   var actions: [(PlayerStore) -> Void] = []
   private var membership: (UUID, QueueContents)?

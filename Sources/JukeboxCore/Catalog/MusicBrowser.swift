@@ -415,6 +415,7 @@ import Observation
     window.loaded && window.query == normalizedSearch && window.options == options
   }
   func start() async {
+    guard mediaMode == .music else { return }
     guard ownerIsCurrent() else {
       retire()
       return
@@ -601,8 +602,9 @@ import Observation
     else { return false }
     selectLibrary(library)
     searchText = value
-    selectSearchCategory(category)
-    searchChanged()
+    searchCategory = category
+    self.category = category
+    loadSearch()
     return true
   }
   func searchWindow(_ category: MusicCategory) -> CatalogWindow {

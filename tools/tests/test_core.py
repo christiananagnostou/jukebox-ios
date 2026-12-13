@@ -1,6 +1,8 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from tools.core import batches, select, verify
+from tools.core import batches, core_bundle, select, verify
 
 
 class CoreRunnerTests(unittest.TestCase):
@@ -20,6 +22,22 @@ class CoreRunnerTests(unittest.TestCase):
                 select(cases, [])
         with self.assertRaises(ValueError):
             select([self.one], ["testOne", "testMissing"])
+
+    def test_only_one_current_swiftpm_product_is_accepted(self):
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            products = root / "debug"
+            with self.assertRaises(ValueError):
+                core_bundle(root)
+            first = products / "JukeboxCoreTests.xctest"
+            second = products / "JukeboxCorePackageTests.xctest"
+            first.mkdir(parents=True)
+            self.assertEqual(core_bundle(root), first)
+            first.rename(second)
+            self.assertEqual(core_bundle(root), second)
+            first.mkdir()
+            with self.assertRaises(ValueError):
+                core_bundle(root)
 
     def test_xctest_exit_zero_alone_is_insufficient(self):
         passed = "Test Case '-[JukeboxCoreTests.ModelTests testOne]' passed (0.010 seconds).\n"

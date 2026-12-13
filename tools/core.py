@@ -56,6 +56,13 @@ def run(bundle, group, tests):
     print(f"{group}: {len(tests)} passed in {time.monotonic() - start:.2f}s", flush=True)
 
 
+def core_bundle(directory):
+    bundles = list((directory / "debug").glob("JukeboxCore*.xctest"))
+    if len(bundles) != 1 or not bundles[0].is_dir():
+        raise ValueError(f"Expected one Core test bundle in {directory / 'debug'}")
+    return bundles[0]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run the full macOS Core suite or matching XCTest names")
     parser.add_argument("match", nargs="*", help="Test class or method substring")
@@ -67,17 +74,15 @@ def main():
     start = time.monotonic()
     directory = args.scratch_path.resolve()
     names = subprocess.check_output([
-        "swift", "test", "list", "--build-system", "native", "--scratch-path", str(directory),
+        "swift", "test", "list", "--scratch-path", str(directory),
         "--jobs", str(args.jobs), "--disable-index-store", "-debug-info-format", "none",
         "-Xswiftc", "-driver-batch-count", "-Xswiftc", str(args.jobs),
     ], cwd=ROOT, text=True).splitlines()
     try:
         tests = select(names, args.match)
+        bundle = core_bundle(directory)
     except ValueError as error:
         parser.error(str(error))
-    bundle = directory / "debug/JukeboxCorePackageTests.xctest"
-    if not bundle.is_dir():
-        parser.error(f"Missing XCTest bundle at {bundle}")
     groups = batches(tests)
     print(f"Running {len(tests)}/{len(names)} tests in {len(groups)} processes", flush=True)
     with ThreadPoolExecutor(max_workers=len(groups)) as workers:

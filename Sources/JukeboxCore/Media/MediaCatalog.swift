@@ -294,6 +294,11 @@ struct PhotoSequence: Sendable {
     photos.isNearEnd(id) ? nextOffset : nil
   }
 
+  func retry() async {
+    guard let query else { return }
+    if nextOffset != nil { await more() } else { await reload(query) }
+  }
+
   func more() async {
     guard let query, let nextOffset, phase == .ready || canRetryPage else { return }
     phase = .loadingMore

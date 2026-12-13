@@ -76,12 +76,11 @@ struct MediaLibraryScreen: View {
       }
     }
     .navigationDestination(for: MediaGroup.self) { group in
-      if space.libraries.contains(group.request.library) {
+      if space.libraries.contains(group.request.library),
+        group.request.sources.isEmpty || group.request.sources == space.libraries
+      {
         MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
       }
-    }
-    .task(id: space.libraries) {
-      if space.section == .photos, !space.libraries.isEmpty { await space.loadFolders() }
     }
     .alert(
       "Jellyfin",
@@ -124,8 +123,8 @@ private struct MediaGroupView<Detail: View>: View {
       }
       if let feed {
         if case .failed(let message) = feed.phase {
-          RetryNotice(message: message) { Task { await feed.reload(group.request) } }
-        } else if feed.phase == .opening {
+          RetryNotice(message: message) { Task { await feed.retry() } }
+        } else if feed.phase == .opening && feed.items.isEmpty {
           MediaPlaceholders(section: space.section, page: .library, layout: .grid)
         } else if feed.items.isEmpty {
           ContentUnavailableView("No matches", systemImage: space.section.symbol)
@@ -143,13 +142,9 @@ private struct MediaGroupView<Detail: View>: View {
       }
     }
     .navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
-    .task(id: group) {
-      let source = feed ?? MediaBrowser(section: space.section, service: space.service)
-      if feed == nil {
-        source.connect(group.request.library)
-        source.revoked = space.library.revoked
-        feed = source
-      }
+    .task(id: MediaLoad(request: group.request, refresh: feed?.refreshToken ?? 0)) {
+      let source = feed ?? space.groupBrowser(for: group.request.library)
+      if feed == nil { feed = source }
       await source.prepare(group.request)
     }
     .navigationDestination(item: $selected) { item in

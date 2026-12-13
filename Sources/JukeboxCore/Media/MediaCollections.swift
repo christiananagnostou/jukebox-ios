@@ -8,6 +8,7 @@ struct MediaFolder: Identifiable, Hashable, Sendable {
 }
 
 struct PhotoFolders: Sendable {
+  let id = UUID()
   let entries: [MediaFolder]
   private let parents: [String: MediaFolder]
   private let children: [String: [MediaFolder]]
@@ -26,6 +27,25 @@ struct PhotoFolders: Sendable {
         return id
       }
       return folder.library.id
+    }
+  }
+
+  @concurrent static func load(_ libraries: [MediaLibrary], from service: any MediaCatalogServing)
+    async throws -> PhotoFolders
+  {
+    var entries: [MediaFolder] = []
+    for library in libraries {
+      try Task.checkCancellation()
+      entries += try await service.mediaFolders(library)
+    }
+    try Task.checkCancellation()
+    return PhotoFolders(entries)
+  }
+
+  @concurrent func matching(_ term: String) async throws -> [MediaFolder] {
+    try entries.filter {
+      try Task.checkCancellation()
+      return $0.name.localizedStandardContains(term)
     }
   }
 

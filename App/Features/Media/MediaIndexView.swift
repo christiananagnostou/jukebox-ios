@@ -156,10 +156,40 @@ struct FolderLinks: View {
   let space: MediaSpace
   let parent: String?
   var search: String?
+  @State private var result: (query: Query, matches: [MediaFolder])?
 
   var body: some View {
-    if let folders = space.folders {
-      let entries = links(folders)
+    Group {
+      if space.folderError {
+        RetryNotice(message: "Couldn’t refresh folders.") { Task { await space.loadFolders() } }
+      }
+      if let folders = space.folders {
+        if let search, !search.isEmpty {
+          let query = Query(term: search, tree: folders.id)
+          LazyVStack(alignment: .leading, spacing: 8) {
+            if let result, result.query == query { rows(folders, entries: result.matches) }
+          }.task(id: query) {
+            guard let matches = try? await folders.matching(search), !Task.isCancelled else { return }
+            result = (query, matches)
+          }
+        } else {
+          rows(folders, entries: parent.map { folders.children(of: $0) }
+            ?? space.libraries.flatMap { folders.children(of: $0.id) })
+        }
+      } else if !space.folderError {
+        MusicSkeleton().frame(height: 48)
+      }
+    }
+    .task(id: space.folderRevision) { await space.loadFolders() }
+  }
+
+  private struct Query: Equatable {
+    let term: String
+    let tree: UUID
+  }
+
+  private func rows(_ folders: PhotoFolders, entries: [MediaFolder]) -> some View {
+    Group {
       if !entries.isEmpty {
         if search != nil { Text("Folders").font(.headline) }
         ForEach(entries) { folder in
@@ -182,18 +212,6 @@ struct FolderLinks: View {
       } else if parent == space.selected?.id {
         Text("No subfolders in this library").foregroundStyle(.secondary)
       }
-    } else if space.folderError {
-      RetryNotice(message: "Couldn’t load folders.") { Task { await space.loadFolders() } }
-    } else {
-      MusicSkeleton().frame(height: 48)
     }
-  }
-
-  private func links(_ folders: PhotoFolders) -> [MediaFolder] {
-    if let parent { return folders.children(of: parent) }
-    if let search, !search.isEmpty {
-      return folders.entries.filter { $0.name.localizedStandardContains(search) }
-    }
-    return space.libraries.flatMap { folders.children(of: $0.id) }
   }
 }

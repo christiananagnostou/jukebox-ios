@@ -554,6 +554,38 @@ import XCTest
     XCTAssertNil(prefs.lastSection)
   }
 
+  func testSameRootRefreshKeepsFolderTreeAvailable() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
+    let space = MediaSpace(section: .photos, service: fixture)
+    await space.open()
+    XCTAssertNil(space.folders)
+    await space.loadFolders()
+    let folders = try XCTUnwrap(space.folders)
+    await space.open(refresh: true)
+    XCTAssertEqual(space.folders?.entries, folders.entries)
+    await space.loadFolders()
+    XCTAssertEqual(space.folders?.entries, folders.entries)
+  }
+
+  func testConfirmedMovieEditsInvalidateShortcutGroups() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"))
+    let space = MediaSpace(section: .movies, service: fixture)
+    await space.open()
+    let library = try XCTUnwrap(space.selected)
+    for mark in [MediaMark.favorite, .played] {
+      var query = MediaQuery(library: library)
+      if mark == .favorite { query.favorites = true } else { query.playback = .unplayed }
+      let group = space.groupBrowser(for: library)
+      await group.prepare(query)
+      let movie = try XCTUnwrap(group.items.first)
+      let count = group.items.count
+      await space.toggle(mark, on: movie)
+      await group.prepare(query)
+      XCTAssertEqual(group.items.count, count - 1)
+      XCTAssertFalse(group.items.contains { $0.id == movie.id })
+    }
+  }
+
   func testPhotoRootsShareHomeAndSearchButKeepLibraryAndEditsScoped() async throws {
     let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
     let space = MediaSpace(section: .photos, service: fixture)

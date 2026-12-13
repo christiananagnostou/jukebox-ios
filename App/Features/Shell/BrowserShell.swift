@@ -127,7 +127,7 @@ struct BrowserShell: View {
     .musicTextMotion(allowed: accountSheet == nil && !store.showPlayer && !store.showQueue)
     .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
     .onChange(of: mode, initial: true) { _, next in prepareCollection(next) }
-    .task { await browser.start() }
+    .task(id: mode) { await browser.start() }
     .onReceive(NotificationCenter.default.publisher(for: ProfilingRun.browseNotification)) { _ in
       guard ProfilingRun.isEnabled, store.isFixture else { return }
       Task { await profilingBrowse() }

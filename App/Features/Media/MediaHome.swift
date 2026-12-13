@@ -73,7 +73,7 @@ private struct MediaHomeShelf: View {
     VStack(alignment: .leading, spacing: 12) {
       if case .failed(let message) = feed.phase {
         RetryNotice(message: "\(title) · \(message)") {
-          Task { await feed.reload(request) }
+          Task { await feed.retry() }
         }.musicPagePadding().padding(.bottom, 12)
       }
       if rows.isEmpty {

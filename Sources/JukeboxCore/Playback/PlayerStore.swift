@@ -353,7 +353,7 @@ import Observation
   private func reconnect(_ connection: Connection) async {
     session = .reconnecting(connection)
     await activate(connection, restoringAtLaunch: true)
-    if let pending = restoringQueue, case .current = pending.stage { await pending.task?.value }
+    await restoringQueue?.task?.value
   }
   func signIn(address: String, username: String, password: String)
     async
@@ -481,8 +481,13 @@ import Observation
         playID == intent, saveRevision == revision
       else { return }
       step = .restoration
-      let savedQueue = try await storage.restore(account: connection.id) ?? QueueState()
-      let restored = restoringAtLaunch ? nil : try await savedQueue.restoredForPlayback(using: api)
+      let restored: (ready: QueueState, remainder: QueueState?)?
+      if restoringAtLaunch {
+        restored = nil
+      } else {
+        let saved = try await storage.restore(account: connection.id) ?? QueueState()
+        restored = try await saved.restoredForPlayback(using: api)
+      }
       let preferences =
         (try? await storage.catalogPreferences(account: connection.id))
         ?? CatalogBrowsePreferences()
@@ -504,12 +509,9 @@ import Observation
       installBrowser(api, connection: connection, preferences: preferences)
       if let restored {
         installRestoredQueue(restored)
-      } else if savedQueue.current != nil {
-        queue.quality = savedQueue.quality
-        restoringQueue = QueueRestoration(savedQueue, stage: .current)
-        retryQueueRestoration()
       } else {
-        queue = savedQueue
+        restoringQueue = QueueRestoration(QueueState(), stage: .reading(connection.id))
+        retryQueueRestoration()
       }
       connections = saved
       #if DEBUG
@@ -623,17 +625,46 @@ import Observation
     restoringQueue = nil
     queueRestoreFailed = false
   }
+  var canDiscardUnreadableQueue: Bool {
+    queueRestoreFailed && restoringQueue?.reading == true
+  }
+  func discardUnreadableQueue() async {
+    guard canDiscardUnreadableQueue, let pending = restoringQueue, let active, let lease = storageLease
+    else { return }
+    queueRestoreFailed = false
+    saveRevision += 1
+    do {
+      try await storage.saveIfCurrent(queue, account: active.id, lease: lease, revision: saveRevision)
+      guard restoringQueue === pending else { return }
+      installRestoredQueue((queue, nil), actions: pending.actions)
+    } catch {
+      if restoringQueue === pending { queueRestoreFailed = true }
+    }
+  }
   func retryQueueRestoration() {
     guard let pending = restoringQueue, pending.task == nil, let service, let browser else {
       return
     }
     queueRestoreFailed = false
+    let storage = storage
     pending.task = Task(priority: .utility) { [weak self, weak pending] in
       do {
         try Task.checkCancellation()
         guard let pending else { return }
         let verified: [MusicItem]
         switch pending.stage {
+        case .reading(let account):
+          let saved = try await storage.restore(account: account) ?? QueueState()
+          try Task.checkCancellation()
+          guard let self, self.restoringQueue === pending else { return }
+          guard saved.current != nil else {
+            self.installRestoredQueue((saved, nil), actions: pending.actions)
+            return
+          }
+          self.queue.quality = saved.quality
+          pending.saved = saved
+          pending.stage = .current
+          fallthrough
         case .current:
           try await browser.prepareSavedQueueLibraries()
           let saved = pending.saved
@@ -1258,6 +1289,7 @@ import Observation
   func saveNow() async throws {
     guard let active, let lease = storageLease else { return }
     saveRevision += 1
+    guard restoringQueue?.reading != true else { return }
     try await storage.saveIfCurrent(
       queueCheckpoint, account: active.id, lease: lease, revision: saveRevision)
   }
@@ -1962,7 +1994,7 @@ import Observation
       id: attempt, occurrence: entry.id, diagnostic: log, phase: .loading(task))
   }
   func persist() {
-    guard let active, let lease = storageLease else { return }
+    guard let active, let lease = storageLease, restoringQueue?.reading != true else { return }
     saveRevision += 1
     let snapshot = queueCheckpoint
     let storage = storage

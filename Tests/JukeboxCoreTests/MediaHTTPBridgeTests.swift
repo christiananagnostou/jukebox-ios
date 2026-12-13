@@ -1450,6 +1450,23 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertEqual(progress.state.withLock { $0.order }, [1, 2])
   }
 
+  func testInputDeadlineWaitsForDemandEvenWithAPartialFrameBuffered() {
+    var input = MediaBridgeInputWindow(startedAt: 0)
+    XCTAssertEqual(input.waitingSince, 0)
+    input.observe(4_326_303, at: 1)
+    input.pause()
+    XCTAssertNil(input.waitingSince)
+    XCTAssertEqual(input.willRead(after: 4_325_376, at: 62), 4_326_303)
+    XCTAssertNil(input.waitingSince)
+    XCTAssertEqual(input.willRead(after: 4_326_303, at: 123), 4_326_303)
+    XCTAssertEqual(input.waitingSince, 123)
+    input.observe(4_326_304, at: 124)
+    input.observe(4_326_304, at: 125)
+    input.observe(4_326_303, at: 126)
+    XCTAssertEqual(input.waitingSince, 124)
+    XCTAssertEqual(input.received, 4_326_304)
+  }
+
   func testDownstreamBackpressureDoesNotConsumeInputIdleDeadline() async throws {
     let idle = 0.15
     var body = Data(count: 8 * 1024 * 1024)
@@ -1471,27 +1488,16 @@ private final class BridgeHeldSocket: Sendable {
     defer { receiver.cancel() }
     let reading = Task { await receiver.read(url, holding: true) }
     var provedBlocked = false
-    var previous: (Int64, Int64)?
-    var stableSince = ProcessInfo.processInfo.systemUptime
-    let deadline = stableSince + 2
+    let deadline = ProcessInfo.processInfo.systemUptime + 2
     do {
       while ProcessInfo.processInfo.systemUptime < deadline {
         let now = ProcessInfo.processInfo.systemUptime
         if receiver.held, let transfer = bridge.evidence(for: url, at: now).last,
-          transfer.state == .streaming, transfer.received > transfer.delivered
+          transfer.state == .streaming, transfer.received > transfer.delivered,
+          (transfer.longestPlayerWait ?? 0) >= idle * 2
         {
-          if previous?.0 == transfer.received && previous?.1 == transfer.delivered {
-            if now - stableSince >= idle * 2 {
-              provedBlocked = true
-              break
-            }
-          } else {
-            previous = (transfer.received, transfer.delivered)
-            stableSince = now
-          }
-        } else {
-          previous = nil
-          stableSince = now
+          provedBlocked = true
+          break
         }
         try await Task.sleep(for: .milliseconds(10))
       }
@@ -1505,7 +1511,7 @@ private final class BridgeHeldSocket: Sendable {
     try await wait { await bridge.activeCount == 0 }
     XCTAssertTrue(
       provedBlocked,
-      "An unchanged received>delivered chunk must prove socket backpressure beyond the idle budget")
+      "The held socket must block a pending write for at least twice the input idle interval")
     XCTAssertGreaterThan(result.receiveBuffer, 0)
     XCTAssertLessThanOrEqual(result.receiveBuffer, 65_536)
     XCTAssertTrue(result.http200)
@@ -1516,7 +1522,9 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertEqual(server.receivedRanges.count, 1)
     let transfer = try XCTUnwrap(
       bridge.evidence(for: url, at: ProcessInfo.processInfo.systemUptime).last)
-    XCTAssertEqual(transfer.state, .completed)
+    XCTAssertEqual(transfer.state, .completed, transfer.fields)
+    XCTAssertEqual(transfer.inputTimedOut, false, transfer.fields)
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(transfer.longestPlayerWait), idle * 2, transfer.fields)
     XCTAssertEqual(transfer.received, Int64(body.count))
     XCTAssertEqual(transfer.delivered, Int64(body.count))
     XCTAssertEqual(transfer.recovery, .unused)

@@ -144,7 +144,7 @@ extension JukeboxUITests {
     XCTAssertTrue(mini.waitForExistence(timeout: 5))
     if mini.label == "Pause" { mini.tap() }
     app.tabBars.buttons["Library"].tap()
-    selectMusicLibrary(app, id: "fixture-concerts")
+    selectMusicLibrary("Live recordings", in: app)
     XCTAssertEqual(app.buttons["music-library-picker"].value as? String, "Live recordings")
     app.buttons["Open now playing"].tap()
     let scroll = app.scrollViews["player-scroll"]

@@ -1,12 +1,5 @@
 import SwiftUI
 
-enum AccountSheet: Hashable, Identifiable {
-  case details(Connection)
-  case quickConnect(Connection)
-
-  var id: Self { self }
-}
-
 struct QuickConnectSignIn: View {
   let store: PlayerStore
   let server: ServerAddress

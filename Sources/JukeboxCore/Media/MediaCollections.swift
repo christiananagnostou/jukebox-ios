@@ -72,6 +72,15 @@ extension MediaCatalogServing {
 struct CombinedPhotoPage {
   var offsets: [String: Int] = [:]
   private var counts: [String: Int] = [:]
+  private var buffers: [String: ArraySlice<LibraryMedia>] = [:]
+
+  private static func precedes(_ lhs: LibraryMedia, _ rhs: LibraryMedia) -> Bool {
+    if lhs.sortDate != rhs.sortDate {
+      return (lhs.sortDate ?? .distantPast) > (rhs.sortDate ?? .distantPast)
+    }
+    let order = (lhs.sortName ?? lhs.title).localizedStandardCompare(rhs.sortName ?? rhs.title)
+    return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
+  }
 
   mutating func load(
     _ query: MediaQuery, service: any MediaCatalogServing, offset: Int
@@ -80,7 +89,7 @@ struct CombinedPhotoPage {
     guard roots.count <= 128, roots.contains(query.library), query.folder == nil,
       roots.allSatisfy({ $0.section == .photos }), Set(roots.map(\.id)).count == roots.count
     else { throw ClientError.invalidResponse }
-    let pending = roots.filter { offset == 0 || offsets[$0.id] != nil }
+    let pending = roots.filter { buffers[$0.id] == nil && (offset == 0 || offsets[$0.id] != nil) }
     var pages: [String: MediaPage] = [:]
     for start in stride(from: 0, to: pending.count, by: 4) {
       try Task.checkCancellation()
@@ -101,19 +110,37 @@ struct CombinedPhotoPage {
         for try await (id, result) in group { pages[id] = result }
       }
     }
-    let ordered = pending.compactMap { pages[$0.id]?.items }
-    var items: [LibraryMedia] = []
-    for index in 0..<(ordered.map(\.count).max() ?? 0) {
-      for rows in ordered where index < rows.count { items.append(rows[index]) }
-    }
     for (id, page) in pages {
       offsets[id] = page.next
       counts[id] = page.total
+      if !page.items.isEmpty { buffers[id] = page.items[...] }
+    }
+    var items: [LibraryMedia] = []
+    let mix = query.sort == .random || (query.sort == .newest
+      && buffers.values.allSatisfy { $0.allSatisfy { $0.sortDate == nil } })
+    if mix {
+      let ordered = roots.compactMap { buffers[$0.id] }
+      for index in 0..<(ordered.map(\.count).max() ?? 0) {
+        for rows in ordered where index < rows.count { items.append(rows[rows.startIndex + index]) }
+      }
+      buffers.removeAll()
+    } else {
+      while items.count < query.limit,
+        let first = buffers.values.lazy.compactMap(\.first).min(by: Self.precedes),
+        let id = first.libraryID
+      {
+        items.append(first)
+        buffers[id]?.removeFirst()
+        if buffers[id]?.isEmpty == true {
+          buffers[id] = nil
+          if offsets[id] != nil { break }
+        }
+      }
     }
     let total =
       counts.count == roots.count && counts.values.allSatisfy { (0...Int(Int32.max)).contains($0) }
       ? counts.values.reduce(0, +) : nil
-    return MediaPage(items: items, next: offsets.isEmpty ? nil : offset + items.count, total: total)
+    return MediaPage(items: items, next: offsets.isEmpty && buffers.isEmpty ? nil : offset + items.count, total: total)
   }
 }
 

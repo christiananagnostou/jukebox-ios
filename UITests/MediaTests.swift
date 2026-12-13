@@ -22,7 +22,7 @@ extension JukeboxUITests {
       picker.wait(for: \.isHittable, toEqual: true, timeout: 20),
       "Media picker unavailable before choosing \(title)")
     tapVisible(picker, in: app)
-    let choice = app.buttons["media-" + title]
+    let choice = app.buttons[title]
     XCTAssertTrue(choice.waitForExistence(timeout: 3))
     if title == "Books", app.tabBars.buttons["Search"].isSelected {
       capture("media-menu", app: app)
@@ -53,9 +53,9 @@ extension JukeboxUITests {
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(picker.isHittable)
     picker.tap()
-    let menu = app.buttons["media-Music"].waitForExistence(timeout: 3)
+    let menu = app.buttons["Music"].waitForExistence(timeout: 3)
     XCTAssertTrue(menu)
-    let restore = app.buttons["restore-mini-player"]
+    let restore = app.buttons["Show player"]
     let visible = restore.waitForExistence(timeout: 5)
     capture("media-menu-hidden-player", app: app)
     XCTAssertTrue(visible)

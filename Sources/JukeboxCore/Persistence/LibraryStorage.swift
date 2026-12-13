@@ -282,6 +282,7 @@ actor LibraryStorage {
   func saveMediaPosition(
     _ position: Double, item: String, library: String? = nil, access: CatalogSnapshotAccess
   ) throws {
+    try Task.checkCancellation()
     guard JellyfinID.valid(item), position.isFinite, position >= 0 else {
       throw ClientError.invalidResponse
     }
@@ -487,19 +488,27 @@ actor LibraryStorage {
     try prepareCatalogFolder(for: url)
     try writeData(data, to: url)
   }
-  func savedPlaylists(_ access: CatalogSnapshotAccess, library: String, scope: UUID) throws
-    -> MusicPlaylistSnapshot.Restored?
+  func savedPlaylists(
+    _ access: CatalogSnapshotAccess, library: String, scope: UUID, onIndex: PlaylistUpdate? = nil
+  ) async throws -> MusicPlaylistSnapshot.Restored?
   {
     guard let url = try catalogFile(access, library: library, suffix: "plist"),
       let data = try boundedData(url, maximum: MusicPlaylistSnapshot.byteLimit)
     else { return nil }
-    let snapshot = try PropertyListDecoder().decode(MusicPlaylistSnapshot.self, from: data)
-    return snapshot.restore(library: library, scope: scope)
+    if let onIndex {
+      guard let summaries = try MusicPlaylistSnapshot.summaries(in: data, library: library) else {
+        return nil
+      }
+      await onIndex(summaries)
+    }
+    let restored = try await MusicPlaylistSnapshot.decode(data, library: library, scope: scope)
+    return leases[access.account] == access.lease ? restored : nil
   }
   func savePlaylists(
     _ playlists: [MusicPlaylist], details: [PlaylistContents],
     access: CatalogSnapshotAccess, library: String
   ) throws {
+    try Task.checkCancellation()
     guard let url = try catalogFile(access, library: library, suffix: "plist") else { return }
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
@@ -515,6 +524,7 @@ actor LibraryStorage {
       try removeCatalogFile(url)
       return
     }
+    if (try? boundedData(url, maximum: MusicPlaylistSnapshot.byteLimit)) == data { return }
     try prepareCatalogFolder(for: url)
     try writeData(data, to: url)
   }

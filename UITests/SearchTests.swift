@@ -398,11 +398,11 @@ extension JukeboxUITests {
       app.descendants(matching: .any).matching(identifier: "music-library-picker").count, 1)
     let library = app.buttons["music-library-picker"]
     XCTAssertGreaterThanOrEqual(library.frame.height, 44)
-    selectMusicLibrary(app, id: "fixture-concerts")
+    selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(library.value as? String == "Live recordings")
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
-    selectMusicLibrary(app, id: "fixture-music")
+    selectMusicLibrary("Music", in: app)
     XCTAssertTrue(library.value as? String == "Music")
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
     capture("tablet-dashboard", app: app)
@@ -491,7 +491,7 @@ extension JukeboxUITests {
     field.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     app.buttons["media-picker"].tap()
-    let mediaMusic = app.buttons["media-Music"]
+    let mediaMusic = app.buttons["Music"]
     XCTAssertTrue(mediaMusic.waitForExistence(timeout: 3), "First tap opens the header menu")
     mediaMusic.tap()
     XCTAssertTrue(mediaMusic.waitForNonExistence(timeout: 3))
@@ -724,7 +724,7 @@ extension JukeboxUITests {
     app.buttons["search-filter-Songs"].tap()
     field.tap()
     field.typeText("Marchand\n")
-    selectMusicLibrary(app, id: "fixture-concerts")
+    selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(app.buttons["Play First light"].firstMatch.waitForExistence(timeout: 5))
     let collection = app.scrollViews["music-collection"]
     collection.swipeUp()
@@ -854,14 +854,14 @@ extension JukeboxUITests {
     field.tap()
     field.typeText("Mira Sol")
     XCTAssertTrue(app.buttons["Open artist Mira Sol"].waitForExistence(timeout: 6))
-    selectMusicLibrary(app, id: "fixture-concerts")
+    selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(app.buttons["Open artist Mira Sol"].waitForExistence(timeout: 6))
     app.buttons["Open artist Mira Sol"].tap()
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Open After the last train"].firstMatch.waitForExistence(timeout: 6))
     let aOnly = "Open A field guide to distant weather"
     XCTAssertFalse(app.buttons[aOnly].exists, "This album must be absent from accepted root B")
-    selectMusicLibrary(app, id: "fixture-music")
+    selectMusicLibrary("Music", in: app)
     XCTAssertTrue(app.buttons["music-library-picker"].value as? String == "Music")
     let openAlbum = app.buttons[aOnly].firstMatch
     XCTAssertTrue(openAlbum.waitForExistence(timeout: 6))

@@ -586,6 +586,71 @@ import XCTest
     }
   }
 
+  func testCombinedPhotosMergeUnevenPagesAndKeepTheNextRootBuffered() async throws {
+    let camera = MediaLibrary(id: "camera", title: "Camera", section: .photos)
+    let scans = MediaLibrary(id: "scans", title: "Scans", section: .photos)
+    let http = ScriptedHTTP { request in
+      let fields = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+      func value(_ key: String) -> String? { fields.first { $0.name == key }?.value }
+      let offset = Int(value("StartIndex")!)!
+      let days = value("ParentId") == "camera" ? [9, 8, 6, 4] : [5, 3, 1]
+      let rows = days.dropFirst(offset).prefix(2).map {
+        ["Id": "p\($0)", "Name": "Day \($0)", "Type": "Photo",
+          "DateCreated": "2026-01-0\($0)T00:00:00Z", "SortName": "photo \(10 - $0)"]
+      }
+      let page: [String: Any] = ["Items": rows, "StartIndex": offset, "TotalRecordCount": days.count]
+      return HTTPReply(data: try! JSONSerialization.data(withJSONObject: page), status: 200)
+    }
+    let group = MediaBrowser(section: .photos, service: try client(http))
+    group.connect(camera)
+    for sort in [MediaQuery.Sort.newest, .title] {
+      let request = MediaQuery(library: camera, sources: [camera, scans], sort: sort, limit: 2)
+      await group.prepare(request)
+      XCTAssertEqual(group.items.map(\.id), ["p9", "p8"])
+      for _ in 0..<5 where group.nextOffset != nil { await group.more() }
+      XCTAssertEqual(group.items.map(\.id), ["p9", "p8", "p6", "p5", "p4", "p3", "p1"])
+      XCTAssertNil(group.nextOffset)
+      XCTAssertEqual(group.total, 7)
+    }
+    let calls = await http.requests.count
+    XCTAssertEqual(calls, 8)
+  }
+
+  func testPhotoSortUsesInstantsAcrossTimeZonesAndBreaksTiesByName() async throws {
+    let camera = MediaLibrary(id: "camera", title: "Camera", section: .photos)
+    let scans = MediaLibrary(id: "scans", title: "Scans", section: .photos)
+    let http = ScriptedHTTP { request in
+      let fields = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+      let first = fields.contains(.init(name: "ParentId", value: "camera"))
+      let date = first ? "2026-04-01T01:00:00+01:00" : "2026-04-01T00:00:00.2000000Z"
+      let row = ["Id": first ? "b" : "a", "Name": first ? "Apple" : "Pear", "Type": "Photo",
+        "DateCreated": date, "PremiereDate": first ? date : "2026-04-01T00:00:00Z"]
+      let page: [String: Any] = ["Items": [row], "StartIndex": 0, "TotalRecordCount": 1]
+      return HTTPReply(data: try! JSONSerialization.data(withJSONObject: page), status: 200)
+    }
+    let feed = MediaBrowser(section: .photos, service: try client(http))
+    feed.connect(camera)
+    await feed.prepare(MediaQuery(library: camera, sources: [camera, scans], sort: .newest))
+    XCTAssertEqual(feed.items.map(\.id), ["a", "b"])
+    await feed.prepare(MediaQuery(library: camera, sources: [camera, scans], sort: .released))
+    XCTAssertEqual(feed.items.map(\.id), ["b", "a"])
+  }
+
+  func testRetryAfterGroupPagingFailureKeepsLoadedItems() async throws {
+    let http = ScriptedHTTP([(200, views), (200, page(["a"], total: 2)), (503, [:]),
+      (200, page(["b"], start: 1))])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    let group = space.groupBrowser(for: root)
+    await group.prepare(MediaQuery(library: root, limit: 1))
+    await group.more()
+    XCTAssertEqual(group.items.map(\.id), ["a"])
+    await group.retry()
+    XCTAssertEqual(group.items.map(\.id), ["a", "b"])
+    XCTAssertNil(group.nextOffset)
+  }
+
   func testPhotoRootsShareHomeAndSearchButKeepLibraryAndEditsScoped() async throws {
     let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
     let space = MediaSpace(section: .photos, service: fixture)
@@ -686,7 +751,7 @@ import XCTest
     let encoder = JSONEncoder()
     let catalog = try GameCatalog.parse(
       encoder.encode(GameCatalog(version: 1, games: [entry, entry])))
-    let files = catalog.directory.games
+    let files = await catalog.directory().games
     XCTAssertNil(files.first?.url)
     XCTAssertEqual(Set(files.map(\.id)).count, 2)
     XCTAssertThrowsError(
@@ -700,7 +765,8 @@ import XCTest
       storage: storage, account: account, lease: await storage.lease(account: account))
     try await storage.saveGameCatalog(catalog, access: access)
     let saved = try await storage.gameCatalog(access)
-    XCTAssertEqual(saved?.directory.games.count, 2)
+    let restored = await saved?.directory()
+    XCTAssertEqual(restored?.games.map(\.id), files.map(\.id))
     try await storage.erase(account: account)
     let after = try await storage.gameCatalog(access)
     XCTAssertNil(after)

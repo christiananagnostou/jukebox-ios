@@ -16,12 +16,14 @@ struct GameShelf: View {
 
   var body: some View {
     let term = searching ? model.term.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-    let folders = directory.folders.filter {
-      term.isEmpty || $0.lastPathComponent.localizedStandardContains(term)
+    let folders = term.isEmpty ? directory.folders : directory.folders.filter {
+      $0.lastPathComponent.localizedStandardContains(term)
     }
-    let files = (directory.games + (includeFolders ? index?.games ?? [] : [])).filter {
+    let games = includeFolders ? directory.games + (index?.games ?? []) : directory.games
+    let format = page == .library ? model.format : nil
+    let files = term.isEmpty && format == nil ? games : games.filter {
       (term.isEmpty || $0.title.localizedStandardContains(term))
-        && (page != .library || model.format == nil || model.format == $0.format)
+        && (format == nil || format == $0.format)
     }
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 16) {

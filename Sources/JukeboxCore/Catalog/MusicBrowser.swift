@@ -214,7 +214,7 @@ import Observation
   }
   @ObservationIgnored private var playlistMutation: UUID?
   @ObservationIgnored private var playlistRestore: Task<Void, Never>?
-  @ObservationIgnored private var playlistWrite: Task<Void, Never>?
+  @ObservationIgnored private var playlistWrite: (library: String?, task: Task<Void, Never>)?
   @ObservationIgnored private var playlistDetailLoads: [String: Task<PlaylistContents, Error>] = [:]
   @ObservationIgnored private var playlistLoad: Task<Void, Never>?
   @ObservationIgnored private var playlistsUpdated: ContinuousClock.Instant?
@@ -530,8 +530,10 @@ import Observation
   @ObservationIgnored var libraryRetired: (@MainActor () -> Void)?
   @ObservationIgnored var librariesRevoked: (@MainActor (Set<String>) -> Void)?
   var diagnosticScope: UUID { scope }
-  func selectLibrary(_ id: String) {
-    guard ownerIsCurrent(), libraries.contains(where: { $0.id == id }), libraryID != id else {
+  func selectLibrary(_ id: String, from source: UUID? = nil) {
+    guard source == nil || source == scope, metadataIsCurrent,
+      libraries.contains(where: { $0.id == id }), libraryID != id
+    else {
       return
     }
     let owner = scope
@@ -1009,37 +1011,46 @@ import Observation
     }
   }
   private func updatePlaylistStorage(
+    replacingSnapshotFor library: String? = nil,
     _ change: @escaping @Sendable (CatalogSnapshotAccess) async throws -> Void
   ) {
     guard let catalogSnapshot else { return }
-    let previous = playlistWrite
-    playlistWrite = Task {
+    let previous = playlistWrite?.task
+    if let library, library == playlistWrite?.library { previous?.cancel() }
+    let task = Task {
       await previous?.value
+      guard !Task.isCancelled else { return }
       try? await change(catalogSnapshot)
     }
+    playlistWrite = (library, task)
   }
   private func savePlaylistSnapshot(library: String) {
     guard catalogSnapshot != nil, playlistsUpdated != nil, let items = playlistIndex.items else {
       return
     }
     let details = playlistDetails.verifiedContents
-    updatePlaylistStorage {
+    updatePlaylistStorage(replacingSnapshotFor: library) {
       try await $0.storage.savePlaylists(items, details: details, access: $0, library: library)
     }
   }
   private func restoreSavedPlaylists(_ library: String) {
     guard let catalogSnapshot else { return }
     let owner = scope
-    let pendingWrite = playlistWrite
+    let pendingWrite = playlistWrite?.task
     playlistIndex.restoring = true
     playlistRestore = Task { [weak self] in
       await pendingWrite?.value
       guard !Task.isCancelled else { return }
       let saved = try? await catalogSnapshot.storage.savedPlaylists(
-        catalogSnapshot, library: library, scope: owner)
+        catalogSnapshot, library: library, scope: owner
+      ) { [weak self] playlists in
+        guard let self, self.metadataIsCurrent(scope: owner, library: library),
+          !Task.isCancelled, self.playlistIndex.items == nil else { return }
+        self.playlistIndex.items = playlists
+      }
       guard let self, self.metadataIsCurrent(scope: owner, library: library), !Task.isCancelled
       else { return }
-      if let saved, self.playlistIndex.items == nil {
+      if let saved {
         self.playlistIndex.items = saved.playlists
         self.playlistDetails = saved.details
       }
@@ -1117,7 +1128,7 @@ import Observation
     }
     playlistLoad = work
     await work.value
-    await playlistWrite?.value
+    await playlistWrite?.task.value
   }
   func playlists(scope: UUID, onSongs: PlaylistSongsUpdate? = nil, onUpdate: PlaylistUpdate? = nil)
     async throws -> [MusicPlaylist]
@@ -1150,6 +1161,9 @@ import Observation
   func playlistContents(_ playlist: MusicPlaylist, scope: UUID, refresh: Bool = false) async throws
     -> PlaylistContents
   {
+    guard metadataIsCurrent(scope: scope, library: authorizedLibrary), !Task.isCancelled
+    else { throw CancellationError() }
+    await playlistRestore?.value
     guard metadataIsCurrent(scope: scope, library: authorizedLibrary), !Task.isCancelled
     else { throw CancellationError() }
     if !refresh, let cached = playlistDetails.contents(for: playlist.id) {

@@ -839,6 +839,29 @@ import XCTest
     XCTAssertNil(third.cachedPlaylistContents(large, scope: third.scope))
   }
 
+  func testSavedIndexArrivesBeforeDetailDecodeAndRejectsRetiredLeases() async throws {
+    let storage = LibraryStorage()
+    let account = String(repeating: "c", count: 64)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: account, lease: await storage.lease(account: account))
+    let playlists = [MusicPlaylist(id: "mix", title: "A collection")]
+    let detail = PlaylistContents(
+      Array(repeating: MusicItem.fixtureTracks[0], count: 7790),
+      source: .init(id: "mix", library: "music", scope: UUID()))
+    try await storage.savePlaylists(playlists, details: [detail], access: access, library: "music")
+    var immediate: [MusicPlaylist]?
+    let saved = try await storage.savedPlaylists(access, library: "music", scope: UUID()) {
+      immediate = $0
+    }
+    XCTAssertEqual(immediate, playlists)
+    XCTAssertEqual(saved?.details.contents(for: "mix")?.rows.last?.id.occurrence, 7789)
+    _ = await storage.lease(account: account)
+    let retired = try await storage.savedPlaylists(access, library: "music", scope: UUID()) { _ in
+      XCTFail("Retired account published cached titles")
+    }
+    XCTAssertNil(retired)
+  }
+
   func testUnreadablePlaylistSnapshotFallsBackToJellyfinAndCanBeReplaced() async throws {
     let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)

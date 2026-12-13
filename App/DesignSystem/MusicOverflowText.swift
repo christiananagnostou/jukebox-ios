@@ -1,14 +1,7 @@
 import SwiftUI
 
-struct MusicTextActivity: Equatable {
-  var occurrence: UUID?
-  var track: String?
-  var album: String?
-  var artists: Set<String> = []
-  var playing = false
-}
 extension EnvironmentValues {
-  @Entry var musicTextActivity = MusicTextActivity()
+  @Entry var musicTextStore: PlayerStore? = nil
   @Entry var musicTextMotionAllowed = true
   #if DEBUG
     @Entry var musicTextDiagnostics = false
@@ -16,34 +9,7 @@ extension EnvironmentValues {
     @Entry var musicTextTestVoiceOver = false
   #endif
 }
-private struct MusicTextActivityObserver: View {
-  let store: PlayerStore
-  @Binding var value: MusicTextActivity
-  private var accepted: MusicTextActivity {
-    MusicTextActivity(
-      occurrence: store.current?.id, track: store.current?.track.id,
-      album: store.current?.track.albumID,
-      artists: Set(store.current?.track.artistCredits?.map(\.id) ?? []), playing: store.playing)
-  }
-  var body: some View {
-    Color.clear.frame(width: 0, height: 0).accessibilityHidden(true).allowsHitTesting(false)
-      .onChange(of: accepted, initial: true) { _, next in
-        if value != next { value = next }
-      }
-  }
-}
-private struct MusicTextActivityScope: ViewModifier {
-  let store: PlayerStore
-  @State private var activity = MusicTextActivity()
-  func body(content: Content) -> some View {
-    content.environment(\.musicTextActivity, activity)
-      .background { MusicTextActivityObserver(store: store, value: $activity) }
-  }
-}
 extension View {
-  func musicTextActivity(store: PlayerStore) -> some View {
-    modifier(MusicTextActivityScope(store: store))
-  }
   func musicTextMotion(allowed: Bool) -> some View {
     modifier(MusicTextMotionGate(allowed: allowed))
   }
@@ -63,13 +29,13 @@ enum MusicTextContext {
   case album(String)
   case artist(String)
   case occurrence(UUID)
-  fileprivate func isCurrent(_ activity: MusicTextActivity) -> Bool {
-    guard activity.playing else { return false }
+  @MainActor fileprivate func isCurrent(_ store: PlayerStore?) -> Bool {
+    guard let store, store.playing, let entry = store.current else { return false }
     switch self {
-    case .track(let id): return activity.track == id
-    case .album(let id): return activity.album == id
-    case .artist(let id): return activity.artists.contains(id)
-    case .occurrence(let id): return activity.occurrence == id
+    case .track(let id): return entry.track.id == id
+    case .album(let id): return entry.track.albumID == id
+    case .artist(let id): return entry.track.artistCredits?.contains { $0.id == id } == true
+    case .occurrence(let id): return entry.id == id
     default: return false
     }
   }
@@ -78,7 +44,7 @@ enum MusicTextContext {
 struct MusicOverflowText: View {
   let text: String
   var context: MusicTextContext = .browsing
-  @Environment(\.musicTextActivity) private var activity
+  @Environment(\.musicTextStore) private var store
   @Environment(\.musicTextMotionAllowed) private var allowed
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -105,7 +71,8 @@ struct MusicOverflowText: View {
     switch context {
     case .inactive: return false
     case .reading: return true
-    default: return hovered || focused || context.isCurrent(activity)
+    case .browsing: return hovered || focused
+    default: return hovered || focused || context.isCurrent(store)
     }
   }
   private var moving: Bool {

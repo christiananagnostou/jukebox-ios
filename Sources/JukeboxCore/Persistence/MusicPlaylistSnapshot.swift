@@ -38,22 +38,45 @@ struct MusicPlaylistSnapshot: Codable, Sendable {
     self.orders = orders
   }
 
+  private struct Index: Decodable {
+    let version: Int
+    let library: String
+    let playlists: [MusicPlaylist]
+  }
+
+  static func summaries(in data: Data, library: String) throws -> [MusicPlaylist]? {
+    let index = try PropertyListDecoder().decode(Index.self, from: data)
+    guard index.version == 2, index.library == library, valid(index.playlists) else { return nil }
+    return summaries(index.playlists, details: PlaylistDetailCache())
+  }
+
+  private static func valid(_ playlists: [MusicPlaylist]) -> Bool {
+    playlists.count <= indexLimit && playlists.allSatisfy { JellyfinID.valid($0.id) }
+      && Set(playlists.map(\.id)).count == playlists.count
+  }
+
+  @concurrent static func decode(_ data: Data, library: String, scope: UUID) async throws -> Restored? {
+    try Task.checkCancellation()
+    let snapshot = try PropertyListDecoder().decode(Self.self, from: data)
+    try Task.checkCancellation()
+    return snapshot.restore(library: library, scope: scope)
+  }
+
   struct Restored: Sendable {
     let playlists: [MusicPlaylist]
     let details: PlaylistDetailCache
   }
 
   func restore(library: String, scope: UUID) -> Restored? {
-    guard version == 2, self.library == library, playlists.count <= Self.indexLimit,
+    guard version == 2, self.library == library, Self.valid(playlists),
       orders.count <= PlaylistDetailCache.listLimit,
       songs.count <= PlaylistDetailCache.occurrenceLimit,
-      playlists.allSatisfy({ JellyfinID.valid($0.id) }),
       songs.allSatisfy({
         $0.kind == "Audio" && JellyfinID.valid($0.id) && $0.details == nil
       })
     else { return nil }
     let ids = Set(playlists.map(\.id))
-    guard ids.count == playlists.count, Set(orders.keys).isSubset(of: ids) else { return nil }
+    guard Set(orders.keys).isSubset(of: ids) else { return nil }
     var cache = PlaylistDetailCache()
     var remaining = PlaylistDetailCache.occurrenceLimit
     for (id, indices) in orders {
@@ -65,19 +88,24 @@ struct MusicPlaylistSnapshot: Codable, Sendable {
         indices.map { songs[$0] }, source: .init(id: id, library: library, scope: scope))
       cache.insert(contents, at: nil)
     }
-    let restored = playlists.map { playlist in
+    return Restored(playlists: Self.summaries(playlists, details: cache), details: cache)
+  }
+
+  private static func summaries(_ playlists: [MusicPlaylist], details: PlaylistDetailCache)
+    -> [MusicPlaylist]
+  {
+    playlists.map { playlist in
       var summary = playlist
       if let covers = playlist.memberCovers {
         summary.memberCovers = PlaylistMemberCover.representatives(
           covers.lazy.map {
             PlaylistMemberCover(albumID: $0.albumID, imageID: $0.imageID, tag: $0.tag)
           })
-      } else if let detail = cache.contents(for: playlist.id) {
+      } else if let detail = details.contents(for: playlist.id) {
         let covers = PlaylistMemberCover.fromTracks(detail.tracks)
         if !covers.isEmpty { summary.memberCovers = covers }
       }
       return summary
     }
-    return Restored(playlists: restored, details: cache)
   }
 }

@@ -13,6 +13,8 @@ from tools.add_source import ROOT
 
 
 LIBRARY_CONTROLS = (
+    "testRootHeaderNativeEdgesAndMenus",
+    "testOverflowTextMotionLifecycleAndStableActions",
     "testReleaseYearsSharedRangeAllAndArtistExclusion",
     "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
 )
@@ -183,6 +185,8 @@ def main():
     parser.add_argument("checks", nargs="*", help="Suite (" + ", ".join(SUITES) + ") or fixture case")
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
     parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
+    parser.add_argument("--wait-for-boot", action="store_true",
+                        help="Start the selected simulator before Xcode’s app launch timeout")
     parser.add_argument("--derived-data", type=Path, default=ROOT / ".build" / "ui")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--list", action="store_true", help="Show runnable fixture checks")
@@ -217,6 +221,8 @@ def main():
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
     start = time.monotonic()
+    if args.wait_for_boot:
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
     result = xcode([
         *command, "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
         "-collect-test-diagnostics", "never",

@@ -1,5 +1,13 @@
 import SwiftUI
 
+enum ShellSheet: Hashable, Identifiable {
+  case details(Connection)
+  case quickConnect(Connection)
+  case homeEditor(UUID)
+
+  var id: Self { self }
+}
+
 private struct ShellMenuIdentity: Hashable {
   let account: String?
   let scope: UUID?
@@ -56,12 +64,11 @@ struct BrowserShell: View {
   @State private var dashboardPath: [BrowseRoute] = []
   @State private var musicPath: [BrowseRoute] = []
   @State private var searchPath: [BrowseRoute] = []
-  @State private var accountSheet: AccountSheet?
+  @State private var shellSheet: ShellSheet?
   @State private var pendingRoute: MusicItem?
   @State private var relatedError: String?
   @State private var searchModel: MusicBrowser?
   @State private var homePositions = HomeScrollPositions()
-  @State private var homeEditor: UUID?
   @State private var searchPositions = SearchResultPositions()
   @FocusState private var headerSearchFocused: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -84,7 +91,7 @@ struct BrowserShell: View {
                   && browser.scope == owner
               },
               open: open, openPlaylist: { append(.playlist($0, scope: owner)) },
-              openGenre: { append(.genre($0, scope: owner)) }, customize: { homeEditor = owner }
+              openGenre: { append(.genre($0, scope: owner)) }, customize: { shellSheet = .homeEditor(owner) }
             )
             .id(owner)
           }
@@ -124,7 +131,7 @@ struct BrowserShell: View {
       }
     }
     .playlistActions(store: store)
-    .musicTextMotion(allowed: accountSheet == nil && !store.showPlayer && !store.showQueue)
+    .musicTextMotion(allowed: shellSheet == nil && !store.showPlayer && !store.showQueue)
     .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
     .onChange(of: mode, initial: true) { _, next in prepareCollection(next) }
     .task(id: mode) { await browser.start() }
@@ -138,11 +145,10 @@ struct BrowserShell: View {
       searchModel = nil
       searchPositions = SearchResultPositions()
       homePositions = HomeScrollPositions()
-      homeEditor = nil
       dashboardPath = []
       musicPath = []
       searchPath = []
-      accountSheet = nil
+      shellSheet = nil
       if let pendingRoute {
         musicPath = [.item(pendingRoute)]
         self.pendingRoute = nil
@@ -152,13 +158,10 @@ struct BrowserShell: View {
     .onChange(of: tab) { _, value in
       if value != .search { headerSearchFocused = false }
     }
-    .sheet(isPresented: Binding(get: { homeEditor != nil }, set: { if !$0 { homeEditor = nil } })) {
-      if let owner = homeEditor, owner == browser.scope {
-        HomeLayoutEditor(browser: browser, scope: owner)
-      }
-    }
-    .sheet(item: $accountSheet) { sheet in
+    .sheet(item: $shellSheet) { sheet in
       switch sheet {
+      case .homeEditor(let owner):
+        if owner == browser.scope { HomeLayoutEditor(browser: browser, scope: owner) }
       case .details(let account):
         if store.active?.id == account.id
           || store.connections.contains(where: { $0.id == account.id })
@@ -350,7 +353,7 @@ struct BrowserShell: View {
     if let source, tab == .home, dashboardPath.isEmpty || sizeClass == .regular {
       ToolbarItem(placement: .topBarTrailing) {
         Button {
-          if menuIdentity == context { homeEditor = source.scope }
+          if menuIdentity == context { shellSheet = .homeEditor(source.scope) }
         } label: {
           Label("Customize Home", systemImage: "slider.horizontal.3").labelStyle(.iconOnly)
         }.accessibilityIdentifier("home-customize")
@@ -359,7 +362,7 @@ struct BrowserShell: View {
     MusicHeaderActions(
       store: store, browser: source, context: context,
       isCurrent: { menuIdentity == context && representedBrowser === source },
-      accountSheet: $accountSheet, backgroundVisibility: background)
+      shellSheet: $shellSheet, backgroundVisibility: background)
   }
   @ViewBuilder private func destination(_ route: BrowseRoute, canvas: CGRect) -> some View {
     let selectedTab = tab
@@ -387,7 +390,7 @@ struct BrowserShell: View {
         if route.isCurrent {
           ArtistCatalogView(
             store: store, parent: route.browser, artist: route.item,
-            category: category, canvas: canvas, accountSheet: $accountSheet, open: openScopedItem,
+            category: category, canvas: canvas, shellSheet: $shellSheet, open: openScopedItem,
             search: { value, category, child in
               find(value, category, source: child, owner: child.scope)
             }
@@ -427,7 +430,7 @@ struct BrowserShell: View {
               CatalogResultRoute(
                 item: item, browser: child, scope: child.scope,
                 library: library), category))
-        }, accountSheet: $accountSheet,
+        }, shellSheet: $shellSheet,
         isCurrent: isCurrent,
         search: { value, category, child in
           find(value, category, source: child, owner: child.scope)

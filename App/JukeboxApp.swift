@@ -407,7 +407,7 @@ private struct AppPresentation: View {
       #else
         AppRoot(store: store, fixture: fixture)
       #endif
-    }.musicTextActivity(store: store).preferredColorScheme(fixtureColorScheme).environment(
+    }.environment(\.musicTextStore, store).preferredColorScheme(fixtureColorScheme).environment(
       \.dynamicTypeSize,
       arguments.contains("--fixture") && arguments.contains("--large-text") ? .accessibility3 : size
     )

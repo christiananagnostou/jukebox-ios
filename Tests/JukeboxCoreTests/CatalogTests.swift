@@ -514,70 +514,31 @@ final class CatalogTests: XCTestCase {
     XCTAssertTrue(fields[4].contains(.init(name: "StartIndex", value: "40")))
   }
 
-  @MainActor func testMenuReceiptHeldTriggerCannotMutateSuccessorAfterLibraryRetirement()
-    async throws
-  {
+  @MainActor func testMenuSelectionCannotChangeLibraryAfterScopeRetires() async throws {
+    let browser = MusicBrowser(service: PagedCatalog())
+    await browser.start()
+    let first = browser.scope
+    browser.selectLibrary("live", from: first)
+    XCTAssertEqual(browser.libraryID, "live")
+    browser.selectLibrary("music", from: first)
+    XCTAssertEqual(browser.libraryID, "live")
+    let second = browser.scope
+    browser.selectLibrary("music", from: second)
+    XCTAssertEqual(browser.libraryID, "music")
+    browser.selectLibrary("live", from: first)
+    XCTAssertEqual(browser.libraryID, "music")
+    browser.retire()
+  }
+  @MainActor func testMenuSelectionRejectsMissingLibrariesAndRetiredOwners() async throws {
     let browser = MusicBrowser(service: PagedCatalog())
     await browser.start()
     let owner = browser.scope
-    let library = browser.authorizedLibrary
-    var presentation: UUID?
-    let trigger = CatalogPresentationReceipt(owner: owner, presentation: presentation)
-    let held = {
-      guard
-        trigger.admits(
-          owner: browser.scope, presentation: presentation,
-          isCurrent: { browser.metadataIsCurrent(scope: owner, library: library) })
-      else { return }
-      presentation = presentation == nil ? UUID() : nil
-    }
-    browser.selectLibrary("live")
-    let successor = UUID()
-    presentation = successor
-    held()
-    XCTAssertEqual(presentation, successor)
-    browser.selectLibrary("music")
-    held()
-    XCTAssertEqual(presentation, successor, "Returning to a root cannot revive an old trigger")
+    browser.selectLibrary("missing", from: owner)
+    XCTAssertEqual(browser.scope, owner)
     browser.retire()
-  }
-  func testMenuReceiptRejectsOldTriggerContentAndDismissalWithinSameOwner() {
-    let owner = UUID()
-    var presentation: UUID?
-    let initialTrigger = CatalogPresentationReceipt(owner: owner, presentation: presentation)
-    XCTAssertTrue(
-      initialTrigger.admits(owner: owner, presentation: presentation, isCurrent: { true }))
-    let first = UUID()
-    presentation = first
-    let firstReceipt = CatalogPresentationReceipt(owner: owner, presentation: presentation)
-    let content = { (receipt: CatalogPresentationReceipt<UUID>, reads: inout Int) in
-      if receipt.admits(owner: owner, presentation: presentation, isCurrent: { true }) {
-        reads += 1
-      }
-    }
-    var reads = 0
-    content(firstReceipt, &reads)
-    XCTAssertEqual(reads, 1, "A current menu admits its real content")
-    presentation = nil
-    let reopened = UUID()
-    presentation = reopened
-    let successor = CatalogPresentationReceipt(owner: owner, presentation: presentation)
-    for held in [initialTrigger, firstReceipt] {
-      if held.admits(owner: owner, presentation: presentation, isCurrent: { true }) {
-        presentation = nil
-      }
-      content(held, &reads)
-      XCTAssertEqual(
-        presentation, reopened, "Held trigger/dismissal must not close a reopened menu")
-    }
-    XCTAssertEqual(reads, 1, "Old content must not extract successor fields")
-    content(successor, &reads)
-    XCTAssertEqual(reads, 2)
-    XCTAssertFalse(successor.admits(owner: owner, presentation: presentation, isCurrent: { false }))
-    if successor.admits(owner: owner, presentation: presentation, isCurrent: { true }) {
-      presentation = nil
-    }
-    XCTAssertNil(presentation, "The legitimate current toggle/dismiss remains admitted")
+    browser.selectLibrary("live", from: browser.scope)
+    XCTAssertFalse(browser.metadataIsCurrent)
+    XCTAssertNotEqual(browser.libraryID, "live")
   }
 
   private func acceptRestoration(

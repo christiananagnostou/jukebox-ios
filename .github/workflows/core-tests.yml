@@ -28,4 +28,4 @@ jobs:
           python3 -B -m unittest discover -s tools/tests
           python3 -B -m tools.app_transport
       - name: Run the Swift Core suite
-        run: python3 -B -m tools.core
+        run: python3 -B -m tools.core --jobs 4

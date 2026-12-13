@@ -1,8 +1,9 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from tools.core import batches, core_bundle, select, verify
+from tools.core import batches, core_bundle, main, select, verify
 
 
 class CoreRunnerTests(unittest.TestCase):
@@ -15,6 +16,16 @@ class CoreRunnerTests(unittest.TestCase):
         self.assertCountEqual(cases, [case for group in groups.values() for case in group])
         self.assertNotIn(self.clock, groups["core"])
         self.assertEqual(select(cases, ["ModelTests", "testOne"]), [self.one])
+
+    def test_one_job_serializes_compilation_and_playback_processes(self):
+        with patch("sys.argv", ["core", "--jobs", "1"]), patch("builtins.print"), \
+                patch("tools.core.core_bundle"), patch("tools.core.ThreadPoolExecutor") as workers, \
+                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            main()
+            command = build.call_args.args[0]
+            self.assertEqual(command[command.index("--jobs") + 1], "1")
+            workers.assert_called_once_with(max_workers=1)
+            self.assertEqual(workers.return_value.__enter__.return_value.submit.call_count, 2)
 
     def test_unknown_focused_filters_and_invalid_discovery_fail_closed(self):
         for cases in ([], [self.one, self.one], [self.one, "NewTest/testOne"], [""]):

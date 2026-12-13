@@ -66,7 +66,7 @@ def core_bundle(directory):
 def main():
     parser = argparse.ArgumentParser(description="Run the full macOS Core suite or matching XCTest names")
     parser.add_argument("match", nargs="*", help="Test class or method substring")
-    parser.add_argument("--jobs", type=int, default=3, help="Concurrent Swift compilation jobs")
+    parser.add_argument("--jobs", type=int, default=3, help="Maximum concurrent compiler jobs or XCTest processes")
     parser.add_argument("--scratch-path", type=Path, default=ROOT / ".build/core")
     args = parser.parse_args()
     if args.jobs < 1:
@@ -85,7 +85,7 @@ def main():
         parser.error(str(error))
     groups = batches(tests)
     print(f"Running {len(tests)}/{len(names)} tests in {len(groups)} processes", flush=True)
-    with ThreadPoolExecutor(max_workers=len(groups)) as workers:
+    with ThreadPoolExecutor(max_workers=min(args.jobs, len(groups))) as workers:
         jobs = [workers.submit(run, bundle, group, cases) for group, cases in groups.items()]
         for job in jobs:
             job.result()

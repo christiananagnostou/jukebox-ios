@@ -200,7 +200,7 @@ private actor RecentArtistHTTP: HTTPTransport {
   func testStoreRecordsOnlyAcceptedSearchSelectionsAndRestoresTypedRecentsWithoutPlayback()
     async throws
   {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "invented")
     let api = RecentCatalog()

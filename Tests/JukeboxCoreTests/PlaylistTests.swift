@@ -1145,7 +1145,7 @@ extension StoreTests {
     XCTAssertEqual(restored, state)
   }
   func testPlaylistRowPlaysTheSelectedOccurrenceAndNextFollowsSavedOrder() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     addTeardownBlock { @MainActor in
       await store.logout()
@@ -1197,7 +1197,7 @@ extension StoreTests {
   func testSwitchingPlaylistsWithIdenticalMembershipReplacesTheQueueAndPreservesAlbumMatching()
     async throws
   {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     addTeardownBlock { @MainActor in
       await store.logout()

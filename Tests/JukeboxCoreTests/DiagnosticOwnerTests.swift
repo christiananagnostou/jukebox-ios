@@ -8,7 +8,7 @@ import XCTest
     let recorder = DiagnosticRecorder()
     let context = try XCTUnwrap(
       DiagnosticSession(sink: recorder.append).begin(.play, quality: .high))
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "invented")
     await store.enterFixture(service: ControlledCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))
@@ -35,7 +35,7 @@ import XCTest
   }
   func testActualStoreRetrySuccessCopyAndClockPublicationsShareOnlyAnonymousFacts() async throws {
     let recorder = DiagnosticRecorder()
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "invented-private-installation",
       diagnostics: DiagnosticSession(sink: recorder.append))
@@ -83,7 +83,7 @@ import XCTest
   }
   func testBoundSeekAcknowledgementHasOwnActionAndSupersessionCancelsOnlyPriorSeek() async throws {
     let recorder = DiagnosticRecorder()
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "invented",
       diagnostics: DiagnosticSession(sink: recorder.append))

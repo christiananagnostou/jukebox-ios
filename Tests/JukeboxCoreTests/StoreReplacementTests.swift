@@ -5,7 +5,7 @@ import XCTest
 extension StoreTests {
   func testEditingFutureQueueKeepsPlayingSourceClockAndUnchangedSuccessor() async throws {
     for quality in [StreamQuality.original, .high, .compact] {
-      let (storage, vault, driver) = try storeContext()
+      let (storage, vault, driver) = memoryStoreContext()
       let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
       let api = LookaheadCatalog()
       await store.enterFixture(service: api)
@@ -33,7 +33,7 @@ extension StoreTests {
   }
 
   func testNaturalEndStartsExactSuccessorWhileLookaheadIsStillLoading() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     let api = LookaheadCatalog()
     await api.block(2)
@@ -56,7 +56,7 @@ extension StoreTests {
   }
 
   func testDeferredOriginalFirstPositiveSeekReplacesThenUsesPreciseNativeSeeks() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = try diskStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     await api.useDeferredPrecision()
     defer { Task { await api.releaseAll() } }
@@ -108,7 +108,7 @@ extension StoreTests {
   }
 
   func testPausedDeferredOriginalSeekRetiresSourceAndWaitsForExplicitPlay() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = try diskStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     await api.useDeferredPrecision()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
@@ -149,7 +149,7 @@ extension StoreTests {
     async throws
   {
     for pausedTarget in [Double?.none, Double?.some(3)] {
-      let (storage, vault, driver) = try storeContext()
+      let (storage, vault, driver) = memoryStoreContext()
       let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
       await api.useDeferredPrecision()
       defer { Task { await api.releaseAll() } }
@@ -197,7 +197,7 @@ extension StoreTests {
     async throws
   {
     for replacement in ["root", "newPlay", "pausedSeek"] {
-      let (storage, vault, driver) = try storeContext()
+      let (storage, vault, driver) = memoryStoreContext()
       let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
       await api.useDeferredPrecision()
       defer { Task { await api.releaseAll() } }
@@ -252,7 +252,7 @@ extension StoreTests {
   }
 
   func testAlbumCardDetailRepliesKeepLatestPlayAndPauseIntent() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     await api.respondWithArtwork(nil)
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
@@ -299,7 +299,7 @@ extension StoreTests {
     }
   }
   func testAlbumPlayKeepsNativeLeaseAndCapturedRootAcrossNaturalAdvanceAndBrowsing() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     await api.respondWithArtwork(nil)
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
@@ -370,7 +370,7 @@ extension StoreTests {
   }
   func testAlbumPlayIsSupersededByEveryExplicitBoundCommand() async throws {
     for command in ["pause", "play", "seek", "next", "select", "quality"] {
-      let (storage, vault, driver) = try storeContext()
+      let (storage, vault, driver) = memoryStoreContext()
       let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
       await api.respondWithArtwork(nil)
       let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
@@ -410,7 +410,7 @@ extension StoreTests {
     }
   }
   func testAlbumPlayRetirementAndFailureCannotStealSuccessorOrPreventRetry() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     await api.respondWithArtwork(nil)
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
@@ -488,7 +488,7 @@ extension StoreTests {
   func testForbiddenDetailRetiresCapturedRootBeforeRefreshAndOldCallbackCannotReplaceSuccessor()
     async throws
   {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     await api.respondWithArtwork(nil)
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
@@ -535,7 +535,7 @@ extension StoreTests {
     }
   }
   func testColdAlbumReplacementEntersPendingOwnerBeforeFreshMedia() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(
       service: FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
@@ -558,7 +558,7 @@ extension StoreTests {
     async throws
   {
     for quality in StreamQuality.allCases {
-      let (storage, vault, driver) = try storeContext()
+      let (storage, vault, driver) = try diskStoreContext()
       let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
       let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
       do {
@@ -621,7 +621,7 @@ extension StoreTests {
     }
   }
   func testColdPendingRapidReplacementPauseFailureAndRetryRejectStaleReplies() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     do {
@@ -680,7 +680,7 @@ extension StoreTests {
     }
   }
   func testCapturedPlaybackOriginSurvivesTabSwitchButRetiresWithItsActualRoot() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     do {
@@ -730,7 +730,7 @@ extension StoreTests {
   }
   func testRetiredCapturedOriginRejectsAudioAndInvalidPayloadWithoutRetiringSuccessor() async throws
   {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let api = FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!)
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: api)
@@ -755,7 +755,7 @@ extension StoreTests {
   }
   func testPreparedSelectionUsesNextReplacementAuthorityAndPauseCancelsPendingSource() async throws
   {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let fixture = FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!)
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: fixture)
@@ -783,7 +783,7 @@ extension StoreTests {
   }
   func testPendingOriginalSeekPersistsOnlyAcceptedNativeClockAndRejectsOldOccurrence() async throws
   {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: ControlledCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))
@@ -813,7 +813,7 @@ extension StoreTests {
   func testHeldSeekPresentationDoesNotReturnToOldClockAcrossRapidReverseAndPausedCompletion()
     async throws
   {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: ControlledCatalog())
     let selection = try await acceptedAlbumSelection(store)
@@ -852,7 +852,7 @@ extension StoreTests {
     await store.logout()
   }
   func testFailedSeekAndReplacementRetirePresentationWithoutAcceptingTarget() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: ControlledCatalog())
     let selection = try await acceptedAlbumSelection(store)
@@ -892,7 +892,7 @@ extension StoreTests {
   }
 
   func testPlayReplacingPausedPendingSeekRevokesItsPresentationAndAcknowledgments() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: ControlledCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))

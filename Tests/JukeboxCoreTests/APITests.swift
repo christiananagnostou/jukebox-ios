@@ -345,7 +345,7 @@ final class APITests: XCTestCase, StoreTestSupport {
   @MainActor func testRealStorePausedRestoreKeepsNilRootClockAndNeverNegotiatesWithoutProvenance()
     async throws
   {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = try diskStoreContext()
     let account = Connection(
       server: try ServerAddress("https://fixture.test"), userID: "listener", username: "Invented")
     let entry = QueueEntry(MusicItem.fixtureTracks[0])
@@ -390,7 +390,7 @@ final class APITests: XCTestCase, StoreTestSupport {
     await store.logout()
   }
   @MainActor func testStoreCurrentAndSuccessorKeepAcceptedRootWhileBrowsingAnother() async throws {
-    let (storage, vault, driver) = try storeContext()
+    let (storage, vault, driver) = memoryStoreContext()
     let http = ScriptedHTTP { request in
       let object: [String: Any]
       if request.url?.lastPathComponent == "UserViews" {
@@ -465,7 +465,7 @@ final class APITests: XCTestCase, StoreTestSupport {
   @MainActor private func coldRootContext() async throws -> (
     DriverSpy, PlayerStore, ScriptedHTTP
   ) {
-    let (storage, _, driver) = try storeContext()
+    let (storage, _, driver) = try diskStoreContext()
     let account = Connection(
       server: try ServerAddress("https://fixture.test"), userID: "listener", username: "Invented")
     try await storage.save(

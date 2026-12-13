@@ -16,7 +16,10 @@ extension XCTestCase {
 protocol StoreTestSupport: XCTestCase {}
 
 @MainActor extension StoreTestSupport {
-  func storeContext() throws -> (LibraryStorage, MemoryVault, DriverSpy) {
+  func memoryStoreContext() -> (LibraryStorage, MemoryVault, DriverSpy) {
+    (LibraryStorage(), MemoryVault(), DriverSpy())
+  }
+  func diskStoreContext() throws -> (LibraryStorage, MemoryVault, DriverSpy) {
     (try LibraryStorage(directory: temporaryFixtureURL()), MemoryVault(), DriverSpy())
   }
   func wait(

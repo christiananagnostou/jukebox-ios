@@ -228,7 +228,6 @@ import Observation
     }
     return queue.position
   }
-  var canControl: Bool { current != nil }
   var playbackDuration: Double? {
     current?.playbackDuration(
       nativeDuration: nativeDuration, sourceDuration: sourceDuration, position: queue.position)
@@ -388,11 +387,12 @@ import Observation
     try await authentication(for: server).signInCodeAvailability()
   }
   func signInWithQuickConnect(
-    server: ServerAddress, showCode: @MainActor @Sendable (QuickConnectCode) -> Void
+    server: ServerAddress, pollInterval: Duration = .seconds(5),
+    showCode: @MainActor @Sendable (QuickConnectCode) -> Void
   ) async throws {
     guard active == nil else { throw QuickConnectError.accountChanged }
     let account = try await signIn {
-      try await authentication(for: server).quickConnect(showCode: showCode)
+      try await authentication(for: server).quickConnect(pollInterval: pollInterval, showCode: showCode)
     }
     guard active?.id == account.id else { throw ClientError.unavailable }
   }

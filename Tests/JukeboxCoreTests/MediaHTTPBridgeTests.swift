@@ -46,7 +46,7 @@ private final class BridgeFixtureHold: @unchecked Sendable {
 }
 private final class BridgeFixtureState: @unchecked Sendable {
   enum Mode: Sendable {
-    case normal, ignoredRange, malformedRange, truncated, redirect, held, prefixHeld, nonHTTP,
+    case normal, slowStream, ignoredRange, malformedRange, truncated, held, prefixHeld, nonHTTP,
       prefixFailure
   }
   struct Value: Sendable {
@@ -193,15 +193,6 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
       client?.urlProtocol(self, didFailWithError: ClientError.forbidden)
       return
     }
-    if value.mode == .redirect {
-      let response = HTTPURLResponse(
-        url: value.url, statusCode: 302, httpVersion: "HTTP/1.1",
-        headerFields: ["Location": "http://denied.invalid/audio"])!
-      client?.urlProtocol(
-        self, wasRedirectedTo: URLRequest(url: URL(string: "http://denied.invalid/audio")!),
-        redirectResponse: response)
-      return
-    }
     if value.mode == .held { Thread.sleep(forTimeInterval: 1) }
     guard !cancelled else { return }
     var status = value.status
@@ -268,7 +259,7 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
       }
       if !value.ranged {
         self.client?.urlProtocol(self, didLoad: Data(payload.prefix(65_536)))
-        Thread.sleep(forTimeInterval: 3)
+        if value.mode == .slowStream { Thread.sleep(forTimeInterval: 3) }
         guard !self.cancelled else { return }
         self.client?.urlProtocol(self, didLoad: Data(payload.dropFirst(65_536)))
       } else {
@@ -1238,27 +1229,57 @@ private final class BridgeHeldSocket: Sendable {
     bridge.stop()
     XCTAssertThrowsError(try bridge.register(source))
   }
-  func testRedirectTargetUntouchedAndMalformedOrTruncatedRangeFails() async throws {
-    for mode in [BridgeFixtureState.Mode.redirect, .malformedRange, .truncated] {
+  func testBridgeAndQueuedTranscodeRejectRealRedirectWithoutContactingTarget() async throws {
+    let target = try BridgeWireServer(Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8))
+    defer { target.stop() }
+    let location = try await target.start()
+    let redirect = try BridgeWireServer(Data(
+      "HTTP/1.1 302 Found\r\nLocation: \(location)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8))
+    defer { redirect.stop() }
+    let source = MediaSource(
+      url: try await redirect.start(), quality: .compact, serverTimeSeek: true, serverDuration: 8)
+    let bridge = MediaHTTPBridge()
+    try await bridge.start()
+    defer { bridge.stop() }
+    let url = try bridge.register(source)
+    let port = try XCTUnwrap(bridge.port)
+    let raw = await BridgeRawClient(port: port).run(
+      "GET \(url.path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nRange: bytes=0-1023\r\n\r\n")
+    XCTAssertTrue(raw.starts(with: Data("HTTP/1.1 302".utf8)))
+    XCTAssertFalse(String(decoding: raw, as: UTF8.self).contains(location.absoluteString))
+    XCTAssertEqual(redirect.receivedRanges.count, 1)
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+    try Data().write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    do {
+      try await QueuedTranscode.write(source, to: file)
+      XCTFail("Queued playback accepted a redirect")
+    } catch {
+      XCTAssertEqual(error as? ClientError, .invalidResponse)
+    }
+    XCTAssertEqual(try Data(contentsOf: file).count, 0)
+    XCTAssertEqual(redirect.receivedRanges.count, 2)
+    XCTAssertTrue(target.receivedRanges.isEmpty)
+  }
+
+  func testMalformedOrTruncatedRangeFails() async throws {
+    for mode in [BridgeFixtureState.Mode.malformedRange, .truncated] {
       let source = try fixture("mp3", ranged: true, mode: mode)
       let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
       try await bridge.start()
       defer { bridge.stop() }
       let url = try bridge.register(source)
-      let port = bridge.port!
+      let port = try XCTUnwrap(bridge.port)
       let raw = await BridgeRawClient(port: port).run(
         "GET \(url.path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nRange: bytes=0-1023\r\n\r\n")
       if mode == .malformedRange {
         XCTAssertTrue(raw.isEmpty)
-      } else if mode == .truncated {
+      } else {
         XCTAssertTrue(raw.starts(with: Data("HTTP/1.1 206".utf8)))
         XCTAssertLessThan(raw.count, 1024)
-      } else {
-        XCTAssertTrue(raw.isEmpty || raw.starts(with: Data("HTTP/1.1 302".utf8)))
       }
       XCTAssertEqual(BridgeFixtureProtocol.state.count, 1)
-      XCTAssertEqual(
-        BridgeFixtureProtocol.state.unexpectedCount, 0, "redirect target must remain untouched")
+      XCTAssertEqual(BridgeFixtureProtocol.state.unexpectedCount, 0)
     }
   }
   func testBadHostOriginMethodAndPipelineNeverReachUpstream() async throws {
@@ -1568,10 +1589,10 @@ private final class BridgeHeldSocket: Sendable {
     let pauseAt = header.count + prefix
     async let directBody: Void = Self.verifyPausedBody(wire, pauseAt: pauseAt, bridged: false, expected: expected)
     async let bridgeBody: Void = Self.verifyPausedBody(wire, pauseAt: pauseAt, bridged: true, expected: expected)
-    let direct = try await Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: false)
-    let bridge = try await Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: true)
+    async let direct = Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: false)
+    async let bridge = Self.verifyPausedStream(wire, pauseAt: pauseAt, bridged: true)
     _ = try await (directBody, bridgeBody)
-    for playerBridge in [direct, bridge] {
+    for playerBridge in try await [direct, bridge] {
       try await wait { await playerBridge.activeCount == 0 }
     }
   }
@@ -2011,7 +2032,7 @@ private final class BridgeHeldSocket: Sendable {
     }
   }
   func testLengthlessProgressiveMP3StartsBeforeEOFAndEndsNaturally() async throws {
-    let source = try fixture("mp3", ranged: false)
+    let source = try fixture("mp3", ranged: false, mode: .slowStream)
     let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
     try await bridge.start()
     let player = AVPlayer(url: try bridge.register(source))
@@ -2112,10 +2133,6 @@ private final class BridgeHeldSocket: Sendable {
           url: source.url, data: Data(repeating: 15, count: QueuedTranscode.maximumBytes + 1),
           mime: "audio/mpeg", ranged: false)
       ),
-      (
-        "redirect",
-        .init(url: source.url, data: encoded, mime: "audio/mpeg", ranged: true, mode: .redirect)
-      ),
     ]
     for (label, value) in invalid {
       try Data().write(to: file)
@@ -2128,6 +2145,7 @@ private final class BridgeHeldSocket: Sendable {
         try await QueuedTranscode.write(source, to: file, configuration: configuration)
         XCTFail("Unusable lookahead must never become a queued item: " + label)
       } catch {
+        XCTAssertEqual(error as? ClientError, .invalidResponse, "\(label) \(error)")
         XCTAssertEqual(BridgeFixtureProtocol.state.unexpectedCount, 0)
         XCTAssertLessThanOrEqual(
           try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1,

@@ -147,14 +147,25 @@ def diagnostic_lines(lines):
             remaining -= 1
 
 
-def xcode(command):
-    with subprocess.Popen(
-        ["xcodebuild", *command], cwd=ROOT, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, text=True, errors="replace",
-    ) as process:
-        for line in diagnostic_lines(process.stdout):
-            print(line, flush=True)
-    if process.returncode:
+def xcode(command, results=None):
+    for attempt in range(2):
+        result = results / f"Checks-{uuid4().hex[:10]}.xcresult" if results else None
+        args = ["xcodebuild", *command]
+        if result:
+            print(f"Results in {result}", flush=True)
+            args.extend(["-resultBundlePath", str(result)])
+        stalled = started = False
+        with subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, errors="replace") as process:
+            for line in diagnostic_lines(process.stdout):
+                started |= "Test Case " in line or " error:" in line or "XCTAssert" in line
+                stalled |= "never finished bootstrapping" in line and "XCTWaiter(StallHandling)" in line
+                print(line, flush=True)
+        if not process.returncode:
+            return result
+        if attempt == 0 and result and process.returncode == 65 and stalled and not started:
+            print("::warning::XCTest stalled before any case started. Restarting the runner once.", flush=True)
+            continue
         raise SystemExit(f"Xcode failed with status {process.returncode}")
 
 
@@ -205,14 +216,12 @@ def main():
         command = ["test", *settings]
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
-    result = derived / f"Checks-{uuid4().hex[:10]}.xcresult"
-    print(f"Running {len(tests)} simulator test(s). Results in {result}", flush=True)
     start = time.monotonic()
-    xcode([
+    result = xcode([
         *command, "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
-        "-collect-test-diagnostics", "never", "-resultBundlePath", str(result),
+        "-collect-test-diagnostics", "never",
         *(f"-only-testing:JukeboxUITests/JukeboxUITests/{name}" for name in tests),
-    ])
+    ], derived)
     verify(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)), tests)
     print(f"All {len(tests)} simulator checks passed in {time.monotonic() - start:.1f}s.")
 

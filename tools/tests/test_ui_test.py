@@ -1,13 +1,30 @@
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from tools.ui_test import (
-    CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, selected_tests, verify,
+    CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, selected_tests, verify, xcode,
 )
 from tools.add_source import PROJECT, source_membership
 
 
 class SimulatorTests(unittest.TestCase):
+    def test_only_a_pretest_waiter_stall_can_restart_once_with_fresh_results(self):
+        stall = ["Testing failed:", "Runner never finished bootstrapping at XCTWaiter(StallHandling)"]
+        for lines, attempts in [
+            (stall, 2), (["Test Case 'first' started.", *stall], 1),
+            (["error: Timed out while launching application via Xcode."], 1),
+            (["app.swift:42: error: XCTAssertTrue failed", *stall], 1),
+            (["Testing failed:", "Runner crashed"], 1),
+        ]:
+            with self.subTest(lines=lines), patch("subprocess.Popen") as launch, patch("builtins.print"):
+                process = launch.return_value.__enter__.return_value
+                process.stdout, process.returncode = lines, 65
+                with self.assertRaises(SystemExit):
+                    xcode(["test-without-building"], ROOT)
+                self.assertEqual(launch.call_count, attempts)
+                self.assertEqual(len({call.args[0][-1] for call in launch.call_args_list}), attempts)
+
     def test_only_available_supported_phones_are_eligible(self):
         def phone(name, kind="iPhone", available=True):
             return {"name": name, "deviceTypeIdentifier": kind, "isAvailable": available, "udid": str(uuid4())}

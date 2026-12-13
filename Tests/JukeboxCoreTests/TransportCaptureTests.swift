@@ -350,6 +350,8 @@ final class TransportControlEntryTests: XCTestCase {
     #if DEBUG
       for variant in [
         slow, TransportControlLaunch(arguments: arguments + ["--long-album"]),
+        TransportControlLaunch(arguments: arguments + ["--slow-catalog"]),
+        TransportControlLaunch(arguments: arguments + ["--slow-catalog", "--large-text", "--appearance-dark"]),
         TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-light"]),
         TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-dark"]),
         TransportControlLaunch(arguments: arguments + ["--quick-connect-fixture"]),
@@ -360,6 +362,7 @@ final class TransportControlEntryTests: XCTestCase {
           XCTFail("Interactive fixture variants must use the same isolated startup")
         }
         XCTAssertNil(variant.runID)
+        XCTAssertTrue(variant.startup(normal: { false }, isolated: { true }))
       }
       if case .interactive(let value) = accepted {
         XCTAssertEqual(value, UUID(uuidString: id))
@@ -404,6 +407,8 @@ final class TransportControlEntryTests: XCTestCase {
       arguments + ["--fixture"], arguments + ["--muted"],
       arguments + ["--transport-ui=" + id],
       arguments + ["--slow-fixture", "--slow-fixture"],
+      arguments + ["--slow-catalog", "--saved-account-fixture"],
+      arguments + ["--slow-catalog", "--quick-connect-fixture"],
       arguments + ["--long-album", "--long-album"],
       arguments + ["--transport-cleanup=" + id],
       arguments + ["--transport-check=" + id],

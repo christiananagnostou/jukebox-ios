@@ -242,9 +242,7 @@ extension JukeboxUITests {
   @MainActor func testDashboardLoadingCardGeometry() throws {
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
     for large in [false, true] {
-      app.launchArguments =
-        ["--fixture", "--muted", "--slow-catalog"]
-        + (large ? ["--large-text", "--appearance-dark"] : [])
+      app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       let nextShelf = app.staticTexts["home-heading-playlists"]
       let albums = app.staticTexts["home-heading-favorites"]

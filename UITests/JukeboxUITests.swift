@@ -234,6 +234,10 @@ final class JukeboxUITests: XCTestCase {
     return rgba.prefix(3).map(Int.init)
   }
 
+  var slowCatalogArguments: [String] {
+    ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--slow-catalog"]
+  }
+
   @MainActor func launchMutedPlaylistFixture(
     slow: Bool = false, longAlbum: Bool = false, dark: Bool? = nil
   )

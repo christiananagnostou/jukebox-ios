@@ -367,7 +367,7 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(app.buttons["Open The quiet hours"].frame.height, 44)
     capture("music-browse-dark-large", app: app, screen: true)
     app.terminate()
-    app.launchArguments = ["--fixture", "--muted", "--slow-catalog"]
+    app.launchArguments = slowCatalogArguments
     app.launch()
     XCTAssertTrue(music.waitForExistence(timeout: 8))
     music.tap()

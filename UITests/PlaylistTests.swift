@@ -124,7 +124,7 @@ extension JukeboxUITests {
   @MainActor func testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable() throws {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--slow-catalog"]
+    app.launchArguments = slowCatalogArguments
     app.launch()
     defer { app.terminate() }
     app.tabBars.buttons["Library"].tap()

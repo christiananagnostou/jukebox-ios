@@ -214,6 +214,8 @@ extension JukeboxUITests {
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
+    book.tap()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 6))
   }
 
   @MainActor func testAudiobookPauseSkipAndResume() throws {

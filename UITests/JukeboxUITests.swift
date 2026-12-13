@@ -146,8 +146,7 @@ final class JukeboxUITests: XCTestCase {
 
   @MainActor func openPlayerQueue(_ app: XCUIApplication) {
     app.buttons["Open now playing"].tap()
-    let queue = app.buttons["player-queue"]
-    XCTAssertTrue(queue.waitForExistence(timeout: 3))
+    let queue = revealPlayerControls(app).queue
     XCTAssertGreaterThanOrEqual(queue.frame.height + 1e-9, 44)
     queue.tap()
   }

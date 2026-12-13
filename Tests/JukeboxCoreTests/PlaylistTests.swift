@@ -797,10 +797,12 @@ import XCTest
     await http.holdNext("large")
     defer { Task { await http.release() } }
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    while next.playlistIndex.restoring, ContinuousClock.now < deadline {
+    while next.playlistIndex.items == nil, ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(5))
     }
-    let immediate = try await next.playlistContents(large, scope: scope)
+    let firstVisible = try XCTUnwrap(next.playlistIndex.items?.first)
+    XCTAssertEqual(firstVisible.id, large.id)
+    let immediate = try await next.playlistContents(firstVisible, scope: scope)
     XCTAssertEqual(immediate.rows.map(\.id), old.rows.map(\.id))
     let refresh = Task { await next.loadPlaylistIndex(scope: scope) }
     while !(await http.waiting), ContinuousClock.now < deadline {

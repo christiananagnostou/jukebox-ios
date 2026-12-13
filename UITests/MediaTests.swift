@@ -400,7 +400,9 @@ extension JukeboxUITests {
     XCTAssertEqual(recursive.value as? String, "0")
     let control = recursive.switches.firstMatch
     XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    control.swipeRight()
+    let thumb = control.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.5))
+    let on = control.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.5))
+    thumb.press(forDuration: 0.15, thenDragTo: on, withVelocity: .slow, thenHoldForDuration: 0.1)
     let enabled = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "value == '1'"), object: recursive)
     XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)

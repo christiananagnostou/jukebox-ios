@@ -12,8 +12,8 @@ extension JukeboxUITests {
     let playerScroll = app.scrollViews.containing(.button, identifier: "player-toggle").firstMatch
     XCTAssertTrue(playerScroll.waitForExistence(timeout: 3))
     for _ in 0..<5 {
-      if queue.isHittable && playerScroll.frame.contains(queue.frame)
-        && playerScroll.frame.contains(quality.frame)
+      if queue.exists, queue.isHittable, quality.exists, playerScroll.frame.contains(queue.frame),
+        playerScroll.frame.contains(quality.frame)
       {
         break
       }

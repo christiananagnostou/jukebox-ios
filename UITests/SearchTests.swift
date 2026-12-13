@@ -2,10 +2,21 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func searchKeyboard(_ app: XCUIApplication, wait: Bool = false) -> XCUIElement {
+    let system = app.keyboards.firstMatch
+    if system.exists { return system }
+    let switchKey = app.buttons["Next keyboard"].firstMatch
+    if !switchKey.exists {
+      if !wait || system.waitForExistence(timeout: 3) { return system }
+    }
+    let top = app.frame.minY
+    return app.otherElements.containing(.button, identifier: "Next keyboard").allElementsBoundByIndex
+      .filter { $0.frame.minY > top }.min { $0.frame.minY < $1.frame.minY } ?? system
+  }
   @MainActor func dismissSearchKeyboard(
     _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
   ) {
-    if app.keyboards.firstMatch.exists {
+    if searchKeyboard(app).exists {
       app.textFields["global-search-field"].firstMatch.typeText("\n")
     }
     assertSearchKeyboardDismissed(app, file: file, line: line)
@@ -13,15 +24,17 @@ extension JukeboxUITests {
   @MainActor func assertSearchKeyboardDismissed(
     _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
   ) {
+    let switchKey = app.buttons["Next keyboard"].firstMatch
     XCTAssertTrue(
-      app.keyboards.firstMatch.waitForNonExistence(timeout: 3),
+      app.keyboards.firstMatch.waitForNonExistence(timeout: 3)
+        && (!switchKey.exists || switchKey.waitForNonExistence(timeout: 3)),
       "Search keyboard remained visible", file: file, line: line)
   }
   @MainActor func tapVisibleSearchGap(
     _ app: XCUIApplication, anchor: XCUIElement, trailing: Bool = false
   ) {
     let collection = app.scrollViews["music-collection"]
-    let keyboard = app.keyboards.firstMatch
+    let keyboard = searchKeyboard(app, wait: true)
     let field = app.textFields["global-search-field"].firstMatch
     let controls = app.otherElements["search-browse-controls"].firstMatch
     func usable(_ rect: CGRect) -> Bool {
@@ -912,13 +925,13 @@ extension JukeboxUITests {
     XCTAssertTrue(searchSurface.exists)
     XCTAssertGreaterThanOrEqual(searchSurface.frame.height + 1e-9, 44)
     search.typeText("Mira Sol")
-    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
     capture("search-dark-large-keyboard", app: app, screen: true)
     let clear = app.buttons["Clear search"]
     XCTAssertTrue(clear.isHittable)
     XCTAssertGreaterThanOrEqual(clear.frame.height + 1e-9, 44)
     clear.tap()
-    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
     dismissSearchKeyboard(app)
     capture("search-center-dark-large-tabs", app: app, screen: true)
     let close = app.tabBars.buttons["Home"]
@@ -937,6 +950,10 @@ extension JukeboxUITests {
     XCTAssertTrue(currentRow.exists)
     closePlayerQueue(app)
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
+    XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 3))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    app.scrollViews.firstMatch.swipeDown()
+    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
     let accounts = app.buttons["Accounts"].firstMatch
     XCTAssertTrue(accounts.isHittable)
     XCTAssertGreaterThanOrEqual(accounts.frame.height + 1e-9, 44)
@@ -944,9 +961,6 @@ extension JukeboxUITests {
     app.buttons["Connection details"].tap()
     XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 3))
     app.buttons["Done"].tap()
-    app.navigationBars.buttons["Back"].firstMatch.tap()
-    app.scrollViews.firstMatch.swipeDown()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
     XCTAssertEqual(toggle.label, "Play")
   }

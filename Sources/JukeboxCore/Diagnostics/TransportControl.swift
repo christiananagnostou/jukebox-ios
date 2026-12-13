@@ -50,6 +50,8 @@ enum TransportControlLaunch {
           || options == ["--long-album", "--appearance-light"]
           || options == ["--long-album", "--appearance-dark"]
           || options == ["--large-text", "--appearance-dark"]
+          || options == ["--slow-catalog"]
+          || options == ["--slow-catalog", "--large-text", "--appearance-dark"]
           || options == ["--paused-album"]
           || options == ["--read-only-mix"]
           || options == ["--quick-connect-fixture"]

@@ -66,6 +66,34 @@ final class JukeboxUITests: XCTestCase {
     attachment.lifetime = .keepAlways
     add(attachment)
   }
+  @MainActor func loadingFrame(
+    _ element: XCUIElement, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> CGRect {
+    var reserved: CGRect?
+    let visible = NSPredicate { _, _ in
+      MainActor.assumeIsolated {
+        guard let frame = try? element.snapshot().frame, !frame.isEmpty else { return false }
+        reserved = frame
+        return true
+      }
+    }
+    if !visible.evaluate(with: nil) {
+      let ready = XCTNSPredicateExpectation(predicate: visible, object: nil)
+      _ = XCTWaiter.wait(for: [ready], timeout: timeout)
+    }
+    return try XCTUnwrap(reserved, "Loading state had no visible frame", file: file, line: line)
+  }
+  @MainActor func waitForToolbarButton(
+    _ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval
+  ) -> Bool {
+    let ready = NSPredicate { _, _ in
+      guard button.exists else { return false }
+      let frame = button.frame
+      return frame.width >= 44 && frame.height >= 44 && app.frame.contains(frame) && button.isHittable
+    }
+    let visible = XCTNSPredicateExpectation(predicate: ready, object: nil)
+    return XCTWaiter.wait(for: [visible], timeout: timeout) == .completed
+  }
   @MainActor func tapVisible(
     _ element: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, line: UInt = #line
@@ -146,8 +174,7 @@ final class JukeboxUITests: XCTestCase {
 
   @MainActor func openPlayerQueue(_ app: XCUIApplication) {
     app.buttons["Open now playing"].tap()
-    let queue = app.buttons["player-queue"]
-    XCTAssertTrue(queue.waitForExistence(timeout: 3))
+    let queue = revealPlayerControls(app).queue
     XCTAssertGreaterThanOrEqual(queue.frame.height + 1e-9, 44)
     queue.tap()
   }
@@ -205,6 +232,10 @@ final class JukeboxUITests: XCTestCase {
       context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
     }
     return rgba.prefix(3).map(Int.init)
+  }
+
+  var slowCatalogArguments: [String] {
+    ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--slow-catalog"]
   }
 
   @MainActor func launchMutedPlaylistFixture(

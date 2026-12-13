@@ -122,19 +122,20 @@ extension JukeboxUITests {
     ) { _ in }
   }
   @MainActor func testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable() throws {
+    continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--slow-catalog"]
+    app.launchArguments = slowCatalogArguments
     app.launch()
+    defer { app.terminate() }
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let playlist = app.buttons["playlist-fixture-playlist-morning"]
     XCTAssertTrue(playlist.waitForExistence(timeout: 12))
     playlist.tap()
     let loading = app.descendants(matching: .any)["playlist-detail-loading"].firstMatch
-    XCTAssertTrue(loading.waitForExistence(timeout: 3))
-    let reserved = loading.frame
-    XCTAssertTrue(app.buttons["playlist-actions"].isHittable)
+    let reserved = try loadingFrame(loading, timeout: 3)
     capture("playlist-songs-loading", app: app)
+    XCTAssertTrue(app.buttons["playlist-actions"].isHittable)
     let first = app.buttons["playlist-track-1"]
     let repeatRow = app.buttons["playlist-track-3"]
     XCTAssertTrue(repeatRow.waitForExistence(timeout: 10))

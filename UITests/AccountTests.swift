@@ -24,18 +24,15 @@ extension JukeboxUITests {
       XCTAssertTrue(tab.isSelected)
     }
   }
-  @MainActor private func openAccountAction(_ title: String, in app: XCUIApplication) {
-    let accounts = app.descendants(matching: .any).matching(identifier: "Accounts").firstMatch
+  @MainActor private func openAccountAction(
+    _ title: String, in app: XCUIApplication, timeout: TimeInterval = 8
+  ) {
+    let accounts = app.buttons["Accounts"]
     let action = app.buttons[title]
-    XCTAssertTrue(accounts.waitForExistence(timeout: 8))
-    for _ in 0..<2 {
-      accounts.tap()
-      if action.waitForExistence(timeout: 5) {
-        action.tap()
-        return
-      }
-    }
-    XCTFail("The Accounts menu did not present \(title)")
+    XCTAssertTrue(waitForToolbarButton(accounts, in: app, timeout: timeout))
+    accounts.tap()
+    XCTAssertTrue(action.waitForExistence(timeout: 5), "The Accounts menu did not present \(title)")
+    action.tap()
   }
   @MainActor private func checkForwardField(_ field: XCUIElement, arrow: XCUIElement) {
     let input = field.frame
@@ -86,10 +83,7 @@ extension JukeboxUITests {
     start.tap()
     XCTAssertTrue(code.waitForExistence(timeout: 5))
     XCTAssertEqual(code.value as? String, "1 2 0 0 0 2")
-    let accounts = app.descendants(matching: .any).matching(identifier: "Accounts").firstMatch
-    XCTAssertTrue(accounts.waitForExistence(timeout: 22))
-    XCTAssertTrue(accounts.isHittable)
-    openAccountAction("Quick Connect", in: app)
+    openAccountAction("Quick Connect", in: app, timeout: 22)
     let field = app.textFields["quick-connect-input"]
     let approve = app.buttons["quick-connect-submit"]
     XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -116,7 +110,7 @@ extension JukeboxUITests {
     approve.tap()
     XCTAssertTrue(success.waitForExistence(timeout: 5))
     app.buttons["Done"].tap()
-    XCTAssertTrue(accounts.waitForExistence(timeout: 5))
+    XCTAssertTrue(waitForToolbarButton(app.buttons["Accounts"], in: app, timeout: 5))
   }
   @MainActor private func openPasswordFixture(in app: XCUIApplication) async throws -> String {
     app.launchArguments = [
@@ -247,9 +241,7 @@ extension JukeboxUITests {
     in app: XCUIApplication, server: String,
     file: StaticString = #filePath, line: UInt = #line
   ) {
-    let accounts = app.descendants(matching: .any).matching(identifier: "Accounts").firstMatch
-    XCTAssertTrue(accounts.waitForExistence(timeout: 10), file: file, line: line)
-    openAccountAction("Connection details", in: app)
+    openAccountAction("Connection details", in: app, timeout: 10)
     XCTAssertEqual(
       app.staticTexts["connection-username"].label, "Demo listener", file: file, line: line)
     XCTAssertEqual(
@@ -345,8 +337,8 @@ extension JukeboxUITests {
     app.launch()
     defer { app.terminate() }
     let opening = app.descendants(matching: .any).matching(identifier: "account-opening").firstMatch
-    XCTAssertTrue(opening.waitForExistence(timeout: 4))
-    XCTAssertGreaterThan(opening.frame.height, app.frame.height * 0.70)
+    let reserved = try loadingFrame(opening, timeout: 4)
+    XCTAssertGreaterThan(reserved.height, app.frame.height * 0.70)
     capture("account-opening", app: app)
     XCTAssertFalse(app.textFields["sign-in-server"].exists)
     let retry = app.buttons["Try again"]

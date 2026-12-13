@@ -263,8 +263,7 @@ extension JukeboxUITests {
         XCTAssertTrue(selectedLibrary.waitForNonExistence(timeout: 3))
         XCTAssertEqual(field.value as? String, query)
         XCTAssertEqual(library.value as? String, root)
-        field.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+        if !searchKeyboard(app).exists { field.tap() }
         tapVisibleSearchGap(app, anchor: empty)
         assertSearchKeyboardDismissed(app)
         XCTAssertEqual(field.value as? String, query)

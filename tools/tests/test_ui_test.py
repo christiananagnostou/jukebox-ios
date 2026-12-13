@@ -91,8 +91,9 @@ class SimulatorTests(unittest.TestCase):
     def test_ci_shards_preserve_the_entire_local_run_once(self):
         local = selected_tests(["opening", "library", "media", "player"])
         self.assertCountEqual(local, [name for cases in CI_SUITES.values() for name in cases])
-        self.assertGreaterEqual(len(local), 32)
-        self.assertIn("testRootHeaderNativeEdgesAndMenus", local)
+        self.assertGreaterEqual(len(local), 33)
+        self.assertIn("testRootHeaderNativeEdgesAndMenus", selected_tests(["library"]))
+        self.assertIn("testSearchDarkLargeFocusAndOrigin", local)
         self.assertIn("testOverflowTextMotionLifecycleAndStableActions", local)
 
     def test_focused_fixtures_do_not_admit_special_device_checks(self):

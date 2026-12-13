@@ -12,8 +12,8 @@ from uuid import UUID, uuid4
 from tools.add_source import ROOT
 
 
+HEADER_MENUS = "testRootHeaderNativeEdgesAndMenus"
 LIBRARY_CONTROLS = (
-    "testRootHeaderNativeEdgesAndMenus",
     "testOverflowTextMotionLifecycleAndStableActions",
     "testReleaseYearsSharedRangeAllAndArtistExclusion",
     "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
@@ -24,6 +24,7 @@ COLLECTIONS = (
 )
 CI_SUITES = {
     "opening": (
+        HEADER_MENUS,
         "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
         "testQuickConnectSignInCancellationAndDeviceApproval",
         "testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable",
@@ -48,6 +49,7 @@ CI_SUITES = {
         "testLyricsFollowAndBrowseIndependently",
         "testShortLandscapePlayerControlsAndReturn",
         "testLargeTextPlayerAndMiniPlayer",
+        "testSearchDarkLargeFocusAndOrigin",
         "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
     ),
     "viewers": (
@@ -63,7 +65,7 @@ CI_SUITES = {
 
 SUITES = {
     **CI_SUITES,
-    "library": LIBRARY_CONTROLS + CI_SUITES["timeline"],
+    "library": (HEADER_MENUS,) + LIBRARY_CONTROLS + CI_SUITES["timeline"],
     "media": COLLECTIONS + CI_SUITES["viewers"],
 }
 SPECIAL = {

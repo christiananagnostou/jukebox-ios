@@ -395,7 +395,7 @@ extension JukeboxUITests {
     let recursive = app.switches["Include subfolders"].firstMatch
     XCTAssertTrue(recursive.waitForExistence(timeout: 4))
     XCTAssertEqual(recursive.value as? String, "0")
-    tapVisible(recursive, in: app, trailingSwitch: true)
+    recursive.switches.firstMatch.tap()
     XCTAssertTrue(
       game.waitForExistence(timeout: 5),
       "Include subfolders value \(recursive.value as? String ?? "unknown")")

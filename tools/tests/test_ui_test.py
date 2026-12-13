@@ -1,7 +1,9 @@
 import unittest
 from uuid import uuid4
 
-from tools.ui_test import SUITES, ROOT, destination, diagnostic, selected_tests, diagnostic_lines, verify
+from tools.ui_test import (
+    CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, selected_tests, verify,
+)
 from tools.add_source import PROJECT, source_membership
 
 
@@ -68,3 +70,15 @@ class SimulatorTests(unittest.TestCase):
         for names in SUITES.values():
             for name in names:
                 self.assertEqual(source.count(f"func {name}("), 1, name)
+
+    def test_ci_shards_preserve_the_entire_local_run_once(self):
+        local = selected_tests(["opening", "library", "media", "player"])
+        self.assertCountEqual(local, [name for cases in CI_SUITES.values() for name in cases])
+        self.assertGreaterEqual(len(local), 30)
+
+    def test_focused_fixtures_do_not_admit_special_device_checks(self):
+        extra = "testHomeReordersHidesAndRestoresSixSections"
+        self.assertEqual(selected_tests([extra]), [extra])
+        for name in SPECIAL:
+            with self.assertRaises(ValueError):
+                selected_tests([name])

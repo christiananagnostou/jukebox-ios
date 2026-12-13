@@ -2,13 +2,25 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
+import time
 from uuid import UUID, uuid4
 
-ROOT = Path(__file__).resolve().parent.parent
-SUITES = {
+from tools.add_source import ROOT
+
+
+LIBRARY_CONTROLS = (
+    "testReleaseYearsSharedRangeAllAndArtistExclusion",
+    "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
+)
+COLLECTIONS = (
+    "testGameCollectionHasSeparateSearchAndFormatViews",
+    "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches",
+)
+CI_SUITES = {
     "opening": (
         "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
         "testQuickConnectSignInCancellationAndDeviceApproval",
@@ -18,10 +30,9 @@ SUITES = {
         "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
         "testMusicSearchLinksAndPersistentPlayer",
     ),
-    "library": (
-        "testReleaseYearsSharedRangeAllAndArtistExclusion",
+    "browsing": LIBRARY_CONTROLS + COLLECTIONS,
+    "timeline": (
         "testOverviewScrubsAcrossGapsWithoutChangingZoom",
-        "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
         "testLibraryTimelineControlsStayAboveTheMiniPlayer",
         "testTimelineReturnsToTheSameScrolledAlbumList",
         "testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight",
@@ -37,11 +48,9 @@ SUITES = {
         "testLargeTextPlayerAndMiniPlayer",
         "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
     ),
-    "media": (
+    "viewers": (
         "testDismissAndRestoreMiniPlayerAcrossMedia",
-        "testGameCollectionHasSeparateSearchAndFormatViews",
         "testMediaOverviewNarrowsLibraryAndChangesFavorite",
-        "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches",
         "testMovieStartsAndReturnsToMusic",
         "testPhotoPagingAndGamesFolderChoice",
         "testPDFReaderFollowsPageNavigation",
@@ -50,8 +59,25 @@ SUITES = {
 }
 
 
+SUITES = {
+    **CI_SUITES,
+    "library": LIBRARY_CONTROLS + CI_SUITES["timeline"],
+    "media": COLLECTIONS + CI_SUITES["viewers"],
+}
+SPECIAL = {
+    "testColdSavedQueueResumeMeasurements", "testQuickConnectSignsInAndOutOfAnIsolatedLiveAccount",
+    "testGuestReduceMotionPlayerInputAndRestoration", "testLongLibraryListScrollingPerformance",
+    "testTabletDarkLargeArtworkPlayer", "testTabletGlobalSearchAlbumPlayer",
+}
+
+
+def simulator_cases():
+    return {name for path in (ROOT / "UITests").glob("*.swift")
+            for name in re.findall(r"\bfunc (test\w+)\(\)", path.read_text())} - SPECIAL
+
+
 def selected_tests(names):
-    available = {case: (case,) for suite in SUITES.values() for case in suite}
+    available = {case: (case,) for case in simulator_cases()}
     available.update(SUITES)
     unknown = set(names) - available.keys()
     if unknown:
@@ -121,44 +147,74 @@ def diagnostic_lines(lines):
             remaining -= 1
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
-    parser.add_argument("checks", nargs="+", help="Suite (" + ", ".join(SUITES) + ") or a case in one of those suites")
-    parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
-    parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
-    parser.add_argument("--derived-data", type=Path, default=ROOT / ".build" / "ui")
-    args = parser.parse_args()
-    if args.jobs < 1:
-        parser.error("--jobs must be positive")
-    try:
-        tests = selected_tests(args.checks)
-    except ValueError as error:
-        parser.error(str(error))
-    devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
-    udid = destination(devices, args.simulator)
-    derived = args.derived_data.resolve()
-    derived.mkdir(exist_ok=True, parents=True)
-    result = derived / f"Checks-{uuid4().hex[:10]}.xcresult"
-    print(f"Running {len(tests)} checks. Results in {result}", flush=True)
-    subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
-    command = [
-        "xcodebuild", "test", "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox",
-        "-configuration", "Debug", "-destination", f"platform=iOS Simulator,id={udid}",
-        "-derivedDataPath", str(derived), "-jobs", str(args.jobs), "-parallel-testing-enabled", "NO",
-        "-collect-test-diagnostics", "never", "-resultBundlePath", str(result),
-        "CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "COMPILER_INDEX_STORE_ENABLE=NO",
-        "SWIFT_OPTIMIZATION_LEVEL=-Onone",
-        *(f"-only-testing:JukeboxUITests/JukeboxUITests/{name}" for name in tests),
-    ]
+def xcode(command):
     with subprocess.Popen(
-        command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        ["xcodebuild", *command], cwd=ROOT, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, errors="replace",
     ) as process:
         for line in diagnostic_lines(process.stdout):
             print(line, flush=True)
     if process.returncode:
-        raise SystemExit(f"Xcode failed with status {process.returncode}. Details in {result}")
+        raise SystemExit(f"Xcode failed with status {process.returncode}")
+
+
+def build_settings(derived, jobs):
+    return [
+        "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox", "-configuration", "Debug",
+        "-derivedDataPath", str(derived), "-jobs", str(jobs),
+        "CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "COMPILER_INDEX_STORE_ENABLE=NO",
+        "SWIFT_OPTIMIZATION_LEVEL=-Onone", "DEBUG_INFORMATION_FORMAT=dwarf",
+    ]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
+    parser.add_argument("checks", nargs="*", help="Suite (" + ", ".join(SUITES) + ") or fixture case")
+    parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
+    parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
+    parser.add_argument("--derived-data", type=Path, default=ROOT / ".build" / "ui")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--list", action="store_true", help="Show runnable fixture checks")
+    modes.add_argument("--build-only", action="store_true", help="Build for the host simulator architecture")
+    modes.add_argument("--xctestrun", type=Path, help="Run the supplied build without recompiling")
+    args = parser.parse_args()
+    if args.list:
+        print("\n".join(sorted(simulator_cases())))
+        return
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if args.build_only and (args.checks or args.simulator):
+        parser.error("--build-only does not run tests")
+    if not args.build_only and not args.checks:
+        parser.error("Choose at least one suite or fixture case")
+    try:
+        tests = selected_tests(args.checks)
+    except ValueError as error:
+        parser.error(str(error))
+    derived = args.derived_data.resolve()
+    derived.mkdir(exist_ok=True, parents=True)
+    if args.xctestrun:
+        command = ["test-without-building", "-xctestrun", str(args.xctestrun.resolve(strict=True))]
+    else:
+        subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
+        settings = build_settings(derived, args.jobs)
+        if args.build_only:
+            xcode(["build-for-testing", *settings, "-destination", "generic/platform=iOS Simulator",
+                   f"ARCHS={platform.machine()}"])
+            return
+        command = ["test", *settings]
+    devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
+    udid = destination(devices, args.simulator)
+    result = derived / f"Checks-{uuid4().hex[:10]}.xcresult"
+    print(f"Running {len(tests)} simulator test(s). Results in {result}", flush=True)
+    start = time.monotonic()
+    xcode([
+        *command, "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
+        "-collect-test-diagnostics", "never", "-resultBundlePath", str(result),
+        *(f"-only-testing:JukeboxUITests/JukeboxUITests/{name}" for name in tests),
+    ])
     verify(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)), tests)
-    print(f"All {len(tests)} simulator checks passed.")
+    print(f"All {len(tests)} simulator checks passed in {time.monotonic() - start:.1f}s.")
 
 
 if __name__ == "__main__":

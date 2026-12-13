@@ -5,6 +5,8 @@ on:
     paths:
       - 'App/**'
       - 'Sources/JukeboxCore/**'
+      - 'Tests/JukeboxCoreTests/Fixtures/**'
+      - 'tools/add_source.py'
       - 'tools/ui_test.py'
       - 'tools/prepare.py'
       - 'UITests/**'
@@ -20,16 +22,50 @@ permissions:
   contents: read
 
 jobs:
-  simulator:
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [opening, library, media, player]
+  build:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 18
+    outputs:
+      groups: ${{ steps.build.outputs.groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Build the simulator apps once
+        id: build
+        run: |
+          python3 -B -m tools.ui_test --build-only --derived-data "$RUNNER_TEMP/Jukebox"
+          python3 -B -c 'from tools.ui_test import CI_SUITES; import json; print("groups=" + json.dumps(list(CI_SUITES)))' >> "$GITHUB_OUTPUT"
+          cd "$RUNNER_TEMP/Jukebox/Build/Products"
+          tar -cf "$RUNNER_TEMP/NativeTests.tar" *.xctestrun Debug-iphonesimulator/*.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iphone-tests
+          path: ${{ runner.temp }}/NativeTests.tar
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  simulator:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.build.outputs.groups) }}
+    runs-on: xcode-27
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: iphone-tests
+          path: ${{ runner.temp }}
       - name: Verify ${{ matrix.suite }}
-        run: python3 -B -m tools.ui_test ${{ matrix.suite }} --derived-data "$RUNNER_TEMP/Jukebox"
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          mkdir "$RUNNER_TEMP/Products"
+          tar -xf "$RUNNER_TEMP/NativeTests.tar" -C "$RUNNER_TEMP/Products"
+          python3 -B -m tools.ui_test "$SUITE" --xctestrun "$RUNNER_TEMP"/Products/*.xctestrun

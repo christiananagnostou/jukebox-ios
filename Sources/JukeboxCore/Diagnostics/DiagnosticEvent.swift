@@ -29,7 +29,7 @@ enum DiagnosticResponseRejection: String, Sendable {
     changedPrefix
 }
 enum DiagnosticAction: String, Sendable {
-  case play, selection, next, previous, seek, retry, quality
+  case play, selection, next, seek, retry
 }
 enum DiagnosticStage: String, Codable, Sendable {
   case launch, command, detail, metadata, playbackInfo, artwork, authentication, identity,
@@ -51,7 +51,7 @@ enum DiagnosticOutcome: String, Sendable {
     reset
 }
 enum DiagnosticReason: String, Sendable {
-  case none, userPause, superseded, accountRetired, rootRetired, stop, deadline, taskCancelled
+  case none, userPause, superseded, accountRetired, rootRetired, deadline, taskCancelled
   case sourceRetired
 }
 enum DiagnosticSource: String, Sendable {

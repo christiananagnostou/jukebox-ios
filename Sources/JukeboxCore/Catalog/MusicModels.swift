@@ -128,7 +128,6 @@ struct MusicDetails: Codable, Hashable, Sendable {
         MusicProviderLink(title: $0.title, url: $0.url)
       })
   }
-  var hasContent: Bool { hasContent(for: "MusicAlbum") }
 }
 struct MusicTechnicalInfo: Hashable, Sendable {
   let codec: String?

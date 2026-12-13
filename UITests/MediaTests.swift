@@ -2,19 +2,26 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  @MainActor private func edgeBack(_ app: XCUIApplication) {
+  @MainActor private func edgeBack(
+    _ app: XCUIApplication, returningTo destination: XCUIElement,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.45))
     start.press(
       forDuration: 0.08,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
       withVelocity: .fast, thenHoldForDuration: 0.08)
+    XCTAssertTrue(
+      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      "Back did not reach \(destination.identifier)", file: file, line: line)
   }
 
   @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(
-      picker.waitForExistence(timeout: 20), "Cold launch did not reach the media picker")
-    picker.tap()
+      picker.wait(for: \.isHittable, toEqual: true, timeout: 20),
+      "Media picker unavailable before choosing \(title)")
+    tapVisible(picker, in: app)
     let choice = app.buttons["media-" + title]
     XCTAssertTrue(choice.waitForExistence(timeout: 3))
     if title == "Books", app.tabBars.buttons["Search"].isSelected {
@@ -132,11 +139,10 @@ extension JukeboxUITests {
     let coast = app.buttons["media-folder-shore"]
     XCTAssertTrue(coast.waitForExistence(timeout: 4))
     coast.tap()
+    XCTAssertTrue(coast.waitForNonExistence(timeout: 4))
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
-    edgeBack(app)
-    XCTAssertTrue(coast.waitForExistence(timeout: 4))
-    edgeBack(app)
-    XCTAssertTrue(trips.waitForExistence(timeout: 4))
+    edgeBack(app, returningTo: coast)
+    edgeBack(app, returningTo: trips)
     chooseMediaLayout("Grid", in: app)
     library.tap()
     let scans = app.buttons["Scans"].firstMatch
@@ -253,11 +259,10 @@ extension JukeboxUITests {
     let picker = app.buttons["media-picker"]
     let control = app.buttons["media-layout"]
     XCTAssertTrue(
-      picker.wait(for: \.isHittable, toEqual: true, timeout: 5),
-      "Library root unavailable before choosing \(choice)", file: file, line: line)
-    XCTAssertTrue(
       control.wait(for: \.isHittable, toEqual: true, timeout: 5),
       "Layout control unavailable for \(choice)", file: file, line: line)
+    XCTAssertTrue(
+      picker.isHittable, "Library root unavailable before choosing \(choice)", file: file, line: line)
     tapVisible(control, in: app, file: file, line: line)
     let option = app.buttons[choice].firstMatch
     XCTAssertTrue(
@@ -348,10 +353,8 @@ extension JukeboxUITests {
     XCTAssertTrue(watched.wait(for: \.label, toEqual: "Mark watched", timeout: 4))
     favorite.tap()
     XCTAssertTrue(favorite.wait(for: \.label, toEqual: "Add to favorites", timeout: 4))
-    edgeBack(app)
-    XCTAssertTrue(result.waitForExistence(timeout: 4))
-    edgeBack(app)
-    XCTAssertTrue(year.waitForExistence(timeout: 4))
+    edgeBack(app, returningTo: result)
+    edgeBack(app, returningTo: year)
     chooseMediaLayout("List", in: app)
     capture("movie-list", app: app)
     result.tap()
@@ -395,11 +398,15 @@ extension JukeboxUITests {
     let recursive = app.switches["Include subfolders"].firstMatch
     XCTAssertTrue(recursive.waitForExistence(timeout: 4))
     XCTAssertEqual(recursive.value as? String, "0")
-    tapVisible(recursive, in: app, trailingSwitch: true)
-    XCTAssertTrue(
-      game.waitForExistence(timeout: 5),
-      "Include subfolders value \(recursive.value as? String ?? "unknown")")
-    XCTAssertEqual(recursive.value as? String, "1")
+    let control = recursive.switches.firstMatch
+    XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let thumb = control.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.5))
+    let on = control.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.5))
+    thumb.press(forDuration: 0.15, thenDragTo: on, withVelocity: .slow, thenHoldForDuration: 0.1)
+    let enabled = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == '1'"), object: recursive)
+    XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+    XCTAssertTrue(game.waitForExistence(timeout: 5))
     game.tap()
     let close = app.buttons["game-close"]
     XCTAssertTrue(close.waitForExistence(timeout: 5))

@@ -115,7 +115,7 @@ struct JellyfinAuthentication: Sendable {
   }
 
   func quickConnect(
-    pollInterval: Duration = .seconds(5), lifetime: Duration = .seconds(600),
+    pollInterval: Duration, lifetime: Duration = .seconds(600),
     showCode: @MainActor @Sendable (QuickConnectCode) -> Void
   ) async throws -> (Connection, String) {
     let info = try await serverInfo()

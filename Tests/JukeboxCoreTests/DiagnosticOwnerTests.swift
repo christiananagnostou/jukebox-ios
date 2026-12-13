@@ -3,17 +3,16 @@ import XCTest
 
 @testable import JukeboxCore
 
-@MainActor final class DiagnosticOwnerTests: XCTestCase {
+@MainActor final class DiagnosticOwnerTests: XCTestCase, StoreTestSupport {
   func testFailureCopyKeepsNativeEvidenceAfterContextRetirementAndAddsAcceptedClock() async throws {
     let recorder = DiagnosticRecorder()
     let context = try XCTUnwrap(
       DiagnosticSession(sink: recorder.append).begin(.play, quality: .high))
-    let (directory, storage, vault, driver) = try StoreTests().context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "invented")
     await store.enterFixture(service: ControlledCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))
-    try await StoreTests().wait { store.playing }
+    try await wait { store.playing }
     let occurrence = try XCTUnwrap(store.current?.id)
     driver.onEvent?(.position(occurrence, 12))
     var detail = ConnectionStepError(step: .playbackAudio, error: PlaybackProblem.stalled)
@@ -36,8 +35,7 @@ import XCTest
   }
   func testActualStoreRetrySuccessCopyAndClockPublicationsShareOnlyAnonymousFacts() async throws {
     let recorder = DiagnosticRecorder()
-    let (directory, storage, vault, driver) = try StoreTests().context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "invented-private-installation",
       diagnostics: DiagnosticSession(sink: recorder.append))
@@ -50,7 +48,7 @@ import XCTest
         NSLocalizedDescriptionKey: "private-title-account-root",
       ])
     store.playSelection(selection)
-    try await StoreTests().wait { store.phase == .failed }
+    try await wait { store.phase == .failed }
     let failure = try XCTUnwrap(store.lastPlaybackFailure)
     let report = try XCTUnwrap(store.playbackFailureReport(id: failure.id, appVersion: "0.1(10)"))
     XCTAssertTrue(report.contains("JBX v=1"))
@@ -58,7 +56,7 @@ import XCTest
     let failedAction = try XCTUnwrap(recorder.records.first?.action)
     driver.startError = nil
     store.play()
-    try await StoreTests().wait { store.playing }
+    try await wait { store.playing }
     let retry = try XCTUnwrap(
       recorder.records.last { $0.actionKind == .retry && $0.facts.outcome == .accepted })
     XCTAssertNotEqual(retry.action, failedAction)
@@ -85,14 +83,13 @@ import XCTest
   }
   func testBoundSeekAcknowledgementHasOwnActionAndSupersessionCancelsOnlyPriorSeek() async throws {
     let recorder = DiagnosticRecorder()
-    let (directory, storage, vault, driver) = try StoreTests().context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "invented",
       diagnostics: DiagnosticSession(sink: recorder.append))
     await store.enterFixture(service: ControlledCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))
-    try await StoreTests().wait { store.playing }
+    try await wait { store.playing }
     store.seek(4)
     store.seek(2)
     let latest = try XCTUnwrap(recorder.records.last?.action)

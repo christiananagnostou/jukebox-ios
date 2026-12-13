@@ -129,14 +129,14 @@ final class QuickConnectTests: XCTestCase {
     var auth = JellyfinAuthentication(
       server: try ServerAddress("http://music.invalid"), deviceID: "device", transport: http)
     do {
-      _ = try await auth.quickConnect { _ in XCTFail() }
+      _ = try await auth.quickConnect(pollInterval: .zero) { _ in XCTFail() }
       XCTFail()
     } catch { XCTAssertEqual(error as? ClientError, .secureConnectionRequired) }
     let rejected = await http.paths
     XCTAssertTrue(rejected.isEmpty)
     auth = JellyfinAuthentication(server: server, deviceID: "device", transport: http)
     do {
-      _ = try await auth.quickConnect { _ in XCTFail() }
+      _ = try await auth.quickConnect(pollInterval: .zero) { _ in XCTFail() }
       XCTFail()
     } catch { XCTAssertEqual(error as? ClientError, .invalidResponse) }
     let paths = await http.paths
@@ -185,7 +185,9 @@ final class QuickConnectTests: XCTestCase {
       factory: {
         try JellyfinClient(connection: $0, token: $1, deviceID: "device", transport: http)
       })
-    try await store.signInWithQuickConnect(server: server) { XCTAssertEqual($0.digits, "012345") }
+    try await store.signInWithQuickConnect(server: server, pollInterval: .zero) {
+      XCTAssertEqual($0.digits, "012345")
+    }
     let account = try XCTUnwrap(store.active)
     let connections = try await storage.connections()
     let stored = await vault.read(account: account.id)

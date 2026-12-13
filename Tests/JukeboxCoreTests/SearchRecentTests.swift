@@ -112,7 +112,7 @@ private actor RecentArtistHTTP: HTTPTransport {
   }
 }
 
-@MainActor final class SearchRecentTests: XCTestCase {
+@MainActor final class SearchRecentTests: XCTestCase, StoreTestSupport {
   private func settle(_ condition: () async -> Bool) async throws {
     let deadline = ContinuousClock.now + .seconds(2)
     while !(await condition()) {
@@ -121,8 +121,7 @@ private actor RecentArtistHTTP: HTTPTransport {
     }
   }
   func testDiskHistoryIsBoundedScopedOrderedPrivateAndLeaseOwned() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let account = String(repeating: "a", count: 64)
     let other = String(repeating: "b", count: 64)
     let storage = try LibraryStorage(directory: directory)
@@ -175,8 +174,7 @@ private actor RecentArtistHTTP: HTTPTransport {
     XCTAssertNil(RecentSearchIdentity(library: "../private", category: .songs, id: "audio"))
   }
   func testHistoryRejectsMalformedOversizedAndLinkedPayloads() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let account = String(repeating: "c", count: 64)
     let lease = await storage.lease(account: account)
@@ -202,10 +200,9 @@ private actor RecentArtistHTTP: HTTPTransport {
   func testStoreRecordsOnlyAcceptedSearchSelectionsAndRestoresTypedRecentsWithoutPlayback()
     async throws
   {
-    let context = try StoreTests().context()
-    defer { try? FileManager.default.removeItem(at: context.0) }
+    let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(
-      storage: context.1, vault: context.2, driver: context.3, deviceID: "invented")
+      storage: storage, vault: vault, driver: driver, deviceID: "invented")
     let api = RecentCatalog()
     await store.enterFixture(service: api)
     let parent = try XCTUnwrap(store.browser)
@@ -258,7 +255,7 @@ private actor RecentArtistHTTP: HTTPTransport {
     XCTAssertEqual(restored.searchRecents.map(\.id), [album.id, artist.id])
     XCTAssertFalse(store.playbackRequested)
     XCTAssertTrue(store.queue.entries.isEmpty)
-    XCTAssertEqual(context.3.starts, 0)
+    XCTAssertEqual(driver.starts, 0)
     let queries = await api.queries.filter { !$0.ids.isEmpty }
     XCTAssertTrue(queries.allSatisfy { $0.search.isEmpty && $0.ids.count <= 20 })
     XCTAssertFalse(queries.contains { $0.category == .artists })

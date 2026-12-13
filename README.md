@@ -26,7 +26,7 @@ You can also choose a folder in Files. For a network drive, open **Files → Bro
 2. Open `Jukebox.xcodeproj` and select the **Jukebox** scheme. For a physical device, select your development team and a bundle identifier you can sign.
 3. Run the app. Enter your Jellyfin server’s HTTPS address, including any base path, and tap the arrow beside it or press **Continue** on the keyboard. You can also choose **Try invented music** to explore the demo.
 
-Open **Accounts → Connection details** for the current username, server address, Jellyfin version when available, and selected Music library. Each saved account shows its server address. Tap a saved account to inspect it, then choose **Switch to this account** or **Remove from this iPhone** (or iPad). Removal clears that connection’s saved sign-in, queue and preferences on this device. The Jellyfin user and server library stay intact. On the Connect screen, the information button opens these details offline.
+Open **Accounts → Connection details** for the current username, server address, Jellyfin version when available, and selected Music library. Accounts with the same username show a server label to distinguish them. Tap a saved account to inspect it, then choose **Switch to this account** or **Remove from this iPhone** (or iPad). Removal clears that connection’s saved sign-in, queue and preferences on this device. The Jellyfin user and server library stay intact. On the Connect screen, the information button opens these details offline.
 
 For your first device, choose **Use username and password** and enter your Jellyfin credentials. Jukebox takes you directly to the password screen when the server has sign-in codes turned off.
 
@@ -42,7 +42,7 @@ Home opens while Jellyfin checks the saved queue. Your saved song stays paused a
 
 In Library, choose Albums or Artists and open the **Library view** menu next to the category tabs. It offers Grid, List and Timeline.
 
-**Timeline** places every album on one horizontal release calendar. Drag across the overview to jump to a year with releases. Taller bars mean more albums. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Use the arrows to skip to the next year with releases. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. Choose **Favorites only** in the view menu to narrow the timeline. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
+**Timeline** places every album on one horizontal release calendar. Drag across the overview to jump to a year with releases. Taller bars mean more albums. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Open **Timeline controls (…)** to jump between release years or zoom. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. Open **Filter** to choose Favorites, a decade, a specific year or a custom range. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
 
 ## Playing next
 
@@ -66,7 +66,18 @@ For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fi
 
 For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
 
-GitHub Actions runs the Core suite on macOS for pull requests and pushes to `main`. Native UI checks run on an iPhone simulator. Run `python3 -B -m tools.ui_test opening library media player` to build once and exercise all four suites. For a focused run, pass a single suite or a registered test name such as `testAudiobookPauseSkipAndResume`. On a memory-constrained Mac, add `--jobs 1`. Add `--simulator` with a simulator UUID to reuse a specific device. Run `swift test --jobs 1` locally and `python3 -B -m tools.add_source --check` to check Xcode source membership. The JukeboxUITests target exercises the native interface with invented music.
+Run these commands from the repository root on a Mac. No phone or server account is needed.
+
+| What to check | Command |
+| --- | --- |
+| One Core area (or a single test name) | `python3 -B -m tools.core MediaCatalogTests` |
+| All Core tests | `python3 -B -m tools.core` |
+| One simulator journey | `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume` |
+| List selectable simulator cases | `python3 -B -m tools.ui_test --list` |
+| Full CI simulator selection | `python3 -B -m tools.ui_test opening library media player` |
+| Repository checks | `python3 -B -m unittest discover -s tools/tests`, `python3 -B -m tools.add_source --check`, `python3 -B -m tools.app_transport` and `python3 -B -m tools.comments` |
+
+Core uses incremental SwiftPM builds and runs long playback checks in separate processes. Use `swift test` for a conventional serial run. Both Python runners accept `--jobs 1` to limit compilation. Pass `--simulator UUID` to target a specific iPhone simulator. GitHub builds the simulator apps once and runs the same checks in five groups. For a failed case, paste its name after `python3 -B -m tools.ui_test` to repeat it locally. Live-account, hardware, Settings and iPad checks require their own setup.
 
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
 

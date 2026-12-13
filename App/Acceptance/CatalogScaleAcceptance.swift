@@ -1,5 +1,4 @@
 #if DEBUG || CATALOG_SCALE_FIXTURE
-  import Darwin
   import Foundation
 
   @MainActor enum CatalogScaleAcceptance {
@@ -189,22 +188,10 @@
       }
     }
     private static func point(_ cycle: Int, began: Double, retained: Int) -> Point {
-      var usage = rusage()
-      getrusage(RUSAGE_SELF, &usage)
-      let cpu =
-        Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
-        + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
-      var info = task_vm_info_data_t()
-      var count = mach_msg_type_number_t(
-        MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<integer_t>.stride)
-      let result = withUnsafeMutablePointer(to: &info) { pointer in
-        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-          task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-        }
-      }
+      let resources = profilingResources()
       return Point(
-        cycle: cycle, elapsed: ProcessInfo.processInfo.systemUptime - began, cpu: cpu,
-        footprint: result == KERN_SUCCESS ? info.phys_footprint : nil, retained: retained)
+        cycle: cycle, elapsed: ProcessInfo.processInfo.systemUptime - began, cpu: resources.cpu,
+        footprint: resources.footprint, retained: retained)
     }
   }
 #endif

@@ -73,9 +73,8 @@ final class MusicTimelineTests: XCTestCase {
   }
 
   @MainActor func testTwentyDiskBackedOpensShowTheSeedBeforeTheFirstNetworkResult() async throws {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: folder)
-    defer { try? FileManager.default.removeItem(at: folder) }
     let account = String(repeating: "b", count: 64)
     let access = CatalogSnapshotAccess(
       storage: storage, account: account, lease: await storage.lease(account: account))
@@ -147,9 +146,8 @@ final class MusicTimelineTests: XCTestCase {
     XCTAssertNil(expired)
   }
   @MainActor func testUpgradeMovesOnlyTheMatchingCatalogAndPrefersTheCurrentSeed() async throws {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: folder)
-    defer { try? FileManager.default.removeItem(at: folder) }
     let account = String(repeating: "c", count: 64)
     let access = CatalogSnapshotAccess(
       storage: storage, account: account, lease: await storage.lease(account: account))

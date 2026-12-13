@@ -2,21 +2,20 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  @MainActor func dismissSearchKeyboard(_ app: XCUIApplication) {
-    let keyboard = app.keyboards.firstMatch
-    if keyboard.exists {
+  @MainActor func dismissSearchKeyboard(
+    _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    if app.keyboards.firstMatch.exists {
       app.textFields["global-search-field"].firstMatch.typeText("\n")
-      let retired = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "exists == false"), object: keyboard)
-      XCTAssertEqual(XCTWaiter.wait(for: [retired], timeout: 3), .completed)
     }
-    XCTAssertFalse(keyboard.exists)
+    assertSearchKeyboardDismissed(app, file: file, line: line)
   }
-  @MainActor func assertSearchKeyboardDismissed(_ app: XCUIApplication) {
-    let retired = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-    XCTAssertEqual(XCTWaiter.wait(for: [retired], timeout: 3), .completed)
-    XCTAssertFalse(app.keyboards.firstMatch.exists)
+  @MainActor func assertSearchKeyboardDismissed(
+    _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertTrue(
+      app.keyboards.firstMatch.waitForNonExistence(timeout: 3),
+      "Search keyboard remained visible", file: file, line: line)
   }
   @MainActor func tapVisibleSearchGap(
     _ app: XCUIApplication, anchor: XCUIElement, trailing: Bool = false

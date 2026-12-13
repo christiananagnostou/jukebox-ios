@@ -71,7 +71,7 @@ actor ScriptedHTTP: HTTPTransport {
   }
 }
 @MainActor private final class MediaCallerLifetime { var live = true }
-final class APITests: XCTestCase {
+final class APITests: XCTestCase, StoreTestSupport {
   func testMediaForPermittedAudioDoesNotReadUnrelatedDeniedMusicRoot() async throws {
     for deniedStatus in [403, 503] {
       let roots = HTTPReply(
@@ -158,7 +158,7 @@ final class APITests: XCTestCase {
       token: "invented-token", deviceID: "test", transport: http)
     await http.holdNext("Items")
     let validation = Task { try await client.validate(ids: ids + [ids[0], ids[0], ids[204]]) }
-    try await StoreTests().wait {
+    try await wait {
       await http.requests.filter { $0.url?.lastPathComponent == "Items" }.count >= 4
     }
     let firstWindow = await http.requests.filter { $0.url?.lastPathComponent == "Items" }
@@ -213,7 +213,7 @@ final class APITests: XCTestCase {
     } catch is CancellationError {}
   }
   @MainActor private func waitForMediaHold(_ http: ScriptedHTTP) async throws {
-    try await StoreTests().wait { await http.waiting }
+    try await wait { await http.waiting }
     guard await http.waiting else { throw ClientError.unavailable }
   }
   func testSelectedRootDenialMissingAndNonAudioNeverNegotiatePlaybackInfo() async throws {
@@ -345,8 +345,7 @@ final class APITests: XCTestCase {
   @MainActor func testRealStorePausedRestoreKeepsNilRootClockAndNeverNegotiatesWithoutProvenance()
     async throws
   {
-    let (directory, storage, vault, driver) = try StoreTests().context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try diskStoreContext()
     let account = Connection(
       server: try ServerAddress("https://fixture.test"), userID: "listener", username: "Invented")
     let entry = QueueEntry(MusicItem.fixtureTracks[0])
@@ -382,7 +381,7 @@ final class APITests: XCTestCase {
     XCTAssertFalse(store.playbackRequested)
     XCTAssertEqual(driver.starts, 0)
     store.play()
-    try await StoreTests().wait { store.phase == .failed }
+    try await wait { store.phase == .failed }
     XCTAssertEqual(store.current?.id, entry.id)
     XCTAssertEqual(store.queue.position, 17.25)
     XCTAssertEqual(driver.starts, 0)
@@ -391,8 +390,7 @@ final class APITests: XCTestCase {
     await store.logout()
   }
   @MainActor func testStoreCurrentAndSuccessorKeepAcceptedRootWhileBrowsingAnother() async throws {
-    let (directory, storage, vault, driver) = try StoreTests().context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = memoryStoreContext()
     let http = ScriptedHTTP { request in
       let object: [String: Any]
       if request.url?.lastPathComponent == "UserViews" {
@@ -426,7 +424,7 @@ final class APITests: XCTestCase {
       try await waitForMediaHold(http)
       browser.selectLibrary("r2")
       await http.release()
-      try await StoreTests().wait {
+      try await wait {
         store.playing
           && store.queue.entries.dropFirst(store.queue.index + 1).first.map {
             driver.hasPrepared($0.id)
@@ -465,57 +463,51 @@ final class APITests: XCTestCase {
     await store.logout()
   }
   @MainActor private func coldRootContext() async throws -> (
-    URL, DriverSpy, PlayerStore, ScriptedHTTP
+    DriverSpy, PlayerStore, ScriptedHTTP
   ) {
-    let (directory, storage, _, driver) = try StoreTests().context()
-    do {
-      let account = Connection(
-        server: try ServerAddress("https://fixture.test"), userID: "listener", username: "Invented")
-      try await storage.save(
-        QueueState(
-          entries: [QueueEntry(MusicItem.fixtureTracks[0], libraryID: "r1")], position: 3.25),
-        account: account.id)
-      let http = ScriptedHTTP { request in
-        let object: [String: Any]
-        switch request.url?.lastPathComponent {
-        case "Me": object = ["Id": "listener"]
-        case "UserViews":
-          object = [
-            "Items": ["r1", "r2"].map {
-              ["CollectionType": "music", "Type": "CollectionFolder", "Id": $0, "Name": $0]
-            }
-          ]
-        case "PlaybackInfo":
-          object = ["MediaSources": [["Id": "source", "SupportsDirectPlay": true]]]
-        default:
-          let ids =
-            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
-            .first(where: { $0.name == "Ids" })?.value ?? ""
-          object = ["Items": ids.split(separator: ",").map { ["Id": String($0), "Type": "Audio"] }]
-        }
-        return HTTPReply(data: try! JSONSerialization.data(withJSONObject: object), status: 200)
+    let (storage, _, driver) = try diskStoreContext()
+    let account = Connection(
+      server: try ServerAddress("https://fixture.test"), userID: "listener", username: "Invented")
+    try await storage.save(
+      QueueState(
+        entries: [QueueEntry(MusicItem.fixtureTracks[0], libraryID: "r1")], position: 3.25),
+      account: account.id)
+    let http = ScriptedHTTP { request in
+      let object: [String: Any]
+      switch request.url?.lastPathComponent {
+      case "Me": object = ["Id": "listener"]
+      case "UserViews":
+        object = [
+          "Items": ["r1", "r2"].map {
+            ["CollectionType": "music", "Type": "CollectionFolder", "Id": $0, "Name": $0]
+          }
+        ]
+      case "PlaybackInfo":
+        object = ["MediaSources": [["Id": "source", "SupportsDirectPlay": true]]]
+      default:
+        let ids =
+          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+          .first(where: { $0.name == "Ids" })?.value ?? ""
+        object = ["Items": ids.split(separator: ",").map { ["Id": String($0), "Type": "Audio"] }]
       }
-      let store = PlayerStore(
-        storage: storage, vault: ImmediateVault(), driver: driver, deviceID: "test",
-        factory: {
-          try JellyfinClient(connection: $0, token: $1, deviceID: "test", transport: http)
-        })
-      await store.activate(account)
-      return (directory, driver, store, http)
-    } catch {
-      try? FileManager.default.removeItem(at: directory)
-      throw error
+      return HTTPReply(data: try! JSONSerialization.data(withJSONObject: object), status: 200)
     }
+    let store = PlayerStore(
+      storage: storage, vault: ImmediateVault(), driver: driver, deviceID: "test",
+      factory: {
+        try JellyfinClient(connection: $0, token: $1, deviceID: "test", transport: http)
+      })
+    await store.activate(account)
+    return (driver, store, http)
   }
   @MainActor func testColdRestoredPlayAdmitsRootsWithoutStartingBrowse() async throws {
-    let (directory, driver, store, http) = try await coldRootContext()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (driver, store, http) = try await coldRootContext()
     do {
       let browser = try XCTUnwrap(store.browser)
       XCTAssertTrue(browser.libraries.isEmpty)
       XCTAssertNil(browser.libraryID)
       store.play()
-      try await StoreTests().wait { driver.starts == 1 }
+      try await wait { driver.starts == 1 }
       XCTAssertEqual(driver.startedPositions, [3.25])
       XCTAssertEqual(store.queue.position, 3.25)
       XCTAssertNil(browser.libraryID, "Source admission does not choose a browse destination")
@@ -534,7 +526,7 @@ final class APITests: XCTestCase {
       XCTAssertEqual(
         fields.map { $0.first(where: { $0.name == "Limit" })?.value }, ["40", "40", "1"])
       await browser.start()
-      try await StoreTests().wait { browser.window.loaded }
+      try await wait { browser.window.loaded }
       XCTAssertEqual(browser.libraryID, "r1")
       let afterUI = await http.requests
       XCTAssertEqual(afterUI.filter { $0.url?.lastPathComponent == "UserViews" }.count, 2)
@@ -554,8 +546,7 @@ final class APITests: XCTestCase {
   }
   @MainActor func testColdRootAdmissionSharesUIProducerAndRejectsRetiredPlayback() async throws {
     for action in ["play", "canceledUI", "pause", "intent", "account"] {
-      let (directory, driver, store, http) = try await coldRootContext()
-      defer { try? FileManager.default.removeItem(at: directory) }
+      let (driver, store, http) = try await coldRootContext()
       let browser = try XCTUnwrap(store.browser)
       await http.holdNext("UserViews")
       var ui: Task<Void, Never>?
@@ -609,7 +600,7 @@ final class APITests: XCTestCase {
           if action == "canceledUI" {
             XCTAssertNil(browser.libraryID, "Canceled first UI waiter cannot select a destination")
             await browser.start()
-            try await StoreTests().wait { browser.window.loaded }
+            try await wait { browser.window.loaded }
             let resumed = await http.requests
             XCTAssertEqual(resumed.filter { $0.url?.lastPathComponent == "UserViews" }.count, 2)
           }
@@ -638,11 +629,10 @@ final class APITests: XCTestCase {
   {
     for sourceOnly in [false, true] {
       for reentrantSelection in [false, true] {
-        let (directory, _, store, http) = try await coldRootContext()
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, store, http) = try await coldRootContext()
         let browser = try XCTUnwrap(store.browser)
         await browser.start()
-        try await StoreTests().wait {
+        try await wait {
           browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
         }
         var album = MusicItem.fixtureAlbum
@@ -686,13 +676,13 @@ final class APITests: XCTestCase {
           } else {
             XCTAssertEqual(
               browser.libraryID, "r2", "Owned transition and reentrant selection survive")
-            try await StoreTests().wait {
+            try await wait {
               browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
             }
           }
           if sourceOnly && !reentrantSelection {
             await browser.start()
-            try await StoreTests().wait {
+            try await wait {
               browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
             }
             XCTAssertEqual(browser.libraryID, "r2", "A new UI caller admits the cached transition")
@@ -724,8 +714,7 @@ final class APITests: XCTestCase {
   @MainActor func testInitializedRootStartCannotRecaptureForeignSelectionAfterAwait()
     async throws
   {
-    let (directory, _, store, http) = try await coldRootContext()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (_, store, http) = try await coldRootContext()
     let api = try JellyfinClient(
       connection: Connection(
         server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
@@ -743,7 +732,7 @@ final class APITests: XCTestCase {
     var oldStart: Task<Void, Never>?
     do {
       await browser.start()
-      try await StoreTests().wait {
+      try await wait {
         browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
       }
       await http.replaceRoots(
@@ -756,7 +745,7 @@ final class APITests: XCTestCase {
       try await waitForMediaHold(http)
       observation.live = true
       oldStart = Task { await browser.start() }
-      try await StoreTests().wait { entered }
+      try await wait { entered }
       observation.live = false
       browser.selectLibrary("r2")
       await http.release()
@@ -766,7 +755,7 @@ final class APITests: XCTestCase {
       XCTAssertTrue(browser.windows.isEmpty)
       let beforeNew = await http.requests
       await browser.start()
-      try await StoreTests().wait {
+      try await wait {
         browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
       }
       XCTAssertEqual(browser.libraryID, "r1", "A genuinely new UI caller may select accepted roots")

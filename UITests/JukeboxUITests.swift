@@ -67,7 +67,7 @@ final class JukeboxUITests: XCTestCase {
     add(attachment)
   }
   @MainActor func tapVisible(
-    _ element: XCUIElement, in app: XCUIApplication, trailingSwitch: Bool = false,
+    _ element: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, line: UInt = #line
   ) {
     let window = app.frame
@@ -75,9 +75,8 @@ final class JukeboxUITests: XCTestCase {
     guard !visible.isNull, !visible.isEmpty, element.isHittable else {
       return XCTFail("Control not reachable in the app window", file: file, line: line)
     }
-    let x = trailingSwitch ? visible.maxX - min(24, visible.width / 2) : visible.midX
     app.coordinate(withNormalizedOffset: .zero).withOffset(
-      CGVector(dx: x - window.minX, dy: visible.midY - window.minY)
+      CGVector(dx: visible.midX - window.minX, dy: visible.midY - window.minY)
     ).tap()
   }
 

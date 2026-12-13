@@ -2,8 +2,10 @@ name: Core tests
 
 on:
   pull_request:
+    paths-ignore: ['**.md']
   push:
     branches: [main]
+    paths-ignore: ['**.md']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
@@ -23,10 +25,7 @@ jobs:
       - name: Verify app sources and transport settings
         run: |
           python3 -B -m tools.add_source --check
-          python3 -B -m unittest tools.tests.test_app_transport tools.tests.test_ui_test tools.tests.test_game_catalog
+          python3 -B -m unittest discover -s tools/tests
           python3 -B -m tools.app_transport
       - name: Run the Swift Core suite
-        run: >-
-          swift test --build-system native --jobs 1
-          -Xswiftc -j1 -Xswiftc -whole-module-optimization
-          -Xswiftc -num-threads -Xswiftc 1
+        run: python3 -B -m tools.core

@@ -14,8 +14,7 @@ final class QueuePersistenceTests: XCTestCase {
   }
 
   func testLegacyQueueMigratesOnceAndProgressWritesKeepTheExactOccurrence() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let store = try LibraryStorage(directory: directory)
     let base = directory.appendingPathComponent(account + ".json")
     let progress = directory.appendingPathComponent(account + ".progress.json")
@@ -46,8 +45,7 @@ final class QueuePersistenceTests: XCTestCase {
   }
 
   func testReplacingOrRevertingOrderCannotReplayAnOlderProgressFile() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let progress = directory.appendingPathComponent(account + ".progress.json")
     var original = repeatedQueue
@@ -74,8 +72,7 @@ final class QueuePersistenceTests: XCTestCase {
   }
 
   func testMissingCorruptAndMismatchedProgressFallBackToLastQueueEdit() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let progress = directory.appendingPathComponent(account + ".progress.json")
     let original = repeatedQueue
@@ -99,8 +96,7 @@ final class QueuePersistenceTests: XCTestCase {
   }
 
   func testProgressRebuildsAnExternallyRemovedOrReplacedSnapshot() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let base = directory.appendingPathComponent(account + ".json")
     var state = repeatedQueue
@@ -119,8 +115,7 @@ final class QueuePersistenceTests: XCTestCase {
   }
 
   func testFailedProgressWriteCanRetryAndRetiredLeaseCannotResurrectIt() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let progress = directory.appendingPathComponent(account + ".progress.json")
     var state = repeatedQueue

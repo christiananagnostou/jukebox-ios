@@ -77,7 +77,11 @@ Run these commands from the repository root on a Mac. No phone or server account
 | Full CI simulator selection | `python3 -B -m tools.ui_test opening library media player` |
 | Repository checks | `python3 -B -m unittest discover -s tools/tests`, `python3 -B -m tools.add_source --check`, `python3 -B -m tools.app_transport` and `python3 -B -m tools.comments` |
 
-Core uses incremental SwiftPM builds and runs long playback checks in separate processes. Use `swift test` for a conventional serial run. Both Python runners accept `--jobs 1` to limit compilation. Pass `--simulator UUID` to target a specific iPhone simulator. GitHub builds the simulator apps once and runs the same checks in five groups. For a failed case, paste its name after `python3 -B -m tools.ui_test` to repeat it locally. Live-account, hardware, Settings and iPad checks require their own setup.
+Core uses incremental SwiftPM builds and runs long playback checks in separate processes. Use `swift test` for a conventional serial run. Both Python runners accept `--jobs 1` to limit compilation and keep Core test processes serial. Pass `--simulator UUID` to target a specific iPhone simulator. Live-account, hardware, Settings and iPad checks require their own setup.
+
+For a single hosted check, use **Actions → Native UI → Run workflow** and enter the fixture test name or suite. Leave the field empty for all five groups. Drafts and runner-only edits compile both targets. Ready PRs that touch the app, project, fixtures or UI tests run the full suite before merge.
+
+For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
 
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
 

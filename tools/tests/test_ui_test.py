@@ -3,12 +3,58 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from tools.ui_test import (
-    CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, selected_tests, verify, xcode,
+    CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, main, selected_tests, verify, xcode,
 )
+from tools.ui_ci import changes, groups
 from tools.add_source import PROJECT, source_membership
 
 
+class NativeWorkflowTests(unittest.TestCase):
+    ready = {"pull_request": {"base": {"sha": "base"}, "draft": False}}
+
+    def test_ready_runtime_and_test_changes_run_all_groups_even_with_tool_edits(self):
+        for path in ("App/Home.swift", "Sources/JukeboxCore/Playback.swift", "Package.swift",
+                     "Jukebox.xcodeproj/project.pbxproj", "Tests/JukeboxCoreTests/Fixtures/media",
+                     "tools/prepare.py", "UITests/PlayerTests.swift", "unknown"):
+            with self.subTest(path=path), patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", path]):
+                self.assertEqual(groups(self.ready), list(CI_SUITES))
+
+    def test_draft_and_tooling_only_build_both_targets_and_manual_runs_validate_names(self):
+        self.assertEqual(groups({"pull_request": {"draft": True}}), [])
+        with patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", "tools/tests/x.py", "README.md"]):
+            self.assertEqual(groups(self.ready), [])
+        self.assertEqual(groups({"inputs": {"check": ""}}), list(CI_SUITES))
+        for name in ("player", CI_SUITES["opening"][0]):
+            self.assertEqual(groups({"inputs": {"check": name}}), [name])
+        for invalid in ("--list", *SPECIAL):
+            with self.assertRaises(ValueError):
+                groups({"inputs": {"check": invalid}})
+
+    def test_compare_the_merge_tree_with_the_base_and_fall_back_to_full(self):
+        with patch("subprocess.run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b"UITests/A.swift\0App/Old name.swift\0"
+            self.assertEqual(changes("base"), ["UITests/A.swift", "App/Old name.swift"])
+            self.assertEqual(run.call_args.args[0][-3:], ["base", "HEAD", "--"])
+            run.return_value.returncode = 128
+            with patch("builtins.print"):
+                self.assertEqual(groups(self.ready), list(CI_SUITES))
+            self.assertEqual(changes(None), [])
+
+
 class SimulatorTests(unittest.TestCase):
+    def test_repeat_builds_once_and_checks_each_run_before_continuing(self):
+        name = CI_SUITES["opening"][0]
+        phone = {"isAvailable": True, "name": "iPhone 17", "deviceTypeIdentifier": "iPhone", "udid": "phone"}
+        devices = {"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [phone]}}
+        result = {"nodeType": "Test Case", "name": name, "result": "Passed"}
+        with patch("sys.argv", ["ui_test", name, "--repeat", "3", "--derived-data", str(ROOT)]), \
+                patch("tools.ui_test.xcode") as build, patch("subprocess.run"), patch("builtins.print"), \
+                patch("tools.ui_test.output", side_effect=[devices, result, []]):
+            with self.assertRaisesRegex(RuntimeError, "Missing"):
+                main()
+            self.assertEqual([call.args[0][0] for call in build.call_args_list], ["test", "test-without-building"])
+
     def test_only_a_pretest_waiter_stall_can_restart_once_with_fresh_results(self):
         stall = ["Testing failed:", "Runner never finished bootstrapping at XCTWaiter(StallHandling)"]
         for lines, attempts in [

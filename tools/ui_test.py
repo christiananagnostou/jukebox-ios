@@ -159,9 +159,12 @@ def xcode(command, results=None):
             print(f"Results in {result}", flush=True)
             args.extend(["-resultBundlePath", str(result)])
         stalled = started = False
+        start = time.monotonic()
         with subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace") as process:
             for line in diagnostic_lines(process.stdout):
+                if not started and line.startswith("Test Case "):
+                    print(f"First case after {time.monotonic() - start:.1f}s.", flush=True)
                 started |= "Test Case " in line or " error:" in line or "XCTAssert" in line
                 stalled |= "never finished bootstrapping" in line and "XCTWaiter(StallHandling)" in line
                 print(line, flush=True)
@@ -186,6 +189,7 @@ def main():
     parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
     parser.add_argument("checks", nargs="*", help="Suite (" + ", ".join(SUITES) + ") or fixture case")
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
+    parser.add_argument("--repeat", type=int, default=1, help="Run the same build N times, stopping on any failure")
     parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
     parser.add_argument("--wait-for-boot", action="store_true",
                         help="Start the selected simulator before Xcode’s app launch timeout")
@@ -195,6 +199,8 @@ def main():
     modes.add_argument("--build-only", action="store_true", help="Build for the host simulator architecture")
     modes.add_argument("--xctestrun", type=Path, help="Run the supplied build without recompiling")
     args = parser.parse_args()
+    if args.repeat < 1 or (args.repeat != 1 and (args.list or args.build_only)):
+        parser.error("--repeat requires a positive run count and selected tests")
     if args.list:
         print("\n".join(sorted(simulator_cases())))
         return
@@ -225,13 +231,18 @@ def main():
     start = time.monotonic()
     if args.wait_for_boot:
         subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
-    result = xcode([
-        *command, "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
+    options = [
+        "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
         "-collect-test-diagnostics", "never",
         *(f"-only-testing:JukeboxUITests/JukeboxUITests/{name}" for name in tests),
-    ], derived)
-    verify(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)), tests)
-    print(f"All {len(tests)} simulator checks passed in {time.monotonic() - start:.1f}s.")
+    ]
+    for index in range(args.repeat):
+        if args.repeat > 1:
+            print(f"Run {index + 1} of {args.repeat}", flush=True)
+        result = xcode([*command, *options], derived)
+        verify(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)), tests)
+        command[0] = "test-without-building"
+    print(f"All {len(tests) * args.repeat} simulator checks passed in {time.monotonic() - start:.1f}s.")
 
 
 if __name__ == "__main__":

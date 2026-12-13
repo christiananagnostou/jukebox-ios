@@ -75,3 +75,15 @@ class CommentTests(unittest.TestCase):
             git('add', '-A')
             git('commit', '-qm', 'unreviewed comment')
             self.assertTrue(comments.check([original, 'HEAD'], root))
+
+    def test_batched_git_reads_preserve_filenames_and_exact_blob_bytes(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            blobs = {"line\nbreak.swift": b"let data = 2\n", "space é.py": b"\0ab", "empty.rb": b""}
+            for name, data in blobs.items():
+                (root / name).write_bytes(data)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            tree = subprocess.check_output(["git", "write-tree"], cwd=root, text=True).strip()
+            self.assertEqual(comments.revision_blobs(tree, blobs, root),
+                             {(tree, name): data for name, data in blobs.items()})

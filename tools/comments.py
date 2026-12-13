@@ -1,6 +1,7 @@
 import argparse
 import ast
 import collections
+import hashlib
 import io
 import json
 import os
@@ -13,7 +14,7 @@ import tempfile
 import tokenize
 from xml.parsers import expat
 
-from tools.support.paths import ROOT, WORK
+from tools.add_source import ROOT
 
 
 def git(*args, root=ROOT):
@@ -55,14 +56,21 @@ def swift_ranges(sources):
             raise RuntimeError('Install a Swift toolchain with SwiftParser to check Swift comments')
         sdk = []
     host = Path(compiler).resolve().parents[1] / 'lib/swift/host'
-    WORK.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='comment-lint-', dir=WORK) as temp:
-        binary = Path(temp) / 'swift-comments'
-        subprocess.run([compiler, *sdk, '-j1', '-num-threads', '1', '-whole-module-optimization',
-                        '-module-cache-path', str(Path(temp) / 'module-cache'),
-                        '-I', str(host), '-L', str(host), '-Xlinker', '-rpath', '-Xlinker', str(host),
-                        str(ROOT / 'tools/lint/SwiftComments.swift'), '-o', str(binary)], check=True)
-        output = subprocess.check_output([str(binary)], input=json.dumps(sources).encode())
+    source = ROOT / 'tools/lint/SwiftComments.swift'
+    key = hashlib.sha256(source.read_bytes())
+    for path in (Path(compiler), host / ('libSwiftParser.dylib' if sdk else 'libSwiftParser.so')):
+        key.update(str((str(path), path.stat().st_mtime_ns, sdk)).encode())
+    cache = ROOT / '.build' / 'comments'
+    binary = cache / key.hexdigest()
+    if not binary.is_file():
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            compiled = Path(temp) / 'swift-comments'
+            subprocess.run([compiler, *sdk, '-module-cache-path', str(cache / 'modules'),
+                            '-I', str(host), '-L', str(host), '-Xlinker', '-rpath', '-Xlinker', str(host),
+                            str(source), '-o', str(compiled)], check=True)
+            compiled.replace(binary)
+    output = subprocess.check_output([str(binary)], input=json.dumps(sources).encode())
     return json.loads(output)
 
 
@@ -136,6 +144,22 @@ def work_blob(root, name):
     return path.read_bytes() if path.exists() else b''
 
 
+def revision_blobs(ref, names, root=ROOT):
+    if not names:
+        return {}
+    requests = b''.join(os.fsencode(f'{ref}:{name}') + b'\0' for name in names)
+    batch = io.BytesIO(subprocess.check_output(
+        ['git', '-C', str(root), 'cat-file', '--batch', '-z'], input=requests))
+    result = {}
+    for name in names:
+        _, kind, size = batch.readline().split()
+        data = batch.read(int(size))
+        if kind != b'blob' or len(data) != int(size) or batch.read(1) != b'\n':
+            raise ValueError(f'Invalid Git object for {name}')
+        result[(ref, name)] = data
+    return result
+
+
 def check(bases, root=ROOT):
     untracked = paths('ls-files', '--others', '--exclude-standard', '-z', root=root)
     blobs = {}
@@ -143,14 +167,14 @@ def check(bases, root=ROOT):
     for base in dict.fromkeys(bases):
         tracked = paths('ls-tree', '-r', '--name-only', '-z', base, root=root)
         changed = paths('diff', '--no-renames', '--name-only', '-z', base, '--', root=root)
-        for name in sorted(changed | untracked):
-            if not supported(name):
-                continue
+        names = sorted(name for name in changed | untracked if supported(name))
+        blobs.update(revision_blobs(base, [name for name in names if name in tracked], root))
+        for name in names:
             current = ('', name)
             original = (base, name)
             if current not in blobs:
                 blobs[current] = work_blob(root, name)
-            blobs[original] = git('show', base + ':' + name, root=root) if name in tracked else b''
+            blobs.setdefault(original, b'')
             comparisons.append((current, original))
     scanned = inventory(blobs)
     findings = set()
@@ -177,7 +201,7 @@ def main(arguments=None):
         if args.base:
             ref = git('rev-parse', '--verify', '--end-of-options', args.base + '^{commit}').decode().strip()
             names = paths('ls-tree', '-r', '--name-only', '-z', ref)
-            blobs = {(ref, name): git('show', ref + ':' + name) for name in sorted(names) if supported(name)}
+            blobs = revision_blobs(ref, sorted(name for name in names if supported(name)))
         else:
             names = paths('ls-files', '--cached', '--others', '--exclude-standard', '-z')
             blobs = {('', name): work_blob(ROOT, name) for name in sorted(names) if supported(name)}

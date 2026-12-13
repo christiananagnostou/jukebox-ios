@@ -18,8 +18,14 @@ extension JukeboxUITests {
 
   @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
     let picker = app.buttons["media-picker"]
-    XCTAssertTrue(
-      picker.wait(for: \.isHittable, toEqual: true, timeout: 20),
+    let ready = NSPredicate { _, _ in
+      guard picker.exists else { return false }
+      let frame = picker.frame
+      return frame.width >= 44 && frame.height >= 44 && app.frame.contains(frame) && picker.isHittable
+    }
+    let visible = XCTNSPredicateExpectation(predicate: ready, object: nil)
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [visible], timeout: 20), .completed,
       "Media picker unavailable before choosing \(title)")
     tapVisible(picker, in: app)
     let choice = app.buttons[title]
@@ -307,7 +313,8 @@ extension JukeboxUITests {
     app.tabBars.buttons["Search"].tap()
     let field = app.textFields["global-search-field"]
     XCTAssertTrue(field.waitForExistence(timeout: 4))
-    try await enterText("Tide", into: field, in: app, expecting: "Tide")
+    try await enterText("Tide\n", into: field, in: app, expecting: "Tide")
+    assertSearchKeyboardDismissed(app)
     XCTAssertTrue(title.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["media-item-alps"].exists)
     capture("film-search", app: app)
@@ -316,7 +323,8 @@ extension JukeboxUITests {
     XCTAssertTrue(field.waitForExistence(timeout: 4))
     XCTAssertNotEqual(field.value as? String, "Tide")
     XCTAssertFalse(title.exists)
-    try await enterText("shores", into: field, in: app, expecting: "shores")
+    try await enterText("shores\n", into: field, in: app, expecting: "shores")
+    assertSearchKeyboardDismissed(app)
     XCTAssertTrue(app.buttons["media-item-coast"].waitForExistence(timeout: 4))
     openCollection("Movies", app: app)
     XCTAssertTrue(title.waitForExistence(timeout: 5))
@@ -328,7 +336,10 @@ extension JukeboxUITests {
     XCTAssertTrue(title.waitForExistence(timeout: 5))
     XCTAssertEqual(field.value as? String, "Tide")
     XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
+    field.tap()
+    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
     openCollection("Music", app: app)
+    assertSearchKeyboardDismissed(app)
     XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)
     XCTAssertFalse(title.exists)
   }

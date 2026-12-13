@@ -3,7 +3,7 @@ import XCTest
 
 extension JukeboxUITests {
   @MainActor private func edgeBack(
-    _ app: XCUIApplication, leaving outgoing: XCUIElement,
+    _ app: XCUIApplication, returningTo destination: XCUIElement,
     file: StaticString = #filePath, line: UInt = #line
   ) {
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.45))
@@ -12,7 +12,8 @@ extension JukeboxUITests {
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
       withVelocity: .fast, thenHoldForDuration: 0.08)
     XCTAssertTrue(
-      outgoing.waitForNonExistence(timeout: 5), "Back did not finish", file: file, line: line)
+      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      "Back did not reach \(destination.identifier)", file: file, line: line)
   }
 
   @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
@@ -138,11 +139,10 @@ extension JukeboxUITests {
     let coast = app.buttons["media-folder-shore"]
     XCTAssertTrue(coast.waitForExistence(timeout: 4))
     coast.tap()
+    XCTAssertTrue(coast.waitForNonExistence(timeout: 4))
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
-    edgeBack(app, leaving: photo)
-    XCTAssertTrue(coast.waitForExistence(timeout: 4))
-    edgeBack(app, leaving: coast)
-    XCTAssertTrue(trips.waitForExistence(timeout: 4))
+    edgeBack(app, returningTo: coast)
+    edgeBack(app, returningTo: trips)
     chooseMediaLayout("Grid", in: app)
     library.tap()
     let scans = app.buttons["Scans"].firstMatch
@@ -353,10 +353,8 @@ extension JukeboxUITests {
     XCTAssertTrue(watched.wait(for: \.label, toEqual: "Mark watched", timeout: 4))
     favorite.tap()
     XCTAssertTrue(favorite.wait(for: \.label, toEqual: "Add to favorites", timeout: 4))
-    edgeBack(app, leaving: favorite)
-    XCTAssertTrue(result.waitForExistence(timeout: 4))
-    edgeBack(app, leaving: result)
-    XCTAssertTrue(year.waitForExistence(timeout: 4))
+    edgeBack(app, returningTo: result)
+    edgeBack(app, returningTo: year)
     chooseMediaLayout("List", in: app)
     capture("movie-list", app: app)
     result.tap()

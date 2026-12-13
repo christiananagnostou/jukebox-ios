@@ -5,6 +5,40 @@
   import MediaPlayer
   import UIKit
 
+  private protocol PlaybackFixtureCatalog: MusicCatalogServing {
+    var items: [MusicItem] { get }
+    func source(trackID: String, quality: StreamQuality) throws -> MediaSource
+  }
+
+  extension PlaybackFixtureCatalog {
+    func verifyIdentity() async throws {}
+    func musicLibraries(refresh: Bool) async throws -> [MusicLibrary] {
+      [MusicLibrary(id: "fixture-music", title: "Invented")]
+    }
+    func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
+      guard query.library == "fixture-music" else { throw ClientError.forbidden }
+      return query.category == .albums && query.offset == 0 ? [.fixtureAlbum] : []
+    }
+    func albumTracks(library: String, album: String) async throws -> [MusicItem] {
+      guard library == "fixture-music" else { throw ClientError.forbidden }
+      return items
+    }
+    func validate(ids: [String]) async throws -> [MusicItem] {
+      items.filter { ids.contains($0.id) }
+    }
+    func artwork(item: MusicItem) async throws -> Data? { nil }
+    func media(
+      library: String, trackID: String, quality: StreamQuality,
+      isCurrent: @escaping @MainActor @Sendable () -> Bool
+    ) async throws -> MediaSource {
+      try Task.checkCancellation()
+      guard await isCurrent() else { throw CancellationError() }
+      try Task.checkCancellation()
+      guard library == "fixture-music" else { throw ClientError.forbidden }
+      return try source(trackID: trackID, quality: quality)
+    }
+  }
+
   extension DevelopmentAcceptance {
     static var recoverySnapshot: [String: Any] = [:]
     actor DelayedSuccessor: MusicCatalogServing {
@@ -116,7 +150,7 @@
       store.pause()
       return result
     }
-    private struct ReadinessCatalog: MusicCatalogServing {
+    private struct ReadinessCatalog: PlaybackFixtureCatalog {
       let root: URL
       let durations = [144137.0, 158731.0, 120055.0].map { $0 / 48000 }
       var items: [MusicItem] {
@@ -127,31 +161,7 @@
             kind: "Audio", imageID: nil, imageTag: nil)
         }
       }
-      func verifyIdentity() async throws {}
-      func musicLibraries(refresh: Bool) async throws -> [MusicLibrary] {
-        [MusicLibrary(id: "fixture-music", title: "Invented")]
-      }
-      func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
-        guard query.library == "fixture-music" else { throw ClientError.forbidden }
-        return query.category == .albums && query.offset == 0 ? [.fixtureAlbum] : []
-      }
-      func albumTracks(library: String, album: String) async throws -> [MusicItem] {
-        guard library == "fixture-music" else { throw ClientError.forbidden }
-        return items
-      }
-      func validate(ids: [String]) async throws -> [MusicItem] {
-        items.filter { ids.contains($0.id) }
-      }
-      func artwork(item: MusicItem) async throws -> Data? { nil }
-      func media(
-        library: String, trackID: String, quality: StreamQuality,
-        isCurrent: @escaping @MainActor @Sendable () -> Bool
-      ) async throws -> MediaSource {
-        try Task.checkCancellation()
-        guard await isCurrent() else { throw CancellationError() }
-        try Task.checkCancellation()
-        guard library == "fixture-music" else { throw ClientError.forbidden }
-
+      func source(trackID: String, quality: StreamQuality) throws -> MediaSource {
         guard let index = items.firstIndex(where: { $0.id == trackID }) else {
           throw ClientError.forbidden
         }
@@ -193,38 +203,14 @@
       }
       return cases
     }
-    private struct RecoveryCatalog: MusicCatalogServing {
+    private struct RecoveryCatalog: PlaybackFixtureCatalog {
       let base: URL
-      var track: MusicItem {
+      let items = [
         MusicItem(
           id: "recovery-tone", title: "Invented recovery", artist: "Fixture", album: "Fixture",
           duration: 120, number: 1, kind: "Audio", imageID: nil, imageTag: nil)
-      }
-      func verifyIdentity() async throws {}
-      func musicLibraries(refresh: Bool) async throws -> [MusicLibrary] {
-        [MusicLibrary(id: "fixture-music", title: "Invented")]
-      }
-      func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
-        guard query.library == "fixture-music" else { throw ClientError.forbidden }
-        return query.category == .albums && query.offset == 0 ? [.fixtureAlbum] : []
-      }
-      func albumTracks(library: String, album: String) async throws -> [MusicItem] {
-        guard library == "fixture-music" else { throw ClientError.forbidden }
-        return [track]
-      }
-      func validate(ids: [String]) async throws -> [MusicItem] {
-        ids.contains(track.id) ? [track] : []
-      }
-      func artwork(item: MusicItem) async throws -> Data? { nil }
-      func media(
-        library: String, trackID: String, quality: StreamQuality,
-        isCurrent: @escaping @MainActor @Sendable () -> Bool
-      ) async throws -> MediaSource {
-        try Task.checkCancellation()
-        guard await isCurrent() else { throw CancellationError() }
-        try Task.checkCancellation()
-        guard library == "fixture-music" else { throw ClientError.forbidden }
-
+      ]
+      func source(trackID: String, quality: StreamQuality) throws -> MediaSource {
         return MediaSource(url: base.appendingPathComponent("tone.mp3"), quality: quality)
       }
     }
@@ -345,7 +331,7 @@
         "native_configuration": native.safeStatus,
       ]
     }
-    private struct TimingCatalog: MusicCatalogServing {
+    private struct TimingCatalog: PlaybackFixtureCatalog {
       let base: URL
       let file: String
       let metadataDuration: Double
@@ -357,31 +343,7 @@
             duration: duration, number: index + 1, kind: "Audio", imageID: nil, imageTag: nil)
         }
       }
-      func verifyIdentity() async throws {}
-      func musicLibraries(refresh: Bool) async throws -> [MusicLibrary] {
-        [MusicLibrary(id: "fixture-music", title: "Invented")]
-      }
-      func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
-        guard query.library == "fixture-music" else { throw ClientError.forbidden }
-        return query.category == .albums && query.offset == 0 ? [.fixtureAlbum] : []
-      }
-      func albumTracks(library: String, album: String) async throws -> [MusicItem] {
-        guard library == "fixture-music" else { throw ClientError.forbidden }
-        return items
-      }
-      func validate(ids: [String]) async throws -> [MusicItem] {
-        items.filter { ids.contains($0.id) }
-      }
-      func artwork(item: MusicItem) async throws -> Data? { nil }
-      func media(
-        library: String, trackID: String, quality: StreamQuality,
-        isCurrent: @escaping @MainActor @Sendable () -> Bool
-      ) async throws -> MediaSource {
-        try Task.checkCancellation()
-        guard await isCurrent() else { throw CancellationError() }
-        try Task.checkCancellation()
-        guard library == "fixture-music" else { throw ClientError.forbidden }
-
+      func source(trackID: String, quality: StreamQuality) throws -> MediaSource {
         return MediaSource(
           url: base.appendingPathComponent(trackID == "timing-0" ? file : "tail.flac"),
           quality: quality,

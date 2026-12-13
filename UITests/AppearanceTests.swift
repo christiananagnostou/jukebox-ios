@@ -360,24 +360,7 @@ extension JukeboxUITests {
     app.buttons["Open now playing"].tap()
     XCTAssertTrue(app.buttons["player-toggle"].waitForExistence(timeout: 5))
     capture("tablet-player-dark-large", app: app)
-    let queue = app.buttons["player-queue"]
-    let quality = app.buttons.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "Streaming quality:")
-    ).firstMatch
-    let playerScroll = app.scrollViews.containing(.button, identifier: "player-toggle").firstMatch
-    XCTAssertTrue(playerScroll.waitForExistence(timeout: 3))
-    for _ in 0..<5 {
-      if queue.isHittable && playerScroll.frame.contains(queue.frame)
-        && playerScroll.frame.contains(quality.frame)
-      {
-        break
-      }
-      playerScroll.swipeUp()
-    }
-    XCTAssertTrue(queue.isHittable)
-    XCTAssertTrue(quality.isHittable)
-    XCTAssertTrue(playerScroll.frame.contains(queue.frame))
-    XCTAssertTrue(playerScroll.frame.contains(quality.frame))
+    let (queue, _, _) = revealPlayerControls(app)
     XCTAssertLessThanOrEqual(app.buttons["player-open-album"].frame.maxX, app.frame.maxX)
     capture("tablet-player-dark-large-controls", app: app)
     let toggle = app.buttons["player-toggle"]

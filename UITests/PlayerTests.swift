@@ -2,6 +2,30 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func revealPlayerControls(_ app: XCUIApplication)
+    -> (queue: XCUIElement, quality: XCUIElement, scroll: XCUIElement)
+  {
+    let queue = app.buttons["player-queue"]
+    let quality = app.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Streaming quality:")
+    ).firstMatch
+    let playerScroll = app.scrollViews.containing(.button, identifier: "player-toggle").firstMatch
+    XCTAssertTrue(playerScroll.waitForExistence(timeout: 3))
+    for _ in 0..<5 {
+      if queue.isHittable && playerScroll.frame.contains(queue.frame)
+        && playerScroll.frame.contains(quality.frame)
+      {
+        break
+      }
+      playerScroll.swipeUp()
+    }
+    XCTAssertTrue(queue.isHittable)
+    XCTAssertTrue(quality.isHittable)
+    XCTAssertTrue(playerScroll.frame.contains(queue.frame))
+    XCTAssertTrue(playerScroll.frame.contains(quality.frame))
+    return (queue, quality, playerScroll)
+  }
+
   @MainActor func testGuestReduceMotionPlayerInputAndRestoration() throws {
     let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
     settings.launch()
@@ -410,24 +434,7 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
     toggle.tap()
     XCTAssertEqual(toggle.label, "Play")
-    let queue = app.buttons["player-queue"]
-    let quality = app.buttons.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "Streaming quality:")
-    ).firstMatch
-    let playerScroll = app.scrollViews.containing(.button, identifier: "player-toggle").firstMatch
-    XCTAssertTrue(playerScroll.waitForExistence(timeout: 3))
-    for _ in 0..<5 {
-      if queue.isHittable && playerScroll.frame.contains(queue.frame)
-        && playerScroll.frame.contains(quality.frame)
-      {
-        break
-      }
-      playerScroll.swipeUp()
-    }
-    XCTAssertTrue(queue.isHittable)
-    XCTAssertTrue(quality.isHittable)
-    XCTAssertTrue(playerScroll.frame.contains(queue.frame))
-    XCTAssertTrue(playerScroll.frame.contains(quality.frame))
+    let (queue, quality, playerScroll) = revealPlayerControls(app)
     XCTAssertGreaterThanOrEqual(queue.frame.minY, quality.frame.maxY)
     XCTAssertGreaterThan(quality.frame.width, playerScroll.frame.width * 0.33)
     capture("player-dark-large-text-controls", app: app)

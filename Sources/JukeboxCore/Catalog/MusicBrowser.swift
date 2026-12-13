@@ -91,10 +91,6 @@ import Observation
   var releaseYearValues: [Int] {
     releaseYearsLoaded ? acceptedYears?.value.values ?? [] : []
   }
-  var releaseYearDecades: [ClosedRange<Int>] {
-    guard releaseYearBounds != nil, let acceptedYears else { return [] }
-    return acceptedYears.value.decades
-  }
   var releaseYearsLoaded: Bool {
     guard !isSearch, category != .artists, metadataIsCurrent,
       let acceptedYears

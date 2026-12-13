@@ -54,7 +54,6 @@ struct MediaTile: View {
   let artwork: MediaArtwork
   private var section: MediaSection { space.section }
   var position: Double?
-  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     if layout == .list {

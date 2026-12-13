@@ -119,18 +119,6 @@ struct BrowseScrollViewport<Content: View>: View {
   }
 }
 
-struct MusicBrowsePage<Controls: View, Content: View>: View {
-  @ViewBuilder let controls: Controls
-  @ViewBuilder let content: Content
-
-  var body: some View {
-    VStack(spacing: 0) {
-      controls.fixedSize(horizontal: false, vertical: true)
-      content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-    }.background(MusicUI.canvas)
-  }
-}
-
 struct AlbumCardLabels: View {
   static let minimumHeight: CGFloat = 36
   let title: String

@@ -67,26 +67,31 @@ actor ControlledCatalog: MusicCatalogServing {
   }
   func artwork(item: MusicItem) async throws -> Data? { nil }
 }
-actor ArtworkCatalog: MusicCatalogServing {
+protocol FixtureAlbumCatalog: MusicCatalogServing {}
+
+extension FixtureAlbumCatalog {
+  func verifyIdentity() throws {}
+  func musicLibraries(refresh: Bool) throws -> [MusicLibrary] {
+    [MusicLibrary(id: "fixture-music", title: "Invented")]
+  }
+  func catalog(_ query: CatalogQuery) throws -> [MusicItem] {
+    guard query.library == "fixture-music" else { throw ClientError.forbidden }
+    return query.offset == 0 && query.category == .albums ? [.fixtureAlbum] : []
+  }
+  func albumTracks(library: String, album: String) throws -> [MusicItem] {
+    guard library == "fixture-music" else { throw ClientError.forbidden }
+    return MusicItem.fixtureTracks
+  }
+  func validate(ids: [String]) throws -> [MusicItem] {
+    MusicItem.fixtureTracks.filter { ids.contains($0.id) }
+  }
+}
+
+actor ArtworkCatalog: FixtureAlbumCatalog {
   let albumArt: Data?
   private(set) var artworkCalls = 0
   private var waiters: [Int: CheckedContinuation<Data?, Never>] = [:]
   init(albumArt: Data? = nil) { self.albumArt = albumArt }
-  func verifyIdentity() async throws {}
-  func musicLibraries(refresh: Bool) async throws -> [MusicLibrary] {
-    [MusicLibrary(id: "fixture-music", title: "Invented")]
-  }
-  func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
-    guard query.library == "fixture-music" else { throw ClientError.forbidden }
-    return query.offset == 0 && query.category == .albums ? [.fixtureAlbum] : []
-  }
-  func albumTracks(library: String, album: String) async throws -> [MusicItem] {
-    guard library == "fixture-music" else { throw ClientError.forbidden }
-    return MusicItem.fixtureTracks
-  }
-  func validate(ids: [String]) async throws -> [MusicItem] {
-    MusicItem.fixtureTracks.filter { ids.contains($0.id) }
-  }
   func media(
     library: String, trackID: String, quality: StreamQuality,
     isCurrent: @escaping @MainActor @Sendable () -> Bool
@@ -103,7 +108,7 @@ actor ArtworkCatalog: MusicCatalogServing {
     waiters.removeValue(forKey: call)?.resume(returning: data)
   }
 }
-actor LookaheadCatalog: MusicCatalogServing {
+actor LookaheadCatalog: FixtureAlbumCatalog {
   private(set) var requests: [(String, StreamQuality)] = []
   var blocked: Set<Int> = []
   var failures: [Int: ClientError] = [:]
@@ -113,21 +118,6 @@ actor LookaheadCatalog: MusicCatalogServing {
   func release(_ call: Int) {
     blocked.remove(call)
     waiters.removeValue(forKey: call)?.resume()
-  }
-  func verifyIdentity() async throws {}
-  func musicLibraries(refresh: Bool) async throws -> [MusicLibrary] {
-    [MusicLibrary(id: "fixture-music", title: "Invented")]
-  }
-  func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
-    guard query.library == "fixture-music" else { throw ClientError.forbidden }
-    return query.offset == 0 && query.category == .albums ? [.fixtureAlbum] : []
-  }
-  func albumTracks(library: String, album: String) async throws -> [MusicItem] {
-    guard library == "fixture-music" else { throw ClientError.forbidden }
-    return MusicItem.fixtureTracks
-  }
-  func validate(ids: [String]) async throws -> [MusicItem] {
-    MusicItem.fixtureTracks.filter { ids.contains($0.id) }
   }
   func media(
     library: String, trackID: String, quality: StreamQuality,
@@ -169,7 +159,6 @@ actor HeldCatalog: MusicCatalogServing {
   private(set) var cancelledCovers: Set<Int> = []
   private var usesCoverResponse = false
   private var coverResponse: Data?
-  var pendingCovers: [Int] { coverWaiters.keys.sorted() }
   func respondWithArtwork(_ data: Data?) {
     usesCoverResponse = true
     coverResponse = data
@@ -436,22 +425,7 @@ struct ImmediateVault: TokenVault {
   func write(_ token: String, account: String) {}
   func erase(account: String) {}
 }
-struct ImmediateCatalog: MusicCatalogServing {
-  func verifyIdentity() throws {}
-  func musicLibraries(refresh: Bool) throws -> [MusicLibrary] {
-    [MusicLibrary(id: "fixture-music", title: "Invented")]
-  }
-  func catalog(_ query: CatalogQuery) throws -> [MusicItem] {
-    guard query.library == "fixture-music" else { throw ClientError.forbidden }
-    return query.offset == 0 && query.category == .albums ? [.fixtureAlbum] : []
-  }
-  func albumTracks(library: String, album: String) throws -> [MusicItem] {
-    guard library == "fixture-music" else { throw ClientError.forbidden }
-    return MusicItem.fixtureTracks
-  }
-  func validate(ids: [String]) throws -> [MusicItem] {
-    MusicItem.fixtureTracks.filter { ids.contains($0.id) }
-  }
+struct ImmediateCatalog: FixtureAlbumCatalog {
   func media(
     library: String, trackID: String, quality: StreamQuality,
     isCurrent: @escaping @MainActor @Sendable () -> Bool

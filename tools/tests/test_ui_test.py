@@ -24,7 +24,7 @@ class NativeWorkflowTests(unittest.TestCase):
         with patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", "tools/tests/x.py", "README.md"]):
             self.assertEqual(groups(self.ready), [])
         self.assertEqual(groups({"inputs": {"check": ""}}), list(CI_SUITES))
-        for name in ("player", CI_SUITES["opening"][0]):
+        for name in ("player", SUITES["opening"][0]):
             self.assertEqual(groups({"inputs": {"check": name}}), [name])
         for invalid in ("--list", *SPECIAL):
             with self.assertRaises(ValueError):
@@ -44,7 +44,7 @@ class NativeWorkflowTests(unittest.TestCase):
 
 class SimulatorTests(unittest.TestCase):
     def test_repeat_builds_once_and_checks_each_run_before_continuing(self):
-        name = CI_SUITES["opening"][0]
+        name = SUITES["opening"][0]
         phone = {"isAvailable": True, "name": "iPhone 17", "deviceTypeIdentifier": "iPhone", "udid": "phone"}
         devices = {"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [phone]}}
         result = {"nodeType": "Test Case", "name": name, "result": "Passed"}
@@ -137,6 +137,7 @@ class SimulatorTests(unittest.TestCase):
     def test_ci_shards_preserve_the_entire_local_run_once(self):
         local = selected_tests(["opening", "library", "media", "player"])
         self.assertCountEqual(local, [name for cases in CI_SUITES.values() for name in cases])
+        self.assertLessEqual(len(CI_SUITES), 4)
         self.assertGreaterEqual(len(local), 33)
         self.assertIn("testRootHeaderNativeEdgesAndMenus", selected_tests(["library"]))
         self.assertIn("testSearchDarkLargeFocusAndOrigin", local)

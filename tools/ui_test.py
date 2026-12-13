@@ -13,8 +13,17 @@ from tools.add_source import ROOT
 
 
 HEADER_MENUS = "testRootHeaderNativeEdgesAndMenus"
-LIBRARY_CONTROLS = (
-    "testOverflowTextMotionLifecycleAndStableActions",
+MOTION = "testOverflowTextMotionLifecycleAndStableActions"
+MUSIC_SEARCH = "testMusicSearchLinksAndPersistentPlayer"
+OPENING = (
+    "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
+    "testQuickConnectSignInCancellationAndDeviceApproval",
+    "testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable",
+    "testArtistPortraitGlassEdgesAndAlbumBack",
+    "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",
+    "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
+)
+BROWSE = (
     "testReleaseYearsSharedRangeAllAndArtistExclusion",
     "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
 )
@@ -22,51 +31,48 @@ COLLECTIONS = (
     "testGameCollectionHasSeparateSearchAndFormatViews",
     "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches",
 )
-CI_SUITES = {
-    "opening": (
-        HEADER_MENUS,
-        "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
-        "testQuickConnectSignInCancellationAndDeviceApproval",
-        "testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable",
-        "testArtistPortraitGlassEdgesAndAlbumBack",
-        "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",
-        "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
-        "testMusicSearchLinksAndPersistentPlayer",
-    ),
-    "browsing": LIBRARY_CONTROLS + COLLECTIONS,
-    "timeline": (
-        "testOverviewScrubsAcrossGapsWithoutChangingZoom",
-        "testLibraryTimelineControlsStayAboveTheMiniPlayer",
-        "testTimelineReturnsToTheSameScrolledAlbumList",
-        "testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight",
-        "testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum",
-        "testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage",
-    ),
-    "player": (
-        "testAlbumPlayerQueue",
-        "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",
-        "testPlayerSheetReturnQualityAndQueueActions",
-        "testLyricsFollowAndBrowseIndependently",
-        "testShortLandscapePlayerControlsAndReturn",
-        "testLargeTextPlayerAndMiniPlayer",
-        "testSearchDarkLargeFocusAndOrigin",
-        "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
-    ),
-    "viewers": (
-        "testDismissAndRestoreMiniPlayerAcrossMedia",
-        "testMediaOverviewNarrowsLibraryAndChangesFavorite",
-        "testMovieStartsAndReturnsToMusic",
-        "testPhotoPagingAndGamesFolderChoice",
-        "testPDFReaderFollowsPageNavigation",
-        "testAudiobookPauseSkipAndResume",
-    ),
-}
+TIMELINE = (
+    "testOverviewScrubsAcrossGapsWithoutChangingZoom",
+    "testLibraryTimelineControlsStayAboveTheMiniPlayer",
+    "testTimelineReturnsToTheSameScrolledAlbumList",
+    "testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight",
+    "testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum",
+    "testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage",
+)
+PLAYER = (
+    "testAlbumPlayerQueue",
+    "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",
+    "testPlayerSheetReturnQualityAndQueueActions",
+    "testLyricsFollowAndBrowseIndependently",
+    "testShortLandscapePlayerControlsAndReturn",
+    "testLargeTextPlayerAndMiniPlayer",
+    "testSearchDarkLargeFocusAndOrigin",
+    "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
+)
+VIEWERS = (
+    "testDismissAndRestoreMiniPlayerAcrossMedia",
+    "testMediaOverviewNarrowsLibraryAndChangesFavorite",
+    "testMovieStartsAndReturnsToMusic",
+    "testPhotoPagingAndGamesFolderChoice",
+    "testPDFReaderFollowsPageNavigation",
+    "testAudiobookPauseSkipAndResume",
+)
 
+CI_SUITES = {
+    "launch": (HEADER_MENUS, *OPENING, MOTION),
+    "catalog": BROWSE + TIMELINE,
+    "playback": (*PLAYER, MUSIC_SEARCH),
+    "media": COLLECTIONS + VIEWERS,
+}
 
 SUITES = {
     **CI_SUITES,
-    "library": (HEADER_MENUS,) + LIBRARY_CONTROLS + CI_SUITES["timeline"],
-    "media": COLLECTIONS + CI_SUITES["viewers"],
+    "opening": (HEADER_MENUS, *OPENING, MUSIC_SEARCH),
+    "browsing": (MOTION, *BROWSE, *COLLECTIONS),
+    "timeline": TIMELINE,
+    "player": PLAYER,
+    "viewers": VIEWERS,
+    "library": (HEADER_MENUS, MOTION, *BROWSE, *TIMELINE),
 }
 SPECIAL = {
     "testColdSavedQueueResumeMeasurements", "testQuickConnectSignsInAndOutOfAnIsolatedLiveAccount",

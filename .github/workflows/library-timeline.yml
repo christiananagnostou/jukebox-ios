@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       check:
-        description: 'Suite or fixture test name (empty runs all five groups)'
+        description: 'Suite or fixture test name (empty runs all four groups)'
         type: string
         required: false
 

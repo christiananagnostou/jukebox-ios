@@ -79,7 +79,7 @@ Run these commands from the repository root on a Mac. No phone or server account
 
 Core uses incremental SwiftPM builds and runs long playback checks in separate processes. Use `swift test` for a conventional serial run. Both Python runners accept `--jobs 1` to limit compilation and keep Core test processes serial. Pass `--simulator UUID` to target a specific iPhone simulator. Live-account, hardware, Settings and iPad checks require their own setup.
 
-For a single hosted check, use **Actions → Native UI → Run workflow** and enter the fixture test name or suite. Leave the field empty for all five groups. Drafts and runner-only edits compile both targets. Ready PRs that touch the app, project, fixtures or UI tests run the full suite before merge.
+For a single hosted check, use **Actions → Native UI → Run workflow** and enter the fixture test name or suite. Leave the field empty for all four groups. Drafts and runner-only edits compile both targets. Ready PRs that touch the app, project, fixtures or UI tests run the full suite before merge.
 
 For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
 

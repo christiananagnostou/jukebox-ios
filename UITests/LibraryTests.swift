@@ -148,9 +148,7 @@ extension JukeboxUITests {
     )
     XCTAssertTrue(library.value as? String == "Music")
     XCTAssertGreaterThanOrEqual(library.frame.height, 44)
-    app.buttons["Play The quiet hours"].tap()
-    XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 5))
-    if app.buttons["mini-toggle"].label == "Pause" { app.buttons["mini-toggle"].tap() }
+    loadPausedFixtureAlbum(app)
     let currentTitle = app.staticTexts["mini-title"].label
     capture("home-compact", app: app)
     selectMusicLibrary("Live recordings", in: app)
@@ -223,14 +221,12 @@ extension JukeboxUITests {
   }
 
   @MainActor func testMusicBrowseLayoutsSortFilterAndRetention() throws {
+    continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
     app.launchArguments = ["--fixture", "--muted"]
     app.launch()
-    XCTAssertTrue(app.buttons["Play The quiet hours"].waitForExistence(timeout: 8))
-    app.buttons["Play The quiet hours"].tap()
+    loadPausedFixtureAlbum(app)
     let mini = app.buttons["mini-toggle"]
-    XCTAssertTrue(mini.waitForExistence(timeout: 5))
-    if mini.label == "Pause" { mini.tap() }
     let playing = app.staticTexts["mini-title"].label
     let music = app.tabBars.buttons["Library"]
     music.tap()

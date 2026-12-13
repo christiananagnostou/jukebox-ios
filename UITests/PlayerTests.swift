@@ -260,14 +260,11 @@ extension JukeboxUITests {
     capture("player-quality-queue-return", app: app)
   }
   @MainActor func testMiniPlayerUpwardGestureAndSheetDismissal() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchMutedPlaylistFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    app.buttons["Play The quiet hours"].tap()
+    loadPausedFixtureAlbum(app)
     let mini = app.otherElements["mini-player"]
     XCTAssertTrue(mini.waitForExistence(timeout: 5))
-    if app.buttons["mini-toggle"].label == "Pause" { app.buttons["mini-toggle"].tap() }
     let start = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
     start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -180)))
     XCTAssertTrue(app.buttons["close-player"].waitForExistence(timeout: 3))

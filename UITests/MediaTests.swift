@@ -398,11 +398,13 @@ extension JukeboxUITests {
     let recursive = app.switches["Include subfolders"].firstMatch
     XCTAssertTrue(recursive.waitForExistence(timeout: 4))
     XCTAssertEqual(recursive.value as? String, "0")
-    recursive.switches.firstMatch.tap()
-    XCTAssertTrue(
-      game.waitForExistence(timeout: 5),
-      "Include subfolders value \(recursive.value as? String ?? "unknown")")
-    XCTAssertEqual(recursive.value as? String, "1")
+    let control = recursive.switches.firstMatch
+    XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    control.swipeRight()
+    let enabled = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == '1'"), object: recursive)
+    XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+    XCTAssertTrue(game.waitForExistence(timeout: 5))
     game.tap()
     let close = app.buttons["game-close"]
     XCTAssertTrue(close.waitForExistence(timeout: 5))

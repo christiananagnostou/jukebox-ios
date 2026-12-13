@@ -51,7 +51,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
 {
   let browser: MusicBrowser
   let layout: CatalogLayout
-  let insets: EdgeInsets?
+  let insets: EdgeInsets
   let showsHeader: Bool
   let showsFooter: Bool
   let header: Header
@@ -64,10 +64,10 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.scenePhase) private var scene
   @Environment(\.layoutDirection) private var direction
-  @Environment(\.musicTextActivity) private var textActivity
+  @Environment(\.musicTextStore) private var textStore
   @Environment(\.musicTextMotionAllowed) private var textMotion
   init(
-    browser: MusicBrowser, layout: CatalogLayout, insets: EdgeInsets? = nil, showsHeader: Bool,
+    browser: MusicBrowser, layout: CatalogLayout, insets: EdgeInsets, showsHeader: Bool,
     showsFooter: Bool,
     @ViewBuilder header: () -> Header,
     @ViewBuilder footer: () -> Footer,
@@ -121,17 +121,15 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       collectionView.backgroundColor = .clear
       setContentScrollView(collectionView, for: .top)
       setContentScrollView(collectionView, for: .bottom)
-      collectionView.contentInsetAdjustmentBehavior = input.insets == nil ? .automatic : .never
-      if input.insets != nil {
-        collectionView.automaticallyAdjustsScrollIndicatorInsets = false
-        collectionView.topEdgeEffect.style = .soft
-        collectionView.bottomEdgeEffect.style = .soft
-      }
+      collectionView.contentInsetAdjustmentBehavior = .never
+      collectionView.automaticallyAdjustsScrollIndicatorInsets = false
+      collectionView.topEdgeEffect.style = .soft
+      collectionView.bottomEdgeEffect.style = .soft
       collectionView.keyboardDismissMode = .onDrag
       collectionView.alwaysBounceVertical = true
       collectionView.allowsSelection = false
       collectionView.accessibilityIdentifier = "music-collection"
-      for identifier in ["catalog-header", "catalog", "catalog-footer"] {
+      for identifier in ["catalog-header", "catalog-footer"] {
         collectionView.register(CatalogReusableCell.self, forCellWithReuseIdentifier: identifier)
       }
       collectionView.register(LibraryItemCell.self, forCellWithReuseIdentifier: "library-item")
@@ -180,7 +178,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
     }
     func makeLayout() -> UICollectionViewLayout {
       let configuration = UICollectionViewCompositionalLayoutConfiguration()
-      if input.insets != nil { configuration.contentInsetsReference = .none }
+      configuration.contentInsetsReference = .none
       let grid = input.layout == .grid
       let category = input.browser.category
       let size = input.typeSize
@@ -245,7 +243,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         reflow || old.colorScheme != value.colorScheme
         || old.reduceMotion != value.reduceMotion || old.voiceOver != value.voiceOver
         || old.scene != value.scene || old.direction != value.direction
-        || old.displayScale != value.displayScale || old.textActivity != value.textActivity
+        || old.displayScale != value.displayScale || old.textStore !== value.textStore
         || old.textMotion != value.textMotion
       if changed { position.reset() }
       let anchor = reflow && !changed ? captureAnchor() : nil
@@ -263,7 +261,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
           adoptSnapshot()
           collection.reloadData()
           collection.setCollectionViewLayout(makeLayout(), animated: false)
-          if let insets = value.insets { applyInsets(insets, to: collection) }
+          applyInsets(value.insets, to: collection)
           collection.layoutIfNeeded()
         }
         requestRestore(.init(id: window.anchor, fraction: window.anchorFraction), attachment: true)
@@ -288,7 +286,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       } else {
         adoptSnapshot()
       }
-      if let insets = value.insets { applyInsets(insets, to: collection) }
+      applyInsets(value.insets, to: collection)
       if reflow {
         UIView.performWithoutAnimation {
           performTransition {
@@ -345,7 +343,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       let identifier =
         switch indexPath.section {
         case 0: "catalog-header"
-        case 1: input.insets == nil ? "catalog" : "library-item"
+        case 1: "library-item"
         default: "catalog-footer"
         }
       let cell = collectionView.dequeueReusableCell(withReuseIdentifier: identifier, for: indexPath)
@@ -360,19 +358,16 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         cell.contentConfiguration = UIHostingConfiguration { host(input.header) }.margins(.all, 0)
       } else if index.section == 2 {
         cell.contentConfiguration = UIHostingConfiguration { host(input.footer) }.margins(.all, 0)
-      } else if current, rows.indices.contains(index.item), let owner, let revision, let category {
+      } else if let cell = cell as? LibraryItemCell, current, rows.indices.contains(index.item),
+        let owner, let revision, let category
+      {
         let item = rows[index.item]
         let binding = CatalogActionBinding(
           scope: owner, revision: revision, category: category, id: item.id,
           isRenderedCurrent: { [weak self, weak cell] in self?.live == true && cell != nil })
-        (cell as? CatalogReusableCell)?.receipt = binding
+        cell.receipt = binding
         let browser = input.browser
-        let content = host(input.row(item, { binding.isCurrent(in: browser) }).id(item.id))
-        if let cell = cell as? LibraryItemCell {
-          cell.setRow(content)
-        } else {
-          cell.contentConfiguration = UIHostingConfiguration { content }.margins(.all, 0)
-        }
+        cell.setRow(host(input.row(item, { binding.isCurrent(in: browser) }).id(item.id)))
       } else {
         cell.contentConfiguration = nil
         (cell as? LibraryItemCell)?.setRow(EmptyView())
@@ -385,7 +380,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         .environment(\.displayScale, input.displayScale)
         .environment(\.scenePhase, input.scene)
         .environment(\.layoutDirection, input.direction)
-        .environment(\.musicTextActivity, input.textActivity)
+        .environment(\.musicTextStore, input.textStore)
         .environment(\.musicTextMotionAllowed, input.textMotion)
     }
     override func collectionView(

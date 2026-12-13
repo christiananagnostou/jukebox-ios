@@ -30,11 +30,13 @@
       for index in 0..<48 {
         let storage = LibraryStorage()
         try await storage.saveConnections([account])
-        let count = index.isMultiple(of: 2) ? 0 : 40
+        let count = [0, 40, 7_790][index % 3]
         let entries = (0..<count).map {
           QueueEntry(MusicItem.fixtureTracks[$0 % 4], libraryID: "fixture-music")
         }
-        try await storage.save(QueueState(entries: entries), account: account.id)
+        let queue = QueueState(
+          entries: entries, index: max(0, count - 1), position: count == 0 ? 0 : 12.75)
+        try await storage.save(queue, account: account.id)
         let store = PlayerStore(
           storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "sample",
           factory: { _, _ in LaunchTimingCatalog() })
@@ -49,7 +51,13 @@
         let usable = ProcessInfo.processInfo.systemUptime - start
         XCTAssertEqual(browser.authorizedLibrary, "fixture-music")
         await restoration.value
-        XCTAssertEqual(store.queue.entries.count, count)
+        while store.hasRemainingQueue && ProcessInfo.processInfo.systemUptime - start < 5 {
+          try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertFalse(store.hasRemainingQueue)
+        XCTAssertEqual(store.current?.id, queue.current?.id)
+        XCTAssertEqual(store.queue.position, queue.position)
+        XCTAssertEqual(store.queue.entries.map(\.id), entries.map(\.id))
         print("LAUNCH_SAMPLE \(index) \(count) \(shell*1000) \(usable*1000)")
       }
     }

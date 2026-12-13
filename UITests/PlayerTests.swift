@@ -382,7 +382,7 @@ extension JukeboxUITests {
     app.buttons["transport-copy"].tap()
     XCTAssertTrue(app.staticTexts["Copied numeric diagnostics."].waitForExistence(timeout: 3))
     app.buttons["Done"].tap()
-    selectMusicLibrary(app, id: "fixture-concerts")
+    selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
     accounts.tap()
     app.buttons["Connection details"].tap()

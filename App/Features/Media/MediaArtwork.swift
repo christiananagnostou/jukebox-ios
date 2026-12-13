@@ -4,6 +4,11 @@ import SwiftUI
 @MainActor final class MediaArtwork {
   private let cache = NSCache<NSString, UIImage>()
   private let retryAfter = NSCache<NSString, NSDate>()
+  private struct Request {
+    let task: Task<UIImage, Error>
+    var consumers = Set<UUID>()
+  }
+  private var pending: [String: Request] = [:]
   let service: any MediaCatalogServing
 
   init(service: any MediaCatalogServing) {
@@ -13,8 +18,9 @@ import SwiftUI
     retryAfter.countLimit = 128
   }
 
-  private func key(for item: LibraryMedia) -> NSString {
-    (item.id + ":" + (item.imageTag ?? "")) as NSString
+  static func thumbnailKey(_ item: LibraryMedia) -> String {
+    let source = item.needsPDFCover ? "page" : "image"
+    return "\(source):\(item.libraryID ?? ""):\(item.id):\(item.imageTag ?? "")"
   }
 
   private func store(_ bitmap: CGImage, for key: NSString) -> UIImage {
@@ -25,7 +31,7 @@ import SwiftUI
   }
 
   func rememberFirstPage(_ url: URL, for item: LibraryMedia) async {
-    let key = key(for: item)
+    let key = Self.thumbnailKey(item) as NSString
     guard item.needsPDFCover, cache.object(forKey: key) == nil,
       let page = try? await PDFCover.file(url).image(), !Task.isCancelled
     else { return }
@@ -33,9 +39,38 @@ import SwiftUI
   }
 
   func image(for item: LibraryMedia, fullSize: Bool = false) async throws -> UIImage {
-    let key = key(for: item)
-    if !fullSize, let image = cache.object(forKey: key) { return image }
-    if item.needsPDFCover, !fullSize {
+    try Task.checkCancellation()
+    if fullSize {
+      let data = try await service.mediaImage(item, fullSize: true)
+      try Task.checkCancellation()
+      let bitmap = try await Self.decode(data, edge: 3072)
+      try Task.checkCancellation()
+      return UIImage(cgImage: bitmap)
+    }
+    let key = Self.thumbnailKey(item)
+    if let image = cache.object(forKey: key as NSString) { return image }
+    let consumer = UUID()
+    let task = pending[key]?.task ?? Task { try await loadThumbnail(item, key: key as NSString) }
+    pending[key, default: Request(task: task)].consumers.insert(consumer)
+    defer { release(consumer, key: key) }
+    return try await withTaskCancellationHandler {
+      let result = try await task.value
+      try Task.checkCancellation()
+      return result
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.release(consumer, key: key) }
+    }
+  }
+
+  private func release(_ consumer: UUID, key: String) {
+    guard pending[key]?.consumers.remove(consumer) != nil,
+      pending[key]?.consumers.isEmpty == true else { return }
+    pending.removeValue(forKey: key)?.task.cancel()
+  }
+
+  private func loadThumbnail(_ item: LibraryMedia, key: NSString) async throws -> UIImage {
+    try Task.checkCancellation()
+    if item.needsPDFCover {
       guard (retryAfter.object(forKey: key)?.timeIntervalSinceNow ?? 0) <= 0 else {
         throw ClientError.unavailable
       }
@@ -48,11 +83,11 @@ import SwiftUI
         throw error
       }
     }
-    let data = try await service.mediaImage(item, fullSize: fullSize)
+    let data = try await service.mediaImage(item, fullSize: false)
     try Task.checkCancellation()
-    let bitmap = try await Self.decode(data, edge: fullSize ? 3072 : 480)
+    let bitmap = try await Self.decode(data, edge: 480)
     try Task.checkCancellation()
-    return fullSize ? UIImage(cgImage: bitmap) : store(bitmap, for: key)
+    return store(bitmap, for: key)
   }
 
   @concurrent private static func decode(_ data: Data, edge: Int) async throws -> CGImage {
@@ -111,8 +146,9 @@ struct MediaCover: View {
       .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(0.08)) }
       .accessibilityHidden(true)
       .onDisappear { image = nil }
-      .task(id: item) {
+      .task(id: MediaArtwork.thumbnailKey(item)) {
         image = nil
+        onTone?(nil)
         guard item.imageTag != nil || item.kind == .photo || item.needsPDFCover else { return }
         if let result = try? await artwork.image(for: item), !Task.isCancelled {
           image = result

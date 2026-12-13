@@ -64,7 +64,7 @@ struct GameCatalog: Codable, Sendable {
     return try parse(file.read(upToCount: maximumBytes + 1) ?? Data())
   }
 
-  var directory: GameDirectory {
+  @concurrent func directory() async -> GameDirectory {
     let rows = games.enumerated().map { GameFile($1, index: $0) }.sorted {
       $0.title.localizedStandardCompare($1.title) == .orderedAscending
     }

@@ -72,6 +72,9 @@ private struct MediaDTO: Decodable {
   let container: String?
   let genres: [String]?
   let rating: Double?
+  let sortName: String?
+  let created: String?
+  let released: String?
 
   struct User: Decodable {
     let position: Int64?
@@ -105,6 +108,9 @@ private struct MediaDTO: Decodable {
     case container = "Container"
     case genres = "Genres"
     case rating = "CommunityRating"
+    case sortName = "SortName"
+    case created = "DateCreated"
+    case released = "PremiereDate"
   }
 
   func item(in query: MediaQuery) throws -> LibraryMedia {
@@ -114,13 +120,19 @@ private struct MediaDTO: Decodable {
     let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let duration = ticks.flatMap { $0 > 0 ? Double($0) / 10_000_000 : nil }
     let position = Double(max(0, user?.position ?? 0)) / 10_000_000
+    let date: String? = switch query.sort {
+    case .newest: created
+    case .released: released
+    default: nil
+    }
     return LibraryMedia(
       id: id, title: title.isEmpty ? "Untitled" : title, kind: kind, year: year,
       duration: duration, overview: overview, imageTag: images?["Primary"],
       format: (sources?.first?.container ?? container)?.lowercased(), authors: artists ?? [],
       resume: position < (duration ?? .infinity) ? position : 0, sourceID: sources?.first?.id,
       libraryID: query.library.id, favorite: user?.favorite == true, played: user?.played == true,
-      genres: genres ?? [], rating: rating.flatMap { (0...10).contains($0) ? $0 : nil })
+      genres: genres ?? [], rating: rating.flatMap { (0...10).contains($0) ? $0 : nil },
+      sortName: sortName, sortDate: date.flatMap { try? Date.ISO8601FormatStyle().parse($0) })
   }
 }
 
@@ -263,7 +275,8 @@ extension JellyfinClient: MediaCatalogServing {
       .init(name: "ParentId", value: query.folder?.id ?? query.library.id),
       .init(name: "Recursive", value: "true"),
       .init(name: "IncludeItemTypes", value: kinds.map(\.rawValue).joined(separator: ",")),
-      .init(name: "Fields", value: "Overview,MediaSources,Genres"),
+      .init(name: "Fields", value: query.library.section == .photos
+        ? "Overview,MediaSources,Genres,DateCreated,SortName" : "Overview,MediaSources,Genres"),
       .init(name: "EnableUserData", value: "true"),
       .init(name: "EnableImageTypes", value: "Primary"),
       .init(name: "StartIndex", value: String(offset)),

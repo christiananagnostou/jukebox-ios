@@ -33,11 +33,3 @@ struct CatalogRows: RandomAccessCollection, Equatable, Sendable {
     }
   }
 }
-
-struct CatalogPresentationReceipt<Owner: Hashable> {
-  let owner: Owner
-  let presentation: UUID?
-  func admits(owner: Owner, presentation: UUID?, isCurrent: () -> Bool) -> Bool {
-    isCurrent() && self.owner == owner && self.presentation == presentation
-  }
-}

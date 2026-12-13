@@ -37,13 +37,19 @@ enum PDFCover: Sendable {
 
   static let blockSize = 128 * 1024
   static let maximumBlocks = 16
-  private static let worker = DispatchQueue(label: "Jukebox.PDFCover", qos: .utility)
+  private static let workers: OperationQueue = {
+    let queue = OperationQueue()
+    queue.name = "Jukebox.PDFCover"
+    queue.qualityOfService = .utility
+    queue.maxConcurrentOperationCount = 2
+    return queue
+  }()
 
   func image() async throws -> CGImage {
     let cancellation = CoverCancellation()
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
-        Self.worker.async {
+        Self.workers.addOperation {
           continuation.resume(with: Result {
             try cancellation.check()
             switch self {

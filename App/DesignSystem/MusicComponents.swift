@@ -277,128 +277,6 @@ struct MusicCategoryTabs: View {
   }
 }
 
-private struct MusicMenuPresentation: Identifiable {
-  let id = UUID()
-  let owner: AnyHashable
-}
-
-struct MusicPopover<Label: View, Content: View>: View {
-  let title: String
-  let identity: AnyHashable
-  let identifier: String
-  let isCurrent: () -> Bool
-  let label: Label
-  let content: (@escaping () -> Bool, @escaping () -> Void) -> Content
-  @State private var presentation: MusicMenuPresentation?
-  init(
-    _ title: String, identity: AnyHashable, identifier: String,
-    isCurrent: @escaping () -> Bool,
-    @ViewBuilder content: @escaping (@escaping () -> Bool, @escaping () -> Void) -> Content,
-    @ViewBuilder label: () -> Label
-  ) {
-    self.title = title
-    self.identity = identity
-    self.identifier = identifier
-    self.isCurrent = isCurrent
-    self.content = content
-    self.label = label()
-  }
-  var body: some View {
-    let receipt = CatalogPresentationReceipt(owner: identity, presentation: presentation?.id)
-    Button {
-      guard receipt.admits(owner: identity, presentation: presentation?.id, isCurrent: isCurrent)
-      else { return }
-      presentation = presentation == nil ? MusicMenuPresentation(owner: identity) : nil
-    } label: {
-      label
-    }
-    .buttonStyle(MusicButtonStyle()).accessibilityIdentifier(identifier)
-    .popover(
-      item: Binding(
-        get: {
-          receipt.admits(owner: identity, presentation: presentation?.id, isCurrent: isCurrent)
-            ? presentation : nil
-        },
-        set: { value in
-          if receipt.admits(owner: identity, presentation: presentation?.id, isCurrent: isCurrent) {
-            presentation = value
-          }
-        }
-      ), arrowEdge: .top
-    ) { input in
-      let inputReceipt = CatalogPresentationReceipt(owner: input.owner, presentation: input.id)
-      let current = {
-        inputReceipt.admits(owner: identity, presentation: presentation?.id, isCurrent: isCurrent)
-      }
-      let close = { if current() { presentation = nil } }
-      Group {
-        if current() {
-          MusicMenuPanel(title: title) { content(current, close) }
-        }
-      }.accessibilityAction(.escape, close)
-        .onKeyPress(.escape) {
-          close()
-          return .handled
-        }
-        .presentationCompactAdaptation(.popover).presentationBackground(MusicUI.panel)
-        .presentationCornerRadius(14)
-    }
-    .onChange(of: identity) { old, _ in
-      if presentation?.id == receipt.presentation && presentation?.owner == old {
-        presentation = nil
-      }
-    }
-    .onDisappear {
-      if presentation?.id == receipt.presentation { presentation = nil }
-    }
-  }
-}
-
-struct MusicMenuPanel<Content: View>: View {
-  let title: String
-  @ViewBuilder let content: Content
-  var body: some View {
-    ViewThatFits(in: .vertical) {
-      rows.fixedSize(horizontal: false, vertical: true)
-      ScrollView { rows }
-    }.frame(idealWidth: 280, maxWidth: 340).background(MusicUI.panel)
-      .accessibilityElement(children: .contain).accessibilityLabel(title)
-      .accessibilityIdentifier("music-menu-panel")
-  }
-  private var rows: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text(title).font(MusicType.secondary).foregroundStyle(.secondary)
-        .padding(.horizontal, 10).padding(.top, 5).padding(.bottom, 8)
-        .accessibilityAddTraits(.isHeader)
-      content
-    }.padding(8).buttonStyle(MusicButtonStyle())
-  }
-}
-
-struct MusicMenuRow: View {
-  let title: String
-  let symbol: String
-  var subtitle: String? = nil
-  var selected = false
-  var destructive = false
-  var body: some View {
-    HStack(spacing: 10) {
-      MusicTransportSymbol(name: symbol, size: 18)
-      VStack(alignment: .leading, spacing: 3) {
-        Text(title).font(MusicType.primary)
-        if let subtitle { Text(subtitle).font(MusicType.support).foregroundStyle(.secondary) }
-      }.frame(maxWidth: .infinity, alignment: .leading)
-      if selected {
-        Image(systemName: "checkmark").foregroundStyle(MusicUI.tint).accessibilityHidden(true)
-      }
-    }.foregroundStyle(destructive ? Color.red : .primary)
-      .padding(.horizontal, 10).padding(.vertical, 8)
-      .frame(maxWidth: .infinity, minHeight: MusicUI.target, alignment: .leading)
-      .contentShape(.rect).accessibilityElement(children: .combine)
-      .accessibilityAddTraits(selected ? [.isSelected] : [])
-  }
-}
-
 struct MediaPicker: View {
   var mode: MediaMode = .music
   let identity: AnyHashable
@@ -409,40 +287,35 @@ struct MediaPicker: View {
   var restorePlayer: () -> Void = {}
 
   var body: some View {
-    MusicPopover(
-      "Media type", identity: identity, identifier: "media-picker", isCurrent: isCurrent
-    ) { current, close in
-      ForEach([MediaMode.music] + MediaSection.allCases.map(MediaMode.collection), id: \.self) { option in
-        Button {
-          guard current() else { return }
-          close()
-          select(option)
-        } label: {
-          MusicMenuRow(title: option.title, symbol: symbol(option), selected: mode == option)
-        }.accessibilityIdentifier("media-" + option.title)
-      }
+    Menu {
+      Picker("Media type", selection: Binding(
+        get: { mode },
+        set: { if isCurrent() { select($0) } }
+      )) {
+        ForEach([MediaMode.music] + MediaSection.allCases.map(MediaMode.collection), id: \.self) { option in
+          Label(option.title, systemImage: symbol(option))
+            .tag(option)
+        }
+      }.pickerStyle(.inline)
       if playerIsHidden() {
-        Divider()
-        Button {
-          guard current() else { return }
-          close()
-          restorePlayer()
-        } label: {
-          MusicMenuRow(title: "Show player", symbol: "play.circle", selected: false)
-        }.accessibilityIdentifier("restore-mini-player")
+        Button("Show player", systemImage: "play.circle") {
+          if isCurrent(), playerIsHidden() { restorePlayer() }
+        }
       }
+      Button("Search \(mode.title.lowercased())", systemImage: "magnifyingglass") {
+        if isCurrent() { search() }
+      }.keyboardShortcut("f", modifiers: .command)
     } label: {
       HStack(spacing: 6) {
         Text(mode.title).font(MusicType.identity)
         Image(systemName: "chevron.down").font(MusicType.support)
       }.fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(.primary).frame(minHeight: MusicUI.target).contentShape(.rect)
-    }.accessibilityLabel("Media type").accessibilityValue(mode.title)
-      .contextMenu {
-        Button("Search \(mode.title.lowercased())", systemImage: "magnifyingglass") {
-          if isCurrent() { search() }
-        }.keyboardShortcut("f", modifiers: .command)
-      }
+    }
+    .menuStyle(.button).buttonStyle(MusicButtonStyle())
+    .id(identity)
+    .accessibilityIdentifier("media-picker")
+    .accessibilityLabel("Media type").accessibilityValue(mode.title)
   }
 
   private func symbol(_ mode: MediaMode) -> String {
@@ -460,23 +333,23 @@ private struct MusicLibraryPicker: View {
   var body: some View {
     let owner = browser.scope
     let selected = browser.libraries.first { $0.id == browser.libraryID }
-    MusicPopover(
-      "Music libraries", identity: identity, identifier: "music-library-picker",
-      isCurrent: { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
-    ) { current, close in
-      ForEach(browser.libraries) { library in
-        Button {
-          guard current(), browser.scope == owner, browser.metadataIsCurrent else { return }
-          close()
-          browser.selectLibrary(library.id)
-        } label: {
-          MusicMenuRow(
-            title: library.title, symbol: "folder", selected: library.id == browser.libraryID)
-        }.accessibilityIdentifier("music-library-" + library.id)
-      }
+    Menu {
+      Picker("Music libraries", selection: Binding(
+        get: { browser.libraryID ?? "" },
+        set: { if isCurrent() { browser.selectLibrary($0, from: owner) } }
+      )) {
+        ForEach(browser.libraries) { library in
+          Label(library.title, systemImage: "folder")
+            .tag(library.id)
+        }
+      }.pickerStyle(.inline)
     } label: {
       MusicUtilityLabel(title: "Music library", symbol: "folder", secondary: true)
-    }.accessibilityLabel("Music library").accessibilityValue(selected?.title ?? "Library")
+    }
+    .menuStyle(.button).buttonStyle(MusicButtonStyle())
+    .id(identity)
+    .accessibilityIdentifier("music-library-picker")
+    .accessibilityLabel("Music library").accessibilityValue(selected?.title ?? "Library")
   }
 }
 
@@ -492,7 +365,7 @@ struct MusicHeaderActions: ToolbarContent {
   let browser: MusicBrowser?
   let context: AnyHashable
   let isCurrent: () -> Bool
-  @Binding var accountSheet: AccountSheet?
+  @Binding var shellSheet: ShellSheet?
   var backgroundVisibility: Visibility = .hidden
   private var identity: MusicHeaderIdentity {
     MusicHeaderIdentity(
@@ -511,17 +384,17 @@ struct MusicHeaderActions: ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) {
       Menu {
         Button("Connection details", systemImage: "network") {
-          if current(), let account = store.active { accountSheet = .details(account) }
+          if current(), let account = store.active { shellSheet = .details(account) }
         }
         if store.canApproveQuickConnect {
           Button("Quick Connect", systemImage: "number.square") {
-            if current(), let account = store.active { accountSheet = .quickConnect(account) }
+            if current(), let account = store.active { shellSheet = .quickConnect(account) }
           }
         }
         Section {
           ForEach(store.connections) { account in
             Button {
-              if current() { accountSheet = .details(account) }
+              if current() { shellSheet = .details(account) }
             } label: {
               Label(
                 account.username, systemImage: account.id == owner.account ? "checkmark" : "person")

@@ -51,6 +51,32 @@ import XCTest
     return bytes
   }
 
+  func testCoverReadsOverlapButRemainBounded() async throws {
+    actor Meter: HTTPTransport {
+      let data: Data
+      var active = 0
+      var peak = 0
+      init(_ data: Data) { self.data = data }
+      func send(_ request: URLRequest) async throws -> HTTPReply {
+        active += 1
+        peak = max(peak, active)
+        defer { active -= 1 }
+        try await Task.sleep(for: .milliseconds(40))
+        return HTTPReply(data: data, status: 200)
+      }
+    }
+    let meter = Meter(document(padding: 0))
+    let request = URLRequest(url: URL(string: "https://fixture.invalid/cover")!)
+    try await withThrowingTaskGroup(of: Void.self) { group in
+      for _ in 0..<8 {
+        group.addTask { _ = try await PDFCover.remote(request, meter).image() }
+      }
+      try await group.waitForAll()
+    }
+    let peak = await meter.peak
+    XCTAssertEqual(peak, 2)
+  }
+
   func testReadsOnlyTheRequiredRangesOfALargePDF() async throws {
     let transport = rangeServer(document(padding: PDFCover.blockSize * 90))
     let cover = try await catalog(transport).pdfCover(sample)

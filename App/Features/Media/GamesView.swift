@@ -50,8 +50,9 @@ final class GameFolder: Sendable {
         if let selected {
           folder = selected
         } else if let access, let catalog = try await access.storage.gameCatalog(access) {
+          let directory = await catalog.directory()
           try Task.checkCancellation()
-          phase = .ready(nil, catalog.directory)
+          phase = .ready(nil, directory)
           return
         } else if let access, let data = try await access.storage.gamesFolder(access) {
           folder = try await GameFolder.restore(data)
@@ -95,9 +96,10 @@ final class GameFolder: Sendable {
           try await access.storage.saveGameCatalog(catalog, access: access)
           try await access.storage.saveGamesFolder(nil, access: access)
         }
+        let directory = await catalog.directory()
         try Task.checkCancellation()
         reset()
-        phase = .ready(nil, catalog.directory)
+        phase = .ready(nil, directory)
       } catch {
         if !Task.isCancelled {
           warning = "Couldn’t import this catalog. Choose a Jukebox catalog JSON file."

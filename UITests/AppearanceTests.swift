@@ -226,13 +226,13 @@ extension JukeboxUITests {
       attachment.lifetime = .keepAlways
       add(attachment)
       media.tap()
-      let selectedMusic = app.buttons["media-Music"]
+      let selectedMusic = app.buttons["Music"]
       XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
       XCTAssertTrue(selectedMusic.isSelected)
       selectedMusic.tap()
       XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
       library.tap()
-      let selectedLibrary = app.buttons["music-library-fixture-music"]
+      let selectedLibrary = app.buttons["Music"]
       XCTAssertTrue(selectedLibrary.waitForExistence(timeout: 3))
       XCTAssertTrue(selectedLibrary.isSelected)
       selectedLibrary.tap()

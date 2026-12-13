@@ -14,6 +14,10 @@ struct BookReader: View {
   @State private var attempt = 0
   @State private var state = ReadingState.loading
   @State private var page = 0
+  @State private var scrubPage: Int?
+  @State private var pendingSave: Task<Void, Never>?
+  @Environment(\.scenePhase) private var scene
+  private var displayedPage: Int { scrubPage ?? page }
   @State private var panel: Panel?
 
   private enum Panel: Int, Identifiable {
@@ -25,6 +29,30 @@ struct BookReader: View {
     case loading
     case document(ReadingCopy, PDFDocument?)
     case failed(String)
+  }
+
+  private func finishScrub() {
+    guard let scrubPage else { return }
+    page = scrubPage
+    self.scrubPage = nil
+  }
+
+  private func flushPage() {
+    guard scrubPage != nil || pendingSave != nil else { return }
+    finishScrub()
+    savePage(deferred: false)
+  }
+
+  private func savePage(deferred: Bool) {
+    guard let access else { return }
+    pendingSave?.cancel()
+    pendingSave = Task { [page] in
+      if deferred { try? await Task.sleep(for: .milliseconds(250)) }
+      guard !Task.isCancelled else { return }
+      try? await access.storage.saveMediaPosition(
+        Double(page), item: item.id, library: item.libraryID, access: access)
+      if !Task.isCancelled { pendingSave = nil }
+    }
   }
 
   var body: some View {
@@ -52,25 +80,27 @@ struct BookReader: View {
             .accessibilityIdentifier("book-reader")
             .safeAreaInset(edge: .bottom) {
               HStack {
-                Text("\(page + 1) of \(document.pageCount)").monospacedDigit()
+                Text("\(displayedPage + 1) of \(document.pageCount)").monospacedDigit()
                   .accessibilityIdentifier("book-position")
                 if document.pageCount > 1 {
                   Slider(
-                    value: Binding(get: { Double(page) }, set: { page = Int($0) }),
+                    value: Binding(get: { Double(displayedPage) }, set: {
+                      if scrubPage != nil { scrubPage = Int($0) } else { page = Int($0) }
+                    }),
                     in: 0...Double(document.pageCount - 1), step: 1
-                  )
-                  .accessibilityLabel("Page").accessibilityValue(String(page + 1))
+                  ) { editing in
+                    if editing { scrubPage = page } else { finishScrub() }
+                  }
+                  .accessibilityLabel("Page").accessibilityValue(String(displayedPage + 1))
                 }
               }.font(.subheadline).padding(.horizontal, 18).frame(height: 46)
                 .glassEffect().padding(.horizontal, 20)
             }
-            .onChange(of: page) { _, value in
-              guard let access else { return }
-              Task {
-                try? await access.storage.saveMediaPosition(
-                  Double(value), item: item.id, library: item.libraryID, access: access)
-              }
+            .onChange(of: page) { _, _ in savePage(deferred: scene == .active) }
+            .onChange(of: scene) { _, phase in
+              if phase != .active { flushPage() }
             }
+            .onDisappear { flushPage() }
             .sheet(item: $panel) { selection in
               switch selection {
               case .pages:

@@ -67,6 +67,8 @@ struct LibraryMedia: Identifiable, Hashable, Sendable {
   var played = false
   var genres: [String] = []
   var rating: Double?
+  var sortName: String?
+  var sortDate: Date?
 
   var subtitle: String {
     var parts: [String] = []

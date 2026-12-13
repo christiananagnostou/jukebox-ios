@@ -18,14 +18,8 @@ extension JukeboxUITests {
 
   @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
     let picker = app.buttons["media-picker"]
-    let ready = NSPredicate { _, _ in
-      guard picker.exists else { return false }
-      let frame = picker.frame
-      return frame.width >= 44 && frame.height >= 44 && app.frame.contains(frame) && picker.isHittable
-    }
-    let visible = XCTNSPredicateExpectation(predicate: ready, object: nil)
-    XCTAssertEqual(
-      XCTWaiter.wait(for: [visible], timeout: 20), .completed,
+    XCTAssertTrue(
+      waitForToolbarButton(picker, in: app, timeout: 20),
       "Media picker unavailable before choosing \(title)")
     tapVisible(picker, in: app)
     let choice = app.buttons[title]

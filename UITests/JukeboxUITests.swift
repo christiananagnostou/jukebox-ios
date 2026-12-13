@@ -66,6 +66,34 @@ final class JukeboxUITests: XCTestCase {
     attachment.lifetime = .keepAlways
     add(attachment)
   }
+  @MainActor func loadingFrame(
+    _ element: XCUIElement, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> CGRect {
+    var reserved: CGRect?
+    let visible = NSPredicate { _, _ in
+      MainActor.assumeIsolated {
+        guard let frame = try? element.snapshot().frame, !frame.isEmpty else { return false }
+        reserved = frame
+        return true
+      }
+    }
+    if !visible.evaluate(with: nil) {
+      let ready = XCTNSPredicateExpectation(predicate: visible, object: nil)
+      _ = XCTWaiter.wait(for: [ready], timeout: timeout)
+    }
+    return try XCTUnwrap(reserved, "Loading state had no visible frame", file: file, line: line)
+  }
+  @MainActor func waitForToolbarButton(
+    _ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval
+  ) -> Bool {
+    let ready = NSPredicate { _, _ in
+      guard button.exists else { return false }
+      let frame = button.frame
+      return frame.width >= 44 && frame.height >= 44 && app.frame.contains(frame) && button.isHittable
+    }
+    let visible = XCTNSPredicateExpectation(predicate: ready, object: nil)
+    return XCTWaiter.wait(for: [visible], timeout: timeout) == .completed
+  }
   @MainActor func tapVisible(
     _ element: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, line: UInt = #line

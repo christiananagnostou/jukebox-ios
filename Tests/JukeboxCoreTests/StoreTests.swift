@@ -2341,9 +2341,14 @@ import XCTest
       storage: storage, vault: vault, driver: driver, deviceID: "test", factory: { _, _ in api })
     await store.bootstrap()
     store.playSelection(try await acceptedAlbumSelection(store))
-    try await wait { store.active == nil }
+    try await wait {
+      guard case .recovery(.expired(let connection)) = store.session else { return false }
+      return connection.id == a.id
+    }
     let aToken = await vault.read(account: a.id)
     let bToken = await vault.read(account: b.id)
+    let saved = try await storage.connections()
+    XCTAssertEqual(saved.map(\.id), [b.id])
     XCTAssertNil(aToken)
     XCTAssertEqual(bToken, "bob-token")
     XCTAssertEqual(store.connections.map(\.id), [b.id])

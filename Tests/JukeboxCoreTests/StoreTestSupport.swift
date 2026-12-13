@@ -2,9 +2,13 @@ import XCTest
 
 @testable import JukeboxCore
 
+private func newFixtureURL() -> URL {
+  FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+}
+
 extension XCTestCase {
   func temporaryFixtureURL() -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let url = newFixtureURL()
     addTeardownBlock {
       do { try FileManager.default.removeItem(at: url) }
       catch CocoaError.fileNoSuchFile {}
@@ -20,7 +24,9 @@ protocol StoreTestSupport: XCTestCase {}
     (LibraryStorage(), MemoryVault(), DriverSpy())
   }
   func diskStoreContext() throws -> (LibraryStorage, MemoryVault, DriverSpy) {
-    (try LibraryStorage(directory: temporaryFixtureURL()), MemoryVault(), DriverSpy())
+    let storage = try LibraryStorage(directory: newFixtureURL())
+    addTeardownBlock { try await storage.removeFixtureDirectory() }
+    return (storage, MemoryVault(), DriverSpy())
   }
   func wait(
     file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool
@@ -483,6 +489,10 @@ final class StorageWriteGate: @unchecked Sendable {
   func release() { releaseSignal.signal() }
 }
 extension LibraryStorage {
+  fileprivate func removeFixtureDirectory() throws {
+    try FileManager.default.removeItem(at: directory)
+  }
+
   func holdWritesForTest(_ gate: StorageWriteGate) { gate.hold() }
 
   func blockQueueWritesForTest(account: String) throws -> URL {

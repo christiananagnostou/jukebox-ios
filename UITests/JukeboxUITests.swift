@@ -108,6 +108,14 @@ final class JukeboxUITests: XCTestCase {
     ).tap()
   }
 
+  @MainActor func hasValue(_ expected: String, in element: XCUIElement) -> Bool {
+    if element.value as? String == expected { return true }
+    let matches = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", expected), object: element)
+    return XCTWaiter.wait(for: [matches], timeout: 4) == .completed
+      || element.value as? String == expected
+  }
+
   @MainActor func enterText(
     _ text: String, into field: XCUIElement, in app: XCUIApplication,
     expecting value: String? = nil,
@@ -126,16 +134,12 @@ final class JukeboxUITests: XCTestCase {
       return XCTFail("The keyboard did not open for the tapped field", file: file, line: line)
     }
     field.typeText(text)
-    if let value {
-      let entered = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "value == %@", value), object: field)
-      let result = await XCTWaiter.fulfillment(of: [entered], timeout: 4)
-      if result != .completed {
-        let empty = field.value == nil || (field.value as? String) == field.placeholderValue
-        let reason = empty ? "Field still empty" : "Unexpected input"
-        XCTFail(
-          "\(reason) after typing. Keyboard visible \(keyboard.exists)", file: file, line: line)
-      }
+    if let value, !hasValue(value, in: field) {
+      let actual = field.value as? String
+      let empty = actual == nil || actual == field.placeholderValue
+      let reason = empty ? "Field still empty" : "Expected \(value.count) characters, received \(actual?.count ?? 0)"
+      XCTFail(
+        "\(reason) after typing. Keyboard visible \(keyboard.exists)", file: file, line: line)
     }
   }
 

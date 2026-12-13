@@ -177,6 +177,7 @@ private struct MediaBridgeBody {
 
   mutating func forward(
     _ bytes: URLSession.AsyncBytes, plan: MediaBridgeResponse, replaying: Bool,
+    deadline: MediaBridgeReadDeadline,
     deliver: (Data, Bool) async throws -> Void, note: (Int64, Int64, Bool) -> Void
   ) async throws {
     let offset = replaying ? delivered : 0
@@ -185,8 +186,12 @@ private struct MediaBridgeBody {
     var iterator = bytes.makeAsyncIterator()
     var chunk = Data()
     var frameBytes = plan.ignoresTwoByteProbe ? 2 : Self.bulkFrameBytes
+    var bufferedThrough: Int64 = 0
     received = 0
     while true {
+      if received >= bufferedThrough {
+        bufferedThrough = deadline.willRead(after: received)
+      }
       let byte: UInt8?
       do { byte = try await iterator.next() } catch let error as URLError {
         throw ReadFailure(cause: error)
@@ -230,14 +235,34 @@ private struct MediaBridgeBody {
   }
 }
 
+struct MediaBridgeInputWindow {
+  private(set) var received: Int64?
+  private(set) var waitingSince: Double?
+
+  init(startedAt: Double) { waitingSince = startedAt }
+
+  mutating func observe(_ count: Int64, at now: Double) {
+    if let received, count <= received { return }
+    received = count
+    if waitingSince != nil && count > 0 { waitingSince = now }
+  }
+
+  mutating func pause() { waitingSince = nil }
+
+  mutating func willRead(after consumed: Int64, at now: Double) -> Int64 {
+    let end = received ?? 0
+    waitingSince = end > consumed ? nil : now
+    return end
+  }
+}
+
 private final class MediaBridgeReadDeadline: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   private struct State {
     var task: URLSessionTask?
     var observation: NSKeyValueObservation?
-    var readingSince: Double? = ProcessInfo.processInfo.systemUptime
+    var input = MediaBridgeInputWindow(startedAt: ProcessInfo.processInfo.systemUptime)
     var sendingSince: Double?
     var longestSend = 0.0
-    var received: Int64?
     var timedOut = false
     var finished = false
   }
@@ -250,9 +275,8 @@ private final class MediaBridgeReadDeadline: NSObject, URLSessionTaskDelegate, @
       [weak self] _, change in
       guard let count = change.newValue else { return }
       self?.state.withLock {
-        guard !$0.finished, count > ($0.received ?? 0) else { return }
-        $0.received = count
-        if $0.readingSince != nil { $0.readingSince = ProcessInfo.processInfo.systemUptime }
+        guard !$0.finished else { return }
+        $0.input.observe(count, at: ProcessInfo.processInfo.systemUptime)
       }
     }
     let initialCount = task.countOfBytesReceived
@@ -260,7 +284,7 @@ private final class MediaBridgeReadDeadline: NSObject, URLSessionTaskDelegate, @
       guard !$0.finished else { return true }
       $0.task = task
       $0.observation = observation
-      $0.received = max($0.received ?? 0, initialCount)
+      $0.input.observe(initialCount, at: ProcessInfo.processInfo.systemUptime)
       return $0.timedOut
     }
     if expired { task.cancel() }
@@ -271,12 +295,16 @@ private final class MediaBridgeReadDeadline: NSObject, URLSessionTaskDelegate, @
     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
   ) { completionHandler(nil) }
 
-  func setReading(_ reading: Bool) {
+  func willRead(after consumed: Int64) -> Int64 {
+    state.withLock { $0.input.willRead(after: consumed, at: ProcessInfo.processInfo.systemUptime) }
+  }
+
+  func setSending(_ sending: Bool) {
     let now = ProcessInfo.processInfo.systemUptime
     state.withLock {
       if let start = $0.sendingSince { $0.longestSend = max($0.longestSend, now - start) }
-      $0.sendingSince = reading ? nil : now
-      $0.readingSince = reading && !$0.finished ? now : nil
+      $0.sendingSince = sending ? now : nil
+      $0.input.pause()
     }
   }
   var timedOut: Bool { state.withLock { $0.timedOut } }
@@ -285,9 +313,10 @@ private final class MediaBridgeReadDeadline: NSObject, URLSessionTaskDelegate, @
     var delay = interval
     while !Task.isCancelled {
       do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+      if state.withLock({ $0.task })?.state == .completed { return }
       let (remaining, task): (Double, URLSessionTask?) = state.withLock {
         guard !$0.finished else { return (0, nil) }
-        guard let since = $0.readingSince else { return (interval, nil) }
+        guard let since = $0.input.waitingSince else { return (interval, nil) }
         let wait = interval - (ProcessInfo.processInfo.systemUptime - since)
         if wait > 0 { return (wait, nil) }
         $0.timedOut = true
@@ -303,7 +332,7 @@ private final class MediaBridgeReadDeadline: NSObject, URLSessionTaskDelegate, @
 
   func collect(into facts: inout PlaybackTransferEvidence, at now: Double) {
     state.withLock {
-      facts.taskReceived = $0.received
+      facts.taskReceived = $0.input.received
       facts.longestPlayerWait = max($0.longestSend, $0.sendingSince.map { max(0, now - $0) } ?? 0)
       facts.inputTimedOut = $0.timedOut
     }
@@ -716,8 +745,8 @@ actor MediaHTTPBridge {
           }
           let deliver: @Sendable (Data, Bool) async throws -> Void = { [weak self] data, isFinal in
             guard let self else { throw CancellationError() }
-            read.setReading(false)
-            defer { read.setReading(true) }
+            read.setSending(true)
+            defer { read.setSending(false) }
             try await self.send(data, id: id, isFinal: isFinal)
           }
           let (bytes, response) = try await session.bytes(for: transportRequest, delegate: read)
@@ -749,7 +778,9 @@ actor MediaHTTPBridge {
           }
           if !plan.noBody {
             do {
-              try await body.forward(bytes, plan: plan, replaying: attempt == 1, deliver: deliver) {
+              try await body.forward(
+                bytes, plan: plan, replaying: attempt == 1, deadline: read, deliver: deliver
+              ) {
                 [weak self] received, delivered, verified in
                 self?.noteTransfer(
                   id, token: token, received: received, delivered: delivered,

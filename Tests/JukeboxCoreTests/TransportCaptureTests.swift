@@ -29,9 +29,8 @@ final class TransportCaptureTests: XCTestCase {
     }
   }
   func testPhysicalTailScopePreservesNormalSiblingAndRejectsUnknownOrLinkedFiles() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = temporaryFixtureURL()
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: root) }
     let normal = root.appendingPathComponent("JukeboxPlaybackTails")
     try FileManager.default.createDirectory(at: normal, withIntermediateDirectories: false)
     let untouched = normal.appendingPathComponent("normal-sentinel")
@@ -480,8 +479,7 @@ final class TransportControlEntryTests: XCTestCase {
     }
   }
   func testCleanupOnlyExactUUIDAndRejectsForeignContent() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryFixtureURL()
     let id = UUID()
     let other = UUID()
     let folder = TransportControlFiles.directory(in: root, runID: id)
@@ -499,8 +497,7 @@ final class TransportControlEntryTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: sibling.path))
   }
   func testCleanupRejectsUnexpectedAndOversizedFiles() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryFixtureURL()
     let id = UUID()
     let folder = TransportControlFiles.directory(in: root, runID: id)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -526,8 +523,7 @@ final class TransportControlFileGuardTests: XCTestCase {
   }
   func testLinkedFoldersRejectBeforeInputGetter() throws {
     for ancestor in [false, true] {
-      let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-      defer { try? FileManager.default.removeItem(at: root) }
+      let root = temporaryFixtureURL()
       let id = UUID()
       let target = root.appendingPathComponent("invented-linked-target")
       try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
@@ -553,8 +549,7 @@ final class TransportControlFileGuardTests: XCTestCase {
     }
   }
   func testInputIsOneUseAndExistingReportIsNotReadOrOverwritten() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryFixtureURL()
     let id = UUID()
     let folder = TransportControlFiles.directory(in: root, runID: id)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

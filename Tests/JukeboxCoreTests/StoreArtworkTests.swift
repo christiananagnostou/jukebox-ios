@@ -39,8 +39,7 @@ extension StoreTests {
   }
 
   func testCatalogCoverRedrawsOnlyForItsOwnBytesAndSignOut() async throws {
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     await api.respondWithArtwork(Data([1]))
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
@@ -67,8 +66,7 @@ extension StoreTests {
     XCTAssertNil(store.cover(target))
   }
   func testAlbumPlayRequiresAcceptedInitialRootBeforeAnyDetailRequest() async throws {
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     await api.respondWithArtwork(nil)
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
@@ -91,8 +89,7 @@ extension StoreTests {
     await store.logout()
   }
   func testScopedSearchCoversUseCapturedRootInsteadOfMainTabAndRetireExactly() async throws {
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "invented")
     do {
@@ -149,8 +146,7 @@ extension StoreTests {
   func testLoadingAndEmptyCanonicalAlbumRetainDisplayOriginAndCachedCoverWithoutPlayableSelection()
     async throws
   {
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "invented")
     var loading: Task<Void, Never>?
@@ -200,8 +196,7 @@ extension StoreTests {
     }
   }
   func testConcurrentTracksSharingArtworkMakeOneScopedRequest() async throws {
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: api)
@@ -234,8 +229,7 @@ extension StoreTests {
   private func withCoverStore(
     _ operation: (PlayerStore, HeldCatalog, DriverSpy) async throws -> Void
   ) async throws {
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: api)
@@ -481,14 +475,11 @@ extension StoreTests {
     }
   }
   func testArtworkRejectsOldRequestAndDuplicateTrackOccurrence() async throws {
-    var loadedAlbum: PlaybackSelection?
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = ArtworkCatalog()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: api)
-    loadedAlbum = try await acceptedAlbumSelection(store, album: .fixtureAlbum)
-    store.playSelection(try XCTUnwrap(loadedAlbum))
+    store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.artworkCalls == 1 }
     let original = try XCTUnwrap(store.current)
     let starts = driver.starts
@@ -513,19 +504,15 @@ extension StoreTests {
     XCTAssertNil(driver.currentArtwork)
   }
   func testArtworkRetiresAcrossSameAccountReentryAndMissingOrOversizedImages() async throws {
-    var loadedAlbum: PlaybackSelection?
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = ArtworkCatalog()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: api)
-    loadedAlbum = try await acceptedAlbumSelection(store, album: .fixtureAlbum)
-    store.playSelection(try XCTUnwrap(loadedAlbum))
+    store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.artworkCalls == 1 }
     await store.logout()
     await store.enterFixture(service: api)
-    loadedAlbum = try await acceptedAlbumSelection(store, album: .fixtureAlbum)
-    store.playSelection(try XCTUnwrap(loadedAlbum))
+    store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.artworkCalls == 2 }
     let old = Data("previous-login".utf8)
     await api.release(1, data: old)
@@ -543,9 +530,7 @@ extension StoreTests {
     XCTAssertNil(driver.currentArtwork)
   }
   func testAcceptedAlbumArtworkIsInheritedAndReusedWithoutBlockingPlayback() async throws {
-    var loadedAlbum: PlaybackSelection?
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let image = Data("invented-accepted-album-art".utf8)
     let api = ArtworkCatalog(albumArt: image)
     let album = MusicItem(
@@ -553,8 +538,7 @@ extension StoreTests {
       number: 0, kind: "MusicAlbum", imageID: "album-art", imageTag: "v1")
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: api)
-    loadedAlbum = try await acceptedAlbumSelection(store, album: album)
-    store.playSelection(try XCTUnwrap(loadedAlbum))
+    store.playSelection(try await acceptedAlbumSelection(store, album: album))
     try await wait { driver.currentArtwork == image }
     XCTAssertEqual(store.current?.track.imageID, "album-art")
     XCTAssertEqual(store.current?.track.imageTag, "v1")
@@ -568,8 +552,7 @@ extension StoreTests {
 
 extension StoreTests {
   func testArtworkToneSharesCoverBudgetAndRejectsLateRetiredExtraction() async throws {
-    let (directory, storage, vault, driver) = try context()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let (storage, vault, driver) = try storeContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://invented.invalid/tone")!))
     await api.respondWithArtwork(Data([1, 2, 3]))
     let gate = ArtworkToneGate()

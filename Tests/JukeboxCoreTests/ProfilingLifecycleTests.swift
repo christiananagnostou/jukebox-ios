@@ -4,8 +4,7 @@ import XCTest
 
 final class ProfilingCleanupTests: XCTestCase {
   func testProfileAudioIsExactBoundedSilenceUnderOneFreshUUIDAndRetiresWithIt() throws {
-    let (root, support, documents, id, folder) = try context()
-    defer { try? FileManager.default.removeItem(at: root) }
+    let (_, support, documents, id, folder) = try context()
     try FileManager.default.removeItem(at: folder)
     let audio = try ProfilingFixtureFiles.prepareAudio(support: support, runID: id)
     XCTAssertEqual(audio.deletingLastPathComponent().path, folder.path)
@@ -26,7 +25,6 @@ final class ProfilingCleanupTests: XCTestCase {
   func testProfileAudioRejectsLinkedOrExistingRunWithoutFollowingOrOverwriting() throws {
     for mode in 0..<4 {
       let (root, support, documents, id, folder) = try context()
-      defer { try? FileManager.default.removeItem(at: root) }
       let target = root.appendingPathComponent("invented-target")
       try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
       let sentinel = target.appendingPathComponent("preserved")
@@ -121,7 +119,6 @@ final class ProfilingCleanupTests: XCTestCase {
   func testDanglingExactPathsRejectWithoutCreationOrDeletion() throws {
     for mode in 0..<3 {
       let (root, support, documents, id, folder) = try context()
-      defer { try? FileManager.default.removeItem(at: root) }
       let target = root.appendingPathComponent("absent-invented-target")
       let link =
         mode == 0
@@ -140,8 +137,7 @@ final class ProfilingCleanupTests: XCTestCase {
     }
   }
   func testInspectionExportsOnlyOpaqueIdentityAndClearsOnlyOwnReceipt() throws {
-    let (root, _, documents, id, _) = try context()
-    defer { try? FileManager.default.removeItem(at: root) }
+    let (_, _, documents, id, _) = try context()
     let report = documents.appendingPathComponent("profiling-report.json")
     let reportBytes = try JSONSerialization.data(withJSONObject: [
       "marker": "JUKEBOX-PROFILE-1", "runID": id.uuidString,
@@ -172,7 +168,6 @@ final class ProfilingCleanupTests: XCTestCase {
   func testInspectionRejectsUnsafeLegacyReportAndExportsNoPayload() throws {
     for mode in 0..<5 {
       let (root, _, documents, _, _) = try context()
-      defer { try? FileManager.default.removeItem(at: root) }
       let report = documents.appendingPathComponent("profiling-report.json")
       let target = root.appendingPathComponent("invented-target")
       if mode == 0 || mode == 1 {
@@ -199,7 +194,6 @@ final class ProfilingCleanupTests: XCTestCase {
   func testReceiptFreshnessAndRetirementRejectLinkedMalformedOrWrongOwner() throws {
     for mode in 0..<4 {
       let (root, _, documents, _, _) = try context()
-      defer { try? FileManager.default.removeItem(at: root) }
       let request = UUID()
       let receipt = ProfilingFixtureFiles.inspectionURL(documents: documents, requestID: request)
       if mode < 2 {
@@ -261,8 +255,7 @@ final class ProfilingCleanupTests: XCTestCase {
     }
   }
   func testFreshDirectoryDoesNotCreateAndRejectsReusedOrLinkedNamespace() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryFixtureURL()
     let id = UUID()
     let folder = try ProfilingFixtureFiles.freshDirectory(support: root, runID: id)
     XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
@@ -276,7 +269,7 @@ final class ProfilingCleanupTests: XCTestCase {
     XCTAssertThrowsError(try ProfilingFixtureFiles.freshDirectory(support: root, runID: id))
   }
   private func context() throws -> (URL, URL, URL, UUID, URL) {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = temporaryFixtureURL()
     let support = root.appendingPathComponent("Support")
     let documents = root.appendingPathComponent("Documents")
     let id = UUID()
@@ -286,8 +279,7 @@ final class ProfilingCleanupTests: XCTestCase {
     return (root, support, documents, id, folder)
   }
   func testOnlyExactUUIDAndMatchingNumericReportAreRemoved() throws {
-    let (root, support, documents, id, folder) = try context()
-    defer { try? FileManager.default.removeItem(at: root) }
+    let (_, support, documents, id, folder) = try context()
     let sibling = folder.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
     try Data("invented".utf8).write(to: folder.appendingPathComponent("installation-id"))
@@ -305,8 +297,7 @@ final class ProfilingCleanupTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: normal), Data("preserve".utf8))
   }
   func testOtherRunReportIsPreservedAndMissingRunIsNotCreated() throws {
-    let (root, support, documents, id, folder) = try context()
-    defer { try? FileManager.default.removeItem(at: root) }
+    let (_, support, documents, id, folder) = try context()
     let report = documents.appendingPathComponent("profiling-report.json")
     let bytes = try JSONSerialization.data(withJSONObject: [
       "marker": "JUKEBOX-PROFILE-1", "runID": UUID().uuidString,
@@ -321,7 +312,6 @@ final class ProfilingCleanupTests: XCTestCase {
   func testLinkedOwnedAncestorRunAndFileAreRejected() throws {
     for mode in 0..<3 {
       let (root, support, documents, id, folder) = try context()
-      defer { try? FileManager.default.removeItem(at: root) }
       let target = root.appendingPathComponent("invented-target")
       try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
       let link =
@@ -338,7 +328,6 @@ final class ProfilingCleanupTests: XCTestCase {
   func testMalformedOversizedAndLinkedReportsRejectBeforeDeletion() throws {
     for mode in 0..<3 {
       let (root, support, documents, id, folder) = try context()
-      defer { try? FileManager.default.removeItem(at: root) }
       let report = documents.appendingPathComponent("profiling-report.json")
       if mode == 2 {
         let target = root.appendingPathComponent("invented-target")

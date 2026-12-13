@@ -49,8 +49,7 @@ private actor RestoringCatalog: MusicCatalogServing {
 
 extension StoreTests {
   func testDiskQueueProgressSurvivesUnpreparedNextTicksSeekAndFreshStore() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let connection = Connection(
       server: try ServerAddress("https://invented.invalid"), userID: "one", username: "One")

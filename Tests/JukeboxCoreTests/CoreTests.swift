@@ -58,8 +58,7 @@ final class CoreTests: XCTestCase {
     XCTAssertTrue(duringActivation.admits(producer, for: .pause))
   }
   func testCatalogLayoutAndSharedPreferencesPersistWithIndependentLeaseRevisions() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let first = String(repeating: "a", count: 64)
     let other = String(repeating: "b", count: 64)
@@ -98,8 +97,7 @@ final class CoreTests: XCTestCase {
     XCTAssertNil(CatalogYearRange(lower: 2025, upper: 1951))
   }
   func testPausedSourceClockSurvivesStaleMetadataAcrossReopenAndRevalidation() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let account = Connection(
       server: try ServerAddress("https://fixture.test"), userID: "clock", username: "Fixture"
     ).id
@@ -561,8 +559,7 @@ final class CoreTests: XCTestCase {
     XCTAssertEqual(queue.position, 0)
   }
   func testPersistentReopenAccountIsolationAndLogout() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let a = Connection(
       server: try ServerAddress("https://a.test"), userID: "alice", username: "Alice")
     let b = Connection(server: a.server, userID: "bob", username: "Bob")

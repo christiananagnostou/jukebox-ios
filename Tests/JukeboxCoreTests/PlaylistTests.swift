@@ -771,8 +771,7 @@ import XCTest
   }
 
   func testColdLaunchRestoresLargeOrderedPlaylistBeforeNetworkAndRefreshesInPlace() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let ids = (0..<7788).map { "track-\($0)" }
     let original = [ids[4], ids[2], ids[4]] + ids.dropFirst()
     let order = Mutex(Array(original))
@@ -841,8 +840,7 @@ import XCTest
   }
 
   func testUnreadablePlaylistSnapshotFallsBackToJellyfinAndCanBeReplaced() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let account = String(repeating: "a", count: 64)
     let access = CatalogSnapshotAccess(
@@ -862,8 +860,7 @@ import XCTest
   }
 
   func testPlaylistSnapshotIsIsolatedByAccountLibraryAndLeaseAndIsErasedOnLogout() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     for storage in [LibraryStorage(), try LibraryStorage(directory: directory)] {
       let account = String(repeating: "a", count: 64)
       let other = String(repeating: "b", count: 64)
@@ -1148,11 +1145,10 @@ extension StoreTests {
     XCTAssertEqual(restored, state)
   }
   func testPlaylistRowPlaysTheSelectedOccurrenceAndNextFollowsSavedOrder() async throws {
-    let (directory, storage, vault, driver) = try context()
+    let (storage, vault, driver) = try storeContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     addTeardownBlock { @MainActor in
       await store.logout()
-      try FileManager.default.removeItem(at: directory)
     }
     await store.enterFixture(
       service: FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
@@ -1201,11 +1197,10 @@ extension StoreTests {
   func testSwitchingPlaylistsWithIdenticalMembershipReplacesTheQueueAndPreservesAlbumMatching()
     async throws
   {
-    let (directory, storage, vault, driver) = try context()
+    let (storage, vault, driver) = try storeContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     addTeardownBlock { @MainActor in
       await store.logout()
-      try FileManager.default.removeItem(at: directory)
     }
     await store.enterFixture(
       service: FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))

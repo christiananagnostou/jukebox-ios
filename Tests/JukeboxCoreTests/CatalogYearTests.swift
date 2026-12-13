@@ -197,8 +197,7 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertTrue(try CatalogYearFacet([]).decades.isEmpty)
   }
   func testDeviceFeedbackPreferenceMigratesLayoutAndRejectsStaleCombinedWrites() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryFixtureURL()
     let store = try LibraryStorage(directory: root)
     try JSONEncoder().encode(CatalogLayout.list).write(
       to: root.appendingPathComponent("music-layout.json"))

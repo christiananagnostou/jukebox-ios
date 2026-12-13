@@ -174,9 +174,8 @@ private actor LockedVault: TokenVault {
   }
 
   func testUnreadableSavedAccountsRetryInPlaceWithoutOverwriting() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = temporaryFixtureURL()
     let disk = try LibraryStorage(directory: root)
-    defer { try? FileManager.default.removeItem(at: root) }
     let url = root.appendingPathComponent("connections.json")
     let invalid = Data("broken".utf8)
     try invalid.write(to: url)

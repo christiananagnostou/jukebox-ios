@@ -2,6 +2,34 @@ import XCTest
 
 @testable import JukeboxCore
 
+extension XCTestCase {
+  func temporaryFixtureURL() -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    addTeardownBlock {
+      do { try FileManager.default.removeItem(at: url) }
+      catch CocoaError.fileNoSuchFile {}
+    }
+    return url
+  }
+}
+
+protocol StoreTestSupport: XCTestCase {}
+
+@MainActor extension StoreTestSupport {
+  func storeContext() throws -> (LibraryStorage, MemoryVault, DriverSpy) {
+    (try LibraryStorage(directory: temporaryFixtureURL()), MemoryVault(), DriverSpy())
+  }
+  func wait(
+    file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool
+  ) async throws {
+    for _ in 0..<300 {
+      if await condition() { return }
+      try await Task.sleep(for: .milliseconds(2))
+    }
+    XCTFail("Store condition timed out", file: file, line: line)
+  }
+}
+
 actor ControlledCatalog: MusicCatalogServing {
   private var identityBlocked = false
   private var identityWaiter: CheckedContinuation<Void, Never>?

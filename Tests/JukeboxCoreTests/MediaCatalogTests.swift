@@ -276,9 +276,8 @@ import XCTest
   }
 
   func testGamesReadMetadataOnlyAndIgnoreHiddenUnrelatedOrLinkedFiles() async throws {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = temporaryFixtureURL()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-    defer { try? FileManager.default.removeItem(at: folder) }
     for name in ["Race 10.ISO", "Race 2.chd", "notes.txt", ".hidden.iso"] {
       try Data([1, 2]).write(to: folder.appendingPathComponent(name))
     }
@@ -497,8 +496,7 @@ import XCTest
   }
 
   func testSearchSubfoldersStaysBoundedAndSkipsLinks() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryFixtureURL()
     for name in ["A", "B"] {
       let folder = root.appendingPathComponent(name)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

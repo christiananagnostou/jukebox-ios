@@ -395,7 +395,7 @@ extension JukeboxUITests {
     let field = app.textFields["global-search-field"]
     XCTAssertTrue(field.waitForExistence(timeout: 4))
     let originalWidth = field.frame.width
-    try await enterText("Cloud", into: field, in: app, expecting: "Cloud")
+    try await enterText("cloud", into: field, in: app, expecting: "cloud")
     field.typeText("\n")
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
     XCTAssertEqual(field.frame.width, originalWidth, accuracy: 1)
@@ -410,9 +410,7 @@ extension JukeboxUITests {
     let thumb = control.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.5))
     let on = control.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.5))
     thumb.press(forDuration: 0.15, thenDragTo: on, withVelocity: .slow, thenHoldForDuration: 0.1)
-    let enabled = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "value == '1'"), object: recursive)
-    XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+    XCTAssertTrue(hasValue("1", in: recursive))
     XCTAssertTrue(game.waitForExistence(timeout: 5))
     game.tap()
     let close = app.buttons["game-close"]
@@ -429,7 +427,7 @@ extension JukeboxUITests {
     XCTAssertFalse(game.exists)
     app.tabBars.buttons["Search"].tap()
     XCTAssertTrue(game.waitForExistence(timeout: 5))
-    XCTAssertEqual(field.value as? String, "Cloud")
+    XCTAssertEqual(field.value as? String, "cloud")
     let surface = app.otherElements["music-search-surface"].firstMatch
     XCTAssertTrue(surface.waitForExistence(timeout: 5))
     let keyboard = app.keyboards.firstMatch

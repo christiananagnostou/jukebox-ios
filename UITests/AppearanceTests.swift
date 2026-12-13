@@ -11,11 +11,11 @@ extension JukeboxUITests {
     app.launch()
     let title = app.staticTexts["text-motion-reading"]
     let action = app.buttons["text-motion-action"]
-    func waitValue(_ value: String, _ selected: XCUIElement? = nil) {
+    func waitValue(_ value: String, _ selected: XCUIElement? = nil, line: UInt = #line) {
       let element = selected ?? title
-      let condition = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "value == %@", value), object: element)
-      XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 4), .completed)
+      XCTAssertTrue(
+        hasValue(value, in: element), "Expected \(value), observed \(element.value as? String ?? "missing")",
+        line: line)
     }
     func pixels() throws -> Data {
       let screenshot = app.screenshot()

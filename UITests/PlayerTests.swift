@@ -218,9 +218,7 @@ extension JukeboxUITests {
     XCTAssertEqual(albumLink.label, "Open album for " + title)
     capture("player-high-before-queue", app: app)
     let queueAction = app.buttons["player-queue"]
-    let hittable = NSPredicate(format: "hittable == true")
-    expectation(for: hittable, evaluatedWith: queueAction)
-    waitForExpectations(timeout: 3)
+    XCTAssertTrue(queueAction.wait(for: \.isHittable, toEqual: true, timeout: 3))
     XCTAssertTrue(
       app.frame.contains(queueAction.frame), "Queue must be inside the presented player")
     queueAction.tap()
@@ -392,6 +390,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testLargeTextPlayerAndMiniPlayer() throws {
+    continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
     app.launchArguments = [
       "--fixture", "--muted", "--large-text", "--appearance-dark", "--transport-ui=" + UUID().uuidString,
@@ -403,7 +402,9 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
     app.buttons["Play album"].tap()
     let mini = app.buttons["mini-toggle"]
-    XCTAssertTrue(mini.waitForExistence(timeout: 8))
+    XCTAssertTrue(mini.wait(for: \.label, toEqual: "Pause", timeout: 8))
+    mini.tap()
+    XCTAssertTrue(mini.wait(for: \.label, toEqual: "Play", timeout: 3))
     XCTAssertEqual(app.buttons["Open now playing"].value as? String, "First light, North Window")
     XCTAssertGreaterThanOrEqual(mini.frame.height, 44)
     XCTAssertLessThanOrEqual(mini.frame.maxX, app.frame.maxX)
@@ -429,8 +430,11 @@ extension JukeboxUITests {
     }
     XCTAssertTrue(toggle.isHittable)
     XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
-    toggle.tap()
     XCTAssertEqual(toggle.label, "Play")
+    toggle.tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    toggle.tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 3))
     let (queue, quality, playerScroll) = revealPlayerControls(app)
     XCTAssertGreaterThanOrEqual(queue.frame.minY, quality.frame.maxY)
     XCTAssertGreaterThan(quality.frame.width, playerScroll.frame.width * 0.33)

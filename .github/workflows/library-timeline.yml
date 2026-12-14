@@ -83,4 +83,4 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/Products"
           tar -xf "$RUNNER_TEMP/NativeTests.tar" -C "$RUNNER_TEMP/Products"
-          python3 -B -m tools.ui_test "$SUITE" --wait-for-boot --xctestrun "$RUNNER_TEMP"/Products/*.xctestrun
+          python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --xctestrun "$RUNNER_TEMP"/Products/*.xctestrun

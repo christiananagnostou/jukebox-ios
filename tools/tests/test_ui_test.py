@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 from uuid import uuid4
 
 from tools.ui_test import (
@@ -43,6 +43,27 @@ class NativeWorkflowTests(unittest.TestCase):
 
 
 class SimulatorTests(unittest.TestCase):
+    def test_only_ci_acknowledges_the_keyboard_tutorial_on_the_selected_simulator(self):
+        name = "testQuickConnectSignInCancellationAndDeviceApproval"
+        udid = str(uuid4())
+        phone = {"isAvailable": True, "name": "iPhone 17", "deviceTypeIdentifier": "iPhone", "udid": udid}
+        devices = {"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [phone]}}
+        result = {"nodeType": "Test Case", "name": name, "result": "Passed"}
+        boot = call(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
+        tutorial = call([
+            "xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.keyboard.preferences",
+            "DidShowContinuousPathIntroduction", "-bool", "true",
+        ], check=True, timeout=30)
+        modes = [([], []), (["--wait-for-boot"], [boot]), (["--prepare-ci-simulator"], [boot, tutorial])]
+        for flags, expected in modes:
+            args = ["ui_test", name, "--xctestrun", __file__, "--derived-data", str(ROOT), "--repeat", "2", *flags]
+            with self.subTest(flags=flags), patch("sys.argv", args), patch("builtins.print"), \
+                    patch("tools.ui_test.output", side_effect=[devices, result, result]), \
+                    patch("subprocess.run") as run, patch("tools.ui_test.xcode") as launch:
+                launch.side_effect = lambda *_: self.assertEqual(run.call_args_list, expected)
+                main()
+                self.assertEqual(launch.call_count, 2)
+
     def test_repeat_builds_once_and_checks_each_run_before_continuing(self):
         name = SUITES["opening"][0]
         phone = {"isAvailable": True, "name": "iPhone 17", "deviceTypeIdentifier": "iPhone", "udid": "phone"}

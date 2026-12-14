@@ -199,6 +199,8 @@ def main():
     parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
     parser.add_argument("--wait-for-boot", action="store_true",
                         help="Start the selected simulator before Xcode’s app launch timeout")
+    parser.add_argument("--prepare-ci-simulator", action="store_true",
+                        help="Boot a disposable simulator and mark its Slide to Type introduction as seen")
     parser.add_argument("--derived-data", type=Path, default=ROOT / ".build" / "ui")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--list", action="store_true", help="Show runnable fixture checks")
@@ -235,8 +237,13 @@ def main():
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
     start = time.monotonic()
-    if args.wait_for_boot:
+    if args.wait_for_boot or args.prepare_ci_simulator:
         subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
+    if args.prepare_ci_simulator:
+        subprocess.run([
+            "xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.keyboard.preferences",
+            "DidShowContinuousPathIntroduction", "-bool", "true",
+        ], check=True, timeout=30)
     options = [
         "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
         "-collect-test-diagnostics", "never",

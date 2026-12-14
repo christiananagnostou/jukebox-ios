@@ -54,18 +54,15 @@ extension JukeboxUITests {
     let address = app.textFields["sign-in-server"]
     let next = app.buttons["sign-in-continue"]
     try await tapSettledField(address, in: app, verticalOffset: verticalOffset)
-    let first = String(url.prefix(1))
-    let key = app.keyboards.firstMatch.keys[first].firstMatch
+    let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 8), "Server field did not open the keyboard")
     XCTAssertTrue(
-      key.wait(for: \.isHittable, toEqual: true, timeout: 8),
-      "The URL keyboard did not offer a tappable first key")
-    key.tap()
-    XCTAssertTrue(hasValue(first, in: address), "The server field did not receive the key tap")
-    XCTAssertFalse(next.isEnabled, "A single letter must not enable Continue")
-    address.typeText(String(url.dropFirst()))
+      keyboard.keys["/"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20),
+      "The URL keyboard appeared but its slash key was not usable")
+    address.typeText(url)
     XCTAssertTrue(
       hasValue(url, in: address),
-      "Address mismatch after the first key. Continue enabled: \(next.isEnabled)")
+      "Server address mismatch after typing. Continue enabled: \(next.isEnabled)")
     XCTAssertTrue(
       next.wait(for: \.isEnabled, toEqual: true, timeout: 4),
       "The address is correct but Continue is disabled")

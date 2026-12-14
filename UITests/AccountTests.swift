@@ -47,6 +47,32 @@ extension JukeboxUITests {
     }
   }
 
+  @MainActor private func submitFixtureServer(
+    in app: XCUIApplication, verticalOffset: CGFloat
+  ) async throws -> String {
+    let url = "https://music.invalid/jellyfin"
+    let address = app.textFields["sign-in-server"]
+    let next = app.buttons["sign-in-continue"]
+    try await tapSettledField(address, in: app, verticalOffset: verticalOffset)
+    let first = String(url.prefix(1))
+    let key = app.keyboards.firstMatch.keys[first].firstMatch
+    XCTAssertTrue(
+      key.wait(for: \.isHittable, toEqual: true, timeout: 8),
+      "The URL keyboard did not offer a tappable first key")
+    key.tap()
+    XCTAssertTrue(hasValue(first, in: address), "The server field did not receive the key tap")
+    XCTAssertFalse(next.isEnabled, "A single letter must not enable Continue")
+    address.typeText(String(url.dropFirst()))
+    XCTAssertTrue(
+      hasValue(url, in: address),
+      "Address mismatch after the first key. Continue enabled: \(next.isEnabled)")
+    XCTAssertTrue(
+      next.wait(for: \.isEnabled, toEqual: true, timeout: 4),
+      "The address is correct but Continue is disabled")
+    next.tap()
+    return url
+  }
+
   @MainActor func testQuickConnectSignInCancellationAndDeviceApproval() async throws {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
@@ -63,9 +89,7 @@ extension JukeboxUITests {
     XCTAssertFalse(start.exists)
     XCTAssertFalse(app.secureTextFields.firstMatch.exists)
     checkForwardField(address, arrow: next)
-    let url = "https://music.invalid/jellyfin"
-    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: -22)
-    next.tap()
+    let url = try await submitFixtureServer(in: app, verticalOffset: -22)
     XCTAssertTrue(start.waitForExistence(timeout: 8))
     XCTAssertEqual(start.label, "Show a sign-in code")
     XCTAssertGreaterThanOrEqual(start.frame.height, 44)
@@ -121,9 +145,7 @@ extension JukeboxUITests {
     let address = app.textFields["sign-in-server"]
     XCTAssertTrue(address.waitForExistence(timeout: 8))
     XCTAssertFalse(app.textFields["Username"].exists)
-    let url = "https://music.invalid/jellyfin"
-    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: 22)
-    app.buttons["sign-in-continue"].tap()
+    let url = try await submitFixtureServer(in: app, verticalOffset: 22)
     XCTAssertTrue(app.staticTexts["sign-in-codes-disabled"].waitForExistence(timeout: 6))
     XCTAssertFalse(app.buttons["sign-in-show-code"].exists)
     return url

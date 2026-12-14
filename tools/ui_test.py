@@ -243,7 +243,7 @@ def main():
         subprocess.run([
             "xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.keyboard.preferences",
             "DidShowContinuousPathIntroduction", "-bool", "true",
-        ], check=True, timeout=30)
+        ], check=True, timeout=300)
     options = [
         "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
         "-collect-test-diagnostics", "never",

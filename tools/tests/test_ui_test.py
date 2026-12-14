@@ -53,7 +53,7 @@ class SimulatorTests(unittest.TestCase):
         tutorial = call([
             "xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.keyboard.preferences",
             "DidShowContinuousPathIntroduction", "-bool", "true",
-        ], check=True, timeout=30)
+        ], check=True, timeout=300)
         modes = [([], []), (["--wait-for-boot"], [boot]), (["--prepare-ci-simulator"], [boot, tutorial])]
         for flags, expected in modes:
             args = ["ui_test", name, "--xctestrun", __file__, "--derived-data", str(ROOT), "--repeat", "2", *flags]

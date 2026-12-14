@@ -64,7 +64,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.secureTextFields.firstMatch.exists)
     checkForwardField(address, arrow: next)
     let url = "https://music.invalid/jellyfin"
-    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: -22)
+    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: -22, requiredKey: "/")
     next.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 8))
     XCTAssertEqual(start.label, "Show a sign-in code")
@@ -122,7 +122,7 @@ extension JukeboxUITests {
     XCTAssertTrue(address.waitForExistence(timeout: 8))
     XCTAssertFalse(app.textFields["Username"].exists)
     let url = "https://music.invalid/jellyfin"
-    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: 22)
+    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: 22, requiredKey: "/")
     app.buttons["sign-in-continue"].tap()
     XCTAssertTrue(app.staticTexts["sign-in-codes-disabled"].waitForExistence(timeout: 6))
     XCTAssertFalse(app.buttons["sign-in-show-code"].exists)

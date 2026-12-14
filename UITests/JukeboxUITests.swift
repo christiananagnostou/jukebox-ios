@@ -119,7 +119,7 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func enterText(
     _ text: String, into field: XCUIElement, in app: XCUIApplication,
     expecting value: String? = nil,
-    verticalOffset: CGFloat = 0,
+    verticalOffset: CGFloat = 0, requiredKey: String? = nil,
     file: StaticString = #filePath, line: UInt = #line
   ) async throws {
     if verticalOffset == 0 {
@@ -132,6 +132,11 @@ final class JukeboxUITests: XCTestCase {
     let keyboard = app.keyboards.firstMatch
     guard keyboard.waitForExistence(timeout: 8) else {
       return XCTFail("The keyboard did not open for the tapped field", file: file, line: line)
+    }
+    if let requiredKey,
+      !keyboard.keys[requiredKey].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20)
+    {
+      return XCTFail("Keyboard appeared but its \(requiredKey) key is blocked", file: file, line: line)
     }
     field.typeText(text)
     if let value, !hasValue(value, in: field) {

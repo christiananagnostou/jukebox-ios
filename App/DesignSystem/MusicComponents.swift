@@ -142,8 +142,9 @@ struct MusicIdentityLabel: View {
   var context: MusicTextContext = .browsing
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      MusicOverflowText(text: title, context: context).font(MusicType.primary)
-        .foregroundStyle(current ? MusicUI.tint : .primary)
+      MusicOverflowText(text: title, context: context)
+        .font(MusicType.primary.weight(current ? .semibold : .regular))
+        .foregroundStyle(.primary)
       MusicOverflowText(text: subtitle, context: context).font(MusicType.support).foregroundStyle(
         .secondary)
     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -344,7 +345,7 @@ private struct MusicLibraryPicker: View {
         }
       }.pickerStyle(.inline)
     } label: {
-      MusicUtilityLabel(title: "Music library", symbol: "folder", secondary: true)
+      MusicUtilityLabel(title: "Music library", symbol: "folder")
     }
     .menuStyle(.button).buttonStyle(MusicButtonStyle())
     .id(identity)
@@ -421,8 +422,10 @@ struct MusicHeaderActions: ToolbarContent {
           }
         }
       } label: {
-        Label("Accounts", systemImage: "person.crop.circle").labelStyle(.iconOnly)
-      }.accessibilityLabel("Accounts").accessibilityIdentifier("Accounts")
+        MusicUtilityLabel(title: "Accounts", symbol: "person.crop.circle")
+      }
+      .menuStyle(.button).buttonStyle(MusicButtonStyle())
+      .accessibilityLabel("Accounts").accessibilityIdentifier("Accounts")
     }.sharedBackgroundVisibility(backgroundVisibility)
   }
 }

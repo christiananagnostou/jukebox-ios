@@ -639,6 +639,93 @@ private final class BridgeHeldSocket: Sendable {
 }
 
 @MainActor final class MediaHTTPBridgeTests: XCTestCase {
+  private func songClient(_ server: BridgeWireServer) async throws -> JellyfinClient {
+    let url = try await server.start()
+    return try JellyfinClient(
+      connection: Connection(
+        server: ServerAddress(url.absoluteString), userID: "listener", username: "Demo"),
+      token: "invented", deviceID: "test")
+  }
+
+  func testOriginalSongUsesAuthenticatedDownloadAndDiscardsTheServerFilename() async throws {
+    let bytes = try Data(
+      contentsOf: Bundle.module.url(
+        forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures")!)
+    let headers = "HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\n"
+      + "Content-Disposition: attachment; filename=\"server-secret.FLAC\"\r\n"
+      + "Content-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
+    let server = try BridgeWireServer(Data(headers.utf8) + bytes)
+    defer { server.stop() }
+    let api = try await songClient(server)
+    let track = MusicItem(
+      id: "song", title: "../Moon:light", artist: "Sky\\Wave", album: "", duration: 4,
+      number: 1, kind: "Audio", imageID: nil, imageTag: nil)
+    let request = try await api.originalSongRequest(track)
+    XCTAssertEqual(request.url?.path, "/invented/Items/song/Download")
+    XCTAssertNil(request.url?.query)
+    XCTAssertNotNil(request.value(forHTTPHeaderField: "Authorization"))
+    var copy: SongExport? = try await api.downloadOriginal(track)
+    let url = try XCTUnwrap(copy?.url)
+    XCTAssertEqual(url.lastPathComponent, "Sky Wave - Moon light.flac")
+    XCTAssertEqual(try Data(contentsOf: url), bytes)
+    copy = nil
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+    for invalid in [
+      MusicItem.fixtureAlbum,
+      MusicItem(
+        id: "../other", title: "", artist: "", album: "", duration: 0, number: 1, kind: "Audio",
+        imageID: nil, imageTag: nil),
+    ] {
+      do {
+        _ = try await api.downloadOriginal(invalid)
+        XCTFail("Only validated audio identifiers may be requested")
+      } catch ClientError.invalidResponse {}
+    }
+    XCTAssertEqual(server.receivedRanges.count, 1)
+  }
+
+  func testOriginalDownloadDoesNotFollowRedirectsOrFallBackToStreaming() async throws {
+    let server = try BridgeWireServer(Data(
+      "HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx".utf8))
+    defer { server.stop() }
+    let api = try await songClient(server)
+    do {
+      _ = try await api.downloadOriginal(MusicItem.fixtureTracks[0])
+      XCTFail("Redirected download succeeded")
+    } catch PlaybackProblem.httpStatus(302) {}
+    XCTAssertEqual(server.receivedRanges.count, 1)
+  }
+
+  func testDownloadRejectsDenialsTruncationUnexpectedFormatsAndOversizeFiles() throws {
+    func response(_ status: Int, _ type: String = "audio/mpeg", _ name: String = "song.mp3")
+      -> HTTPURLResponse
+    {
+      HTTPURLResponse(
+        url: URL(string: "https://fixture.invalid/Download")!, statusCode: status,
+        httpVersion: "HTTP/1.1", headerFields: [
+          "Content-Type": type, "Content-Disposition": "attachment; filename=\"\(name)\"",
+        ])!
+    }
+    for (status, reason) in [(401, ClientError.unauthorized), (403, .forbidden), (404, .forbidden),
+      (206, .invalidResponse)]
+    {
+      XCTAssertThrowsError(try MediaDownload.validate(response(status))) {
+        XCTAssertEqual($0 as? ClientError, reason)
+      }
+    }
+    XCTAssertEqual(try SongExport.format(response(200, "application/octet-stream")), "mp3")
+    XCTAssertThrowsError(try SongExport.format(response(200, "text/html")))
+    XCTAssertThrowsError(try SongExport.format(response(200, "audio/mpeg", "song.zip")))
+    XCTAssertThrowsError(try SongExport.format(response(200, "audio/flac", "song.mp3")))
+    let url = temporaryFixtureURL()
+    try Data().write(to: url)
+    XCTAssertThrowsError(try MediaDownload.checkSize(url))
+    XCTAssertNoThrow(try MediaDownload.checkLimit(MediaDownload.maximumBytes))
+    XCTAssertThrowsError(try MediaDownload.checkLimit(MediaDownload.maximumBytes + 1)) {
+      XCTAssertEqual(($0 as? URLError)?.code, .dataLengthExceedsMaximum)
+    }
+  }
+
   private func fixture(_ type: String, ranged: Bool, mode: BridgeFixtureState.Mode = .normal) throws
     -> MediaSource
   {

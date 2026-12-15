@@ -71,7 +71,7 @@ private struct ArtistPortrait: View {
     let key = request
     GeometryReader { geometry in
       ZStack {
-        Color(red: 0.13, green: 0.16, blue: 0.20)
+        Color(white: 0.16)
         if let key, let loaded, key == loaded.0 {
           Image(decorative: loaded.1, scale: 1).resizable().scaledToFill()
         } else {

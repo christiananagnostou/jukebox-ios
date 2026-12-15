@@ -194,9 +194,13 @@ extension JukeboxUITests {
     let media = app.buttons["media-picker"]
     let library = app.buttons["music-library-picker"]
     let account = app.buttons["Accounts"]
+    let customize = app.buttons["home-customize"]
     for destination in ["Home", "Search", "Library"] {
-      tabs.buttons[destination].tap()
-      XCTAssertTrue(tabs.buttons[destination].isSelected)
+      let tab = tabs.buttons[destination]
+      XCTAssertEqual(tab.label, destination)
+      XCTAssertTrue(tab.isHittable)
+      tab.tap()
+      XCTAssertTrue(tab.isSelected)
       for control in [media, library, account] {
         XCTAssertTrue(control.waitForExistence(timeout: 3))
         XCTAssertTrue(control.isHittable)
@@ -212,6 +216,13 @@ extension JukeboxUITests {
       XCTAssertLessThan(media.frame.maxX, library.frame.minX)
       XCTAssertLessThanOrEqual(library.frame.maxX, account.frame.minX + 2)
       XCTAssertEqual(library.frame.midY, account.frame.midY, accuracy: 2)
+      if destination == "Home" {
+        XCTAssertTrue(customize.isHittable)
+        XCTAssertLessThanOrEqual(customize.frame.maxX, library.frame.minX + 2)
+        XCTAssertEqual(customize.frame.midY, account.frame.midY, accuracy: 2)
+      } else {
+        XCTAssertFalse(customize.exists)
+      }
       let bounds: [String: Any] = [
         "destination": destination, "appWidth": app.frame.width,
         "mediaX": media.frame.minX, "mediaWidth": media.frame.width,

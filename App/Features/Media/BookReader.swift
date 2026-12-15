@@ -127,7 +127,7 @@ struct BookReader: View {
             )
           } actions: {
             ShareLink(item: copy.url) { Label("Open in…", systemImage: "square.and.arrow.up") }
-              .buttonStyle(.glassProminent)
+              .buttonStyle(.glassProminent).foregroundStyle(MusicUI.onTint)
           }
         }
       }

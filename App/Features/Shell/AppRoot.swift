@@ -34,7 +34,6 @@ struct AppRoot: View {
         BrowserShell(store: store, browser: browser).id(ObjectIdentifier(browser))
       }
     }
-    .tint(MusicUI.tint)
     .overlay(alignment: .top) {
       if let error = bannerError {
         HStack(alignment: .top) {
@@ -60,6 +59,7 @@ struct AppRoot: View {
         ).padding().accessibilityElement(children: .contain)
       }
     }
+    .tint(MusicUI.tint)
     .buttonStyle(MusicButtonStyle())
   }
 }
@@ -111,7 +111,8 @@ private struct AccountRecoveryScreen: View {
 
   private func action(_ title: LocalizedStringKey) -> some View {
     Button(title) { Task { await store.retryAccountStartup() } }
-      .buttonStyle(.borderedProminent).controlSize(.large).disabled(store.busy)
+      .buttonStyle(.borderedProminent).foregroundStyle(MusicUI.onTint)
+      .controlSize(.large).disabled(store.busy)
   }
 
   private var otherAccount: some View {

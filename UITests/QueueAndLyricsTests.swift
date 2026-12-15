@@ -154,14 +154,9 @@ extension JukeboxUITests {
     let firstShelfAlbum = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")
     ).firstMatch
-    XCTAssertTrue(firstShelfAlbum.waitForExistence(timeout: 3))
     let shelfHeading = app.staticTexts["player-artist-shelf-heading"]
-    XCTAssertTrue(shelfHeading.exists)
-    XCTAssertFalse(shelfHeading.isHittable)
-    XCTAssertGreaterThanOrEqual(shelfHeading.frame.minY + 2, scroll.frame.maxY)
+    assertPlayerShelfBelowViewport(scroll, heading: shelfHeading, album: firstShelfAlbum)
     XCTAssertTrue(app.buttons["player-queue"].isHittable)
-    XCTAssertFalse(
-      firstShelfAlbum.isHittable, "More from the artist starts below the first viewport")
     XCTAssertLessThanOrEqual(utilities.frame.maxY, scroll.frame.maxY + 2)
     XCTAssertEqual(scroll.frame.minX, app.frame.minX, accuracy: 2)
     XCTAssertEqual(scroll.frame.width, app.frame.width, accuracy: 2)
@@ -220,13 +215,13 @@ extension JukeboxUITests {
       app.otherElements["queue-list"].waitForExistence(timeout: 3)
         || app.collectionViews["queue-list"].exists || app.tables["queue-list"].exists)
     app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
-    let openAlbum = app.buttons.matching(
-      NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")
-    ).firstMatch
+    let openAlbum = firstShelfAlbum
     for _ in 0..<4 {
-      if openAlbum.isHittable { break }
+      if openAlbum.exists && openAlbum.isHittable { break }
       scroll.swipeUp()
     }
+    XCTAssertTrue(openAlbum.waitForExistence(timeout: 3))
+    XCTAssertTrue(shelfHeading.isHittable)
     XCTAssertTrue(openAlbum.isHittable)
     XCTAssertGreaterThanOrEqual(scroll.frame.height + 2, openingHeight)
     XCTAssertLessThanOrEqual(
@@ -247,13 +242,13 @@ extension JukeboxUITests {
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-play-")
     ).firstMatch
     XCTAssertTrue(app.buttons["player-queue"].waitForExistence(timeout: 3))
-    XCTAssertFalse(
-      playAlbum.isHittable, "A fresh sheet opening returns to the primary first viewport")
+    assertPlayerShelfBelowViewport(scroll, heading: shelfHeading, album: playAlbum)
     XCTAssertEqual(scroll.frame.height, openingHeight, accuracy: 2)
     for _ in 0..<4 {
-      if playAlbum.isHittable { break }
+      if playAlbum.exists && playAlbum.isHittable { break }
       scroll.swipeUp()
     }
+    XCTAssertTrue(playAlbum.waitForExistence(timeout: 3))
     XCTAssertTrue(playAlbum.isHittable)
     let playedTitle = String(playAlbum.label.dropFirst("Play ".count))
     playAlbum.tap()

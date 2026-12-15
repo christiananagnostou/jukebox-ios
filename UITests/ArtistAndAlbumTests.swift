@@ -131,7 +131,8 @@ extension JukeboxUITests {
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
     let fallback = try screenColor(
       image, screen: app.frame, y: app.navigationBars.firstMatch.frame.maxY + 34)
-    XCTAssertGreaterThan(fallback[2], fallback[0])
+    XCTAssertLessThanOrEqual(fallback.max()! - fallback.min()!, 4)
+    XCTAssertTrue((22...55).contains(fallback[0]), "Expected a charcoal portrait backdrop, got \(fallback)")
     capture("artist-without-portrait", app: app)
     XCTAssertTrue(app.staticTexts["Appears On"].waitForExistence(timeout: 5))
     let first = app.buttons["song-fixture-album-1-track-0"]

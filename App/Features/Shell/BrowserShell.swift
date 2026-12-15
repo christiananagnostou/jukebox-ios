@@ -90,7 +90,7 @@ struct BrowserShell: View {
         x: bounds.minX, y: bounds.minY - safe.top, width: bounds.width,
         height: bounds.height + safe.top + safe.bottom)
       TabView(selection: tabSelection) {
-        Tab("Home", systemImage: "house", value: MediaTab.home) {
+        Tab(value: MediaTab.home) {
           navigation(.home, path: $dashboardPath, canvas: browseBounds) {
             let owner = browser.scope
             DashboardView(
@@ -104,8 +104,10 @@ struct BrowserShell: View {
             )
             .id(owner)
           }
-        }
-        Tab("Search", systemImage: "magnifyingglass", value: MediaTab.search) {
+        } label: {
+          Image(systemName: "house")
+        }.accessibilityLabel("Home")
+        Tab(value: MediaTab.search) {
           let account = store.active?.id
           let owner = browser.scope
           navigation(.search, path: $searchPath, canvas: browseBounds) {
@@ -117,8 +119,10 @@ struct BrowserShell: View {
                   && browser.scope == owner
               })
           }
-        }
-        Tab("Library", systemImage: "folder", value: MediaTab.library) {
+        } label: {
+          Image(systemName: "magnifyingglass")
+        }.accessibilityLabel("Search")
+        Tab(value: MediaTab.library) {
           navigation(.library, path: $musicPath, canvas: browseBounds) {
             let owner = browser.scope
             MusicListView(
@@ -130,12 +134,14 @@ struct BrowserShell: View {
               },
               search: { find($0, $1, source: browser, owner: owner) })
           }
-        }
+        } label: {
+          Image(systemName: "folder")
+        }.accessibilityLabel("Library")
       }
       .tabViewStyle(.tabBarOnly)
     }
     .playlistActions(store: store)
-    .musicTextMotion(allowed: shellSheet == nil && !store.showPlayer && !store.showQueue)
+    .musicTextMotion(allowed: shellSheet == nil)
     .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
     .onChange(of: mode, initial: true) { _, next in prepareCollection(next) }
     .task(id: mode) { await browser.start() }
@@ -182,15 +188,11 @@ struct BrowserShell: View {
         related: { item, origin in related(item, origin: origin) }
       )
       .playlistActions(store: store)
-      .environment(\.musicTextMotionAllowed, true).environment(\.dynamicTypeSize, typeSize)
+      .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
     }
     .sheet(isPresented: $store.showQueue) {
       NavigationStack { QueueScreen(store: store, standalone: true) }.playlistActions(store: store)
-        .environment(
-          \.musicTextMotionAllowed, true
-        ).environment(
-          \.dynamicTypeSize, typeSize
-        )
+        .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
         .presentationDragIndicator(.visible)
     }
     .alert(
@@ -369,8 +371,18 @@ struct BrowserShell: View {
         Button {
           if menuIdentity == context { shellSheet = .homeEditor(source.scope) }
         } label: {
-          Label("Customize Home", systemImage: "slider.horizontal.3").labelStyle(.iconOnly)
+          MusicUtilityLabel(title: "Customize Home", symbol: "slider.horizontal.3")
         }.accessibilityIdentifier("home-customize")
+      }.sharedBackgroundVisibility(background)
+    }
+    if mode == .collection(.photos), tab != .search, let photos = spaces[.photos], photos.phase == .ready {
+      ToolbarItem(placement: .topBarTrailing) {
+        PhotoImportButton(space: photos)
+      }.sharedBackgroundVisibility(background)
+    }
+    if mode == .collection(.games), case .ready = games.phase {
+      ToolbarItem(placement: .topBarTrailing) {
+        GameSourceActions(model: games, access: store.mediaStorage)
       }.sharedBackgroundVisibility(background)
     }
     MusicHeaderActions(

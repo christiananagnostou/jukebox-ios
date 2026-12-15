@@ -28,7 +28,7 @@ struct PlayerProgress: View {
   var body: some View {
     let duration = store.playbackDuration.flatMap(musicTimeText)
     let elapsed = musicClockText(scrub.preview ?? store.playbackPosition)
-    VStack(spacing: 6) {
+    VStack(spacing: 2) {
       Slider(
         value: Binding(
           get: { min(scrub.preview ?? store.playbackPosition, store.seekUpperBound) },
@@ -37,6 +37,7 @@ struct PlayerProgress: View {
             if let target = scrub.change(to: position) { seek(target) }
           }), in: 0...store.seekUpperBound, onEditingChanged: editingChanged
       )
+      .tint(MusicUI.tint)
       .accessibilityLabel("Playback position")
       .accessibilityValue(duration.map { elapsed + " of " + $0 } ?? elapsed)
       .accessibilityAdjustableAction { direction in
@@ -49,11 +50,16 @@ struct PlayerProgress: View {
       }
       HStack {
         Text(elapsed).accessibilityIdentifier("player-elapsed")
-        Spacer()
+        Spacer(minLength: 4)
+        if let status = store.phase.preparationMessage {
+          Text(status).multilineTextAlignment(.center)
+            .accessibilityIdentifier("player-preparation-status")
+          Spacer(minLength: 4)
+        }
         Text(duration ?? "—").accessibilityLabel(
           duration.map { store.durationAccessibilityLabel + ": " + $0 } ?? "Duration unavailable"
         ).accessibilityIdentifier("player-duration")
-      }.font(MusicType.support.monospacedDigit()).foregroundStyle(.secondary)
+      }.font(MusicType.secondary.weight(.medium).monospacedDigit()).foregroundStyle(MusicUI.supporting)
     }
   }
 

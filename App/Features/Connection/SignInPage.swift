@@ -155,6 +155,7 @@ private struct CredentialInput: UIViewRepresentable {
     field.autocorrectionType = .no
     field.autocapitalizationType = .none
     field.spellCheckingType = .no
+    field.tintColor = UIColor(MusicUI.tint)
     field.backgroundColor = UIColor(MusicUI.panel)
     field.layer.cornerRadius = 13
     field.layer.cornerCurve = .continuous

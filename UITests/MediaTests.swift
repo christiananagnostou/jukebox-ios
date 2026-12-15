@@ -187,7 +187,7 @@ extension JukeboxUITests {
     openCollection("Photos", app: app)
     let add = app.buttons["photo-add"]
     XCTAssertTrue(add.waitForExistence(timeout: 6))
-    XCTAssertTrue(add.isHittable)
+    assertBeforeAccounts(add, in: app)
     XCTAssertEqual(add.value as? String, "Default photo library")
 
     let folders = app.buttons["photo-show-folders"]
@@ -196,6 +196,8 @@ extension JukeboxUITests {
     let trips = app.buttons["media-folder-trips"]
     let coast = app.buttons["media-folder-shore"]
     XCTAssertTrue(trips.waitForExistence(timeout: 4))
+    assertBeforeAccounts(add, in: app)
+    XCTAssertEqual(add.value as? String, "Default photo library")
     trips.tap()
     XCTAssertTrue(coast.waitForExistence(timeout: 4))
     coast.tap()
@@ -227,10 +229,22 @@ extension JukeboxUITests {
     app.tabBars.buttons["Search"].tap()
     let field = app.textFields["global-search-field"]
     XCTAssertTrue(field.waitForExistence(timeout: 4))
+    XCTAssertFalse(add.exists)
     try await enterText("print\n", into: field, in: app, expecting: "print")
     XCTAssertTrue(app.buttons["media-folder-paper"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["media-folder-trips"].exists)
+  }
+
+  @MainActor private func assertBeforeAccounts(
+    _ action: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let account = app.buttons["Accounts"]
+    XCTAssertTrue(action.isHittable, file: file, line: line)
+    XCTAssertTrue(account.isHittable, file: file, line: line)
+    XCTAssertLessThanOrEqual(action.frame.maxX, account.frame.minX + 2, file: file, line: line)
+    XCTAssertEqual(action.frame.midY, account.frame.midY, accuracy: 2, file: file, line: line)
+    XCTAssertLessThanOrEqual(app.frame.maxX - account.frame.maxX, 24, file: file, line: line)
   }
 
   @MainActor func testPhotoPagingAndGamesFolderChoice() throws {
@@ -333,15 +347,27 @@ extension JukeboxUITests {
     app.tabBars.buttons["Home"].tap()
     openCollection("Games", app: app)
     XCTAssertTrue(app.buttons["games-choose"].waitForExistence(timeout: 5))
+    let options = app.buttons["Collection options"]
+    XCTAssertFalse(options.exists)
+    XCTAssertFalse(app.buttons["photo-add"].exists)
     capture("games-folder", app: app)
     app.buttons["games-sample"].tap()
     let folder = app.buttons["Console"].firstMatch
     XCTAssertTrue(folder.waitForExistence(timeout: 5))
+    assertBeforeAccounts(options, in: app)
+    options.tap()
+    let forget = app.buttons["Forget folder"]
+    XCTAssertTrue(forget.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Import catalog"].isHittable)
+    XCTAssertTrue(app.buttons["Choose folder"].isHittable)
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.82)).tap()
+    XCTAssertTrue(forget.waitForNonExistence(timeout: 3))
     folder.tap()
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cloud Relay"))
       .firstMatch
     XCTAssertTrue(game.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["media-picker"].exists)
+    XCTAssertFalse(options.exists)
     capture("games-shelf", app: app)
     game.tap()
     let close = app.buttons["game-close"]

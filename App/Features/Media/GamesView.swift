@@ -112,9 +112,6 @@ struct GamesView: View {
   let access: CatalogSnapshotAccess?
   var sample = false
   let focused: FocusState<Bool>.Binding
-  @State private var picking = false
-  @State private var importing = false
-
   var body: some View {
     Group {
       switch model.phase {
@@ -133,18 +130,7 @@ struct GamesView: View {
           )
         } actions: {
           if disconnected { Button("Retry") { model.open(access: access) } }
-          Button("Import catalog", systemImage: "square.and.arrow.down") { importing = true }
-            .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
-          DisclosureGroup("Create a catalog") {
-            Text(
-              "On your computer, run the game catalog tool from the Jukebox repository. Transfer the JSON file to Files or iCloud Drive."
-            )
-            .font(.footnote)
-            Text("python3 -m tools.game_catalog Games > games.json").font(.footnote.monospaced())
-              .textSelection(.enabled)
-          }
-          Button("Choose folder", systemImage: "folder.badge.plus") { picking = true }
-            .accessibilityIdentifier("games-choose")
+          GameSourceActions(model: model, access: access)
           if sample,
             let folder = Bundle.main.resourceURL?.appending(path: "Fixtures/Sample collection")
           {
@@ -160,22 +146,62 @@ struct GamesView: View {
             model.open(folder, access: access)
             await model.operation?.value
           }
-          .toolbar {
-            Menu("Collection options", systemImage: "ellipsis") {
-              Button("Import catalog", systemImage: "square.and.arrow.down") { importing = true }
-              Button("Choose folder", systemImage: "folder") { picking = true }
-              Button(
-                folder == nil ? "Forget catalog" : "Forget folder",
-                systemImage: "folder.badge.minus", role: .destructive
-              ) {
-                model.forget(access)
-              }
-            }
-          }
       }
     }
     .background(MusicUI.canvas)
     .navigationBarTitleDisplayMode(.inline)
+    .alert(
+      "Games",
+      isPresented: Binding(get: { model.warning != nil }, set: { if !$0 { model.warning = nil } })
+    ) {
+      Button("OK") {}
+    } message: {
+      Text(model.warning ?? "")
+    }
+    .onAppear { if case .opening = model.phase { model.open(access: access) } }
+  }
+}
+
+struct GameSourceActions: View {
+  let model: GameCollection
+  let access: CatalogSnapshotAccess?
+  @State private var picking = false
+  @State private var importing = false
+
+  var body: some View {
+    Group {
+      if case .ready(let folder, _) = model.phase {
+        Menu {
+          Button("Import catalog", systemImage: "square.and.arrow.down") { importing = true }
+          Button("Choose folder", systemImage: "folder") { picking = true }
+          Button(
+            folder == nil ? "Forget catalog" : "Forget folder",
+            systemImage: "folder.badge.minus", role: .destructive
+          ) {
+            model.forget(access)
+          }
+        } label: {
+          MusicUtilityLabel(title: "Collection options", symbol: "ellipsis")
+        }
+        .menuStyle(.button).buttonStyle(MusicButtonStyle())
+        .accessibilityLabel("Collection options")
+      } else {
+        VStack {
+          Button("Import catalog", systemImage: "square.and.arrow.down") { importing = true }
+            .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+          DisclosureGroup("Create a catalog") {
+            Text(
+              "On your computer, run the game catalog tool from the Jukebox repository. Transfer the JSON file to Files or iCloud Drive."
+            )
+            .font(.footnote)
+            Text("python3 -m tools.game_catalog Games > games.json").font(.footnote.monospaced())
+              .textSelection(.enabled)
+          }
+          Button("Choose folder", systemImage: "folder.badge.plus") { picking = true }
+            .accessibilityIdentifier("games-choose")
+        }
+      }
+    }
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
       switch result {
       case .success(let url): model.importCatalog(url, access: access)
@@ -194,15 +220,5 @@ struct GamesView: View {
         }
       }
     }
-    .alert(
-      "Games",
-      isPresented: Binding(get: { model.warning != nil }, set: { if !$0 { model.warning = nil } })
-    ) {
-      Button("OK") {}
-    } message: {
-      Text(model.warning ?? "")
-    }
-    .onAppear { if case .opening = model.phase { model.open(access: access) } }
   }
-
 }

@@ -47,6 +47,8 @@ TIMELINE = (
 PLAYER = (
     "testMiniPlayerParksOnEitherSideAndKeepsItsSong",
     "testMiniPlayerUpwardGestureAndSheetDismissal",
+    "testOriginalAudioExportOffersFilesWithoutStartingPlayback",
+    "testPlayerSheetWidthAndInterruptedDrag",
     "testAlbumPlayerQueue",
     "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",
     "testPlayerSheetReturnQualityAndQueueActions",

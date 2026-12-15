@@ -354,7 +354,7 @@ actor JellyfinClient {
   func endSession() async throws {
     _ = try await request("Sessions/Logout", method: "POST")
   }
-  private static func status(_ code: Int) throws {
+  static func status(_ code: Int) throws {
     if code == 401 { throw ClientError.unauthorized }
     if [403, 404].contains(code) { throw ClientError.forbidden }
     guard (200..<300).contains(code) else { throw PlaybackProblem.httpStatus(code) }

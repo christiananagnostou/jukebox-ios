@@ -1,0 +1,115 @@
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import tempfile
+from unittest import TestCase
+from unittest.mock import patch
+
+from tools import photo_inbox as inbox
+
+
+ROOT, FOLDER, PERSON = "a" * 32, "b" * 32, "c" * 32
+AUTH = 'MediaBrowser Token="fixture"'
+SAMPLE = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+
+
+class PhotoInboxTests(TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.root = self.base / "Library"
+        self.album = self.root / "Trip" / "Coast"
+        self.album.mkdir(parents=True)
+        self.config = {"users": [PERSON], "libraries": {ROOT: str(self.root)}}
+        self.item = dict(Id=FOLDER, Path=str(self.album), Type="PhotoAlbum")
+        self.endpoint = f"/v1/items/{ROOT}/{FOLDER}"
+
+    def get(self, auth, endpoint, **params):
+        self.assertEqual(auth, AUTH)
+        if endpoint == "Users/Me":
+            return dict(Id=PERSON)
+        self.assertEqual(params["userId"], PERSON)
+        if endpoint == "UserViews":
+            return dict(Items=[dict(Id=ROOT, CollectionType="homevideos")])
+        self.assertEqual(endpoint, "Items")
+        self.assertEqual(params["parentId"], ROOT)
+        self.assertEqual(params["ids"], FOLDER)
+        return dict(Items=[self.item])
+
+    def request(self, data=SAMPLE, name="Søndag.png", url=None, **headers):
+        env = dict(PATH_INFO=url or self.endpoint, REQUEST_METHOD="POST",
+                   HTTP_AUTHORIZATION=AUTH, CONTENT_TYPE="application/octet-stream",
+                   CONTENT_LENGTH=str(len(data)), HTTP_X_JUKEBOX_FILENAME=base64.b64encode(name.encode()).decode())
+        env["wsgi.input"] = BytesIO(data)
+        return inbox.handle(env | headers, self.config, self.get)
+
+    def test_targets_show_only_resolved_identifiers(self):
+        for path, folder in [("/jukebox-photos/v1/target", ROOT), (f"/v1/target/{ROOT}/{FOLDER}", FOLDER)]:
+            code, result = self.request(url=path, REQUEST_METHOD="GET")
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(result), dict(version=1, library=ROOT, folder=folder, maxBytes=inbox.MAX_BYTES))
+        self.assertEqual(list(self.album.iterdir()), [])
+
+    def test_preserves_original_and_skips_retries(self):
+        existing = self.album / "Søndag.png"
+        existing.write_bytes(b"original")
+        self.assertEqual(self.request(), (201, b"stored"))
+        self.assertEqual(self.request(), (200, b"duplicate"))
+        self.assertEqual(existing.read_bytes(), b"original")
+        self.assertEqual((self.album / "Søndag (2).png").read_bytes(), SAMPLE)
+        self.assertEqual(len(list(self.album.iterdir())), 2)
+        self.request(url=f"/v1/items/{ROOT}/{ROOT}")
+        self.assertEqual((self.root / existing.name).read_bytes(), SAMPLE)
+
+    def test_two_inflight_retries_publish_once(self):
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(lambda _: self.request()[0], range(4)))
+        self.assertEqual(sorted(results), [200, 200, 200, 201])
+        self.assertEqual(len(list(self.album.iterdir())), 1)
+
+    def test_rejects_anonymous_other_accounts_and_other_libraries(self):
+        for headers in [dict(HTTP_AUTHORIZATION=""), dict(url=f"/v1/items/{PERSON}/{FOLDER}"),
+                        dict(url="/v1/items"), dict(url="/v1/items/../../path"), dict(REQUEST_METHOD="DELETE")]:
+            with self.assertRaises(inbox.Refused):
+                self.request(**headers)
+        self.config["users"] = []
+        with self.assertRaises(inbox.Refused):
+            self.request()
+        self.assertFalse(list(self.album.iterdir()))
+
+    def test_revalidates_folder_type_and_root_on_every_write(self):
+        for invalid in [dict(Type="Video"), dict(Id=PERSON), dict(Path=str(self.base)),
+                        dict(Path=str(self.root / ".." / "Library")), dict(Path="")]:
+            with patch.dict(self.item, invalid), self.assertRaises(inbox.Refused):
+                self.request()
+        link = self.root / "Alias"
+        link.symlink_to(self.base)
+        self.item["Path"] = str(link)
+        with self.assertRaises(OSError):
+            self.request()
+        self.assertFalse((self.base / "Søndag.png").exists())
+
+    def test_truncated_or_unrecognized_uploads_leave_no_files(self):
+        for invalid in [dict(data=b"not an image"), dict(name="../image.png"), dict(name="file.html"),
+                        dict(name="hidden\n.png"), dict(name=".private.png"), dict(name="video.mov"),
+                        dict(CONTENT_LENGTH=""), dict(CONTENT_LENGTH=str(inbox.MAX_BYTES + 1)),
+                        dict(CONTENT_LENGTH=str(len(SAMPLE) + 20)), dict(HTTP_X_JUKEBOX_FILENAME="!!")]:
+            with self.assertRaises(inbox.Refused):
+                self.request(**invalid)
+        with patch.object(inbox, "RESERVE", 1 << 70), self.assertRaises(inbox.Refused):
+            self.request()
+        self.assertFalse(list(self.album.iterdir()))
+
+    def test_existing_link_is_never_followed(self):
+        original = self.base / "original"
+        original.write_bytes(b"original")
+        (self.album / "link.png").symlink_to(original)
+        with self.assertRaises(OSError):
+            self.request(name="link.png")
+        self.assertEqual(original.read_bytes(), b"original")
+        self.assertEqual(len(os.listdir(self.album)), 1)

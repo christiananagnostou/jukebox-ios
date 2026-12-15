@@ -123,12 +123,14 @@ extension JukeboxUITests {
       slide(left ? -115 : 115)
       XCTAssertTrue(expand.waitForExistence(timeout: 4))
       XCTAssertEqual(expand.value as? String, song)
-      XCTAssertLessThan(mini.frame.width, wide.width / 2)
-      XCTAssertEqual(mini.frame.height, wide.height, accuracy: 1)
-      XCTAssertEqual(left ? mini.frame.minX : mini.frame.maxX, left ? wide.minX : wide.maxX, accuracy: 1)
+      let compact = mini.frame
+      XCTAssertEqual(compact.width, 106, accuracy: 1, "Cover \(expand.frame), Play \(toggle.frame)")
+      XCTAssertEqual(compact.height, wide.height, accuracy: 1)
+      XCTAssertEqual(left ? compact.minX : compact.maxX, left ? wide.minX : wide.maxX, accuracy: 1)
       XCTAssertEqual(home.frame.midX, tabX, accuracy: 1)
       for button in [expand, toggle] {
         XCTAssertTrue(button.isHittable)
+        XCTAssertTrue(compact.contains(button.frame))
         XCTAssertGreaterThanOrEqual(button.frame.height, 44)
         XCTAssertGreaterThanOrEqual(button.frame.width, 44)
       }

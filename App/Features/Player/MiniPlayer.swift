@@ -78,10 +78,11 @@ struct MiniPlayer: View {
     .padding(.horizontal, PlayerSlot.margin).padding(.vertical, 5)
     .clipShape(.capsule)
     .modifier(BrowseControlGlass())
-    .geometryGroup()
     .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
+    .contentShape(.accessibility, Capsule())
     .accessibilityAction(named: Text(sizeAction), resize)
     .accessibilityAction(named: Text(hideTitle), hide)
+    .geometryGroup()
     .contextMenu {
       Button(sizeAction, systemImage: compact ? "arrow.up.left.and.arrow.down.right"
         : "arrow.down.right.and.arrow.up.left", action: resize)
@@ -128,13 +129,19 @@ private struct PlayerSlot: Layout {
     }
   }
 
+  private func inset(for width: CGFloat) -> CGFloat {
+    let compactWidth = 2 * Self.target + Self.spacing + 2 * Self.margin
+    return max(0, width - compactWidth) * animatableData
+  }
+
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    subviews[0].sizeThatFits(proposal)
+    guard let width = proposal.width, width.isFinite else { return subviews[0].sizeThatFits(proposal) }
+    let player = ProposedViewSize(width: width - abs(inset(for: width)), height: proposal.height)
+    return CGSize(width: width, height: subviews[0].sizeThatFits(player).height)
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    let compactWidth = 2 * Self.target + Self.spacing + 2 * Self.margin
-    let inset = max(0, bounds.width - compactWidth) * animatableData
+    let inset = inset(for: bounds.width)
     subviews[0].place(
       at: CGPoint(x: bounds.minX + max(0, inset), y: bounds.minY),
       proposal: ProposedViewSize(width: bounds.width - abs(inset), height: bounds.height))

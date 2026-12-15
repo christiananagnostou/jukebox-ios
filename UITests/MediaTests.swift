@@ -16,12 +16,15 @@ extension JukeboxUITests {
       "Back did not reach \(destination.identifier)", file: file, line: line)
   }
 
-  @MainActor private func openCollection(_ title: String, app: XCUIApplication) {
+  @MainActor private func openCollection(
+    _ title: String, app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(
       waitForToolbarButton(picker, in: app, timeout: 20),
-      "Media picker unavailable before choosing \(title)")
-    tapVisible(picker, in: app)
+      "Media picker unavailable before choosing \(title), app state \(app.state.rawValue)",
+      file: file, line: line)
+    picker.tap()
     let choice = app.buttons[title]
     XCTAssertTrue(choice.waitForExistence(timeout: 3))
     if title == "Books", app.tabBars.buttons["Search"].isSelected {

@@ -1,23 +1,40 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 from uuid import uuid4
 
 from tools.ui_test import (
     CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, main, selected_tests, verify, xcode,
 )
-from tools.ui_ci import changes, groups
+from tools.ui_ci import changes, groups, plan
 from tools.add_source import PROJECT, source_membership
 
 
 class NativeWorkflowTests(unittest.TestCase):
     ready = {"pull_request": {"base": {"sha": "base"}, "draft": False}}
 
-    def test_ready_runtime_and_test_changes_run_all_groups_even_with_tool_edits(self):
+    def test_shared_or_unrecognized_changes_run_all_groups_even_with_tool_edits(self):
         for path in ("App/Home.swift", "Sources/JukeboxCore/Playback.swift", "Package.swift",
                      "Jukebox.xcodeproj/project.pbxproj", "Tests/JukeboxCoreTests/Fixtures/media",
-                     "tools/prepare.py", "UITests/PlayerTests.swift", "unknown"):
+                     "tools/prepare.py", "UITests/JukeboxUITests.swift", "App/JukeboxApp.swift",
+                     "UITests/PlayerTests.swift.old", "unknown"):
             with self.subTest(path=path), patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", path]):
                 self.assertEqual(groups(self.ready), list(CI_SUITES))
+
+    def test_only_one_known_area_runs_inline_and_mixed_changes_run_in_full(self):
+        for suite, paths in {
+            "accounts": ["App/Acceptance/QuickConnectFixtureHTTP.swift", "UITests/AccountTests.swift"],
+            "catalog": ["App/Features/Library/Timeline.swift", "UITests/LibraryTests.swift"],
+            "media": ["Sources/JukeboxCore/Media/Book.swift", "UITests/MediaTests.swift"],
+            "playback": ["App/Features/Player/Player.swift", "UITests/QueueAndLyricsTests.swift"],
+            "launch": ["App/Features/Dashboard/Home.swift", "UITests/HomeTests.swift"],
+        }.items():
+            with self.subTest(suite=suite), patch("tools.ui_ci.changes", return_value=paths + ["README.md"]):
+                self.assertEqual(plan(groups(self.ready)), (suite, []))
+                self.assertTrue(set(selected_tests([suite])).issubset(selected_tests(CI_SUITES)))
+        self.assertIn("testPasswordSignInWithKeyboardNextAndGo", selected_tests(["accounts"]))
+        with patch("tools.ui_ci.changes", return_value=["UITests/AccountTests.swift", "UITests/MediaTests.swift"]):
+            self.assertEqual(plan(groups(self.ready)), ("", list(CI_SUITES)))
+        self.assertEqual(plan([]), ("", []))
 
     def test_draft_and_tooling_only_build_both_targets_and_manual_runs_validate_names(self):
         self.assertEqual(groups({"pull_request": {"draft": True}}), [])
@@ -43,6 +60,27 @@ class NativeWorkflowTests(unittest.TestCase):
 
 
 class SimulatorTests(unittest.TestCase):
+    def test_only_ci_acknowledges_the_keyboard_tutorial_on_the_selected_simulator(self):
+        name = "testQuickConnectSignInCancellationAndDeviceApproval"
+        udid = str(uuid4())
+        phone = {"isAvailable": True, "name": "iPhone 17", "deviceTypeIdentifier": "iPhone", "udid": udid}
+        devices = {"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [phone]}}
+        result = {"nodeType": "Test Case", "name": name, "result": "Passed"}
+        boot = call(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
+        tutorial = call([
+            "xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.keyboard.preferences",
+            "DidShowContinuousPathIntroduction", "-bool", "true",
+        ], check=True, timeout=300)
+        modes = [([], []), (["--wait-for-boot"], [boot]), (["--prepare-ci-simulator"], [boot, tutorial])]
+        for flags, expected in modes:
+            args = ["ui_test", name, "--xctestrun", __file__, "--derived-data", str(ROOT), "--repeat", "2", *flags]
+            with self.subTest(flags=flags), patch("sys.argv", args), patch("builtins.print"), \
+                    patch("tools.ui_test.output", side_effect=[devices, result, result]), \
+                    patch("subprocess.run") as run, patch("tools.ui_test.xcode") as launch:
+                launch.side_effect = lambda *_: self.assertEqual(run.call_args_list, expected)
+                main()
+                self.assertEqual(launch.call_count, 2)
+
     def test_repeat_builds_once_and_checks_each_run_before_continuing(self):
         name = SUITES["opening"][0]
         phone = {"isAvailable": True, "name": "iPhone 17", "deviceTypeIdentifier": "iPhone", "udid": "phone"}
@@ -112,6 +150,19 @@ class SimulatorTests(unittest.TestCase):
         report = list(diagnostic_lines(["Failing tests:", "  MissingCase()"] + ["detail"] * 30))
         self.assertIn("  MissingCase()", report)
         self.assertLessEqual(len(report), 16)
+
+    def test_only_failed_cases_show_recent_activity_without_input_or_labels(self):
+        report = list(diagnostic_lines([
+            "Test Case 'first' started.", "   t = 1.0s Tap a button", "Test Case 'first' passed.",
+            "Test Case 'second' started.", "    t = 1.0s Type 'secret'",
+            *[f"    t = {i}.0s  Find private title" for i in range(1, 11)],
+            "    t = 11.0s  Launch dev.jukebox.ios", "Test.swift:1: error: application unavailable",
+            "Test Case 'second' failed.",
+        ]))
+        self.assertEqual(sum(line.startswith("t =") for line in report), 8)
+        self.assertIn("t = 11.0s  Launch", report)
+        for value in ("Tap", "secret", "private title"):
+            self.assertNotIn(value, "\n".join(report))
 
     def test_individual_checks_are_scoped_and_deduplicated(self):
         first, *rest = SUITES["media"]

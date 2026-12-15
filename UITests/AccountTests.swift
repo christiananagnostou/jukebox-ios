@@ -64,7 +64,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.secureTextFields.firstMatch.exists)
     checkForwardField(address, arrow: next)
     let url = "https://music.invalid/jellyfin"
-    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: -22)
+    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: -22, requiredKey: "/")
     next.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 8))
     XCTAssertEqual(start.label, "Show a sign-in code")
@@ -122,7 +122,7 @@ extension JukeboxUITests {
     XCTAssertTrue(address.waitForExistence(timeout: 8))
     XCTAssertFalse(app.textFields["Username"].exists)
     let url = "https://music.invalid/jellyfin"
-    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: 22)
+    try await enterText(url, into: address, in: app, expecting: url, verticalOffset: 22, requiredKey: "/")
     app.buttons["sign-in-continue"].tap()
     XCTAssertTrue(app.staticTexts["sign-in-codes-disabled"].waitForExistence(timeout: 6))
     XCTAssertFalse(app.buttons["sign-in-show-code"].exists)
@@ -341,6 +341,7 @@ extension JukeboxUITests {
     XCTAssertGreaterThan(reserved.height, app.frame.height * 0.70)
     capture("account-opening", app: app)
     XCTAssertFalse(app.textFields["sign-in-server"].exists)
+    opening.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     let retry = app.buttons["Try again"]
     XCTAssertTrue(retry.waitForExistence(timeout: 12))
     XCTAssertTrue(app.staticTexts["Couldn’t reconnect"].exists)

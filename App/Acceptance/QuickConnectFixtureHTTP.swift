@@ -6,10 +6,11 @@
     private var issued = 0
     private var polls = 0
     private var secret: String { "invented-challenge-\(issued)" }
-    private var offlineOnFirstReconnect: Bool
-    init(codesEnabled: Bool, offlineOnFirstReconnect: Bool = false) {
+    private var reissuedCodeApproved: Bool { issued > 1 && polls >= 2 }
+    private var firstReconnect: AsyncStream<Void>?
+    init(codesEnabled: Bool, firstReconnect: AsyncStream<Void>?) {
       self.codesEnabled = codesEnabled
-      self.offlineOnFirstReconnect = offlineOnFirstReconnect
+      self.firstReconnect = firstReconnect
     }
 
     static func saveExampleConnections(to storage: LibraryStorage, vault: any TokenVault)
@@ -50,9 +51,9 @@
           throw ClientError.invalidResponse
         }
         polls += 1
-        body = ["Authenticated": polls >= 2]
+        body = ["Authenticated": reissuedCodeApproved]
       case ("POST", "Users/AuthenticateWithQuickConnect"):
-        guard polls >= 2, let data = request.httpBody,
+        guard reissuedCodeApproved, let data = request.httpBody,
           try JSONDecoder().decode([String: String].self, from: data)["Secret"] == secret
         else { throw ClientError.unauthorized }
         body = signedInAccount
@@ -64,9 +65,11 @@
         else { return HTTPReply(data: Data(), status: 401) }
         body = signedInAccount
       case ("GET", "Users/Me"):
-        if offlineOnFirstReconnect {
-          offlineOnFirstReconnect = false
-          try await Task.sleep(for: .seconds(6))
+        if let disconnect = firstReconnect {
+          firstReconnect = nil
+          var iterator = disconnect.makeAsyncIterator()
+          _ = await iterator.next()
+          try Task.checkCancellation()
           throw URLError(.notConnectedToInternet)
         }
         body = ["Id": "fixture-listener", "Name": "Demo listener"]

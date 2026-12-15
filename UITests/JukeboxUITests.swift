@@ -60,11 +60,13 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func capture(
     _ name: String, app: XCUIApplication, screen: Bool = false
   ) {
-    let attachment = XCTAttachment(
-      screenshot: screen ? XCUIScreen.main.screenshot() : app.screenshot())
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
+    #if !JUKEBOX_CI
+      let attachment = XCTAttachment(
+        screenshot: screen ? XCUIScreen.main.screenshot() : app.screenshot())
+      attachment.name = name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    #endif
   }
   @MainActor func loadingFrame(
     _ element: XCUIElement, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line
@@ -86,13 +88,9 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func waitForToolbarButton(
     _ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval
   ) -> Bool {
-    let ready = NSPredicate { _, _ in
-      guard button.exists else { return false }
-      let frame = button.frame
-      return frame.width >= 44 && frame.height >= 44 && app.frame.contains(frame) && button.isHittable
-    }
-    let visible = XCTNSPredicateExpectation(predicate: ready, object: nil)
-    return XCTWaiter.wait(for: [visible], timeout: timeout) == .completed
+    guard button.wait(for: \.isHittable, toEqual: true, timeout: timeout) else { return false }
+    let frame = button.frame
+    return frame.width >= 44 && frame.height >= 44 && app.frame.contains(frame)
   }
   @MainActor func tapVisible(
     _ element: XCUIElement, in app: XCUIApplication,
@@ -119,7 +117,7 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func enterText(
     _ text: String, into field: XCUIElement, in app: XCUIApplication,
     expecting value: String? = nil,
-    verticalOffset: CGFloat = 0,
+    verticalOffset: CGFloat = 0, requiredKey: String? = nil,
     file: StaticString = #filePath, line: UInt = #line
   ) async throws {
     if verticalOffset == 0 {
@@ -132,6 +130,11 @@ final class JukeboxUITests: XCTestCase {
     let keyboard = app.keyboards.firstMatch
     guard keyboard.waitForExistence(timeout: 8) else {
       return XCTFail("The keyboard did not open for the tapped field", file: file, line: line)
+    }
+    if let requiredKey,
+      !keyboard.keys[requiredKey].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20)
+    {
+      return XCTFail("Keyboard appeared but its \(requiredKey) key is blocked", file: file, line: line)
     }
     field.typeText(text)
     if let value, !hasValue(value, in: field) {
@@ -253,8 +256,12 @@ final class JukeboxUITests: XCTestCase {
     if slow { app.launchArguments.append("--slow-fixture") }
     if longAlbum { app.launchArguments.append("--long-album") }
     if let dark { app.launchArguments.append(dark ? "--appearance-dark" : "--appearance-light") }
-    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
     app.launch()
+    addTeardownBlock {
+      MainActor.assumeIsolated {
+        if app.state != .notRunning { app.terminate() }
+      }
+    }
     return app
   }
 

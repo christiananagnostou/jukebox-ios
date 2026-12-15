@@ -12,6 +12,7 @@ import SwiftUI
   #endif
   #if DEBUG
     private let transportLaunch: TransportControlLaunch
+    private let disconnectOnTap: AsyncStream<Void>.Continuation?
   #endif
   private let engine: NativePlayer
   private let arguments: [String]
@@ -170,10 +171,13 @@ import SwiftUI
     let accountFixture: (any HTTPTransport)?
     #if DEBUG
       if case .interactive = transport, args.contains("--quick-connect-fixture") {
+        let reconnect =
+          args.contains("--offline-first-reconnect") ? AsyncStream<Void>.makeStream() : nil
+        disconnectOnTap = reconnect?.continuation
         accountFixture = QuickConnectFixtureHTTP(
-          codesEnabled: !args.contains("--codes-disabled"),
-          offlineOnFirstReconnect: args.contains("--offline-first-reconnect"))
+          codesEnabled: !args.contains("--codes-disabled"), firstReconnect: reconnect?.stream)
       } else {
+        disconnectOnTap = nil
         accountFixture = nil
       }
     #else
@@ -226,14 +230,24 @@ import SwiftUI
     }
   #endif
   @ViewBuilder private var presentation: some View {
-    #if DEBUG && LIVE_MUSIC_ACCEPTANCE && AUDIO_CLOCK_ACCEPTANCE
-      if let queueMeasurement {
-        queueMeasurement
+    let screen = AppPresentation(store: store, fixture: fixture, arguments: arguments)
+    #if DEBUG
+      if let disconnectOnTap {
+        screen.contentShape(Rectangle()).simultaneousGesture(
+          TapGesture().onEnded { _ in disconnectOnTap.finish() })
       } else {
-        AppPresentation(store: store, fixture: fixture, arguments: arguments)
+        #if LIVE_MUSIC_ACCEPTANCE && AUDIO_CLOCK_ACCEPTANCE
+          if let queueMeasurement {
+            queueMeasurement
+          } else {
+            screen
+          }
+        #else
+          screen
+        #endif
       }
     #else
-      AppPresentation(store: store, fixture: fixture, arguments: arguments)
+      screen
     #endif
   }
   var body: some Scene {

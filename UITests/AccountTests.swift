@@ -34,7 +34,9 @@ extension JukeboxUITests {
     XCTAssertTrue(action.waitForExistence(timeout: 5), "The Accounts menu did not present \(title)")
     action.tap()
   }
-  @MainActor private func checkForwardField(_ field: XCUIElement, arrow: XCUIElement) {
+  @MainActor private func checkForwardField(
+    _ field: XCUIElement, arrow: XCUIElement, in app: XCUIApplication
+  ) throws {
     let input = field.frame
     let button = arrow.frame
     XCTContext.runActivity(named: "Input and forward arrow \(input) \(button)") { _ in
@@ -44,6 +46,14 @@ extension JukeboxUITests {
       XCTAssertEqual(button.midY, input.midY, accuracy: 2)
       XCTAssertGreaterThanOrEqual(button.minX, input.maxX - 1)
       XCTAssertGreaterThan(input.width, button.width * 2)
+    }
+    let screen = app.frame
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    for y in [button.minY + 2, button.maxY - 2] {
+      let fill = try screenColor(image, screen: screen, xOffset: button.midX - screen.minX, y: y)
+      let corner = try screenColor(image, screen: screen, xOffset: button.minX + 2 - screen.minX, y: y)
+      XCTAssertLessThanOrEqual(fill.max()! - fill.min()!, 6, "The arrow background should be neutral")
+      XCTAssertGreaterThan(abs(fill[1] - corner[1]), 48, "The circle must reach both field edges")
     }
   }
 
@@ -62,7 +72,7 @@ extension JukeboxUITests {
     XCTAssertFalse(next.isEnabled)
     XCTAssertFalse(start.exists)
     XCTAssertFalse(app.secureTextFields.firstMatch.exists)
-    checkForwardField(address, arrow: next)
+    try checkForwardField(address, arrow: next, in: app)
     let url = "https://music.invalid/jellyfin"
     try await enterText(url, into: address, in: app, expecting: url, verticalOffset: -22, requiredKey: "/")
     next.tap()
@@ -137,17 +147,8 @@ extension JukeboxUITests {
     let username = app.textFields["sign-in-username"]
     let password = app.secureTextFields["sign-in-password"]
     let submit = app.buttons["sign-in-password-submit"]
-    checkForwardField(password, arrow: submit)
-    let fieldFrame = password.frame
-    let arrowFrame = submit.frame
-    XCTAssertEqual(fieldFrame.height, arrowFrame.height, accuracy: 1)
-    let screen = app.frame
-    let image = try XCTUnwrap(app.screenshot().image.cgImage)
-    for y in [arrowFrame.minY + 2, arrowFrame.maxY - 2] {
-      let color = try screenColor(
-        image, screen: screen, xOffset: arrowFrame.midX - screen.minX, y: y)
-      XCTAssertGreaterThan(color[2] - color[0], 12, "The circle must reach both field edges")
-    }
+    try checkForwardField(password, arrow: submit, in: app)
+    XCTAssertEqual(password.frame.height, submit.frame.height, accuracy: 1)
     try await enterText(
       "Listener", into: username, in: app, expecting: "Listener", verticalOffset: 22)
     dismissCredentialSuggestions(in: app)
@@ -484,6 +485,7 @@ extension JukeboxUITests {
     var iconColumns = IndexSet()
     var titlePixels = 0
     for y in 2..<(height - 2) {
+      let background = Int(rgba[(y * width + 5) * 4 + 1])
       for x in 2..<(width - 2) {
         let i = (y * width + x) * 4
         let red = Int(rgba[i])
@@ -492,13 +494,13 @@ extension JukeboxUITests {
         let matches =
           destructive
           ? red > 145 && red - green > 55 && red - blue > 40
-          : blue > 150 && blue - red > 25 && green > red
+          : max(red, green, blue) - min(red, green, blue) <= 12 && abs(green - background) > 85
         guard matches else { continue }
         if x < 45 { iconColumns.insert(x) } else if x > 48 { titlePixels += 1 }
       }
     }
     if destructive { XCTAssertGreaterThan(titlePixels, 8, "The Sign out text should be red") }
-    let first = try XCTUnwrap(iconColumns.first, "Missing colored menu symbol")
+    let first = try XCTUnwrap(iconColumns.first, "Missing contrasting menu symbol")
     let last = try XCTUnwrap(iconColumns.last)
     XCTAssertGreaterThan(last - first, 6)
     return row.frame.minX + CGFloat(first + last) / 2

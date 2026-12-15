@@ -1,18 +1,10 @@
 import SwiftUI
 
 enum MusicUI {
-  private nonisolated static let accentColor: @Sendable (UITraitCollection) -> UIColor = { traits in
-    traits.userInterfaceStyle == .dark
-      ? UIColor(red: 0.66, green: 0.76, blue: 0.92, alpha: 1)
-      : UIColor(red: 0.29, green: 0.41, blue: 0.61, alpha: 1)
-  }
-  private nonisolated static let accentForeground: @Sendable (UITraitCollection) -> UIColor = {
-    traits in
-    traits.userInterfaceStyle == .dark ? .black : .white
-  }
-  static let tint = Color(uiColor: UIColor(dynamicProvider: accentColor))
-  static let onTint = Color(uiColor: UIColor(dynamicProvider: accentForeground))
+  static let tint = Color("AccentColor")
+  static let supporting = Color.primary.opacity(0.72)
   static let canvas = adaptive(0xFAFAFA, 0x121212)
+  static let onTint = canvas
   static let panel = adaptive(0xEFEFEF, 0x222222)
   static let border = adaptive(0xD8D8D8, 0x383838)
   static let quiet = adaptive(0xE8E8E8, 0x292929)

@@ -371,6 +371,6 @@ extension JellyfinClient: MediaCatalogServing {
   func document(_ item: LibraryMedia) async throws -> URL {
     guard item.kind == .book, JellyfinID.valid(item.id) else { throw ClientError.invalidResponse }
     let request = try authorizedRequest("Items/\(item.id)/Download")
-    return try await BookDownload.fetch(request)
+    return try await MediaDownload.book(request)
   }
 }

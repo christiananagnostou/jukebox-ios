@@ -5,6 +5,8 @@ struct AudioOutputPicker: UIViewRepresentable {
   func makeUIView(context: Context) -> AVRoutePickerView {
     let view = AVRoutePickerView()
     view.prioritizesVideoDevices = false
+    view.tintColor = UIColor(MusicUI.supporting)
+    view.activeTintColor = UIColor(MusicUI.tint)
     view.accessibilityLabel = "Choose audio output"
     return view
   }
@@ -37,74 +39,80 @@ struct PlayerScreen: View {
         let horizontal = geometry.size.width > 540 && !typeSize.isAccessibilitySize
         let compact = horizontal && geometry.size.height < 430
         let contentInset: CGFloat = compact ? 12 : 24
-        let artSize = horizontal ? min(200, max(96, geometry.size.height - 100)) :
-          min(340, max(0, geometry.size.width - 2 * contentInset), max(190, geometry.size.height * 0.45))
+        let artSize = horizontal
+          ? min(320, max(96, geometry.size.height - (compact ? 96 : 48)), geometry.size.width * 0.4)
+          : min(358, geometry.size.width - 2 * contentInset, max(164, geometry.size.height * 0.46))
         ScrollView {
-          if let presentation, presentation.isCurrent(store) {
-            let content = presentation.content
-            let current = { presentation.isCurrent(store) }
+          if let entry = store.current {
+            let revision = store.playerContentRevision
+            let origin = store.playbackOrigin(library: entry.libraryID)
+            let details = presentation?.isCurrent(store) == true ? presentation : nil
+            let track = details?.content.album ?? entry.track
+            let artwork = track.imageID == entry.track.imageID && track.imageTag == entry.track.imageTag
+              ? entry.track : track
+            let current = {
+              store.playerContentRevision == revision && store.playbackOrigin(library: entry.libraryID) == origin
+            }
             let open: (MusicItem) -> Void = { item in
-              guard current() else { return }
-              related?(item, presentation.origin)
+              guard current(), let origin else { return }
+              related?(item, origin)
             }
             VStack(alignment: .leading, spacing: MusicUI.section) {
               let arrangement =
                 horizontal
                 ? AnyLayout(HStackLayout(alignment: .center, spacing: 24))
-                : AnyLayout(VStackLayout(spacing: 18))
+                : AnyLayout(VStackLayout(spacing: 16))
               arrangement {
                 VStack(spacing: 10) {
-                  CatalogCover(store: store, item: content.album, origin: presentation.origin, cornerRadius: 14)
+                  CatalogCover(store: store, item: artwork, origin: origin, cornerRadius: 16)
                     #if DEBUG
                       .measuredPlayerArtwork()
                     #endif
                     .frame(width: max(96, artSize), height: max(96, artSize))
-                    .shadow(color: .black.opacity(0.13), radius: 14, y: 8)
+                    .shadow(color: .black.opacity(0.16), radius: 12, y: 6)
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("player-artwork")
                   if compact {
-                    PlayerUtilities(store: store, presentation: presentation, showLyrics: $showLyrics)
+                    PlayerUtilities(store: store, presentation: details, showLyrics: $showLyrics)
                   }
                 }.frame(maxWidth: .infinity)
-                VStack(spacing: compact ? 6 : 12) {
+                VStack(spacing: compact ? 6 : 14) {
                   HStack(alignment: .top, spacing: 8) {
                     PlayerIdentity(
-                      track: content.album, related: related == nil ? nil : open, isCurrent: current
+                      track: track, related: related == nil || origin == nil ? nil : open
                     )
-                    MusicFavoriteAction(
-                      content: content, identifier: "player-favorite", isCurrent: current)
+                    if let details {
+                      MusicFavoriteAction(
+                        content: details.content, identifier: "player-favorite", isCurrent: current)
+                        .background(.primary.opacity(0.06), in: .circle)
+                        .padding(.top, 8)
+                    } else {
+                      Color.clear.frame(width: 44, height: 44)
+                    }
                   }
-                  if let error = content.favoriteError {
+                  if let error = details?.content.favoriteError {
                     Text(error).font(MusicType.notice).foregroundStyle(.secondary)
                   }
-                  PlayerProgress(
-                    store: store, occurrence: presentation.entry.id, isCurrent: current
-                  )
-                  .id(presentation.revision)
+                  PlayerProgress(store: store, occurrence: entry.id, isCurrent: current)
                   PlayerTransport(store: store, isCurrent: current)
-                  PlayerPreparationStatus(store: store, isCurrent: current)
+                  PlayerFailureNotice(store: store, isCurrent: current)
                   if !compact {
-                    PlayerUtilities(store: store, presentation: presentation, showLyrics: $showLyrics)
+                    PlayerUtilities(store: store, presentation: details, showLyrics: $showLyrics)
                   }
                 }.frame(maxWidth: .infinity)
               }
-              .frame(minHeight: geometry.size.height, alignment: .top)
-              PlayerArtistShelf(
-                store: store, presentation: presentation, open: related == nil ? nil : open
-              )
-              .padding(.top, 12)
-              PlayerQueuePreview(store: store, isCurrent: current)
-            }.id(presentation.revision).padding(contentInset).frame(
+              .frame(minHeight: max(0, geometry.size.height - 2 * contentInset))
+              .padding(.bottom, geometry.safeAreaInsets.bottom + contentInset)
+              LazyVStack(alignment: .leading, spacing: MusicUI.section) {
+                if let details {
+                  PlayerArtistShelf(store: store, presentation: details, open: related == nil ? nil : open)
+                }
+                PlayerQueuePreview(store: store, isCurrent: current)
+              }
+            }.id(revision).padding(contentInset).frame(
               maxWidth: horizontal ? 900 : 540
             )
             .frame(maxWidth: .infinity)
-          } else if let current = store.current {
-            VStack(spacing: 18) {
-              CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 14)
-                .frame(width: artSize, height: artSize)
-              MusicIdentityLabel(title: current.track.title, subtitle: current.track.artist)
-              MusicSkeleton().frame(height: 8)
-            }.padding(contentInset)
           } else {
             MusicEmptyState(
               title: "Nothing queued", systemImage: "music.note",
@@ -131,23 +139,21 @@ struct PlayerScreen: View {
           case .queue: QueueScreen(store: store)
           }
         }
-        .task(id: store.playerContentRevision) {
-          let revision = store.playerContentRevision
-          guard !Task.isCancelled, let entry = store.current,
-            let origin = store.playbackOrigin(library: entry.libraryID),
-            let content = store.playerContent(occurrence: entry.id)
-          else {
-            presentation = nil
-            return
-          }
-          let value = PlayerPresentation(
-            entry: entry, origin: origin, revision: revision, content: content)
-          guard value.isCurrent(store) else { return }
-          presentation = value
-          await content.load()
-          guard !Task.isCancelled, value.isCurrent(store) else { return }
-          await content.loadRelatedAlbums()
-        }
+    }
+    .task(id: store.playerContentRevision) {
+      guard !Task.isCancelled, let entry = store.current,
+        let origin = store.playbackOrigin(library: entry.libraryID),
+        let content = store.playerContent(occurrence: entry.id)
+      else {
+        presentation = nil
+        return
+      }
+      let value = PlayerPresentation(
+        entry: entry, origin: origin, revision: store.playerContentRevision, content: content)
+      presentation = value
+      await content.load()
+      guard !Task.isCancelled, value.isCurrent(store) else { return }
+      await content.loadRelatedAlbums()
     }
     .sheet(isPresented: $showLyrics) {
       PlayerLyricsSheet(store: store, presentation: presentation)
@@ -161,6 +167,9 @@ struct PlayerScreen: View {
         if let presentation, presentation.isCurrent(store) {
           MusicArtworkBackdrop(
             store: store, item: presentation.content.album, origin: presentation.origin)
+        } else if let entry = store.current {
+          MusicArtworkBackdrop(
+            store: store, item: entry.track, origin: store.playbackOrigin(library: entry.libraryID))
         }
       }
     }
@@ -175,45 +184,55 @@ private struct PlayerTransport: View {
         guard isCurrent() else { return }
         store.toggleShuffle()
       } label: {
-        MusicTransportSymbol(name: "shuffle", size: 18).frame(maxWidth: .infinity, minHeight: 44)
-          .foregroundStyle(store.shuffleEnabled ? MusicUI.tint : .secondary)
+        modeIcon("shuffle", enabled: store.shuffleEnabled)
       }.accessibilityLabel("Shuffle queue").accessibilityValue(store.shuffleEnabled ? "On" : "Off")
         .accessibilityIdentifier("player-shuffle")
       Button {
         guard isCurrent() else { return }
         store.previous()
       } label: {
-        MusicTransportSymbol(name: "backward.end.fill").frame(maxWidth: .infinity, minHeight: 44)
+        MusicTransportSymbol(name: "backward.end.fill", size: 24)
+          .frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect)
       }.accessibilityLabel("Previous track").accessibilityIdentifier("player-previous")
       Button {
         guard isCurrent() else { return }
         store.toggle()
       } label: {
-        MusicTransportSymbol(name: store.playbackRequested ? "pause.fill" : "play.fill", size: 24)
-          .frame(width: 56, height: 56).foregroundStyle(MusicUI.onTint)
-          .background(MusicUI.tint, in: .circle).frame(maxWidth: .infinity)
+        MusicTransportSymbol(name: store.playbackRequested ? "pause.fill" : "play.fill", size: 25)
+          .offset(x: store.playbackRequested ? 0 : 1)
+          .frame(width: 64, height: 64).foregroundStyle(MusicUI.onTint)
+          .background(MusicUI.tint, in: .circle).contentShape(.circle)
       }.accessibilityLabel(store.playbackRequested ? "Pause" : "Play")
         .accessibilityIdentifier("player-toggle")
       Button {
         guard isCurrent() else { return }
         store.next()
       } label: {
-        MusicTransportSymbol(name: "forward.end.fill").frame(maxWidth: .infinity, minHeight: 44)
+        MusicTransportSymbol(name: "forward.end.fill", size: 24)
+          .frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect)
       }.accessibilityLabel("Next track").accessibilityIdentifier("player-next")
       Button {
         guard isCurrent() else { return }
         store.setRepeatMode(
           store.repeatMode == .off ? .all : store.repeatMode == .all ? .one : .off)
       } label: {
-        MusicTransportSymbol(name: store.repeatMode == .one ? "repeat.1" : "repeat", size: 18)
-          .frame(maxWidth: .infinity, minHeight: 44)
-          .foregroundStyle(store.repeatMode == .off ? .secondary : MusicUI.tint)
+        modeIcon(store.repeatMode == .one ? "repeat.1" : "repeat", enabled: store.repeatMode != .off)
       }.accessibilityLabel("Repeat").accessibilityValue(store.repeatMode.rawValue)
         .accessibilityIdentifier("player-repeat")
-    }.foregroundStyle(.primary).buttonStyle(MusicButtonStyle(radius: 28))
+    }.foregroundStyle(.primary).buttonStyle(.plain)
+  }
+
+  private func modeIcon(_ symbol: String, enabled: Bool) -> some View {
+    MusicTransportSymbol(name: symbol, size: 19)
+      .frame(maxWidth: .infinity, minHeight: 44)
+      .foregroundStyle(enabled ? MusicUI.tint : MusicUI.supporting)
+      .overlay(alignment: .bottom) {
+        if enabled { Circle().fill(MusicUI.tint).frame(width: 4, height: 4) }
+      }
+      .contentShape(.rect)
   }
 }
-private struct PlayerPreparationStatus: View {
+private struct PlayerFailureNotice: View {
   let store: PlayerStore
   let isCurrent: () -> Bool
   var body: some View {
@@ -222,12 +241,6 @@ private struct PlayerPreparationStatus: View {
         guard isCurrent(), store.phase == .failed else { return }
         store.play()
       }.accessibilityIdentifier("player-playback-retry")
-    } else {
-      Text(store.phase.preparationMessage ?? PlayerPhase.preparing.accessibilityDescription)
-        .font(MusicType.support).foregroundStyle(.secondary)
-        .opacity(store.phase.preparationMessage == nil ? 0 : 1)
-        .accessibilityHidden(store.phase.preparationMessage == nil)
-        .accessibilityIdentifier("player-preparation-status")
     }
   }
 }
@@ -239,20 +252,26 @@ private struct PlayerUtilityLabel: View {
   let title: String
   let symbol: String
   var body: some View {
-    VStack(spacing: 5) {
-      Image(systemName: symbol).font(.system(size: 19)).frame(height: 28)
-      Text(title).font(MusicType.support).fixedSize(horizontal: false, vertical: true)
-    }.frame(maxWidth: .infinity, minHeight: 60).contentShape(.rect)
+    VStack(spacing: 0) {
+      Image(systemName: symbol).font(.system(size: 19)).frame(height: 44)
+      Text(title).font(MusicType.secondary.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+    }.frame(maxWidth: .infinity).contentShape(.rect)
   }
 }
 private struct PlayerUtilities: View {
   let store: PlayerStore
-  let presentation: PlayerPresentation
+  let presentation: PlayerPresentation?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Binding var showLyrics: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
+  private var hasLyrics: Bool {
+    guard let content = presentation?.content, !content.loading else {
+      return store.current?.track.hasLyrics == true
+    }
+    return content.lyricsAvailable
+  }
   private var utilities: [PlayerUtility] {
-    presentation.content.lyricsAvailable
+    hasLyrics
       ? [.route, .quality, .lyrics, .queue] : [.route, .quality, .queue]
   }
   var body: some View {
@@ -264,7 +283,7 @@ private struct PlayerUtilities: View {
       } else {
         HStack(alignment: .top, spacing: 0) { controls }
       }
-    }.buttonStyle(MusicButtonStyle()).foregroundStyle(.primary)
+    }.buttonStyle(.plain).foregroundStyle(MusicUI.supporting)
       .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: utilities)
       .accessibilityElement(children: .contain).accessibilityIdentifier("player-utilities")
   }
@@ -275,14 +294,14 @@ private struct PlayerUtilities: View {
         case .route:
           VStack(spacing: 0) {
             AudioOutputPicker().frame(width: 44, height: 44)
-            Text("Route").font(MusicType.support)
-          }.frame(maxWidth: .infinity, minHeight: 60)
+            Text("Route").font(MusicType.secondary.weight(.medium))
+          }.frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain).accessibilityIdentifier("player-route")
         case .quality:
-          QualityMenu(store: store, compact: true, isCurrent: { presentation.isCurrent(store) })
+          QualityMenu(store: store, isCurrent: { presentation?.isCurrent(store) == true })
         case .lyrics:
           Button {
-            guard presentation.isCurrent(store) else { return }
+            guard presentation?.isCurrent(store) == true else { return }
             showLyrics = true
           } label: {
             PlayerUtilityLabel(title: "Lyrics", symbol: "quote.bubble")
@@ -298,10 +317,9 @@ private struct PlayerUtilities: View {
     }
   }
 }
-struct QualityMenu: View {
+private struct QualityMenu: View {
   let store: PlayerStore
-  var compact = false
-  var isCurrent: () -> Bool = { true }
+  let isCurrent: () -> Bool
   var body: some View {
     Menu {
       Picker(
@@ -314,15 +332,8 @@ struct QualityMenu: View {
           })
       ) { ForEach(StreamQuality.allCases) { Text($0.title).tag($0) } }
     } label: {
-      if compact {
-        PlayerUtilityLabel(title: "Quality", symbol: "waveform.path")
-      } else {
-        HStack(spacing: 6) {
-          Label(store.streamQuality.title, systemImage: "waveform.path")
-          Image(systemName: "chevron.up.chevron.down").font(.caption2)
-        }.font(MusicType.control).frame(minHeight: 44).padding(.horizontal, 10)
-      }
-    }.buttonStyle(MusicButtonStyle(radius: 8))
+      PlayerUtilityLabel(title: "Quality", symbol: "waveform.path")
+    }.buttonStyle(.plain)
       .accessibilityLabel("Streaming quality: \(store.streamQuality.title)")
       .accessibilityIdentifier("player-quality")
   }
@@ -412,6 +423,7 @@ private struct PlayerMore: View {
   let presentation: PlayerPresentation
   let related: ((MusicItem, PlaybackOrigin) -> Void)?
   @State private var showInformation = false
+  @State private var saveAudio = false
   var body: some View {
     let current = { presentation.isCurrent(store) }
     Menu {
@@ -424,6 +436,11 @@ private struct PlayerMore: View {
           playlistPicker?.present(
             [presentation.entry.track], from: presentation.origin, store: store)
         }
+      }
+      if store.canDownloadOriginal {
+        Button("Save audio to Files", systemImage: "arrow.down.to.line") {
+          if current() { saveAudio = true }
+        }.accessibilityIdentifier("player-save-file")
       }
       Menu {
         ForEach([15, 30, 60], id: \.self) { minutes in
@@ -458,6 +475,7 @@ private struct PlayerMore: View {
       MusicUtilityLabel(title: "More player actions", symbol: "ellipsis", secondary: true)
     }
     .buttonStyle(MusicButtonStyle()).accessibilityIdentifier("player-more")
+    .modifier(SaveSongSheet(store: store, entry: presentation.entry, preparing: $saveAudio))
     .sheet(isPresented: $showInformation) {
       MusicInformationSheet(title: "Track information", closeID: "close-player-information") {
         if current() {
@@ -489,62 +507,73 @@ private struct PlayerMore: View {
   }
 }
 private struct PlayerIdentity: View {
-  let track: MusicItem?
+  let track: MusicItem
   let related: ((MusicItem) -> Void)?
-  let isCurrent: () -> Bool
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  private var credits: [MusicCredit] {
+    if let artists = track.artistCredits, !artists.isEmpty { return artists }
+    return track.artist.isEmpty ? [] : [MusicCredit(id: "", name: track.artist)]
+  }
+
   var body: some View {
+    let artists = credits
+    let stacked = typeSize.isAccessibilitySize || artists.count > 2
+    let arrangement = stacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: 8))
     VStack(alignment: .leading, spacing: 0) {
-      if let track, let related {
-        Button {
-          guard isCurrent() else { return }
-          related(track)
-        } label: {
-          title.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
-        }.buttonStyle(MusicButtonStyle()).accessibilityLabel(
-          (track.albumID == nil ? "Find album for " : "Open album for ") + track.title
-        ).accessibilityIdentifier("player-open-album")
-        if let credits = track.artistCredits, !credits.isEmpty {
-          ForEach(credits) { credit in
-            Button {
-              guard isCurrent() else { return }
-              related(credit.item)
-            } label: {
-              MusicOverflowText(text: credit.name, context: .reading).font(MusicType.primary)
-                .foregroundStyle(MusicUI.tint).frame(
-                  maxWidth: .infinity, minHeight: 44, alignment: .leading
-                ).contentShape(.rect)
-            }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open artist " + credit.name)
-              .accessibilityIdentifier("player-artist-" + credit.id)
-          }
-        } else if !track.artist.isEmpty {
-          Button {
-            guard isCurrent() else { return }
-            related(
-              MusicItem(
-                id: "", title: track.artist, artist: track.artist, album: "", duration: 0,
-                number: 0, kind: "MusicArtist", imageID: nil, imageTag: nil))
-          } label: {
-            MusicOverflowText(text: track.artist, context: .reading).font(MusicType.primary)
-              .foregroundStyle(MusicUI.tint).frame(
-                maxWidth: .infinity, minHeight: 44, alignment: .leading
-              ).contentShape(.rect)
-          }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Find artist " + track.artist)
-            .accessibilityIdentifier("player-find-artist")
-        }
+      if let related {
+        Button { related(track) } label: { title }
+          .accessibilityLabel((track.albumID == nil ? "Find album for " : "Open album for ") + track.title)
+          .accessibilityIdentifier("player-open-album")
       } else {
         title
-        MusicOverflowText(text: track?.artist ?? "", context: .reading).font(MusicType.primary)
-          .foregroundStyle(.secondary)
       }
-      if let album = track?.album, !album.isEmpty {
-        Text(album).font(MusicType.support).foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(
-            "player-album-context")
+      arrangement {
+        ForEach(artists) { credit in
+          if let related {
+            Button { related(credit.item) } label: {
+              artistName(credit.name)
+            }
+            .accessibilityLabel((credit.id.isEmpty ? "Find artist " : "Open artist ") + credit.name)
+            .accessibilityIdentifier(credit.id.isEmpty ? "player-find-artist" : "player-artist-" + credit.id)
+          } else {
+            artistName(credit.name)
+          }
+        }
+        if !stacked, artists.count == 1, !track.album.isEmpty {
+          Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+          album
+        }
       }
-    }.frame(maxWidth: .infinity, alignment: .leading)
+      if stacked || artists.count != 1 { album }
+    }
+    .buttonStyle(.plain)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
+
   private var title: some View {
-    MusicHeroTitle(text: track?.title ?? "Nothing queued").foregroundStyle(.primary)
+    Text(track.title).font(.title2.weight(.bold))
+      .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottomLeading)
+      .contentShape(.rect).accessibilityAddTraits(.isHeader)
       .accessibilityIdentifier("player-title")
+  }
+
+  private func artistName(_ name: String) -> some View {
+    Text(name).font(.subheadline.weight(.medium))
+      .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+      .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+      .contentShape(.rect)
+  }
+
+  @ViewBuilder private var album: some View {
+    if !track.album.isEmpty {
+      Text(track.album).font(.subheadline).foregroundStyle(MusicUI.supporting)
+        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+        .accessibilityIdentifier("player-album-context")
+    }
   }
 }

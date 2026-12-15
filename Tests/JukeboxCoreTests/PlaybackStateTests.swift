@@ -4,6 +4,51 @@ import XCTest
 @testable import JukeboxCore
 
 extension StoreTests {
+  func testSongExportCannotOutliveTheQueueOccurrenceOrAccount() async throws {
+    let (storage, vault, driver) = memoryStoreContext()
+    let source = try XCTUnwrap(
+      Bundle.module.url(forResource: "bridge", withExtension: "wav", subdirectory: "Fixtures"))
+    let api = HeldCatalog(FixtureCatalog(source: source))
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    addTeardownBlock { @MainActor in
+      await api.exports.releaseAll()
+      await store.logout()
+    }
+    await store.enterFixture(service: api)
+    await store.browser?.start()
+    XCTAssertFalse(store.canDownloadOriginal)
+    let song = MusicItem.fixtureTracks[0]
+    store.playItems([song, song], library: "fixture-music")
+    try await wait { store.playing }
+    XCTAssertTrue(store.canDownloadOriginal)
+    for attempt in 1...4 {
+      let entry = try XCTUnwrap(store.current)
+      let task = Task { try await store.downloadOriginal(for: entry) }
+      try await wait { await api.exports.calls == attempt }
+      switch attempt {
+      case 1: break
+      case 2: task.cancel()
+      case 3:
+        store.next()
+        XCTAssertEqual(store.current?.track.id, entry.track.id)
+        XCTAssertNotEqual(store.current?.id, entry.id)
+      default: await store.logout()
+      }
+      await api.exports.release(attempt)
+      do {
+        let file = try await task.value
+        XCTAssertEqual(attempt, 1)
+        XCTAssertEqual(file.url.lastPathComponent, "North Window - First light.wav")
+        XCTAssertNotEqual(file.url, source)
+        XCTAssertTrue(store.playing)
+      } catch is CancellationError {
+        XCTAssertNotEqual(attempt, 1)
+      }
+    }
+    XCTAssertFalse(store.canDownloadOriginal)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+  }
+
   func testSupersededSourceCannotCancelTheNewAlbumsPreparationDeadline() async throws {
     let (storage, vault, driver) = memoryStoreContext()
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))

@@ -168,7 +168,13 @@ actor LookaheadCatalog: FixtureAlbumCatalog {
   }
   func artwork(item: MusicItem) async throws -> Data? { nil }
 }
-actor HeldCatalog: MusicCatalogServing {
+actor HeldCatalog: OriginalSongDownloading {
+  let exports = ControlledSleep()
+  func downloadOriginal(_ track: MusicItem) async throws -> SongExport {
+    let copy = try await base.downloadOriginal(track)
+    await exports.wait(until: .distantFuture)
+    return copy
+  }
   private var detailsHeld = false
   private var detailTracks: [MusicItem]?
   func respondWithDetailTracks(_ items: [MusicItem]) { detailTracks = items }

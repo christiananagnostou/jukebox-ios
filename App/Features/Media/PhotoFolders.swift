@@ -18,13 +18,12 @@ struct PhotoFolderCover: View {
         imageTag: tag, libraryID: folder.library.id), artwork: artwork, aspect: aspect, radius: 12)
     } else {
       let root = folder.id == folder.library.id
-      let tint = root ? MusicUI.tint : Color.teal
       RoundedRectangle(cornerRadius: 12)
-        .fill(tint.opacity(0.16).gradient)
+        .fill(MusicUI.tint.opacity(0.16).gradient)
         .aspectRatio(aspect, contentMode: .fit)
         .overlay {
           Image(systemName: root ? "photo.stack.fill" : "folder.fill")
-            .resizable().scaledToFit().foregroundStyle(tint)
+            .resizable().scaledToFit().foregroundStyle(MusicUI.tint)
             .scaleEffect(0.50)
         }.accessibilityHidden(true)
     }

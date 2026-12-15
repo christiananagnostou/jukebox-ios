@@ -70,13 +70,6 @@ struct MediaLibraryScreen: View {
     .environment(\.photoGrid, photos)
     .background(MusicUI.canvas)
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      if space.section == .photos, page != .search, space.phase == .ready {
-        ToolbarItem(placement: .topBarTrailing) {
-          PhotoImportButton(space: space)
-        }
-      }
-    }
     .task { await space.open() }
     .onChange(of: space.selected) { route = nil }
     .navigationDestination(item: $route) { target in

@@ -853,6 +853,39 @@ import Observation
       }
     }
   #endif
+  var canDownloadOriginal: Bool {
+    guard let entry = current, entry.track.kind == "Audio", JellyfinID.valid(entry.track.id),
+      let library = entry.libraryID, service is any OriginalSongDownloading
+    else { return false }
+    return browser?.libraries.contains { $0.id == library } == true
+  }
+  func downloadOriginal(for entry: QueueEntry) async throws -> SongExport {
+    guard canDownloadOriginal, entry == current,
+      let library = entry.libraryID, let owner = libraryOwner(library: library),
+      let api = service as? any OriginalSongDownloading
+    else { throw CancellationError() }
+    let revision = playerContentRevision
+    func checkOwner() throws {
+      guard !Task.isCancelled, acceptsLibraryOwner(owner), revision == playerContentRevision,
+        current == entry
+      else { throw CancellationError() }
+    }
+    try checkOwner()
+    do {
+      let rows = try await api.catalog(
+        CatalogQuery(library: library, category: .songs, ids: [entry.track.id]))
+      try checkOwner()
+      guard let song = rows.first(where: { $0.kind == "Audio" && $0.id == entry.track.id }) else {
+        throw ClientError.forbidden
+      }
+      let result = try await api.downloadOriginal(song)
+      try checkOwner()
+      return result
+    } catch {
+      try checkOwner()
+      throw error
+    }
+  }
   func playerContent(occurrence: UUID) -> AlbumContent? {
     guard active != nil, let entry = current, entry.id == occurrence,
       let library = entry.libraryID, let owner = libraryOwner(library: library),

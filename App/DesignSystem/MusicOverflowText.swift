@@ -3,6 +3,7 @@ import SwiftUI
 extension EnvironmentValues {
   @Entry var musicTextStore: PlayerStore? = nil
   @Entry var musicTextMotionAllowed = true
+  @Entry var musicTextInPlayer = false
   #if DEBUG
     @Entry var musicTextDiagnostics = false
     @Entry var musicTextTestReduceMotion = false
@@ -46,6 +47,7 @@ struct MusicOverflowText: View {
   var context: MusicTextContext = .browsing
   @Environment(\.musicTextStore) private var store
   @Environment(\.musicTextMotionAllowed) private var allowed
+  @Environment(\.musicTextInPlayer) private var inPlayer
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.scenePhase) private var scene
@@ -76,7 +78,9 @@ struct MusicOverflowText: View {
     }
   }
   private var moving: Bool {
-    appeared && visible && width > 0 && distance > 1 && measured.width.isFinite
+    guard appeared, visible, width > 0, distance > 1, measured.width.isFinite else { return false }
+    guard !inPlayer, let store else { return true }
+    return !store.showPlayer && !store.showQueue
   }
   private var label: some View {
     Text(text.isEmpty ? " " : text).lineLimit(1, reservesSpace: true)

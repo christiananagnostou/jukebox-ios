@@ -5,6 +5,8 @@
 	};
 	objectVersion = 56;
 	objects = {
+EFB265D0C1C0368E3DF5814B = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Player/SaveSongSheet.swift"; sourceTree = "<group>"; };
+8FF3DB81E8EEB7D6E1DFF74B = { isa = PBXBuildFile; fileRef = EFB265D0C1C0368E3DF5814B; };
 17D043B3CFFFB2FCED00DF12 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Player/MiniPlayer.swift"; sourceTree = "<group>"; };
 7229B735113702E452E9E1BF = { isa = PBXBuildFile; fileRef = 17D043B3CFFFB2FCED00DF12; };
 32C5F324E4C5FB003632D62B = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Media/PhotoInbox.swift"; sourceTree = "<group>"; };
@@ -97,7 +99,7 @@ CE92FE03897DCA58CB3C7DB6 = { isa = PBXFileReference; lastKnownFileType = sourcec
 7C182657B2444790D5288C60 = { isa = PBXBuildFile; fileRef = CE92FE03897DCA58CB3C7DB6; };
 31BAAD5914CDA3EA892558A4 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Media/FixtureMedia.swift"; sourceTree = "<group>"; };
 2C9EDD560F4360962F2A713D = { isa = PBXBuildFile; fileRef = 31BAAD5914CDA3EA892558A4; };
-2732EC6A522A566FAB806AA5 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Media/BookDownload.swift"; sourceTree = "<group>"; };
+2732EC6A522A566FAB806AA5 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Media/MediaDownload.swift"; sourceTree = "<group>"; };
 FBEC8B69D630AAA933B8B49E = { isa = PBXBuildFile; fileRef = 2732EC6A522A566FAB806AA5; };
 C4E4FAB8D24FFE0DA93CE8CA = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Library/LibraryLayoutControls.swift"; sourceTree = "<group>"; };
 8072A0FCE46653A6E3B610D6 = { isa = PBXBuildFile; fileRef = C4E4FAB8D24FFE0DA93CE8CA; };
@@ -346,6 +348,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				EFB265D0C1C0368E3DF5814B,
 				17D043B3CFFFB2FCED00DF12,
 				32C5F324E4C5FB003632D62B,
 				16C9AE418072126A1D52BA1E,
@@ -598,6 +601,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8FF3DB81E8EEB7D6E1DFF74B,
 				7229B735113702E452E9E1BF,
 				0CA63856C99B33FDABB3F9D3,
 				83202B23896AA73E97B5684B,
@@ -841,6 +845,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "";
@@ -877,6 +882,7 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "";

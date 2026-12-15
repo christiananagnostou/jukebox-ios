@@ -65,6 +65,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
 
     override func viewDidLoad() {
       super.viewDidLoad()
+      view.tintColor = UIColor(MusicUI.tint)
       rail.panGestureRecognizer.maximumNumberOfTouches = 1
       rail.accessibilityIdentifier = "music-timeline"
       rail.register(TimelineCell.self, forCellWithReuseIdentifier: "stop")

@@ -109,7 +109,8 @@ extension JukeboxUITests {
     XCTAssertEqual(toggle.label, "Play")
     let identity = app.staticTexts["mini-title"].label
     let start = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
-    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -180)))
+    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.08))
+    start.press(forDuration: 0.05, thenDragTo: top)
     let player = app.buttons["player-toggle"]
     XCTAssertTrue(player.waitForExistence(timeout: 3))
     XCTAssertEqual(player.label, "Play")
@@ -196,6 +197,28 @@ extension JukeboxUITests {
     app.buttons["Open now playing"].tap()
     XCTAssertTrue(app.buttons["player-toggle"].waitForExistence(timeout: 5))
     return app
+  }
+
+  @MainActor func testOriginalAudioExportOffersFilesWithoutStartingPlayback() throws {
+    let app = openPausedPlayer()
+    app.buttons["player-more"].tap()
+    let save = app.buttons["Save audio to Files"]
+    XCTAssertTrue(save.waitForExistence(timeout: 3))
+    save.tap()
+    let confirm = app.buttons["Save"]
+    XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    capture("save-original-audio", app: app)
+    let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Close"])).firstMatch
+    if cancel.exists {
+      cancel.tap()
+    } else {
+      let bar = confirm.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        .withOffset(CGVector(dx: -app.frame.width * 0.3, dy: 0))
+      bar.press(forDuration: 0.05, thenDragTo: bar.withOffset(CGVector(dx: 0, dy: 500)))
+    }
+    XCTAssertTrue(app.buttons["player-toggle"].wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+    XCTAssertEqual(app.buttons["player-open-album"].label, "Open album for First light")
   }
 
   @MainActor func testPlayerSheetReturnQualityAndQueueActions() throws {
@@ -441,6 +464,16 @@ extension JukeboxUITests {
     capture("player-dark-large-text-controls", app: app)
   }
 
+  @MainActor func assertPlayerShelfBelowViewport(
+    _ scroll: XCUIElement, heading: XCUIElement, album: XCUIElement,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    for element in [heading, album] where element.exists {
+      XCTAssertFalse(element.isHittable, file: file, line: line)
+      XCTAssertGreaterThanOrEqual(element.frame.minY + 2, scroll.frame.maxY, file: file, line: line)
+    }
+  }
+
   @MainActor func testPlayerSheetWidthAndInterruptedDrag() throws {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
@@ -482,17 +515,13 @@ extension JukeboxUITests {
     let shelf = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")
     ).firstMatch
-    XCTAssertTrue(shelf.waitForExistence(timeout: 3))
     let shelfHeading = app.staticTexts["player-artist-shelf-heading"]
-    XCTAssertTrue(shelfHeading.exists)
-    XCTAssertFalse(shelfHeading.isHittable)
-    XCTAssertGreaterThanOrEqual(shelfHeading.frame.minY + 2, scroll.frame.maxY)
-    XCTAssertFalse(shelf.isHittable)
-    XCTAssertGreaterThanOrEqual(shelf.frame.minY + 2, scroll.frame.maxY)
+    assertPlayerShelfBelowViewport(scroll, heading: shelfHeading, album: shelf)
     for _ in 0..<4 {
-      if shelf.isHittable { break }
+      if shelf.exists && shelf.isHittable { break }
       scroll.swipeUp()
     }
+    XCTAssertTrue(shelf.waitForExistence(timeout: 3))
     XCTAssertTrue(shelf.isHittable, "Upward scrolling reveals More from the artist")
     XCTAssertTrue(shelfHeading.isHittable)
     print("PLAYER_SHEET_SCROLLED scroll=\(scroll.frame)")

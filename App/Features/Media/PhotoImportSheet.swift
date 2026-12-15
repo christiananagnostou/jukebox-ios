@@ -39,7 +39,9 @@ struct PhotoImportButton: View {
   @State private var reviewing = false
 
   var body: some View {
-    Button("Add photos", systemImage: "plus") { picking = true }
+    Button { picking = true } label: {
+      MusicUtilityLabel(title: "Add photos", symbol: "plus")
+    }
       .accessibilityIdentifier("photo-add")
       .accessibilityValue(folder?.name ?? "Default photo library")
       .photosPicker(isPresented: $picking, selection: $items, selectionBehavior: .ordered,

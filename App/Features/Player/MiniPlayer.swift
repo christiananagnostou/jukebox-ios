@@ -111,7 +111,6 @@ struct MiniPlayer: View {
         .accessibilityIdentifier("mini-artist")
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .musicTextMotion(allowed: !store.showPlayer && !store.showQueue)
   }
 }
 
@@ -168,15 +167,15 @@ private struct MiniProgress: View {
 
 private struct PlayerSwipe: ViewModifier {
   private enum Motion: Equatable {
-    case idle, horizontal(CGFloat), vertical(CGFloat), dismissing
+    case idle, horizontal(CGFloat), vertical(CGFloat), opening, dismissing
 
     static let exitDistance: CGFloat = 68
 
     var offset: CGSize {
       switch self {
-      case .idle: .zero
+      case .idle, .opening: .zero
       case .horizontal(let distance): CGSize(width: min(12, max(-12, distance * 0.16)), height: 0)
-      case .vertical(let distance): CGSize(width: 0, height: min(Self.exitDistance, max(-16, distance)))
+      case .vertical(let distance): CGSize(width: 0, height: min(Self.exitDistance, max(0, distance)))
       case .dismissing: CGSize(width: 0, height: Self.exitDistance)
       }
     }
@@ -186,7 +185,7 @@ private struct PlayerSwipe: ViewModifier {
       case .idle: abs(shift.width) > abs(shift.height) ? .horizontal(shift.width) : .vertical(shift.height)
       case .horizontal: .horizontal(shift.width)
       case .vertical: .vertical(shift.height)
-      case .dismissing: .dismissing
+      case .opening, .dismissing: self
       }
     }
   }
@@ -207,7 +206,15 @@ private struct PlayerSwipe: ViewModifier {
       .highPriorityGesture(
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
           .updating($touching) { _, active, _ in active = true }
-          .onChanged { motion = motion.tracking($0.translation) }
+          .onChanged { value in
+            let next = motion.tracking(value.translation)
+            if case .vertical(let distance) = next, distance <= -24 {
+              motion = .opening
+              store.showPlayer = true
+            } else if motion != next {
+              motion = next
+            }
+          }
           .onEnded(release))
       .onChange(of: touching) { _, active in
         if !active && motion != .dismissing && motion != .idle { settle() }
@@ -237,6 +244,7 @@ private struct PlayerSwipe: ViewModifier {
       }
       if distance < -12 && projected < -32 { store.showPlayer = true }
     case .idle, .dismissing: return
+    case .opening: break
     }
     settle()
   }

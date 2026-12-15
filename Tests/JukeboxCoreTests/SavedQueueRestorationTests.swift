@@ -90,6 +90,9 @@ extension StoreTests {
     try await wait { reopened.playing }
     XCTAssertEqual(freshDriver.current, repeatID)
     XCTAssertEqual(freshDriver.startedPositions, [47.25])
+    reopened.pause()
+    try await reopened.saveNow()
+    XCTAssertEqual(try Data(contentsOf: file), firstSnapshot)
   }
 
   private func savedQueue(count: Int = 140, cursor: Int = 68) -> QueueState {

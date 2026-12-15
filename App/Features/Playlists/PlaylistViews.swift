@@ -270,7 +270,10 @@ struct PlaylistDetailView: View {
       let subtitle = [
         count.map { $0 == 1 ? "1 song" : "\($0.formatted()) songs" } ?? current.countLabel, library,
       ].compactMap { $0 }.joined(separator: " · ")
-      if !subtitle.isEmpty { Text(subtitle).font(MusicType.secondary).foregroundStyle(.secondary) }
+      if !subtitle.isEmpty {
+        DownloadCaption(
+          store: store, selection: selection, kind: .playlist, itemID: current.id, subtitle: subtitle)
+      }
       HStack(spacing: 12) {
         if selection != nil || waiting {
           PlaylistPlaybackButton(store: store, selection: selection)
@@ -283,6 +286,11 @@ struct PlaylistDetailView: View {
             "Shuffle playlist")
         }
         Menu {
+          if let selection {
+            DownloadAction(
+              store: store, selection: selection, kind: .playlist, itemID: current.id,
+              title: current.title)
+          }
           Button("Edit playlist", systemImage: "pencil") { actionSheet = .edit }
             .accessibilityIdentifier("playlist-edit")
           Button("Make an editable copy", systemImage: "plus.square.on.square") {
@@ -333,6 +341,10 @@ struct PlaylistDetailView: View {
       .accessibilityValue("Track \(row.index + 1) of \(count), \(track.artist)")
       .accessibilityIdentifier("playlist-track-\(row.index + 1)")
       .contextMenu {
+        DownloadAction(store: store, song: track, origin: selection.origin) {
+          guard let source = selection.playlist else { return false }
+          return browser.acceptsPlaylist(source)
+        }
         Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
           store.enqueue(track, next: true, origin: selection.origin)
         }

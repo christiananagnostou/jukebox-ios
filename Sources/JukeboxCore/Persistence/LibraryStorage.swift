@@ -111,6 +111,17 @@ actor LibraryStorage {
     }
     return directory.appendingPathComponent(account + ".json")
   }
+  func downloadsDirectory(_ account: String) throws -> URL? {
+    guard memory == nil else { return nil }
+    _ = try path(account)
+    return directory.appendingPathComponent(account + ".downloads", isDirectory: true)
+  }
+  func checkedDownloadDirectory(_ access: CatalogSnapshotAccess) throws -> URL {
+    try Task.checkCancellation()
+    guard leases[access.account] == access.lease else { throw CancellationError() }
+    guard let folder = try downloadsDirectory(access.account) else { throw DownloadError.storage }
+    return folder
+  }
   func lease(account: String) -> UUID {
     let id = UUID()
     leases[account] = id
@@ -202,10 +213,12 @@ actor LibraryStorage {
       }
     }
     var failure: Error?
-    for url in [
+    var paths = [
       queueURL, progressPath(queueURL), try browsePath(account), try searchPath(account),
       try recentPath(account), try mediaPath(account), try gamePath(account), catalogDirectory,
-    ] {
+    ]
+    if let folder = try downloadsDirectory(account) { paths.append(folder) }
+    for url in paths {
       if memory != nil {
         memory![url] = nil
       } else if FileManager.default.fileExists(atPath: url.path) {

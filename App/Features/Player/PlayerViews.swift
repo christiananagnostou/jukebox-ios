@@ -81,7 +81,7 @@ struct PlayerScreen: View {
                     PlayerIdentity(
                       track: track, related: related == nil || origin == nil ? nil : open
                     )
-                    if let details {
+                    if let details, !store.isOffline {
                       MusicFavoriteAction(
                         content: details.content, identifier: "player-favorite", isCurrent: current)
                         .background(.primary.opacity(0.06), in: .circle)
@@ -151,6 +151,7 @@ struct PlayerScreen: View {
       let value = PlayerPresentation(
         entry: entry, origin: origin, revision: store.playerContentRevision, content: content)
       presentation = value
+      if store.isOffline { return }
       await content.load()
       guard !Task.isCancelled, value.isCurrent(store) else { return }
       await content.loadRelatedAlbums()
@@ -265,6 +266,7 @@ private struct PlayerUtilities: View {
   @Binding var showLyrics: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
   private var hasLyrics: Bool {
+    if store.isOffline { return false }
     guard let content = presentation?.content, !content.loading else {
       return store.current?.track.hasLyrics == true
     }
@@ -298,7 +300,13 @@ private struct PlayerUtilities: View {
           }.frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain).accessibilityIdentifier("player-route")
         case .quality:
-          QualityMenu(store: store, isCurrent: { presentation?.isCurrent(store) == true })
+          if let entry = store.current, let library = entry.libraryID,
+            store.downloads?.contains(entry.track, library: library) == true {
+            PlayerUtilityLabel(title: "Saved", symbol: "checkmark.circle.fill")
+              .accessibilityLabel("Downloaded original").accessibilityIdentifier("player-downloaded")
+          } else {
+            QualityMenu(store: store, isCurrent: { presentation?.isCurrent(store) == true })
+          }
         case .lyrics:
           Button {
             guard presentation?.isCurrent(store) == true else { return }
@@ -427,14 +435,18 @@ private struct PlayerMore: View {
   var body: some View {
     let current = { presentation.isCurrent(store) }
     Menu {
-      Button("Track information", systemImage: "info.circle") {
-        guard current() else { return }
-        showInformation = true
-      }
-      Button("Add to playlist", systemImage: "music.note.list") {
-        if current() {
-          playlistPicker?.present(
-            [presentation.entry.track], from: presentation.origin, store: store)
+      if !store.isOffline {
+        DownloadAction(
+          store: store, song: presentation.entry.track, origin: presentation.origin, isCurrent: current)
+        Button("Track information", systemImage: "info.circle") {
+          guard current() else { return }
+          showInformation = true
+        }
+        Button("Add to playlist", systemImage: "music.note.list") {
+          if current() {
+            playlistPicker?.present(
+              [presentation.entry.track], from: presentation.origin, store: store)
+          }
         }
       }
       if store.canDownloadOriginal {

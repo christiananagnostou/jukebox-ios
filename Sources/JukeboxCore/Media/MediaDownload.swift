@@ -46,6 +46,8 @@ final class SongExport: Identifiable, Sendable {
     "wma": ["audio/x-ms-wma"],
   ]
 
+  static func supportsFormat(_ suffix: String) -> Bool { audioTypes[suffix] != nil }
+
   static func format(_ response: HTTPURLResponse) throws -> String {
     let type = response.mimeType?.lowercased() ?? ""
     if response.value(forHTTPHeaderField: "Content-Disposition") != nil,

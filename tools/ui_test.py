@@ -48,6 +48,7 @@ PLAYER = (
     "testMiniPlayerParksOnEitherSideAndKeepsItsSong",
     "testMiniPlayerUpwardGestureAndSheetDismissal",
     "testOriginalAudioExportOffersFilesWithoutStartingPlayback",
+    "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs",
     "testPlayerSheetWidthAndInterruptedDrag",
     "testAlbumPlayerQueue",
     "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",

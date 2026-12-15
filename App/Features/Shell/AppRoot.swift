@@ -5,7 +5,7 @@ struct AppRoot: View {
   let fixture: FixtureCatalog
   private var bannerError: String? {
     if case .ending = store.session { return nil }
-    return store.error
+    return store.error ?? store.downloads?.failure
   }
   var body: some View {
     Group {
@@ -51,7 +51,9 @@ struct AppRoot: View {
             }
           }
           Spacer(minLength: 0)
-          Button("Dismiss", systemImage: "xmark") { store.dismissError() }.labelStyle(.iconOnly)
+          Button("Dismiss", systemImage: "xmark") {
+            if store.error == nil { store.downloads?.clearFailure() } else { store.dismissError() }
+          }.labelStyle(.iconOnly)
             .frame(minWidth: 44, minHeight: 44)
         }
         .padding(.leading, 12).padding(.vertical, 8).background(

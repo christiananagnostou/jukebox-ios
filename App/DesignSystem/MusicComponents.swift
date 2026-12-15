@@ -367,6 +367,7 @@ struct MusicHeaderActions: ToolbarContent {
   let context: AnyHashable
   let isCurrent: () -> Bool
   @Binding var shellSheet: ShellSheet?
+  @State private var confirmingSignOut = false
   var backgroundVisibility: Visibility = .hidden
   private var identity: MusicHeaderIdentity {
     MusicHeaderIdentity(
@@ -410,7 +411,12 @@ struct MusicHeaderActions: ToolbarContent {
           }
         }
         Button(role: .destructive) {
-          Task { if current() { await store.logout() } }
+          guard current() else { return }
+          if store.downloads?.collections.isEmpty == false {
+            confirmingSignOut = true
+          } else {
+            Task { if current() { await store.logout() } }
+          }
         } label: {
           Label {
             Text("Sign out")
@@ -426,6 +432,15 @@ struct MusicHeaderActions: ToolbarContent {
       }
       .menuStyle(.button).buttonStyle(MusicButtonStyle())
       .accessibilityLabel("Accounts").accessibilityIdentifier("Accounts")
+      .confirmationDialog(
+        "Sign out and remove downloads?", isPresented: $confirmingSignOut, titleVisibility: .visible
+      ) {
+        Button("Sign out and remove downloads", role: .destructive) {
+          Task { if current() { await store.logout() } }
+        }
+      } message: {
+        Text("This account’s downloaded music will be removed from this device. Your Jellyfin library stays intact.")
+      }
     }.sharedBackgroundVisibility(backgroundVisibility)
   }
 }

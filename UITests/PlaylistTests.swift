@@ -2,6 +2,90 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = [
+      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--download-library",
+    ]
+    app.launch()
+    defer { app.terminate() }
+    func tap(_ identifier: String) {
+      let button = app.buttons[identifier].firstMatch
+      XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), identifier)
+      button.tap()
+    }
+    tap("Open The quiet hours")
+    tap("album-actions")
+    XCTAssertTrue(app.buttons["Download album"].waitForExistence(timeout: 4))
+    capture("album-download", app: app, screen: true)
+    tap("Download album")
+    tap("song-actions-fixture-track-0")
+    tap("Download song")
+    app.tabBars.buttons["Library"].tap()
+    tap("music-category-Playlists")
+    let playlist = app.descendants(matching: .any)["playlist-fixture-playlist-morning"].firstMatch
+    XCTAssertTrue(playlist.waitForExistence(timeout: 6))
+    playlist.tap()
+    XCTAssertTrue(app.buttons["playlist-track-3"].waitForExistence(timeout: 6))
+    tap("playlist-actions")
+    tap("Download playlist")
+    app.navigationBars["Morning rotation"].buttons.element(boundBy: 0).tap()
+    tap("music-downloads")
+    let saved = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "4 songs on this device")).firstMatch
+    XCTAssertTrue(saved.waitForExistence(timeout: 12))
+    XCTAssertTrue(app.buttons["download-group-fixture-playlist-morning"].exists)
+    XCTAssertTrue(app.buttons["download-group-fixture-album"].exists)
+    XCTAssertTrue(app.buttons["download-group-fixture-track-0"].exists)
+    capture("downloads-library", app: app, screen: true)
+    app.terminate()
+    app.launchArguments.append("--disconnected")
+    app.launch()
+    XCTAssertTrue(app.buttons["Reconnect"].waitForExistence(timeout: 8))
+    XCTAssertTrue(saved.waitForExistence(timeout: 4))
+    capture("downloads-offline", app: app, screen: true)
+    tap("download-group-fixture-playlist-morning")
+    let third = app.buttons["download-track-3"]
+    XCTAssertTrue(third.waitForExistence(timeout: 4))
+    XCTAssertEqual(app.buttons["download-track-1"].label, third.label)
+    capture("downloads-track-list", app: app, screen: true)
+    tap("download-track-2")
+    let mini = app.buttons["Open now playing"]
+    XCTAssertTrue(mini.waitForExistence(timeout: 5))
+    XCTAssertTrue((mini.value as? String)?.hasPrefix("A place to return,") == true)
+    mini.tap()
+    let elapsed = app.staticTexts["player-elapsed"]
+    XCTAssertTrue(elapsed.waitForExistence(timeout: 4))
+    let start = elapsed.label
+    let advanced = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label != %@ AND label != %@", start, "0:00"),
+      object: elapsed)
+    XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 6), .completed)
+    tap("player-next")
+    XCTAssertTrue(app.staticTexts["First light"].firstMatch.waitForExistence(timeout: 5))
+    tap("player-toggle")
+    let slider = app.sliders["Playback position"]
+    slider.adjust(toNormalizedSliderPosition: 0.5)
+    let midpoint = NSPredicate(format: "label IN %@", ["0:08", "0:09", "0:10"])
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: midpoint, object: elapsed)], timeout: 5),
+      .completed)
+    capture("downloads-now-playing", app: app, screen: true)
+    app.terminate()
+    app.launch()
+    tap("Open now playing")
+    XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+    XCTAssertTrue(midpoint.evaluate(with: elapsed), elapsed.label)
+    tap("player-queue")
+    let queue = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    XCTAssertTrue(queue.waitForExistence(timeout: 5))
+    let copies = queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", "First light"))
+    XCTAssertEqual(copies.count, 2)
+    XCTAssertEqual(copies.element(boundBy: 0).value as? String, "Queued")
+    XCTAssertEqual(copies.element(boundBy: 1).value as? String, "Paused")
+  }
+
   @MainActor func testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList() throws {
     let app = launchMutedPlaylistFixture()
     app.tabBars.buttons["Library"].tap()

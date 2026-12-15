@@ -15,6 +15,9 @@ import Observation
   private(set) var queue = QueueState() {
     didSet {
       let changed = queue.membershipRevision != oldValue.membershipRevision
+      if changed, let offlineQueue, queue.membershipRevision != offlineQueue.playable.membershipRevision {
+        self.offlineQueue = nil
+      }
       if changed || queue.playlistID != oldValue.playlistID {
         queueContents = QueueContents(queue, account: active == nil ? nil : epoch)
       }
@@ -34,7 +37,10 @@ import Observation
   private var restoringQueue: QueueRestoration?
   var hasRemainingQueue: Bool { restoringQueue != nil }
   private(set) var queueRestoreFailed = false
-  private var queueCheckpoint: QueueState { restoringQueue?.checkpoint(queue) ?? queue }
+  @ObservationIgnored private var offlineQueue: OfflineQueue?
+  private var queueCheckpoint: QueueState {
+    restoringQueue?.checkpoint(queue) ?? offlineQueue?.checkpoint(queue) ?? queue
+  }
   private var successorPreparation: SuccessorPreparation?
   var nextRequiresRetry: Bool {
     guard let successorPreparation, case .failed = successorPreparation.phase else { return false }
@@ -130,6 +136,8 @@ import Observation
   private let preparationSleep: @Sendable (Duration) async throws -> Void
   private let factory: @Sendable (Connection, String) throws -> any MusicCatalogServing
   private var service: (any MusicCatalogServing)?
+  private(set) var downloads: MusicDownloads?
+  var isOffline: Bool { service is OfflineCatalog }
   var mediaCatalog: (any MediaCatalogServing)? { service as? any MediaCatalogServing }
   var mediaStorage: CatalogSnapshotAccess? {
     guard let active, let storageLease else { return nil }
@@ -276,6 +284,9 @@ import Observation
     return request
   }
   private func retire() {
+    downloads?.retire()
+    downloads = nil
+    offlineQueue = nil
     cancelQueueRestoration()
     cancelSleepTimer()
     repeatMode = .off
@@ -462,9 +473,20 @@ import Observation
       }
       guard generation == epoch else { return }
       try Task.checkCancellation()
-      let api = try factory(connection, token)
+      var api = try factory(connection, token)
       step = .identity
-      try await api.verifyIdentity()
+      async let inventoryRead = try? storage.downloadInventory(account: connection.id)
+      let inventory: DownloadInventory?
+      do {
+        try await api.verifyIdentity()
+        inventory = await inventoryRead
+      } catch {
+        guard restoringAtLaunch, OfflineCatalog.allowsFallback(error),
+          let saved = await inventoryRead, !saved.collections.isEmpty
+        else { throw error }
+        inventory = saved
+        api = OfflineCatalog(saved.collections)
+      }
       try Task.checkCancellation()
       guard generation == epoch, playCommand == playCommandRevision, playID == intent,
         playbackRequested || saveRevision == revision
@@ -506,7 +528,9 @@ import Observation
       isFixture = false
       service = api
       storageLease = lease
-      installBrowser(api, connection: connection, preferences: preferences)
+      installBrowser(
+        api, connection: connection, preferences: preferences, inventory: inventory,
+        restoringAtLaunch: restoringAtLaunch)
       if let restored {
         installRestoredQueue(restored)
       } else {
@@ -585,6 +609,7 @@ import Observation
         username: "Demo listener")
       let savedQueue = try await storage.restore(account: connection.id) ?? QueueState()
       let restored = try await savedQueue.restoredForPlayback(using: service)
+      let inventory = try await storage.downloadInventory(account: connection.id)
       guard generation == epoch else { return }
       await restoreCatalogDevicePreferences()
       let preferences =
@@ -594,7 +619,7 @@ import Observation
       guard generation == epoch else { return }
       self.service = service
       storageLease = lease
-      installBrowser(service, connection: connection, preferences: preferences)
+      installBrowser(service, connection: connection, preferences: preferences, inventory: inventory)
       installRestoredQueue(restored)
       busy = false
     } catch {
@@ -668,6 +693,15 @@ import Observation
         case .current:
           try await browser.prepareSavedQueueLibraries()
           let saved = pending.saved
+          if let self, self.isOffline, self.restoringQueue === pending, let downloads = self.downloads {
+            let local = OfflineQueue(saved) { entry in
+              guard let library = entry.libraryID else { return false }
+              return downloads.contains(entry.track, library: library)
+            }
+            self.offlineQueue = local
+            self.installRestoredQueue((local.playable, nil), actions: pending.actions)
+            return
+          }
           var result = try await saved.restoredForPlayback(using: service)
           try Task.checkCancellation()
           guard let self, self.restoringQueue === pending else { return }
@@ -721,7 +755,8 @@ import Observation
   }
   private func installBrowser(
     _ service: any MusicCatalogServing, connection: Connection,
-    preferences: CatalogBrowsePreferences
+    preferences: CatalogBrowsePreferences, inventory: DownloadInventory?,
+    restoringAtLaunch: Bool = false
   ) {
     let account = connection.id
     let generation = epoch
@@ -733,7 +768,32 @@ import Observation
       isCurrent: { [weak self] in
         guard let self, self.epoch == generation else { return false }
         return self.active?.id == account
-      }, preferences: preferences, catalogSnapshot: snapshot)
+      }, preferences: preferences, catalogSnapshot: isOffline ? nil : snapshot)
+    if inventory == nil {
+      error = "Downloads couldn’t open on this device. You can still stream music."
+    }
+    if let snapshot, let inventory, service is any OriginalSongDownloading || isOffline {
+      let library = MusicDownloads(
+        inventory: inventory, access: snapshot, service: service as? any OriginalSongDownloading,
+        admitted: { [weak self] library in
+          self?.epoch == generation && self?.playbackOrigin(library: library) != nil
+        }, cover: { [weak self] item, library in
+          self?.cover(item, library: library)
+        }, expired: { [weak self] in
+          guard let self, self.epoch == generation else { return }
+          Task(operation: self.authorizationLogoutOperation())
+        })
+      downloads = library
+      model.librariesAdmitted = { [weak library] in library?.retainLibraries($0) }
+      if restoringAtLaunch, !isOffline, !inventory.collections.isEmpty {
+        model.initialOfflineFallback = { [weak self, weak library] in
+          guard let self, self.epoch == generation, let offline = library?.offlineCatalog()
+          else { return nil }
+          self.service = offline
+          return offline
+        }
+      }
+    }
     model.preferencesChanged = { [weak self] value in
       guard let self, self.epoch == generation, self.active?.id == account,
         let lease = self.storageLease
@@ -859,6 +919,25 @@ import Observation
     else { return false }
     return browser?.libraries.contains { $0.id == library } == true
   }
+  func download(
+    _ selection: PlaybackSelection, kind: DownloadCollection.Kind, id: String, title: String
+  ) {
+    guard accepts(selection), let downloads else { return }
+    if kind == .playlist, selection.playlist?.id != id { return }
+    downloads.add(DownloadCollection(
+      id: .init(library: selection.origin.library, kind: kind, item: id),
+      title: title, tracks: selection.items, saved: Date()))
+  }
+
+  func playDownload(_ id: DownloadCollection.ID, startAt index: Int? = nil, shuffled: Bool = false) {
+    guard let origin = playbackOrigin(library: id.library),
+      let selection = downloads?.playable(id, startAt: shuffled ? nil : index)
+    else { return }
+    adoptItems(
+      selection.songs, startAt: selection.start, origin: origin,
+      playlistID: id.kind == .playlist ? id.item : nil, shuffle: shuffled, continuingIntent: false)
+  }
+
   func downloadOriginal(for entry: QueueEntry) async throws -> SongExport {
     guard canDownloadOriginal, entry == current,
       let library = entry.libraryID, let owner = libraryOwner(library: library),
@@ -1019,7 +1098,7 @@ import Observation
   private func adoptItems(
     _ items: [MusicItem], startAt index: Int = 0, origin: PlaybackOrigin? = nil,
     library: String? = nil, diagnostic: DiagnosticContext? = nil, playlistID: String? = nil,
-    continuingIntent: Bool
+    shuffle: Bool? = nil, continuingIntent: Bool
   ) {
     guard service != nil else { return }
     if let origin, !accepts(origin) { return }
@@ -1028,10 +1107,12 @@ import Observation
     let accepted = origin ?? playbackOrigin(library: library)
     var entries = items.map { QueueEntry($0, libraryID: accepted?.library) }
     let canonicalOrder = entries.map(\.id)
-    if shuffleEnabled { entries = entries.shuffledSongs(from: index + 1) }
+    if shuffle ?? shuffleEnabled {
+      entries = entries.shuffledSongs(from: shuffle == true ? 0 : index + 1)
+    }
     replaceQueueTarget(
       entries: entries, at: index, diagnostic: diagnostic, canonicalOrder: canonicalOrder,
-      playlistID: playlistID)
+      shuffle: shuffle, playlistID: playlistID)
   }
   func selectionIsCurrent(_ selection: PlaybackSelection) -> Bool {
     guard accepts(selection) else { return false }
@@ -1047,14 +1128,10 @@ import Observation
     if selectionIsCurrent(selection) { toggle() } else { playSelection(selection) }
   }
   func shuffleSelection(_ selection: PlaybackSelection) {
-    guard accepts(selection), !selection.items.isEmpty,
-      selection.items.allSatisfy({ $0.kind == "Audio" })
-    else { return }
-    consumeElapsedSleepTimer()
-    let entries = selection.items.map { QueueEntry($0, libraryID: selection.origin.library) }
-    replaceQueueTarget(
-      entries: entries.shuffledSongs(), at: 0, canonicalOrder: entries.map(\.id), shuffle: true,
-      playlistID: selection.playlist?.id)
+    guard accepts(selection) else { return }
+    adoptItems(
+      selection.items, origin: selection.origin, playlistID: selection.playlist?.id, shuffle: true,
+      continuingIntent: false)
   }
   private func retainCurrentBeforeFutureEdit(keeping successor: () -> UUID? = { nil }) -> Bool {
     let generation = epoch
@@ -1257,7 +1334,11 @@ import Observation
           let data: Data?
           do {
             try Task.checkCancellation()
-            if let bytes = try await service.artwork(item: item), bytes.count <= 3_000_000 {
+            if let self, let access = self.mediaStorage, let library,
+              self.downloads?.contains(item, library: library) == true,
+              let saved = try? await self.storage.downloadCover(item, access: access) {
+              data = saved
+            } else if let bytes = try await service.artwork(item: item), bytes.count <= 3_000_000 {
               data = await self?.prepareCover(bytes)
             } else {
               data = nil
@@ -1429,7 +1510,13 @@ import Observation
           throw PlaybackProblem.noSource
         }
         guard preparationIsCurrent() else { return }
-        let admitted = await sourceBrowser.admitPlaybackLibrary(sourceLibrary)
+        let admitted: Bool
+        if self?.downloads?.contains(current.track, library: sourceLibrary) == true,
+          sourceBrowser.libraries.contains(where: { $0.id == sourceLibrary }) {
+          admitted = true
+        } else {
+          admitted = await sourceBrowser.admitPlaybackLibrary(sourceLibrary)
+        }
         try Task.checkCancellation()
         guard let self, preparationIsCurrent() else { return }
         guard admitted, let owner = self.libraryOwner(library: sourceLibrary) else {
@@ -1440,8 +1527,8 @@ import Observation
           guard let self, preparationIsCurrent() else { return false }
           return self.acceptsLibraryOwner(owner)
         }
-        let negotiated = try await api.media(
-          library: sourceLibrary, trackID: current.track.id, quality: state.quality,
+        let negotiated = try await self.resolveMedia(
+          api, library: sourceLibrary, track: current.track, quality: state.quality,
           isCurrent: mediaIsCurrent)
         try Task.checkCancellation()
         guard mediaIsCurrent() else { return }
@@ -1958,6 +2045,15 @@ import Observation
     retired.task?.cancel()
     retired.diagnostic?.retire(reason)
   }
+  private func resolveMedia(
+    _ api: any MusicCatalogServing, library: String, track: MusicItem, quality: StreamQuality,
+    isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> MediaSource {
+    if let local = try await downloads?.source(track, library: library) { return local }
+    guard isCurrent() else { throw CancellationError() }
+    return try await api.media(
+      library: library, trackID: track.id, quality: quality, isCurrent: isCurrent)
+  }
   private func prepareNext(diagnostic: DiagnosticContext? = nil) {
     guard playbackRequested, let api = service, let current,
       let entry = queue.lookahead(repeating: repeatMode)
@@ -2001,8 +2097,9 @@ import Observation
     let task = observedPreparationTask { [weak self] in
       do {
         try Task.checkCancellation()
-        let source = try await api.media(
-          library: sourceLibrary, trackID: entry.track.id, quality: quality,
+        guard let owner = self else { return }
+        let source = try await owner.resolveMedia(
+          api, library: sourceLibrary, track: entry.track, quality: quality,
           isCurrent: mediaIsCurrent)
         try Task.checkCancellation()
         guard let self, mediaIsCurrent() else { return }
@@ -2135,6 +2232,7 @@ import Observation
       return ClientError.transport(urlError).errorDescription!
     }
     if let problem = error as? PlaybackProblem { return problem.errorDescription! }
+    if let issue = error as? DownloadError { return issue.localizedDescription }
     return (error as? ClientError)?.errorDescription
       ?? "Couldn’t complete that action. Check your connection and try again."
   }

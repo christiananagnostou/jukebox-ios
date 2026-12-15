@@ -387,6 +387,8 @@ import Observation
   private var artistID: String?
   private var ownerIsCurrent: @MainActor () -> Bool = { true }
   var authorizationFailed: (@MainActor (ClientError) -> Void)?
+  var librariesAdmitted: (@MainActor (Set<String>) -> Void)?
+  @ObservationIgnored var initialOfflineFallback: (@MainActor () -> OfflineCatalog?)?
   init(
     service: any MusicCatalogServing,
     isCurrent: @escaping @MainActor () -> Bool = { true },
@@ -397,6 +399,7 @@ import Observation
     self.catalogSnapshot = catalogSnapshot
     ownerIsCurrent = isCurrent
     browsePreferences = preferences
+    if let offline = service as? OfflineCatalog { useDownloads(offline) }
   }
   var window: CatalogWindow {
     guard service != nil, ownerIsCurrent() else { return CatalogWindow() }
@@ -413,6 +416,12 @@ import Observation
   }
   var resultsAreCurrent: Bool {
     window.loaded && window.query == normalizedSearch && window.options == options
+  }
+  private func useDownloads(_ offline: OfflineCatalog) {
+    service = offline
+    libraries = offline.libraries
+    libraryID = offline.libraries.first?.id
+    started = true
   }
   func start() async {
     guard mediaMode == .music else { return }
@@ -459,6 +468,7 @@ import Observation
           return nil
         }
         let removed = Set(self.libraries.map(\.id)).subtracting(roots.map(\.id))
+        self.initialOfflineFallback = nil
         let parentScope = self.scope
         if !removed.isEmpty {
           self.scope = UUID()
@@ -484,6 +494,7 @@ import Observation
           parentScope: parentScope, acceptedScope: self.scope, removed: removed)
         self.libraries = roots
         let authorized = Set(roots.map(\.id))
+        self.librariesAdmitted?(authorized)
         self.updatePlaylistStorage {
           try await $0.storage.retainCatalogLibraries(authorized, access: $0)
         }
@@ -501,6 +512,12 @@ import Observation
           return nil
         }
         self.loadingLibraries = false
+        let fallback = self.initialOfflineFallback
+        self.initialOfflineFallback = nil
+        if OfflineCatalog.allowsFallback(error), let offline = fallback?() {
+          self.useDownloads(offline)
+          return RootAdmission(parentScope: self.scope, acceptedScope: self.scope, removed: [])
+        }
         if !self.rejectAuthorization(error) {
           self.libraryError = "Music libraries couldn’t load. Try again."
         }

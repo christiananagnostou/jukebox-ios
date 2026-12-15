@@ -331,6 +331,9 @@ struct CatalogSongActions: View {
   }
   var body: some View {
     Menu {
+      if let origin {
+        DownloadAction(store: store, song: track, origin: origin, isCurrent: actionsAreCurrent)
+      }
       Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
         guard actionsAreCurrent() else { return }
         perform { store.enqueue(track, next: true, origin: origin) }

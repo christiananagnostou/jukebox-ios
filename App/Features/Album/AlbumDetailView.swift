@@ -79,9 +79,10 @@ struct CatalogAlbumView: View {
       VStack(alignment: .leading, spacing: 6) {
         MusicHeroTitle(text: content.album.title).accessibilityIdentifier("album-heading")
         artistIdentity(current: current)
-        Text(content.loading ? " " : albumSummary).font(MusicType.secondary)
-          .foregroundStyle(.secondary).frame(minHeight: 20)
-          .accessibilityHidden(content.loading)
+        DownloadCaption(
+          store: store, selection: store.playbackSelection(content.tracks, library: library),
+          kind: .album, itemID: content.album.id, subtitle: content.loading ? " " : albumSummary
+        ).frame(minHeight: 20).accessibilityHidden(content.loading)
         AlbumDetailActions(store: store, content: content)
       }
     }
@@ -226,6 +227,11 @@ private struct AlbumDetailActions: View {
       }.disabled(selection == nil || content.loading).accessibilityLabel("Shuffle album")
         .accessibilityIdentifier("album-shuffle")
       Menu {
+        if let selection {
+          DownloadAction(
+            store: store, selection: selection, kind: .album, itemID: content.album.id,
+            title: content.album.title, isCurrent: { content.authorizedLibrary == library })
+        }
         Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
           guard library != nil, content.authorizedLibrary == library, let selection else { return }
           store.enqueueSelection(selection, next: true)

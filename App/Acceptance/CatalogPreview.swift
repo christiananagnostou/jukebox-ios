@@ -131,10 +131,12 @@
     private let storage: LibraryStorage
     enum Screen { case queue, lyrics, player, photos }
     private let screen: Screen
+    private let dock: HorizontalEdge?
     @State private var store: PlayerStore
 
-    init(_ screen: Screen = .queue) {
+    init(_ screen: Screen = .queue, dock: HorizontalEdge? = nil) {
       self.screen = screen
+      self.dock = dock
       let library = LibraryStorage()
       storage = library
       _store = State(initialValue: PlayerStore(
@@ -145,7 +147,7 @@
     var body: some View {
       Group {
         if screen == .photos, let browser = store.browser {
-          BrowserShell(store: store, browser: browser).tint(MusicUI.tint)
+          BrowserShell(store: store, browser: browser, playerDock: dock).tint(MusicUI.tint)
         } else {
           NavigationStack {
             if screen == .lyrics, let entry = store.current {
@@ -218,6 +220,13 @@
 
   #Preview("Photos — paused song and native tabs") {
     QueuePreview(.photos).preferredColorScheme(.dark)
+  }
+  #Preview("Photos — compact player on the left") {
+    QueuePreview(.photos, dock: .leading).preferredColorScheme(.dark)
+  }
+  #Preview("Photos — compact player, large right-to-left text") {
+    QueuePreview(.photos, dock: .leading).preferredColorScheme(.light)
+      .environment(\.layoutDirection, .rightToLeft).environment(\.dynamicTypeSize, .accessibility2)
   }
 
   private struct PhotoPreview: View {

@@ -2,7 +2,9 @@
 
 Jukebox is a native iPhone and iPad music player for stock Jellyfin servers in the 12.1, 12.2 and 12.4 release families. Browse albums, artists, songs and playlists, search your music library, and control playback from the app or the Lock Screen.
 
-Use the menu in the upper left of **Home**, **Search** or **Library** to switch between Music, Movies, Photos, Books and Games. Switching keeps you on the same tab. On launch, each account returns to its last collection. Each collection keeps its own search and layout during the session. Inside an item, tap Back to return to the collection. Drag down on the mini player to pause and hide it, then choose **Show player** from the media menu to bring it back.
+Use the menu in the upper left of **Home**, **Search** or **Library** to switch between Music, Movies, Photos, Books and Games. Switching keeps you on the same tab. On launch, each account returns to its last collection. Each collection keeps its own search and layout during the session. Inside an item, tap Back to return to the collection.
+
+Swipe the mini player toward either side to keep just the artwork and Play/Pause. Tap the artwork or swipe inward to expand it. Swipe up for Now Playing, or down to pause and hide the player. **Show player** in the media menu brings it back. A long press also opens player controls.
 
 In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use the overview to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
 

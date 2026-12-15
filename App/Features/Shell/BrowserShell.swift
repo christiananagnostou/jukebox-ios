@@ -56,6 +56,7 @@ struct BrowserShell: View {
   @State private var tab = MediaTab.home
   private var mode: MediaMode { browser.mediaMode }
   @State private var hiddenPlayer: UUID?
+  @State private var playerDock: HorizontalEdge?
   @State private var spaces: [MediaSection: MediaSpace] = [:]
   @State private var artwork: MediaArtwork?
   @State private var games = GameCollection()
@@ -74,6 +75,13 @@ struct BrowserShell: View {
   @FocusState private var headerSearchFocused: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var sizeClass
+
+  init(store: PlayerStore, browser: MusicBrowser, playerDock: HorizontalEdge? = nil) {
+    self.store = store
+    self.browser = browser
+    _playerDock = State(initialValue: playerDock)
+  }
+
   var body: some View {
     GeometryReader { shell in
       let bounds = shell.frame(in: .global)
@@ -317,7 +325,7 @@ struct BrowserShell: View {
   }
 
   private var player: MiniPlayer? {
-    hasPlayback ? MiniPlayer(store: store, hide: hidePlayer) : nil
+    hasPlayback ? MiniPlayer(store: store, dock: $playerDock, hide: hidePlayer) : nil
   }
 
   private func hidePlayer() {
@@ -344,7 +352,10 @@ struct BrowserShell: View {
           switchMedia(to: section)
         },
         playerIsHidden: { hiddenPlayer != nil && hiddenPlayer == store.current?.id },
-        restorePlayer: { hiddenPlayer = nil }
+        restorePlayer: {
+          playerDock = nil
+          hiddenPlayer = nil
+        }
       )
       .background {
         if tab == .search, searchRootIsVisible, headerSearchFocused {

@@ -49,7 +49,6 @@ struct PhotoImportButton: View {
       }
       .sheet(isPresented: $reviewing, onDismiss: { items = [] }) {
         PhotoImportSheet(space: space, folder: folder, items: items)
-          .presentationDetents([.medium, .large])
       }
   }
 }
@@ -58,6 +57,7 @@ struct PhotoImportSheet: View {
   let space: MediaSpace
   let folder: MediaFolder?
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var size
   @State private var destination = Destination.checking
   @State private var subfolder: String?
   @State private var pickingFolder = false
@@ -94,7 +94,16 @@ struct PhotoImportSheet: View {
     var duplicates = 0
     var failed = 0
     var processed: Int { copied + duplicates + failed }
-    var stopped: Bool { processed < total }
+    var title: String {
+      if processed < total { return "Stopped" }
+      if failed == total { return "Couldn’t add selection" }
+      return "\(copied) added"
+    }
+
+    var symbol: String {
+      if failed > 0 { return "exclamationmark.circle" }
+      return processed < total ? "pause.circle" : "checkmark.circle"
+    }
   }
 
   private var uploading: Bool {
@@ -124,8 +133,7 @@ struct PhotoImportSheet: View {
               }
               Button("Stop", role: .cancel) { operation?.cancel() }
             } else {
-              Label(summary.stopped ? "Stopped" : "\(summary.copied) added",
-                systemImage: summary.stopped ? "pause.circle" : "checkmark.circle")
+              Label(summary.title, systemImage: summary.symbol)
                 .accessibilityIdentifier("photo-finished")
               if summary.duplicates > 0 { Text("\(summary.duplicates) already in this folder") }
               if summary.failed > 0 { Text("\(summary.failed) still to add") }
@@ -145,9 +153,11 @@ struct PhotoImportSheet: View {
       .navigationTitle(selected.isEmpty ? "Photos" : "\(selected.count) selected")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Close", systemImage: "xmark") { dismiss() }.disabled(operation != nil)
-            .accessibilityIdentifier("photo-close")
+        if !selected.isEmpty {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Close", systemImage: "xmark") { dismiss() }.disabled(operation != nil)
+              .accessibilityIdentifier("photo-close")
+          }
         }
         ToolbarItem(placement: .confirmationAction) {
           if selected.isEmpty {
@@ -168,6 +178,7 @@ struct PhotoImportSheet: View {
         catch { warning = "Couldn’t open this folder. Check its connection in Files." }
       }
     }
+    .presentationDetents(size.isAccessibilitySize ? [.large] : [.height(288), .large])
     .task { await resolve() }
     .interactiveDismissDisabled(operation != nil)
     .onDisappear { operation?.cancel() }

@@ -12,7 +12,7 @@ Movies and home videos use the original stream when possible and Jellyfin’s H.
 
 Home mixes photos from all libraries in **Rediscover**. Shuffle for another selection or jump to favorites, videos and folders. In Library, use **All**, **Folders** or **Years**. Touch and hold a folder or tap its pin to put it on Home. Search finds photos and folders across libraries. In a photo, tap to hide controls, double-tap to zoom, swipe sideways to change photos, or swipe down to return. Drag and hold on the thumbnail strip to skim. Drag farther to increase speed.
 
-Tap **+** on Home, in Library, or inside a photo folder. Select items in the iOS photo picker. Check the destination before tapping **Upload**. An open folder is the destination. Home and Library use the server’s default photo library. Live Photos transfer as stills, and copies can include location metadata. Refresh after Jellyfin scans the folder.
+Tap **+** on Home, in Library, or inside a photo folder. Select items in the iOS photo picker. Check the destination before tapping **Upload**. An open folder is the destination. Home and Library use the server’s default photo library. Live Photos transfer as stills, and copies can include location metadata. New photos appear after Jellyfin indexes them. Pull down in the folder to refresh.
 
 Direct uploads use an optional [private photo inbox](tools/photo-inbox.md). Browsing works with stock Jellyfin alone. Without an inbox, **Copy** can still save to a writable directory already available in Files. Choose that directory once per account. Jukebox can also create a subfolder there.
 

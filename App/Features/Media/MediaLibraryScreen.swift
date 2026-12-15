@@ -151,6 +151,7 @@ private struct MediaGroupView<Detail: View>: View {
         }
       }
     }
+    .refreshable { await feed?.reload(group.request) }
     .navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
     .toolbar {
       if let folder = group.request.folder {

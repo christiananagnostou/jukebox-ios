@@ -27,6 +27,12 @@ struct MiniPlayer: View {
   private var compact: Bool { dock != nil }
   private var sizeAction: String { compact ? "Expand player" : "Minimize player" }
   private var hideTitle: String { store.playbackRequested ? "Pause and hide player" : "Hide player" }
+  private var detailTransition: AnyTransition {
+    guard !reduced else { return .identity }
+    return .asymmetric(
+      insertion: .opacity.animation(.easeIn(duration: 0.11).delay(0.14)),
+      removal: .opacity.animation(.easeOut(duration: 0.07)))
+  }
 
   var body: some View {
     HStack(spacing: 4) {
@@ -37,8 +43,8 @@ struct MiniPlayer: View {
           CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 13)
             .frame(width: 40, height: 40)
             .frame(width: 44, height: 44)
-          if !compact { metadata.transition(.opacity) }
-        }.contentShape(.rect)
+          if !compact { metadata.transition(detailTransition) }
+        }.clipped().contentShape(.rect)
       }.buttonStyle(MusicButtonStyle())
         .accessibilityLabel(compact ? "Expand player" : "Open now playing")
         .accessibilityValue(store.current.map { "\($0.track.title), \($0.track.artist)" } ?? "")
@@ -57,11 +63,13 @@ struct MiniPlayer: View {
         Button { store.next() } label: {
           MusicTransportSymbol(name: "forward.end.fill", size: 18).frame(width: 44, height: 44)
         }.buttonStyle(MusicButtonStyle(radius: 22))
-          .accessibilityLabel("Next track").transition(.opacity)
+          .accessibilityLabel("Next track").transition(detailTransition)
       }
     }
     .padding(.horizontal, 7).padding(.vertical, 5)
+    .clipShape(.capsule)
     .modifier(BrowseControlGlass())
+    .geometryGroup()
     .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
     .accessibilityAction(named: Text(sizeAction), resize)
     .accessibilityAction(named: Text(hideTitle), hide)
@@ -76,7 +84,7 @@ struct MiniPlayer: View {
     }
     .modifier(PlayerSwipe(store: store, dock: $dock, hide: hide))
     .frame(maxWidth: .infinity, alignment: dock == .trailing ? .trailing : .leading)
-    .animation(reduced ? nil : .smooth(duration: 0.27), value: dock)
+    .animation(reduced ? nil : .timingCurve(0.25, 0.8, 0.25, 1, duration: 0.28), value: dock)
   }
 
   private func resize() {
@@ -124,7 +132,7 @@ private struct PlayerSwipe: ViewModifier {
     var offset: CGSize {
       switch self {
       case .idle: .zero
-      case .horizontal(let distance): CGSize(width: min(24, max(-24, distance * 0.28)), height: 0)
+      case .horizontal(let distance): CGSize(width: min(12, max(-12, distance * 0.16)), height: 0)
       case .vertical(let distance): CGSize(width: 0, height: min(Self.exitDistance, max(-16, distance)))
       case .dismissing: CGSize(width: 0, height: Self.exitDistance)
       }

@@ -25,12 +25,20 @@ class Refused(Exception):
         self.status = status
 
 
-def jellyfin(auth, endpoint, **query):
+def jellyfin(auth, endpoint, *, update=None, **query):
     connection = http.client.HTTPConnection("127.0.0.1", 8096, timeout=8)
     try:
         path = "/" + endpoint + ("?" + urlencode(query) if query else "")
-        connection.request("GET", path, headers={"Authorization": auth})
+        headers = {"Authorization": auth}
+        if update is None:
+            connection.request("GET", path, headers=headers)
+        else:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps({"Updates": [{"Path": str(update), "UpdateType": "Created"}]})
+            connection.request("POST", path, body=body, headers=headers)
         reply = connection.getresponse()
+        if update is not None and reply.status == 204:
+            return
         if reply.status in (401, 403):
             raise Refused(reply.status)
         if reply.status != 200:
@@ -62,7 +70,7 @@ def destination(auth, library, folder, config, get):
         raise Refused(403)
     views = get(auth, "UserViews", userId=uid, includeExternalContent="false")["Items"]
     roots = {view["Id"] for view in views
-             if view.get("CollectionType", "").lower() in ("homevideos", "photos")}
+             if (view.get("CollectionType") or "").lower() in ("homevideos", "photos")}
     allowed = config["libraries"]
     if library is None:
         library = folder = next(iter(allowed), None)
@@ -115,7 +123,7 @@ def publish(fd, stage, name, length, digest):
         try:
             os.link(stage, candidate, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
             os.fsync(fd)
-            return 201, b"stored"
+            return candidate
         except FileExistsError:
             existing = os.open(candidate, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
             with os.fdopen(existing, "rb") as current:
@@ -123,7 +131,7 @@ def publish(fd, stage, name, length, digest):
                 if not stat.S_ISREG(info.st_mode):
                     raise Refused(409)
                 if info.st_size == length and hashlib.file_digest(current, "sha256").digest() == digest:
-                    return 200, b"duplicate"
+                    return None
     raise Refused(409)
 
 
@@ -163,7 +171,7 @@ def store(fd, env):
         os.unlink(stage, dir_fd=fd)
 
 
-def handle(env, config, get=jellyfin):
+def handle(env, config, request=jellyfin):
     match = re.fullmatch(
         rf"(?:/jukebox-photos)?/v1/(target|items)(?:/({IDENTIFIER})/({IDENTIFIER}))?", env["PATH_INFO"])
     if not match:
@@ -173,13 +181,21 @@ def handle(env, config, get=jellyfin):
         raise Refused(405)
     if action == "items" and not folder:
         raise Refused(400)
-    path, library, folder = destination(env.get("HTTP_AUTHORIZATION", ""), library, folder, config, get)
+    auth = env.get("HTTP_AUTHORIZATION", "")
+    path, library, folder = destination(auth, library, folder, config, request)
     with directory(path) as fd:
         if action == "target":
             if not os.access(".", os.W_OK, dir_fd=fd):
                 raise Refused(403)
             return 200, json.dumps(dict(version=1, library=library, folder=folder, maxBytes=MAX_BYTES)).encode()
-        return store(fd, env)
+        added = store(fd, env)
+    if added is None:
+        return 200, b"duplicate"
+    try:
+        request(auth, "Library/Media/Updated", update=path / added)
+    except (Refused, OSError, http.client.HTTPException, ValueError):
+        pass
+    return 201, b"stored"
 
 
 def application(env, start_response):

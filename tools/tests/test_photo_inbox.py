@@ -26,6 +26,7 @@ class PhotoInboxTests(TestCase):
         self.album = self.root / "Trip" / "Coast"
         self.album.mkdir(parents=True)
         self.config = {"users": [PERSON], "libraries": {ROOT: str(self.root)}}
+        self.notifications = []
         self.item = dict(Id=FOLDER, Path=str(self.album), Type="PhotoAlbum")
         self.endpoint = f"/v1/items/{ROOT}/{FOLDER}"
 
@@ -33,6 +34,9 @@ class PhotoInboxTests(TestCase):
         self.assertEqual(auth, AUTH)
         if endpoint == "Users/Me":
             return dict(Id=PERSON)
+        if endpoint == "Library/Media/Updated":
+            self.notifications.append(params["update"])
+            return
         self.assertEqual(params["userId"], PERSON)
         if endpoint == "UserViews":
             return dict(Items=[dict(Id=ROOT, CollectionType="homevideos")])
@@ -60,11 +64,19 @@ class PhotoInboxTests(TestCase):
         existing.write_bytes(b"original")
         self.assertEqual(self.request(), (201, b"stored"))
         self.assertEqual(self.request(), (200, b"duplicate"))
+        self.assertEqual(self.notifications, [self.album / "Søndag (2).png"])
         self.assertEqual(existing.read_bytes(), b"original")
         self.assertEqual((self.album / "Søndag (2).png").read_bytes(), SAMPLE)
         self.assertEqual(len(list(self.album.iterdir())), 2)
         self.request(url=f"/v1/items/{ROOT}/{ROOT}")
         self.assertEqual((self.root / existing.name).read_bytes(), SAMPLE)
+
+    def test_indexing_delay_does_not_turn_a_successful_upload_into_an_error(self):
+        with patch.object(self, "notifications") as notifications:
+            notifications.append.side_effect = TimeoutError()
+            self.assertEqual(self.request(), (201, b"stored"))
+            self.assertEqual(self.request(), (200, b"duplicate"))
+            notifications.append.assert_called_once()
 
     def test_two_inflight_retries_publish_once(self):
         with ThreadPoolExecutor(max_workers=2) as workers:

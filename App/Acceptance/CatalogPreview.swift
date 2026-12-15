@@ -7,6 +7,22 @@
     func send(_ request: URLRequest) throws -> HTTPReply { throw URLError(.notConnectedToInternet) }
   }
 
+  extension FixtureCatalog: SongDownloadRequests {
+    static var downloadPort: UInt16? {
+      guard let value = ProcessInfo.processInfo.environment["JUKEBOX_DOWNLOAD_PORT"],
+        let port = UInt16(value), port >= 1024 else { return nil }
+      return port
+    }
+
+    func originalSongRequest(_ track: MusicItem) throws -> URLRequest {
+      guard let port = Self.downloadPort, CatalogFixtures.song(track.id) != nil else {
+        throw ClientError.forbidden
+      }
+      let base = URL(string: "http://127.0.0.1:\(port)")!
+      return URLRequest(url: base.appendingPathComponent(track.id))
+    }
+  }
+
   extension FixtureCatalog {
     static func savePausedAlbum(in storage: LibraryStorage) async throws {
       let listener = Connection(

@@ -137,6 +137,7 @@ import Observation
   private let factory: @Sendable (Connection, String) throws -> any MusicCatalogServing
   private var service: (any MusicCatalogServing)?
   private(set) var downloads: MusicDownloads?
+  @ObservationIgnored var musicTransfers: MusicTransferSession?
   var isOffline: Bool { service is OfflineCatalog }
   var mediaCatalog: (any MediaCatalogServing)? { service as? any MediaCatalogServing }
   var mediaStorage: CatalogSnapshotAccess? {
@@ -775,6 +776,7 @@ import Observation
     if let snapshot, let inventory, service is any OriginalSongDownloading || isOffline {
       let library = MusicDownloads(
         inventory: inventory, access: snapshot, service: service as? any OriginalSongDownloading,
+        transfers: musicTransfers,
         admitted: { [weak self] library in
           self?.epoch == generation && self?.playbackOrigin(library: library) != nil
         }, cover: { [weak self] item, library in
@@ -857,6 +859,9 @@ import Observation
       self.retireUnavailablePlayback(removedLibraries: removed)
     }
     session = .signedIn(connection, model)
+    if !isOffline, musicTransfers != nil, inventory?.jobs.isEmpty == false {
+      Task { try? await model.prepareSavedQueueLibraries() }
+    }
   }
   private func retireUnavailablePlayback(removedLibraries: Set<String>) {
     if let pending = restoringQueue {
@@ -1340,6 +1345,11 @@ import Observation
               data = saved
             } else if let bytes = try await service.artwork(item: item), bytes.count <= 3_000_000 {
               data = await self?.prepareCover(bytes)
+              if let self, let library, let access = self.mediaStorage,
+                self.acceptsLibraryOwner(owner), !Task.isCancelled,
+                self.downloads?.contains(item, library: library) == true {
+                try? await self.storage.saveDownloadCover(bytes, track: item, access: access)
+              }
             } else {
               data = nil
             }

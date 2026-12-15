@@ -1,3 +1,4 @@
+import Network
 import UIKit
 import XCTest
 
@@ -413,5 +414,122 @@ extension JukeboxUITests {
     app.buttons["playlist-editor-done"].tap()
     XCTAssertEqual(app.buttons["playlist-track-1"].label, app.buttons["playlist-track-2"].label)
     XCTAssertNotEqual(app.buttons["playlist-track-1"].label, app.buttons["playlist-track-3"].label)
+  }
+}
+
+@MainActor private final class DownloadOrigin {
+  let listening = XCTestExpectation(description: "Listening on loopback")
+  let requested = XCTestExpectation(description: "First request arrived")
+  let delivered = XCTestExpectation(description: "All four files delivered")
+  private let listener: NWListener
+  private var held: [NWConnection] = []
+  private var released = false
+  private var requests = Set<String>()
+  var port: UInt16? { listener.port?.rawValue }
+
+  init() throws {
+    let parameters = NWParameters.tcp
+    parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+    parameters.requiredInterfaceType = .loopback
+    listener = try NWListener(using: parameters)
+    delivered.expectedFulfillmentCount = 4
+    listener.stateUpdateHandler = { [weak self] state in
+      if case .ready = state { Task { @MainActor in self?.listening.fulfill() } }
+    }
+    listener.newConnectionHandler = { [weak self] connection in
+      connection.start(queue: .main)
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
+        guard let data else { connection.cancel(); return }
+        Task { @MainActor in self?.receive(connection, data: data) }
+      }
+    }
+    listener.start(queue: .main)
+  }
+
+  func release() {
+    released = true
+    for connection in held { send(connection) }
+    held = []
+  }
+
+  func stop() {
+    listener.cancel()
+    for connection in held { connection.cancel() }
+  }
+
+  private func receive(_ connection: NWConnection, data: Data) {
+    let request = String(decoding: data, as: UTF8.self)
+    guard let line = request.components(separatedBy: "\r\n").first,
+      line.hasPrefix("GET /fixture-track-"), !request.lowercased().contains("authorization:"),
+      requests.insert(line).inserted
+    else {
+      connection.cancel()
+      XCTFail("Expected one request per invented track without credentials")
+      return
+    }
+    if requests.count == 1 { requested.fulfill() }
+    if released { send(connection) } else { held.append(connection) }
+  }
+
+  private func send(_ connection: NWConnection) {
+    let length = 32000
+    var audio = Data("RIFF".utf8)
+    func append(_ value: Int, bytes: Int) {
+      var word = UInt32(value).littleEndian
+      withUnsafeBytes(of: &word) { audio.append(contentsOf: $0.prefix(bytes)) }
+    }
+    append(36 + length, bytes: 4)
+    audio.append(Data("WAVEfmt ".utf8))
+    append(16, bytes: 4)
+    for value in [1, 1] { append(value, bytes: 2) }
+    for value in [8000, 16000] { append(value, bytes: 4) }
+    for value in [2, 16] { append(value, bytes: 2) }
+    audio.append(Data("data".utf8))
+    append(length, bytes: 4)
+    audio.append(Data(count: length))
+    let header =
+      "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: \(audio.count)\r\nConnection: close\r\n\r\n"
+    connection.send(
+      content: Data(header.utf8) + audio,
+      completion: .contentProcessed { [weak self] error in
+        connection.cancel()
+        if error == nil { Task { @MainActor in self?.delivered.fulfill() } }
+      })
+  }
+}
+
+extension JukeboxUITests {
+  @MainActor func testAlbumDownloadsWhileAppIsInBackground() throws {
+    continueAfterFailure = false
+    let origin = try DownloadOrigin()
+    defer { origin.stop() }
+    wait(for: [origin.listening], timeout: 5)
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = [
+      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--download-library",
+    ]
+    app.launchEnvironment["JUKEBOX_DOWNLOAD_PORT"] = String(try XCTUnwrap(origin.port))
+    app.launch()
+    defer { app.terminate() }
+    for label in ["Open The quiet hours", "album-actions", "Download album"] {
+      let button = app.buttons[label].firstMatch
+      XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), label)
+      button.tap()
+    }
+    wait(for: [origin.requested], timeout: 30)
+    XCUIDevice.shared.press(.home)
+    XCTAssertTrue(
+      app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended)
+    origin.release()
+    wait(for: [origin.delivered], timeout: 50)
+    XCTAssertTrue(app.state == .runningBackground || app.state == .runningBackgroundSuspended)
+    app.activate()
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-downloads"].tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(
+        NSPredicate(format: "label BEGINSWITH %@", "4 songs on this device")
+      ).firstMatch
+        .waitForExistence(timeout: 12))
   }
 }

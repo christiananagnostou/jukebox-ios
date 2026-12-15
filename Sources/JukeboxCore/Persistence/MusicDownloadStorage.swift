@@ -27,7 +27,7 @@ struct DownloadCollection: Identifiable, Codable, Sendable {
 struct DownloadKey: Hashable, Sendable {
   let library: String
   let track: String
-  fileprivate var stem: String { digest([library, track]) }
+  var stem: String { digest([library, track]) }
 }
 
 private func digest(_ parts: [String]) -> String {
@@ -58,6 +58,23 @@ struct DownloadAudio: Sendable {
 struct DownloadInventory: Sendable {
   var collections: [DownloadCollection] = []
   var audio: [DownloadKey: DownloadAudio] = [:]
+  var jobs: [MusicDownloadJob] = []
+}
+
+struct MusicDownloadJob: Codable, Equatable, Sendable {
+  let id: UUID
+  let group: DownloadCollection.ID
+  let started: Date
+
+  init(_ group: DownloadCollection.ID) {
+    id = UUID()
+    self.group = group
+    started = Date()
+  }
+
+  func directory(in downloads: URL) -> URL {
+    downloads.appendingPathComponent(id.uuidString + ".job", isDirectory: true)
+  }
 }
 
 enum DownloadError: Error, LocalizedError {
@@ -120,7 +137,37 @@ extension LibraryStorage {
       if audio.available() { inventory.audio[key] = audio }
     }
     inventory.collections.sort { $0.saved > $1.saved }
+    let groups = Set(inventory.collections.map(\.id))
+    for directory in files where directory.pathExtension == "job" {
+      let marker = directory.appendingPathComponent("intent")
+      guard let data = try? Data(contentsOf: marker),
+        let job = try? decoder.decode(MusicDownloadJob.self, from: data),
+        directory.lastPathComponent == job.id.uuidString + ".job", groups.contains(job.group)
+      else { continue }
+      inventory.jobs.append(job)
+    }
+    inventory.jobs.sort { $0.started < $1.started }
     return inventory
+  }
+
+  func enqueueDownload(_ job: MusicDownloadJob, access: CatalogSnapshotAccess) throws {
+    let directory = job.directory(in: try checkedDownloadDirectory(access))
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let data = try JSONEncoder().encode(job)
+    let marker = directory.appendingPathComponent("intent")
+    #if os(iOS)
+      try data.write(
+        to: marker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    #else
+      try data.write(to: marker, options: .atomic)
+    #endif
+  }
+
+  func finishDownload(_ job: MusicDownloadJob, access: CatalogSnapshotAccess) throws {
+    let directory = job.directory(in: try checkedDownloadDirectory(access))
+    if FileManager.default.fileExists(atPath: directory.path) {
+      try FileManager.default.removeItem(at: directory)
+    }
   }
 
   private static let maxDownloadMetadata = 64 * 1024 * 1024

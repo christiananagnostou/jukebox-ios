@@ -49,6 +49,7 @@ PLAYER = (
     "testMiniPlayerUpwardGestureAndSheetDismissal",
     "testOriginalAudioExportOffersFilesWithoutStartingPlayback",
     "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs",
+    "testAlbumDownloadsWhileAppIsInBackground",
     "testPlayerSheetWidthAndInterruptedDrag",
     "testAlbumPlayerQueue",
     "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",

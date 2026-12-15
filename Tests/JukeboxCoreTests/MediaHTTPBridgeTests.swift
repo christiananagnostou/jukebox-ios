@@ -271,7 +271,7 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
     }
   }
 }
-@MainActor private final class BridgeWireServer {
+@MainActor final class BridgeWireServer {
   private let listener: NWListener
   private let response: Data
   private let pauseAt: Int?

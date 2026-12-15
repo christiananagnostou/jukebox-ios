@@ -8,6 +8,8 @@ struct MediaLibraryScreen: View {
   let focused: FocusState<Bool>.Binding
   let showLibrary: () -> Void
   @Binding var route: Route?
+  var player: MiniPlayer?
+  @Namespace private var photos
   @State private var addingPhotos = false
 
   struct Route: Hashable {
@@ -66,6 +68,7 @@ struct MediaLibraryScreen: View {
         }
       }
     }
+    .environment(\.photoGrid, photos)
     .background(MusicUI.canvas)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -92,6 +95,8 @@ struct MediaLibraryScreen: View {
         group.request.sources.isEmpty || group.request.sources == space.libraries
       {
         MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
+          .environment(\.photoGrid, photos)
+          .modifier(PlaybackInset(player: player))
       }
     }
     .alert(
@@ -107,7 +112,7 @@ struct MediaLibraryScreen: View {
   @ViewBuilder private func detail(_ item: LibraryMedia, source: MediaBrowser) -> some View {
     switch item.kind {
     case .photo:
-      PhotoGallery(browser: source, artwork: artwork, initial: item, space: space)
+      PhotoGallery(browser: source, artwork: artwork, initial: item, space: space, grid: photos)
     case .book:
       BookReader(item: item, artwork: artwork, access: store.mediaStorage)
         .toolbar { MediaFavoriteAction(item: item, space: space) }
@@ -141,7 +146,7 @@ private struct MediaGroupView<Detail: View>: View {
         }
         MediaGrid(section: space.section, layout: .grid) {
           ForEach(feed.items) { item in
-            MediaItemButton(item: item, space: space, open: { selected = $0 }) {
+            MediaItemButton(item: item, space: space, source: feed, open: { selected = $0 }) {
               MediaTile(item: item, space: space, layout: .grid, artwork: artwork)
             }
           }

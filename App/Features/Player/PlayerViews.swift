@@ -1,19 +1,37 @@
 import AVKit
 import SwiftUI
 
+struct PlaybackInset: ViewModifier {
+  let player: MiniPlayer?
+  @Environment(\.accessibilityReduceMotion) private var reduced
+
+  func body(content: Content) -> some View {
+    content.safeAreaInset(edge: .bottom, spacing: 0) {
+      ZStack {
+        if let player {
+          player
+            .frame(maxWidth: 520)
+            .padding(.horizontal, 14).padding(.bottom, 6)
+            .transition(reduced ? .opacity : .offset(y: 30).combined(with: .opacity))
+        }
+      }.animation(reduced ? nil : .smooth(duration: 0.23), value: player != nil)
+    }
+  }
+}
+
 struct MiniPlayer: View {
-  @Bindable var store: PlayerStore
-  var systemGlass = false
-  var hide: (() -> Void)?
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  let store: PlayerStore
+  let hide: () -> Void
+  private var hideTitle: String { store.playbackRequested ? "Pause and hide player" : "Hide player" }
+
   var body: some View {
-    HStack(spacing: 12) {
+    HStack(spacing: 4) {
       Button {
         store.showPlayer = true
       } label: {
         HStack(spacing: 12) {
-          CoverArt(data: store.playbackArtwork, demo: store.isFixture).frame(
-            width: 36, height: 36)
+          CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 9)
+            .frame(width: 38, height: 38)
           VStack(alignment: .leading, spacing: 3) {
             MusicOverflowText(text: store.current?.track.title ?? "", context: .reading).font(
               MusicType.notice.weight(.medium)
@@ -27,7 +45,7 @@ struct MiniPlayer: View {
               .accessibilityIdentifier("mini-artist")
           }
           Spacer(minLength: 0)
-        }.contentShape(.rect)
+        }.frame(minHeight: 44).contentShape(.rect)
       }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open now playing")
         .accessibilityValue(store.current.map { "\($0.track.title), \($0.track.artist)" } ?? "")
       Button {
@@ -46,23 +64,43 @@ struct MiniPlayer: View {
         MusicTransportSymbol(name: "forward.end.fill").frame(width: 44, height: 44)
       }.buttonStyle(MusicButtonStyle(radius: 22)).accessibilityLabel("Next track")
     }.musicTextMotion(allowed: !store.showPlayer && !store.showQueue)
-      .padding(.horizontal, 12).padding(.vertical, 4)
-      .background(systemGlass && !reduceTransparency ? Color.clear : MusicUI.panel)
+      .padding(.leading, 11).padding(.trailing, 8).padding(.vertical, 5)
+      .modifier(BrowseControlGlass())
       .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
-      .accessibilityAction(named: "Pause and hide player") { hide?() }
+      .accessibilityAction(named: Text(hideTitle), hide)
       .contextMenu {
-        if let hide {
-          Button(store.playbackRequested ? "Pause and hide player" : "Hide player", systemImage: "chevron.down", action: hide)
-        }
+        Button(hideTitle, systemImage: "chevron.down", action: hide)
       }
-      .highPriorityGesture(
-        DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { value in
-          guard abs(value.translation.height) > abs(value.translation.width) else { return }
-          if value.translation.height < -24 { store.showPlayer = true }
-          if value.translation.height > 36 { hide?() }
-        })
+      .modifier(PlayerSwipe(expand: { store.showPlayer = true }, hide: hide))
   }
 }
+
+private struct PlayerSwipe: ViewModifier {
+  let expand: () -> Void
+  let hide: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.2))) private var drag: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content
+      .offset(y: reduced ? 0 : min(50, max(-16, drag)))
+      .opacity(reduced ? 1 : 1 - max(0, min(0.7, drag / 80)))
+      .highPriorityGesture(
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+          .updating($drag) { value, distance, _ in
+            let shift = value.translation
+            if abs(shift.height) > abs(shift.width) { distance = shift.height }
+          }
+          .onEnded { value in
+            let shift = value.translation
+            guard abs(shift.height) > abs(shift.width) else { return }
+            let projected = shift.height + value.velocity.height * 0.08
+            if shift.height > 12 && projected > 38 { hide() }
+            if shift.height < -12 && projected < -32 { expand() }
+          })
+  }
+}
+
 struct AudioOutputPicker: UIViewRepresentable {
   func makeUIView(context: Context) -> AVRoutePickerView {
     let view = AVRoutePickerView()

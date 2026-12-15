@@ -31,18 +31,62 @@ private final class PhotoFile: Transferable, Sendable {
   }
 }
 
+struct PhotoImportButton: View {
+  let space: MediaSpace
+  var folder: MediaFolder?
+  @State private var items: [PhotosPickerItem] = []
+  @State private var picking = false
+  @State private var reviewing = false
+
+  var body: some View {
+    Button("Add photos", systemImage: "plus") { picking = true }
+      .accessibilityIdentifier("photo-add")
+      .accessibilityValue(folder?.name ?? "Default photo library")
+      .photosPicker(isPresented: $picking, selection: $items, selectionBehavior: .ordered,
+        matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+      .onChange(of: !picking && !items.isEmpty) { _, ready in
+        if ready { reviewing = true }
+      }
+      .sheet(isPresented: $reviewing, onDismiss: { items = [] }) {
+        PhotoImportSheet(space: space, folder: folder, items: items)
+          .presentationDetents([.medium, .large])
+      }
+  }
+}
+
 struct PhotoImportSheet: View {
   let space: MediaSpace
+  let folder: MediaFolder?
   @Environment(\.dismiss) private var dismiss
-  @State private var destination: PickedFolder?
+  @State private var destination = Destination.checking
   @State private var subfolder: String?
   @State private var pickingFolder = false
   @State private var naming = false
   @State private var folderName = ""
-  @State private var selected: [PhotosPickerItem] = []
+  @State private var selected: [PhotosPickerItem]
   @State private var operation: Task<Void, Never>?
   @State private var summary: Summary?
   @State private var warning: String?
+
+  init(space: MediaSpace, folder: MediaFolder?, items: [PhotosPickerItem]) {
+    self.space = space
+    self.folder = folder
+    _selected = State(initialValue: items)
+  }
+
+  private enum Destination {
+    case checking
+    case server(PhotoInbox)
+    case files(PickedFolder?)
+    case failed(String)
+
+    var enabled: Bool {
+      switch self {
+      case .server, .files(.some): true
+      default: false
+      }
+    }
+  }
 
   private struct Summary {
     let total: Int
@@ -53,68 +97,41 @@ struct PhotoImportSheet: View {
     var stopped: Bool { processed < total }
   }
 
+  private var uploading: Bool {
+    if case .server = destination { return true }
+    return false
+  }
+
   var body: some View {
     NavigationStack {
       Form {
-        Section {
-          Button { pickingFolder = true } label: {
-            HStack {
-              Label(destination?.url.lastPathComponent ?? "Choose folder", systemImage: "folder")
-                .lineLimit(2)
-              Spacer()
-              Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
-            }.contentShape(.rect)
-          }.accessibilityIdentifier("photo-choose-folder")
-          if let subfolder {
-            LabeledContent("New folder", value: subfolder)
-          } else if destination != nil {
-            Button("New folder", systemImage: "folder.badge.plus") {
-              folderName = ""
-              naming = true
+        if summary == nil || !selected.isEmpty {
+          Section {
+            destinationRow
+          } footer: {
+            if space.service is FixtureCatalog {
+              Text("Demo only. Nothing will be sent or saved.")
+            } else if destination.enabled {
+              Text("Only your selection is shared. Files can include locations. Live Photos are saved as stills.")
             }
-          }
-          if destination != nil {
-            Button("Forget destination", systemImage: "xmark.circle") {
-              changeDestination(nil)
-            }.foregroundStyle(.secondary)
-          }
-        } header: {
-          Text("Copy to")
-        } footer: {
-          if destination == nil {
-            Text("Choose a folder Jellyfin watches. To connect a shared drive, open Files → Browse → … → Connect to Server.")
-          } else {
-            Text("Files copies here. Jellyfin shows new items after it scans this folder.")
-          }
-        }.disabled(operation != nil)
-
-        Section {
-          PhotosPicker(selection: $selected, selectionBehavior: .ordered,
-            matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
-            Label(selected.isEmpty ? "Choose photos and videos" : "\(selected.count) selected",
-              systemImage: "photo.on.rectangle.angled")
-          }.accessibilityIdentifier("photo-choose-items")
-            .disabled(operation != nil)
-        } footer: {
-          Text("Only the items you select are copied. They may include location data. Live Photos are saved as still images.")
+          }.disabled(operation != nil)
         }
-
         if let summary {
           Section {
             if operation != nil {
               ProgressView(value: Double(summary.processed), total: Double(summary.total)) {
-                Text("Copying \(min(summary.processed + 1, summary.total)) of \(summary.total)")
+                Text("Sending \(min(summary.processed + 1, summary.total)) of \(summary.total)")
               }
-              Button("Stop copying", role: .cancel) { operation?.cancel() }
+              Button("Stop", role: .cancel) { operation?.cancel() }
             } else {
-              Label(summary.stopped ? "Copying stopped" : "\(summary.copied) copied",
+              Label(summary.stopped ? "Stopped" : "\(summary.copied) added",
                 systemImage: summary.stopped ? "pause.circle" : "checkmark.circle")
+                .accessibilityIdentifier("photo-finished")
               if summary.duplicates > 0 { Text("\(summary.duplicates) already in this folder") }
-              if summary.failed > 0 {
-                Text("\(summary.failed) couldn’t be copied. Check iCloud, available space and folder access, then try again.")
-              }
+              if summary.failed > 0 { Text("\(summary.failed) still to add") }
               if summary.copied > 0 {
-                Text("Pull down to refresh Photos after Jellyfin scans the folder.")
+                Text(space.service is FixtureCatalog ? "Demo complete. Nothing was saved."
+                  : "Refresh Photos after Jellyfin scans the folder.")
                   .font(.footnote).foregroundStyle(.secondary)
               }
             }
@@ -125,48 +142,102 @@ struct PhotoImportSheet: View {
             .font(.subheadline).accessibilityIdentifier("photo-import-error")
         }
       }
-      .navigationTitle("Add photos").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle(selected.isEmpty ? "Photos" : "\(selected.count) selected")
+      .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close", systemImage: "xmark") { dismiss() }.disabled(operation != nil)
             .accessibilityIdentifier("photo-close")
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Copy") { copySelection() }
-            .disabled(destination == nil || selected.isEmpty || operation != nil)
-            .accessibilityIdentifier("photo-copy")
+          if selected.isEmpty {
+            Button("Done") { dismiss() }
+          } else if destination.enabled {
+            Button(uploading ? "Upload" : "Copy") { copySelection() }
+              .disabled(operation != nil).accessibilityIdentifier("photo-copy")
+          }
         }
       }
       .alert("New folder", isPresented: $naming) {
         TextField("Folder name", text: $folderName).autocorrectionDisabled()
         Button("Create") { createFolder() }.disabled(!PickedFolder.validName(folderName))
         Button("Cancel", role: .cancel) {}
-      } message: {
-        Text("Create a folder inside \(destination?.url.lastPathComponent ?? "the selected folder").")
       }
       .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
         do { changeDestination(PickedFolder(try result.get())) }
         catch { warning = "Couldn’t open this folder. Check its connection in Files." }
       }
     }
-    .task { await restoreDestination() }
+    .task { await resolve() }
     .interactiveDismissDisabled(operation != nil)
     .onDisappear { operation?.cancel() }
   }
 
-  private func restoreDestination() async {
-    guard let access = space.access else { return }
-    do {
-      guard let saved = try await access.storage.photoDestination(access) else { return }
-      let folder = try await PickedFolder.restore(saved)
-      if destination == nil, !Task.isCancelled { destination = folder }
-    } catch {
-      warning = "Choose the destination folder again to restore access."
+  @ViewBuilder private var destinationRow: some View {
+    switch destination {
+    case .checking:
+      MusicSkeleton().frame(height: 44).accessibilityLabel("Checking destination")
+    case .server(let inbox):
+      Label {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Upload to").font(.subheadline).foregroundStyle(.secondary)
+          Text(inbox.folder.name).font(.headline).accessibilityIdentifier("photo-destination")
+          if inbox.folder.id != inbox.folder.library.id {
+            Text(space.folders?.path(to: inbox.folder) ?? inbox.folder.library.title)
+              .font(.footnote).foregroundStyle(.secondary)
+          }
+        }
+      } icon: { Image(systemName: "folder") }
+    case .failed(let message):
+      Label(message, systemImage: "exclamationmark.triangle")
+      Button("Try again") { Task { await resolve() } }
+    case .files(let chosen):
+      Text("This server doesn’t offer direct uploads. You can save a copy with Files.")
+        .font(.subheadline).foregroundStyle(.secondary)
+      Button { pickingFolder = true } label: {
+        Label(chosen?.url.lastPathComponent ?? "Choose a folder in Files", systemImage: "folder")
+      }.accessibilityIdentifier("photo-choose-folder")
+      if let subfolder {
+        LabeledContent("New folder", value: subfolder)
+      } else if chosen != nil {
+        Button("New folder", systemImage: "folder.badge.plus") {
+          folderName = ""
+          naming = true
+        }
+      }
+      if chosen != nil {
+        Button("Forget destination", systemImage: "xmark.circle") {
+          changeDestination(nil)
+        }.foregroundStyle(.secondary)
+      }
     }
   }
 
+  private func resolve() async {
+    destination = .checking
+    do {
+      if let uploader = space.service as? any PhotoInboxServing,
+        let inbox = try await uploader.photoInbox(in: space.libraries, folder: folder) {
+        destination = .server(inbox)
+        return
+      }
+    } catch {
+      destination = .failed((error as? PhotoInbox.Failure ?? .unavailable).localizedDescription)
+      return
+    }
+    var saved: PickedFolder?
+    do {
+      if let access = space.access, let data = try await access.storage.photoDestination(access) {
+        saved = try await PickedFolder.restore(data)
+      }
+    } catch {
+      warning = "Choose the destination folder again to restore access."
+    }
+    destination = .files(saved)
+  }
+
   private func changeDestination(_ folder: PickedFolder?) {
-    destination = folder
+    destination = .files(folder)
     subfolder = nil
     warning = nil
     summary = nil
@@ -183,12 +254,12 @@ struct PhotoImportSheet: View {
   }
 
   private func createFolder() {
-    guard let destination else { return }
+    guard case .files(let selected?) = destination else { return }
     warning = nil
     operation = Task {
       defer { operation = nil }
       do {
-        subfolder = try await destination.makeFolder(named: folderName).lastPathComponent
+        subfolder = try await selected.makeFolder(named: folderName).lastPathComponent
       } catch {
         warning = "Couldn’t create this folder. Check write access or try a different name."
       }
@@ -196,7 +267,7 @@ struct PhotoImportSheet: View {
   }
 
   private func copySelection() {
-    guard let destination, !selected.isEmpty, operation == nil else { return }
+    guard destination.enabled, !selected.isEmpty, operation == nil else { return }
     warning = nil
     let items = selected
     summary = Summary(total: items.count)
@@ -209,8 +280,14 @@ struct PhotoImportSheet: View {
           guard let file = try await item.loadTransferable(type: PhotoFile.self) else {
             throw CocoaError(.fileReadUnknown)
           }
-          let result = try await destination.importFile(file.url, subfolder: subfolder)
-          withExtendedLifetime(file) {}
+          defer { withExtendedLifetime(file) {} }
+          try Task.checkCancellation()
+          let result: PickedFolder.CopyResult
+          switch destination {
+          case .server(let inbox): result = try await inbox.upload(file.url)
+          case .files(let chosen?): result = try await chosen.importFile(file.url, subfolder: subfolder)
+          default: throw PhotoInbox.Failure.changed
+          }
           switch result {
           case .copied: summary?.copied += 1
           case .duplicate: summary?.duplicates += 1
@@ -222,6 +299,13 @@ struct PhotoImportSheet: View {
           }
           remaining.append(item)
           summary?.failed += 1
+          warning = (error as? PhotoInbox.Failure)?.localizedDescription
+            ?? "Couldn’t add the selection. Check iCloud, your connection and folder access."
+          if let failure = error as? PhotoInbox.Failure, failure == .format || failure == .tooLarge {
+            continue
+          }
+          remaining.append(contentsOf: items.dropFirst(index + 1))
+          break
         }
       }
       selected = remaining

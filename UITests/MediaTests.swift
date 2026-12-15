@@ -112,12 +112,8 @@ extension JukeboxUITests {
     openCollection("Photos", app: app)
     let add = app.buttons["photo-add"]
     XCTAssertTrue(add.waitForExistence(timeout: 6))
-    add.tap()
-    XCTAssertTrue(app.buttons["photo-choose-folder"].waitForExistence(timeout: 4))
-    XCTAssertTrue(app.buttons["photo-choose-items"].exists)
-    XCTAssertTrue(app.buttons["photo-copy"].exists)
-    XCTAssertFalse(app.buttons["photo-copy"].isEnabled)
-    app.buttons["photo-close"].tap()
+    XCTAssertTrue(add.isHittable)
+    XCTAssertEqual(add.value as? String, "Default photo library")
 
     let folders = app.buttons["photo-show-folders"]
     XCTAssertTrue(folders.waitForExistence(timeout: 5))
@@ -130,6 +126,9 @@ extension JukeboxUITests {
     coast.tap()
     let pin = app.buttons["photo-pin-shore"]
     XCTAssertTrue(pin.waitForExistence(timeout: 4))
+    XCTAssertTrue(add.waitForExistence(timeout: 4))
+    XCTAssertTrue(add.isHittable)
+    XCTAssertEqual(add.value as? String, "Coast")
     pin.tap()
     XCTAssertTrue(hasValue("Pinned", in: pin))
     edgeBack(app, returningTo: coast)

@@ -66,7 +66,11 @@ private final class BoundedHTTPBody: NSObject, URLSessionDataDelegate, @unchecke
   }
 }
 
-actor LiveHTTP: HTTPTransport {
+protocol FileTransport: Sendable {
+  func send(_ request: URLRequest, file: URL?) async throws -> HTTPReply
+}
+
+actor LiveHTTP: HTTPTransport, FileTransport {
   private let session: URLSession
   private let maximumBytes: Int
   init(maximumBytes: Int = 3_000_000, resourceTimeout: TimeInterval = 25) {
@@ -85,6 +89,10 @@ actor LiveHTTP: HTTPTransport {
     }
   #endif
   func send(_ request: URLRequest) async throws -> HTTPReply {
+    try await send(request, file: nil)
+  }
+
+  func send(_ request: URLRequest, file: URL?) async throws -> HTTPReply {
     try Task.checkCancellation()
     #if DEBUG
       let capture = TransportCapture.shared
@@ -93,7 +101,12 @@ actor LiveHTTP: HTTPTransport {
     let running = Mutex<URLSessionDataTask?>(nil)
     let reply: HTTPReply = try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { completion in
-        let task = session.dataTask(with: request)
+        let task: URLSessionDataTask
+        if let file {
+          task = session.uploadTask(with: request, fromFile: file)
+        } else {
+          task = session.dataTask(with: request)
+        }
         task.delegate = BoundedHTTPBody(limit: maximumBytes) { result, response, count in
           #if DEBUG
             if let ticket {

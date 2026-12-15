@@ -10,7 +10,6 @@ struct MediaLibraryScreen: View {
   @Binding var route: Route?
   var player: MiniPlayer?
   @Namespace private var photos
-  @State private var addingPhotos = false
 
   struct Route: Hashable {
     let item: LibraryMedia
@@ -74,13 +73,9 @@ struct MediaLibraryScreen: View {
     .toolbar {
       if space.section == .photos, page != .search, space.phase == .ready {
         ToolbarItem(placement: .topBarTrailing) {
-          Button("Add photos", systemImage: "plus") { addingPhotos = true }
-            .accessibilityIdentifier("photo-add")
+          PhotoImportButton(space: space)
         }
       }
-    }
-    .sheet(isPresented: $addingPhotos) {
-      PhotoImportSheet(space: space)
     }
     .task { await space.open() }
     .onChange(of: space.selected) { route = nil }
@@ -156,9 +151,13 @@ private struct MediaGroupView<Detail: View>: View {
         }
       }
     }
+    .refreshable { await feed?.reload(group.request) }
     .navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
     .toolbar {
       if let folder = group.request.folder {
+        ToolbarItem(placement: .topBarTrailing) {
+          PhotoImportButton(space: space, folder: folder)
+        }
         ToolbarItem(placement: .topBarTrailing) {
           PhotoFolderPin(space: space, folder: folder)
         }

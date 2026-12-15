@@ -1,4 +1,5 @@
 #if DEBUG
+  import PhotosUI
   import PDFKit
   import SwiftUI
 
@@ -385,5 +386,15 @@
         MusicDurationLabel(seconds: 184)
       }
     }.padding(.horizontal, 16).background(MusicUI.canvas)
+  }
+
+  #Preview("Photos — upload to an open folder") {
+    let service = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), longAlbum: true)
+    let space = MediaSpace(section: .photos, service: service)
+    let camera = MediaLibrary(id: "demo", title: "Camera roll", section: .photos)
+    let coast = MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: camera)
+    PhotoImportSheet(
+      space: space, folder: coast, items: [PhotosPickerItem(itemIdentifier: "sample")])
   }
 #endif

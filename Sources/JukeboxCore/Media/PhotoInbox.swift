@@ -59,9 +59,12 @@ extension JellyfinClient: PhotoInboxServing {
     guard let uploader = photoTransport else { throw PhotoInbox.Failure.unavailable }
     return PhotoInbox(folder: destination) { file in
       try Task.checkCancellation()
-      let info = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
-      guard file.isFileURL, info.isRegularFile == true, info.isSymbolicLink != true,
-        PickedFolder.validName(file.lastPathComponent), let size = info.fileSize, size > 0
+      guard file.isFileURL, PickedFolder.validName(file.lastPathComponent) else {
+        throw PhotoInbox.Failure.format
+      }
+      let info = try FileManager.default.attributesOfItem(atPath: file.path)
+      guard info[.type] as? FileAttributeType == .typeRegular,
+        let size = info[.size] as? Int, size > 0
       else { throw PhotoInbox.Failure.format }
       guard size <= target.maxBytes else { throw PhotoInbox.Failure.tooLarge }
       var post = request

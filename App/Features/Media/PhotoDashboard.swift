@@ -12,6 +12,7 @@ struct PhotoHighlightPlaceholder: View {
 struct PhotoHighlights: View {
   let items: [LibraryMedia]
   let space: MediaSpace
+  let feed: MediaBrowser
   let artwork: MediaArtwork
   let open: (LibraryMedia) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,7 +45,7 @@ struct PhotoHighlights: View {
   }
 
   private func tile(_ item: LibraryMedia, aspect: CGFloat, featured: Bool = false) -> some View {
-    MediaItemButton(item: item, space: space, open: open) {
+    MediaItemButton(item: item, space: space, source: feed, open: open) {
       MediaCover(item: item, artwork: artwork, aspect: aspect, radius: 0)
         .overlay(alignment: .bottomLeading) {
           if featured, let year = item.year {

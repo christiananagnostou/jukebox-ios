@@ -125,11 +125,6 @@ struct BrowserShell: View {
         }
       }
       .tabViewStyle(.tabBarOnly)
-      .tabViewBottomAccessory(isEnabled: hasPlayback && !typeSize.isAccessibilitySize) {
-        PlaybackAccessory(
-          store: store, hide: hidePlayer,
-          systemGlass: sizeClass == .regular || (activePath.wrappedValue.last?.usesGlass ?? true))
-      }
     }
     .playlistActions(store: store)
     .musicTextMotion(allowed: shellSheet == nil && !store.showPlayer && !store.showQueue)
@@ -281,7 +276,7 @@ struct BrowserShell: View {
                   mediaRoutes[.library] = nil
                   groupPaths[.library] = []
                   tab = .library
-                }, route: $mediaRoutes[page])
+                }, route: $mediaRoutes[page], player: player)
             } else {
               if section != .games, store.mediaCatalog != nil {
                 MediaPlaceholders(section: section, page: page, layout: .grid)
@@ -292,6 +287,7 @@ struct BrowserShell: View {
           }
           .toolbar { controls() }
           .modifier(MusicNavigationChrome(glass: true))
+          .modifier(PlaybackInset(player: player))
         }.id(section)
       } else if sizeClass == .regular {
         NavigationSplitView {
@@ -317,10 +313,13 @@ struct BrowserShell: View {
             .navigationDestination(for: BrowseRoute.self) { destination($0, canvas: canvas) }
         }
       }
-    }.safeAreaInset(edge: .bottom, spacing: 0) {
-      if typeSize.isAccessibilitySize, hasPlayback { PlaybackAccessory(store: store, hide: hidePlayer) }
-    }
+    }.modifier(PlaybackInset(player: mode == .music ? player : nil))
   }
+
+  private var player: MiniPlayer? {
+    hasPlayback ? MiniPlayer(store: store, hide: hidePlayer) : nil
+  }
+
   private func hidePlayer() {
     guard let entry = store.current else { return }
     if store.playbackRequested { store.toggle() }
@@ -555,14 +554,5 @@ private struct PlaybackPresenceObserver: View {
       .onChange(of: store.current != nil && hidden != store.current?.id, initial: true) { _, exists in
         if present != exists { present = exists }
       }
-  }
-}
-
-private struct PlaybackAccessory: View {
-  let store: PlayerStore
-  let hide: () -> Void
-  var systemGlass = false
-  var body: some View {
-    if store.current != nil { MiniPlayer(store: store, systemGlass: systemGlass, hide: hide) }
   }
 }

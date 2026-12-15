@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct PlaybackInset: ViewModifier {
   let player: MiniPlayer?
@@ -116,61 +117,102 @@ private struct MiniProgress: View {
 }
 
 private struct PlayerSwipe: ViewModifier {
+  private enum Motion: Equatable {
+    case idle, horizontal(CGFloat), vertical(CGFloat), dismissing
+
+    var offset: CGSize {
+      switch self {
+      case .idle: .zero
+      case .horizontal(let distance): CGSize(width: min(24, max(-24, distance * 0.28)), height: 0)
+      case .vertical(let distance): CGSize(width: 0, height: min(Self.exitDistance, max(-16, distance)))
+      case .dismissing: CGSize(width: 0, height: Self.exitDistance)
+      }
+    }
+    static let exitDistance: CGFloat = 68
+  }
+
   let store: PlayerStore
   @Binding var dock: HorizontalEdge?
   let hide: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.layoutDirection) private var direction
-  @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.2))) private var drag = CGSize.zero
-  @State private var dismissing = false
-  private let exitDistance: CGFloat = 68
+  @State private var motion = Motion.idle
 
   func body(content: Content) -> some View {
-    let y = dismissing ? exitDistance : min(exitDistance, max(-16, drag.height))
-    let x = min(24, max(-24, drag.width * 0.28))
     content
-      .offset(x: reduced ? 0 : x, y: reduced ? 0 : y)
-      .opacity(1 - max(0, y) / exitDistance)
-      .allowsHitTesting(!dismissing)
-      .highPriorityGesture(
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-          .updating($drag) { value, distance, _ in
-            let shift = value.translation
-            if distance.width != 0 || (distance == .zero && abs(shift.width) > abs(shift.height)) {
-              distance.width = shift.width
-            } else {
-              distance.height = shift.height
-            }
-          }
-          .onEnded(release))
+      .offset(reduced ? .zero : motion.offset)
+      .opacity(1 - max(0, motion.offset.height) / Motion.exitDistance)
+      .allowsHitTesting(motion != .dismissing)
+      .gesture(PlayerPan(update: update))
   }
 
-  private func release(_ value: DragGesture.Value) {
-    guard !dismissing else { return }
-    let shift = value.translation
-    if abs(shift.width) > abs(shift.height) {
-      let projected = shift.width + value.velocity.width * 0.08
-      guard abs(shift.width) > 14, abs(projected) > 42 else { return }
-      let edge: HorizontalEdge = (projected < 0) == (direction == .leftToRight) ? .leading : .trailing
-      if dock != edge { dock = dock == nil ? edge : nil }
-      return
+  private func update(_ pan: UIPanGestureRecognizer) {
+    guard motion != .dismissing else { return }
+    let shift = pan.translation(in: nil)
+    switch pan.state {
+    case .began, .changed:
+      var transaction = Transaction()
+      transaction.isContinuous = true
+      withTransaction(transaction) {
+        switch motion {
+        case .idle: motion = abs(shift.x) > abs(shift.y) ? .horizontal(shift.x) : .vertical(shift.y)
+        case .horizontal: motion = .horizontal(shift.x)
+        case .vertical: motion = .vertical(shift.y)
+        case .dismissing: break
+        }
+      }
+    case .ended:
+      let velocity = pan.velocity(in: nil)
+      if case .vertical = motion, shift.y > 12, shift.y + velocity.y * 0.08 > 38 {
+        dismiss()
+        return
+      }
+      if case .vertical = motion, shift.y < -12, shift.y + velocity.y * 0.08 < -32 {
+        store.showPlayer = true
+      }
+      if case .horizontal = motion, abs(shift.x) > 14 {
+        let projected = shift.x + velocity.x * 0.08
+        if abs(projected) > 42, shift.x.sign == projected.sign {
+          let leading = (shift.x < 0) == (direction == .leftToRight)
+          let edge: HorizontalEdge = leading ? .leading : .trailing
+          if dock != edge { dock = dock == nil ? edge : nil }
+        }
+      }
+      settle()
+    case .cancelled, .failed: settle()
+    default: break
     }
-    let projected = shift.height + value.velocity.height * 0.08
-    if shift.height < -12 && projected < -32 {
-      store.showPlayer = true
-      return
-    }
-    guard shift.height > 12 && projected > 38 else { return }
+  }
+
+  private func settle() {
+    withAnimation(reduced ? nil : .smooth(duration: 0.2)) { motion = .idle }
+  }
+
+  private func dismiss() {
     let song = store.playerContentRevision
     if store.playbackRequested { store.pause() }
     withAnimation(reduced ? .easeOut(duration: 0.12) : .smooth(duration: 0.18)) {
-      dismissing = true
+      motion = .dismissing
     } completion: {
       guard store.playerContentRevision == song, !store.playbackRequested else {
-        dismissing = false
+        settle()
         return
       }
       hide()
     }
+  }
+}
+
+private struct PlayerPan: UIGestureRecognizerRepresentable {
+  let update: (UIPanGestureRecognizer) -> Void
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
+    return pan
+  }
+
+  func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    update(recognizer)
   }
 }

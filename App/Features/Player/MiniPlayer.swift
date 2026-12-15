@@ -35,16 +35,24 @@ struct MiniPlayer: View {
   }
 
   var body: some View {
-    HStack(spacing: 4) {
+    PlayerSlot(edge: dock) {
+      controls
+    }
+  }
+
+  private var controls: some View {
+    HStack(spacing: PlayerSlot.spacing) {
       Button {
-        if compact { dock = nil } else { store.showPlayer = true }
+        if compact { resize() } else { store.showPlayer = true }
       } label: {
         HStack(spacing: 9) {
           CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 13)
             .frame(width: 40, height: 40)
-            .frame(width: 44, height: 44)
+            .frame(width: PlayerSlot.target, height: PlayerSlot.target)
           if !compact { metadata.transition(detailTransition) }
-        }.clipped().contentShape(.rect)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped().contentShape(.rect)
       }.buttonStyle(MusicButtonStyle())
         .accessibilityLabel(compact ? "Expand player" : "Open now playing")
         .accessibilityValue(store.current.map { "\($0.track.title), \($0.track.artist)" } ?? "")
@@ -53,7 +61,7 @@ struct MiniPlayer: View {
       Button { store.toggle() } label: {
         MusicTransportSymbol(name: store.playbackRequested ? "pause.fill" : "play.fill", size: 16)
           .offset(x: store.playbackRequested ? 0 : 1)
-          .frame(width: 44, height: 44)
+          .frame(width: PlayerSlot.target, height: PlayerSlot.target)
           .background { MiniProgress(store: store) }
       }.buttonStyle(MusicButtonStyle(radius: 22))
         .accessibilityLabel(store.playbackRequested ? "Pause" : "Play")
@@ -61,12 +69,13 @@ struct MiniPlayer: View {
 
       if !compact {
         Button { store.next() } label: {
-          MusicTransportSymbol(name: "forward.end.fill", size: 18).frame(width: 44, height: 44)
+          MusicTransportSymbol(name: "forward.end.fill", size: 18)
+            .frame(width: PlayerSlot.target, height: PlayerSlot.target)
         }.buttonStyle(MusicButtonStyle(radius: 22))
           .accessibilityLabel("Next track").transition(detailTransition)
       }
     }
-    .padding(.horizontal, 7).padding(.vertical, 5)
+    .padding(.horizontal, PlayerSlot.margin).padding(.vertical, 5)
     .clipShape(.capsule)
     .modifier(BrowseControlGlass())
     .geometryGroup()
@@ -83,12 +92,12 @@ struct MiniPlayer: View {
       Button(hideTitle, systemImage: "chevron.down", action: hide)
     }
     .modifier(PlayerSwipe(store: store, dock: $dock, hide: hide))
-    .frame(maxWidth: .infinity, alignment: dock == .trailing ? .trailing : .leading)
-    .animation(reduced ? nil : .timingCurve(0.25, 0.8, 0.25, 1, duration: 0.28), value: dock)
   }
 
   private func resize() {
-    dock = compact ? nil : .leading
+    withAnimation(reduced ? nil : .smooth(duration: 0.27)) {
+      dock = compact ? nil : .leading
+    }
   }
 
   private var metadata: some View {
@@ -102,6 +111,33 @@ struct MiniPlayer: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .musicTextMotion(allowed: !store.showPlayer && !store.showQueue)
+  }
+}
+
+private struct PlayerSlot: Layout {
+  static let target: CGFloat = 44
+  static let spacing: CGFloat = 4
+  static let margin: CGFloat = 7
+  var animatableData: CGFloat
+
+  init(edge: HorizontalEdge?) {
+    animatableData = switch edge {
+    case .leading: -1
+    case .trailing: 1
+    case nil: 0
+    }
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    subviews[0].sizeThatFits(proposal)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let compactWidth = 2 * Self.target + Self.spacing + 2 * Self.margin
+    let inset = max(0, bounds.width - compactWidth) * animatableData
+    subviews[0].place(
+      at: CGPoint(x: bounds.minX + max(0, inset), y: bounds.minY),
+      proposal: ProposedViewSize(width: bounds.width - abs(inset), height: bounds.height))
   }
 }
 
@@ -178,7 +214,13 @@ private struct PlayerSwipe: ViewModifier {
       if abs(distance) > 14, abs(projected) > 42, distance.sign == projected.sign {
         let leading = (distance < 0) == (direction == .leftToRight)
         let edge: HorizontalEdge = leading ? .leading : .trailing
-        if dock != edge { dock = dock == nil ? edge : nil }
+        if dock != edge {
+          withAnimation(reduced ? nil : .smooth(duration: 0.27)) {
+            motion = .idle
+            dock = dock == nil ? edge : nil
+          }
+          return
+        }
       }
     case .vertical(let distance):
       let projected = distance + value.velocity.height * 0.08

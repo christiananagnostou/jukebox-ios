@@ -128,13 +128,12 @@
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
-    private let player: Bool
-    private let lyrics: Bool
+    enum Screen { case queue, lyrics, player, photos }
+    private let screen: Screen
     @State private var store: PlayerStore
 
-    init(player: Bool = false, lyrics: Bool = false) {
-      self.lyrics = lyrics
-      self.player = player
+    init(_ screen: Screen = .queue) {
+      self.screen = screen
       let library = LibraryStorage()
       storage = library
       _store = State(initialValue: PlayerStore(
@@ -143,32 +142,40 @@
     }
 
     var body: some View {
-      NavigationStack {
-        if lyrics, let entry = store.current {
-          PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
-            .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
-        } else if player { PlayerScreen(store: store) }
-        else { QueueScreen(store: store, standalone: true) }
-      }
-        .task {
-          try? await FixtureCatalog.savePausedAlbum(in: storage)
-          await store.enterFixture(service: FixtureCatalog(
-            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
+      Group {
+        if screen == .photos, let browser = store.browser {
+          BrowserShell(store: store, browser: browser).tint(MusicUI.tint)
+        } else {
+          NavigationStack {
+            if screen == .lyrics, let entry = store.current {
+              PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
+                .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
+            } else if screen == .player { PlayerScreen(store: store) }
+            else { QueueScreen(store: store, standalone: true) }
+          }
         }
+      }
+      .task {
+        try? await FixtureCatalog.savePausedAlbum(in: storage)
+        await store.enterFixture(service: FixtureCatalog(
+          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+          longAlbum: screen == .photos))
+        if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
+      }
     }
   }
 
-  #Preview("Lyrics — paused midway through a verse") { QueuePreview(lyrics: true) }
+  #Preview("Lyrics — paused midway through a verse") { QueuePreview(.lyrics) }
   #Preview("Lyrics — large type") {
-    QueuePreview(lyrics: true).environment(\.dynamicTypeSize, .accessibility2)
+    QueuePreview(.lyrics).environment(\.dynamicTypeSize, .accessibility2)
   }
   #Preview("Now playing — compact landscape", traits: .landscapeLeft) {
-    QueuePreview(player: true)
+    QueuePreview(.player)
   }
   #Preview("Now playing — reading size") {
-    QueuePreview(player: true).environment(\.dynamicTypeSize, .accessibility3)
+    QueuePreview(.player).environment(\.dynamicTypeSize, .accessibility3)
   }
-  #Preview("Now playing — paused") { QueuePreview(player: true) }
+  #Preview("Now playing — paused") { QueuePreview(.player) }
   #Preview("Queue — second occurrence, paused") { QueuePreview() }
   #Preview("Queue — large type") {
     QueuePreview().environment(\.dynamicTypeSize, .accessibility2)
@@ -206,6 +213,10 @@
         }
       }.tint(MusicUI.tint)
     }
+  }
+
+  #Preview("Photos — paused song and native tabs") {
+    QueuePreview(.photos).preferredColorScheme(.dark)
   }
 
   private struct PhotoPreview: View {

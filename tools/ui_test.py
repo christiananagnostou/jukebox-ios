@@ -1,6 +1,7 @@
 import argparse
-from collections import Counter
+from collections import Counter, deque
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -15,9 +16,13 @@ from tools.add_source import ROOT
 HEADER_MENUS = "testRootHeaderNativeEdgesAndMenus"
 MOTION = "testOverflowTextMotionLifecycleAndStableActions"
 MUSIC_SEARCH = "testMusicSearchLinksAndPersistentPlayer"
-OPENING = (
+ACCOUNTS = (
     "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
     "testQuickConnectSignInCancellationAndDeviceApproval",
+    "testPasswordSignInWithKeyboardNextAndGo",
+)
+OPENING = (
+    *ACCOUNTS,
     "testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable",
     "testArtistPortraitGlassEdgesAndAlbumBack",
     "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",
@@ -67,6 +72,7 @@ CI_SUITES = {
 
 SUITES = {
     **CI_SUITES,
+    "accounts": ACCOUNTS,
     "opening": (HEADER_MENUS, *OPENING, MUSIC_SEARCH),
     "browsing": (MOTION, *BROWSE, *COLLECTIONS),
     "timeline": TIMELINE,
@@ -148,7 +154,16 @@ def diagnostic(line):
 
 def diagnostic_lines(lines):
     remaining = 0
+    recent = deque(maxlen=8)
     for line in lines:
+        if line.startswith("Test Case ") and " started" in line:
+            recent.clear()
+        activity = re.match(r"\s*t =\s*[\d.]+s\s+(Launch|Open|Terminate|Wait for|Tap|Find|Press|Swipe|Set Up|Tear Down)\b", line)
+        if activity:
+            recent.append(activity[0].strip())
+        if " error:" in line or line.startswith("Test Case ") and " failed" in line:
+            yield from recent
+            recent.clear()
         if line.lstrip().startswith(("Testing failed:", "Failing tests:")):
             remaining = 16
         if remaining or diagnostic(line):
@@ -183,12 +198,15 @@ def xcode(command, results=None):
 
 
 def build_settings(derived, jobs):
-    return [
+    settings = [
         "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox", "-configuration", "Debug",
         "-derivedDataPath", str(derived), "-jobs", str(jobs),
         "CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "COMPILER_INDEX_STORE_ENABLE=NO",
         "SWIFT_OPTIMIZATION_LEVEL=-Onone", "DEBUG_INFORMATION_FORMAT=dwarf",
     ]
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        settings.append("OTHER_SWIFT_FLAGS=$(inherited) -DJUKEBOX_CI")
+    return settings
 
 
 def main():

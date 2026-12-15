@@ -341,6 +341,7 @@ extension JukeboxUITests {
     XCTAssertGreaterThan(reserved.height, app.frame.height * 0.70)
     capture("account-opening", app: app)
     XCTAssertFalse(app.textFields["sign-in-server"].exists)
+    opening.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     let retry = app.buttons["Try again"]
     XCTAssertTrue(retry.waitForExistence(timeout: 12))
     XCTAssertTrue(app.staticTexts["Couldn’t reconnect"].exists)

@@ -7,10 +7,10 @@
     private var polls = 0
     private var secret: String { "invented-challenge-\(issued)" }
     private var reissuedCodeApproved: Bool { issued > 1 && polls >= 2 }
-    private var offlineOnFirstReconnect: Bool
-    init(codesEnabled: Bool, offlineOnFirstReconnect: Bool = false) {
+    private var firstReconnect: AsyncStream<Void>?
+    init(codesEnabled: Bool, firstReconnect: AsyncStream<Void>?) {
       self.codesEnabled = codesEnabled
-      self.offlineOnFirstReconnect = offlineOnFirstReconnect
+      self.firstReconnect = firstReconnect
     }
 
     static func saveExampleConnections(to storage: LibraryStorage, vault: any TokenVault)
@@ -65,9 +65,11 @@
         else { return HTTPReply(data: Data(), status: 401) }
         body = signedInAccount
       case ("GET", "Users/Me"):
-        if offlineOnFirstReconnect {
-          offlineOnFirstReconnect = false
-          try await Task.sleep(for: .seconds(6))
+        if let disconnect = firstReconnect {
+          firstReconnect = nil
+          var iterator = disconnect.makeAsyncIterator()
+          _ = await iterator.next()
+          try Task.checkCancellation()
           throw URLError(.notConnectedToInternet)
         }
         body = ["Id": "fixture-listener", "Name": "Demo listener"]

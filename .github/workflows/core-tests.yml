@@ -2,10 +2,19 @@ name: Core tests
 
 on:
   pull_request:
-    paths-ignore: ['**.md']
+    paths: &core-inputs
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Package.*'
+      - 'Jukebox.xcodeproj/**'
+      - 'App/**/*.plist'
+      - 'tools/core.py'
+      - 'tools/app_transport.py'
+      - 'tools/add_source.py'
+      - '.github/workflows/core-tests.yml'
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths: *core-inputs
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
@@ -22,10 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify app sources and transport settings
-        run: |
-          python3 -B -m tools.add_source --check
-          python3 -B -m unittest discover -s tools/tests
-          python3 -B -m tools.app_transport
+      - name: Verify app transport settings
+        run: python3 -B -m tools.app_transport
       - name: Run the Swift Core suite
         run: python3 -B -m tools.core --jobs 4

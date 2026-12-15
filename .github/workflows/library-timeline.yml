@@ -32,7 +32,7 @@ permissions:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 18
+    timeout-minutes: 35
     outputs:
       groups: ${{ steps.plan.outputs.groups }}
     steps:
@@ -46,6 +46,12 @@ jobs:
       - name: Build the simulator apps once
         run: |
           python3 -B -m tools.ui_test --build-only --derived-data "$RUNNER_TEMP/Jukebox"
+      - name: Run a focused check on this Mac
+        if: steps.plan.outputs.inline != ''
+        env:
+          SUITE: ${{ steps.plan.outputs.inline }}
+        run: |
+          python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --xctestrun "$RUNNER_TEMP"/Jukebox/Build/Products/*.xctestrun
       - name: Package the build for simulator checks
         if: steps.plan.outputs.groups != '[]'
         run: |

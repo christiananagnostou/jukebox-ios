@@ -80,6 +80,7 @@ def main(arguments=None):
     warm = ((152, 56, 32), (206, 130, 70))
     for name, width, height, palette in [
         ('wide', 800, 120, cool), ('portrait', 120, 800, warm), ('square', 400, 400, cool),
+        ('print', 360, 440, ((30, 90, 88), (80, 145, 116))),
     ]:
         update(folder / (name + '.png'), png(width, height, *palette))
 

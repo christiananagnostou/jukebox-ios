@@ -5,6 +5,14 @@
 	};
 	objectVersion = 56;
 	objects = {
+16C9AE418072126A1D52BA1E = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Media/PickedFolder.swift"; sourceTree = "<group>"; };
+83202B23896AA73E97B5684B = { isa = PBXBuildFile; fileRef = 16C9AE418072126A1D52BA1E; };
+7F7745F2A25D22B674976277 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Media/PhotoImportSheet.swift"; sourceTree = "<group>"; };
+9B3FF13E658F54E3EC0973DE = { isa = PBXBuildFile; fileRef = 7F7745F2A25D22B674976277; };
+6757F61E584EB7B5B037971C = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Media/PhotoFolders.swift"; sourceTree = "<group>"; };
+6D65D39D378862BDA095E540 = { isa = PBXBuildFile; fileRef = 6757F61E584EB7B5B037971C; };
+9EC82C705F9310CFEA005605 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Media/PhotoDashboard.swift"; sourceTree = "<group>"; };
+BE1528C553E6C6EA82957E13 = { isa = PBXBuildFile; fileRef = 9EC82C705F9310CFEA005605; };
 9025EF4D684DF4C9CC964C15 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Media/MediaCollections.swift"; sourceTree = "<group>"; };
 D90A4EEE72513A765B728DEE = { isa = PBXBuildFile; fileRef = 9025EF4D684DF4C9CC964C15; };
 7045651938967BDF0A212A84 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Media/PDFCover.swift"; sourceTree = "<group>"; };
@@ -334,6 +342,10 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				16C9AE418072126A1D52BA1E,
+				7F7745F2A25D22B674976277,
+				6757F61E584EB7B5B037971C,
+				9EC82C705F9310CFEA005605,
 				9025EF4D684DF4C9CC964C15,
 				7045651938967BDF0A212A84,
 				9CBCA3E6D8C05C2323ABBD7E,
@@ -580,6 +592,10 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				83202B23896AA73E97B5684B,
+				9B3FF13E658F54E3EC0973DE,
+				6D65D39D378862BDA095E540,
+				BE1528C553E6C6EA82957E13,
 				D90A4EEE72513A765B728DEE,
 				0B7BDD3210B5444CBA37F627,
 				26677480432E156CE9D1F1B7,

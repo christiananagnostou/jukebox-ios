@@ -17,8 +17,8 @@ extension FixtureCatalog: MediaCatalogServing {
       return [MediaFolder(id: "paper", name: "Paper prints", parentID: library.id, library: library)]
     }
     return [
-      MediaFolder(id: "trips", name: "Trips", parentID: library.id, library: library),
-      MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: library),
+      MediaFolder(id: "trips", name: "Trips", parentID: library.id, library: library, imageTag: "wide"),
+      MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: library, imageTag: "square"),
     ]
   }
 
@@ -114,7 +114,7 @@ extension FixtureCatalog: MediaCatalogServing {
       ]
       if library.id == "scans" {
         items = [
-          LibraryMedia(id: "print", title: "Print study", kind: .photo, imageTag: "portrait")
+          LibraryMedia(id: "print", title: "Print study", kind: .photo, year: 1998, imageTag: "print")
         ]
       }
     case .games:
@@ -124,7 +124,7 @@ extension FixtureCatalog: MediaCatalogServing {
   }
 
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data {
-    guard let tag = item.imageTag, ["square", "portrait", "wide"].contains(tag) else {
+    guard let tag = item.imageTag, ["square", "portrait", "wide", "print"].contains(tag) else {
       throw ClientError.unavailable
     }
     return try Data(

@@ -88,9 +88,17 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func waitForToolbarButton(
     _ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval
   ) -> Bool {
-    guard button.wait(for: \.isHittable, toEqual: true, timeout: timeout) else { return false }
-    let frame = button.frame
-    return frame.width >= 44 && frame.height >= 44 && app.frame.contains(frame)
+    let ready = NSPredicate { _, _ in
+      MainActor.assumeIsolated {
+        guard button.exists, let frame = try? button.snapshot().frame,
+          frame.width >= 44, frame.height >= 44, app.frame.contains(frame)
+        else { return false }
+        return button.isHittable
+      }
+    }
+    if ready.evaluate(with: nil) { return true }
+    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)],
+      timeout: timeout) == .completed
   }
   @MainActor func tapVisible(
     _ element: XCUIElement, in app: XCUIApplication,

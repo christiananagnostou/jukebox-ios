@@ -14,7 +14,7 @@ struct MediaHome: View {
         if space.section != .photos, space.libraries.count > 1 {
           MediaLibraryName(space: space, title: library.title).musicPagePadding()
         }
-        MediaShortcuts(space: space, library: library)
+        if space.section != .photos { MediaShortcuts(space: space, library: library) }
         ForEach(space.homeShelves) { shelf in
           if let request = space.homeQuery(shelf),
             let feed = space.shelves[shelf]
@@ -22,6 +22,9 @@ struct MediaHome: View {
             MediaHomeShelf(
               space: space, shelf: shelf, feed: feed, request: request,
               artwork: artwork, showLibrary: showLibrary, open: { open($0, shelf) })
+            if space.section == .photos, shelf == .rediscover {
+              PhotoHomeLinks(space: space, library: library, artwork: artwork, showLibrary: showLibrary)
+            }
           }
         }
       }
@@ -69,7 +72,8 @@ private struct MediaHomeShelf: View {
 
   var body: some View {
     let rows = space.homeRows(shelf)
-    let featuredShelf = space.section == .books ? shelf == .rediscover : shelf == .newest
+    let collage = space.section == .photos && shelf == .rediscover
+    let featuredShelf = space.section == .movies ? shelf == .newest : shelf == .rediscover
     VStack(alignment: .leading, spacing: 12) {
       if case .failed(let message) = feed.phase {
         RetryNotice(message: "\(title) · \(message)") {
@@ -79,7 +83,14 @@ private struct MediaHomeShelf: View {
       if rows.isEmpty {
         if featuredShelf || shelf == .newest {
           if feed.phase == .opening {
-            MediaPlaceholders(section: space.section, page: .home, layout: .grid)
+            if collage {
+              PhotoHighlightPlaceholder().musicPagePadding()
+            } else {
+              MediaPlaceholders(section: space.section, page: .home, layout: .grid)
+            }
+          } else if collage, feed.phase == .ready {
+            ContentUnavailableView("No photos yet", systemImage: "photo",
+              description: Text("Use the plus button to add photos."))
           } else if shelf == .newest, feed.phase == .ready, feed.items.isEmpty {
             ContentUnavailableView(
               "Library empty", systemImage: space.section.symbol,
@@ -99,7 +110,7 @@ private struct MediaHomeShelf: View {
                 title: space.section == .books ? "Suggest another book" : "Shuffle photos",
                 symbol: "shuffle")
             }.disabled(feed.phase == .opening).accessibilityIdentifier("media-reshuffle")
-          } else if !request.sources.isEmpty {
+          } else if !request.sources.isEmpty || space.section == .photos && shelf != .local {
             NavigationLink(value: MediaGroup(title: title, request: allQuery)) {
               Text("See all").font(.subheadline.weight(.medium)).frame(minHeight: 44)
             }
@@ -114,13 +125,16 @@ private struct MediaHomeShelf: View {
               .accessibilityIdentifier("media-all-\(shelf)")
           }
         }.musicPagePadding()
-        if featuredShelf, let featured = rows.first {
+        if collage {
+          PhotoHighlights(items: rows, space: space, artwork: artwork, open: open)
+            .musicPagePadding()
+        } else if featuredShelf, let featured = rows.first {
           MediaItemButton(item: featured, space: space, open: open) {
             MediaHighlight(item: featured, artwork: artwork)
           }.musicPagePadding()
         }
         let rest = rows.dropFirst(featuredShelf ? 1 : 0)
-        if !rest.isEmpty {
+        if !collage && !rest.isEmpty {
           ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
               ForEach(rest) { item in
@@ -149,44 +163,29 @@ private struct MediaHighlight: View {
   @State private var tone: ArtworkTone?
   @Environment(\.dynamicTypeSize) private var type
 
-  @ViewBuilder var body: some View {
-    if item.kind == .photo || item.kind == .video {
-      MediaCover(item: item, artwork: artwork, aspect: 1.62, radius: 18)
-        .overlay(alignment: .bottomLeading) {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(item.title).font(.title3.bold()).lineLimit(2)
-            if let year = item.year { Text(String(year)).font(.subheadline) }
-          }.foregroundStyle(.white).padding(16).padding(.top, 48)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-              LinearGradient(
-                colors: [.clear, .black.opacity(0.8)],
-                startPoint: .top, endPoint: .bottom))
-        }.clipShape(.rect(cornerRadius: 18))
-    } else {
-      let vertical = type.isAccessibilitySize
-      let layout =
-        vertical
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-        : AnyLayout(HStackLayout(spacing: 16))
-      layout {
-        MediaCover(item: item, artwork: artwork, aspect: 0.69, radius: 10) { tone = $0 }
-          .frame(width: vertical ? 124 : 112)
-        VStack(alignment: .leading, spacing: 7) {
-          if let genre = item.genres.first {
-            Text(genre).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-          }
-          Text(item.title).font(.title2.bold()).lineLimit(3)
-          Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-          if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
-          if let overview = item.overview {
-            Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-      }
-      .padding(16).background {
-        ArtworkToneGradient(tone: tone).background(MusicUI.panel)
-      }.clipShape(.rect(cornerRadius: 18))
+  var body: some View {
+    let vertical = type.isAccessibilitySize
+    let layout =
+      vertical
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+      : AnyLayout(HStackLayout(spacing: 16))
+    layout {
+      MediaCover(item: item, artwork: artwork, aspect: 0.69, radius: 10) { tone = $0 }
+        .frame(width: vertical ? 124 : 112)
+      VStack(alignment: .leading, spacing: 7) {
+        if let genre = item.genres.first {
+          Text(genre).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        Text(item.title).font(.title2.bold()).lineLimit(3)
+        Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+        if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
+        if let overview = item.overview {
+          Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading)
     }
+    .padding(16).background {
+      ArtworkToneGradient(tone: tone).background(MusicUI.panel)
+    }.clipShape(.rect(cornerRadius: 18))
   }
 }

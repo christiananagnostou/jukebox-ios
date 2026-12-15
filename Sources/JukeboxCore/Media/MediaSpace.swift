@@ -39,7 +39,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     case .rediscover:
       guard library.section == .photos || library.section == .books else { return nil }
       query.sort = .random
-      if library.section == .books { query.kind = .book }
+      query.kind = library.section == .books ? .book : .photo
       query.limit = 10
     case .videos:
       guard library.section == .photos else { return nil }
@@ -57,6 +57,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   let section: MediaSection
   let service: any MediaCatalogServing
+  let access: CatalogSnapshotAccess?
   let library: MediaBrowser
   let search: MediaBrowser
   let shelves: [MediaShelf: MediaBrowser]
@@ -64,6 +65,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   private(set) var selected: MediaLibrary?
   private(set) var phase: Phase = .idle
   private(set) var folders: PhotoFolders?
+  private(set) var pinnedFolderIDs: [String] = []
+  private(set) var savingPin = false
+  var photoTab = PhotoTab.all
   private(set) var folderError = false
   private(set) var folderRevision = UUID()
   @ObservationIgnored private var loadedFolders: UUID?
@@ -87,9 +91,10 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   @ObservationIgnored private var indexRequest: UUID?
   @ObservationIgnored private var placeRequest: UUID?
 
-  init(section: MediaSection, service: any MediaCatalogServing) {
+  init(section: MediaSection, service: any MediaCatalogServing, access: CatalogSnapshotAccess? = nil) {
     self.section = section
     self.service = service
+    self.access = access
     if section == .photos { searchLayout = .grid }
     library = MediaBrowser(section: section, service: service)
     search = MediaBrowser(section: section, service: service)
@@ -181,6 +186,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     index = nil
     indexFailed = false
     places = []
+    pinnedFolderIDs = []
+    savingPin = false
+    photoTab = .all
     invalidateFolders(clear: true)
     for group in groups.allObjects { group.connect(nil) }
     groups.removeAllObjects()
@@ -207,7 +215,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func request(for page: MediaTab) -> MediaQuery? {
     guard page != .home else { return nil }
-    if page == .library { return libraryOptions }
+    if page == .library { return libraryOptions.map(acrossPhotos) }
     guard var request = searchOptions else { return nil }
     request.text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     return acrossPhotos(request)
@@ -225,7 +233,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     switch section {
     case .movies: [.local, .resume, .newest, .favorites, .unwatched]
     case .books: [.local, .resume, .rediscover, .favorites, .newest, .recordings]
-    case .photos: [.local, .newest, .favorites, .rediscover, .videos]
+    case .photos: [.rediscover, .local, .favorites, .videos]
     case .games: []
     }
   }
@@ -250,10 +258,13 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     if let folderRequest { return await folderRequest.value }
     let revision = folderRevision
     folderError = false
-    let task = Task { [weak self, service, libraries] in
+    let task = Task { [weak self, service, libraries, access] in
       do {
         let tree = try await PhotoFolders.load(libraries, from: service)
+        var pins: [String]?
+        if let access { pins = try? await access.storage.pinnedFolders(access) }
         guard let self, self.folderRevision == revision else { return }
+        if let pins, self.folders == nil { self.pinnedFolderIDs = pins }
         self.folders = tree
         self.loadedFolders = revision
       } catch {
@@ -264,6 +275,31 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     folderRequest = task
     await task.value
     if revision == folderRevision { folderRequest = nil }
+  }
+
+  var pinnedFolders: [MediaFolder] {
+    folders?.pinned(pinnedFolderIDs, in: libraries) ?? []
+  }
+
+  func togglePin(_ folder: MediaFolder) async {
+    guard !savingPin, section == .photos, libraries.contains(folder.library),
+      folder.id == folder.library.id || folders?.entries.contains(folder) == true
+    else { return }
+    let owner = scope
+    savingPin = true
+    defer { if owner == scope { savingPin = false } }
+    var ids = pinnedFolders.map(\.id)
+    if let index = ids.firstIndex(of: folder.id) {
+      ids.remove(at: index)
+    } else {
+      ids.insert(folder.id, at: 0)
+    }
+    do {
+      if let access { try await access.storage.savePinnedFolders(ids, access: access) }
+      if owner == scope { pinnedFolderIDs = ids }
+    } catch {
+      if owner == scope { notice = "Couldn’t save pinned folders on this device." }
+    }
   }
 
   func configure(_ query: MediaQuery, on page: MediaTab) {
@@ -287,8 +323,15 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     indexFailed = false
     defer { if indexRequest == ticket { indexRequest = nil } }
     do {
-      let result = try await service.mediaIndex(selected)
-      if ticket == indexRequest, !Task.isCancelled { index = result }
+      var years: [Int] = []
+      var genres: [MediaIndex.Genre] = []
+      for root in section == .photos ? libraries : [selected] {
+        let result = try await service.mediaIndex(root)
+        guard ticket == indexRequest, !Task.isCancelled else { return }
+        years += result.years
+        if section != .photos { genres = result.genres }
+      }
+      index = MediaIndex(years: years, genres: genres)
     } catch {
       guard indexRequest == ticket, !Task.isCancelled else { return }
       if denied(error) { revoke() } else { indexFailed = true }
@@ -312,6 +355,12 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   func homeRows(_ target: MediaShelf) -> [LibraryMedia] {
+    if section == .photos {
+      guard let query = homeQuery(target), let feed = shelves[target], feed.query == query else {
+        return []
+      }
+      return Array(feed.items.prefix(query.limit))
+    }
     var seen = Set<String>()
     for shelf in homeShelves {
       guard let query = homeQuery(shelf), let feed = shelves[shelf],

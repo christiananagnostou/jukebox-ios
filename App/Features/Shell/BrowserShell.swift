@@ -60,6 +60,7 @@ struct BrowserShell: View {
   @State private var artwork: MediaArtwork?
   @State private var games = GameCollection()
   @State private var mediaRoutes: [MediaTab: MediaLibraryScreen.Route] = [:]
+  @State private var groupPaths: [MediaTab: [MediaGroup]] = [:]
   @State private var hasPlayback = false
   @State private var dashboardPath: [BrowseRoute] = []
   @State private var musicPath: [BrowseRoute] = []
@@ -266,7 +267,9 @@ struct BrowserShell: View {
   ) -> some View {
     Group {
       if case .collection(let section) = mode {
-        NavigationStack {
+        NavigationStack(path: Binding(
+          get: { groupPaths[page] ?? [] }, set: { groupPaths[page] = $0 }
+        )) {
           Group {
             if section == .games {
               GamesView(model: games, page: page, access: store.mediaStorage,
@@ -276,6 +279,7 @@ struct BrowserShell: View {
                 space: space, page: page, store: store, artwork: artwork,
                 focused: $headerSearchFocused, showLibrary: {
                   mediaRoutes[.library] = nil
+                  groupPaths[.library] = []
                   tab = .library
                 }, route: $mediaRoutes[page])
             } else {
@@ -479,12 +483,15 @@ struct BrowserShell: View {
     musicPath = []
     pendingRoute = nil
     mediaRoutes.removeAll()
+    groupPaths.removeAll()
     browser.mediaMode = next
   }
 
   private func prepareCollection(_ next: MediaMode) {
     if case .collection(let section) = next, section != .games, let service = store.mediaCatalog {
-      if spaces[section] == nil { spaces[section] = MediaSpace(section: section, service: service) }
+      if spaces[section] == nil {
+        spaces[section] = MediaSpace(section: section, service: service, access: store.mediaStorage)
+      }
       if artwork == nil { artwork = MediaArtwork(service: service) }
     }
   }
@@ -492,6 +499,7 @@ struct BrowserShell: View {
   private func openSearch() {
     guard mode != .music || ensureSearch() != nil else { return }
     mediaRoutes[.search] = nil
+    groupPaths[.search] = []
     tab = .search
     headerSearchFocused = searchPath.isEmpty
   }

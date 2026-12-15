@@ -18,11 +18,11 @@ struct MediaShortcuts: View {
           shortcut("Unwatched", "eye.slash") { $0.playback = .unplayed }
           shortcut("Top rated", "star") { $0.sort = .rating }
           shortcut("Watched", "checkmark.circle") { $0.playback = .played }
-        case .books, .photos:
+        case .books:
           ForEach(space.section.kinds, id: \.self) { kind in
             shortcut(kind.plural, kind.symbol) { $0.kind = kind }
           }
-        case .games: EmptyView()
+        case .photos, .games: EmptyView()
         }
       }.musicPagePadding()
     }.scrollIndicators(.hidden)
@@ -31,9 +31,9 @@ struct MediaShortcuts: View {
   private func shortcut(_ title: String, _ symbol: String, _ change: (inout MediaQuery) -> Void)
     -> some View
   {
-    var query = MediaQuery(library: library, sort: space.section == .photos ? .newest : .title)
+    var query = MediaQuery(library: library)
     change(&query)
-    return NavigationLink(value: MediaGroup(title: title, request: space.acrossPhotos(query))) {
+    return NavigationLink(value: MediaGroup(title: title, request: query)) {
       Label(title, systemImage: symbol).font(.subheadline.weight(.medium))
         .padding(.horizontal, 14).frame(minHeight: 44).background(MusicUI.panel, in: .capsule)
     }.buttonStyle(.plain)
@@ -43,6 +43,7 @@ struct MediaShortcuts: View {
 struct MediaIndexView: View {
   let space: MediaSpace
   let request: MediaQuery
+  let artwork: MediaArtwork
   let search: Bool
   let apply: (MediaQuery) -> Void
   @State private var selection: Facet?
@@ -51,12 +52,10 @@ struct MediaIndexView: View {
   private enum Facet: String {
     case years = "Years"
     case genres = "Genres"
-    case folders = "Folders"
   }
 
   private var facets: [Facet] {
     var result: [Facet] = []
-    if space.section == .photos { result.append(.folders) }
     if space.index?.years.isEmpty == false { result.append(.years) }
     if space.index?.genres.isEmpty == false { result.append(.genres) }
     return result
@@ -68,8 +67,8 @@ struct MediaIndexView: View {
     LazyVStack(alignment: .leading, spacing: 16) {
       if search {
         if space.section == .photos {
-          Text("Search names across all photo libraries").foregroundStyle(.secondary)
-          FolderLinks(space: space, parent: nil, search: "")
+          Text("Search photos and folders across all libraries").foregroundStyle(.secondary)
+          FolderLinks(space: space, artwork: artwork)
         } else if let index = space.index, !index.genres.isEmpty {
           Text("Search by genre").font(.headline)
           genres(index)
@@ -82,9 +81,7 @@ struct MediaIndexView: View {
             ForEach(options, id: \.self) { Text($0.rawValue).tag($0) }
           }.pickerStyle(.segmented)
         }
-        if active == .folders {
-          FolderLinks(space: space, parent: request.library.id)
-        } else if let index = space.index {
+        if let index = space.index {
           if active == .genres {
             genres(index)
           } else if active == .years {
@@ -96,7 +93,7 @@ struct MediaIndexView: View {
                 ]) {
                   ForEach(decade.years, id: \.self) { year in
                     let query = MediaQuery(library: request.library, sort: .released, year: year)
-                    NavigationLink(value: MediaGroup(title: String(year), request: query)) {
+                    NavigationLink(value: MediaGroup(title: String(year), request: space.acrossPhotos(query))) {
                       Text(String(year)).font(.subheadline.weight(.semibold).monospacedDigit())
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(MusicUI.tint.opacity(0.12), in: .rect(cornerRadius: 12))
@@ -105,6 +102,9 @@ struct MediaIndexView: View {
                 }
               }
             }
+          } else if space.section == .photos {
+            ContentUnavailableView("No years available", systemImage: "calendar",
+              description: Text("Jellyfin hasn’t indexed any years for these photos."))
           } else {
             ContentUnavailableView(
               "No dates or genres", systemImage: "calendar",
@@ -112,10 +112,14 @@ struct MediaIndexView: View {
           }
         }
       }
-      if space.indexFailed {
-        RetryNotice(message: "Couldn’t load dates and genres.") { Task { await space.loadIndex() } }
-      } else if space.index == nil, active != .folders {
-        MusicSkeleton().frame(height: 46)
+      if !search || space.section != .photos {
+        if space.indexFailed {
+          RetryNotice(message: space.section == .photos ? "Couldn’t load years." : "Couldn’t load dates and genres.") {
+            Task { await space.loadIndex() }
+          }
+        } else if space.index == nil {
+          MusicSkeleton().frame(height: 46)
+        }
       }
     }
     .musicPagePadding().padding(.bottom, 20)
@@ -149,69 +153,5 @@ struct MediaIndexView: View {
         .foregroundStyle(.secondary)
     }.padding(.horizontal, 12).frame(minHeight: 48).background(
       MusicUI.panel, in: .rect(cornerRadius: 12))
-  }
-}
-
-struct FolderLinks: View {
-  let space: MediaSpace
-  let parent: String?
-  var search: String?
-  @State private var result: (query: Query, matches: [MediaFolder])?
-
-  var body: some View {
-    Group {
-      if space.folderError {
-        RetryNotice(message: "Couldn’t refresh folders.") { Task { await space.loadFolders() } }
-      }
-      if let folders = space.folders {
-        if let search, !search.isEmpty {
-          let query = Query(term: search, tree: folders.id)
-          LazyVStack(alignment: .leading, spacing: 8) {
-            if let result, result.query == query { rows(folders, entries: result.matches) }
-          }.task(id: query) {
-            guard let matches = try? await folders.matching(search), !Task.isCancelled else { return }
-            result = (query, matches)
-          }
-        } else {
-          rows(folders, entries: parent.map { folders.children(of: $0) }
-            ?? space.libraries.flatMap { folders.children(of: $0.id) })
-        }
-      } else if !space.folderError {
-        MusicSkeleton().frame(height: 48)
-      }
-    }
-    .task(id: space.folderRevision) { await space.loadFolders() }
-  }
-
-  private struct Query: Equatable {
-    let term: String
-    let tree: UUID
-  }
-
-  private func rows(_ folders: PhotoFolders, entries: [MediaFolder]) -> some View {
-    Group {
-      if !entries.isEmpty {
-        if search != nil { Text("Folders").font(.headline) }
-        ForEach(entries) { folder in
-          let query = MediaQuery(library: folder.library, folder: folder, sort: .newest)
-          NavigationLink(value: MediaGroup(title: folder.name, request: query)) {
-            HStack(spacing: 12) {
-              Image(systemName: "folder.fill").foregroundStyle(MusicUI.tint)
-              VStack(alignment: .leading, spacing: 2) {
-                Text(folder.name).font(.body.weight(.medium)).lineLimit(2)
-                if search != nil {
-                  Text(folders.path(to: folder)).font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(2).truncationMode(.middle)
-                }
-              }
-              Spacer()
-              Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
-            }.frame(minHeight: 48).contentShape(.rect)
-          }.buttonStyle(.plain).accessibilityIdentifier("media-folder-" + folder.id)
-        }
-      } else if parent == space.selected?.id {
-        Text("No subfolders in this library").foregroundStyle(.secondary)
-      }
-    }
   }
 }

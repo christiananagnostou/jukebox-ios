@@ -98,11 +98,78 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["home-customize"].waitForExistence(timeout: 4))
   }
 
+  @MainActor func testPhotoDashboardPinsFoldersAndOffersAnExplicitImport() async throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    openCollection("Photos", app: app)
+    let add = app.buttons["photo-add"]
+    XCTAssertTrue(add.waitForExistence(timeout: 6))
+    add.tap()
+    XCTAssertTrue(app.buttons["photo-choose-folder"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["photo-choose-items"].exists)
+    XCTAssertTrue(app.buttons["photo-copy"].exists)
+    XCTAssertFalse(app.buttons["photo-copy"].isEnabled)
+    app.buttons["photo-close"].tap()
+
+    let folders = app.buttons["photo-show-folders"]
+    XCTAssertTrue(folders.waitForExistence(timeout: 5))
+    folders.tap()
+    let trips = app.buttons["media-folder-trips"]
+    let coast = app.buttons["media-folder-shore"]
+    XCTAssertTrue(trips.waitForExistence(timeout: 4))
+    trips.tap()
+    XCTAssertTrue(coast.waitForExistence(timeout: 4))
+    coast.tap()
+    let pin = app.buttons["photo-pin-shore"]
+    XCTAssertTrue(pin.waitForExistence(timeout: 4))
+    pin.tap()
+    XCTAssertTrue(hasValue("Pinned", in: pin))
+    edgeBack(app, returningTo: coast)
+    edgeBack(app, returningTo: trips)
+    app.buttons["photo-tab-years"].tap()
+    let year = app.buttons["media-year-1998"]
+    XCTAssertTrue(year.waitForExistence(timeout: 5))
+    year.tap()
+    XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["media-item-sea"].exists)
+    app.tabBars.buttons["Home"].tap()
+    XCTAssertTrue(coast.waitForExistence(timeout: 5))
+    coast.tap()
+    XCTAssertTrue(pin.waitForExistence(timeout: 4))
+    XCTAssertTrue(hasValue("Pinned", in: pin))
+    pin.tap()
+    XCTAssertTrue(hasValue("Not pinned", in: pin))
+    edgeBack(app, returningTo: folders)
+    app.buttons["photo-show-all"].tap()
+    XCTAssertTrue(app.buttons["media-item-sea"].waitForExistence(timeout: 5))
+    app.tabBars.buttons["Search"].tap()
+    let field = app.textFields["global-search-field"]
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    try await enterText("print\n", into: field, in: app, expecting: "print")
+    XCTAssertTrue(app.buttons["media-folder-paper"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["media-folder-trips"].exists)
+  }
+
   @MainActor func testPhotoPagingAndGamesFolderChoice() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
     openCollection("Photos", app: app)
+    let all = app.buttons["photo-show-all"]
+    XCTAssertTrue(all.waitForExistence(timeout: 6))
+    all.tap()
+    XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 5))
     let photo = app.buttons["media-item-sea"]
     XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let screen = app.frame
+    for name in ["all", "folders", "years"] {
+      let tab = app.buttons["photo-tab-" + name]
+      let bounds = tab.frame
+      XCTAssertTrue(tab.isHittable && screen.contains(bounds))
+      let samples = try stride(from: bounds.minX + 6, to: bounds.maxX - 6, by: 2).map {
+        try screenColor(image, screen: screen, xOffset: $0, y: bounds.midY)[1]
+      }
+      XCTAssertGreaterThan(samples.max() ?? 0, 75, "Missing visible text for " + name)
+    }
     capture("photo-grid", app: app)
     photo.tap()
     XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))
@@ -132,10 +199,7 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
     XCTAssertFalse(app.buttons["media-library"].exists)
-    app.tabBars.buttons["Library"].tap()
-    let library = app.buttons["media-library"]
-    XCTAssertTrue(library.waitForExistence(timeout: 4))
-    chooseMediaLayout("Folders and years", in: app)
+    app.buttons["photo-tab-folders"].tap()
     let trips = app.buttons["media-folder-trips"]
     XCTAssertTrue(trips.waitForExistence(timeout: 5))
     trips.tap()
@@ -146,9 +210,7 @@ extension JukeboxUITests {
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
     edgeBack(app, returningTo: coast)
     edgeBack(app, returningTo: trips)
-    chooseMediaLayout("Grid", in: app)
-    library.tap()
-    let scans = app.buttons["Scans"].firstMatch
+    let scans = app.buttons["media-folder-scans"]
     XCTAssertTrue(scans.waitForExistence(timeout: 3))
     scans.tap()
     XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 4))

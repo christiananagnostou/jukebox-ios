@@ -345,7 +345,7 @@ struct PhotoSequence: Sendable {
     items.append(contentsOf: additions)
     if section == .photos { photos.append(additions) }
     combined = cursor
-    nextOffset = result.next
+    nextOffset = request.sort == .random ? nil : result.next
     total = result.total
     needsRefresh = false
     phase = .ready

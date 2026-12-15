@@ -1,10 +1,23 @@
 import Foundation
 
+enum PhotoTab: String, CaseIterable, Identifiable {
+  case all = "All"
+  case folders = "Folders"
+  case years = "Years"
+
+  var id: Self { self }
+}
+
 struct MediaFolder: Identifiable, Hashable, Sendable {
   let id: String
   let name: String
   let parentID: String?
   let library: MediaLibrary
+  var imageTag: String?
+
+  static func root(_ library: MediaLibrary) -> Self {
+    Self(id: library.id, name: library.title, parentID: nil, library: library)
+  }
 }
 
 struct PhotoFolders: Sendable {
@@ -42,16 +55,23 @@ struct PhotoFolders: Sendable {
     return PhotoFolders(entries)
   }
 
-  @concurrent func matching(_ term: String) async throws -> [MediaFolder] {
-    try entries.filter {
+  @concurrent func matching(_ term: String, in roots: [MediaLibrary] = []) async throws -> [MediaFolder] {
+    try (roots.map(MediaFolder.root) + entries).filter {
       try Task.checkCancellation()
       return $0.name.localizedStandardContains(term)
+    }
+  }
+
+  func pinned(_ ids: [String], in roots: [MediaLibrary]) -> [MediaFolder] {
+    ids.compactMap { id in
+      parents[id] ?? roots.first(where: { $0.id == id }).map(MediaFolder.root)
     }
   }
 
   func children(of id: String) -> [MediaFolder] { children[id] ?? [] }
 
   func path(to folder: MediaFolder) -> String {
+    if folder.id == folder.library.id { return "" }
     var names = [String]()
     var seen: Set<String> = [folder.id]
     var parent = folder.parentID

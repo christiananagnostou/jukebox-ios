@@ -188,6 +188,16 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 4))
     XCTAssertTrue(mini.waitForNonExistence(timeout: 3))
     let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    middle.press(
+      forDuration: 0.06, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 38)),
+      withVelocity: .slow, thenHoldForDuration: 0.25)
+    XCTAssertTrue(app.buttons["Share photo"].isHittable)
+    middle.doubleTap()
+    middle.press(
+      forDuration: 0.06, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 190)),
+      withVelocity: .fast, thenHoldForDuration: 0)
+    XCTAssertTrue(app.buttons["Share photo"].isHittable)
+    middle.doubleTap()
     middle.tap()
     XCTAssertTrue(app.buttons["Share photo"].waitForNonExistence(timeout: 5))
     app.swipeLeft()

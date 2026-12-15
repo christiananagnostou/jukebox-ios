@@ -3,6 +3,10 @@
   import PDFKit
   import SwiftUI
 
+  struct DisconnectedFixture: HTTPTransport {
+    func send(_ request: URLRequest) throws -> HTTPReply { throw URLError(.notConnectedToInternet) }
+  }
+
   extension FixtureCatalog {
     static func savePausedAlbum(in storage: LibraryStorage) async throws {
       let listener = Connection(
@@ -15,6 +19,29 @@
     }
   }
 
+  private struct AlbumDownloadPreview: View {
+    @State private var store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    var body: some View {
+      NavigationStack {
+        GeometryReader { canvas in
+          if let content = store.browser?.detail(CatalogFixtures.album(0)) {
+            CatalogAlbumView(
+              store: store, content: content, canvas: canvas.frame(in: .global),
+              open: { _ in }, find: { _, _ in })
+          }
+        }
+      }.tint(MusicUI.tint).task {
+        await store.enterFixture(
+          service: FixtureCatalog(
+            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+            singleLibrary: true))
+        await store.browser?.loadLibraries()
+      }
+    }
+  }
+  #Preview("Album download — The quiet hours") { AlbumDownloadPreview() }
   private struct CatalogPreview: View {
     var opening = false
     @State private var store = PlayerStore(

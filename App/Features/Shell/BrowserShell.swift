@@ -16,6 +16,7 @@ private struct ShellMenuIdentity: Hashable {
 }
 
 private enum BrowseRoute: Hashable {
+  case downloads
   case item(MusicItem)
   case scopedItem(CatalogResultRoute)
   case artistCatalog(CatalogResultRoute, MusicCategory)
@@ -26,7 +27,7 @@ private enum BrowseRoute: Hashable {
     switch self {
     case .item(let item): item.kind == "MusicAlbum" || item.kind == "MusicArtist"
     case .scopedItem(let route): route.item.kind == "MusicAlbum" || route.item.kind == "MusicArtist"
-    case .artistCatalog, .playlist: true
+    case .artistCatalog, .playlist, .downloads: true
     case .genre: false
     }
   }
@@ -82,7 +83,39 @@ struct BrowserShell: View {
     _playerDock = State(initialValue: playerDock)
   }
 
-  var body: some View {
+  private var shellContent: some View {
+    Group {
+      if store.isOffline, let downloads = store.downloads {
+        NavigationStack {
+          DownloadsView(store: store, downloads: downloads)
+            .toolbar {
+              if hiddenPlayer != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                  Button("Show player", systemImage: "waveform") {
+                    hiddenPlayer = nil
+                    playerDock = nil
+                  }
+                }
+              }
+              MusicHeaderActions(
+                store: store, browser: nil, context: menuIdentity,
+                isCurrent: { store.isOffline && store.browser === browser }, shellSheet: $shellSheet)
+            }
+        }
+        .modifier(PlaybackInset(player: player))
+      } else {
+        tabs
+      }
+    }
+    .playlistActions(store: store)
+    .musicTextMotion(allowed: shellSheet == nil)
+    .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
+    .onChange(of: mode, initial: true) { _, next in
+      if !store.isOffline { prepareCollection(next) }
+    }
+    .task(id: mode) { if !store.isOffline { await browser.start() } }
+  }
+  private var tabs: some View {
     GeometryReader { shell in
       let bounds = shell.frame(in: .global)
       let safe = shell.safeAreaInsets
@@ -140,11 +173,9 @@ struct BrowserShell: View {
       }
       .tabViewStyle(.tabBarOnly)
     }
-    .playlistActions(store: store)
-    .musicTextMotion(allowed: shellSheet == nil)
-    .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
-    .onChange(of: mode, initial: true) { _, next in prepareCollection(next) }
-    .task(id: mode) { await browser.start() }
+  }
+  var body: some View {
+    shellContent
     .onReceive(NotificationCenter.default.publisher(for: ProfilingRun.browseNotification)) { _ in
       guard ProfilingRun.isEnabled, store.isFixture else { return }
       Task { await profilingBrowse() }
@@ -185,7 +216,7 @@ struct BrowserShell: View {
     .sheet(isPresented: $store.showPlayer) {
       PlayerScreen(
         store: store,
-        related: { item, origin in related(item, origin: origin) }
+        related: store.isOffline ? nil : { item, origin in related(item, origin: origin) }
       )
       .playlistActions(store: store)
       .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
@@ -375,6 +406,13 @@ struct BrowserShell: View {
         }.accessibilityIdentifier("home-customize")
       }.sharedBackgroundVisibility(background)
     }
+    if mode == .music, tab == .library, store.downloads != nil {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button { if menuIdentity == context { append(.downloads) } } label: {
+          MusicUtilityLabel(title: "Downloads", symbol: "arrow.down.circle")
+        }.accessibilityIdentifier("music-downloads")
+      }.sharedBackgroundVisibility(background)
+    }
     if mode == .collection(.photos), tab != .search, let photos = spaces[.photos], photos.phase == .ready {
       ToolbarItem(placement: .topBarTrailing) {
         PhotoImportButton(space: photos)
@@ -395,6 +433,10 @@ struct BrowserShell: View {
     let sourceScope = browser.scope
     Group {
       switch route {
+      case .downloads:
+        if let downloads = store.downloads {
+          DownloadsView(store: store, downloads: downloads)
+        }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
           GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, open: open)

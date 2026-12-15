@@ -410,6 +410,8 @@ extension JukeboxUITests {
     XCTAssertEqual(play.label, "Play album")
     let title = app.staticTexts["mini-title"].label
     actions.tap()
+    XCTAssertTrue(app.buttons["Play next"].waitForExistence(timeout: 3))
+    capture("album-actions", app: app, screen: true)
     app.buttons["Play next"].tap()
     XCTAssertEqual(app.staticTexts["mini-title"].label, title)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play", "Enqueue preserves explicit pause")

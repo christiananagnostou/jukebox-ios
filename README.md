@@ -6,7 +6,11 @@ Use the menu in the upper left of **Home**, **Search** or **Library** to switch 
 
 Tap the mini player or swipe up for Now Playing. Swipe to either side to keep just the artwork and Play/Pause. Tap the artwork or swipe inward to expand it. Swipe down to pause and hide the player. **Show player** in the media menu brings it back. A long press also opens player controls.
 
-In Now Playing, choose **… → Save audio to Files** to download an original song if your Jellyfin account allows it. Choose **On My iPhone** or **On My iPad** to keep a local copy you can open from Files offline. Jukebox still streams its queue from Jellyfin.
+Choose **… → Download song**, **Download album** or **Download playlist**. In Music, open **Library → Downloads** (the down arrow) to see progress, pause, resume or listen. Jukebox uses the saved audio first, even when you have a connection. When your server is unreachable at launch, Downloads opens for your saved account. Tap **Reconnect** when your server is back.
+
+Downloads use your account’s Jellyfin download permission and the original audio, up to 512 MB per song, in formats your device can play. Keep Jukebox open while downloading. After an interruption, resume to fetch just the missing songs. A playlist keeps the order and repeats it had when you downloaded it. Swipe left to remove a download. Shared songs stay until their last download is removed. Signing out or removing a connection clears its downloads from this device.
+
+For a separate copy of a song outside Jukebox, choose **… → Save audio to Files** in Now Playing.
 
 In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use the overview to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
 

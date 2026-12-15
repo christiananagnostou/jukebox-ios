@@ -133,9 +133,16 @@ import SwiftUI
       #endif
     }
     #if DEBUG
-      let startup = transport.startup(
+      let startup: Startup = transport.startup(
         normal: configuredStartup,
-        isolated: { (LibraryStorage(), UUID().uuidString, MemoryVault() as any TokenVault, false) })
+        isolated: {
+          if case .interactive(let run) = transport, args.contains("--download-library") {
+            let folder = FileManager.default.temporaryDirectory
+              .appendingPathComponent("download-test-" + run.uuidString, isDirectory: true)
+            return diskStartup(folder, vault: MemoryVault())
+          }
+          return (LibraryStorage(), UUID().uuidString, MemoryVault(), false)
+        })
     #else
       let startup = configuredStartup()
     #endif
@@ -170,7 +177,10 @@ import SwiftUI
     vaultForAcceptance = vault
     let accountFixture: (any HTTPTransport)?
     #if DEBUG
-      if case .interactive = transport, args.contains("--quick-connect-fixture") {
+      if case .interactive = transport, args.contains("--disconnected") {
+        disconnectOnTap = nil
+        accountFixture = DisconnectedFixture()
+      } else if case .interactive = transport, args.contains("--quick-connect-fixture") {
         let reconnect =
           args.contains("--offline-first-reconnect") ? AsyncStream<Void>.makeStream() : nil
         disconnectOnTap = reconnect?.continuation
@@ -271,7 +281,15 @@ import SwiftUI
               #if LIVE_MUSIC_ACCEPTANCE && AUDIO_CLOCK_ACCEPTANCE
                 if queueMeasurement != nil { return }
               #endif
-              if arguments.contains("--quick-connect-fixture") {
+              if arguments.contains("--disconnected") {
+                if let server = try? ServerAddress("https://fixture.invalid") {
+                  let account = Connection(
+                    server: server, userID: "invented-listener", username: "Demo listener")
+                  try? await storageForAcceptance.saveConnections([account])
+                  try? await vaultForAcceptance.write("invented", account: account.id)
+                }
+                await store.bootstrap()
+              } else if arguments.contains("--quick-connect-fixture") {
                 let useSaved = arguments.contains("--example-saved-connections")
                 if useSaved {
                   try? await QuickConnectFixtureHTTP.saveExampleConnections(

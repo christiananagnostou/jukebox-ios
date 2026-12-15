@@ -5,6 +5,12 @@
 	};
 	objectVersion = 56;
 	objects = {
+DA71AEC59872A3E8E885BF9E = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Library/DownloadsView.swift"; sourceTree = "<group>"; };
+85F0AE3F78CE43BAEFF4E863 = { isa = PBXBuildFile; fileRef = DA71AEC59872A3E8E885BF9E; };
+2684273C5B4C4B5C4AA8D179 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Persistence/MusicDownloadStorage.swift"; sourceTree = "<group>"; };
+E23BC6EBF2C8DE4A0BC875C2 = { isa = PBXBuildFile; fileRef = 2684273C5B4C4B5C4AA8D179; };
+2E8749AB2AE49BB754CEF6E7 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/JukeboxCore/Playback/MusicDownloads.swift"; sourceTree = "<group>"; };
+DD8B0B286DC26607B319D2BF = { isa = PBXBuildFile; fileRef = 2E8749AB2AE49BB754CEF6E7; };
 EFB265D0C1C0368E3DF5814B = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Player/SaveSongSheet.swift"; sourceTree = "<group>"; };
 8FF3DB81E8EEB7D6E1DFF74B = { isa = PBXBuildFile; fileRef = EFB265D0C1C0368E3DF5814B; };
 17D043B3CFFFB2FCED00DF12 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Features/Player/MiniPlayer.swift"; sourceTree = "<group>"; };
@@ -348,6 +354,9 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 		AD936FCBED631FA67E05C3EA = {
 			isa = PBXGroup;
 			children = (
+				DA71AEC59872A3E8E885BF9E,
+				2684273C5B4C4B5C4AA8D179,
+				2E8749AB2AE49BB754CEF6E7,
 				EFB265D0C1C0368E3DF5814B,
 				17D043B3CFFFB2FCED00DF12,
 				32C5F324E4C5FB003632D62B,
@@ -601,6 +610,9 @@ CD563B61596CB519C19361B7 = { isa = PBXFileReference; lastKnownFileType = sourcec
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				85F0AE3F78CE43BAEFF4E863,
+				E23BC6EBF2C8DE4A0BC875C2,
+				DD8B0B286DC26607B319D2BF,
 				8FF3DB81E8EEB7D6E1DFF74B,
 				7229B735113702E452E9E1BF,
 				0CA63856C99B33FDABB3F9D3,

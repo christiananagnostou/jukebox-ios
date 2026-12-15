@@ -345,7 +345,7 @@ struct ConnectionDetails: View {
           Button("Cancel", role: .cancel) {}
         } message: {
           Text(
-            "This removes the saved sign-in, queue, and preferences for \(connection.username) at \(connection.server.url.absoluteString) from this device. Your Jellyfin account and music stay on the server."
+            "This removes the saved sign-in, downloads, queue, and preferences for \(connection.username) at \(connection.server.url.absoluteString) from this device. Your Jellyfin account and music stay on the server."
           )
         }
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

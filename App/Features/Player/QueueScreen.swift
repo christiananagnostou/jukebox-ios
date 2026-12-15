@@ -144,7 +144,7 @@ struct QueueScreen: View {
         }.accessibilityIdentifier("queue-current")
       }
     }
-    if !store.hasRemainingQueue, let library = contents.library {
+    if !store.isOffline, !store.hasRemainingQueue, let library = contents.library {
       ToolbarItem(placement: .secondaryAction) {
         Button("Save to playlist", systemImage: "music.note.list") {
           guard contents.id == store.queueContents.id else { return }
@@ -235,6 +235,11 @@ struct QueueSong: View {
     .buttonStyle(MusicButtonStyle(radius: 13))
     .accessibilityValue(current ? store.phase.accessibilityDescription : "Queued")
     .contextMenu {
+      if let origin = store.playbackOrigin(library: entry.libraryID) {
+        DownloadAction(store: store, song: entry.track, origin: origin) {
+          store.queueContents.entries.contains { $0.id == entry.id }
+        }
+      }
       if !current {
         Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
           store.moveNext(entry.id)

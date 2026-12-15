@@ -144,15 +144,16 @@ struct DownloadsView: View {
     .navigationTitle("Downloads")
     .navigationBarTitleDisplayMode(.inline)
     .searchable(text: $search, prompt: "Search downloads")
-    .confirmationDialog(
-      "Remove this download?",
+    .alert(
+      "Remove download?",
       isPresented: Binding(
         get: { removing != nil }, set: { if !$0 { removing = nil } }),
-      titleVisibility: .visible, presenting: removing
+      presenting: removing
     ) { group in
-      Button("Remove download", role: .destructive) { Task { await downloads.remove(group.id) } }
+      Button("Remove", role: .destructive) { Task { await downloads.remove(group.id) } }
+      Button("Cancel", role: .cancel) {}
     } message: { group in
-      Text("“\(group.title)” stays on Jellyfin. Songs in other downloads stay on this device.")
+      Text("“\(group.title)” stays on Jellyfin. Other downloads won’t change.")
     }
   }
 
@@ -189,14 +190,18 @@ struct DownloadsView: View {
             controls(group)
           }
           .swipeActions(allowsFullSwipe: false) {
-            Button("Remove download", systemImage: "trash", role: .destructive) { removing = group }
+            removeAction(group).buttonStyle(.automatic)
           }
           .contextMenu {
-            Button("Remove download", systemImage: "trash", role: .destructive) { removing = group }
+            removeAction(group)
           }
         }
       }
     }
+  }
+
+  private func removeAction(_ group: DownloadCollection) -> some View {
+    Button("Remove download", systemImage: "trash", role: .destructive) { removing = group }
   }
 
   private func row(_ group: DownloadCollection) -> some View {
@@ -313,3 +318,43 @@ private struct DownloadTracksView: View {
     .searchable(text: $query, prompt: "Find a song or artist")
   }
 }
+
+#if DEBUG
+  private extension DownloadsView {
+    init(previewing group: DownloadCollection, store: PlayerStore, downloads: MusicDownloads) {
+      self.init(store: store, downloads: downloads)
+      _removing = State(initialValue: group)
+    }
+  }
+
+  #Preview("Downloads — remove one song with the player paused") {
+    @Previewable @State var directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    @Previewable @State var store: PlayerStore?
+    NavigationStack {
+      if let store, let downloads = store.downloads, let song = downloads.collections.first,
+        downloads.activity[song.id] == .ready
+      {
+        DownloadsView(previewing: song, store: store, downloads: downloads)
+          .modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
+      }
+    }
+    .tint(MusicUI.tint)
+    .task {
+      guard let storage = try? LibraryStorage(directory: directory) else { return }
+      try? await FixtureCatalog.savePausedAlbum(in: storage)
+      let model = PlayerStore(
+        storage: storage, vault: MemoryVault(),
+        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+      await model.enterFixture(
+        service: FixtureCatalog(
+          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
+      await model.browser?.loadLibraries()
+      guard let song = model.current?.track,
+        let selection = model.playbackSelection([song], library: "fixture-music")
+      else { return }
+      model.download(selection, kind: .song, id: song.id, title: song.title)
+      store = model
+    }
+    .onDisappear { try? FileManager.default.removeItem(at: directory) }
+  }
+#endif

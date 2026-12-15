@@ -29,6 +29,7 @@ OPENING = (
     "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
 )
 BROWSE = (
+    "testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely",
     "testReleaseYearsSharedRangeAllAndArtistExclusion",
     "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
 )

@@ -98,7 +98,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["home-customize"].waitForExistence(timeout: 4))
   }
 
-  @MainActor func testPhotoDashboardPinsFoldersAndOffersAnExplicitImport() throws {
+  @MainActor func testPhotoDashboardPinsFoldersAndOffersAnExplicitImport() async throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
     openCollection("Photos", app: app)
     let add = app.buttons["photo-add"]
@@ -141,6 +141,13 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     app.buttons["photo-show-all"].tap()
     XCTAssertTrue(app.buttons["media-item-sea"].waitForExistence(timeout: 5))
+    app.tabBars.buttons["Search"].tap()
+    let field = app.textFields["global-search-field"]
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    try await enterText("print\n", into: field, in: app, expecting: "print")
+    XCTAssertTrue(app.buttons["media-folder-paper"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["media-folder-trips"].exists)
   }
 
   @MainActor func testPhotoPagingAndGamesFolderChoice() throws {

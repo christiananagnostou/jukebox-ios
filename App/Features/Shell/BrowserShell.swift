@@ -267,7 +267,9 @@ struct BrowserShell: View {
   ) -> some View {
     Group {
       if case .collection(let section) = mode {
-        NavigationStack(path: $groupPaths[page, default: []]) {
+        NavigationStack(path: Binding(
+          get: { groupPaths[page] ?? [] }, set: { groupPaths[page] = $0 }
+        )) {
           Group {
             if section == .games {
               GamesView(model: games, page: page, access: store.mediaStorage,

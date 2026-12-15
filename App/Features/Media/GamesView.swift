@@ -1,37 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-final class GameFolder: Sendable {
-  let url: URL
-  private let scoped: Bool
-
-  init(_ url: URL) {
-    self.url = url
-    scoped = url.startAccessingSecurityScopedResource()
-  }
-
-  deinit {
-    if scoped { url.stopAccessingSecurityScopedResource() }
-  }
-
-  @concurrent static func restore(_ bookmark: Data) async throws -> GameFolder {
-    var stale = false
-    let url = try URL(
-      resolvingBookmarkData: bookmark, options: [.withoutUI],
-      relativeTo: nil, bookmarkDataIsStale: &stale)
-    return GameFolder(url)
-  }
-
-  @concurrent func bookmark() async throws -> Data {
-    try url.bookmarkData(
-      options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
-  }
-}
-
 @MainActor @Observable final class GameCollection {
   enum Phase {
     case opening, empty
-    case ready(GameFolder?, GameDirectory)
+    case ready(PickedFolder?, GameDirectory)
     case disconnected
   }
   private(set) var phase = Phase.opening
@@ -42,11 +15,11 @@ final class GameFolder: Sendable {
   var layout = MediaLayout.grid
   var format: String?
 
-  func open(_ selected: GameFolder? = nil, access: CatalogSnapshotAccess?) {
+  func open(_ selected: PickedFolder? = nil, access: CatalogSnapshotAccess?) {
     operation?.cancel()
     operation = Task {
       do {
-        let folder: GameFolder
+        let folder: PickedFolder
         if let selected {
           folder = selected
         } else if let access, let catalog = try await access.storage.gameCatalog(access) {
@@ -55,7 +28,7 @@ final class GameFolder: Sendable {
           phase = .ready(nil, directory)
           return
         } else if let access, let data = try await access.storage.gamesFolder(access) {
-          folder = try await GameFolder.restore(data)
+          folder = try await PickedFolder.restore(data)
         } else {
           if !Task.isCancelled {
             reset()
@@ -175,7 +148,7 @@ struct GamesView: View {
           if sample,
             let folder = Bundle.main.resourceURL?.appending(path: "Fixtures/Sample collection")
           {
-            Button("Browse sample folder") { model.open(GameFolder(folder), access: nil) }
+            Button("Browse sample folder") { model.open(PickedFolder(folder), access: nil) }
               .accessibilityIdentifier("games-sample")
           }
           if disconnected { Button("Forget folder", role: .destructive) { model.forget(access) } }
@@ -214,7 +187,7 @@ struct GamesView: View {
     }
     .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
       switch result {
-      case .success(let url): model.open(GameFolder(url), access: access)
+      case .success(let url): model.open(PickedFolder(url), access: access)
       case .failure(let error):
         if (error as NSError).code != NSUserCancelledError {
           model.warning = "Couldn’t open this folder."

@@ -8,6 +8,7 @@ struct MediaLibraryScreen: View {
   let focused: FocusState<Bool>.Binding
   let showLibrary: () -> Void
   @Binding var route: Route?
+  @State private var addingPhotos = false
 
   struct Route: Hashable {
     let item: LibraryMedia
@@ -67,6 +68,17 @@ struct MediaLibraryScreen: View {
     }
     .background(MusicUI.canvas)
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if space.section == .photos, page != .search, space.phase == .ready {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Add photos", systemImage: "plus") { addingPhotos = true }
+            .accessibilityIdentifier("photo-add")
+        }
+      }
+    }
+    .sheet(isPresented: $addingPhotos) {
+      PhotoImportSheet(space: space)
+    }
     .task { await space.open() }
     .onChange(of: space.selected) { route = nil }
     .navigationDestination(item: $route) { target in
@@ -117,16 +129,14 @@ private struct MediaGroupView<Detail: View>: View {
   var body: some View {
     ScrollView {
       if let folder = group.request.folder {
-        LazyVStack(alignment: .leading, spacing: 8) {
-          FolderLinks(space: space, parent: folder.id)
-        }.musicPagePadding()
+        FolderLinks(space: space, artwork: artwork, parent: folder.id).musicPagePadding()
       }
       if let feed {
         if case .failed(let message) = feed.phase {
           RetryNotice(message: message) { Task { await feed.retry() } }
         } else if feed.phase == .opening && feed.items.isEmpty {
           MediaPlaceholders(section: space.section, page: .library, layout: .grid)
-        } else if feed.items.isEmpty {
+        } else if feed.items.isEmpty && !hasChildren {
           ContentUnavailableView("No matches", systemImage: space.section.symbol)
         }
         MediaGrid(section: space.section, layout: .grid) {
@@ -142,6 +152,13 @@ private struct MediaGroupView<Detail: View>: View {
       }
     }
     .navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if let folder = group.request.folder {
+        ToolbarItem(placement: .topBarTrailing) {
+          PhotoFolderPin(space: space, folder: folder)
+        }
+      }
+    }
     .task(id: MediaLoad(request: group.request, refresh: feed?.refreshToken ?? 0)) {
       let source = feed ?? space.groupBrowser(for: group.request.library)
       if feed == nil { feed = source }
@@ -150,6 +167,11 @@ private struct MediaGroupView<Detail: View>: View {
     .navigationDestination(item: $selected) { item in
       if let feed { detail(item, feed) }
     }
+  }
+
+  private var hasChildren: Bool {
+    guard let folder = group.request.folder else { return false }
+    return space.folders?.children(of: folder.id).isEmpty == false
   }
 }
 

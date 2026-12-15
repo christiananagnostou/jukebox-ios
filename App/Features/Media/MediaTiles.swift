@@ -152,10 +152,10 @@ struct MediaPlaceholders: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       if page == .home {
-        MusicSkeleton().frame(width: 138, height: 22).padding(.vertical, 11)
         if section == .photos {
-          MusicSkeleton(radius: 18).aspectRatio(1.62, contentMode: .fit)
+          PhotoHighlightPlaceholder()
         } else {
+          MusicSkeleton().frame(width: 138, height: 22).padding(.vertical, 11)
           MusicSkeleton(radius: 18).frame(height: 194)
         }
         HStack(spacing: 12) {

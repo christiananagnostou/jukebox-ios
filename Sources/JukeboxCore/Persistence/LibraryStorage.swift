@@ -225,6 +225,8 @@ actor LibraryStorage {
       let position: Double
     }
     var folder: Data?
+    var photoDestination: Data?
+    var pinnedFolders: [String]?
     var places: [Place] = []
   }
   private func mediaPath(_ account: String) throws -> URL {
@@ -262,6 +264,29 @@ actor LibraryStorage {
 
   func gamesFolder(_ access: CatalogSnapshotAccess) throws -> Data? {
     try mediaPreferences(access).folder
+  }
+  func photoDestination(_ access: CatalogSnapshotAccess) throws -> Data? {
+    try mediaPreferences(access).photoDestination
+  }
+
+  func savePhotoDestination(_ data: Data?, access: CatalogSnapshotAccess) throws {
+    guard (data?.count ?? 0) <= 32_000 else { throw ClientError.invalidResponse }
+    var preferences = try mediaPreferences(access)
+    preferences.photoDestination = data
+    try write(preferences, to: mediaPath(access.account))
+  }
+
+  func pinnedFolders(_ access: CatalogSnapshotAccess) throws -> [String] {
+    try mediaPreferences(access).pinnedFolders ?? []
+  }
+
+  func savePinnedFolders(_ ids: [String], access: CatalogSnapshotAccess) throws {
+    guard ids.allSatisfy(JellyfinID.valid), ids.count <= 100 else {
+      throw ClientError.invalidResponse
+    }
+    var preferences = try mediaPreferences(access)
+    preferences.pinnedFolders = ids
+    try write(preferences, to: mediaPath(access.account))
   }
   func saveGamesFolder(_ data: Data?, access: CatalogSnapshotAccess) throws {
     guard (data?.count ?? 0) <= 128_000 else { throw ClientError.invalidResponse }

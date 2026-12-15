@@ -298,7 +298,7 @@ import XCTest
     XCTAssertEqual(games.map(\.bytes), [2, 2])
   }
 
-  func testReadingPositionAndGameBookmarksAreAccountScopedAndErased() async throws {
+  func testMediaPositionsPinsAndFolderBookmarksAreAccountScopedAndErased() async throws {
     let storage = LibraryStorage()
     let account = String(repeating: "a", count: 64)
     let other = String(repeating: "b", count: 64)
@@ -309,6 +309,14 @@ import XCTest
     let access = await scope(account)
     try await storage.saveMediaPosition(42.25, item: "movie", access: access)
     try await storage.saveGamesFolder(Data([3]), access: access)
+    try await storage.savePhotoDestination(Data([4]), access: access)
+    try await storage.savePinnedFolders(["shore"], access: access)
+    let original = try await storage.photoDestination(access)
+    XCTAssertEqual(original, Data([4]))
+    let separatePhoto = try await storage.photoDestination(scope(other))
+    let separatePins = try await storage.pinnedFolders(scope(other))
+    XCTAssertNil(separatePhoto)
+    XCTAssertTrue(separatePins.isEmpty)
     let reading = try await storage.mediaPosition("movie", access: access)
     XCTAssertEqual(reading, 42.25)
     let separate = try await storage.gamesFolder(scope(other))
@@ -320,6 +328,10 @@ import XCTest
       XCTFail("Old writes must be discarded")
     } catch is CancellationError {}
     let folder = try await storage.gamesFolder(next)
+    let photos = try await storage.photoDestination(next)
+    let pins = try await storage.pinnedFolders(next)
+    XCTAssertNil(photos)
+    XCTAssertTrue(pins.isEmpty)
     let resumed = try await storage.mediaPosition("movie", access: next)
     XCTAssertNil(folder)
     XCTAssertNil(resumed)
@@ -651,16 +663,22 @@ import XCTest
     XCTAssertNil(group.nextOffset)
   }
 
-  func testPhotoRootsShareHomeAndSearchButKeepLibraryAndEditsScoped() async throws {
+  func testPhotoLibrariesCombineEveryTabButKeepFoldersAndEditsScoped() async throws {
     let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
     let space = MediaSpace(section: .photos, service: fixture)
     await space.open()
     let library = try XCTUnwrap(space.request(for: .library))
-    let home = try XCTUnwrap(space.homeQuery(.newest))
-    XCTAssertTrue(library.sources.isEmpty)
-    XCTAssertEqual(home.sources.count, 2)
-    await space.shelves[.newest]?.prepare(home)
-    XCTAssertEqual(space.homeRows(.newest).map(\.id), ["sea", "print", "light", "sunrise"])
+    XCTAssertEqual(library.sources.count, 2)
+    XCTAssertFalse(space.homeShelves.contains(.newest))
+    for shelf in [MediaShelf.rediscover, .favorites] {
+      let home = try XCTUnwrap(space.homeQuery(shelf))
+      XCTAssertEqual(home.sources.count, 2)
+      await space.shelves[shelf]?.prepare(home)
+    }
+    XCTAssertEqual(Set(space.homeRows(.rediscover).map(\.id)), ["sunrise", "print", "light", "sea"])
+    XCTAssertEqual(space.homeRows(.favorites).map(\.id), ["light"])
+    await space.loadIndex()
+    XCTAssertEqual(space.index?.years, [2025, 2024, 2023, 1998])
     space.searchText = "print"
     await space.search.prepare(try XCTUnwrap(space.request(for: .search)))
     XCTAssertEqual(space.search.items.map(\.id), ["print"])
@@ -668,11 +686,15 @@ import XCTest
     XCTAssertEqual(scan.libraryID, "scans")
     await space.toggle(.favorite, on: scan)
     XCTAssertTrue(space.has(.favorite, on: scan))
-    await space.library.prepare(library)
-    XCTAssertFalse(space.library.items.contains { $0.id == scan.id })
-    var request = home
+    let root = try XCTUnwrap(space.libraries.last)
+    let scoped = space.acrossPhotos(MediaQuery(library: root, folder: .root(root), sort: .newest))
+    XCTAssertTrue(scoped.sources.isEmpty)
+    let group = space.groupBrowser(for: root)
+    await group.prepare(scoped)
+    XCTAssertEqual(group.items.map(\.id), ["print"])
+    var request = library
     request.limit = 1
-    let feed = try XCTUnwrap(space.shelves[.newest])
+    let feed = space.library
     await feed.prepare(request)
     XCTAssertEqual(feed.items.map(\.id), ["sea", "print"])
     let page = try XCTUnwrap(feed.pendingPhotoPage(near: "sea"))
@@ -683,6 +705,84 @@ import XCTest
     XCTAssertEqual(feed.items.map(\.id), ["sea", "print", "light", "sunrise"])
     XCTAssertNil(feed.nextOffset)
     XCTAssertNil(feed.pendingPhotoPage(near: "sunrise"))
+  }
+
+  func testPhotoFolderSearchAndPinningAcrossLibrariesAndRelaunch() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
+    let storage = LibraryStorage()
+    let account = String(repeating: "a", count: 64)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: account, lease: await storage.lease(account: account))
+    let space = MediaSpace(section: .photos, service: fixture, access: access)
+    await space.open()
+    await space.loadFolders()
+    let tree = try XCTUnwrap(space.folders)
+    let roots = try await tree.matching("scans", in: space.libraries)
+    XCTAssertEqual(roots.map(\.id), ["scans"])
+    let matches = try await tree.matching("coast", in: space.libraries)
+    let coast = try XCTUnwrap(matches.first)
+    XCTAssertEqual(tree.path(to: coast), "Camera roll › Trips")
+    await space.togglePin(try XCTUnwrap(roots.first))
+    await space.togglePin(coast)
+    let restored = MediaSpace(section: .photos, service: fixture, access: access)
+    await restored.open()
+    await restored.loadFolders()
+    XCTAssertEqual(restored.pinnedFolders.map(\.id), ["shore", "scans"])
+    await restored.togglePin(coast)
+    XCTAssertEqual(restored.pinnedFolders.map(\.id), ["scans"])
+    XCTAssertTrue(tree.pinned(["gone"], in: restored.libraries).isEmpty)
+  }
+
+  func testPhotoImportKeepsOriginalsAndSkipsIdenticalRetries() async throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appending(component: UUID().uuidString)
+    try fm.createDirectory(at: base, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: base) }
+    let folder = PickedFolder(base)
+    let target = try await folder.makeFolder(named: "Coast")
+    let source = base.appending(component: "photo.jpg")
+    try Data([1, 2]).write(to: source)
+    let first = try await folder.importFile(source, subfolder: "Coast")
+    let again = try await folder.importFile(source, subfolder: "Coast")
+    XCTAssertEqual(first, .copied)
+    XCTAssertEqual(again, .duplicate)
+    try Data([3, 4]).write(to: source)
+    let collision = try await folder.importFile(source, subfolder: "Coast")
+    XCTAssertEqual(collision, .copied)
+    XCTAssertEqual(try Data(contentsOf: target.appending(component: "photo.jpg")), Data([1, 2]))
+    XCTAssertEqual(try Data(contentsOf: target.appending(component: "photo (2).jpg")), Data([3, 4]))
+    XCTAssertEqual(try Data(contentsOf: source), Data([3, 4]))
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: target.path).count, 2)
+  }
+
+  func testPhotoImportRejectsTraversalLinksAndCancellation() async throws {
+    for name in ["", ".", "..", "A/B", "A\\B", "a:b", ".hidden", "trip ", "x\nz"] {
+      XCTAssertFalse(PickedFolder.validName(name))
+    }
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appending(component: UUID().uuidString)
+    try fm.createDirectory(at: base, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: base) }
+    let folder = PickedFolder(base)
+    let source = base.appending(component: "photo.jpg")
+    try Data([1]).write(to: source)
+    let target = try await folder.makeFolder(named: "Album")
+    try fm.createSymbolicLink(at: base.appending(component: "Link"), withDestinationURL: target)
+    for name in ["../Album", "Link"] {
+      do {
+        _ = try await folder.importFile(source, subfolder: name)
+        XCTFail("Refuse indirect destinations")
+      } catch is CocoaError {}
+    }
+    let cancelled = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await folder.importFile(source, subfolder: "Album")
+    }
+    do {
+      _ = try await cancelled.value
+      XCTFail("Cancelled copy succeeded")
+    } catch is CancellationError {}
+    XCTAssertTrue(try fm.contentsOfDirectory(atPath: target.path).isEmpty)
   }
 
   func testScopedYearsFallbackAndPhotoFolderHierarchyUseStockEndpoints() async throws {

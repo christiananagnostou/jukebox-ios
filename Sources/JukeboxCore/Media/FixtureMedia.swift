@@ -17,8 +17,8 @@ extension FixtureCatalog: MediaCatalogServing {
       return [MediaFolder(id: "paper", name: "Paper prints", parentID: library.id, library: library)]
     }
     return [
-      MediaFolder(id: "trips", name: "Trips", parentID: library.id, library: library),
-      MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: library),
+      MediaFolder(id: "trips", name: "Trips", parentID: library.id, library: library, imageTag: "wide"),
+      MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: library, imageTag: "square"),
     ]
   }
 
@@ -114,7 +114,7 @@ extension FixtureCatalog: MediaCatalogServing {
       ]
       if library.id == "scans" {
         items = [
-          LibraryMedia(id: "print", title: "Print study", kind: .photo, imageTag: "portrait")
+          LibraryMedia(id: "print", title: "Print study", kind: .photo, year: 1998, imageTag: "portrait")
         ]
       }
     case .games:

@@ -19,21 +19,24 @@ struct MediaResultsView: View {
   private var discovering: Bool {
     page == .search && request.text.isEmpty && !request.filtered
   }
-  private var showingIndex: Bool { discovering || layout == .index }
+  private var photoLibrary: Bool { page == .library && section == .photos }
+  private var showingIndex: Bool {
+    discovering || (photoLibrary ? space.photoTab != .all : layout == .index)
+  }
   private var section: MediaSection { space.section }
 
   var body: some View {
     ScrollView {
-      if showingIndex {
-        MediaIndexView(space: space, request: request, search: discovering) { query in
+      if photoLibrary && space.photoTab == .folders {
+        FolderLinks(space: space, artwork: artwork).musicPagePadding()
+      } else if showingIndex {
+        MediaIndexView(space: space, request: request, artwork: artwork, search: discovering) { query in
           focused.wrappedValue = false
           space.configure(query, on: page)
         }
       } else {
         if page == .search, section == .photos, !request.text.isEmpty {
-          LazyVStack(alignment: .leading, spacing: 8) {
-            FolderLinks(space: space, parent: nil, search: request.text)
-          }.musicPagePadding()
+          FolderLinks(space: space, artwork: artwork, search: request.text).musicPagePadding()
         }
         results
       }
@@ -52,14 +55,14 @@ struct MediaResultsView: View {
       isEnabled: !showingIndex && (layout == .grid || layout == .wall)
     )
     .sensoryFeedback(.selection, trigger: layout)
-    .scrollPosition(id: $anchor, anchor: .top)
+    .scrollPosition(id: showingIndex ? .constant(nil) : $anchor, anchor: .top)
     .scrollDismissesKeyboard(.interactively)
     .scrollEdgeEffectStyle(.soft, for: .vertical)
     .safeAreaInset(edge: .top, spacing: 0) { header }
     .refreshable {
       await space.open(refresh: true)
       guard space.selected == request.library else { return }
-      if showingIndex { await space.loadIndex() }
+      if showingIndex, !photoLibrary || space.photoTab == .years { await space.loadIndex() }
     }
     .onChange(of: space.searchText) {
       if page == .search { anchor = nil }
@@ -75,20 +78,25 @@ struct MediaResultsView: View {
       }
       if !discovering {
         HStack(spacing: 8) {
-          if page == .library {
+          if photoLibrary {
+            photoTabs
+          } else if page == .library {
             MediaLibraryName(space: space, title: "Library")
           } else {
             Text("Results").font(.headline)
           }
-          if !showingIndex, browser.query == request, let total = browser.total, total > 0 {
+          if !photoLibrary, !showingIndex, browser.query == request, let total = browser.total, total > 0 {
             Text(total.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
               .lineLimit(1)
           }
           Spacer(minLength: 0)
-          HStack(spacing: 0) {
-            if layout != .index, page == .library { options }
-            MediaLayoutControl(layout: $layout, section: section, allowsIndex: page == .library)
-          }.modifier(BrowseControlGlass())
+          if !photoLibrary || !showingIndex {
+            HStack(spacing: 0) {
+              if layout != .index, page == .library { options }
+              MediaLayoutControl(layout: $layout, section: section,
+                allowsIndex: page == .library && !photoLibrary)
+            }.modifier(BrowseControlGlass())
+          }
         }.frame(minHeight: 44)
       }
       if request.filtered && !showingIndex {
@@ -103,6 +111,21 @@ struct MediaResultsView: View {
         }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
       }
     }.musicPagePadding().padding(.bottom, 8)
+  }
+
+  private var photoTabs: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: 2) {
+        ForEach(PhotoTab.allCases) { tab in
+          Button { space.photoTab = tab } label: {
+            MusicChoiceLabel(title: tab.rawValue, selected: tab == space.photoTab)
+          }.buttonStyle(MusicButtonStyle(radius: 8))
+            .accessibilityIdentifier("photo-tab-" + tab.rawValue.lowercased())
+            .accessibilityAddTraits(tab == space.photoTab ? .isSelected : [])
+        }
+      }
+    }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+      .accessibilityLabel("Browse photos")
   }
 
   private func chip(_ name: String, change: @escaping (inout MediaQuery) -> Void) -> some View {
@@ -121,7 +144,9 @@ struct MediaResultsView: View {
     Menu {
       Menu("Sort by", systemImage: "arrow.up.arrow.down") {
         Picker("Sort by", selection: binding(\.sort)) {
-          ForEach(section.sortOptions, id: \.self) { sort in Text(sort.rawValue).tag(sort) }
+          ForEach(section.sortOptions, id: \.self) { sort in
+            Text(section == .photos && sort == .released ? "Date taken" : sort.rawValue).tag(sort)
+          }
         }.pickerStyle(.inline)
       }
       Toggle("Favorites only", systemImage: "heart", isOn: binding(\.favorites))
@@ -177,11 +202,10 @@ struct MediaResultsView: View {
           Button("Clear filters") { clearFilters() }
         }
       } else if page == .search {
-        if section != .photos
-          || space.folders?.entries.contains(where: {
-            $0.name.localizedStandardContains(request.text)
-          }) != true
-        {
+        if section == .photos {
+          Text("No matching photos or videos").font(.subheadline).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity).padding(.vertical, 24)
+        } else {
           ContentUnavailableView.search(text: request.text)
         }
       } else {
@@ -265,7 +289,6 @@ struct MediaLayoutControl: View {
     case (.wall, .books): "Bookshelf"
     case (.wall, .games): "Compact"
     case (.index, .games): "Formats"
-    case (.index, .photos): "Folders and years"
     case (.index, _): "Years and genres"
     default: option.rawValue
     }

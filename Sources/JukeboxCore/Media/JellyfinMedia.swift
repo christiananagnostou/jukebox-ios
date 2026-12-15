@@ -202,6 +202,7 @@ extension JellyfinClient: MediaCatalogServing {
       let Id: String
       let Name: String
       let ParentId: String?
+      let ImageTags: [String: String]?
       let `Type`: String
     }
     var folders: [MediaFolder] = []
@@ -215,7 +216,8 @@ extension JellyfinClient: MediaCatalogServing {
         .init(name: "Recursive", value: "true"),
         .init(name: "IncludeItemTypes", value: "PhotoAlbum,Folder"),
         .init(name: "Fields", value: "ParentId"),
-        .init(name: "EnableImages", value: "false"),
+        .init(name: "EnableImageTypes", value: "Primary"),
+        .init(name: "ImageTypeLimit", value: "1"),
         .init(name: "EnableUserData", value: "false"),
         .init(name: "StartIndex", value: String(folders.count)),
         .init(name: "Limit", value: String(limit)),
@@ -227,7 +229,9 @@ extension JellyfinClient: MediaCatalogServing {
       for item in page.items {
         guard ["Folder", "PhotoAlbum"].contains(item.Type), JellyfinID.valid(item.Id),
           item.Id != library.id, seen.insert(item.Id).inserted else { throw ClientError.invalidResponse }
-        folders.append(MediaFolder(id: item.Id, name: item.Name, parentID: item.ParentId, library: library))
+        folders.append(MediaFolder(
+          id: item.Id, name: item.Name, parentID: item.ParentId, library: library,
+          imageTag: item.ImageTags?["Primary"]))
       }
       if page.items.isEmpty || (page.count.map { folders.count >= $0 } ?? (page.items.count < limit)) {
         return folders

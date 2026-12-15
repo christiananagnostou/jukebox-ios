@@ -59,6 +59,7 @@ VIEWERS = (
     "testMediaOverviewNarrowsLibraryAndChangesFavorite",
     "testMovieStartsAndReturnsToMusic",
     "testPhotoPagingAndGamesFolderChoice",
+    "testPhotoDashboardPinsFoldersAndOffersAnExplicitImport",
     "testPDFReaderFollowsPageNavigation",
     "testAudiobookPauseSkipAndResume",
 )

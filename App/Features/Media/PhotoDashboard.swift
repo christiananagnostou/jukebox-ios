@@ -96,12 +96,14 @@ struct PhotoHomeLinks: View {
         let suggestions = space.libraries.map(MediaFolder.root)
           + space.libraries.flatMap { tree.children(of: $0.id).prefix(4) }
         let cards = pinned + suggestions.filter { !space.pinnedFolderIDs.contains($0.id) }
+        let samples = space.homeRows(.rediscover)
         ScrollView(.horizontal) {
           LazyHStack(alignment: .top, spacing: 12) {
             ForEach(cards) { folder in
               PhotoFolderLink(space: space, folder: folder) {
                 VStack(alignment: .leading, spacing: 7) {
-                  PhotoFolderCover(folder: folder, artwork: artwork, aspect: 1.38)
+                  PhotoFolderCover(folder: folder, artwork: artwork, aspect: 1.38,
+                    sample: samples.first { $0.libraryID == folder.id })
                     .overlay(alignment: .topTrailing) {
                       if space.pinnedFolderIDs.contains(folder.id) {
                         Image(systemName: "pin.fill").font(.caption).padding(7)

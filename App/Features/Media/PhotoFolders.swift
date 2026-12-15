@@ -4,9 +4,16 @@ struct PhotoFolderCover: View {
   let folder: MediaFolder
   let artwork: MediaArtwork
   var aspect: CGFloat = 1
+  var sample: LibraryMedia?
 
   var body: some View {
-    if let tag = folder.imageTag {
+    if let sample, folder.id == folder.library.id {
+      MediaCover(item: sample, artwork: artwork, aspect: aspect, radius: 12)
+        .overlay(alignment: .bottomLeading) {
+          Image(systemName: "photo.stack.fill").font(.caption).padding(6)
+            .background(.regularMaterial, in: .circle).padding(7)
+        }.accessibilityHidden(true)
+    } else if let tag = folder.imageTag {
       MediaCover(item: LibraryMedia(id: folder.id, title: folder.name, kind: .photo,
         imageTag: tag, libraryID: folder.library.id), artwork: artwork, aspect: aspect, radius: 12)
     } else {

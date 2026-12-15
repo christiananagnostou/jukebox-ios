@@ -123,8 +123,8 @@ extension JukeboxUITests {
     XCTAssertTrue(pin.waitForExistence(timeout: 4))
     pin.tap()
     XCTAssertTrue(hasValue("Pinned", in: pin))
-    app.navigationBars.buttons["Back"].firstMatch.tap()
-    app.navigationBars.buttons["Back"].firstMatch.tap()
+    edgeBack(app, returningTo: coast)
+    edgeBack(app, returningTo: trips)
     app.buttons["photo-tab-years"].tap()
     let year = app.buttons["media-year-1998"]
     XCTAssertTrue(year.waitForExistence(timeout: 5))
@@ -138,7 +138,7 @@ extension JukeboxUITests {
     XCTAssertTrue(hasValue("Pinned", in: pin))
     pin.tap()
     XCTAssertTrue(hasValue("Not pinned", in: pin))
-    app.navigationBars.buttons["Back"].firstMatch.tap()
+    edgeBack(app, returningTo: folders)
     app.buttons["photo-show-all"].tap()
     XCTAssertTrue(app.buttons["media-item-sea"].waitForExistence(timeout: 5))
     app.tabBars.buttons["Search"].tap()
@@ -159,6 +159,17 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["media-item-print"].waitForExistence(timeout: 5))
     let photo = app.buttons["media-item-sea"]
     XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let screen = app.frame
+    for name in ["all", "folders", "years"] {
+      let tab = app.buttons["photo-tab-" + name]
+      let bounds = tab.frame
+      XCTAssertTrue(tab.isHittable && screen.contains(bounds))
+      let samples = try stride(from: bounds.minX + 6, to: bounds.maxX - 6, by: 2).map {
+        try screenColor(image, screen: screen, xOffset: $0, y: bounds.midY)[1]
+      }
+      XCTAssertGreaterThan(samples.max() ?? 0, 75, "Missing visible text for " + name)
+    }
     capture("photo-grid", app: app)
     photo.tap()
     XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))

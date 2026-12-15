@@ -114,18 +114,21 @@ struct MediaResultsView: View {
   }
 
   private var photoTabs: some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: 2) {
-        ForEach(PhotoTab.allCases) { tab in
-          Button { space.photoTab = tab } label: {
-            MusicChoiceLabel(title: tab.rawValue, selected: tab == space.photoTab)
-          }.buttonStyle(MusicButtonStyle(radius: 8))
-            .accessibilityIdentifier("photo-tab-" + tab.rawValue.lowercased())
-            .accessibilityAddTraits(tab == space.photoTab ? .isSelected : [])
-        }
-      }
-    }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 2) { photoChoices }
+      VStack(alignment: .leading, spacing: 0) { photoChoices }
+    }.accessibilityElement(children: .contain)
       .accessibilityLabel("Browse photos")
+  }
+
+  private var photoChoices: some View {
+    ForEach(PhotoTab.allCases) { tab in
+      Button { space.photoTab = tab } label: {
+        MusicChoiceLabel(title: tab.rawValue, selected: tab == space.photoTab)
+      }.buttonStyle(MusicButtonStyle(radius: 8))
+        .accessibilityIdentifier("photo-tab-" + tab.rawValue.lowercased())
+        .accessibilityAddTraits(tab == space.photoTab ? .isSelected : [])
+    }
   }
 
   private func chip(_ name: String, change: @escaping (inout MediaQuery) -> Void) -> some View {

@@ -5,7 +5,11 @@ protocol OriginalSongDownloading: MusicCatalogServing {
   func downloadOriginal(_ track: MusicItem) async throws -> SongExport
 }
 
-extension JellyfinClient: OriginalSongDownloading {
+protocol SongDownloadRequests: OriginalSongDownloading {
+  func originalSongRequest(_ track: MusicItem) async throws -> URLRequest
+}
+
+extension JellyfinClient: SongDownloadRequests {
   func originalSongRequest(_ track: MusicItem) throws -> URLRequest {
     guard track.kind == "Audio", JellyfinID.valid(track.id) else { throw ClientError.invalidResponse }
     return try authorizedRequest("Items/\(track.id)/Download")
@@ -33,6 +37,7 @@ extension FixtureCatalog: OriginalSongDownloading {
 final class SongExport: Identifiable, Sendable {
   let id = UUID()
   let url: URL
+  private let temporaryDirectory: URL?
 
   private static let audioTypes = [
     "mp3": ["audio/mpeg", "audio/mp3", "audio/x-mp3"],
@@ -83,10 +88,16 @@ final class SongExport: Identifiable, Sendable {
     return result.isEmpty ? "Song" : result
   }
 
+  init(staged url: URL) {
+    self.url = url
+    temporaryDirectory = nil
+  }
+
   fileprivate init(_ track: MusicItem, source: URL, format: String, copy: Bool) throws {
     guard Self.audioTypes[format] != nil else { throw ClientError.invalidResponse }
     let files = FileManager.default
     let directory = files.temporaryDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+    temporaryDirectory = directory
     url = directory.appendingPathComponent(Self.filename(track)).appendingPathExtension(format)
     try files.createDirectory(at: directory, withIntermediateDirectories: false)
     do {
@@ -101,7 +112,9 @@ final class SongExport: Identifiable, Sendable {
     }
   }
 
-  deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+  deinit {
+    if let temporaryDirectory { try? FileManager.default.removeItem(at: temporaryDirectory) }
+  }
 }
 
 final class MediaDownload: NSObject, URLSessionDownloadDelegate, Sendable {

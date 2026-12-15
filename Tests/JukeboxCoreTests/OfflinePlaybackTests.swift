@@ -2,7 +2,7 @@ import XCTest
 
 @testable import JukeboxCore
 
-private actor DownloadServer: OriginalSongDownloading {
+private actor DownloadServer: SongDownloadRequests {
   private(set) var transfers: [String] = []
   private(set) var streams = 0
   private(set) var validations = 0
@@ -10,6 +10,12 @@ private actor DownloadServer: OriginalSongDownloading {
   private var libraryError: (any Error)?
   private var stopAt: Int?
   private var unsupported: String?
+  private var endpoint: URL?
+  private(set) var batches: [Int] = []
+  func host(_ endpoint: URL) { self.endpoint = endpoint }
+  func originalSongRequest(_ track: MusicItem) throws -> URLRequest {
+    URLRequest(url: try XCTUnwrap(endpoint).appendingPathComponent(track.id))
+  }
   private var hold: CheckedContinuation<Void, Never>?
   var held: Bool { hold != nil }
   var block = false
@@ -29,6 +35,7 @@ private actor DownloadServer: OriginalSongDownloading {
   }
   func catalog(_ query: CatalogQuery) throws -> [MusicItem] {
     guard query.library == "fixture-music" else { throw ClientError.forbidden }
+    batches.append(query.ids.count)
     return query.ids.reversed().compactMap { CatalogFixtures.song($0) }
   }
   func albumTracks(library: String, album: String) -> [MusicItem] { [] }
@@ -76,13 +83,15 @@ private actor DownloadServer: OriginalSongDownloading {
       storage: storage, vault: vault, driver: driver, deviceID: "offline",
       factory: { _, _ in server })
   }
-  private func signedIn(_ storage: LibraryStorage, _ vault: MemoryVault, _ driver: DriverSpy)
-    async throws -> PlayerStore
-  {
+  private func signedIn(
+    _ storage: LibraryStorage, _ vault: MemoryVault, _ driver: DriverSpy,
+    transfers: MusicTransferSession? = nil
+  ) async throws -> PlayerStore {
     let listener = try account
     try await storage.saveConnections([listener])
     await vault.write("test-token", account: listener.id)
     let store = makeStore(storage, vault, driver)
+    store.musicTransfers = transfers
     await store.bootstrap()
     try await store.browser?.prepareSavedQueueLibraries()
     return store
@@ -98,6 +107,142 @@ private actor DownloadServer: OriginalSongDownloading {
       guard ContinuousClock.now < limit else { throw Timeout.expired }
       try await Task.sleep(for: .milliseconds(5))
     }
+  }
+
+  private func downloadHost(pause: Bool = false) async throws -> BridgeWireServer {
+    let bytes = try Data(
+      contentsOf: XCTUnwrap(
+        Bundle.module.url(forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures")))
+    let headers = Data(
+      "HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\nContent-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
+        .utf8)
+    let host = try BridgeWireServer(
+      headers + bytes, pauseAt: pause ? headers.count : nil, pauseFor: 30)
+    await server.host(try await host.start())
+    return host
+  }
+
+  func testSystemTransfersUseBoundedBatchesAndKeepRepeatedPositions() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let host = try await downloadHost()
+    defer { host.stop() }
+    let manager = MusicTransferSession(root: await storage.directory, configuration: .ephemeral)
+    defer { manager.invalidate() }
+    let store = try await signedIn(storage, vault, driver, transfers: manager)
+    let downloads = try XCTUnwrap(store.downloads)
+    let songs = (0..<21).flatMap { CatalogFixtures.tracks(CatalogFixtures.album($0)) }
+    let group = mix(songs + songs.reversed())
+    downloads.add(group)
+    try await settle { downloads.activity[group.id] == .ready || downloads.failure != nil }
+    XCTAssertNil(downloads.failure)
+    XCTAssertEqual(downloads.completed[group.id], 168)
+    XCTAssertEqual(downloads.songCount, 84)
+    let batches = await server.batches
+    XCTAssertEqual(batches, [40, 40, 4])
+    let foreground = await server.transfers
+    XCTAssertTrue(foreground.isEmpty)
+    let ready = try XCTUnwrap(downloads.playable(group.id, startAt: 165))
+    XCTAssertEqual(ready.start, 165)
+    XCTAssertEqual(ready.songs, group.tracks)
+    let inventory = try await storage.downloadInventory(account: account.id)
+    XCTAssertEqual(inventory.audio.count, 84)
+  }
+
+  func testRelaunchCollectsFinishedFilesAndRestartsOnlyWorkThatWasRunning() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let host = try await downloadHost()
+    defer { host.stop() }
+    let manager = MusicTransferSession(root: await storage.directory, configuration: .ephemeral)
+    defer { manager.invalidate() }
+    let listener = try account
+    try await storage.saveConnections([listener])
+    await vault.write("test-token", account: listener.id)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: listener.id, lease: await storage.lease(account: listener.id))
+    let group = mix()
+    let paused = DownloadCollection(
+      id: .init(library: library, kind: .song, item: tracks[3].id), title: "Paused",
+      tracks: [tracks[3]], saved: Date())
+    try await storage.writeDownload(group, access: access)
+    try await storage.writeDownload(paused, access: access)
+    let job = MusicDownloadJob(group.id)
+    try await storage.enqueueDownload(job, access: access)
+    let key = MusicTransferKey(account: listener.id, job: job, track: tracks[0])
+    let root = await storage.directory
+    let staged = key.directory(root).appendingPathComponent(key.song + ".flac")
+    try FileManager.default.copyItem(
+      at: XCTUnwrap(
+        Bundle.module.url(forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures")),
+      to: staged)
+    let store = makeStore(storage, vault, driver)
+    store.musicTransfers = manager
+    await store.bootstrap()
+    let downloads = try XCTUnwrap(store.downloads)
+    try await settle { downloads.activity[group.id] == .ready }
+    XCTAssertEqual(downloads.activity[paused.id], .paused)
+    XCTAssertEqual(host.receivedRanges.count, 1)
+    XCTAssertEqual(downloads.completed[group.id], 3)
+    try await settle { !FileManager.default.fileExists(atPath: key.directory(root).path) }
+  }
+
+  func testPauseRetiresRunningSystemRequestsAndSignOutClearsStaging() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let host = try await downloadHost(pause: true)
+    defer { host.stop() }
+    let manager = MusicTransferSession(root: await storage.directory, configuration: .ephemeral)
+    defer { manager.invalidate() }
+    let listener = try account
+    let store = try await signedIn(storage, vault, driver, transfers: manager)
+    let downloads = try XCTUnwrap(store.downloads)
+    let group = mix()
+    downloads.add(group)
+    try await settle { host.receivedRanges.count == 2 }
+    let before = try await storage.downloadInventory(account: listener.id)
+    let job = try XCTUnwrap(before.jobs.first)
+    let folder = try await storage.downloadsDirectory(listener.id)
+    let directory = try XCTUnwrap(folder)
+    downloads.pause(group.id)
+    try await settle { !FileManager.default.fileExists(atPath: job.directory(in: directory).path) }
+    XCTAssertEqual(downloads.activity[group.id], .paused)
+    downloads.resume(group.id)
+    try await settle { host.receivedRanges.count == 4 }
+    await store.logout()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+  }
+
+  func testBackgroundWakeFinishesOnceAfterBothEventsAndHandoff() async throws {
+    let (storage, _, _) = try diskStoreContext()
+    let manager = MusicTransferSession(root: await storage.directory, configuration: .ephemeral)
+    defer { manager.invalidate() }
+    var completions = 0
+    manager.reconnect { completions += 1 }
+    manager.urlSessionDidFinishEvents(forBackgroundURLSession: .shared)
+    XCTAssertEqual(completions, 0)
+    manager.checkpoint()
+    manager.checkpoint()
+    XCTAssertEqual(completions, 1)
+    manager.reconnect { completions += 1 }
+    manager.checkpoint()
+    XCTAssertEqual(completions, 1)
+    manager.urlSessionDidFinishEvents(forBackgroundURLSession: .shared)
+    manager.urlSessionDidFinishEvents(forBackgroundURLSession: .shared)
+    XCTAssertEqual(completions, 2)
+  }
+
+  func testSystemDownloadConfigurationAndOpaqueTransferIdentifier() throws {
+    let config = MusicTransferSession.configuration()
+    XCTAssertFalse(config.isDiscretionary)
+    XCTAssertEqual(config.identifier, "dev.jukebox.ios.music.downloads")
+    XCTAssertNil(config.httpCookieStorage)
+    XCTAssertNil(config.urlCredentialStorage)
+    XCTAssertNil(config.urlCache)
+    XCTAssertEqual(config.httpMaximumConnectionsPerHost, 3)
+    let job = MusicDownloadJob(mix().id)
+    let key = MusicTransferKey(account: try account.id, job: job, track: tracks[0])
+    XCTAssertEqual(MusicTransferKey(key.tag), key)
+    XCTAssertFalse(key.tag.contains(tracks[0].id))
+    XCTAssertNil(MusicTransferKey("../" + key.tag))
+    XCTAssertNil(MusicTransferKey(key.tag + ".arbitrary"))
   }
   private enum Timeout: Error { case expired }
 

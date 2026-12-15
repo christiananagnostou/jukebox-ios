@@ -8,7 +8,9 @@ Tap the mini player or swipe up for Now Playing. Swipe to either side to keep ju
 
 Choose **… → Download song**, **Download album** or **Download playlist**. In Music, open **Library → Downloads** (the down arrow) to see progress, pause, resume or listen. Jukebox uses the saved audio first, even when you have a connection. When your server is unreachable at launch, Downloads opens for your saved account. Tap **Reconnect** when your server is back.
 
-Downloads use your account’s Jellyfin download permission and the original audio, up to 512 MB per song, in formats your device can play. Keep Jukebox open while downloading. After an interruption, resume to fetch just the missing songs. A playlist keeps the order and repeats it had when you downloaded it. Swipe left to remove a download. Shared songs stay until their last download is removed. Signing out or removing a connection clears its downloads from this device.
+You can lock your phone or switch apps while music downloads. iOS schedules background transfers and may delay them to save power or wait for a connection. Force-quitting Jukebox cancels iOS transfers. Reopen the app to continue and check **Library → Downloads** for any songs that need **Resume**. Manually paused downloads stay paused.
+
+Downloads use your Jellyfin download permission and the original audio, up to 512 MB per song, in formats your device can play. A playlist keeps the order and repeats it had when you downloaded it. Swipe left to remove a download. Shared songs stay until their last download is removed. Signing out or removing a connection clears its downloads from this device.
 
 For a separate copy of a song outside Jukebox, choose **… → Save audio to Files** in Now Playing.
 

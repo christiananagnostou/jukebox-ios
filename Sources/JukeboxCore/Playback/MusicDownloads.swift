@@ -11,6 +11,10 @@ import Observation
 
   private let access: CatalogSnapshotAccess
   private var service: (any OriginalSongDownloading)?
+  private let transfers: MusicTransferSession?
+  @ObservationIgnored private var jobs: [ID: MusicDownloadJob] = [:]
+  @ObservationIgnored private var registering = Set<UUID>()
+  @ObservationIgnored private var interrupted: [MusicDownloadJob]
   private let expired: @MainActor () -> Void
   private let admitted: @MainActor (String) -> Bool
   private let cover: @MainActor (MusicItem, String) -> Data?
@@ -29,12 +33,15 @@ import Observation
 
   init(
     inventory: DownloadInventory, access: CatalogSnapshotAccess,
-    service: (any OriginalSongDownloading)?, admitted: @escaping @MainActor (String) -> Bool,
+    service: (any OriginalSongDownloading)?, transfers: MusicTransferSession? = nil,
+    admitted: @escaping @MainActor (String) -> Bool,
     cover: @escaping @MainActor (MusicItem, String) -> Data?,
     expired: @escaping @MainActor () -> Void
   ) {
     self.access = access
     self.service = service
+    self.transfers = service == nil || service is any SongDownloadRequests ? transfers : nil
+    interrupted = inventory.jobs
     self.expired = expired
     self.admitted = admitted
     self.cover = cover
@@ -121,8 +128,10 @@ import Observation
   func add(_ group: DownloadCollection) {
     let id = group.id
     guard canDownload, admitted(id.library), activity[id] == nil, group.valid else { return }
+    if worker == nil { transfers?.prepare() }
     activity[id] = .queued
     Task {
+      defer { if worker == nil && pending.isEmpty { transfers?.checkpoint() } }
       do {
         try await access.storage.writeDownload(group, access: access)
         guard !retired else { return }
@@ -150,6 +159,31 @@ import Observation
       failure = nil
       activity[id] = .queued
       pending.append(id)
+      if let transfers {
+        if worker == nil { transfers.prepare() }
+        let job = MusicDownloadJob(id)
+        jobs[id] = job
+        registering.insert(job.id)
+        Task {
+          do {
+            try await access.storage.enqueueDownload(job, access: access)
+            guard jobs[id] == job else {
+              try? await access.storage.finishDownload(job, access: access)
+              return
+            }
+          } catch {
+            guard jobs[id] == job else { return }
+            pending.removeAll { $0 == id }
+            jobs[id] = nil
+            let message = Self.describe(error)
+            activity[id] = .failed(message)
+            failure = message
+          }
+          registering.remove(job.id)
+          startNext()
+        }
+        return
+      }
       startNext()
     default: break
     }
@@ -159,29 +193,46 @@ import Observation
     guard activity[id] == .queued || activity[id] == .downloading else { return }
     pending.removeAll { $0 == id }
     if active == id { worker?.cancel() }
+    finishJob(id)
     activity[id] = .paused
+    startNext()
+  }
+
+  private func finishJob(_ id: ID) {
+    guard let job = jobs.removeValue(forKey: id) else { return }
+    transfers?.cancel(job.id)
+    registering.remove(job.id)
+    Task { [access] in try? await access.storage.finishDownload(job, access: access) }
   }
 
   private func startNext() {
     guard !retired, worker == nil, let service else { return }
     while let id = pending.first {
+      if let job = jobs[id], registering.contains(job.id) { return }
       pending.removeFirst()
-      guard activity[id] == .queued else { continue }
+      guard activity[id] == .queued else {
+        finishJob(id)
+        continue
+      }
       guard let group = collections.first(where: { $0.id == id }), admitted(id.library) else {
+        finishJob(id)
         activity[id] = .paused
         continue
       }
       start(group, using: service)
       break
     }
+    if worker == nil { transfers?.checkpoint() }
   }
 
   private func start(_ group: DownloadCollection, using service: any OriginalSongDownloading) {
     let id = group.id
     active = id
     activity[id] = .downloading
+    let job = jobs[id]
     worker = Task(priority: .utility) {
       defer {
+        if jobs[id] == job { finishJob(id) }
         active = nil
         worker = nil
         startNext()
@@ -212,58 +263,95 @@ import Observation
     }
     var covers = Set<String>()
     var skipped: Error?
-    for offset in stride(from: 0, to: missing.count, by: 40) {
+    let size = transfers?.batchSize ?? 40
+    for offset in stride(from: 0, to: missing.count, by: size) {
       try Task.checkCancellation()
-      let batch = missing[offset...].prefix(40)
+      let batch = missing[offset...].prefix(size)
       let verified = try await api.catalog(
         CatalogQuery(library: library, category: .songs, ids: batch.map(\.id)))
       let allowed = Set(verified.filter { $0.kind == "Audio" }.map(\.id))
-      for track in batch {
-        try Task.checkCancellation()
-        guard admitted(library) else { throw CancellationError() }
-        guard allowed.contains(track.id) else {
-          skipped = ClientError.forbidden
-          continue
-        }
-        let key = group.key(track)
-        let song: SongExport
-        do {
-          song = try await api.downloadOriginal(track)
+      let tracks = batch.filter { allowed.contains($0.id) }
+      if tracks.count != batch.count { skipped = ClientError.forbidden }
+      if tracks.isEmpty { continue }
+      if let transfers, let job = jobs[group.id], let provider = api as? any SongDownloadRequests {
+        var requests: [(MusicItem, URLRequest)] = []
+        for track in tracks {
           try Task.checkCancellation()
-          try await song.checkPlayable()
-        } catch DownloadError.unsupported, ClientError.invalidResponse {
-          skipped = DownloadError.unsupported
-          continue
-        } catch URLError.dataLengthExceedsMaximum {
-          skipped = URLError(.dataLengthExceedsMaximum)
-          continue
+          requests.append((track, try await provider.originalSongRequest(track)))
         }
-        try Task.checkCancellation()
         guard admitted(library) else { throw CancellationError() }
-        let file = try await access.storage.installDownload(song, key: key, access: access)
-        guard !retired else { return }
-        audio[key] = file
-        bytes += file.bytes
-        for (id, count) in references[key] ?? [:] {
-          completed[id, default: 0] += count
-          if completed[id] == totals[id],
-            activity[id] != .removing
-          {
-            activity[id] = .ready
+        let delivery = try await transfers.begin(
+          job: job, account: access.account, requests: requests)
+        let images = tracks.filter { $0.imageID.map { covers.insert($0).inserted } == true }
+        let artwork = Task(priority: .utility) {
+          for track in images {
+            guard !Task.isCancelled else { return }
+            await saveCover(track, library: library, using: api)
           }
         }
-        if let image = track.imageID, covers.insert(image).inserted {
-          try Task.checkCancellation()
-          if let cached = cover(track, library) {
-            try? await access.storage.saveDownloadCover(cached, track: track, access: access)
-          } else if let bytes = try? await api.artwork(item: track) {
-            try? await access.storage.saveDownloadCover(bytes, track: track, access: access)
+        defer {
+          artwork.cancel()
+          transfers.cancel(job.id)
+        }
+        for await (track, result) in delivery.deliveries {
+          try await accept(track) { try SongExport(staged: result.get()) }
+        }
+        try Task.checkCancellation()
+      } else {
+        for track in tracks {
+          try await accept(track) { try await api.downloadOriginal(track) }
+          if contains(track, library: library), let image = track.imageID,
+            covers.insert(image).inserted
+          {
+            await saveCover(track, library: library, using: api)
           }
         }
       }
     }
     if let skipped { throw skipped }
     if activity[group.id] == .downloading { activity[group.id] = .paused }
+
+    func accept(_ track: MusicItem, load: @MainActor () async throws -> SongExport) async throws {
+      try Task.checkCancellation()
+      guard admitted(library) else { throw CancellationError() }
+      let key = group.key(track)
+      let song: SongExport
+      do {
+        song = try await load()
+        try Task.checkCancellation()
+        try await song.checkPlayable()
+      } catch DownloadError.unsupported, ClientError.invalidResponse {
+        skipped = DownloadError.unsupported
+        return
+      } catch URLError.dataLengthExceedsMaximum {
+        skipped = URLError(.dataLengthExceedsMaximum)
+        return
+      }
+      try Task.checkCancellation()
+      guard admitted(library) else { throw CancellationError() }
+      let file = try await access.storage.installDownload(song, key: key, access: access)
+      guard !retired else { return }
+      audio[key] = file
+      bytes += file.bytes
+      for (id, count) in references[key] ?? [:] {
+        completed[id, default: 0] += count
+        if completed[id] == totals[id],
+          activity[id] != .removing
+        {
+          activity[id] = .ready
+        }
+      }
+    }
+  }
+
+  private func saveCover(
+    _ track: MusicItem, library: String, using api: any OriginalSongDownloading
+  ) async {
+    guard !Task.isCancelled, admitted(library) else { return }
+    var data = cover(track, library)
+    if data == nil { data = try? await api.artwork(item: track) }
+    guard let data, !Task.isCancelled, admitted(library) else { return }
+    try? await access.storage.saveDownloadCover(data, track: track, access: access)
   }
 
   func remove(_ id: ID) async {
@@ -287,6 +375,12 @@ import Observation
       return images.insert(image).inserted
     }
     do {
+      let stopped = interrupted.filter { $0.group == id }
+      transfers?.cancelDetached(Set(stopped.map(\.id)))
+      for job in stopped {
+        try await access.storage.finishDownload(job, access: access)
+      }
+      interrupted.removeAll { $0.group == id }
       try await access.storage.removeDownload(
         id, discarding: discard.compactMap { audio[$0] }, covers: covers, access: access)
       for key in keys {
@@ -305,6 +399,23 @@ import Observation
   }
 
   func retainLibraries(_ libraries: Set<String>) {
+    if service != nil, let transfers, !interrupted.isEmpty {
+      var stopped = Set<UUID>()
+      for job in interrupted {
+        let id = job.group
+        if libraries.contains(id.library), activity[id] == .paused, jobs[id] == nil {
+          jobs[id] = job
+          activity[id] = .queued
+          pending.append(id)
+        } else {
+          stopped.insert(job.id)
+          Task { [access] in try? await access.storage.finishDownload(job, access: access) }
+        }
+      }
+      interrupted = []
+      transfers.cancelDetached(stopped)
+      startNext()
+    }
     for group in collections where !libraries.contains(group.id.library) {
       pause(group.id)
       Task { await remove(group.id) }
@@ -315,6 +426,9 @@ import Observation
     retired = true
     pending.removeAll()
     worker?.cancel()
+    transfers?.cancelDetached(Set(interrupted.map(\.id) + jobs.values.map(\.id)))
+    for id in Array(jobs.keys) { finishJob(id) }
+    transfers?.checkpoint()
   }
 
   private static func describe(_ error: Error) -> String {

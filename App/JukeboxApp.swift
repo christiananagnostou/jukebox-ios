@@ -1,6 +1,23 @@
 import SwiftUI
 
+@MainActor private final class DownloadEvents: NSObject, UIApplicationDelegate {
+  weak var store: PlayerStore?
+  func application(
+    _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard let store, let transfers = store.musicTransfers, transfers.identifier == identifier
+    else {
+      completionHandler()
+      return
+    }
+    transfers.reconnect(completion: completionHandler)
+    Task { await store.bootstrap() }
+  }
+}
+
 @main struct JukeboxApp: App {
+  @UIApplicationDelegateAdaptor(DownloadEvents.self) private var downloadEvents
   @State private var store: PlayerStore
   @State private var started = false
   private let fixture: FixtureCatalog
@@ -225,6 +242,22 @@ import SwiftUI
           id: $0, fixture: catalogFixture, native: native,
           backgroundUsingSettings: args.contains("--profile-background-settings"))
       } : nil
+    if !fixtureMode, !integrationMode, profileID == nil {
+      model.musicTransfers = MusicTransferSession(root: storage.directory)
+      downloadEvents.store = model
+    }
+    #if DEBUG
+      if case .interactive(let id) = transport, args.contains("--download-library"),
+        FixtureCatalog.downloadPort != nil
+      {
+        model.musicTransfers = MusicTransferSession(
+          root: storage.directory,
+          configuration: MusicTransferSession.configuration(
+            identifier: "dev.jukebox.ios.fixture." + id.uuidString),
+          batchSize: 2)
+        downloadEvents.store = model
+      }
+    #endif
   }
   #if DEBUG && LIVE_MUSIC_ACCEPTANCE && AUDIO_CLOCK_ACCEPTANCE
     private var queueMeasurement: QueueResumeAcceptance? {

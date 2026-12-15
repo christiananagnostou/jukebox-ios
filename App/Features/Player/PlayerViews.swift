@@ -14,7 +14,7 @@ struct PlaybackInset: ViewModifier {
             .padding(.horizontal, 14).padding(.bottom, 6)
             .transition(reduced ? .opacity : .offset(y: 30).combined(with: .opacity))
         }
-      }.animation(reduced ? nil : .smooth(duration: 0.23), value: player != nil)
+      }.animation(player == nil || reduced ? nil : .smooth(duration: 0.23), value: player != nil)
     }
   }
 }
@@ -71,33 +71,53 @@ struct MiniPlayer: View {
       .contextMenu {
         Button(hideTitle, systemImage: "chevron.down", action: hide)
       }
-      .modifier(PlayerSwipe(expand: { store.showPlayer = true }, hide: hide))
+      .modifier(PlayerSwipe(store: store, hide: hide))
   }
 }
 
 private struct PlayerSwipe: ViewModifier {
-  let expand: () -> Void
+  let store: PlayerStore
   let hide: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.2))) private var drag: CGFloat = 0
+  @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.2))) private var drag: CGFloat = 0
+  @State private var dismissing = false
+  private let exitDistance: CGFloat = 68
 
   func body(content: Content) -> some View {
+    let position = dismissing ? exitDistance : min(exitDistance, max(-16, drag))
     content
-      .offset(y: reduced ? 0 : min(50, max(-16, drag)))
-      .opacity(reduced ? 1 : 1 - max(0, min(0.7, drag / 80)))
+      .offset(y: reduced ? 0 : position)
+      .opacity(1 - max(0, position) / exitDistance)
+      .allowsHitTesting(!dismissing)
       .highPriorityGesture(
-        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
           .updating($drag) { value, distance, _ in
             let shift = value.translation
             if abs(shift.height) > abs(shift.width) { distance = shift.height }
           }
-          .onEnded { value in
-            let shift = value.translation
-            guard abs(shift.height) > abs(shift.width) else { return }
-            let projected = shift.height + value.velocity.height * 0.08
-            if shift.height > 12 && projected > 38 { hide() }
-            if shift.height < -12 && projected < -32 { expand() }
-          })
+          .onEnded(release))
+  }
+
+  private func release(_ value: DragGesture.Value) {
+    let shift = value.translation
+    guard !dismissing, abs(shift.height) > abs(shift.width) else { return }
+    let projected = shift.height + value.velocity.height * 0.08
+    if shift.height < -12 && projected < -32 {
+      store.showPlayer = true
+      return
+    }
+    guard shift.height > 12 && projected > 38 else { return }
+    let song = store.playerContentRevision
+    if store.playbackRequested { store.pause() }
+    withAnimation(reduced ? .easeOut(duration: 0.12) : .smooth(duration: 0.18)) {
+      dismissing = true
+    } completion: {
+      guard store.playerContentRevision == song, !store.playbackRequested else {
+        dismissing = false
+        return
+      }
+      hide()
+    }
   }
 }
 

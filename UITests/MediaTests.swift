@@ -46,32 +46,52 @@ extension JukeboxUITests {
     openCollection("Movies", app: app)
     let mini = app.buttons["Open now playing"].firstMatch
     XCTAssertTrue(mini.waitForExistence(timeout: 6))
+    let song = try XCTUnwrap(mini.value as? String)
     let home = app.tabBars.buttons["Home"]
     let library = app.tabBars.buttons["Library"]
     let original = [home.frame.midX, library.frame.midX]
-    let origin = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-    origin.press(
-      forDuration: 0.08, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: 59)),
-      withVelocity: .slow, thenHoldForDuration: 0.1)
-    XCTAssertTrue(mini.waitForNonExistence(timeout: 4))
-    XCTAssertTrue(app.buttons["mini-toggle"].waitForNonExistence(timeout: 4))
-    XCTAssertEqual(home.frame.midX, original[0], accuracy: 1)
-    XCTAssertEqual(library.frame.midX, original[1], accuracy: 1)
-    capture("media-after-player-gesture", app: app)
-    let picker = app.buttons["media-picker"]
-    XCTAssertTrue(picker.isHittable)
-    picker.tap()
-    let menu = app.buttons["Music"].waitForExistence(timeout: 3)
-    XCTAssertTrue(menu)
-    let restore = app.buttons["Show player"]
-    let visible = restore.waitForExistence(timeout: 5)
-    capture("media-menu-hidden-player", app: app)
-    XCTAssertTrue(visible)
-    restore.tap()
-    XCTAssertTrue(mini.waitForExistence(timeout: 4))
-    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
-    XCTAssertEqual(home.frame.midX, original[0], accuracy: 1)
-    XCTAssertEqual(library.frame.midX, original[1], accuracy: 1)
+    let initialY = mini.frame.midY
+    let toggle = app.buttons["mini-toggle"]
+    func swipe(_ distance: CGFloat, speed: XCUIGestureVelocity, hold: TimeInterval) {
+      let origin = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+      origin.press(
+        forDuration: 0.06, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: distance)),
+        withVelocity: speed, thenHoldForDuration: hold)
+    }
+    func checkTabs() {
+      XCTAssertEqual(home.frame.midX, original[0], accuracy: 1)
+      XCTAssertEqual(library.frame.midX, original[1], accuracy: 1)
+    }
+    swipe(23, speed: .slow, hold: 0.25)
+    XCTAssertTrue(mini.isHittable)
+    XCTAssertEqual(mini.frame.midY, initialY, accuracy: 1)
+    XCTAssertEqual(toggle.label, "Play")
+    for playing in [false, true] {
+      if playing {
+        toggle.tap()
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 4))
+        swipe(72, speed: .fast, hold: 0)
+      } else {
+        swipe(59, speed: .slow, hold: 0.1)
+      }
+      XCTAssertTrue(mini.waitForNonExistence(timeout: 4))
+      XCTAssertTrue(toggle.waitForNonExistence(timeout: 4))
+      checkTabs()
+      if !playing { capture("media-after-player-gesture", app: app) }
+      let picker = app.buttons["media-picker"]
+      XCTAssertTrue(picker.isHittable)
+      picker.tap()
+      XCTAssertTrue(app.buttons["Music"].waitForExistence(timeout: 3))
+      let restore = app.buttons["Show player"]
+      XCTAssertTrue(restore.waitForExistence(timeout: 5))
+      if !playing { capture("media-menu-hidden-player", app: app) }
+      restore.tap()
+      XCTAssertTrue(mini.waitForExistence(timeout: 4))
+      XCTAssertEqual(toggle.label, "Play")
+      XCTAssertEqual(mini.value as? String, song)
+      XCTAssertEqual(mini.frame.midY, initialY, accuracy: 1)
+      checkTabs()
+    }
     mini.tap()
     XCTAssertTrue(app.navigationBars["Now playing"].waitForExistence(timeout: 4))
   }

@@ -190,7 +190,8 @@
       self.section = section
       self.page = page
       let service = FixtureCatalog(
-        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+        longAlbum: section == .photos)
       _space = State(initialValue: MediaSpace(section: section, service: service))
       _artwork = State(initialValue: MediaArtwork(service: service))
     }
@@ -280,7 +281,13 @@
   }
 
   #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }
-  #Preview("Photos — different aspect ratios") { CollectionPreview(section: .photos) }
+  #Preview("Photos — Home with two libraries") { CollectionPreview(section: .photos) }
+  #Preview("Photos — Library with two roots") {
+    CollectionPreview(section: .photos, page: .library)
+  }
+  #Preview("Photos — Search across folders") {
+    CollectionPreview(section: .photos, page: .search).environment(\.layoutDirection, .rightToLeft)
+  }
   #Preview("Audiobook — transport") {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))

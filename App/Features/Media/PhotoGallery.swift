@@ -1,9 +1,19 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var photoGrid: Namespace.ID?
+}
+
+struct PhotoLocation: Hashable {
+  let feed: ObjectIdentifier
+  let id: String
+}
+
 struct PhotoGallery: View {
   let browser: MediaBrowser
   let artwork: MediaArtwork
   let space: MediaSpace
+  let grid: Namespace.ID
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var current: String?
   @State private var chrome = true
@@ -18,7 +28,11 @@ struct PhotoGallery: View {
     let attempt: Int
   }
 
-  init(browser: MediaBrowser, artwork: MediaArtwork, initial: LibraryMedia, space: MediaSpace) {
+  init(
+    browser: MediaBrowser, artwork: MediaArtwork, initial: LibraryMedia, space: MediaSpace,
+    grid: Namespace.ID
+  ) {
+    self.grid = grid
     self.space = space
     self.browser = browser
     self.artwork = artwork
@@ -61,6 +75,8 @@ struct PhotoGallery: View {
     .toolbar(chrome ? .visible : .hidden, for: .navigationBar)
     .toolbar(.hidden, for: .tabBar)
     .statusBarHidden(!chrome)
+    .navigationTransition(.zoom(
+      sourceID: PhotoLocation(feed: ObjectIdentifier(browser), id: current ?? ""), in: grid))
     .toolbar {
       if let selected {
         MediaFavoriteAction(item: selected, space: space)

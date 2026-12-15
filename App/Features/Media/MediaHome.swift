@@ -126,10 +126,10 @@ private struct MediaHomeShelf: View {
           }
         }.musicPagePadding()
         if collage {
-          PhotoHighlights(items: rows, space: space, artwork: artwork, open: open)
+          PhotoHighlights(items: rows, space: space, feed: feed, artwork: artwork, open: open)
             .musicPagePadding()
         } else if featuredShelf, let featured = rows.first {
-          MediaItemButton(item: featured, space: space, open: open) {
+          MediaItemButton(item: featured, space: space, source: feed, open: open) {
             MediaHighlight(item: featured, artwork: artwork)
           }.musicPagePadding()
         }
@@ -138,7 +138,7 @@ private struct MediaHomeShelf: View {
           ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
               ForEach(rest) { item in
-                MediaItemButton(item: item, space: space, open: open) {
+                MediaItemButton(item: item, space: space, source: feed, open: open) {
                   MediaTile(
                     item: item, space: space, layout: .grid, artwork: artwork,
                     position: space.places.first(where: { $0.id == item.id })?.position)

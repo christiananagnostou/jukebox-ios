@@ -188,7 +188,7 @@ struct MediaResultsView: View {
     } else if !browser.items.isEmpty {
       MediaGrid(section: section, layout: layout) {
         ForEach(browser.items) { item in
-          MediaItemButton(item: item, space: space, open: open) {
+          MediaItemButton(item: item, space: space, source: browser, open: open) {
             MediaTile(item: item, space: space, layout: layout, artwork: artwork)
           }
         }

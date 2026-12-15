@@ -220,6 +220,7 @@
   }
 
   private struct PhotoPreview: View {
+    @Namespace private var grid
     @State private var space = MediaSpace(
       section: .photos, service: FixtureCatalog(
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
@@ -227,7 +228,7 @@
       NavigationStack {
         if let image = space.library.items.first(where: { $0.id == "light" }) {
           PhotoGallery(browser: space.library, artwork: MediaArtwork(service: space.service),
-            initial: image, space: space)
+            initial: image, space: space, grid: grid)
         }
       }.task {
         await space.open()

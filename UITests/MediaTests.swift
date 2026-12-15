@@ -46,12 +46,17 @@ extension JukeboxUITests {
     openCollection("Movies", app: app)
     let mini = app.buttons["Open now playing"].firstMatch
     XCTAssertTrue(mini.waitForExistence(timeout: 6))
+    let home = app.tabBars.buttons["Home"]
+    let library = app.tabBars.buttons["Library"]
+    let original = [home.frame.midX, library.frame.midX]
     let origin = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
     origin.press(
       forDuration: 0.08, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: 59)),
       withVelocity: .slow, thenHoldForDuration: 0.1)
     XCTAssertTrue(mini.waitForNonExistence(timeout: 4))
     XCTAssertTrue(app.buttons["mini-toggle"].waitForNonExistence(timeout: 4))
+    XCTAssertEqual(home.frame.midX, original[0], accuracy: 1)
+    XCTAssertEqual(library.frame.midX, original[1], accuracy: 1)
     capture("media-after-player-gesture", app: app)
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(picker.isHittable)
@@ -65,12 +70,15 @@ extension JukeboxUITests {
     restore.tap()
     XCTAssertTrue(mini.waitForExistence(timeout: 4))
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    XCTAssertEqual(home.frame.midX, original[0], accuracy: 1)
+    XCTAssertEqual(library.frame.midX, original[1], accuracy: 1)
     mini.tap()
     XCTAssertTrue(app.navigationBars["Now playing"].waitForExistence(timeout: 4))
   }
 
   @MainActor func testMovieStartsAndReturnsToMusic() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    loadPausedFixtureAlbum(app)
     openCollection("Movies", app: app)
     let movie = app.buttons["media-item-tide"]
     XCTAssertTrue(movie.waitForExistence(timeout: 4))
@@ -85,6 +93,7 @@ extension JukeboxUITests {
     XCTAssertTrue(
       app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 15),
       "Movie did not open. Play control visible \(play.exists)")
+    XCTAssertFalse(app.buttons["mini-toggle"].exists)
     capture("movie-playing", app: app)
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
       .press(
@@ -152,6 +161,9 @@ extension JukeboxUITests {
 
   @MainActor func testPhotoPagingAndGamesFolderChoice() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    loadPausedFixtureAlbum(app)
+    let mini = app.buttons["Open now playing"].firstMatch
+    let song = try XCTUnwrap(mini.value as? String)
     openCollection("Photos", app: app)
     let all = app.buttons["photo-show-all"]
     XCTAssertTrue(all.waitForExistence(timeout: 6))
@@ -170,10 +182,12 @@ extension JukeboxUITests {
       }
       XCTAssertGreaterThan(samples.max() ?? 0, 75, "Missing visible text for " + name)
     }
+    XCTAssertTrue(mini.isHittable)
     capture("photo-grid", app: app)
     photo.tap()
     XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 4))
+    XCTAssertTrue(mini.waitForNonExistence(timeout: 3))
     let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     middle.tap()
     XCTAssertTrue(app.buttons["Share photo"].waitForNonExistence(timeout: 5))
@@ -196,8 +210,15 @@ extension JukeboxUITests {
     XCTAssertTrue(app.navigationBars["Morning"].waitForExistence(timeout: 5))
     XCTAssertTrue(next.isSelected)
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 5))
-    app.navigationBars.buttons["Back"].firstMatch.tap()
+    middle.tap()
+    XCTAssertTrue(app.buttons["Share photo"].waitForNonExistence(timeout: 5))
+    middle.press(
+      forDuration: 0.06, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.94)),
+      withVelocity: .fast, thenHoldForDuration: 0)
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
+    XCTAssertTrue(mini.waitForExistence(timeout: 4))
+    XCTAssertEqual(mini.value as? String, song)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertFalse(app.buttons["media-library"].exists)
     app.buttons["photo-tab-folders"].tap()
     let trips = app.buttons["media-folder-trips"]
@@ -208,6 +229,12 @@ extension JukeboxUITests {
     coast.tap()
     XCTAssertTrue(coast.waitForNonExistence(timeout: 4))
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
+    XCTAssertTrue(mini.waitForExistence(timeout: 4))
+    photo.tap()
+    XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 5))
+    XCTAssertTrue(mini.waitForNonExistence(timeout: 3))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(mini.waitForExistence(timeout: 4))
     edgeBack(app, returningTo: coast)
     edgeBack(app, returningTo: trips)
     let scans = app.buttons["media-folder-scans"]
@@ -240,6 +267,7 @@ extension JukeboxUITests {
 
   @MainActor func testPDFReaderFollowsPageNavigation() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    loadPausedFixtureAlbum(app)
     openCollection("Books", app: app)
     let book = app.buttons["media-item-coast"]
     XCTAssertTrue(book.waitForExistence(timeout: 4))
@@ -255,6 +283,7 @@ extension JukeboxUITests {
     XCTAssertTrue(page.isHittable)
     page.adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
+    XCTAssertFalse(app.buttons["mini-toggle"].exists)
     capture("book-reader", app: app)
     app.buttons["book-info"].tap()
     let close = app.buttons["close-book-information"]
@@ -279,6 +308,7 @@ extension JukeboxUITests {
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
+    XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 4))
     book.tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 6))
   }

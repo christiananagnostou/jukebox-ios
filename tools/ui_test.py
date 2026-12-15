@@ -45,6 +45,8 @@ TIMELINE = (
     "testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage",
 )
 PLAYER = (
+    "testMiniPlayerParksOnEitherSideAndKeepsItsSong",
+    "testMiniPlayerUpwardGestureAndSheetDismissal",
     "testAlbumPlayerQueue",
     "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",
     "testPlayerSheetReturnQualityAndQueueActions",

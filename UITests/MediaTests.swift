@@ -96,6 +96,59 @@ extension JukeboxUITests {
     XCTAssertTrue(app.navigationBars["Now playing"].waitForExistence(timeout: 4))
   }
 
+  @MainActor func testMiniPlayerParksOnEitherSideAndKeepsItsSong() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    loadPausedFixtureAlbum(app)
+    openCollection("Photos", app: app)
+    let all = app.buttons["photo-show-all"]
+    XCTAssertTrue(all.waitForExistence(timeout: 5))
+    all.tap()
+    XCTAssertTrue(app.buttons["media-item-sea"].waitForExistence(timeout: 5))
+    let mini = app.otherElements["mini-player"]
+    let open = app.buttons["Open now playing"]
+    let expand = app.buttons["Expand player"]
+    let toggle = app.buttons["mini-toggle"]
+    let song = try XCTUnwrap(open.value as? String)
+    let wide = mini.frame
+    let home = app.tabBars.buttons["Home"]
+    let tabX = home.frame.midX
+    func slide(_ distance: CGFloat) {
+      let start = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      start.press(
+        forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)),
+        withVelocity: .fast, thenHoldForDuration: 0)
+    }
+    capture("mini-expanded", app: app)
+    for left in [true, false] {
+      slide(left ? -115 : 115)
+      XCTAssertTrue(expand.waitForExistence(timeout: 4))
+      XCTAssertEqual(expand.value as? String, song)
+      XCTAssertLessThan(mini.frame.width, wide.width / 2)
+      XCTAssertEqual(mini.frame.height, wide.height, accuracy: 1)
+      XCTAssertEqual(left ? mini.frame.minX : mini.frame.maxX, left ? wide.minX : wide.maxX, accuracy: 1)
+      XCTAssertEqual(home.frame.midX, tabX, accuracy: 1)
+      for button in [expand, toggle] {
+        XCTAssertTrue(button.isHittable)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+      }
+      capture(left ? "mini-left" : "mini-right", app: app)
+      if left {
+        home.tap()
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        XCTAssertEqual(mini.frame.minX, wide.minX, accuracy: 1)
+        XCTAssertEqual(expand.value as? String, song)
+        slide(110)
+      } else {
+        expand.tap()
+      }
+      XCTAssertTrue(open.waitForExistence(timeout: 4))
+      XCTAssertEqual(open.value as? String, song)
+      XCTAssertEqual(toggle.label, "Play")
+      XCTAssertEqual(mini.frame.width, wide.width, accuracy: 1)
+    }
+  }
+
   @MainActor func testMovieStartsAndReturnsToMusic() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
     loadPausedFixtureAlbum(app)

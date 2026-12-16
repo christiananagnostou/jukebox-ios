@@ -219,14 +219,17 @@ extension JukeboxUITests {
     playlist.tap()
     let loading = app.descendants(matching: .any)["playlist-detail-loading"].firstMatch
     let reserved = try loadingFrame(loading, timeout: 3)
+    let menu = app.buttons["playlist-actions"]
+    let menuFrame = menu.frame
     capture("playlist-songs-loading", app: app)
-    XCTAssertTrue(app.buttons["playlist-actions"].isHittable)
+    XCTAssertTrue(menu.isHittable)
     let first = app.buttons["playlist-track-1"]
     let repeatRow = app.buttons["playlist-track-3"]
     XCTAssertTrue(repeatRow.waitForExistence(timeout: 10))
     XCTAssertEqual(first.label, repeatRow.label)
     XCTAssertEqual(first.frame.minY, reserved.minY, accuracy: 2)
     XCTAssertEqual(repeatRow.frame.maxY, reserved.maxY, accuracy: 2)
+    XCTAssertEqual(menu.frame, menuFrame)
     capture("playlist-songs-ready", app: app)
     app.navigationBars.buttons.element(boundBy: 0).tap()
     playlist.tap()

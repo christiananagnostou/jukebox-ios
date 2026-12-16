@@ -17,6 +17,7 @@ struct ArtworkPlayGlyph: View {
   var body: some View {
     let solid = reduceTransparency || contrast == .increased
     Image(systemName: preparing ? "ellipsis" : "play.fill")
+      .symbolSwap(preparing)
       .font(.system(size: 12, weight: .semibold))
       .foregroundStyle(.white)
       .frame(width: 28, height: 28)

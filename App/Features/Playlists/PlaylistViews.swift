@@ -72,7 +72,11 @@ struct PlaylistLibraryView: View {
         .accessibilityIdentifier("playlist-index-loading")
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity).background(MusicUI.canvas)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .revealAfterLoading(
+      waiting: index.items == nil && !index.restoring && index.error == nil,
+      populated: index.items?.isEmpty == false)
+    .background(MusicUI.canvas)
     .task(id: browser.authorizedLibrary) { await browser.loadPlaylistIndex(scope: scope) }
     .refreshable { await browser.loadPlaylistIndex(scope: scope, refresh: true) }
   }
@@ -371,12 +375,12 @@ private struct PlaylistPlaybackButton: View {
     Button {
       if let selection { store.toggleSelection(selection) }
     } label: {
-      Label(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill")
-        .font(MusicType.control).padding(.horizontal, 18).frame(minHeight: MusicUI.target)
+      PlaybackActionLabel(playing: playing)
+        .opacity(selection == nil ? 0 : 1)
         .background(selection == nil ? MusicUI.quiet : MusicUI.tint, in: .capsule).foregroundStyle(
           MusicUI.onTint
         )
-        .redacted(reason: selection == nil ? .placeholder : [])
+        .revealAfterLoading(waiting: selection == nil, populated: selection != nil)
     }.buttonStyle(MusicButtonStyle()).accessibilityLabel(
       playing ? "Pause playlist" : "Play playlist"
     )

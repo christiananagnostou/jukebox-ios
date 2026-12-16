@@ -93,7 +93,7 @@ struct PlayerScreen: View {
                   if let error = details?.content.favoriteError {
                     Text(error).font(MusicType.notice).foregroundStyle(.secondary)
                   }
-                  PlayerProgress(store: store, occurrence: entry.id, isCurrent: current)
+                  PlayerProgress(store: store, occurrence: entry.id, isCurrent: current).id(revision)
                   PlayerTransport(store: store, isCurrent: current)
                   PlayerFailureNotice(store: store, isCurrent: current)
                   if !compact {
@@ -108,8 +108,8 @@ struct PlayerScreen: View {
                   PlayerArtistShelf(store: store, presentation: details, open: related == nil ? nil : open)
                 }
                 PlayerQueuePreview(store: store, isCurrent: current)
-              }
-            }.id(revision).padding(contentInset).frame(
+              }.id(revision)
+            }.padding(contentInset).frame(
               maxWidth: horizontal ? 900 : 540
             )
             .frame(maxWidth: .infinity)
@@ -179,6 +179,7 @@ struct PlayerScreen: View {
 private struct PlayerTransport: View {
   let store: PlayerStore
   let isCurrent: () -> Bool
+  @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
     HStack(spacing: 0) {
       Button {
@@ -228,8 +229,11 @@ private struct PlayerTransport: View {
       .frame(maxWidth: .infinity, minHeight: 44)
       .foregroundStyle(enabled ? MusicUI.tint : MusicUI.supporting)
       .overlay(alignment: .bottom) {
-        if enabled { Circle().fill(MusicUI.tint).frame(width: 4, height: 4) }
+        Circle().fill(MusicUI.tint).frame(width: 4, height: 4)
+          .scaleEffect(enabled || reduced ? 1 : 0.5)
+          .opacity(enabled ? 1 : 0)
       }
+      .animation(reduced ? nil : AppMotion.feedback, value: enabled)
       .contentShape(.rect)
   }
 }
@@ -566,7 +570,7 @@ private struct PlayerIdentity: View {
   }
 
   private var title: some View {
-    Text(track.title).font(.title2.weight(.bold))
+    Text(track.title).textSwap(track.title).font(.title2.weight(.bold))
       .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottomLeading)
@@ -575,7 +579,7 @@ private struct PlayerIdentity: View {
   }
 
   private func artistName(_ name: String) -> some View {
-    Text(name).font(.subheadline.weight(.medium))
+    Text(name).textSwap(name).font(.subheadline.weight(.medium))
       .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
       .frame(minWidth: 44, minHeight: 44, alignment: .leading)
       .contentShape(.rect)
@@ -583,7 +587,7 @@ private struct PlayerIdentity: View {
 
   @ViewBuilder private var album: some View {
     if !track.album.isEmpty {
-      Text(track.album).font(.subheadline).foregroundStyle(MusicUI.supporting)
+      Text(track.album).textSwap(track.album).font(.subheadline).foregroundStyle(MusicUI.supporting)
         .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         .accessibilityIdentifier("player-album-context")
     }

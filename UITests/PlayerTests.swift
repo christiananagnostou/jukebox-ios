@@ -199,6 +199,75 @@ extension JukeboxUITests {
     return app
   }
 
+  @MainActor func testQueueUndoAndPlaylistConfirmation() {
+    let app = launchMutedPlaylistFixture()
+    let album = app.buttons["Open The quiet hours"]
+    XCTAssertTrue(album.waitForExistence(timeout: 8))
+    album.tap()
+    let play = app.buttons["album-play"]
+    XCTAssertTrue(play.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+    play.tap()
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    toggle.tap()
+    let actions = app.buttons["album-actions"]
+    actions.tap()
+    app.buttons["Play next"].tap()
+    let undo = app.buttons["queue-undo"]
+    XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 3))
+    XCTAssertLessThanOrEqual(undo.frame.maxY, toggle.frame.minY)
+    XCTAssertGreaterThanOrEqual(undo.frame.height, 44)
+    capture("queue-undo", app: app, screen: true)
+    undo.tap()
+    XCTAssertTrue(undo.waitForNonExistence(timeout: 2))
+    XCTAssertEqual(toggle.label, "Play")
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
+
+    let destination = app.buttons["playlist-destination-fixture-playlist-morning"]
+    let confirmed = app.staticTexts["Added to playlist"]
+    for saving in [false, true] {
+      actions.tap()
+      app.buttons["Add to playlist"].tap()
+      XCTAssertTrue(destination.waitForExistence(timeout: 5))
+      (saving ? destination : app.buttons["Cancel"]).tap()
+      XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
+      if saving {
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 2))
+        XCTAssertLessThanOrEqual(confirmed.frame.maxY, toggle.frame.minY)
+      } else {
+        XCTAssertFalse(confirmed.exists)
+      }
+      XCTAssertFalse(undo.exists)
+    }
+  }
+
+  @MainActor func testPlayerControlMotionPerformance() {
+    let app = openPausedPlayer()
+    let toggle = app.buttons["player-toggle"]
+    let shuffle = app.buttons["player-shuffle"]
+    let repeatMode = app.buttons["player-repeat"]
+    let controls = [toggle, shuffle, repeatMode]
+    let frames = controls.map(\.frame)
+    for frame in frames {
+      XCTAssertGreaterThanOrEqual(frame.height, 44)
+      XCTAssertGreaterThanOrEqual(frame.width, 44)
+    }
+    let options = XCTMeasureOptions()
+    options.iterationCount = 5
+    measure(metrics: [XCTHitchMetric(application: app), XCTCPUMetric(application: app)], options: options) {
+      shuffle.tap()
+      shuffle.tap()
+      repeatMode.tap()
+      repeatMode.tap()
+      repeatMode.tap()
+    }
+    XCTAssertEqual(controls.map(\.frame), frames)
+    XCTAssertEqual(shuffle.value as? String, "Off")
+    XCTAssertEqual(repeatMode.value as? String, "off")
+    XCTAssertEqual(toggle.label, "Play")
+    capture("player-after-mode-changes", app: app)
+  }
+
   @MainActor func testOriginalAudioExportOffersFilesWithoutStartingPlayback() throws {
     let app = openPausedPlayer()
     app.buttons["player-more"].tap()

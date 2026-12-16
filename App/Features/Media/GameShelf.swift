@@ -14,6 +14,8 @@ struct Subfolder: View {
   }
 
   var body: some View {
+    let loading = if case .loading = state { true } else { false }
+    let ready = if case .ready = state { true } else { false }
     Group {
       switch state {
       case .loading:
@@ -34,6 +36,7 @@ struct Subfolder: View {
         }
       }
     }
+    .revealAfterLoading(waiting: loading, populated: ready)
     .navigationTitle(url.lastPathComponent)
     .navigationBarTitleDisplayMode(.inline)
     .task(id: attempt) {

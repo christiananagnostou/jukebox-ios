@@ -130,8 +130,9 @@ struct PhotoImportSheet: View {
         if let summary {
           Section {
             if operation != nil {
+              let current = min(summary.processed + 1, summary.total)
               ProgressView(value: Double(summary.processed), total: Double(summary.total)) {
-                Text("Sending \(min(summary.processed + 1, summary.total)) of \(summary.total)")
+                Text("Sending \(current) of \(summary.total)").changingCount(current)
               }
               Button("Stop", role: .cancel) { operation?.cancel() }
             } else {

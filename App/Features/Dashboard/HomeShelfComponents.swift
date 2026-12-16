@@ -221,7 +221,7 @@ struct HomeShelfArrival<Placeholder: View, Contents: View>: View {
     }.onChange(of: waiting) { wasWaiting, isWaiting in
       guard wasWaiting, !isWaiting, !revealed else { return }
       if blend {
-        withAnimation(.easeOut(duration: 0.18).delay(positions.delayForArrival())) {
+        withAnimation(AppMotion.reveal.delay(positions.delayForArrival())) {
           revealed = true
         }
       } else {

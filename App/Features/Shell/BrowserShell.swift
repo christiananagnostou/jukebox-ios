@@ -218,11 +218,14 @@ struct BrowserShell: View {
         store: store,
         related: store.isOffline ? nil : { item, origin in related(item, origin: origin) }
       )
+      .overlay(alignment: .bottom) { MusicConfirmation(store: store) }
       .playlistActions(store: store)
       .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
     }
     .sheet(isPresented: $store.showQueue) {
-      NavigationStack { QueueScreen(store: store, standalone: true) }.playlistActions(store: store)
+      NavigationStack { QueueScreen(store: store, standalone: true) }
+        .overlay(alignment: .bottom) { MusicConfirmation(store: store) }
+        .playlistActions(store: store)
         .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
         .presentationDragIndicator(.visible)
     }
@@ -354,7 +357,13 @@ struct BrowserShell: View {
             .navigationDestination(for: BrowseRoute.self) { destination($0, canvas: canvas) }
         }
       }
-    }.modifier(PlaybackInset(player: mode == .music ? player : nil))
+    }
+    .overlay(alignment: .bottom) {
+      if mode == .music, page == tab, !store.showPlayer, !store.showQueue {
+        MusicConfirmation(store: store)
+      }
+    }
+    .modifier(PlaybackInset(player: mode == .music ? player : nil))
   }
 
   private var player: MiniPlayer? {

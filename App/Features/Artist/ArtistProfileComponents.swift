@@ -152,12 +152,9 @@ struct ArtistProfileActions: View {
         } label: {
           ZStack {
             Circle().fill(MusicUI.tint)
-            if pending != nil {
-              Image(systemName: "ellipsis").font(.headline).foregroundStyle(MusicUI.onTint)
-            } else {
-              Image(systemName: playing ? "pause.fill" : "play.fill").font(.title3.bold())
-                .foregroundStyle(MusicUI.onTint)
-            }
+            let symbol = pending != nil ? "ellipsis" : playing ? "pause.fill" : "play.fill"
+            Image(systemName: symbol).font(.title3.bold()).symbolSwap(symbol)
+              .foregroundStyle(MusicUI.onTint)
           }.frame(width: 52, height: 52)
         }.accessibilityLabel(playing ? "Pause artist" : "Play artist").accessibilityIdentifier(
           "artist-play"

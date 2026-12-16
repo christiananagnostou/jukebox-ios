@@ -154,6 +154,7 @@ private struct LyricTransport: View {
         store.toggle()
       } label: {
         Image(systemName: store.playbackRequested ? "pause.fill" : "play.fill")
+          .symbolSwap(store.playbackRequested)
           .frame(width: 44, height: 44).contentShape(.rect)
       }.buttonStyle(.plain)
         .accessibilityLabel(store.playbackRequested ? "Pause" : "Play")

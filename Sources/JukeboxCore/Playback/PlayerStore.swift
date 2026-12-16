@@ -15,6 +15,7 @@ import Observation
   private(set) var queue = QueueState() {
     didSet {
       let changed = queue.membershipRevision != oldValue.membershipRevision
+      if changed || queue.index != oldValue.index { lastAddition = nil }
       if changed, let offlineQueue, queue.membershipRevision != offlineQueue.playable.membershipRevision {
         self.offlineQueue = nil
       }
@@ -30,6 +31,13 @@ import Observation
     }
   }
   private(set) var queueContents = QueueContents()
+  struct QueueAddition: Equatable {
+    let revision: UUID
+    let range: Range<Int>
+    let next: Bool
+    var canUndo: Bool { range.lowerBound > 0 }
+  }
+  private(set) var lastAddition: QueueAddition?
   private(set) var current: QueueEntry?
   private(set) var queueIndex = 0
   private(set) var streamQuality = StreamQuality.original
@@ -1183,9 +1191,11 @@ import Observation
         contentsOf: entries.map(\.id),
         at: next ? anchor.map { $0 + 1 } ?? canonicalQueueOrder.count : canonicalQueueOrder.count)
     }
-    queue.entries.insert(
-      contentsOf: entries,
-      at: next ? min(queue.index + 1, queue.entries.count) : queue.entries.count)
+    let start = next ? min(queue.index + 1, queue.entries.count) : queue.entries.count
+    queue.entries.insert(contentsOf: entries, at: start)
+    lastAddition = QueueAddition(
+      revision: queue.membershipRevision, range: start..<(start + entries.count),
+      next: next && incumbent != nil)
     persist()
     prepareNext()
   }
@@ -1805,8 +1815,16 @@ import Observation
   func remove(_ ids: Set<UUID>) {
     guard !ids.isEmpty else { return }
     if afterQueueRestoration({ $0.remove(ids) }) { return }
+    removeOccurrences(ids)
+  }
+  func undoAddition(_ addition: QueueAddition) {
+    guard addition.canUndo, lastAddition == addition else { return }
+    removeOccurrences(Set(queue.entries[addition.range].map(\.id)), undoing: addition)
+  }
+  private func removeOccurrences(_ ids: Set<UUID>, undoing: QueueAddition? = nil) {
     editQueue(
-      { $0.remove(ids) }, commitOrder: { canonicalQueueOrder.removeAll { ids.contains($0) } })
+      { $0.remove(ids) }, commitOrder: { canonicalQueueOrder.removeAll { ids.contains($0) } },
+      undoing: undoing)
   }
   func moveNext(_ id: UUID) {
     if afterQueueRestoration({ $0.moveNext(id) }) { return }
@@ -1842,14 +1860,18 @@ import Observation
         canonicalQueueOrder = []
       })
   }
-  private func editQueue(_ edit: (inout QueueState) -> Void, commitOrder: () -> Void) {
+  private func editQueue(
+    _ edit: (inout QueueState) -> Void, commitOrder: () -> Void, undoing: QueueAddition? = nil
+  ) {
     let membership = queue.membershipRevision
     guard observeCurrentForCommand(), queue.membershipRevision == membership else { return }
+    if let undoing, lastAddition != undoing { return }
     var edited = queue
     edit(&edited)
     let rebind = edited.current?.id == current?.id && edited.successor?.id != queue.successor?.id
     if rebind {
       guard retainCurrentBeforeFutureEdit(), queue.membershipRevision == membership else { return }
+      if let undoing, lastAddition != undoing { return }
       edited = queue
       edit(&edited)
     }

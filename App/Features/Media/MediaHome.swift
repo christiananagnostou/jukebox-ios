@@ -41,6 +41,40 @@ struct MediaHome: View {
   }
 }
 
+struct MediaShelfPlaceholder: View {
+  let section: MediaSection
+  let featured: Bool
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Recently added").font(.title3.bold()).frame(minHeight: 44)
+        .redacted(reason: .placeholder).musicPagePadding()
+      if featured && section == .photos {
+        MusicSkeleton(radius: 20).aspectRatio(1.55, contentMode: .fit).musicPagePadding()
+      } else {
+        if featured {
+          MusicSkeleton(radius: 18).frame(height: 194).musicPagePadding()
+        }
+        ScrollView(.horizontal) {
+          HStack(alignment: .top, spacing: 12) {
+            ForEach(0..<3) { _ in
+              VStack(alignment: .leading, spacing: 7) {
+                MusicSkeleton(radius: section == .photos ? 3 : 8)
+                  .aspectRatio(section.aspect, contentMode: .fit)
+                if section != .photos {
+                  Text("Sample title").font(MusicType.control)
+                    .lineLimit(2, reservesSpace: section == .books).redacted(reason: .placeholder)
+                }
+              }.frame(width: section.shelfWidth(type))
+            }
+          }.musicPagePadding()
+        }.scrollIndicators(.hidden).allowsHitTesting(false)
+      }
+    }.accessibilityElement(children: .ignore).accessibilityLabel("Loading \(section.rawValue)")
+  }
+}
+
 private struct MediaHomeShelf: View {
   let space: MediaSpace
   let shelf: MediaShelf
@@ -74,6 +108,7 @@ private struct MediaHomeShelf: View {
     let rows = space.homeRows(shelf)
     let collage = space.section == .photos && shelf == .rediscover
     let featuredShelf = space.section == .movies ? shelf == .newest : shelf == .rediscover
+    let waiting = (featuredShelf || shelf == .newest) && rows.isEmpty && feed.phase == .opening
     VStack(alignment: .leading, spacing: 12) {
       if case .failed(let message) = feed.phase {
         RetryNotice(message: "\(title) · \(message)") {
@@ -81,21 +116,15 @@ private struct MediaHomeShelf: View {
         }.musicPagePadding().padding(.bottom, 12)
       }
       if rows.isEmpty {
-        if featuredShelf || shelf == .newest {
-          if feed.phase == .opening {
-            if collage {
-              PhotoHighlightPlaceholder().musicPagePadding()
-            } else {
-              MediaPlaceholders(section: space.section, page: .home, layout: .grid)
-            }
-          } else if collage, feed.phase == .ready {
-            ContentUnavailableView("No photos yet", systemImage: "photo",
-              description: Text("Use the plus button to add photos."))
-          } else if shelf == .newest, feed.phase == .ready, feed.items.isEmpty {
-            ContentUnavailableView(
-              "Library empty", systemImage: space.section.symbol,
-              description: Text("Pull down to refresh."))
-          }
+        if waiting {
+          MediaShelfPlaceholder(section: space.section, featured: featuredShelf)
+        } else if collage, feed.phase == .ready {
+          ContentUnavailableView("No photos yet", systemImage: "photo",
+            description: Text("Use the plus button to add photos."))
+        } else if shelf == .newest, feed.phase == .ready, feed.items.isEmpty {
+          ContentUnavailableView(
+            "Library empty", systemImage: space.section.symbol,
+            description: Text("Pull down to refresh."))
         }
       } else {
         HStack {
@@ -142,15 +171,15 @@ private struct MediaHomeShelf: View {
                   MediaTile(
                     item: item, space: space, layout: .grid, artwork: artwork,
                     position: space.places.first(where: { $0.id == item.id })?.position)
-                }.frame(
-                  width: type.isAccessibilitySize ? 188 : space.section == .photos ? 154 : 130)
+                }.frame(width: space.section.shelfWidth(type))
               }
             }.scrollTargetLayout().musicPagePadding()
           }.scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
         }
       }
     }
-    .padding(.bottom, rows.isEmpty ? 0 : 20)
+    .padding(.bottom, waiting || !rows.isEmpty ? 20 : 0)
+    .revealAfterLoading(waiting: waiting, populated: !rows.isEmpty)
     .task(id: MediaLoad(request: request, refresh: feed.refreshToken)) {
       await feed.prepare(request)
     }

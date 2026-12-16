@@ -29,6 +29,7 @@ OPENING = (
     "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
 )
 BROWSE = (
+    "testAlbumArtworkReturnsToShelfGridAndList",
     "testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely",
     "testReleaseYearsSharedRangeAllAndArtistExclusion",
     "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",

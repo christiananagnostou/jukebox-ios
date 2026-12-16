@@ -172,7 +172,7 @@
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
-    enum Screen { case queue, lyrics, player, modes, photos }
+    enum Screen { case queue, lyrics, player, modes, photos, home }
     private let screen: Screen
     private let dock: HorizontalEdge?
     @State private var store: PlayerStore
@@ -189,7 +189,7 @@
 
     var body: some View {
       Group {
-        if screen == .photos, let browser = store.browser {
+        if screen == .photos || screen == .home, let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDock: dock).tint(MusicUI.tint)
         } else {
           NavigationStack {
@@ -215,6 +215,9 @@
     }
   }
 
+  #Preview("Album artwork — open and return with a paused song") {
+    QueuePreview(.home).preferredColorScheme(.dark)
+  }
   #Preview("Lyrics — paused midway through a verse") { QueuePreview(.lyrics) }
   #Preview("Lyrics — large type") {
     QueuePreview(.lyrics).environment(\.dynamicTypeSize, .accessibility2)

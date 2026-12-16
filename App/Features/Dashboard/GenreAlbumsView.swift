@@ -5,7 +5,8 @@ struct GenreAlbumsView: View {
   let browser: MusicBrowser
   let scope: UUID
   let genre: HomeGenre
-  let open: (MusicItem) -> Void
+  let open: (MusicItem, Namespace.ID?) -> Void
+  @Namespace private var artwork
   @State private var offset = 0
   @State private var page: CatalogPage?
   @State private var failed = false
@@ -32,7 +33,7 @@ struct GenreAlbumsView: View {
             ForEach(page.items) { album in
               AlbumCard(
                 store: store, album: album, browser: browser,
-                open: { if browser.scope == scope { open(album) } },
+                artwork: artwork, open: open,
                 isCurrent: { browser.scope == scope })
             }
           }

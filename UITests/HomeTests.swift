@@ -2,6 +2,49 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testAlbumArtworkReturnsToShelfGridAndList() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let title = "A field guide to distant weather"
+    let heading = app.staticTexts["album-heading"]
+    let favorites = app.scrollViews["home-rail-favorites"]
+    let cover = favorites.buttons["Open " + title]
+    XCTAssertTrue(cover.waitForExistence(timeout: 8))
+    let original = cover.frame
+    capture("album-origin", app: app)
+    cover.tap()
+    XCTAssertTrue(heading.wait(for: \.label, toEqual: title, timeout: 5))
+    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
+    edge.press(
+      forDuration: 0.08, thenDragTo: edge.withOffset(CGVector(dx: 38, dy: 0)),
+      withVelocity: .slow, thenHoldForDuration: 0.3)
+    XCTAssertTrue(app.buttons["Play album"].isHittable)
+    capture("album-cancelled-return", app: app)
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(cover.waitForExistence(timeout: 5))
+    XCTAssertTrue(cover.isHittable)
+    XCTAssertEqual(cover.frame, original)
+    XCTAssertTrue(favorites.buttons["Play " + title].isHittable)
+    capture("album-returned", app: app)
+
+    app.tabBars.buttons["Library"].tap()
+    let collection = app.collectionViews["music-collection"]
+    for layout in ["Grid", "List"] {
+      chooseBrowseLayout(app, layout)
+      let target = collection.buttons["Open The quiet hours"]
+      XCTAssertTrue(target.waitForExistence(timeout: 5))
+      let before = target.frame
+      target.tap()
+      XCTAssertTrue(heading.wait(for: \.label, toEqual: "The quiet hours", timeout: 5))
+      edge.press(forDuration: 0.08, thenDragTo: edge.withOffset(
+        CGVector(dx: app.frame.width * 0.8, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0)
+      XCTAssertTrue(target.waitForExistence(timeout: 5))
+      XCTAssertTrue(target.isHittable)
+      XCTAssertEqual(target.frame.minY, before.minY, accuracy: 2)
+      XCTAssertTrue(collection.buttons["Play The quiet hours"].isHittable)
+    }
+    XCTAssertFalse(app.buttons["Open now playing"].exists)
+  }
+
   @MainActor func testRecentlyPlayedIsFirstAndOpensCanonicalAlbum() throws {
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
     app.launchArguments = ["--fixture", "--muted"]
@@ -230,7 +273,7 @@ extension JukeboxUITests {
     app.navigationBars.buttons.element(boundBy: 0).tap()
     let genre = home.buttons["Open genre Instrumental"]
     revealInBrowse(genre, app: app)
-    genre.tap()
+    genre.press(forDuration: 0.4)
     XCTAssertTrue(app.navigationBars["Instrumental"].waitForExistence(timeout: 5))
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.waitForExistence(timeout: 5))

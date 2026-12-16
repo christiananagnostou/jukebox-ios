@@ -100,6 +100,14 @@ extension JukeboxUITests {
     app.terminate()
     app.launchArguments = ["--fixture", "--muted", flag, "--catalog-scale-ui"]
     app.launch()
+    let album = app.buttons["Open Album 000000"].firstMatch
+    XCTAssertTrue(album.waitForExistence(timeout: 8))
+    album.tap()
+    XCTAssertTrue(
+      app.staticTexts["album-heading"].wait(for: \.label, toEqual: "Album 000000", timeout: 5))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(album.waitForExistence(timeout: 5))
+    XCTAssertTrue(album.isHittable)
     XCTAssertTrue(app.buttons["Play Album 000000"].waitForExistence(timeout: 8))
     app.buttons["Play Album 000000"].firstMatch.tap()
     let mini = app.otherElements["mini-player"]

@@ -61,7 +61,7 @@ struct ArtistDetailView: View {
   let parent: MusicBrowser
   let artist: MusicItem
   let canvas: CGRect
-  let open: (MusicItem, MusicBrowser) -> Void
+  let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
   let browse: (MusicCategory, MusicBrowser) -> Void
   @Binding var shellSheet: ShellSheet?
   let isCurrent: () -> Bool
@@ -76,7 +76,7 @@ struct ArtistDetailView: View {
         ArtistOverview(
           store: store, model: model, artist: artist, canvas: canvas,
           isCurrent: { isCurrent() && model.metadataIsCurrent && model.scope == owner },
-          open: { open($0, model) }, browse: { browse($0, model) },
+          open: { open($0, model, $1) }, browse: { browse($0, model) },
           search: { search($0, $1, model) }, about: { showInformation = true }
         )
         .id(owner)
@@ -129,7 +129,8 @@ private struct ArtistOverview: View {
   let artist: MusicItem
   let canvas: CGRect
   let isCurrent: () -> Bool
-  let open: (MusicItem) -> Void
+  let open: (MusicItem, Namespace.ID?) -> Void
+  @Namespace private var artwork
   let browse: (MusicCategory) -> Void
   let search: (String, MusicCategory) -> Void
   let about: () -> Void
@@ -161,7 +162,7 @@ private struct ArtistOverview: View {
                 ForEach(highlights.enumerated(), id: \.element.id) { index, track in
                   ArtistHighlightRow(
                     store: store, track: track, rank: index + 1, selection: selection,
-                    isCurrent: current, open: open, search: search)
+                    isCurrent: current, open: { open($0, nil) }, search: search)
                 }
               } else if songs?.failed == true {
                 RetryNotice(message: "Songs couldn’t load.") {
@@ -187,14 +188,14 @@ private struct ArtistOverview: View {
               }
               ForEach(model.window.items.prefix(3)) { album in
                 CatalogAlbumRow(
-                  store: store, album: album, browser: model, isCurrent: current,
-                  open: { if current() { open(album) } },
+                  store: store, album: album, browser: model, artwork: artwork,
+                  isCurrent: current, open: open,
                   subtitle: album.details?.releaseYear(for: "MusicAlbum").map(String.init))
               }
             }.revealAfterLoading(
               waiting: model.window.items.isEmpty && model.window.loading,
               populated: !model.window.items.isEmpty)
-            ArtistAppearanceSection(store: store, browser: model, open: open, search: search)
+            ArtistAppearanceSection(store: store, browser: model, open: { open($0, nil) }, search: search)
           }.musicPagePadding().frame(maxWidth: 960).frame(maxWidth: .infinity)
             .padding(.top, 10).padding(.bottom, insets.bottom + 20)
         }
@@ -247,7 +248,7 @@ struct ArtistCatalogView: View {
   let category: MusicCategory
   let canvas: CGRect
   @Binding var shellSheet: ShellSheet?
-  let open: (MusicItem, MusicBrowser) -> Void
+  let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
   let search: (String, MusicCategory, MusicBrowser) -> Void
   @State private var model: MusicBrowser?
 
@@ -257,7 +258,7 @@ struct ArtistCatalogView: View {
         let owner = model.scope
         MusicListView(
           store: store, browser: model,
-          open: { if model.scope == owner && model.metadataIsCurrent { open($0, model) } },
+          open: { if model.scope == owner && model.metadataIsCurrent { open($0, model, $1) } },
           title: artist.title, artist: true, libraryBounds: canvas,
           search: { if model.scope == owner && model.metadataIsCurrent { search($0, $1, model) } }
         )

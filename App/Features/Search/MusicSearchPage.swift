@@ -5,7 +5,7 @@ struct SearchDestination: View {
   let store: PlayerStore
   let parent: MusicBrowser
   @Binding var model: MusicBrowser?
-  let open: (MusicItem, MusicBrowser) -> Void
+  let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
   let focused: FocusState<Bool>.Binding
   let canvas: CGRect
   let positions: SearchResultPositions
@@ -26,7 +26,8 @@ struct SearchDestination: View {
 struct MusicSearchPage: View {
   @Bindable var store: PlayerStore
   @Bindable var model: MusicBrowser
-  let open: (MusicItem, MusicBrowser) -> Void
+  let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
+  @Namespace private var artwork
   let focused: FocusState<Bool>.Binding
   let canvas: CGRect
   let positions: SearchResultPositions
@@ -151,7 +152,7 @@ struct MusicSearchPage: View {
     case "Audio":
       CatalogSongRow(
         store: store, track: item,
-        open: { if current() { open($0, model) } },
+        open: { if current() { open($0, model, nil) } },
         find: { value, category in
           guard current() else { return }
           _ = model.seedSearch(value, category: category, from: model, scope: model.scope)
@@ -160,12 +161,8 @@ struct MusicSearchPage: View {
         performAction: { action in select(item, action: action) })
     case "MusicAlbum":
       CatalogAlbumRow(
-        store: store, album: item, browser: model, isCurrent: current,
-        open: {
-          if current() {
-            select(item) { open(item, model) }
-          }
-        }, subtitle: recent ? "Album · " + item.artist : nil,
+        store: store, album: item, browser: model, artwork: artwork, isCurrent: current,
+        open: { open($0, model, $1) }, subtitle: recent ? "Album · " + item.artist : nil,
         performAction: { action in select(item, action: action) })
     case "MusicArtist":
       CatalogArtistRow(
@@ -173,7 +170,7 @@ struct MusicSearchPage: View {
         origin: store.playbackOrigin(library: model.authorizedLibrary),
         open: {
           if current() {
-            select(item) { open(item, model) }
+            select(item) { open(item, model, nil) }
           }
         }, subtitle: recent ? "Artist" : nil)
     default: EmptyView()

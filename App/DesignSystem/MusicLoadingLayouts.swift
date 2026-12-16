@@ -54,16 +54,26 @@ struct RecentAlbumTileLabel<Artwork: View>: View {
   }
 }
 
+extension EnvironmentValues {
+  @Entry var homeTilePressed = false
+}
+
 struct CollectionSleeves<Cover: View>: View {
   let count: Int
   @ViewBuilder let cover: (Int) -> Cover
+  @Environment(\.homeTilePressed) private var pressed
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @Environment(\.layoutDirection) private var direction
 
   var body: some View {
+    let spread: CGFloat = pressed && !reduced ? (direction == .rightToLeft ? -3 : 3) : 0
     ZStack(alignment: .leading) {
-      if count > 2 { sleeve(2, edge: 70).padding(.leading, 49) }
-      if count > 1 { sleeve(1, edge: 82).padding(.leading, 24) }
+      if count > 2 { sleeve(2, edge: 70).padding(.leading, 49).offset(x: spread) }
+      if count > 1 { sleeve(1, edge: 82).padding(.leading, 24).offset(x: spread / 2) }
       sleeve(0, edge: 94)
-    }.frame(width: 119, height: 94, alignment: .leading).accessibilityHidden(true)
+    }
+    .animation(reduced ? nil : AppMotion.feedback, value: pressed)
+    .frame(width: 119, height: 94, alignment: .leading).accessibilityHidden(true)
   }
 
   private func sleeve(_ index: Int, edge: CGFloat) -> some View {

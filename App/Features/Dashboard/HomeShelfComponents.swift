@@ -48,6 +48,14 @@ struct HomeScrollRestoration: ViewModifier {
   }
 }
 
+private struct HomeTileStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .environment(\.homeTilePressed, configuration.isPressed)
+      .hoverEffect(.highlight)
+  }
+}
+
 struct HomeTile<Artwork: View>: View {
   let title: String
   let subtitle: String?
@@ -66,7 +74,7 @@ struct HomeTile<Artwork: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
       }.contentShape(.rect)
-    }.buttonStyle(MusicButtonStyle()).accessibilityLabel(actionLabel)
+    }.buttonStyle(HomeTileStyle()).accessibilityLabel(actionLabel)
       .accessibilityValue(subtitle ?? "")
   }
 }

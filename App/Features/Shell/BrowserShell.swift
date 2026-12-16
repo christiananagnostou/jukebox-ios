@@ -15,6 +15,11 @@ private struct ShellMenuIdentity: Hashable {
   let mode: MediaMode
 }
 
+private struct BrowseStep: Hashable {
+  let route: BrowseRoute
+  let artwork: Namespace.ID?
+}
+
 private enum BrowseRoute: Hashable {
   case downloads
   case item(MusicItem)
@@ -64,9 +69,9 @@ struct BrowserShell: View {
   @State private var mediaRoutes: [MediaTab: MediaLibraryScreen.Route] = [:]
   @State private var groupPaths: [MediaTab: [MediaGroup]] = [:]
   @State private var hasPlayback = false
-  @State private var dashboardPath: [BrowseRoute] = []
-  @State private var musicPath: [BrowseRoute] = []
-  @State private var searchPath: [BrowseRoute] = []
+  @State private var dashboardPath: [BrowseStep] = []
+  @State private var musicPath: [BrowseStep] = []
+  @State private var searchPath: [BrowseStep] = []
   @State private var shellSheet: ShellSheet?
   @State private var pendingRoute: MusicItem?
   @State private var relatedError: String?
@@ -76,6 +81,7 @@ struct BrowserShell: View {
   @FocusState private var headerSearchFocused: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(store: PlayerStore, browser: MusicBrowser, playerDock: HorizontalEdge? = nil) {
     self.store = store
@@ -191,7 +197,7 @@ struct BrowserShell: View {
       searchPath = []
       shellSheet = nil
       if let pendingRoute {
-        musicPath = [.item(pendingRoute)]
+        musicPath = [BrowseStep(route: .item(pendingRoute), artwork: nil)]
         self.pendingRoute = nil
       }
     }
@@ -241,7 +247,7 @@ struct BrowserShell: View {
   private var searchRootIsVisible: Bool {
     mode == .music ? (sizeClass == .regular || searchPath.isEmpty) : mediaRoutes[.search] == nil
   }
-  private var activePath: Binding<[BrowseRoute]> {
+  private var activePath: Binding<[BrowseStep]> {
     switch tab {
     case .home: $dashboardPath
     case .search: $searchPath
@@ -302,7 +308,7 @@ struct BrowserShell: View {
     }
   }
   private func navigation<Content: View>(
-    _ page: MediaTab, path: Binding<[BrowseRoute]>, canvas: CGRect, @ViewBuilder content: () -> Content
+    _ page: MediaTab, path: Binding<[BrowseStep]>, canvas: CGRect, @ViewBuilder content: () -> Content
   ) -> some View {
     Group {
       if case .collection(let section) = mode {
@@ -347,14 +353,14 @@ struct BrowserShell: View {
                 .foregroundStyle(.secondary)
             }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
               .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
-              .navigationDestination(for: BrowseRoute.self) { destination($0, canvas: canvas) }
+              .navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
               .modifier(MusicNavigationChrome())
           }
         }
       } else {
         NavigationStack(path: path) {
           content().toolbar { controls() }.modifier(MusicNavigationChrome(glass: true))
-            .navigationDestination(for: BrowseRoute.self) { destination($0, canvas: canvas) }
+            .navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
         }
       }
     }
@@ -437,7 +443,8 @@ struct BrowserShell: View {
       isCurrent: { menuIdentity == context && representedBrowser === source },
       shellSheet: $shellSheet, backgroundVisibility: background)
   }
-  @ViewBuilder private func destination(_ route: BrowseRoute, canvas: CGRect) -> some View {
+  @ViewBuilder private func destination(_ step: BrowseStep, canvas: CGRect) -> some View {
+    let route = step.route
     let selectedTab = tab
     let sourceScope = browser.scope
     Group {
@@ -456,7 +463,7 @@ struct BrowserShell: View {
           PlaylistDetailView(
             store: store, browser: browser, scope: owner, playlist: playlist, canvas: canvas
           ) { copy in
-            guard tab == selectedTab, activePath.wrappedValue.last == route,
+            guard tab == selectedTab, activePath.wrappedValue.last == step,
               browser.scope == owner, browser.playlistIndex.permitsOpening(copy.id)
             else { return }
             append(.playlist(copy, scope: owner))
@@ -475,14 +482,14 @@ struct BrowserShell: View {
         }
       case .item(let item):
         itemDestination(
-          item, source: browser, canvas: canvas, openItem: open,
+          item, source: browser, canvas: canvas, artwork: step.artwork, openItem: { open($0) },
           isCurrent: {
             tab == selectedTab && browser.scope == sourceScope && browser.metadataIsCurrent
           })
       case .scopedItem(let route):
         if route.isCurrent {
           itemDestination(
-            route.item, source: route.browser, canvas: canvas,
+            route.item, source: route.browser, canvas: canvas, artwork: step.artwork,
             openItem: { item in
               guard route.isCurrent else { return }
               openScopedItem(item, source: route.browser)
@@ -493,7 +500,7 @@ struct BrowserShell: View {
     }.modifier(MusicNavigationChrome(glass: route.usesGlass))
   }
   @ViewBuilder private func itemDestination(
-    _ item: MusicItem, source: MusicBrowser, canvas: CGRect,
+    _ item: MusicItem, source: MusicBrowser, canvas: CGRect, artwork: Namespace.ID?,
     openItem: @escaping (MusicItem) -> Void,
     isCurrent: @escaping () -> Bool
   ) -> some View {
@@ -515,32 +522,39 @@ struct BrowserShell: View {
       ).id(item.id + source.scope.uuidString)
     } else if let detail = source.detail(item) {
       let owner = source.scope
-      CatalogAlbumView(
+      let album = CatalogAlbumView(
         store: store, content: detail, canvas: canvas, open: openItem,
         find: { find($0, $1, source: source, owner: owner) }
       ).id(item.id + source.scope.uuidString)
+      if let artwork {
+        album.navigationTransition(.zoom(sourceID: item.id, in: artwork))
+      } else {
+        album
+      }
     }
   }
-  private func openScopedItem(_ item: MusicItem, source: MusicBrowser) {
+  private func openScopedItem(_ item: MusicItem, source: MusicBrowser, artwork: Namespace.ID? = nil) {
     guard source.metadataIsCurrent, let library = source.authorizedLibrary else { return }
     headerSearchFocused = false
     append(
       .scopedItem(
-        CatalogResultRoute(item: item, browser: source, scope: source.scope, library: library)))
+        CatalogResultRoute(item: item, browser: source, scope: source.scope, library: library)),
+      artwork: artwork)
   }
-  private func append(_ route: BrowseRoute) {
+  private func append(_ route: BrowseRoute, artwork: Namespace.ID? = nil) {
     var path = activePath.wrappedValue
-    if let index = path.firstIndex(of: route) {
+    if let index = path.firstIndex(where: { $0.route == route }) {
       path = Array(path.prefix(index + 1))
     } else {
       if path.count >= 8 { path.removeFirst() }
-      path.append(route)
+      let source = sizeClass == .compact && !reduceMotion ? artwork : nil
+      path.append(BrowseStep(route: route, artwork: source))
     }
     activePath.wrappedValue = path
   }
-  private func open(_ item: MusicItem) {
+  private func open(_ item: MusicItem, artwork: Namespace.ID? = nil) {
     headerSearchFocused = false
-    append(.item(item))
+    append(.item(item), artwork: artwork)
   }
   private func ensureSearch() -> MusicBrowser? {
     if let searchModel { return searchModel }

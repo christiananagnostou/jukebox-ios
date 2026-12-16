@@ -3,12 +3,13 @@ import SwiftUI
 struct MusicListView: View {
   @Bindable var store: PlayerStore
   @Bindable var browser: MusicBrowser
-  let open: (MusicItem) -> Void
+  let open: (MusicItem, Namespace.ID?) -> Void
   var title = "Music"
   var artist = false
   let libraryBounds: CGRect
   var openPlaylist: ((MusicPlaylist, UUID) -> Void)? = nil
   let search: (String, MusicCategory) -> Void
+  @Namespace private var artwork
   @State private var sheet: MusicBrowseSheet?
   @Environment(\.layoutDirection) private var direction
   @State private var showingPlaylists = false
@@ -19,6 +20,8 @@ struct MusicListView: View {
     !artist && !showingPlaylists && (browser.category == .artists || browser.category == .albums)
   }
   private var showingTimeline: Bool { supportsTimeline && browser.libraryPresentation == .timeline }
+
+  private func openItem(_ item: MusicItem) { open(item, nil) }
 
   var body: some View {
     BrowseScrollViewport(canvas: libraryBounds) { insets, _ in
@@ -35,7 +38,7 @@ struct MusicListView: View {
         let model = browser.activeTimeline
         LibraryTimelineView(
           store: store, browser: browser, catalog: model, scope: browser.scope,
-          library: library, insets: insets, open: open
+          library: library, insets: insets, open: openItem
         )
         .id(model.id)
       } else {
@@ -168,7 +171,7 @@ struct MusicListView: View {
             systemImage: "magnifyingglass", message: "Try another filter or music library.")
         }
         if artistAlbums {
-          ArtistAppearanceSection(store: store, browser: browser, open: open, search: search)
+          ArtistAppearanceSection(store: store, browser: browser, open: openItem, search: search)
         }
       }
     } row: { item, bindingIsCurrent in
@@ -176,7 +179,7 @@ struct MusicListView: View {
       if layout == .grid {
         if category == .artists {
           Button {
-            if actionsAreCurrent() { open(item) }
+            if actionsAreCurrent() { openItem(item) }
           } label: {
             VStack(alignment: .leading, spacing: 8) {
               CatalogCover(
@@ -189,26 +192,26 @@ struct MusicListView: View {
             .accessibilityIdentifier("artist-" + item.id)
         } else if category == .songs {
           CatalogSongCard(
-            store: store, track: item, open: open, find: search,
+            store: store, track: item, open: openItem, find: search,
             selection: store.playbackSelection([item], library: browser.authorizedLibrary),
             actionsAreCurrent: actionsAreCurrent)
         } else {
           AlbumCard(
             store: store, album: item, browser: browser,
-            open: { if actionsAreCurrent() { open(item) } }, isCurrent: actionsAreCurrent)
+            artwork: artwork, open: open, isCurrent: actionsAreCurrent)
         }
       } else if category == .artists {
         CatalogArtistRow(
           store: store, artist: item,
           origin: store.playbackOrigin(library: browser.authorizedLibrary),
-          open: { if actionsAreCurrent() { open(item) } })
+          open: { if actionsAreCurrent() { openItem(item) } })
       } else if category == .albums {
         CatalogAlbumRow(
-          store: store, album: item, browser: browser, isCurrent: actionsAreCurrent,
-          open: { if actionsAreCurrent() { open(item) } })
+          store: store, album: item, browser: browser, artwork: artwork,
+          isCurrent: actionsAreCurrent, open: open)
       } else {
         CatalogSongRow(
-          store: store, track: item, open: open, find: search,
+          store: store, track: item, open: openItem, find: search,
           selection: store.playbackSelection([item], library: browser.authorizedLibrary),
           actionsAreCurrent: actionsAreCurrent)
       }

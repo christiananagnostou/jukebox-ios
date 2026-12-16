@@ -34,28 +34,32 @@ struct AlbumCard: View {
   @Bindable var store: PlayerStore
   let album: MusicItem
   let browser: MusicBrowser
-  let open: () -> Void
-  var isCurrent: () -> Bool = { true }
+  let artwork: Namespace.ID
+  let open: (MusicItem, Namespace.ID?) -> Void
+  let isCurrent: () -> Bool
+  private func showAlbum() {
+    if isCurrent() { open(album, artwork) }
+  }
   var body: some View {
     let origin = store.playbackOrigin(library: browser.authorizedLibrary)
     VStack(alignment: .leading, spacing: 9) {
       ZStack(alignment: .bottomTrailing) {
-        Button(action: open) {
+        Button(action: showAlbum) {
           CatalogCover(store: store, item: album, origin: origin, cornerRadius: 14)
             .overlay {
               RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(.white.opacity(0.11), lineWidth: 0.7)
             }
+            .matchedTransitionSource(id: album.id, in: artwork) {
+              $0.clipShape(.rect(cornerRadius: 14))
+            }
             .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
         }
-          .buttonStyle(
-            MusicButtonStyle()
-          )
-          .accessibilityLabel("Open \(album.title)")
+        .buttonStyle(MusicButtonStyle()).accessibilityLabel("Open \(album.title)")
         AlbumPlaybackControl(
           store: store, browser: browser, album: album, onArtwork: true, isCurrent: isCurrent)
       }
-      Button(action: open) {
+      Button(action: showAlbum) {
         AlbumCardLabels(title: album.title, artist: album.artist, context: .album(album.id))
       }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("album-caption-" + album.id)
     }
@@ -290,19 +294,30 @@ struct CatalogAlbumRow: View {
   let store: PlayerStore
   let album: MusicItem
   let browser: MusicBrowser
+  let artwork: Namespace.ID
   let isCurrent: () -> Bool
-  let open: () -> Void
+  let open: (MusicItem, Namespace.ID?) -> Void
   var subtitle: String? = nil
   var performAction: ((@escaping () -> Void) -> Void)? = nil
   var body: some View {
     HStack(spacing: 8) {
-      Button(action: open) {
+      Button {
+        guard isCurrent() else { return }
+        if let performAction {
+          performAction { open(album, artwork) }
+        } else {
+          open(album, artwork)
+        }
+      } label: {
         HStack(spacing: 12) {
           CatalogCover(
             store: store, item: album,
             origin: store.playbackOrigin(library: browser.authorizedLibrary)
           )
           .frame(width: 48, height: 48)
+          .matchedTransitionSource(id: album.id, in: artwork) {
+            $0.clipShape(.rect(cornerRadius: MusicUI.artworkRadius))
+          }
           MusicIdentityLabel(
             title: album.title, subtitle: subtitle ?? album.artist, context: .album(album.id))
           Spacer(minLength: 4)

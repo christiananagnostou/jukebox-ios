@@ -6,11 +6,14 @@ struct DashboardView: View {
   let canvas: CGRect
   let positions: HomeScrollPositions
   let isCurrent: () -> Bool
-  let open: (MusicItem) -> Void
+  let open: (MusicItem, Namespace.ID?) -> Void
   let openPlaylist: (MusicPlaylist) -> Void
   let openGenre: (HomeGenre) -> Void
   let customize: () -> Void
   @State private var confirmDiscard = false
+  @Namespace private var recentArtwork
+  @Namespace private var favoriteArtwork
+  @Namespace private var discoveryArtwork
 
   var body: some View {
     let owner = browser.scope
@@ -180,10 +183,11 @@ struct DashboardView: View {
       HomeRecentGrid {
         ForEach(browser.recentAlbums) { album in
           Button {
-            if current() { open(album) }
+            if current() { open(album, recentArtwork) }
           } label: {
             RecentAlbumTileLabel(title: album.title) {
               CatalogCover(store: store, item: album, origin: origin, cornerRadius: 0)
+                .matchedTransitionSource(id: album.id, in: recentArtwork)
             }
           }.buttonStyle(.plain).accessibilityLabel("Open recent album " + album.title)
         }
@@ -204,12 +208,13 @@ struct DashboardView: View {
     ) { item in
       if item.kind == "MusicAlbum" {
         AlbumCard(
-          store: store, album: item, browser: browser, open: { if current() { open(item) } },
-          isCurrent: current)
+          store: store, album: item, browser: browser,
+          artwork: shelf == .favorites ? favoriteArtwork : discoveryArtwork,
+          open: open, isCurrent: current)
       } else if item.kind == "MusicArtist" {
         HomeTile(
           title: item.title, subtitle: nil, actionLabel: "Open " + item.title,
-          action: { if current() { open(item) } }
+          action: { if current() { open(item, nil) } }
         ) {
           CatalogCover(store: store, item: item, origin: origin).clipShape(.circle)
         }

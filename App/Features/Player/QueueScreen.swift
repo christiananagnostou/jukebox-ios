@@ -166,13 +166,17 @@ private struct QueueSummary: View {
   let contents: QueueContents
   let index: Int
   let matches: Int?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     HStack {
       if let matches {
         Text(matches == 1 ? "1 match" : "\(matches) matches")
+          .changingCount(matches)
       } else {
-        Text("Song \(index + 1) of \(contents.entries.count)").monospacedDigit()
+        Text("Song \(index + 1) of \(contents.entries.count)")
+          .changingCount(index + 1)
+          .animation(reduceMotion ? nil : AppMotion.feedback, value: contents.entries.count)
         Spacer()
         if let seconds = contents.duration {
           let units: Set<Duration.UnitsFormatStyle.Unit> =
@@ -210,6 +214,7 @@ struct QueueSong: View {
         .overlay {
           if current {
             Image(systemName: store.playbackRequested ? "waveform" : "pause.fill")
+              .symbolSwap(store.playbackRequested)
               .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
               .background(.black.opacity(0.52), in: .rect(cornerRadius: MusicUI.artworkRadius))
           }

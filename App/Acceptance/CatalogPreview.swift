@@ -172,7 +172,7 @@
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
-    enum Screen { case queue, lyrics, player, photos }
+    enum Screen { case queue, lyrics, player, modes, photos }
     private let screen: Screen
     private let dock: HorizontalEdge?
     @State private var store: PlayerStore
@@ -196,7 +196,7 @@
             if screen == .lyrics, let entry = store.current {
               PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
                 .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
-            } else if screen == .player { PlayerScreen(store: store) }
+            } else if screen == .player || screen == .modes { PlayerScreen(store: store) }
             else { QueueScreen(store: store, standalone: true) }
           }
         }
@@ -207,6 +207,10 @@
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
           longAlbum: screen == .photos))
         if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
+        if screen == .modes {
+          if !store.shuffleEnabled { store.toggleShuffle() }
+          store.setRepeatMode(.one)
+        }
       }
     }
   }
@@ -222,6 +226,9 @@
     QueuePreview(.player).environment(\.dynamicTypeSize, .accessibility3)
   }
   #Preview("Now playing — paused") { QueuePreview(.player) }
+  #Preview("Now playing — shuffle and repeat one") {
+    QueuePreview(.modes).preferredColorScheme(.dark)
+  }
   #Preview("Queue — second occurrence, paused") { QueuePreview() }
   #Preview("Queue — large type") {
     QueuePreview().environment(\.dynamicTypeSize, .accessibility2)
@@ -346,6 +353,15 @@
   }
 
   #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }
+  #Preview("Home — opening featured and regular shelves") {
+    ScrollView {
+      VStack(spacing: 20) {
+        MediaShelfPlaceholder(section: .photos, featured: true)
+        MediaShelfPlaceholder(section: .photos, featured: false)
+        MediaShelfPlaceholder(section: .books, featured: false)
+      }
+    }
+  }
   #Preview("Photos — Home with two libraries") { CollectionPreview(section: .photos) }
   #Preview("Photos — Library with two roots") {
     CollectionPreview(section: .photos, page: .library)

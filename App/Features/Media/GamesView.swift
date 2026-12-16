@@ -113,6 +113,8 @@ struct GamesView: View {
   var sample = false
   let focused: FocusState<Bool>.Binding
   var body: some View {
+    let opening = if case .opening = model.phase { true } else { false }
+    let ready = if case .ready = model.phase { true } else { false }
     Group {
       switch model.phase {
       case .opening:
@@ -148,6 +150,7 @@ struct GamesView: View {
           }
       }
     }
+    .revealAfterLoading(waiting: opening, populated: ready)
     .background(MusicUI.canvas)
     .navigationBarTitleDisplayMode(.inline)
     .alert(

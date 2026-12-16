@@ -36,6 +36,7 @@ struct MusicSearchPage: View {
     let owner = model.scope
     let query = model.normalizedSearch
     let categories = model.searchCategories
+    let hasResults = categories.contains { !model.searchWindow($0).items.isEmpty }
     let focusIsCurrent = { isCurrent() && model.scope == owner }
     let current = {
       focusIsCurrent() && model.normalizedSearch == query && model.metadataIsCurrent
@@ -119,6 +120,9 @@ struct MusicSearchPage: View {
       )
     }
     .contentShape(.interaction, .rect)
+    .revealAfterLoading(
+      waiting: !hasResults && categories.contains { model.needsSearchSkeleton($0) },
+      populated: hasResults)
     .safeAreaBar(edge: .top, spacing: 0) { header(current: focusIsCurrent) }
     .background(MusicUI.canvas)
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)

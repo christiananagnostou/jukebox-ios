@@ -24,6 +24,9 @@ struct MediaResultsView: View {
     discovering || (photoLibrary ? space.photoTab != .all : layout == .index)
   }
   private var section: MediaSection { space.section }
+  private var waiting: Bool {
+    browser.query != request || (browser.items.isEmpty && browser.phase == .opening)
+  }
 
   var body: some View {
     ScrollView {
@@ -58,6 +61,8 @@ struct MediaResultsView: View {
     .scrollPosition(id: showingIndex ? .constant(nil) : $anchor, anchor: .top)
     .scrollDismissesKeyboard(.interactively)
     .scrollEdgeEffectStyle(.soft, for: .vertical)
+    .revealAfterLoading(
+      waiting: !showingIndex && waiting, populated: !showingIndex && !browser.items.isEmpty)
     .safeAreaInset(edge: .top, spacing: 0) { header }
     .refreshable {
       await space.open(refresh: true)
@@ -86,7 +91,7 @@ struct MediaResultsView: View {
             Text("Results").font(.headline)
           }
           if !photoLibrary, !showingIndex, browser.query == request, let total = browser.total, total > 0 {
-            Text(total.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            Text(total.formatted()).font(.subheadline).changingCount(total).foregroundStyle(.secondary)
               .lineLimit(1)
           }
           Spacer(minLength: 0)
@@ -183,7 +188,7 @@ struct MediaResultsView: View {
         Task { await browser.retry() }
       }.musicPagePadding()
     }
-    if browser.query != request || (browser.items.isEmpty && browser.phase == .opening) {
+    if waiting {
       MediaPlaceholders(section: section, page: page, layout: layout)
     } else if !browser.items.isEmpty {
       MediaGrid(section: section, layout: layout) {

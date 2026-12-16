@@ -52,7 +52,7 @@ struct PlayerProgress: View {
         Text(elapsed).accessibilityIdentifier("player-elapsed")
         Spacer(minLength: 4)
         if let status = store.phase.preparationMessage {
-          Text(status).multilineTextAlignment(.center)
+          Text(status).textSwap(status).multilineTextAlignment(.center)
             .accessibilityIdentifier("player-preparation-status")
           Spacer(minLength: 4)
         }

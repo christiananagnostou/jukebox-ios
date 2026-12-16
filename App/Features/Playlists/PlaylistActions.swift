@@ -14,6 +14,7 @@ private struct PlaylistAddition: Identifiable {
 
 @MainActor @Observable final class PlaylistPicker {
   fileprivate var addition: PlaylistAddition?
+  fileprivate(set) var saved: UUID?
   func present(_ tracks: [MusicItem], from origin: PlaybackOrigin?, store: PlayerStore) {
     guard let origin, store.playbackOrigin(library: origin.library) == origin, !tracks.isEmpty,
       let browser = store.browser?.playlistActionBrowser(library: origin.library)
@@ -35,7 +36,11 @@ private struct PlaylistActionPresenter: ViewModifier {
         {
           PlaylistDestinationPicker(
             store: store, browser: input.browser, scope: input.scope, tracks: input.tracks,
-            finished: { picker.addition = nil })
+            finished: { saved in
+              guard picker.addition?.id == input.id else { return }
+              picker.addition = nil
+              if saved { picker.saved = input.id }
+            })
         }
       }
   }
@@ -58,7 +63,7 @@ private struct PlaylistDestinationPicker: View {
   let browser: MusicBrowser
   let scope: UUID
   let tracks: [MusicItem]
-  let finished: () -> Void
+  let finished: (Bool) -> Void
   @State private var savedWithNotice: PlaylistSave?
   @State private var busy = false
   @State private var error: String?
@@ -67,7 +72,7 @@ private struct PlaylistDestinationPicker: View {
       List {
         NavigationLink {
           PlaylistCreateForm(
-            browser: browser, scope: scope, tracks: tracks, created: { _ in finished() })
+            browser: browser, scope: scope, tracks: tracks, created: { _ in finished(true) })
         } label: {
           Label("New playlist", systemImage: "plus")
         }
@@ -85,7 +90,7 @@ private struct PlaylistDestinationPicker: View {
                   let state = try await browser.playlistEditor(list, scope: scope)
                   let saved = try await browser.changePlaylist(
                     .append(tracks), state: state, scope: scope)
-                  if saved.notice == nil { finished() } else { savedWithNotice = saved }
+                  if saved.notice == nil { finished(true) } else { savedWithNotice = saved }
                 } catch { self.error = playlistMessage(error) }
               }
             } label: {
@@ -105,14 +110,14 @@ private struct PlaylistDestinationPicker: View {
         }
       }.navigationTitle("Add to playlist")
         .toolbar {
-          ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: finished) }
+          ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finished(false) } }
         }
         .disabled(busy).interactiveDismissDisabled(busy)
         .task { await browser.loadPlaylistIndex(scope: scope) }
         .alert(item: $savedWithNotice) { saved in
           Alert(
             title: Text("Playlist updated"), message: Text(saved.notice ?? ""),
-            dismissButton: .default(Text("Done"), action: finished))
+            dismissButton: .default(Text("Done")) { finished(false) })
         }
     }.presentationDragIndicator(.visible)
   }

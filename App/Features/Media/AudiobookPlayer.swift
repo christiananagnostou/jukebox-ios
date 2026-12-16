@@ -82,7 +82,8 @@ private struct ListeningControls: View {
           .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("book-back")
         Button(running ? "Pause" : "Play", systemImage: running ? "pause.fill" : "play.fill") {
           transport.toggle()
-        }.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.extraLarge)
+        }.symbolSwap(running)
+          .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.extraLarge)
           .accessibilityIdentifier("book-toggle")
         Button("Forward 30 seconds", systemImage: "goforward.30") { skip(30) }
           .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("book-forward")

@@ -151,12 +151,12 @@ private struct ArtistOverview: View {
           VStack(alignment: .leading, spacing: MusicUI.section) {
             ArtistProfileActions(
               store: store, songs: songs, library: library, isCurrent: current, about: about)
+            let highlights = songs?.highlights ?? []
             VStack(alignment: .leading, spacing: 4) {
               sectionHeading(
                 songs?.hasHistory == true ? "Your most played" : "Songs",
                 link: "All songs", category: .songs, current: current)
-              if let songs, !songs.highlights.isEmpty {
-                let highlights = songs.highlights
+              if !highlights.isEmpty {
                 let selection = store.playbackSelection(highlights, library: library)
                 ForEach(highlights.enumerated(), id: \.element.id) { index, track in
                   ArtistHighlightRow(
@@ -173,7 +173,9 @@ private struct ArtistOverview: View {
                 Text("No songs in this library.").font(MusicType.primary).foregroundStyle(
                   .secondary)
               }
-            }
+            }.revealAfterLoading(
+              waiting: highlights.isEmpty && (songs == nil || songs?.loading == true),
+              populated: !highlights.isEmpty)
             VStack(alignment: .leading, spacing: 4) {
               sectionHeading("Discography", link: "All albums", category: .albums, current: current)
               if let error = model.window.error {
@@ -189,7 +191,9 @@ private struct ArtistOverview: View {
                   open: { if current() { open(album) } },
                   subtitle: album.details?.releaseYear(for: "MusicAlbum").map(String.init))
               }
-            }
+            }.revealAfterLoading(
+              waiting: model.window.items.isEmpty && model.window.loading,
+              populated: !model.window.items.isEmpty)
             ArtistAppearanceSection(store: store, browser: model, open: open, search: search)
           }.musicPagePadding().frame(maxWidth: 960).frame(maxWidth: .infinity)
             .padding(.top, 10).padding(.bottom, insets.bottom + 20)

@@ -1,14 +1,5 @@
 import SwiftUI
 
-struct PhotoHighlightPlaceholder: View {
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      MusicSkeleton().frame(width: 138, height: 22).padding(.vertical, 11)
-      MusicSkeleton(radius: 20).aspectRatio(1.55, contentMode: .fit)
-    }.accessibilityElement(children: .ignore).accessibilityLabel("Loading photos")
-  }
-}
-
 struct PhotoHighlights: View {
   let items: [LibraryMedia]
   let space: MediaSpace
@@ -41,7 +32,7 @@ struct PhotoHighlights: View {
         }
       }
       .clipShape(.rect(cornerRadius: 20))
-      .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: items.first?.id)
+      .animation(reduceMotion ? nil : AppMotion.reveal, value: items.first?.id)
   }
 
   private func tile(_ item: LibraryMedia, aspect: CGFloat, featured: Bool = false) -> some View {

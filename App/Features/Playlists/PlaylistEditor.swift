@@ -308,6 +308,7 @@ private struct PlaylistTrackEditor: View {
 
 private struct PlaylistSongSearch: View {
   let model: PlaylistEditorModel
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var query = ""
   @State private var songs: [MusicItem] = []
   @State private var offset = 0
@@ -325,7 +326,13 @@ private struct PlaylistSongSearch: View {
           HStack {
             MusicIdentityLabel(title: song.title, subtitle: song.artist, context: .track(song.id))
             Spacer()
-            if added[song.id] != nil { Image(systemName: "checkmark").accessibilityHidden(true) }
+            let count = added[song.id, default: 0]
+            HStack(spacing: 4) {
+              Image(systemName: "checkmark.circle.fill")
+              if count > 1 { Text(count.formatted()).changingCount(count) }
+            }.font(.subheadline).foregroundStyle(.secondary)
+              .opacity(count == 0 ? 0 : 1).accessibilityHidden(true)
+              .animation(reduceMotion ? nil : AppMotion.feedback, value: count > 0)
             Image(systemName: "plus")
           }
         }.disabled(model.busy).accessibilityValue(

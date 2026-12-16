@@ -67,7 +67,7 @@ struct MusicListView: View {
           if supportsTimeline {
             LibraryLayoutMenu(store: store, browser: browser)
           } else {
-            CatalogLayoutButton(store: store, library: true)
+            CatalogLayoutButton(store: store)
           }
         }
       }
@@ -212,7 +212,9 @@ struct MusicListView: View {
           selection: store.playbackSelection([item], library: browser.authorizedLibrary),
           actionsAreCurrent: actionsAreCurrent)
       }
-    }
+    }.revealAfterLoading(
+      waiting: browser.window.items.isEmpty && (browser.window.loading || browser.loadingLibraries),
+      populated: !browser.window.items.isEmpty)
   }
   private var categories: [MusicCategory] {
     MusicCategory.allCases.filter { !artist || $0 != .artists }

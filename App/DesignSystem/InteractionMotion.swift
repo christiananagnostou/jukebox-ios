@@ -1,0 +1,55 @@
+import SwiftUI
+
+enum AppMotion {
+  static let feedback = Animation.easeOut(duration: 0.16)
+  static let reveal = Animation.easeOut(duration: 0.22)
+}
+
+struct FeedbackTransition<Value: Equatable>: ViewModifier {
+  let transition: ContentTransition
+  let value: Value
+  @Environment(\.accessibilityReduceMotion) private var reduced
+
+  func body(content: Content) -> some View {
+    content
+      .contentTransition(reduced ? .identity : transition)
+      .animation(reduced ? nil : AppMotion.feedback, value: value)
+  }
+}
+
+private struct ContentArrival: ViewModifier {
+  enum Stage { case empty, placeholder, content }
+  let stage: Stage
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var initialStage = Stage.empty
+
+  func body(content: Content) -> some View {
+    let reveal = initialStage == .placeholder && stage == .content && !reduced
+    content
+      .opacity(reveal ? 0.35 : 1)
+      .onChange(of: stage, initial: true) { _, next in
+        guard initialStage != .content else { return }
+        withAnimation(reveal ? AppMotion.reveal : nil) { initialStage = next }
+      }
+  }
+}
+
+extension View {
+  func revealAfterLoading(waiting: Bool, populated: Bool) -> some View {
+    modifier(ContentArrival(stage: waiting ? .placeholder : populated ? .content : .empty))
+  }
+
+  func textSwap(_ value: some Equatable) -> some View {
+    modifier(FeedbackTransition(transition: .opacity, value: value))
+  }
+
+  func symbolSwap(_ value: some Equatable) -> some View {
+    modifier(
+      FeedbackTransition(transition: .symbolEffect(.replace, options: .speed(2)), value: value))
+  }
+
+  func changingCount(_ count: Int) -> some View {
+    monospacedDigit().modifier(
+      FeedbackTransition(transition: .numericText(value: Double(count)), value: count))
+  }
+}

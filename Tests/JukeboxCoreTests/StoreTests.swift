@@ -2424,6 +2424,63 @@ extension StoreTests {
 }
 
 extension StoreTests {
+  func testUndoQueueAdditionPreservesEarlierRepeatsAndRejectsAStaleAction() async throws {
+    let (storage, vault, driver) = memoryStoreContext()
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    await store.enterFixture(service: ControlledCatalog())
+    let album = try await acceptedAlbumSelection(store)
+    store.enqueueSelection(album, next: false)
+    let first = try XCTUnwrap(store.lastAddition)
+    XCTAssertFalse(first.canUndo)
+    store.undoAddition(first)
+    let original = store.queue.entries
+    XCTAssertEqual(original.count, album.items.count)
+    let repeatSong = PlaybackSelection(items: [album.items[0], album.items[0]], origin: album.origin)
+    store.enqueueSelection(repeatSong, next: true)
+    let next = try XCTUnwrap(store.lastAddition)
+    XCTAssertTrue(next.next)
+    XCTAssertEqual(next.range, 1..<3)
+    let withRepeats = store.queue.entries
+    store.enqueueSelection(repeatSong, next: false)
+    let last = try XCTUnwrap(store.lastAddition)
+    XCTAssertFalse(last.next)
+    store.undoAddition(next)
+    XCTAssertEqual(store.queue.entries.count, original.count + 4)
+    store.undoAddition(last)
+    XCTAssertEqual(store.queue.entries, withRepeats)
+    XCTAssertNil(store.lastAddition)
+    store.toggleShuffle()
+    let shuffled = store.queue.entries
+    store.enqueueSelection(album, next: true)
+    store.undoAddition(try XCTUnwrap(store.lastAddition))
+    XCTAssertEqual(store.queue.entries, shuffled)
+    store.toggleShuffle()
+    XCTAssertEqual(store.queue.entries, withRepeats)
+    XCTAssertFalse(store.playbackRequested)
+    XCTAssertEqual(driver.starts, 0)
+  }
+
+  func testUndoCannotRemoveAnAdditionThatJustStartedPlaying() async throws {
+    let (storage, vault, driver) = memoryStoreContext()
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    await store.enterFixture(service: ControlledCatalog())
+    let album = try await acceptedAlbumSelection(store)
+    store.playSelection(album)
+    try await wait { driver.prepared.count == 2 }
+    store.enqueueSelection(album, next: true)
+    let addition = try XCTUnwrap(store.lastAddition)
+    let next = store.queue.entries[1].id
+    try await wait { driver.prepared.last == next }
+    driver.prepared.removeFirst()
+    driver.current = next
+    store.undoAddition(addition)
+    XCTAssertEqual(store.current?.id, next)
+    XCTAssertEqual(store.queue.entries.count, 2 * album.items.count)
+    XCTAssertNil(store.lastAddition)
+    XCTAssertEqual(driver.current, next)
+    await store.logout()
+  }
+
   func testAlbumQueueEditKeepsCurrentClockSeekReceiptAndNaturalSuccessor() async throws {
     let (storage, vault, driver) = memoryStoreContext()
     let api = FixtureCatalog(source: URL(string: "https://invented.invalid/tone")!)

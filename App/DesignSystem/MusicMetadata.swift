@@ -180,18 +180,13 @@ struct MusicFavoriteAction: View {
   let identifier: String
   var isCurrent: () -> Bool = { true }
   var body: some View {
-    Button {
+    FavoriteButton(selected: content.favoriteValue == true) {
       guard isCurrent() else { return }
       content.toggleFavorite()
-    } label: {
-      Image(systemName: content.favoriteValue == true ? "heart.fill" : "heart")
-        .frame(width: 44, height: 44)
-        .foregroundStyle(content.favoriteValue == true ? MusicUI.tint : .primary)
-        .opacity(content.favoritePending ? 0.6 : 1)
-    }.buttonStyle(MusicButtonStyle()).disabled(content.favoriteValue == nil)
-      .accessibilityLabel(
-        content.favoriteValue == true ? "Remove from favorites" : "Add to favorites"
-      )
+    }.labelStyle(.iconOnly)
+      .buttonStyle(MusicButtonStyle()).disabled(content.favoriteValue == nil)
+      .foregroundStyle(content.favoriteValue == true ? MusicUI.tint : .primary)
+      .opacity(content.favoritePending ? 0.6 : 1)
       .accessibilityValue(
         content.favoritePending ? "Saving" : (content.favoriteValue == nil ? "Unavailable" : "")
       )

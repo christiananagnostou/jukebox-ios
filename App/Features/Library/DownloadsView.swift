@@ -17,23 +17,50 @@ struct DownloadCaption: View {
     Group {
       if let selection, let downloads = store.downloads {
         let id = DownloadCollection.ID(library: selection.origin.library, kind: kind, item: itemID)
-        switch downloads.activity[id] {
-        case .queued: Label("Queued for download", systemImage: "clock")
-        case .downloading:
-          Label(
-            "\(downloads.completed[id, default: 0]) of \(selection.items.count) downloaded",
-            systemImage: "arrow.down.circle")
-        case .paused: Label("Download paused", systemImage: "pause.circle")
-        case .failed: Label("Download interrupted", systemImage: "exclamationmark.circle")
-        case .ready:
-          Label(subtitle, systemImage: "checkmark.circle.fill")
-            .accessibilityLabel("Downloaded. " + subtitle)
-        case .removing, nil: Text(subtitle)
-        }
+        DownloadStatus(
+          activity: downloads.activity[id], saved: downloads.completed[id, default: 0],
+          total: selection.items.count, subtitle: subtitle)
       } else {
         Text(subtitle)
       }
     }.font(MusicType.secondary).foregroundStyle(.secondary)
+  }
+}
+
+private struct DownloadStatus: View {
+  let activity: MusicDownloads.Activity?
+  let saved: Int
+  let total: Int
+  let subtitle: String
+  var detailed = false
+
+  private var status: (symbol: String, text: String)? {
+    let progress = "\(saved) of \(total)"
+    switch activity {
+    case .queued: return ("clock", "Queued for download")
+    case .downloading: return ("arrow.down.circle", "\(progress) downloaded")
+    case .paused: return ("pause.circle", detailed ? "\(progress) · Paused" : "Download paused")
+    case .failed(let reason):
+      return ("exclamationmark.circle", detailed ? "\(progress) · \(reason)" : "Download interrupted")
+    case .ready: return ("checkmark.circle.fill", subtitle)
+    case .removing: return ("trash", "Removing…")
+    case nil: return nil
+    }
+  }
+
+  var body: some View {
+    if let status {
+      HStack(spacing: 5) {
+        Image(systemName: status.symbol).symbolSwap(status.symbol)
+        Text(status.text).monospacedDigit()
+          .modifier(FeedbackTransition(
+            transition: activity == .downloading ? .numericText(value: Double(saved)) : .opacity,
+            value: status.text))
+      }.accessibilityElement(children: .ignore)
+        .accessibilityLabel(activity == .ready ? "Downloaded. " + subtitle : status.text)
+    } else {
+      Text(subtitle)
+    }
   }
 }
 
@@ -133,7 +160,8 @@ struct DownloadsView: View {
           ContentUnavailableView.search(text: search)
         } else {
           Section {
-            Text(summary).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            Text(summary).font(.subheadline).changingCount(downloads.songCount)
+              .foregroundStyle(.secondary)
           }.listRowBackground(Color.clear)
           section("Playlists", groups: matches.filter { $0.id.kind == .playlist })
           section("Albums", groups: matches.filter { $0.id.kind == .album })
@@ -214,29 +242,22 @@ struct DownloadsView: View {
       }
       VStack(alignment: .leading, spacing: 4) {
         Text(group.title).font(.body.weight(.medium)).lineLimit(2)
-        Text(subtitle(group)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+        DownloadStatus(
+          activity: downloads.activity[group.id], saved: downloads.completed[group.id, default: 0],
+          total: group.tracks.count, subtitle: subtitle(group), detailed: true
+        ).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
       }.frame(maxWidth: .infinity, alignment: .leading)
     }.contentShape(.rect)
   }
 
   private func subtitle(_ group: DownloadCollection) -> String {
     let count = group.tracks.count
-    let saved = downloads.completed[group.id, default: 0]
-    let progress = "\(saved) of \(count)"
-    switch downloads.activity[group.id] {
-    case .queued: return "Queued"
-    case .downloading: return "\(progress) downloaded"
-    case .paused: return "\(progress) · Paused"
-    case .failed(let reason): return "\(progress) · \(reason)"
-    case .removing: return "Removing…"
-    case .ready, nil:
-      let songs = count == 1 ? "1 song" : "\(count.formatted()) songs"
-      switch group.id.kind {
-      case .song: return group.tracks.first?.artist ?? ""
-      case .album:
-        return [group.tracks.first?.artist, songs].compactMap { $0 }.joined(separator: " · ")
-      case .playlist: return songs
-      }
+    let songs = count == 1 ? "1 song" : "\(count.formatted()) songs"
+    switch group.id.kind {
+    case .song: return group.tracks.first?.artist ?? ""
+    case .album:
+      return [group.tracks.first?.artist, songs].compactMap { $0 }.joined(separator: " · ")
+    case .playlist: return songs
     }
   }
 
@@ -320,6 +341,18 @@ private struct DownloadTracksView: View {
 }
 
 #if DEBUG
+  #Preview("Downloads — progress, pause and completion") {
+    @Previewable @State var saved = 8
+    @Previewable @State var paused = false
+    VStack(spacing: 16) {
+      DownloadStatus(
+        activity: saved == 12 ? .ready : paused ? .paused : .downloading,
+        saved: saved, total: 12, subtitle: "12 songs", detailed: true)
+      Stepper("Songs", value: $saved, in: 0...12)
+      Toggle("Paused", isOn: $paused)
+    }.padding()
+  }
+
   private extension DownloadsView {
     init(previewing group: DownloadCollection, store: PlayerStore, downloads: MusicDownloads) {
       self.init(store: store, downloads: downloads)

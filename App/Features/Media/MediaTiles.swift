@@ -42,6 +42,10 @@ struct MediaItemButton<Content: View>: View {
 
 extension MediaSection {
   var aspect: CGFloat { self == .photos || self == .games ? 1 : 2.0 / 3.0 }
+
+  func shelfWidth(_ type: DynamicTypeSize) -> CGFloat {
+    type.isAccessibilitySize ? 188 : self == .photos ? 154 : 130
+  }
 }
 
 struct MediaRating: View {
@@ -159,18 +163,7 @@ struct MediaPlaceholders: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       if page == .home {
-        if section == .photos {
-          PhotoHighlightPlaceholder()
-        } else {
-          MusicSkeleton().frame(width: 138, height: 22).padding(.vertical, 11)
-          MusicSkeleton(radius: 18).frame(height: 194)
-        }
-        HStack(spacing: 12) {
-          ForEach(0..<2) { _ in
-            MusicSkeleton().aspectRatio(section.aspect, contentMode: .fit)
-              .frame(width: section == .photos ? 154 : 130)
-          }
-        }
+        MediaShelfPlaceholder(section: section, featured: true)
       } else {
         MediaGrid(section: section, layout: layout) {
           ForEach(0..<(layout == .wall ? 36 : 9), id: \.self) { _ in
@@ -189,8 +182,7 @@ struct MediaPlaceholders: View {
           }
         }
       }
-    }.padding(.horizontal, page == .home ? 16 : 0)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .accessibilityElement(children: .ignore).accessibilityLabel("Loading library")
   }
 

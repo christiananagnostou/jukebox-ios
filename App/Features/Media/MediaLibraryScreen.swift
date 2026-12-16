@@ -201,6 +201,7 @@ struct MediaWatchedButton: View {
     ) {
       Task { await space.toggle(.played, on: item) }
     }
+    .symbolSwap(watched)
     .disabled(space.edits.contains(item.id))
     .accessibilityLabel(watched ? "Mark unwatched" : "Mark watched")
     .accessibilityIdentifier("media-watched")
@@ -215,16 +216,10 @@ struct MediaFavoriteButton: View {
 
   var body: some View {
     let favorite = space.has(.favorite, on: item)
-    Button(
-      compact
-        ? (favorite ? "Favorited" : "Favorite")
-        : (favorite ? "Remove from favorites" : "Add to favorites"),
-      systemImage: favorite ? "heart.fill" : "heart"
-    ) {
+    FavoriteButton(selected: favorite, compact: compact) {
       Task { await space.toggle(.favorite, on: item) }
     }
     .disabled(space.edits.contains(item.id))
-    .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
     .accessibilityIdentifier("media-favorite")
     .accessibilityValue(favorite ? "Favorite" : "Not a favorite")
   }

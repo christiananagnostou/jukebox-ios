@@ -34,26 +34,28 @@
       FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("catalog-scale-report.json")
     }
-    static func cleanup(_ input: IndexedCatalogInput) {
+    static func cleanup(_ input: IndexedCatalogInput) -> Bool {
+      guard input.cleanup else { return false }
       let files = FileManager.default
       let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      try? files.removeItem(at: support.appendingPathComponent(input.directory, isDirectory: true))
+      let directory = support.appendingPathComponent(input.directory, isDirectory: true)
+      if files.fileExists(atPath: directory.path) {
+        do { try files.removeItem(at: directory) } catch { return false }
+      }
       let path = reportURL()
       if let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 16_384,
         let bytes = try? Data(contentsOf: path),
         let value = try? JSONDecoder().decode(Report.self, from: bytes),
         UUID(uuidString: value.runID) == input.id
       {
-        try? files.removeItem(at: path)
+        do { try files.removeItem(at: path) } catch { return false }
       }
+      return !files.fileExists(atPath: directory.path)
     }
     static func run(
       _ input: IndexedCatalogInput, fresh: Bool, store: PlayerStore, source: URL
     ) async {
-      if input.cleanup {
-        cleanup(input)
-        return
-      }
+      guard !input.cleanup else { return }
       #if CATALOG_SCALE_FIXTURE && !DEBUG
         let optimized = true
       #else

@@ -136,7 +136,8 @@ struct CatalogAlbumView: View {
             message: "This album has no available music tracks.")
         }
       }
-    }
+    }.revealAfterLoading(
+      waiting: content.loading && content.tracks.isEmpty, populated: !content.tracks.isEmpty)
   }
   private func artistIdentity(current: @escaping () -> Bool) -> some View {
     let credits = content.album.artistCredits ?? []
@@ -253,14 +254,7 @@ private struct AlbumDetailActions: View {
         guard library != nil, content.authorizedLibrary == library, let selection else { return }
         store.toggleSelection(selection)
       } label: {
-        HStack(spacing: 8) {
-          if preparing {
-            Image(systemName: "ellipsis").font(.headline).foregroundStyle(MusicUI.onTint)
-          } else {
-            Image(systemName: requested ? "pause.fill" : "play.fill")
-          }
-          Text(requested ? "Pause" : "Play").font(MusicType.control)
-        }.padding(.horizontal, 18).frame(minHeight: 44)
+        PlaybackActionLabel(playing: requested, preparing: preparing)
           .background(MusicUI.tint, in: .capsule).foregroundStyle(MusicUI.onTint)
       }.disabled(selection == nil || content.loading).accessibilityLabel(
         requested ? "Pause album" : "Play album"

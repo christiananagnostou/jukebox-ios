@@ -22,7 +22,52 @@ struct MusicTransportSymbol: View {
   var size: CGFloat = 20
   var body: some View {
     Image(systemName: name).resizable().scaledToFit().frame(width: size, height: size)
+      .symbolSwap(name)
       .accessibilityHidden(true)
+  }
+}
+
+struct PlaybackActionLabel: View {
+  let playing: Bool
+  var preparing = false
+
+  var body: some View {
+    let symbol = preparing ? "ellipsis" : playing ? "pause.fill" : "play.fill"
+    HStack(spacing: 8) {
+      Image(systemName: symbol).symbolSwap(symbol).frame(width: 18)
+      ZStack {
+        Text("Pause").hidden().accessibilityHidden(true)
+        Text(playing ? "Pause" : "Play").textSwap(playing)
+      }
+    }.font(MusicType.control).padding(.horizontal, 18).frame(minHeight: MusicUI.target)
+  }
+}
+
+struct FavoriteButton: View {
+  let selected: Bool
+  var compact = false
+  let action: () -> Void
+  @State private var activation = false
+
+  private var title: String {
+    selected ? "Remove from favorites" : "Add to favorites"
+  }
+
+  var body: some View {
+    Button {
+      activation.toggle()
+      action()
+    } label: {
+      Label {
+        Text(compact ? (selected ? "Favorited" : "Favorite") : title).textSwap(selected)
+      } icon: {
+        Image(systemName: selected ? "heart.fill" : "heart").symbolSwap(selected)
+      }
+      .frame(minWidth: MusicUI.target, minHeight: MusicUI.target)
+      .contentShape(.rect)
+    }
+    .sensoryFeedback(.selection, trigger: activation)
+    .accessibilityLabel(title)
   }
 }
 
@@ -194,6 +239,7 @@ struct MediaSearchField: View {
   @Binding var text: String
   let focused: FocusState<Bool>.Binding
   var isCurrent: () -> Bool = { true }
+  @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
     HStack(spacing: 8) {
@@ -202,18 +248,20 @@ struct MediaSearchField: View {
         .font(MusicType.primary).frame(minHeight: MusicUI.target)
         .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
         .onSubmit { if isCurrent() { focused.wrappedValue = false } }.focused(focused)
+        .textSwap(text.isEmpty)
         .accessibilityIdentifier("global-search-field")
-      if text.isEmpty {
-        Color.clear.frame(width: MusicUI.target, height: MusicUI.target)
-      } else {
-        Button {
-          guard isCurrent() else { return }
-          text = ""
-          focused.wrappedValue = true
-        } label: {
-          MusicDismissLabel(title: "Clear search")
-        }.buttonStyle(MusicButtonStyle())
-      }
+      ZStack {
+        if !text.isEmpty {
+          Button {
+            guard isCurrent() else { return }
+            text = ""
+            focused.wrappedValue = true
+          } label: {
+            MusicDismissLabel(title: "Clear search")
+          }.buttonStyle(MusicButtonStyle()).transition(.opacity)
+        }
+      }.frame(width: MusicUI.target, height: MusicUI.target)
+        .animation(reduced ? nil : AppMotion.feedback, value: text.isEmpty)
     }.padding(.leading, 12).frame(minHeight: MusicUI.target)
       .modifier(MusicSearchSurface(focused: focused.wrappedValue))
       .contentShape(.capsule)

@@ -55,17 +55,12 @@ struct LibraryLayoutMenu: View {
 
 struct CatalogLayoutButton: View {
   let store: PlayerStore
-  var library = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var body: some View {
     let choice = LibraryLayoutChoice.catalog(store.catalogLayout)
     Button {
       store.toggleCatalogLayout()
     } label: {
       MusicUtilityLabel(title: choice.title, symbol: choice.symbol)
-        .contentTransition(library && !reduceMotion ? .symbolEffect(.replace) : .identity)
-        .animation(
-          library && !reduceMotion ? .easeOut(duration: 0.16) : nil, value: store.catalogLayout)
     }.accessibilityLabel("Layout").accessibilityValue(choice.title)
       .accessibilityHint("Switch between grid and list").accessibilityIdentifier("music-layout")
   }

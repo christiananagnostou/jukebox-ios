@@ -102,12 +102,13 @@ struct MiniPlayer: View {
   }
 
   private var metadata: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      MusicOverflowText(text: store.current?.track.title ?? "", context: .reading)
+    let title = store.current?.track.title ?? ""
+    let subtitle = store.phase.preparationMessage ?? store.current?.track.artist ?? ""
+    return VStack(alignment: .leading, spacing: 2) {
+      MusicOverflowText(text: title, context: .reading).textSwap(title)
         .font(MusicType.primary.weight(.semibold)).accessibilityIdentifier("mini-title")
-      MusicOverflowText(
-        text: store.phase.preparationMessage ?? store.current?.track.artist ?? "", context: .reading
-      ).font(MusicType.secondary).foregroundStyle(.secondary).lineLimit(1)
+      MusicOverflowText(text: subtitle, context: .reading).textSwap(subtitle)
+        .font(MusicType.secondary).foregroundStyle(.secondary).lineLimit(1)
         .accessibilityIdentifier("mini-artist")
     }
     .frame(maxWidth: .infinity, alignment: .leading)

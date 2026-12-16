@@ -2,6 +2,59 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() {
+    continueAfterFailure = false
+    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    app.launchArguments = [
+      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--download-library",
+    ]
+    app.launch()
+    defer { app.terminate() }
+    func tap(_ title: String) {
+      let button = app.buttons[title].firstMatch
+      XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), title)
+      button.tap()
+    }
+    tap("Open The quiet hours")
+    tap("song-actions-fixture-track-0")
+    tap("Download song")
+    app.tabBars.buttons["Library"].tap()
+    tap("music-downloads")
+    let row = app.buttons["download-group-fixture-track-0"]
+    let player = app.buttons["Open now playing"]
+    XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    row.tap()
+    tap("mini-toggle")
+    XCTAssertTrue(player.waitForExistence(timeout: 5))
+    let playerTop = player.frame.minY
+    let alert = app.alerts.firstMatch
+    let remove = alert.buttons["Remove"]
+    func confirmPresentation(_ name: String) {
+      tap("Remove download")
+      let ready = remove.wait(for: \.isHittable, toEqual: true, timeout: 5)
+      capture(name, app: app, screen: true)
+      XCTAssertTrue(ready)
+      XCTAssertTrue(alert.buttons["Cancel"].isHittable)
+      XCTAssertLessThan(remove.frame.maxY, playerTop)
+      XCTAssertEqual(alert.frame.midY, app.frame.midY, accuracy: app.frame.height * 0.1)
+    }
+    row.press(forDuration: 0.8)
+    confirmPresentation("remove-download-after-long-press")
+    alert.buttons["Cancel"].tap()
+    XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(
+      app.buttons["mini-toggle"].label, "Play", "Cancelling must leave playback paused")
+    row.swipeLeft()
+    capture("download-swipe-actions", app: app, screen: true)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play", "Swiping must leave playback paused")
+    confirmPresentation("remove-download-after-swipe")
+    remove.tap()
+    XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["No downloads yet"].waitForExistence(timeout: 5))
+    XCTAssertTrue(player.exists)
+  }
+
   @MainActor func chooseBrowseLayout(_ app: XCUIApplication, _ value: String) {
     let trigger = app.buttons["music-layout"]
     XCTAssertTrue(trigger.isHittable)

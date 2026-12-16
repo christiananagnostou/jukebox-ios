@@ -75,7 +75,7 @@ extension JukeboxUITests {
         app.terminate()
         app.launchArguments = ["--fixture", "--muted", flag, "--catalog-scale-cleanup"]
         app.launch()
-        XCTAssertTrue(app.buttons["Try invented music"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["catalog-cleanup-complete"].waitForExistence(timeout: 5))
         app.terminate()
       }
     }

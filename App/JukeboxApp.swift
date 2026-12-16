@@ -26,6 +26,7 @@ import SwiftUI
     private let scaleInput: IndexedCatalogInput?
     private let scaleWasFresh: Bool
     private let scaleRejected: Bool
+    @State private var scaleCleanupComplete = false
   #endif
   #if DEBUG
     private let transportLaunch: TransportControlLaunch
@@ -360,7 +361,9 @@ import SwiftUI
         #if DEBUG || CATALOG_SCALE_FIXTURE
           if scaleRejected { return }
           if let scaleInput {
-            if scaleInput.interactive && !scaleInput.cleanup && scaleWasFresh {
+            if scaleInput.cleanup {
+              scaleCleanupComplete = CatalogScaleAcceptance.cleanup(scaleInput)
+            } else if scaleInput.interactive && scaleWasFresh {
               await store.enterFixture(
                 service: IndexedCatalogFixture(
                   songCount: scaleInput.songCount,
@@ -439,6 +442,13 @@ import SwiftUI
         #endif
         store.persist()
       }
+      #if DEBUG || CATALOG_SCALE_FIXTURE
+        .overlay {
+          if scaleCleanupComplete {
+            Text("Test catalog removed").accessibilityIdentifier("catalog-cleanup-complete")
+          }
+        }
+      #endif
     }
   }
 }

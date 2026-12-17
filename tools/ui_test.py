@@ -30,6 +30,7 @@ OPENING = (
 )
 BROWSE = (
     "testAlbumArtworkReturnsToShelfGridAndList",
+    "testHomeAndPlaylistPullToRefresh",
     "testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely",
     "testReleaseYearsSharedRangeAllAndArtistExclusion",
     "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",

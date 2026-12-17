@@ -218,6 +218,9 @@
   #Preview("Album artwork — open and return with a paused song") {
     QueuePreview(.home).preferredColorScheme(.dark)
   }
+  #Preview("Home — pull to refresh below the glass header") {
+    QueuePreview(.home).preferredColorScheme(.light)
+  }
   #Preview("Lyrics — paused midway through a verse") { QueuePreview(.lyrics) }
   #Preview("Lyrics — large type") {
     QueuePreview(.lyrics).environment(\.dynamicTypeSize, .accessibility2)

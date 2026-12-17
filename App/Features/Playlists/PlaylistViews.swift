@@ -177,7 +177,7 @@ struct PlaylistDetailView: View {
             selection: selection, count: contents?.rows.count,
             waiting: contents == nil && failure == nil
           )
-          .padding(.top, insets.top + 12)
+          .padding(.top, 12)
           .background {
             if let item = current.artworkItem {
               MusicArtworkBackdrop(
@@ -214,13 +214,11 @@ struct PlaylistDetailView: View {
               .listRowSeparator(.hidden)
           }
         } else {
-          Text("This playlist is no longer available.").padding(.top, insets.top).listRowSeparator(
-            .hidden)
+          Text("This playlist is no longer available.").listRowSeparator(.hidden)
         }
       }.listStyle(.plain).listRowSpacing(0).scrollContentBackground(.hidden)
-        .contentMargins(.top, 0, for: .scrollContent)
+        .safeAreaPadding(.top, insets.top)
         .contentMargins(.bottom, insets.bottom + 12, for: .scrollContent)
-        .contentMargins(.top, insets.top, for: .scrollIndicators)
         .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .accessibilityIdentifier("playlist-detail-songs")

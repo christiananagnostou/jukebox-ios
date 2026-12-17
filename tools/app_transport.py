@@ -1,8 +1,6 @@
-import json
 import plistlib
-import subprocess
 
-from tools.add_source import PROJECT, ROOT, safe_path
+from tools.project import ROOT, check_groups, project, safe_path
 
 
 def app_plists(project):
@@ -53,9 +51,9 @@ def check_transport(info):
 
 
 def main():
-    project = json.loads(subprocess.check_output(
-        ['plutil', '-convert', 'json', '-o', '-', '--', safe_path(ROOT, PROJECT)]))
-    for name in sorted(app_plists(project)):
+    data = project()
+    check_groups(data)
+    for name in sorted(app_plists(data)):
         with safe_path(ROOT, name).open('rb') as stream:
             try:
                 check_transport(plistlib.load(stream))

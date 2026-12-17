@@ -2,7 +2,7 @@ import copy
 import plistlib
 import unittest
 
-from tools.add_source import ROOT
+from tools.project import ROOT
 from tools.app_transport import app_plists, check_transport
 
 

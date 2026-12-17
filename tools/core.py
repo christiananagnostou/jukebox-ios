@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from tools.add_source import ROOT
+from tools.project import ROOT
 
 
 def batches(names):

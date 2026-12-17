@@ -6,7 +6,7 @@ from tools.ui_test import (
     CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, main, selected_tests, verify, xcode,
 )
 from tools.ui_ci import changes, groups, plan
-from tools.add_source import PROJECT, source_membership
+from tools.project import check_inputs, sources
 
 
 class NativeWorkflowTests(unittest.TestCase):
@@ -172,15 +172,15 @@ class SimulatorTests(unittest.TestCase):
             selected_tests(["media", "testMissing"])
 
     def test_target_sources_cannot_cross_into_the_app(self):
-        project = (ROOT / PROJECT).read_text()
-        name = next(n for n in source_membership(project) if n.startswith("UITests/"))
-        swapped = project.replace(name, "App/InvalidTestFile.swift")
-        with self.assertRaisesRegex(ValueError, "does not belong"):
-            source_membership(swapped)
+        app = list(sources("Jukebox"))
+        tests = list(sources("JukeboxUITests"))
+        check_inputs("Jukebox", app)
+        for invalid in (app + tests, app[:-1], app + app[:1]):
+            with self.assertRaisesRegex(ValueError, "source mismatch"):
+                check_inputs("Jukebox", invalid)
 
     def test_suites_match_the_test_target(self):
-        sources = source_membership((ROOT / PROJECT).read_text())
-        source = "\n".join((ROOT / name).read_text() for name in sources if name.startswith("UITests/"))
+        source = "\n".join(path.read_text() for path in sources("JukeboxUITests"))
         for names in SUITES.values():
             for name in names:
                 self.assertEqual(source.count(f"func {name}("), 1, name)

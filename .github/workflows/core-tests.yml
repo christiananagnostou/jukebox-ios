@@ -10,7 +10,7 @@ on:
       - 'App/**/*.plist'
       - 'tools/core.py'
       - 'tools/app_transport.py'
-      - 'tools/add_source.py'
+      - 'tools/project.py'
       - '.github/workflows/core-tests.yml'
   push:
     branches: [main]

@@ -30,13 +30,25 @@ struct AlbumPlaybackControl: View {
   }
 }
 
+struct MusicCardShelf<Cards: View>: View {
+  @ViewBuilder let cards: () -> Cards
+
+  var body: some View {
+    ScrollView(.horizontal) {
+      LazyHStack(alignment: .top, spacing: 14, content: cards).musicPagePadding()
+    }.scrollIndicators(.hidden)
+  }
+}
+
 struct AlbumCard: View {
+  nonisolated static let shelfWidth: CGFloat = 146
   @Bindable var store: PlayerStore
   let album: MusicItem
   let browser: MusicBrowser
   let artwork: Namespace.ID
   let open: (MusicItem, Namespace.ID?) -> Void
   let isCurrent: () -> Bool
+  var subtitle: String? = nil
   private func showAlbum() {
     if isCurrent() { open(album, artwork) }
   }
@@ -60,11 +72,28 @@ struct AlbumCard: View {
           store: store, browser: browser, album: album, onArtwork: true, isCurrent: isCurrent)
       }
       Button(action: showAlbum) {
-        AlbumCardLabels(title: album.title, artist: album.artist, context: .album(album.id))
+        AlbumCardLabels(
+          title: album.title, artist: subtitle ?? album.artist, context: .album(album.id))
       }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("album-caption-" + album.id)
     }
   }
 }
+
+struct AlbumShelfSkeleton: View {
+  var body: some View {
+    MusicCardShelf {
+      ForEach(0..<3) { _ in
+        VStack(alignment: .leading, spacing: 9) {
+          MusicSkeleton(radius: 14).aspectRatio(1, contentMode: .fit)
+          AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
+            .redacted(reason: .placeholder)
+        }.frame(width: AlbumCard.shelfWidth)
+      }
+    }.allowsHitTesting(false)
+      .accessibilityElement(children: .ignore).accessibilityLabel("Loading releases")
+  }
+}
+
 struct CatalogCover: View {
   let store: PlayerStore
   let item: MusicItem

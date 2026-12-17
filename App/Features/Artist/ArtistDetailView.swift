@@ -152,6 +152,7 @@ private struct ArtistOverview: View {
           VStack(alignment: .leading, spacing: MusicUI.section) {
             ArtistProfileActions(
               store: store, songs: songs, library: library, isCurrent: current, about: about)
+              .musicPagePadding()
             let highlights = songs?.highlights ?? []
             VStack(alignment: .leading, spacing: 4) {
               sectionHeading(
@@ -177,26 +178,36 @@ private struct ArtistOverview: View {
             }.revealAfterLoading(
               waiting: highlights.isEmpty && (songs == nil || songs?.loading == true),
               populated: !highlights.isEmpty)
-            VStack(alignment: .leading, spacing: 4) {
+              .musicPagePadding()
+            VStack(alignment: .leading, spacing: 9) {
               sectionHeading("Discography", link: "All albums", category: .albums, current: current)
+                .musicPagePadding()
               if let error = model.window.error {
                 RetryNotice(message: error) { if current() { model.retryListing() } }
+                  .musicPagePadding()
               } else if model.window.items.isEmpty && model.window.loading {
-                MusicLoadingRows(label: "Loading releases")
+                AlbumShelfSkeleton()
               } else if model.window.items.isEmpty {
                 Text("No albums in this view.").font(MusicType.primary).foregroundStyle(.secondary)
+                  .musicPagePadding()
               }
-              ForEach(model.window.items.prefix(3)) { album in
-                CatalogAlbumRow(
-                  store: store, album: album, browser: model, artwork: artwork,
-                  isCurrent: current, open: open,
-                  subtitle: album.details?.releaseYear(for: "MusicAlbum").map(String.init))
+              if !model.window.items.isEmpty {
+                MusicCardShelf {
+                  ForEach(model.window.items.prefix(3)) { album in
+                    AlbumCard(
+                      store: store, album: album, browser: model, artwork: artwork,
+                      open: open, isCurrent: current,
+                      subtitle: album.details?.releaseYear(for: "MusicAlbum").map(String.init)
+                    ).frame(width: AlbumCard.shelfWidth)
+                  }
+                }.accessibilityIdentifier("artist-discography")
               }
             }.revealAfterLoading(
               waiting: model.window.items.isEmpty && model.window.loading,
               populated: !model.window.items.isEmpty)
             ArtistAppearanceSection(store: store, browser: model, open: { open($0, nil) }, search: search)
-          }.musicPagePadding().frame(maxWidth: 960).frame(maxWidth: .infinity)
+              .musicPagePadding()
+          }.frame(maxWidth: 960).frame(maxWidth: .infinity)
             .padding(.top, 10).padding(.bottom, insets.bottom + 20)
         }
       }

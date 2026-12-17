@@ -58,9 +58,16 @@ extension JukeboxUITests {
     }
     XCTAssertTrue(behindHeader)
     XCTAssertTrue(behindMini)
-    let release = scroll.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Open "))
-      .firstMatch
-    revealInBrowse(release, app: app)
+    let shelf = scroll.scrollViews["artist-discography"]
+    let release = shelf.buttons["Open The quiet hours"]
+    let caption = shelf.buttons["album-caption-fixture-album"]
+    revealInBrowse(caption, app: app)
+    XCTAssertTrue(caption.label.contains("1998"))
+    XCTAssertEqual(release.frame.width, release.frame.height, accuracy: 1)
+    XCTAssertGreaterThan(caption.frame.minY, release.frame.maxY)
+    let next = shelf.buttons["Open Small hours, wide skies"]
+    XCTAssertEqual(next.frame.minY, release.frame.minY, accuracy: 1)
+    XCTAssertGreaterThan(next.frame.minX, release.frame.maxX)
     let anchor = release.frame.midY
     let label = release.label
     capture("artist-discography", app: app)
@@ -72,6 +79,12 @@ extension JukeboxUITests {
     let restored = release.frame.midY
     XCTAssertEqual(restored, anchor, accuracy: 2)
     XCTAssertEqual(toggle.label, "Play")
+    let play = shelf.buttons["Play The quiet hours"]
+    XCTAssertGreaterThanOrEqual(play.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(play.frame.height, 44)
+    play.tap()
+    XCTAssertTrue(app.staticTexts["mini-title"].wait(for: \.label, toEqual: "First light", timeout: 5))
+    XCTAssertTrue(release.isHittable)
     XCTContext.runActivity(
       named:
         "Artist portrait rgb=\(rgb) viewport=\(viewport.minY),\(viewport.maxY) anchor=\(anchor),\(restored)"

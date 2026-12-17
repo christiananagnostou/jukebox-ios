@@ -276,13 +276,11 @@ struct DashboardView: View {
       RetryNotice(message: error) { if current() { load(section, force: true) } }.musicPagePadding()
     }
     if !items.isEmpty {
-      ScrollView(.horizontal) {
-        LazyHStack(alignment: .top, spacing: 14) {
-          ForEach(items) { item in card(item).frame(width: section.cardWidth) }
-        }.musicPagePadding()
-      }.scrollIndicators(.hidden)
-        .modifier(HomeScrollRestoration(positions: positions, section: section, isCurrent: current))
-        .accessibilityIdentifier("home-rail-" + section.rawValue)
+      MusicCardShelf {
+        ForEach(items) { item in card(item).frame(width: section.cardWidth) }
+      }
+      .modifier(HomeScrollRestoration(positions: positions, section: section, isCurrent: current))
+      .accessibilityIdentifier("home-rail-" + section.rawValue)
     } else if error == nil {
       note(empty)
     }

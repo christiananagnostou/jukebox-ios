@@ -264,6 +264,10 @@ struct MusicArtworkBackdrop: View {
   var startPoint: UnitPoint = .top
   var body: some View {
     ArtworkToneGradient(tone: store.coverTone(item, origin: origin), startPoint: startPoint)
+      .visualEffect { gradient, geometry in
+        let gap = max(0, geometry.frame(in: .scrollView(axis: .vertical)).minY)
+        return gradient.scaleEffect(x: 1, y: 1 + gap / max(1, geometry.size.height), anchor: .bottom)
+      }
   }
 }
 

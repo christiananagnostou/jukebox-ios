@@ -59,14 +59,13 @@ struct DashboardView: View {
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, insets.top + 12).padding(.bottom, insets.bottom + 20)
-        .background(alignment: .top) {
-          HomeArtworkWash(store: store, browser: browser, sections: sections).frame(height: 300)
-        }
+        .padding(.top, 12).padding(.bottom, 20)
       }
-      .contentMargins(0, for: .scrollContent)
-      .contentMargins(.top, insets.top, for: .scrollIndicators)
-      .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
+      .contentMargins(.top, insets.top)
+      .contentMargins(.bottom, insets.bottom)
+      .background(alignment: .top) {
+        HomeArtworkWash(store: store, browser: browser, sections: sections).frame(height: 300)
+      }
       .scrollEdgeEffectStyle(.soft, for: .vertical)
       .modifier(HomeScrollRestoration(positions: positions, section: nil, isCurrent: current))
       .accessibilityIdentifier("home-scroll")

@@ -2,6 +2,31 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testHomeAndPlaylistPullToRefresh() throws {
+    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    func pull(_ marker: XCUIElement, name: String) {
+      XCTAssertTrue(marker.waitForExistence(timeout: 8))
+      let header = app.navigationBars.firstMatch.frame.maxY
+      let before = marker.frame.minY
+      XCTAssertGreaterThanOrEqual(before, header)
+      capture(name + "-before", app: app)
+      let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.32))
+      start.press(
+        forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.48)),
+        withVelocity: .slow, thenHoldForDuration: 1)
+      XCTAssertTrue(marker.waitForExistence(timeout: 6))
+      XCTAssertEqual(marker.frame.minY, before, accuracy: 2)
+      capture(name + "-after", app: app)
+    }
+    pull(app.staticTexts["home-heading-recent"], name: "home")
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Playlists"].tap()
+    let playlist = app.buttons["playlist-fixture-playlist-long"]
+    pull(playlist, name: "playlists")
+    playlist.tap()
+    pull(app.buttons["playlist-actions"], name: "playlist-detail")
+  }
+
   @MainActor func testAlbumArtworkReturnsToShelfGridAndList() throws {
     let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
     let title = "A field guide to distant weather"

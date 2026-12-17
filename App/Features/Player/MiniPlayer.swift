@@ -1,20 +1,29 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var miniPlayerTop: CGFloat? = nil
+}
+
 struct PlaybackInset: ViewModifier {
   let player: MiniPlayer?
   @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var playerTop: CGFloat?
 
   func body(content: Content) -> some View {
-    content.safeAreaInset(edge: .bottom, spacing: 0) {
-      ZStack {
-        if let player {
-          player
-            .frame(maxWidth: 520)
-            .padding(.horizontal, 14).padding(.bottom, 6)
-            .transition(reduced ? .opacity : .offset(y: 24).combined(with: .opacity))
-        }
-      }.animation(player == nil || reduced ? nil : .smooth(duration: 0.23), value: player != nil)
-    }
+    content.environment(\.miniPlayerTop, player == nil ? nil : playerTop)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        ZStack {
+          if let player {
+            player
+              .frame(maxWidth: 520)
+              .padding(.horizontal, 14).padding(.bottom, 6)
+              .transition(reduced ? .opacity : .offset(y: 24).combined(with: .opacity))
+          }
+        }.animation(player == nil || reduced ? nil : .smooth(duration: 0.23), value: player != nil)
+          .onGeometryChange(for: CGFloat?.self) { slot in
+            slot.size.height > 0 ? slot.frame(in: .global).minY : nil
+          } action: { playerTop = $0 }
+      }
   }
 }
 

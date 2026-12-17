@@ -61,7 +61,11 @@ extension JukeboxUITests {
     let shelf = scroll.scrollViews["artist-discography"]
     let release = shelf.buttons["Open The quiet hours"]
     let caption = shelf.buttons["album-caption-fixture-album"]
-    revealInBrowse(caption, app: app)
+    scroll.swipeUp()
+    capture("artist-discography", app: app)
+    XCTAssertTrue(caption.waitForExistence(timeout: 5))
+    XCTAssertLessThanOrEqual(caption.frame.maxY, mini.frame.minY)
+    XCTAssertTrue(caption.isHittable)
     XCTAssertTrue(caption.label.contains("1998"))
     XCTAssertEqual(release.frame.width, release.frame.height, accuracy: 1)
     XCTAssertGreaterThan(caption.frame.minY, release.frame.maxY)
@@ -70,7 +74,6 @@ extension JukeboxUITests {
     XCTAssertGreaterThan(next.frame.minX, release.frame.maxX)
     let anchor = release.frame.midY
     let label = release.label
-    capture("artist-discography", app: app)
     release.tap()
     XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.staticTexts["album-heading"].label, String(label.dropFirst(5)))

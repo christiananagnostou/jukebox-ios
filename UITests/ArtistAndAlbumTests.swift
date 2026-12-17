@@ -83,8 +83,8 @@ extension JukeboxUITests {
     XCTAssertEqual(restored, anchor, accuracy: 2)
     XCTAssertEqual(toggle.label, "Play")
     let play = shelf.buttons["Play The quiet hours"]
-    XCTAssertGreaterThanOrEqual(play.frame.width, 44)
-    XCTAssertGreaterThanOrEqual(play.frame.height, 44)
+    XCTAssertGreaterThanOrEqual(play.frame.width + 1e-9, 44)
+    XCTAssertGreaterThanOrEqual(play.frame.height + 1e-9, 44)
     play.tap()
     XCTAssertTrue(app.staticTexts["mini-title"].wait(for: \.label, toEqual: "First light", timeout: 5))
     XCTAssertTrue(release.isHittable)

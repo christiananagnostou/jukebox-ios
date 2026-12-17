@@ -273,6 +273,13 @@ extension JukeboxUITests {
     capture("music-categories-accessibility", app: app)
   }
 
+  @MainActor private func openUnfilteredSearch(_ app: XCUIApplication) {
+    openSearch(app)
+    let allResults = app.buttons["search-filter-All"]
+    XCTAssertTrue(allResults.waitForExistence(timeout: 5))
+    XCTAssertTrue(allResults.isSelected)
+  }
+
   @MainActor func testMusicBrowseLayoutsSortFilterAndRetention() throws {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
@@ -373,9 +380,7 @@ extension JukeboxUITests {
     app.buttons["close-browse-sheet"].tap()
     XCTAssertTrue(app.buttons["song-fixture-album-1-track-0"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["song-fixture-track-0"].exists)
-    app.tabBars.buttons["Search"].tap()
-    if !app.buttons["search-filter-All"].exists { app.textFields["global-search-field"].tap() }
-    XCTAssertTrue(app.buttons["search-filter-All"].isSelected)
+    openUnfilteredSearch(app)
     dismissSearchKeyboard(app)
     music.tap()
     XCTAssertTrue(app.buttons["music-category-Songs"].isSelected)
@@ -550,9 +555,7 @@ extension JukeboxUITests {
     XCTAssertTrue(all.isSelected)
     app.buttons["close-browse-sheet"].tap()
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
-    app.tabBars.buttons["Search"].tap()
-    if !app.buttons["search-filter-All"].exists { app.textFields["global-search-field"].tap() }
-    XCTAssertTrue(app.buttons["search-filter-All"].isSelected)
+    openUnfilteredSearch(app)
     XCTAssertTrue(app.staticTexts["Search your music"].exists)
     dismissSearchKeyboard(app)
     app.terminate()

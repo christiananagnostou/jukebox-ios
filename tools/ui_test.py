@@ -20,11 +20,12 @@ ACCOUNTS = (
     "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
     "testQuickConnectSignInCancellationAndDeviceApproval",
     "testPasswordSignInWithKeyboardNextAndGo",
+    "testPairMacRecoversFromRevocationAtLargeType",
+    "testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate",
+    "testPlayHereMovesTheSameSongInBothDirections",
 )
 OPENING = (
     *ACCOUNTS,
-    "testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate",
-    "testPlayHereMovesTheSameSongInBothDirections",
     "testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable",
     "testArtistPortraitGlassEdgesAndAlbumBack",
     "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",

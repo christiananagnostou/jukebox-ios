@@ -30,58 +30,55 @@ struct DesktopConnectionView: View {
   let desktop: LinkedDesktop
   let store: PlayerStore
   @Environment(\.dismiss) private var dismiss
-  @State private var link = ""
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @State private var invitation: DesktopInvitation?
   @State private var scanner = false
-  @State private var scanError: String?
+  @State private var inputError: String?
   @State private var confirmDisconnect = false
-  @FocusState private var editingLink: Bool
+  @State private var height: CGFloat = 260
+
+  init(desktop: LinkedDesktop, store: PlayerStore, invitation: DesktopInvitation? = nil) {
+    self.desktop = desktop
+    self.store = store
+    _invitation = State(initialValue: invitation)
+  }
+
+  private var paired: Bool { desktop.phase == .paired || desktop.phase == .removing }
 
   var body: some View {
-    NavigationStack {
-      List {
-        if let message = desktop.message {
-          Text(verbatim: message).font(.callout).foregroundStyle(.secondary)
-        }
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        header
+        if let issue = inputError ?? desktop.message, invitation == nil { notice(issue) }
         switch desktop.phase {
         case .initial:
-          MusicSkeleton(radius: 12).frame(height: 88)
+          MusicSkeleton(radius: 16).frame(height: 112)
         case .locked:
-          Button("Try again") { Task { await desktop.restore(catalog: store.transferCatalog) } }
+          retry { await desktop.restore(catalog: store.transferCatalog) }
         case .unpaired, .pairing:
-          invitation
+          if let invitation { review(invitation) } else { start }
         case .paired, .removing:
-          connection
+          outputs
         }
       }
-      .scrollContentBackground(.hidden)
-      .background(MusicUI.canvas)
-      .navigationTitle(desktop.phase == .paired ? "Playback devices" : "Pair a Mac")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        if desktop.phase == .paired {
-          ToolbarItem(placement: .topBarLeading) {
-            Menu("Device options", systemImage: "ellipsis") {
-              Button("Unpair Mac", systemImage: "link.badge.minus", role: .destructive) {
-                confirmDisconnect = true
-              }
-            }.disabled(desktop.move.busy || desktop.commandBusy)
-          }
-        }
-        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-      }
+      .padding(.horizontal, 20)
+      .padding(.vertical, 24)
+      .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { height = $0 }
     }
+    .scrollBounceBehavior(.basedOnSize)
     .tint(MusicUI.tint)
-    .presentationDetents(desktop.phase == .paired ? [.medium, .large] : [.large])
+    .presentationBackground(MusicUI.canvas)
+    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height), .large])
     .presentationDragIndicator(.visible)
     .onDisappear { desktop.clearMove() }
     .sheet(isPresented: $scanner) {
       NavigationStack {
         PairingScanner { result in
           scanner = false
-          if let result { link = result }
-          else { scanError = "Camera unavailable. Paste the pairing link instead." }
+          if let result { reviewLink(result) }
+          else { inputError = "Camera unavailable. Paste a pairing link instead." }
         }
-        .navigationTitle("Scan Desktop code")
+        .navigationTitle("Scan QR code")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanner = false } }
@@ -96,94 +93,155 @@ struct DesktopConnectionView: View {
     }
   }
 
-  @ViewBuilder private var invitation: some View {
-    Section {
-      VStack(spacing: MusicUI.group) {
-        Image(systemName: "desktopcomputer.and.macbook")
-          .font(.largeTitle).accessibilityHidden(true)
-        Text("One player, two devices").font(MusicType.identity)
-        Text("Sign in to the same Jellyfin account on both devices. On your Mac, open **Playback devices** and choose **Pair iPhone**.")
-          .font(.subheadline).foregroundStyle(.secondary)
-      }
-      .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-      .padding(.vertical, 12)
-      .listRowBackground(Color.clear)
-    }
-    Section {
-      if DataScannerViewController.isSupported {
-        Button("Scan QR code", systemImage: "qrcode.viewfinder") {
-          Task {
-            scanError = nil
-            if await AVCaptureDevice.requestAccess(for: .video), DataScannerViewController.isAvailable {
-              scanner = true
-            } else {
-              scanError = "Allow camera access in Settings or paste the pairing link."
-            }
+  private var header: some View {
+    HStack(spacing: 8) {
+      Text(paired ? "Playback devices" : "Pair a Mac")
+        .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+      Spacer(minLength: 0)
+      if paired {
+        Menu {
+          Button("Unpair Mac", systemImage: "link.badge.minus", role: .destructive) {
+            confirmDisconnect = true
           }
+        } label: {
+          Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(width: MusicUI.target, height: MusicUI.target)
+            .contentShape(.circle)
+        }
+        .accessibilityLabel("Device options")
+        .disabled(desktop.move.busy || desktop.commandBusy || desktop.phase == .removing)
+      }
+      MusicSheetClose(title: "Done", symbol: "xmark", identifier: "close-devices")
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .glassEffect(.regular.interactive(), in: .circle)
+    }
+    .font(.body.weight(.semibold))
+  }
+
+  private var start: some View {
+    VStack(spacing: 14) {
+      VStack(alignment: .leading, spacing: 4) {
+        Text("On your Mac, choose **Playback devices → Pair iPhone**.")
+        if inputError == nil && desktop.message == nil {
+          Text("Use the same Jellyfin account on both devices.")
         }
       }
-      SecureField("Paste pairing link", text: $link)
-        .textContentType(.oneTimeCode)
-        .textInputAutocapitalization(.never).autocorrectionDisabled()
-        .focused($editingLink).submitLabel(.done)
-        .accessibilityIdentifier("desktop-invitation")
-        .onChange(of: link) {
-          scanError = nil
-          if DesktopInvitation(link) != nil { editingLink = false }
-        }
-    } footer: {
-      if let scanError { Text(verbatim: scanError) }
-      else if !link.isEmpty && DesktopInvitation(link) == nil {
-        Text("Use the complete pairing link from Jukebox Desktop.")
-      } else if link.isEmpty {
-        Text("Scan or paste within two minutes. Keep both devices on the same private network.")
+      .font(MusicType.primary).foregroundStyle(MusicUI.supporting)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      primary("Scan QR code", symbol: "qrcode.viewfinder", action: scan)
+        .accessibilityIdentifier("desktop-scan")
+      let pasteLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
+        : AnyLayout(HStackLayout(spacing: 10))
+      pasteLayout {
+        Text("Copied a pairing link?").font(MusicType.primary).foregroundStyle(.secondary)
+        PasteButton(payloadType: String.self) { items in reviewLink(items.first ?? "") }
+          .labelStyle(.titleOnly).tint(MusicUI.tint).controlSize(.large)
+          .accessibilityLabel("Paste pairing link")
+          .accessibilityIdentifier("desktop-paste")
       }
     }
     .disabled(desktop.phase == .pairing)
-    if let invitation = DesktopInvitation(link) {
-      Section {
-        Label {
-          Text(verbatim: invitation.origin.absoluteString).textSelection(.enabled)
-        } icon: { Image(systemName: "lock") }
-        Button(desktop.phase == .pairing ? "Pairing…" : "Pair") {
-          Task {
-            await desktop.pair(invitation, catalog: store.transferCatalog)
-            link = ""
-          }
-        }
-        .disabled(desktop.phase == .pairing)
-      } footer: {
-        Text("Check the address on your Mac. Pairing lets both devices see your Jellyfin queue, control playback and move music between them. Your password stays private.")
+  }
+
+  private func scan() {
+    inputError = nil
+    #if DEBUG
+      if store.isFixture {
+        reviewLink(DesktopFixture.invitation)
+        return
       }
+    #endif
+    Task {
+      guard DataScannerViewController.isSupported,
+        await AVCaptureDevice.requestAccess(for: .video), DataScannerViewController.isAvailable else {
+        inputError = "Camera unavailable. Allow camera access in Settings or paste a pairing link."
+        return
+      }
+      scanner = true
     }
   }
 
-  @ViewBuilder private var connection: some View {
-    Section {
+  private func reviewLink(_ text: String) {
+    invitation = DesktopInvitation(text)
+    inputError = invitation == nil ? "Use a new pairing link from Jukebox on your Mac." : nil
+  }
+
+  private func review(_ link: DesktopInvitation) -> some View {
+    let pairing = desktop.phase == .pairing
+    let host = link.origin.host(percentEncoded: true) ?? link.origin.absoluteString
+    let address = host + (link.origin.port.map { ":\($0)" } ?? "")
+    return VStack(spacing: 14) {
+      VStack(spacing: 6) {
+        Image(systemName: "laptopcomputer").font(.largeTitle).accessibilityHidden(true)
+        Text(verbatim: address).font(.headline)
+          .fontWidth(typeSize.isAccessibilitySize ? .condensed : .standard)
+          .environment(\.layoutDirection, .leftToRight)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("desktop-host")
+        Text("Check this address on your Mac. Both devices will see your queue and control Jellyfin playback.")
+          .font(MusicType.primary).foregroundStyle(MusicUI.supporting)
+      }
+      .multilineTextAlignment(.center)
+      primary(pairing ? "Pairing…" : "Pair", symbol: "link") {
+        Task {
+          await desktop.pair(link, catalog: store.transferCatalog)
+          invitation = nil
+        }
+      }
+      .accessibilityIdentifier("desktop-pair")
+      Button("Start over") { invitation = nil }
+        .font(MusicType.control).frame(minHeight: MusicUI.target)
+    }
+    .disabled(pairing)
+  }
+
+  private func primary(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      ViewThatFits(in: .horizontal) {
+        Label(title, systemImage: symbol).fixedSize()
+        Text(title).multilineTextAlignment(.center)
+      }
+      .font(.headline).padding(.vertical, 3).frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+  }
+
+  private func retry(_ attempt: @escaping @MainActor () async -> Void) -> some View {
+    Button("Try again", systemImage: "arrow.clockwise") { Task { await attempt() } }
+      .font(MusicType.control).frame(minHeight: MusicUI.target)
+  }
+
+  private func notice(_ text: String) -> some View {
+    Label {
+      Text(verbatim: text).font(MusicType.primary).fixedSize(horizontal: false, vertical: true)
+    } icon: {
+      Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(14).background(MusicUI.panel, in: .rect(cornerRadius: 16))
+    .accessibilityElement(children: .combine).accessibilityIdentifier("desktop-notice")
+  }
+
+  @ViewBuilder private var outputs: some View {
+    VStack(spacing: 4) {
       output(.phone, name: "This iPhone", symbol: "iphone")
       output(.desktop, name: desktop.deviceName ?? "Mac", symbol: "laptopcomputer")
-    } footer: {
-      if case .offline = desktop.feed, desktop.message == nil {
-        Text("Mac unavailable. Open Jukebox on your Mac and check your private network.")
-      }
     }
     if case .offline = desktop.feed {
-      Button("Try again") { Task { await desktop.refresh(player: store) } }
+      if desktop.message == nil { notice("Mac unavailable. Check your private network and open Jukebox on your Mac.") }
+      retry { await desktop.refresh(player: store) }
     }
     switch desktop.move {
     case .limited(let review):
-      Section {
-        Button("Move \(review.next.count + 1) songs") {
-          Task { await desktop.transfer(review.direction, player: store, accepting: review) }
-        }
-        Button("Cancel", role: .cancel) { desktop.clearMove() }
-      } header: {
-        Text("Only part of this queue can move")
-      } footer: {
-        Text("The current song and the next \(review.next.count) songs will move. The rest stay on the original device.")
+      notice("Only the current song and the next \(review.next.count) songs can move. The rest stay on the original device.")
+      primary("Move \(review.next.count + 1) songs", symbol: "arrow.right") {
+        Task { await desktop.transfer(review.direction, player: store, accepting: review) }
       }
+      Button("Cancel", role: .cancel) { desktop.clearMove() }
+        .frame(maxWidth: .infinity, minHeight: MusicUI.target)
     case .failed(let reason):
-      Text(verbatim: reason).font(.callout).foregroundStyle(.secondary)
+      notice(reason)
     default: EmptyView()
     }
   }
@@ -192,6 +250,16 @@ struct DesktopConnectionView: View {
     let selected = desktop.remote.output == device
     let unavailable = device == .desktop && desktop.access == nil
     let moving = !selected && (desktop.move.busy || desktop.commandBusy)
+    let indicator: (symbol: String, value: String)?
+    if moving {
+      indicator = ("ellipsis", "Switching")
+    } else if unavailable {
+      indicator = desktop.feed == .waiting ? ("ellipsis", "Connecting") : ("minus.circle", "Unavailable")
+    } else if selected {
+      indicator = store.outputRequested ? ("waveform", "Playing") : ("checkmark", "")
+    } else {
+      indicator = nil
+    }
     return Button {
       if selected { dismiss(); return }
       let access = desktop.access
@@ -203,26 +271,25 @@ struct DesktopConnectionView: View {
       }
     } label: {
       HStack(spacing: 14) {
-        Image(systemName: symbol).font(.title2).frame(width: 32)
-        VStack(alignment: .leading, spacing: 3) {
-          Text(verbatim: name).font(.body.weight(.medium))
-          if moving {
-            Text("Switching…").font(.subheadline).foregroundStyle(.secondary)
-          } else if selected && store.outputRequested {
-            Text("Playing here").font(.subheadline).foregroundStyle(.secondary)
-          } else if unavailable {
-            Text(desktop.feed == .waiting ? "Connecting…" : "Unavailable")
-              .font(.subheadline).foregroundStyle(.secondary)
-          }
+        Image(systemName: symbol).font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+          .frame(width: 32)
+        Text(verbatim: name).font(.body.weight(selected ? .semibold : .regular))
+          .multilineTextAlignment(.leading)
+        Spacer(minLength: 0)
+        if let indicator {
+          MusicTransportSymbol(name: indicator.symbol, size: 19)
         }
-        Spacer()
-        if selected { Image(systemName: "checkmark").fontWeight(.semibold) }
       }
-      .frame(minHeight: 52)
+      .padding(.horizontal, 14).padding(.vertical, 12)
+      .frame(minHeight: 60)
+      .foregroundStyle(selected ? Color.primary : MusicUI.supporting)
+      .background(selected ? MusicUI.quiet : .clear, in: .rect(cornerRadius: 18))
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
-    .disabled(unavailable || desktop.move.busy || desktop.commandBusy)
+    .buttonStyle(MusicButtonStyle(radius: 18))
+    .disabled(unavailable || desktop.move.busy || desktop.commandBusy || desktop.phase == .removing)
+    .accessibilityLabel(name)
+    .accessibilityValue(indicator?.value ?? "")
     .accessibilityAddTraits(selected ? .isSelected : [])
     .accessibilityIdentifier("output-" + device.rawValue)
   }

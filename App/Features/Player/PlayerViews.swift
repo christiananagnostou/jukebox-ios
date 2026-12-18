@@ -159,6 +159,7 @@ struct PlayerScreen: View {
     .sheet(isPresented: $devices) {
       if let desktop = store.desktop {
         DesktopConnectionView(desktop: desktop, store: store)
+          .environment(\.dynamicTypeSize, typeSize)
       }
     }
     .task(id: store.outputRevision) {

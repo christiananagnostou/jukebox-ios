@@ -8,16 +8,25 @@
   }
 
   actor DesktopFixture: HTTPTransport {
+    static let invitation =
+      "jukebox://pair?v=1&origin=https%3A%2F%2Fexample.test%3A8443#" + String(repeating: "a", count: 64)
     private var onMac = true
     private var paused = false
     private var index = 0
     private var elapsed = 2000
     private var generation = 1
     private var request: [String: Any]?
+    private var revokeOnce: Bool
+
+    init(revokeOnce: Bool = false) { self.revokeOnce = revokeOnce }
 
     func send(_ request: URLRequest) throws -> HTTPReply {
       guard request.url?.host == "example.test" else { throw ClientError.invalidServer }
       if let url = request.url, url.lastPathComponent != "pair" {
+        if revokeOnce {
+          revokeOnce = false
+          return HTTPReply(data: Data(), status: 401)
+        }
         return try move(request, operation: url.lastPathComponent)
       }
       switch request.httpMethod {
@@ -252,9 +261,15 @@
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
-    enum Screen { case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer }
+    enum Screen {
+      case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer
+      case pairMac, reviewMac, pairingEnded
+
+      var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
+    }
     private let screen: Screen
     private let dock: HorizontalEdge?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var store: PlayerStore
 
     init(_ screen: Screen = .queue, dock: HorizontalEdge? = nil) {
@@ -269,8 +284,14 @@
 
     var body: some View {
       Group {
-        if screen == .devices, let desktop = store.desktop {
-          DesktopConnectionView(desktop: desktop, store: store)
+        if screen.showsDevices, let desktop = store.desktop, let browser = store.browser,
+          desktop.phase != .initial {
+          BrowserShell(store: store, browser: browser, playerDock: dock)
+            .sheet(isPresented: .constant(true)) {
+              DesktopConnectionView(desktop: desktop, store: store,
+                invitation: screen == .reviewMac ? DesktopInvitation(DesktopFixture.invitation) : nil)
+                .environment(\.dynamicTypeSize, typeSize)
+            }
         } else if screen == .connectedPlayer {
           PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
@@ -298,15 +319,19 @@
       }
       .task {
         try? await FixtureCatalog.savePausedAlbum(in: storage)
-        let desktop = screen == .devices || screen == .connectedPlayer
+        let desktop = screen.showsDevices || screen == .connectedPlayer
           ? LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture()) : nil
         await store.enterFixture(service: FixtureCatalog(
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
           longAlbum: screen == .photos), desktop: desktop)
-        if let desktop, let invitation = DesktopInvitation(
-          "jukebox://pair?v=1&origin=https%3A%2F%2Fexample.test#" + String(repeating: "a", count: 64)) {
+        if let desktop, let invitation = DesktopInvitation(DesktopFixture.invitation) {
           await desktop.restore()
+          if screen == .pairMac || screen == .reviewMac { return }
           await desktop.pair(invitation, catalog: store.transferCatalog)
+          if screen == .pairingEnded {
+            await desktop.disconnect(revoked: true)
+            return
+          }
           await store.browser?.loadLibraries()
           await desktop.refresh(player: store)
         }
@@ -516,11 +541,14 @@
     GameHandoff(file: GameFile(url: URL(filePath: "/Example/Cloud Relay.iso"), bytes: 2_000_000_000))
       .environment(\.dynamicTypeSize, .accessibility1)
   }
-  #Preview("Desktop — before pairing") {
-    DesktopConnectionView(desktop: LinkedDesktop(
-      account: "preview", vault: MemoryVault(), transport: DisconnectedFixture()),
-      store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
-        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"))
+  #Preview("Pair a Mac — scan or paste") {
+    QueuePreview(.pairMac)
+  }
+  #Preview("Pair a Mac — confirm address") {
+    QueuePreview(.reviewMac).preferredColorScheme(.dark)
+  }
+  #Preview("Pair a Mac — disconnected") {
+    QueuePreview(.pairingEnded)
   }
   #Preview("Now Playing — on a Mac") {
     QueuePreview(.connectedPlayer).preferredColorScheme(.dark)

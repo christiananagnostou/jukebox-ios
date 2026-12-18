@@ -12,10 +12,9 @@ extension JukeboxUITests {
     XCTAssertTrue(here.waitForExistence(timeout: 6))
     XCTAssertTrue(app.buttons["output-desktop"].wait(for: \.isSelected, toEqual: true, timeout: 6))
     XCTAssertFalse(app.staticTexts["Up next"].exists)
-    let before = XCTAttachment(screenshot: app.screenshot())
-    before.name = "Playback devices — Mac selected"
-    before.lifetime = .keepAlways
-    add(before)
+    XCTAssertFalse(app.staticTexts["Playing here"].exists)
+    XCTAssertTrue(app.buttons["output-desktop"].isHittable)
+    capture("Playback devices — Mac selected", app: app)
     here.tap()
     XCTAssertTrue(here.waitForNonExistence(timeout: 10))
     let title = app.staticTexts["mini-title"]
@@ -41,21 +40,60 @@ extension JukeboxUITests {
 
   @MainActor private func pairDesktop(in app: XCUIApplication) {
     openAccountAction("Playback devices", in: app)
-    let field = app.secureTextFields["desktop-invitation"]
-    XCTAssertTrue(field.waitForExistence(timeout: 6))
-    let connect = app.buttons["Pair"]
+    let scan = app.buttons["desktop-scan"]
+    let connect = app.buttons["desktop-pair"]
+    XCTAssertTrue(scan.waitForExistence(timeout: 6))
     XCTAssertFalse(connect.exists)
-    let before = XCTAttachment(screenshot: app.screenshot())
-    before.name = "Desktop before pairing"
-    before.lifetime = .keepAlways
-    add(before)
-    field.tap()
-    field.typeText("jukebox://pair?v=1&origin=https%3A%2F%2Fexample.test#" + String(repeating: "a", count: 64))
-    XCTAssertTrue(app.staticTexts["https://example.test"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
-    XCTAssertTrue(connect.isHittable)
+    XCTAssertFalse(app.secureTextFields["desktop-invitation"].exists)
+    XCTAssertGreaterThanOrEqual(scan.frame.height, 44)
+    capture("Pair a Mac — scan or paste", app: app)
+    scan.tap()
+    let host = app.staticTexts["desktop-host"]
+    XCTAssertTrue(host.waitForExistence(timeout: 6))
+    XCTAssertEqual(host.label, "example.test:8443")
+    XCTAssertFalse(app.keyboards.firstMatch.exists)
+    XCTAssertFalse(scan.exists)
     XCTAssertFalse(app.buttons["output-desktop"].exists)
+    XCTAssertGreaterThanOrEqual(connect.frame.height, 44)
+    capture("Pair a Mac — confirm address", app: app)
+    if !connect.isHittable { app.swipeUp() }
+    XCTAssertTrue(connect.isHittable)
     connect.tap()
+  }
+
+  @MainActor func testPairMacRecoversFromRevocationAtLargeType() throws {
+    continueAfterFailure = false
+    let app = launchFixture(
+      transportArgument, "--desktop-fixture", "--desktop-revoked", "--large-text", "--appearance-dark")
+    defer { app.terminate() }
+    pairDesktop(in: app)
+    let notice = app.descendants(matching: .any)["desktop-notice"].firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 8))
+    XCTAssertGreaterThan(app.staticTexts["Pair a Mac"].frame.height, 32)
+    let scan = app.buttons["desktop-scan"]
+    XCTAssertTrue(scan.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(app.frame.contains(scan.frame))
+    capture("Pair a Mac — disconnected", app: app)
+    scan.tap()
+    let restart = app.buttons["Start over"]
+    XCTAssertTrue(restart.waitForExistence(timeout: 5))
+    XCTAssertFalse(notice.exists)
+    if !restart.isHittable { app.swipeUp() }
+    restart.tap()
+    XCTAssertTrue(scan.waitForExistence(timeout: 5))
+    let pair = app.buttons["desktop-pair"]
+    XCTAssertFalse(pair.exists)
+    if !scan.isHittable { app.swipeUp() }
+    scan.tap()
+    XCTAssertTrue(pair.waitForExistence(timeout: 5))
+    if !pair.isHittable { app.swipeUp() }
+    pair.tap()
+    let mac = app.buttons["output-desktop"]
+    XCTAssertTrue(mac.wait(for: \.isSelected, toEqual: true, timeout: 8))
+    XCTAssertTrue(mac.isHittable)
+    XCTAssertTrue(app.buttons["output-phone"].isHittable)
+    XCTAssertFalse(notice.exists)
+    capture("Playback devices — large text", app: app)
   }
 
   @MainActor func testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate() throws {
@@ -102,7 +140,7 @@ extension JukeboxUITests {
     menu.tap()
     app.buttons["Unpair Mac"].tap()
     app.alerts.buttons["Unpair"].tap()
-    XCTAssertTrue(app.secureTextFields["desktop-invitation"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.buttons["desktop-scan"].waitForExistence(timeout: 6))
     app.buttons["Done"].tap()
     XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
   }

@@ -17,7 +17,7 @@ For a separate copy of a song outside Jukebox, choose **… → Save audio to Fi
 ### Listening on another device
 
 1. Sign in to the same Jellyfin account on both devices. In Jukebox on your Mac, open **Settings → Playback devices → Pair iPhone**.
-2. On iPhone, open **Profile → Playback devices**, scan the code or paste the link, check the Mac’s address and tap **Pair**. The invitation lasts two minutes. Pair again after upgrading from the older connection.
+2. On iPhone, open **Profile → Playback devices → Scan QR code**. If you copied the invitation instead, tap **Paste**. Check that the address matches the one beside the code on your Mac, then tap **Pair**. The invitation lasts two minutes.
 3. Choose an output in **Now Playing → Playback devices** on either device. While the Mac is selected, the iPhone shows the Mac’s song, progress and queue. Choosing a song, skipping, pausing or seeking controls the Mac.
 
 Keep Jukebox open on your Mac and in the foreground on iPhone for remote control. Both devices need access to the Mac’s private HTTPS address and the same Jellyfin server. Pairing verifies your account through Jellyfin’s WebSocket endpoint. Each device keeps its own Jellyfin credentials. Use **Playback devices → … → Unpair Mac** on iPhone to disconnect.

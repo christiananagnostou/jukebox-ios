@@ -343,7 +343,8 @@ import SwiftUI
                 }
                 let moves = arguments.contains("--transfer-fixture")
                 let desktop = arguments.contains("--desktop-fixture") || moves
-                  ? LinkedDesktop(account: "invented", vault: MemoryVault(), transport: DesktopFixture())
+                  ? LinkedDesktop(account: "invented", vault: MemoryVault(),
+                    transport: DesktopFixture(revokeOnce: arguments.contains("--desktop-revoked")))
                   : nil
                 await store.enterFixture(service: fixture, desktop: desktop)
               }

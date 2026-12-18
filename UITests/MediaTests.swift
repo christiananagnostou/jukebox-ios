@@ -488,7 +488,7 @@ extension JukeboxUITests {
     let picker = app.buttons["media-picker"]
     let control = app.buttons["media-layout"]
     XCTAssertTrue(
-      control.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      waitForToolbarButton(control, in: app, timeout: 5),
       "Layout control unavailable for \(choice)", file: file, line: line)
     XCTAssertTrue(
       picker.isHittable, "Library root unavailable before choosing \(choice)", file: file, line: line)

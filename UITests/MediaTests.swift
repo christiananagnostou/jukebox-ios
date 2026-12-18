@@ -488,10 +488,11 @@ extension JukeboxUITests {
     let picker = app.buttons["media-picker"]
     let control = app.buttons["media-layout"]
     XCTAssertTrue(
-      waitForToolbarButton(control, in: app, timeout: 5),
-      "Layout control unavailable for \(choice)", file: file, line: line)
+      waitForToolbarButton(picker, in: app, timeout: 5),
+      "Library root unavailable before choosing \(choice)", file: file, line: line)
     XCTAssertTrue(
-      picker.isHittable, "Library root unavailable before choosing \(choice)", file: file, line: line)
+      control.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      "Layout control unavailable for \(choice) in \(control.frame)", file: file, line: line)
     tapVisible(control, in: app, file: file, line: line)
     let option = app.buttons[choice].firstMatch
     XCTAssertTrue(

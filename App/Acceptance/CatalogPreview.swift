@@ -8,24 +8,16 @@
   }
 
   actor DesktopFixture: HTTPTransport {
-    private let transfers: Bool
     private var onMac = true
+    private var paused = false
+    private var index = 0
+    private var elapsed = 2000
     private var generation = 1
     private var request: [String: Any]?
-    init(transfers: Bool = false) { self.transfers = transfers }
-
-    static let snapshot = Data("""
-      {"status":"paused","revision":1,"sessionId":"one","positionMs":102000,
-      "current":{"entryId":"first","title":"Night Ferry","artist":"Mira Sol",
-      "durationMs":246000,"source":{"kind":"jellyfin","serverId":"a","userId":"b","itemId":"c"}},
-      "upNext":[{"entryId":"second","title":"Pale Blue","artist":"June North","source":{"kind":"local"}},
-      {"entryId":"repeat","title":"Night Ferry","artist":"Mira Sol",
-      "source":{"kind":"jellyfin","serverId":"a","userId":"b","itemId":"c"}}],"hasMore":true}
-      """.utf8)
 
     func send(_ request: URLRequest) throws -> HTTPReply {
       guard request.url?.host == "example.test" else { throw ClientError.invalidServer }
-      if transfers, let url = request.url, url.lastPathComponent != "pair" {
+      if let url = request.url, url.lastPathComponent != "pair" {
         return try move(request, operation: url.lastPathComponent)
       }
       switch request.httpMethod {
@@ -33,8 +25,6 @@
         let data = try JSONEncoder().encode([
           "token": String(repeating: "b", count: 64), "deviceName": "Studio"])
         return HTTPReply(data: data, status: 200)
-      case "GET":
-        return HTTPReply(data: Self.snapshot, status: 200)
       case "DELETE": return HTTPReply(data: Data(), status: 204)
       default: throw ClientError.invalidResponse
       }
@@ -49,15 +39,34 @@
           "source": account.merging(["kind": "jellyfin", "itemId": song.id]) { _, v in v }]
       }
       let result: [String: Any]
-      if operation == "playback" {
+      let body = try call.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+      if operation == "command" {
+        switch body?["action"] as? String {
+        case "pause": paused = true
+        case "play": paused = false
+        case "next": index = min(index + 1, rows.count - 1)
+        case "previous": index = max(0, index - 1)
+        case "seek": elapsed = body?["positionMs"] as? Int ?? 0
+        case "playEntry":
+          guard let id = body?["entryId"] as? String, let target = Int(id), rows.indices.contains(target)
+          else { throw ClientError.invalidResponse }
+          index = target
+          paused = false
+        default: throw ClientError.invalidResponse
+        }
+        generation += 1
+      }
+      if operation == "presence" {
+        result = ["output": onMac ? "desktop" : "phone"]
+      } else if operation == "playback" || operation == "command" || operation == "queue" {
         let grant: [String: Any] = ["serverId": "invented-server", "userId": "invented-listener",
-          "sessionId": "studio", "revision": 1, "generation": generation]
-        result = ["transfer": grant, "status": onMac ? "playing" : "paused",
-          "sessionId": "studio", "revision": 1, "current": rows[0], "upNext": Array(rows.dropFirst()),
-          "positionMs": 2000, "hasMore": false]
+          "sessionId": "studio", "revision": index, "generation": generation]
+        result = ["transfer": grant, "controls": true, "output": onMac ? "desktop" : "phone",
+          "status": onMac && !paused ? "playing" : "paused",
+          "sessionId": "studio", "revision": index, "current": rows[index], "upNext": Array(rows.dropFirst(index + 1)),
+          "positionMs": elapsed, "hasMore": false]
       } else {
-        guard let data = call.httpBody,
-          let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let fields = body,
           let id = fields["requestId"] as? String else { throw ClientError.invalidResponse }
         if operation == "prepare" { request = fields }
         guard let request, request["requestId"] as? String == id,
@@ -65,6 +74,7 @@
         else { throw ClientError.invalidResponse }
         if operation == "commit" {
           onMac = direction == "toDesktop"
+          if onMac { paused = request["paused"] as? Bool == true }
           generation += 1
         }
         result = ["requestId": id, "direction": direction, "source": source,
@@ -242,7 +252,7 @@
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
-    enum Screen { case queue, lyrics, player, modes, photos, home, artist, devices }
+    enum Screen { case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer }
     private let screen: Screen
     private let dock: HorizontalEdge?
     @State private var store: PlayerStore
@@ -261,6 +271,8 @@
       Group {
         if screen == .devices, let desktop = store.desktop {
           DesktopConnectionView(desktop: desktop, store: store)
+        } else if screen == .connectedPlayer {
+          PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDock: dock).tint(MusicUI.tint)
         } else if screen == .artist, let browser = store.browser, browser.authorizedLibrary != nil {
@@ -286,15 +298,17 @@
       }
       .task {
         try? await FixtureCatalog.savePausedAlbum(in: storage)
-        let desktop = screen == .devices
-          ? LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture(transfers: true)) : nil
+        let desktop = screen == .devices || screen == .connectedPlayer
+          ? LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture()) : nil
         await store.enterFixture(service: FixtureCatalog(
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
           longAlbum: screen == .photos), desktop: desktop)
         if let desktop, let invitation = DesktopInvitation(
           "jukebox://pair?v=1&origin=https%3A%2F%2Fexample.test#" + String(repeating: "a", count: 64)) {
           await desktop.restore()
-          await desktop.pair(invitation)
+          await desktop.pair(invitation, catalog: store.transferCatalog)
+          await store.browser?.loadLibraries()
+          await desktop.refresh(player: store)
         }
         if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
         if screen == .artist { await store.browser?.loadLibraries() }
@@ -508,20 +522,14 @@
       store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
         driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"))
   }
-  #Preview("Play Here — paired with a Mac") {
+  #Preview("Now Playing — on a Mac") {
+    QueuePreview(.connectedPlayer).preferredColorScheme(.dark)
+  }
+  #Preview("Playback devices — Mac selected") {
     QueuePreview(.devices).preferredColorScheme(.dark)
   }
-  #Preview("Play Here — large text") {
+  #Preview("Playback devices — large text") {
     QueuePreview(.devices).environment(\.dynamicTypeSize, .accessibility2)
-  }
-  #Preview("Desktop — paused with a repeated song") {
-    let feed = try! JSONDecoder().decode(DesktopPlayback.self, from: DesktopFixture.snapshot)
-    if case .active(let session) = feed {
-      NavigationStack {
-        List { DesktopQueue(session: session) }
-          .navigationTitle("Jukebox Desktop")
-      }
-    }
   }
   #Preview("Connection — saved server") {
     ConnectionDetails(

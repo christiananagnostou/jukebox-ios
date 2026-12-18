@@ -29,6 +29,7 @@ struct PlaybackRemoteReceipt: Equatable, Sendable {
 
 extension PlayerStore {
   func handleRemote(_ action: RemoteAction) {
+    guard !macSelected else { return }
     switch action {
     case .play: play()
     case .pause: pause()

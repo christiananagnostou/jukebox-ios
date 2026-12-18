@@ -119,18 +119,14 @@ struct BrowserShell: View {
     .musicTextMotion(allowed: shellSheet == nil)
     .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
     .background {
-      if let desktop = store.desktop, scenePhase == .active, shouldReadDesktop {
-        DesktopMonitor(desktop: desktop).id(ObjectIdentifier(desktop))
+      if let desktop = store.desktop, scenePhase == .active, !store.isOffline {
+        DesktopMonitor(desktop: desktop, store: store).id(ObjectIdentifier(desktop))
       }
     }
     .onChange(of: mode, initial: true) { _, next in
       if !store.isOffline { prepareCollection(next) }
     }
     .task(id: mode) { if !store.isOffline { await browser.start() } }
-  }
-  private var shouldReadDesktop: Bool {
-    mode == .music && tab == .home && dashboardPath.isEmpty
-      && shellSheet == nil && !store.showPlayer && !store.showQueue
   }
   private var tabs: some View {
     GeometryReader { shell in
@@ -151,7 +147,6 @@ struct BrowserShell: View {
               },
               open: open, openPlaylist: { append(.playlist($0, scope: owner)) },
               openGenre: { append(.genre($0, scope: owner)) },
-              openDesktop: { if let account = store.active { shellSheet = .desktop(account) } },
               customize: { shellSheet = .homeEditor(owner) }
             )
             .id(owner)
@@ -401,8 +396,8 @@ struct BrowserShell: View {
   }
 
   private func hidePlayer() {
-    guard let entry = store.current else { return }
-    if store.playbackRequested { store.toggle() }
+    guard let entry = store.outputEntry else { return }
+    if store.outputRequested { store.toggleOutput() }
     hiddenPlayer = entry.id
   }
   private var representedBrowser: MusicBrowser? {
@@ -422,7 +417,7 @@ struct BrowserShell: View {
           guard menuIdentity == context else { return }
           switchMedia(to: section)
         },
-        playerIsHidden: { hiddenPlayer != nil && hiddenPlayer == store.current?.id },
+        playerIsHidden: { hiddenPlayer != nil && hiddenPlayer == store.outputEntry?.id },
         restorePlayer: {
           playerDock = nil
           hiddenPlayer = nil
@@ -660,10 +655,10 @@ private struct PlaybackPresenceObserver: View {
   @Binding var hidden: UUID?
   var body: some View {
     Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
-      .onChange(of: store.playbackRequested, initial: true) { _, requested in
+      .onChange(of: store.outputRequested, initial: true) { _, requested in
         if requested { hidden = nil }
       }
-      .onChange(of: store.current != nil && hidden != store.current?.id, initial: true) { _, exists in
+      .onChange(of: store.outputEntry != nil && hidden != store.outputEntry?.id, initial: true) { _, exists in
         if present != exists { present = exists }
       }
   }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct DesktopInvitation: Sendable {
@@ -19,7 +20,7 @@ struct DesktopInvitation: Sendable {
     self.code = code
   }
 
-  fileprivate static func validSecret(_ value: String) -> Bool {
+  static func validSecret(_ value: String) -> Bool {
     value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
 
@@ -33,6 +34,18 @@ struct DesktopInvitation: Sendable {
       text == origin.absoluteString || text == origin.absoluteString + "/"
     else { return nil }
     return origin
+  }
+}
+
+extension DesktopInvitation {
+  private func digest(_ value: String) -> String {
+    SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+  }
+
+  var binding: String { String(digest("jukebox-pair-v1:" + code).prefix(32)) }
+
+  func proof(nonce: String) -> String {
+    digest("jukebox-proof-v1:" + code + ":" + nonce)
   }
 }
 
@@ -83,6 +96,9 @@ enum DesktopPlayback: Decodable, Equatable, Sendable {
 
   private enum Keys: CodingKey { case status }
   init(from decoder: Decoder) throws {
+    try self.init(from: decoder, maximumEntries: 4)
+  }
+  init(from decoder: Decoder, maximumEntries: Int) throws {
     let fields = try decoder.container(keyedBy: Keys.self)
     if try fields.decode(String.self, forKey: .status) == "stopped" {
       self = .stopped
@@ -91,7 +107,7 @@ enum DesktopPlayback: Decodable, Equatable, Sendable {
     let session = try Session(from: decoder)
     let entries = [session.current] + session.upNext
     guard session.revision >= 0, session.positionMs >= 0,
-      (1...256).contains(session.sessionId.utf8.count), entries.count <= 4,
+      (1...256).contains(session.sessionId.utf8.count), entries.count <= maximumEntries,
       Set(entries.map(\.id)).count == entries.count,
       entries.allSatisfy({
         (1...256).contains($0.id.utf8.count) && (1...2048).contains($0.title.utf8.count)
@@ -105,6 +121,7 @@ enum DesktopPlayback: Decodable, Equatable, Sendable {
 struct DesktopPairing: Codable, Sendable {
   let origin: URL
   let deviceName: String
+  let account: SharingAccount?
   fileprivate let token: String
 
   func validate() throws {
@@ -118,13 +135,34 @@ struct DesktopPairing: Codable, Sendable {
 struct DesktopClient: Sendable {
   let transport: any HTTPTransport
 
-  func pair(_ invitation: DesktopInvitation) async throws -> DesktopPairing {
+  func challenge(_ invitation: DesktopInvitation, account: SharingAccount, sessionId: String) async throws {
+    let fields = ["serverId": playlistTrackKey(account.serverId), "userId": playlistTrackKey(account.userId),
+      "sessionId": sessionId]
+    _ = try await send("POST", "pair/challenge", origin: invitation.origin, secret: invitation.code,
+      body: JSONEncoder().encode(fields))
+  }
+
+  func pair(_ invitation: DesktopInvitation, account: SharingAccount, challenge: PairingProof) async throws -> DesktopPairing {
+    struct Request: Encodable {
+      let deviceName = "iPhone"
+      let controls = true
+      let serverId: String
+      let userId: String
+      let sessionId: String
+      let proof: String
+    }
     struct Response: Decodable { let token: String; let deviceName: String }
+    guard JellyfinID.valid(account.serverId), JellyfinID.valid(account.userId) else { throw TransferError.account }
+    guard JellyfinID.valid(challenge.sessionId), DesktopInvitation.validSecret(challenge.nonce) else {
+      throw TransferError.account
+    }
+    let payload = Request(serverId: playlistTrackKey(account.serverId), userId: playlistTrackKey(account.userId),
+      sessionId: challenge.sessionId, proof: invitation.proof(nonce: challenge.nonce))
     let data = try await send("POST", "pair", origin: invitation.origin, secret: invitation.code,
-      body: Data(#"{"deviceName":"iPhone"}"#.utf8))
+      body: JSONEncoder().encode(payload))
     let response = try JSONDecoder().decode(Response.self, from: data)
     let pairing = DesktopPairing(
-      origin: invitation.origin, deviceName: response.deviceName, token: response.token)
+      origin: invitation.origin, deviceName: response.deviceName, account: account, token: response.token)
     try pairing.validate()
     return pairing
   }
@@ -138,27 +176,31 @@ struct DesktopClient: Sendable {
     _ = try await send("DELETE", "pair", pairing: pairing)
   }
 
-  func send(_ method: String, _ path: String, pairing: DesktopPairing, body: Data? = nil) async throws -> Data {
+  func send(_ method: String, _ path: String, pairing: DesktopPairing, body: Data? = nil,
+    query: [URLQueryItem] = []) async throws -> Data {
     try pairing.validate()
-    return try await send(method, path, origin: pairing.origin, secret: pairing.token, body: body)
+    return try await send(method, path, origin: pairing.origin, secret: pairing.token, body: body, query: query)
   }
 
-  private func send(_ method: String, _ path: String, origin: URL, secret: String, body: Data?) async throws -> Data {
-    var request = URLRequest(url: origin.appending(path: "api/v1/" + path))
+  private func send(_ method: String, _ path: String, origin: URL, secret: String, body: Data?,
+    query: [URLQueryItem] = []) async throws -> Data {
+    let url = origin.appending(path: "api/v1/" + path)
+    var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query))
     request.httpMethod = method
     switch path {
-    case "transfer/prepare": request.timeoutInterval = 22
+    case "transfer/prepare", "playback/command": request.timeoutInterval = 22
     case "transfer/commit": request.timeoutInterval = 14
     default: request.timeoutInterval = 5
     }
     request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
     if let body {
+      guard body.count <= 524_288 else { throw TransferError.unavailable }
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = body
     }
     let result = try await transport.send(request)
-    if path.hasPrefix("transfer/") {
+    if path.hasPrefix("transfer/") || path.hasPrefix("playback/") {
       switch result.status {
       case 401: throw TransferError.revoked
       case 403: throw TransferError.permission
@@ -167,8 +209,10 @@ struct DesktopClient: Sendable {
       default: break
       }
     }
+    if (path == "pair/challenge" || path == "pair") && result.status == 403 { throw TransferError.account }
     guard result.status != 401 else { throw ClientError.unauthorized }
-    guard result.status == (method == "DELETE" ? 204 : 200), result.data.count <= 65_536
+    let limit = path == "playback/queue" || path == "playback/presence" ? 524_288 : 65_536
+    guard result.status == (method == "DELETE" || path == "pair/challenge" ? 204 : 200), result.data.count <= limit
     else { throw ClientError.invalidResponse }
     return result.data
   }

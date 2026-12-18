@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 
 @testable import JukeboxCore
@@ -36,7 +37,9 @@ import XCTest
         response(XCTUnwrap(fixture["committed"]))
       ])
       let client = DesktopClient(transport: http)
-      let pairing = try await client.pair(link)
+      let pairing = try await client.pair(link, account: SharingAccount(
+        serverId: String(repeating: "1", count: 32), userId: String(repeating: "2", count: 32)),
+        challenge: PairingProof(sessionId: "test", nonce: String(repeating: "d", count: 64)))
       let snapshot = try await client.snapshot(pairing)
       let access = try XCTUnwrap(snapshot.transfer)
       let fields = try XCTUnwrap(fixture["prepare"] as? [String: Any])
@@ -110,18 +113,22 @@ import XCTest
     XCTAssertFalse(try stream.starting(at: 119).canResumeBuffer(at: 120, target: stream.starting(at: 120)))
   }
 
-  private enum Mode { case normal, denied, revoked, swapped, wrongAccount, lost, partial, wrongReceipt, missing }
+  private enum Mode { case normal, paused, denied, revoked, swapped, wrongAccount, lost, partial, wrongReceipt, missing }
   private func setup(_ mode: Mode = .normal) async throws -> (PlayerStore, DriverSpy, LinkedDesktop, ScriptedHTTP) {
     let account = mode == .wrongAccount ? "other" : "invented-listener"
     let grant = #""sessionId":"s","revision":4,"generation":2,"serverId":"invented-server","userId":"\#(account)""#
     let source = #"{"kind":"jellyfin","serverId":"invented-server","userId":"\#(account)","itemId":"fixture-track-0"}"#
-    let snapshot = #"{"status":"playing","sessionId":"s","revision":4,"positionMs":1250,"transfer":{\#(grant)},"current":{"entryId":"first","title":"Night","source":\#(source)},"upNext":[],"hasMore":true}"#
+    let status = mode == .paused ? "paused" : "playing"
+    let snapshot = #"{"controls":true,"output":"desktop","status":"\#(status)","sessionId":"s","revision":4,"positionMs":1250,"transfer":{\#(grant)},"current":{"entryId":"first","title":"Night","source":\#(source)},"upNext":[],"hasMore":true}"#
     let invitation = paired
+    let onPhone = Mutex(false)
     let http = ScriptedHTTP { request in
       let empty = HTTPReply(data: Data(), status: 503)
       switch request.url?.lastPathComponent {
       case "pair": return invitation
-      case "playback": return HTTPReply(data: Data(snapshot.utf8), status: 200)
+      case "playback":
+        let playingHere = #"{"controls":true,"output":"phone","status":"stopped","transfer":{"sessionId":"s","revision":4,"generation":3,"serverId":"invented-server","userId":"invented-listener"}}"#
+        return HTTPReply(data: Data((onPhone.withLock { $0 } ? playingHere : snapshot).utf8), status: 200)
       case "prepare", "commit":
         guard let body = request.httpBody,
           let contents = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -131,6 +138,7 @@ import XCTest
         if mode == .revoked { return HTTPReply(data: Data(), status: 401) }
         if commit, mode == .lost { return empty }
         let push = contents["positionMs"] != nil
+        if commit { onPhone.withLock { $0 = !push } }
         let second = mode == .missing ? "missing" : "fixture-track-1"
         var response: [String: Any] = [
           "direction": push ? "toDesktop" : "toPhone",
@@ -153,7 +161,7 @@ import XCTest
     await store.enterFixture(service: FixtureCatalog(source: temporaryFixtureURL()), desktop: desktop)
     await store.browser?.loadLibraries()
     await desktop.restore()
-    await desktop.pair(link)
+    await desktop.pair(link, catalog: store.transferCatalog)
     await desktop.refresh()
     XCTAssertNotNil(desktop.access)
     return (store, driver, desktop, http)
@@ -181,6 +189,24 @@ import XCTest
     XCTAssertEqual(player.queue.entries.map(\.track.id), ["fixture-track-0", "fixture-track-1", "fixture-track-0"])
     XCTAssertEqual(Set(player.queue.entries.map(\.id)).count, 3)
     XCTAssertEqual(desktop.move, .received)
+  }
+
+  func testMovingWhilePausedPreservesPositionAndNeverStartsPlayback() async throws {
+    let (phone, driver, link, http) = try await setup(.paused)
+    await link.transfer(.toPhone, player: phone)
+    XCTAssertEqual(link.move, .received)
+    XCTAssertEqual(driver.starts, 0)
+    XCTAssertEqual(phone.phase, .paused)
+    XCTAssertEqual(phone.playbackPosition, 2.725, accuracy: 0.001)
+    XCTAssertEqual(phone.queue.entries.map(\.track.id), ["fixture-track-0", "fixture-track-1", "fixture-track-0"])
+    await link.transfer(.toDesktop, player: phone)
+    XCTAssertEqual(link.move, .sent)
+    let requests = await http.requests
+    let prepare = try XCTUnwrap(requests.last { $0.url?.lastPathComponent == "prepare" })
+    XCTAssertEqual(try json(prepare.httpBody)["paused"] as? Bool, true)
+    XCTAssertEqual(try json(prepare.httpBody)["generation"] as? Int, 3)
+    XCTAssertEqual(try json(prepare.httpBody)["positionMs"] as? Int, 2725)
+    XCTAssertEqual(driver.starts, 0)
   }
 
   func testPlayOnMacSamplesClockAfterPauseAndLeavesLocalQueueIntact() async throws {

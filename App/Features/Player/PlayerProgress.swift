@@ -26,38 +26,43 @@ struct PlayerProgress: View {
   @State private var scrub = PlaybackScrub()
 
   var body: some View {
-    let duration = store.playbackDuration.flatMap(musicTimeText)
-    let elapsed = musicClockText(scrub.preview ?? store.playbackPosition)
-    VStack(spacing: 2) {
+    OutputClock(store: store) { progress }
+  }
+
+  private var progress: some View {
+    let duration = store.outputDuration.flatMap(musicTimeText)
+    let elapsed = musicClockText(scrub.preview ?? store.outputPosition)
+    return VStack(spacing: 2) {
       Slider(
         value: Binding(
-          get: { min(scrub.preview ?? store.playbackPosition, store.seekUpperBound) },
+          get: { min(scrub.preview ?? store.outputPosition, store.outputSeekLimit) },
           set: { position in
             guard isCurrent() else { return }
             if let target = scrub.change(to: position) { seek(target) }
-          }), in: 0...store.seekUpperBound, onEditingChanged: editingChanged
+          }), in: 0...store.outputSeekLimit, onEditingChanged: editingChanged
       )
+      .disabled(store.outputBusy)
       .tint(MusicUI.tint)
       .accessibilityLabel("Playback position")
       .accessibilityValue(duration.map { elapsed + " of " + $0 } ?? elapsed)
       .accessibilityAdjustableAction { direction in
         guard isCurrent() else { return }
         switch direction {
-        case .increment: seek(store.playbackPosition + 10)
-        case .decrement: seek(store.playbackPosition - 10)
+        case .increment: seek(store.outputPosition + 10)
+        case .decrement: seek(store.outputPosition - 10)
         @unknown default: break
         }
       }
       HStack {
         Text(elapsed).accessibilityIdentifier("player-elapsed")
         Spacer(minLength: 4)
-        if let status = store.phase.preparationMessage {
+        if !store.macSelected, let status = store.phase.preparationMessage {
           Text(status).textSwap(status).multilineTextAlignment(.center)
             .accessibilityIdentifier("player-preparation-status")
           Spacer(minLength: 4)
         }
         Text(duration ?? "—").accessibilityLabel(
-          duration.map { store.durationAccessibilityLabel + ": " + $0 } ?? "Duration unavailable"
+          duration.map { (store.macSelected ? "Duration" : store.durationAccessibilityLabel) + ": " + $0 } ?? "Duration unavailable"
         ).accessibilityIdentifier("player-duration")
       }.font(MusicType.secondary.weight(.medium).monospacedDigit()).foregroundStyle(MusicUI.supporting)
     }
@@ -66,7 +71,7 @@ struct PlayerProgress: View {
   private func editingChanged(_ editing: Bool) {
     guard isCurrent() else { return }
     if editing {
-      scrub.begin(at: store.playbackPosition)
+      scrub.begin(at: store.outputPosition)
     } else if let target = scrub.end() {
       seek(target)
     }
@@ -74,6 +79,19 @@ struct PlayerProgress: View {
 
   private func seek(_ position: Double) {
     guard isCurrent() else { return }
-    store.seek(position, occurrence: occurrence)
+    store.seekOutput(position, occurrence: occurrence)
+  }
+}
+
+struct OutputClock<Content: View>: View {
+  let store: PlayerStore
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    if store.macSelected {
+      TimelineView(.animation(minimumInterval: 0.5, paused: !store.outputRequested)) { _ in content() }
+    } else {
+      content()
+    }
   }
 }

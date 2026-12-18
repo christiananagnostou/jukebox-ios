@@ -21,12 +21,36 @@ struct QueueScreen: View {
   }
 
   var body: some View {
+    if store.macSelected, let desktop = store.desktop {
+      Group {
+        if let session = desktop.remote.session {
+          DesktopQueue(desktop: desktop, store: store, session: session)
+            .id([session.sessionId, String(session.revision), session.current.id])
+        } else {
+          ContentUnavailableView("Nothing queued", systemImage: "music.note")
+        }
+      }
+      .navigationTitle("Queue")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        if standalone {
+          ToolbarItem(placement: .cancellationAction) {
+            MusicSheetClose(title: "Close queue", symbol: "xmark", identifier: "close-queue")
+          }
+        }
+      }
+    } else {
+      localQueue
+    }
+  }
+
+  private var localQueue: some View {
     let contents = store.queueContents
     let search = Search(
       queue: contents.id, text: query.trimmingCharacters(in: .whitespacesAndNewlines))
     let rows =
       search.text.isEmpty ? contents.entries : result?.search == search ? result?.entries : nil
-    ScrollViewReader { proxy in
+    return ScrollViewReader { proxy in
       List {
         restoration
         if !contents.entries.isEmpty {
@@ -254,5 +278,80 @@ struct QueueSong: View {
         store.remove([entry.id])
       }
     }
+  }
+}
+
+private struct DesktopQueue: View {
+  let desktop: LinkedDesktop
+  let store: PlayerStore
+  let session: DesktopPlayback.Session
+
+  @State private var entries: [DesktopPlayback.Entry] = []
+  @State private var more = true
+  @State private var failed = false
+
+  var body: some View {
+    List {
+      Section(session.status == .playing ? "Playing on \(store.outputName)" : "Paused on \(store.outputName)") {
+        row(session.current).accessibilityIdentifier("desktop-current")
+      }
+      if !session.upNext.isEmpty || session.hasMore {
+        Section("Up next") {
+          ForEach((entries.isEmpty ? session.upNext : entries).enumerated(), id: \.element.id) { index, item in
+            Button {
+              guard desktop.remote.session?.revision == session.revision,
+                desktop.remote.session?.sessionId == session.sessionId else { return }
+              desktop.send(.playEntry, player: store, entry: item.id)
+            } label: { row(item) }
+              .buttonStyle(.plain)
+              .disabled(store.outputBusy || desktop.access?.song(item) == nil)
+              .accessibilityIdentifier("desktop-next-\(index)")
+          }
+          if session.hasMore && more {
+            if failed {
+              Button("Try loading more songs again") { failed = false }
+            } else {
+              MusicSkeleton(radius: 6).frame(height: 42)
+                .task(id: entries.count) { await loadMore() }
+            }
+          }
+        }
+      }
+    }
+    .scrollContentBackground(.hidden)
+    .background(MusicUI.canvas)
+  }
+
+  private func loadMore() async {
+    let offset = entries.count
+    do {
+      let page = try await desktop.page(after: offset, session: session)
+      guard !Task.isCancelled, offset == entries.count else { return }
+      let ids = Set(page.upNext.map(\.id))
+      guard !entries.contains(where: { ids.contains($0.id) }),
+        offset != 0 || page.upNext.starts(with: session.upNext) else { throw TransferError.changed }
+      more = page.hasMore
+      entries += page.upNext
+    } catch {
+      if !Task.isCancelled { failed = true }
+    }
+  }
+
+  private func row(_ entry: DesktopPlayback.Entry) -> some View {
+    HStack {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(verbatim: entry.title).font(.body.weight(.medium)).lineLimit(2)
+        if let artist = entry.artist, !artist.isEmpty {
+          Text(verbatim: artist).font(.subheadline).foregroundStyle(.secondary)
+        }
+      }
+      Spacer()
+      if let duration = entry.durationMs {
+        Text(musicTimeText(Double(duration) / 1000) ?? "").font(.caption.monospacedDigit())
+          .foregroundStyle(.secondary)
+      }
+    }
+    .frame(minHeight: 44).contentShape(.rect)
+    .accessibilityElement(children: .combine)
   }
 }

@@ -16,7 +16,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testArtistPortraitGlassEdgesAndAlbumBack() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     openNorthWindow(app)
     let scroll = app.scrollViews["artist-scroll"]
     let heading = app.staticTexts["artist-heading"]
@@ -95,7 +95,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testArtistMostPlayedOrderPlayShuffleAndAllSongs() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     openNorthWindow(app)
     let scroll = app.scrollViews["artist-scroll"]
     XCTAssertTrue(scroll.staticTexts["Your most played"].waitForExistence(timeout: 6))
@@ -134,7 +134,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testTrackOnlyArtistInLibraryAndSearchPlaysCreditedAppearance() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Artists"].tap()
     let guest = app.buttons["artist-fixture-track-guest"].firstMatch
@@ -176,9 +176,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testAlbumArtistAndDirectPlayerIdentityJourney() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     app.buttons["Open The quiet hours"].tap()
     XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
@@ -255,7 +253,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testAlbumGradientFollowsOpenedCoverWhileAnotherAlbumIsPaused() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let home = app.scrollViews["home-scroll"]
     let play = home.buttons["Play The quiet hours"]
     XCTAssertTrue(play.waitForExistence(timeout: 8))
@@ -313,7 +311,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testAlbumTracksScrollBehindBothBarsAndLastTrackPlays() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true)
+    let app = launchPlaybackFixture(longAlbum: true)
     openSearch(app)
     app.textFields["global-search-field"].typeText("After the last train\n")
     app.buttons["search-filter-Albums"].tap()
@@ -374,8 +372,8 @@ extension JukeboxUITests {
   }
 
   @MainActor func testCompactAlbumActionsAndEntityMetadata() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
+    let app = makeApp()
+    app.launchArguments = ["--fixture", "--muted", transportArgument]
     addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
     app.launch()
     let album = app.buttons["Open The quiet hours"]

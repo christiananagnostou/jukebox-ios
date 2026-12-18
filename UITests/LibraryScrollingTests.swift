@@ -82,7 +82,7 @@ extension JukeboxUITests {
   }
   @MainActor func testLongLibraryListScrollingPerformance() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     let fixtureID =
       ProcessInfo.processInfo.environment["JUKEBOX_SCROLL_TEST_ID"]
       .flatMap(UUID.init(uuidString:)) ?? UUID()
@@ -136,7 +136,7 @@ extension JukeboxUITests {
   }
 
   @MainActor private func measureAlbumScrolling(layout: String) throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let play = app.buttons["Play The quiet hours"]
     revealInBrowse(play, app: app)
     XCTAssertTrue(play.waitForExistence(timeout: 8))
@@ -207,7 +207,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testIndexedCatalogScrollSearchAndBack() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     let flag = "--catalog-scale=" + UUID().uuidString + ":100000"
     app.launchArguments = ["--fixture", "--muted", flag, "--catalog-scale-ui"]
     registerIndexedCleanup(app, flag: flag)
@@ -253,7 +253,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testLibraryScrollsUnderBarsAndRestoresSongAfterGridList() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     loadPausedFixtureAlbum(app)
     app.tabBars.buttons["Library"].tap()
     let songs = app.buttons["music-category-Songs"]
@@ -305,7 +305,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testInfiniteAlbumsBeyondRetentionAndSearchEmptyRecovery() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     let run = UUID().uuidString
     app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + run]
     addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
@@ -354,9 +354,7 @@ extension JukeboxUITests {
   }
   @MainActor func testSongWindowEvictionAndDetailBackAnchor() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--window-fixture"]
-    app.launch()
+    let app = launchFixture("--window-fixture")
     XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 8))
     app.tabBars.buttons["Library"].tap()
     app.buttons["Songs"].tap()

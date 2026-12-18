@@ -3,7 +3,7 @@ import XCTest
 
 extension JukeboxUITests {
   @MainActor func testHomeAndPlaylistPullToRefresh() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     func pull(_ marker: XCUIElement, name: String) {
       XCTAssertTrue(marker.waitForExistence(timeout: 8))
       let header = app.navigationBars.firstMatch.frame.maxY
@@ -28,7 +28,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testAlbumArtworkReturnsToShelfGridAndList() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let title = "A field guide to distant weather"
     let heading = app.staticTexts["album-heading"]
     let favorites = app.scrollViews["home-rail-favorites"]
@@ -71,9 +71,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testRecentlyPlayedIsFirstAndOpensCanonicalAlbum() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     XCTAssertFalse(app.staticTexts["Recently added"].exists)
     revealInBrowse(app.buttons["Open The quiet hours"], app: app)
@@ -102,9 +100,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--appearance-dark"]
-    app.launch()
+    let app = launchFixture("--appearance-dark")
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     app.tabBars.buttons["Library"].tap()
     let albums = [
@@ -173,7 +169,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testHomeGlassShelvesResumeBothAxesAfterAlbumBack() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let scroll = app.scrollViews["home-scroll"]
     XCTAssertTrue(scroll.waitForExistence(timeout: 8))
     let play = scroll.buttons["Play The quiet hours"]
@@ -244,7 +240,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testHomeReordersHidesAndRestoresSixSections() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let editor = app.buttons["home-customize"]
     XCTAssertTrue(editor.waitForExistence(timeout: 8))
     editor.tap()
@@ -279,7 +275,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testHomeOpensPlaylistArtistAndPagedGenreAlbums() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let home = app.scrollViews["home-scroll"]
     XCTAssertTrue(home.waitForExistence(timeout: 8))
     let playlists = home.scrollViews["home-rail-playlists"]
@@ -308,7 +304,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testDashboardLoadingCardGeometry() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     for large in [false, true] {
       app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()

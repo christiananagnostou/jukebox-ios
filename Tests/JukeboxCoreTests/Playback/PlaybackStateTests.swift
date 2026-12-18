@@ -5,11 +5,10 @@ import XCTest
 
 extension StoreTests {
   func testSongExportCannotOutliveTheQueueOccurrenceOrAccount() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
     let source = try XCTUnwrap(
       Bundle.module.url(forResource: "bridge", withExtension: "wav", subdirectory: "Fixtures"))
     let api = HeldCatalog(FixtureCatalog(source: source))
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, _) = memoryPlayer()
     addTeardownBlock { @MainActor in
       await api.exports.releaseAll()
       await store.logout()
@@ -50,12 +49,9 @@ extension StoreTests {
   }
 
   func testSupersededSourceCannotCancelTheNewAlbumsPreparationDeadline() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
-    let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
+    let api = HeldCatalog()
     let clock = ControlledSleep()
-    let store = PlayerStore(
-      storage: storage, vault: vault, driver: driver, deviceID: "test",
-      preparationSleep: { await clock.wait(for: $0) })
+    let (store, driver) = memoryPlayer(clock: .init(sleep: { await clock.wait(for: $0) }))
     addTeardownBlock { @MainActor in
       store.pause()
       await api.releaseAll()
@@ -102,8 +98,7 @@ extension StoreTests {
   }
 
   func testNextAtTheLastSongPreservesThePausePositionAndNaturalEndClearsIt() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, driver) = memoryPlayer()
     await store.enterFixture(service: LookaheadCatalog())
     let album = try await acceptedAlbumSelection(store)
     let song = try XCTUnwrap(album.items.first)
@@ -132,8 +127,7 @@ extension StoreTests {
   }
 
   func testNativeHandoffAcceptsOnlyTheAdjacentOccurrenceOfARepeatedSong() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, driver) = memoryPlayer()
     await store.enterFixture(service: LookaheadCatalog())
     let album = try await acceptedAlbumSelection(store)
     let song = try XCTUnwrap(album.items.first)
@@ -363,10 +357,9 @@ extension StoreTests {
   }
 
   private func checkSuccessorLibraryRemoval(afterNativeAdvance: Bool) async throws {
-    let (storage, vault, driver) = memoryStoreContext()
-    let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
+    let api = HeldCatalog()
     await api.respondWithArtwork(nil)
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     let browser = try XCTUnwrap(store.browser)
     await browser.start()
@@ -419,8 +412,7 @@ extension StoreTests {
   }
 
   func testSystemTogglePausesBufferingAndResumesTheSameSong() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, driver) = memoryPlayer()
     await store.enterFixture(service: LookaheadCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { store.playing }
@@ -440,11 +432,10 @@ extension StoreTests {
   }
 
   func testUnchangedSuccessorKeepsItsInFlightRequestAndPreparedItem() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
     let api = LookaheadCatalog()
     await api.block(2)
     defer { Task { await api.release(2) } }
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     let album = try await acceptedAlbumSelection(store)
     store.playSelection(album)
@@ -468,10 +459,9 @@ extension StoreTests {
   }
 
   func testFailedSuccessorWaitsForExplicitRetryAcrossUnrelatedQueueEdits() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
     let api = LookaheadCatalog()
     await api.fail(2, .unavailable)
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     let album = try await acceptedAlbumSelection(store)
     store.playSelection(album)
@@ -494,8 +484,7 @@ extension StoreTests {
   }
 
   func testLateNativeStateClockAndEndPreserveFailureUntilExplicitPlay() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, driver) = memoryPlayer()
     await store.enterFixture(service: LookaheadCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { store.playing }

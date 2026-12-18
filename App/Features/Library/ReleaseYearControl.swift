@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ReleaseYearControl: View {
-  let years: [Int]
+  let years: CatalogYearFacet
   let selection: CatalogYearRange
   let feedbackEnabled: () -> Bool
   let isCurrent: () -> Bool
@@ -9,8 +9,6 @@ struct ReleaseYearControl: View {
   @State private var editing: YearEndpoint?
   @State private var feedback = 0
   @State private var gate = CatalogSelectionFeedback()
-
-  private var decades: [Int] { Set(years.map { $0 / 10 * 10 }).sorted(by: >) }
 
   private var caption: String {
     guard let low = selection.lower, let high = selection.upper else { return "All years" }
@@ -30,9 +28,10 @@ struct ReleaseYearControl: View {
       }
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 6)], spacing: 6) {
         option("All", selected: selection.isAll, id: "all") { accept(.all) }
-        ForEach(decades, id: \.self) { start in
+        ForEach(years.decades.reversed(), id: \.self) { decade in
+          let start = decade.lowerBound / 10 * 10
           option("\(start)s", selected: selectedDecade == start, id: "decade-\(start)") {
-            if let range = CatalogYearRange(lower: max(1, start), upper: min(9999, start + 9)) {
+            if let range = CatalogYearRange(lower: decade.lowerBound, upper: decade.upperBound) {
               accept(range)
             }
           }
@@ -40,7 +39,7 @@ struct ReleaseYearControl: View {
       }
       if let start = selectedDecade {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], spacing: 6) {
-          ForEach(years.filter { $0 / 10 * 10 == start }, id: \.self) { year in
+          ForEach(years.values.filter { $0 / 10 * 10 == start }, id: \.self) { year in
             option(
               String(year), selected: selection.lower == year && selection.upper == year,
               id: String(year)
@@ -53,9 +52,9 @@ struct ReleaseYearControl: View {
     }
     .sensoryFeedback(.selection, trigger: feedback)
     .sheet(item: $editing) { endpoint in
-      if let first = years.first, let last = years.last {
+      if let bounds = years.bounds {
         ReleaseYearEditor(
-          endpoint: endpoint, selection: selection, bounds: first...last,
+          endpoint: endpoint, selection: selection, bounds: bounds,
           isCurrent: isCurrent, accept: accept)
       }
     }

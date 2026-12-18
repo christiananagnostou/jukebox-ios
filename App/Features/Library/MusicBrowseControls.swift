@@ -53,9 +53,9 @@ struct MusicBrowseSheetView: View {
                 sectionTitle("Library release years").accessibilityIdentifier(
                   "browse-release-years")
                 Group {
-                  if browser.releaseYearBounds != nil {
+                  if let years = browser.releaseYears, !years.values.isEmpty {
                     ReleaseYearControl(
-                      years: browser.releaseYearValues, selection: browser.options.years,
+                      years: years, selection: browser.options.years,
                       feedbackEnabled: { store.catalogSelectionFeedback }, isCurrent: { current }
                     ) { range in
                       guard current, input.category != .artists, !browser.isSearch else { return }
@@ -78,7 +78,7 @@ struct MusicBrowseSheetView: View {
                         Text("\(browser.options.years.lower!)–\(browser.options.years.upper!)")
                           .font(MusicType.secondary.monospacedDigit()).foregroundStyle(.secondary)
                       }
-                      if !browser.releaseYearsLoaded && !browser.yearsError {
+                      if browser.releaseYears == nil && !browser.yearsError {
                         RoundedRectangle(cornerRadius: 3).fill(MusicUI.quiet).frame(height: 44)
                           .accessibilityHidden(true).allowsHitTesting(false)
                       } else if browser.yearsError {

@@ -23,6 +23,11 @@ protocol StoreTestSupport: XCTestCase {}
   func memoryStoreContext() -> (LibraryStorage, MemoryVault, DriverSpy) {
     (LibraryStorage(), MemoryVault(), DriverSpy())
   }
+  func memoryPlayer(clock: PlaybackClock = .init()) -> (PlayerStore, DriverSpy) {
+    let (storage, vault, driver) = memoryStoreContext()
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test", clock: clock)
+    return (store, driver)
+  }
   func diskStoreContext() throws -> (LibraryStorage, MemoryVault, DriverSpy) {
     let storage = try LibraryStorage(directory: newFixtureURL())
     addTeardownBlock { try await storage.removeFixtureDirectory() }
@@ -172,7 +177,7 @@ actor HeldCatalog: OriginalSongDownloading {
   let exports = ControlledSleep()
   func downloadOriginal(_ track: MusicItem) async throws -> SongExport {
     let copy = try await base.downloadOriginal(track)
-    await exports.wait(until: .distantFuture)
+    await exports.hold()
     return copy
   }
   private var detailsHeld = false
@@ -228,7 +233,9 @@ actor HeldCatalog: OriginalSongDownloading {
   func useDeferredPrecision() { deferredPrecision = true }
   private var sequence = 0
   private var pending: [Int: (MediaSource, CheckedContinuation<MediaSource, Error>)] = [:]
-  init(_ base: FixtureCatalog) { self.base = base }
+  init(_ base: FixtureCatalog = FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!)) {
+    self.base = base
+  }
   func hold() { held = true }
   var pendingRequests: [Int] { pending.keys.sorted() }
   func release(_ id: Int, error: ClientError? = nil) {
@@ -548,11 +555,11 @@ actor ControlledSleep {
   private(set) var durations: [Duration] = []
   func wait(for duration: Duration) async {
     durations.append(duration)
-    await wait(until: .distantFuture)
+    await hold()
   }
   private var waiters: [Int: CheckedContinuation<Void, Never>] = [:]
   private(set) var calls = 0
-  func wait(until deadline: Date) async {
+  func hold() async {
     calls += 1
     let call = calls
     await withCheckedContinuation { waiters[call] = $0 }

@@ -390,7 +390,6 @@ final class APITests: XCTestCase, StoreTestSupport {
     await store.logout()
   }
   @MainActor func testStoreCurrentAndSuccessorKeepAcceptedRootWhileBrowsingAnother() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
     let http = ScriptedHTTP { request in
       let object: [String: Any]
       if request.url?.lastPathComponent == "UserViews" {
@@ -414,7 +413,7 @@ final class APITests: XCTestCase, StoreTestSupport {
       connection: Connection(
         server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
       token: "invented-token", deviceID: "test", transport: http)
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     do {
       let browser = try XCTUnwrap(store.browser)

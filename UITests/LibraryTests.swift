@@ -4,11 +4,7 @@ import XCTest
 extension JukeboxUITests {
   @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = [
-      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--download-library",
-    ]
-    app.launch()
+    let app = launchFixture(transportArgument, "--download-library")
     defer { app.terminate() }
     func tap(_ title: String) {
       let button = app.buttons[title].firstMatch
@@ -91,7 +87,7 @@ extension JukeboxUITests {
 
   @MainActor func testLibraryHubHeaderMenusAndIndependentScopes() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     let run = UUID().uuidString
     app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + run]
     addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
@@ -187,9 +183,7 @@ extension JukeboxUITests {
     capture("library-hub-header-menus", app: app)
   }
   @MainActor func testVisibleLibraryTabsCompactHomeAndSingleRoot() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     XCTAssertFalse(app.navigationBars.staticTexts["Dashboard"].exists)
     let heading = app.staticTexts["Discover"]
@@ -282,9 +276,7 @@ extension JukeboxUITests {
 
   @MainActor func testMusicBrowseLayoutsSortFilterAndRetention() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     loadPausedFixtureAlbum(app)
     let mini = app.buttons["mini-toggle"]
     let playing = app.staticTexts["mini-title"].label
@@ -444,9 +436,7 @@ extension JukeboxUITests {
   }
   @MainActor func testReleaseYearsSharedRangeAllAndArtistExclusion() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     let music = app.tabBars.buttons["Library"]
     XCTAssertTrue(music.waitForExistence(timeout: 8))
     music.tap()

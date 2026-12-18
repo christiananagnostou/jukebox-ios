@@ -1,31 +1,9 @@
 import SwiftUI
 import UIKit
 
-struct SearchDestination: View {
-  let store: PlayerStore
-  let parent: MusicBrowser
-  @Binding var model: MusicBrowser?
-  let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
-  let focused: FocusState<Bool>.Binding
-  let canvas: CGRect
-  let positions: SearchResultPositions
-  let isCurrent: () -> Bool
-  var body: some View {
-    Group {
-      if let model {
-        MusicSearchPage(
-          store: store, model: model, open: open, focused: focused, canvas: canvas,
-          positions: positions, isCurrent: isCurrent)
-      } else {
-        SearchSkeleton()
-      }
-    }.task(id: parent.scope) { if model == nil { model = parent.searchBrowser() } }
-  }
-}
-
 struct MusicSearchPage: View {
-  @Bindable var store: PlayerStore
-  @Bindable var model: MusicBrowser
+  let store: PlayerStore
+  let model: MusicBrowser
   let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
   @Namespace private var artwork
   let focused: FocusState<Bool>.Binding
@@ -106,9 +84,7 @@ struct MusicSearchPage: View {
           browser: model, scope: owner, category: model.searchCategory, query: query,
           revision: model.searchCategory.map { model.searchWindow($0).revision })
       )
-      .contentMargins(0, for: .scrollContent)
-      .contentMargins(.top, insets.top, for: .scrollIndicators)
-      .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
+      .browseScrollMargins(insets)
       .scrollDismissesKeyboard(.interactively)
       .scrollEdgeEffectStyle(.soft, for: .vertical)
       .modifier(
@@ -148,35 +124,31 @@ struct MusicSearchPage: View {
   @ViewBuilder private func result(
     _ item: MusicItem, recent: Bool = false, current: @escaping () -> Bool
   ) -> some View {
+    let action = CatalogAction(isCurrent: current, select: { select(item, action: $0) })
     switch item.kind {
     case "Audio":
       CatalogSongRow(
-        store: store, track: item,
-        open: { if current() { open($0, model, nil) } },
-        find: { value, category in
-          guard current() else { return }
-          _ = model.seedSearch(value, category: category, from: model, scope: model.scope)
-        }, selection: store.playbackSelection([item], library: model.authorizedLibrary),
-        subtitle: recent ? "Song · " + item.artist : nil, actionsAreCurrent: current,
-        performAction: { action in select(item, action: action) })
+        song: CatalogSong(
+          store: store, track: item, selection: store.playbackSelection([item], library: model.authorizedLibrary),
+          action: action, open: { if current() { open($0, model, nil) } },
+          find: { value, category in
+            guard current() else { return }
+            _ = model.seedSearch(value, category: category, from: model, scope: model.scope)
+          }),
+        subtitle: recent ? "Song · " + item.artist : nil)
     case "MusicAlbum":
       CatalogAlbumRow(
-        store: store, album: item, browser: model, artwork: artwork, isCurrent: current,
-        open: { open($0, model, $1) }, subtitle: recent ? "Album · " + item.artist : nil,
-        performAction: { action in select(item, action: action) })
+        store: store, album: item, browser: model, artwork: artwork, action: action,
+        open: { open($0, model, $1) }, subtitle: recent ? "Album · " + item.artist : nil)
     case "MusicArtist":
       CatalogArtistRow(
         store: store, artist: item,
         origin: store.playbackOrigin(library: model.authorizedLibrary),
-        open: {
-          if current() {
-            select(item) { open(item, model, nil) }
-          }
-        }, subtitle: recent ? "Artist" : nil)
+        open: { action.perform { open(item, model, nil) } }, subtitle: recent ? "Artist" : nil)
     default: EmptyView()
     }
   }
-  private func select(_ item: MusicItem, action: @escaping () -> Void) {
+  private func select(_ item: MusicItem, action: () -> Void) {
     model.performSearchAction(
       scope: model.scope, library: model.authorizedLibrary, query: model.normalizedSearch,
       item: item
@@ -359,7 +331,7 @@ private struct SearchScrollRestoration: ViewModifier {
   }
 }
 
-private struct SearchSkeleton: View {
+struct SearchSkeleton: View {
   var category: MusicCategory = .songs
   var rows = 4
   var body: some View {

@@ -249,18 +249,31 @@ final class JukeboxUITests: XCTestCase {
     return rgba.prefix(3).map(Int.init)
   }
 
-  var slowCatalogArguments: [String] {
-    ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--slow-catalog"]
+  @MainActor func makeApp() -> XCUIApplication {
+    XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
   }
 
-  @MainActor func launchMutedPlaylistFixture(
+  var transportArgument: String { "--transport-ui=" + UUID().uuidString }
+
+  @MainActor func launchFixture(_ options: String...) -> XCUIApplication {
+    let app = makeApp()
+    app.launchArguments = ["--fixture", "--muted"] + options
+    app.launch()
+    return app
+  }
+
+  var slowCatalogArguments: [String] {
+    ["--fixture", "--muted", transportArgument, "--slow-catalog"]
+  }
+
+  @MainActor func launchPlaybackFixture(
     slow: Bool = false, longAlbum: Bool = false, dark: Bool? = nil
   )
     -> XCUIApplication
   {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
+    let app = makeApp()
+    app.launchArguments = ["--fixture", "--muted", transportArgument]
     if slow { app.launchArguments.append("--slow-fixture") }
     if longAlbum { app.launchArguments.append("--long-album") }
     if let dark { app.launchArguments.append(dark ? "--appearance-dark" : "--appearance-light") }

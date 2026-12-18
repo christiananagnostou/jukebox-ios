@@ -58,7 +58,7 @@ private struct CatalogResultRoute: Hashable {
 
 struct BrowserShell: View {
   @Bindable var store: PlayerStore
-  @Bindable var browser: MusicBrowser
+  let browser: MusicBrowser
   @State private var tab = MediaTab.home
   private var mode: MediaMode { browser.mediaMode }
   @State private var hiddenPlayer: UUID?
@@ -150,13 +150,19 @@ struct BrowserShell: View {
           let account = store.active?.id
           let owner = browser.scope
           navigation(.search, path: $searchPath, canvas: browseBounds) {
-            SearchDestination(
-              store: store, parent: browser, model: $searchModel, open: openScopedItem,
-              focused: $headerSearchFocused, canvas: browseBounds, positions: searchPositions,
-              isCurrent: {
-                mode == .music && tab == .search && searchRootIsVisible && store.active?.id == account
-                  && browser.scope == owner
-              })
+            Group {
+              if let searchModel {
+                MusicSearchPage(
+                  store: store, model: searchModel, open: openScopedItem,
+                  focused: $headerSearchFocused, canvas: browseBounds, positions: searchPositions,
+                  isCurrent: {
+                    mode == .music && tab == .search && searchRootIsVisible
+                      && store.active?.id == account && browser.scope == owner
+                  })
+              } else {
+                SearchSkeleton()
+              }
+            }.task(id: owner) { _ = ensureSearch() }
           }
         } label: {
           Image(systemName: "magnifyingglass")

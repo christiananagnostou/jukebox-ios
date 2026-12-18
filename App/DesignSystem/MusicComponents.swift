@@ -106,6 +106,12 @@ struct MusicPagePadding: ViewModifier {
   }
 }
 extension View {
+  func browseScrollMargins(_ insets: EdgeInsets) -> some View {
+    contentMargins(0, for: .scrollContent)
+      .contentMargins(.top, insets.top, for: .scrollIndicators)
+      .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
+  }
+
   func musicPagePadding(onMarginTap: (() -> Void)? = nil) -> some View {
     modifier(MusicPagePadding(onMarginTap: onMarginTap))
   }

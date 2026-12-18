@@ -11,7 +11,7 @@ extension JukeboxUITests {
 
   @MainActor func testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog() throws
   {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     app.tabBars.buttons["Library"].tap()
     let control = app.buttons["music-layout"]
     let menu = app.collectionViews.containing(.staticText, identifier: "Library view").firstMatch
@@ -41,7 +41,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testLibraryTimelineControlsStayAboveTheMiniPlayer() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     loadPausedFixtureAlbum(app)
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Artists"].tap()
@@ -57,7 +57,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testTimelineReturnsToTheSameScrolledAlbumList() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, "List")
@@ -111,7 +111,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
@@ -148,7 +148,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
@@ -231,7 +231,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let rail = openLibraryTimeline(app)
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
@@ -288,7 +288,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testOverviewScrubsAcrossGapsWithoutChangingZoom() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    let app = launchPlaybackFixture(longAlbum: true, dark: false)
     let rail = openLibraryTimeline(app)
     let overview = app.descendants(matching: .any)["timeline-overview"].firstMatch
     let focus = app.staticTexts["timeline-focus"]

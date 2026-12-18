@@ -23,9 +23,10 @@ struct ArtistAppearanceSection: View {
               .isHeader)
             ForEach(album.tracks) { track in
               CatalogSongRow(
-                store: store, track: track, open: open, find: search,
-                selection: store.playbackSelection([track], library: library), albumRow: true,
-                actionsAreCurrent: current)
+                song: CatalogSong(
+                  store: store, track: track, selection: store.playbackSelection([track], library: library),
+                  action: .init(isCurrent: current), open: open, find: search),
+                albumIndex: 0)
             }
           }
         }
@@ -162,8 +163,10 @@ private struct ArtistOverview: View {
                 let selection = store.playbackSelection(highlights, library: library)
                 ForEach(highlights.enumerated(), id: \.element.id) { index, track in
                   ArtistHighlightRow(
-                    store: store, track: track, rank: index + 1, selection: selection,
-                    isCurrent: current, open: { open($0, nil) }, search: search)
+                    song: CatalogSong(
+                      store: store, track: track, selection: selection, action: .init(isCurrent: current),
+                      open: { open($0, nil) }, find: search),
+                    rank: index + 1)
                 }
               } else if songs?.failed == true {
                 RetryNotice(message: "Songs couldn’t load.") {
@@ -211,9 +214,7 @@ private struct ArtistOverview: View {
             .padding(.top, 10).padding(.bottom, insets.bottom + 20)
         }
       }
-      .contentMargins(0, for: .scrollContent)
-      .contentMargins(.top, insets.top, for: .scrollIndicators)
-      .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
+      .browseScrollMargins(insets)
       .scrollEdgeEffectStyle(.soft, for: .vertical)
       .scrollPosition($position)
       .onAppear { if distance > 0 { position.scrollTo(y: distance) } }
@@ -270,7 +271,7 @@ struct ArtistCatalogView: View {
         MusicListView(
           store: store, browser: model,
           open: { if model.scope == owner && model.metadataIsCurrent { open($0, model, $1) } },
-          title: artist.title, artist: true, libraryBounds: canvas,
+          artistTitle: artist.title, libraryBounds: canvas,
           search: { if model.scope == owner && model.metadataIsCurrent { search($0, $1, model) } }
         )
         .toolbar {

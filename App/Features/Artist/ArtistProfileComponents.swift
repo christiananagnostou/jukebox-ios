@@ -195,33 +195,25 @@ struct ArtistProfileActions: View {
 }
 
 struct ArtistHighlightRow: View {
-  let store: PlayerStore
-  let track: MusicItem
+  let song: CatalogSong
   let rank: Int
-  let selection: PlaybackSelection?
-  let isCurrent: () -> Bool
-  let open: (MusicItem) -> Void
-  let search: (String, MusicCategory) -> Void
 
   var body: some View {
+    let track = song.track
     HStack(spacing: 6) {
       Button {
-        guard isCurrent(), let selection else { return }
-        store.playSelection(selection, startAt: rank - 1)
+        song.play(at: rank - 1)
       } label: {
         HStack(spacing: 10) {
           Text(String(rank)).font(MusicType.secondary.monospacedDigit())
             .foregroundStyle(.secondary).frame(minWidth: 16)
-          CatalogCover(store: store, item: track, origin: selection?.origin).frame(
-            width: 46, height: 46)
+          song.cover.frame(width: 46, height: 46)
           MusicIdentityLabel(title: track.title, subtitle: track.album, context: .track(track.id))
           Spacer(minLength: 0)
         }.frame(minHeight: 56).contentShape(.rect)
       }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + track.title)
         .accessibilityValue(track.album).accessibilityIdentifier("artist-highlight-" + track.id)
-      CatalogSongActions(
-        store: store, track: track, open: open, find: search,
-        origin: selection?.origin, actionsAreCurrent: isCurrent)
+      CatalogSongActions(song: song)
     }
   }
 }

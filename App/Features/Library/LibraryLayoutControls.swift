@@ -25,7 +25,7 @@ private enum LibraryLayoutChoice: Hashable {
 
 struct LibraryLayoutMenu: View {
   let store: PlayerStore
-  @Bindable var browser: MusicBrowser
+  let browser: MusicBrowser
 
   var body: some View {
     let current: LibraryLayoutChoice =

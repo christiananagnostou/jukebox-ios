@@ -45,7 +45,6 @@ struct JellyfinAuthentication: Sendable {
   let server: ServerAddress
   let deviceID: String
   var transport: any HTTPTransport = LiveHTTP()
-  var allowedFamilies = ServerCompatibility.verifiedFamilies
 
   func signInCodeAvailability() async throws -> Bool? {
     _ = try await serverInfo()
@@ -74,7 +73,7 @@ struct JellyfinAuthentication: Sendable {
     guard let info = try? JSONDecoder().decode(JellyfinServerInfo.self, from: reply.data),
       !info.version.isEmpty
     else { throw ClientError.notJellyfinServer }
-    guard ServerCompatibility.accepts(info.version, families: allowedFamilies) else {
+    guard ServerCompatibility.accepts(info.version) else {
       throw ClientError.unsupportedVersion
     }
     try Task.checkCancellation()

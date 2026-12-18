@@ -5,9 +5,7 @@ import XCTest
 extension JukeboxUITests {
   @MainActor func testAccountMenuReopensConnectionDetailsAcrossTabs() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
-    app.launch()
+    let app = launchFixture(transportArgument)
     defer { app.terminate() }
     let tabs = app.tabBars.firstMatch
     for title in ["Home", "Library", "Search"] {
@@ -59,11 +57,7 @@ extension JukeboxUITests {
 
   @MainActor func testQuickConnectSignInCancellationAndDeviceApproval() async throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = [
-      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--quick-connect-fixture",
-    ]
-    app.launch()
+    let app = launchFixture(transportArgument, "--quick-connect-fixture")
     defer { app.terminate() }
     let address = app.textFields["sign-in-server"]
     let next = app.buttons["sign-in-continue"]
@@ -124,7 +118,7 @@ extension JukeboxUITests {
   }
   @MainActor private func openPasswordFixture(in app: XCUIApplication) async throws -> String {
     app.launchArguments = [
-      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString,
+      "--fixture", "--muted", transportArgument,
       "--quick-connect-fixture", "--codes-disabled",
     ]
     app.launch()
@@ -141,7 +135,7 @@ extension JukeboxUITests {
 
   @MainActor func testFirstDeviceSignsInWithPasswordWhenCodesAreDisabled() async throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     defer { app.terminate() }
     let url = try await openPasswordFixture(in: app)
     let username = app.textFields["sign-in-username"]
@@ -193,7 +187,7 @@ extension JukeboxUITests {
 
   @MainActor func testPasswordCenterEdgeWithKeyboardAlreadyOpen() async throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     defer { app.terminate() }
     let url = try await openPasswordFixture(in: app)
     let username = app.textFields["sign-in-username"]
@@ -226,7 +220,7 @@ extension JukeboxUITests {
 
   @MainActor func testPasswordArrowSubmitsAfterDismissingSuggestions() async throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     defer { app.terminate() }
     let url = try await openPasswordFixture(in: app)
     let username = app.textFields["sign-in-username"]
@@ -251,7 +245,7 @@ extension JukeboxUITests {
 
   @MainActor func testPasswordSignInWithKeyboardNextAndGo() async throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     defer { app.terminate() }
     let url = try await openPasswordFixture(in: app)
     let username = app.textFields["sign-in-username"]
@@ -276,7 +270,7 @@ extension JukeboxUITests {
     XCTAssertNil(server.fragment)
     let expected = try XCTUnwrap(environment["JUKEBOX_ACCOUNT_TEST_USER"])
     let run = try XCTUnwrap(environment["JUKEBOX_ACCOUNT_TEST_RUN"].flatMap(UUID.init(uuidString:)))
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     app.launchArguments = ["--transport-account-sign-in=" + run.uuidString, "--muted"]
     app.launch()
     defer { app.terminate() }
@@ -355,10 +349,10 @@ extension JukeboxUITests {
   }
 
   @MainActor private func savedConnectionsApp(extraArguments: [String] = []) -> XCUIApplication {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     app.launchArguments =
       [
-        "--fixture", "--muted", "--transport-ui=" + UUID().uuidString,
+        "--fixture", "--muted", transportArgument,
         "--quick-connect-fixture", "--example-saved-connections",
       ] + extraArguments
     return app
@@ -508,11 +502,7 @@ extension JukeboxUITests {
 
   @MainActor func testSavedAccountDetailsOpenOffline() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = [
-      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--saved-account-fixture",
-    ]
-    app.launch()
+    let app = launchFixture(transportArgument, "--saved-account-fixture")
     defer { app.terminate() }
     let details = app.buttons["Connection details for Offline listener"]
     XCTAssertTrue(details.waitForExistence(timeout: 8))
@@ -539,9 +529,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["sign-in-continue"].isEnabled)
   }
   @MainActor func testActiveConnectionDetailsAtLargeText() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--large-text"]
-    app.launch()
+    let app = launchFixture("--large-text")
     let accounts = app.buttons["Accounts"]
     XCTAssertTrue(accounts.waitForExistence(timeout: 8))
     accounts.tap()

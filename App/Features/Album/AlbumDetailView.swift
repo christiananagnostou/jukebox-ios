@@ -38,9 +38,7 @@ struct CatalogAlbumView: View {
           }.albumColumn()
         }.padding(.bottom, insets.bottom + 16)
       }
-      .contentMargins(0, for: .scrollContent)
-      .contentMargins(.top, insets.top, for: .scrollIndicators)
-      .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
+      .browseScrollMargins(insets)
       .scrollEdgeEffectStyle(.soft, for: .vertical)
       .accessibilityIdentifier("album-scroll")
     }
@@ -120,15 +118,10 @@ struct CatalogAlbumView: View {
       } else {
         ForEach(content.tracks.enumerated(), id: \.element.id) { index, track in
           CatalogSongRow(
-            store: store, track: track, open: open, find: find, selection: selection,
-            play: {
-              guard current(), let selection else { return }
-              store.playSelection(selection, startAt: index)
-            }, albumRow: true,
-            information: {
-              guard current() else { return }
-              informationTrack = track
-            }, actionsAreCurrent: current)
+            song: CatalogSong(
+              store: store, track: track, selection: selection, action: .init(isCurrent: current),
+              open: open, find: find),
+            albumIndex: index, information: { informationTrack = track })
         }
         if content.tracks.isEmpty && !content.loading && content.error == nil {
           MusicEmptyState(

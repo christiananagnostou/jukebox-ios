@@ -7,7 +7,7 @@ private enum SignInDestination: Hashable {
 }
 
 struct LoginScreen: View {
-  @Bindable var store: PlayerStore
+  let store: PlayerStore
   let fixture: FixtureCatalog
   @State private var address = ""
   @State private var username = ""
@@ -163,7 +163,7 @@ struct LoginScreen: View {
   }
 }
 struct ConnectionDetails: View {
-  @Bindable var store: PlayerStore
+  let store: PlayerStore
   let connection: Connection
   @Environment(\.dismiss) private var dismiss
   @State private var serverInfo: JellyfinServerInfo?

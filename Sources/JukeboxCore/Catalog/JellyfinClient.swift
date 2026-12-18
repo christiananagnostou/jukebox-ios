@@ -401,15 +401,16 @@ actor JellyfinClient {
     guard id == connection.userID else { throw ClientError.unauthorized }
     return object["ServerId"] as? String
   }
-  func verifyTransfer(_ access: TransferAccess) async throws {
+  func transferIdentity() async throws -> SharingAccount {
     var server = try await verifiedUserServer()
     if server?.isEmpty != false {
       let data = try await request("System/Info/Public")
       server = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["Id"] as? String
     }
-    guard let server, access.matches(server: server, user: connection.userID) else {
+    guard let server, JellyfinID.valid(server), JellyfinID.valid(connection.userID) else {
       throw TransferError.account
     }
+    return SharingAccount(serverId: server, userId: connection.userID)
   }
   private func page(_ query: [URLQueryItem]) async throws -> [MusicItem] {
     let data = try await request(

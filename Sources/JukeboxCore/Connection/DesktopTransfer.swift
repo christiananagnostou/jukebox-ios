@@ -3,17 +3,21 @@ import Foundation
 struct DesktopSnapshot: Decodable, Sendable {
   let playback: DesktopPlayback
   let transfer: TransferAccess?
+  let output: PlaybackOutput?
 
-  private enum Keys: CodingKey { case transfer }
+  private enum Keys: CodingKey { case transfer, controls, output }
   init(from decoder: Decoder) throws {
     playback = try DesktopPlayback(from: decoder)
-    let permission = try decoder.container(keyedBy: Keys.self).decodeIfPresent(TransferAccess.self, forKey: .transfer)
+    let fields = try decoder.container(keyedBy: Keys.self)
+    let permission = try fields.decodeIfPresent(TransferAccess.self, forKey: .transfer)
     if let permission, !permission.valid { throw ClientError.invalidResponse }
     if case .active(let session) = playback, let permission,
       session.sessionId != permission.sessionId || session.revision != permission.revision {
       throw ClientError.invalidResponse
     }
     transfer = permission
+    output = try permission != nil && fields.decodeIfPresent(Bool.self, forKey: .controls) == true
+      ? fields.decode(PlaybackOutput.self, forKey: .output) : nil
   }
 }
 
@@ -60,7 +64,7 @@ enum TransferError: Error, LocalizedError, Equatable {
   var errorDescription: String? {
     switch self {
     case .revoked: "Desktop ended this connection. Pair again to reconnect."
-    case .permission: "Allow playback transfers for this iPhone in Jukebox Desktop."
+    case .permission: "Reconnect this iPhone in Playback devices on your Mac."
     case .account: "Sign in to the same Jellyfin server and account on both devices."
     case .changed: "Playback changed. Check the current song and try again."
     case .unavailable: "This music couldn’t be prepared on the other device."
@@ -83,6 +87,7 @@ struct TransferRequest: Encodable, Equatable, Sendable {
   let entryId: String?
   let positionMs: Int?
   let nextItemIds: [String]?
+  let paused: Bool?
 
   init(access: TransferAccess, id: UUID = UUID(), song: TransferSong, entry: String) {
     requestId = id.uuidString.lowercased()
@@ -94,9 +99,10 @@ struct TransferRequest: Encodable, Equatable, Sendable {
     entryId = entry
     positionMs = nil
     nextItemIds = nil
+    paused = nil
   }
 
-  init(access: TransferAccess, id: UUID = UUID(), item: String, position: Int, next: [String]) {
+  init(access: TransferAccess, id: UUID = UUID(), item: String, position: Int, next: [String], paused: Bool = false) {
     requestId = id.uuidString.lowercased()
     direction = .toDesktop
     sessionId = access.sessionId
@@ -106,6 +112,7 @@ struct TransferRequest: Encodable, Equatable, Sendable {
     entryId = nil
     positionMs = position
     nextItemIds = next
+    self.paused = paused ? true : nil
   }
 }
 

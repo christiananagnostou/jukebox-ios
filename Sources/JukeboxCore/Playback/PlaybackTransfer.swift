@@ -6,7 +6,9 @@ struct VerifiedTrack: Sendable {
 }
 
 protocol TransferCatalog: MusicCatalogServing {
-  func verifyTransfer(_ access: TransferAccess) async throws
+  func pairingChallenge(account: SharingAccount, binding: String,
+    requestChallenge: @Sendable (String) async throws -> Void) async throws -> PairingProof
+  func transferIdentity() async throws -> SharingAccount
   func verifiedTracks(ids: [String]) async throws -> [VerifiedTrack]
 }
 
@@ -14,10 +16,13 @@ extension JellyfinClient: TransferCatalog {}
 
 #if DEBUG
   extension FixtureCatalog: TransferCatalog {
-    func verifyTransfer(_ access: TransferAccess) throws {
-      guard access.matches(server: "invented-server", user: "invented-listener") else {
-        throw TransferError.account
-      }
+    func pairingChallenge(account: SharingAccount, binding: String,
+      requestChallenge: @Sendable (String) async throws -> Void) async throws -> PairingProof {
+      let sessionId = String(repeating: "6", count: 32)
+      return PairingProof(sessionId: sessionId, nonce: String(repeating: "a", count: 64))
+    }
+    func transferIdentity() -> SharingAccount {
+      SharingAccount(serverId: "invented-server", userId: "invented-listener")
     }
     func verifiedTracks(ids: [String]) async throws -> [VerifiedTrack] {
       try await validate(ids: ids).map { VerifiedTrack(track: $0, library: "fixture-music") }
@@ -57,8 +62,17 @@ struct TransferAnchor: Sendable {
 }
 
 extension TransferCatalog {
+  func verifyTransfer(_ access: TransferAccess) async throws {
+    let identity = try await transferIdentity()
+    guard access.matches(server: identity.serverId, user: identity.userId) else { throw TransferError.account }
+  }
+
   func resolveQueue(_ receipt: TransferReceipt) async throws -> [QueueEntry] {
-    let keys = ([receipt.source.itemId] + receipt.nextItemIds).map(playlistTrackKey)
+    try await resolveQueue(ids: [receipt.source.itemId] + receipt.nextItemIds)
+  }
+
+  func resolveQueue(ids: [String]) async throws -> [QueueEntry] {
+    let keys = ids.map(playlistTrackKey)
     let tracks = try await verifiedTracks(ids: keys)
     var found: [String: VerifiedTrack] = [:]
     for track in tracks where track.track.kind == "Audio" {

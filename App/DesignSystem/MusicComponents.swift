@@ -440,7 +440,7 @@ struct MusicHeaderActions: ToolbarContent {
           if current(), let account = store.active { shellSheet = .details(account) }
         }
         if store.desktop != nil {
-          Button("Jukebox Desktop", systemImage: "desktopcomputer") {
+          Button("Playback devices", systemImage: "laptopcomputer.and.iphone") {
             if current(), let account = store.active { shellSheet = .desktop(account) }
           }
         }

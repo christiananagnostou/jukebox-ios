@@ -16,14 +16,15 @@ For a separate copy of a song outside Jukebox, choose **… → Save audio to Fi
 
 ### Listening on another device
 
-Jellyfin receives online playback progress and decides which items qualify for resume. A newer server position can replace an older movie or audiobook bookmark. Music queues stay on each device until you choose to move playback.
+1. Sign in to the same Jellyfin account on both devices. In Jukebox on your Mac, open **Settings → Playback devices → Pair iPhone**.
+2. On iPhone, open **Profile → Playback devices**, scan the code or paste the link, check the Mac’s address and tap **Pair**. The invitation lasts two minutes. Pair again after upgrading from the older connection.
+3. Choose an output in **Now Playing → Playback devices** on either device. While the Mac is selected, the iPhone shows the Mac’s song, progress and queue. Choosing a song, skipping, pausing or seeking controls the Mac.
 
-1. Sign in to the same Jellyfin account in both apps. On the Mac, open **Remote listening**, start private listening if needed, then choose **Pair iPhone**. Keep Desktop open. Both devices need access to its private HTTPS address at the root of the site.
-2. On iPhone, open **Accounts → Jukebox Desktop** or **Now Playing → Playback devices**. Scan the QR code or paste the pairing link within two minutes. Check the address and connect.
-3. On the Mac, turn on **Share Jellyfin playback** to show the current song and upcoming tracks on Music Home. Enable **Play Here** for that iPhone to allow transfers. Leave it off for viewing only.
-4. On iPhone, tap the Desktop card or open **Playback devices**. Choose **Play Here** to take over from the Mac, or **Play on Mac** to send the iPhone queue back.
+Keep Jukebox open on your Mac and in the foreground on iPhone for remote control. Both devices need access to the Mac’s private HTTPS address and the same Jellyfin server. Pairing verifies your account through Jellyfin’s WebSocket endpoint. Each device keeps its own Jellyfin credentials. Use **Playback devices → … → Unpair Mac** on iPhone to disconnect.
 
-The source pauses and the destination replaces its queue with the current Jellyfin track and up to 99 following tracks in order, including repeats. You’ll be asked before moving a partial queue. Mac-only files stay on the Mac. If a move can’t be confirmed, check both players before resuming. **Disconnect** on iPhone or **Remove** on the Mac ends pairing.
+A move preserves the playhead, pause state and up to 99 following songs in order, including repeats. Jukebox asks before moving a partial queue. Mac-only files stay on the Mac. If the connection drops during a move, check both players before resuming.
+
+Jellyfin receives online playback progress and decides which items qualify for resume. A newer server position can replace an older movie or audiobook bookmark.
 
 In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use the overview to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
 

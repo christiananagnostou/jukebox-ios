@@ -35,7 +35,7 @@ struct MiniPlayer: View {
 
   private var compact: Bool { dock != nil }
   private var sizeAction: String { compact ? "Expand player" : "Minimize player" }
-  private var hideTitle: String { store.playbackRequested ? "Pause and hide player" : "Hide player" }
+  private var hideTitle: String { store.outputRequested ? "Pause and hide player" : "Hide player" }
   private var detailTransition: AnyTransition {
     guard !reduced else { return .identity }
     return .asymmetric(
@@ -55,7 +55,14 @@ struct MiniPlayer: View {
         if compact { resize() } else { store.showPlayer = true }
       } label: {
         HStack(spacing: 9) {
-          CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 13)
+          Group {
+            if store.macSelected, let entry = store.outputEntry {
+              CatalogCover(store: store, item: entry.track,
+                origin: store.playbackOrigin(library: entry.libraryID), cornerRadius: 13)
+            } else {
+              CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 13)
+            }
+          }
             .frame(width: 40, height: 40)
             .frame(width: PlayerSlot.target, height: PlayerSlot.target)
           if !compact { metadata.transition(detailTransition) }
@@ -64,24 +71,24 @@ struct MiniPlayer: View {
         .clipped().contentShape(.rect)
       }.buttonStyle(MusicButtonStyle())
         .accessibilityLabel(compact ? "Expand player" : "Open now playing")
-        .accessibilityValue(store.current.map { "\($0.track.title), \($0.track.artist)" } ?? "")
+        .accessibilityValue(store.outputEntry.map { "\($0.track.title), \($0.track.artist)" } ?? "")
         .accessibilityHint(compact ? "Swipe up for Now Playing." : "Swipe sideways to minimize.")
 
-      Button { store.toggle() } label: {
-        MusicTransportSymbol(name: store.playbackRequested ? "pause.fill" : "play.fill", size: 16)
-          .offset(x: store.playbackRequested ? 0 : 1)
+      Button { store.toggleOutput() } label: {
+        MusicTransportSymbol(name: store.outputRequested ? "pause.fill" : "play.fill", size: 16)
+          .offset(x: store.outputRequested ? 0 : 1)
           .frame(width: PlayerSlot.target, height: PlayerSlot.target)
-          .background { MiniProgress(store: store) }
+          .background { OutputClock(store: store) { MiniProgress(store: store) } }
       }.buttonStyle(MusicButtonStyle(radius: 22))
-        .accessibilityLabel(store.playbackRequested ? "Pause" : "Play")
-        .accessibilityIdentifier("mini-toggle")
+        .accessibilityLabel(store.outputRequested ? "Pause" : "Play")
+        .disabled(store.outputBusy).accessibilityIdentifier("mini-toggle")
 
       if !compact {
-        Button { store.next() } label: {
+        Button { store.advanceOutput(forward: true) } label: {
           MusicTransportSymbol(name: "forward.end.fill", size: 18)
             .frame(width: PlayerSlot.target, height: PlayerSlot.target)
         }.buttonStyle(MusicButtonStyle(radius: 22))
-          .accessibilityLabel("Next track").transition(detailTransition)
+          .disabled(store.outputBusy).accessibilityLabel("Next track").transition(detailTransition)
       }
     }
     .padding(.horizontal, PlayerSlot.margin).padding(.vertical, 5)
@@ -97,7 +104,7 @@ struct MiniPlayer: View {
         : "arrow.down.right.and.arrow.up.left", action: resize)
       if compact {
         Button("Now playing", systemImage: "music.note") { store.showPlayer = true }
-        Button("Next track", systemImage: "forward.end.fill") { store.next() }
+        Button("Next track", systemImage: "forward.end.fill") { store.advanceOutput(forward: true) }
       }
       Button(hideTitle, systemImage: "chevron.down", action: hide)
     }
@@ -111,8 +118,11 @@ struct MiniPlayer: View {
   }
 
   private var metadata: some View {
-    let title = store.current?.track.title ?? ""
-    let subtitle = store.phase.preparationMessage ?? store.current?.track.artist ?? ""
+    let title = store.outputEntry?.track.title ?? ""
+    let artist = store.outputEntry?.track.artist ?? ""
+    let subtitle = store.macSelected
+      ? [store.outputName, artist].filter { !$0.isEmpty }.joined(separator: " · ")
+      : store.phase.preparationMessage ?? artist
     return VStack(alignment: .leading, spacing: 2) {
       MusicOverflowText(text: title, context: .reading).textSwap(title)
         .font(MusicType.primary.weight(.semibold)).accessibilityIdentifier("mini-title")
@@ -163,9 +173,9 @@ private struct MiniProgress: View {
   var body: some View {
     Circle().fill(.primary.opacity(0.08))
       .overlay {
-        if let duration = store.playbackDuration, duration > 0 {
+        if let duration = store.outputDuration, duration > 0 {
           Circle().stroke(.primary.opacity(0.13), lineWidth: 1.5)
-          Circle().trim(from: 0, to: min(1, max(0, store.playbackPosition / duration)))
+          Circle().trim(from: 0, to: min(1, max(0, store.outputPosition / duration)))
             .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
             .rotationEffect(.degrees(-90))
         }
@@ -264,12 +274,12 @@ private struct PlayerSwipe: ViewModifier {
   }
 
   private func dismiss() {
-    let song = store.playerContentRevision
-    if store.playbackRequested { store.pause() }
+    let song = store.outputRevision
+    if store.outputRequested { store.toggleOutput() }
     withAnimation(reduced ? .easeOut(duration: 0.12) : .smooth(duration: 0.18)) {
       motion = .dismissing
     } completion: {
-      guard store.playerContentRevision == song, !store.playbackRequested else {
+      guard store.outputRevision == song, !store.outputRequested else {
         settle()
         return
       }

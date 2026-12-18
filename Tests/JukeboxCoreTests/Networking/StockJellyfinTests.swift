@@ -32,6 +32,27 @@
       _ = try await libraryID(client)
     }
 
+    func testSameUserProofThroughAuthenticatedJellyfinSession() async throws {
+      let (phone, _) = try await signedIn()
+      let (mac, _) = try await signedIn()
+      let account = try await phone.transferIdentity()
+      let challenge = String(repeating: "a", count: 64)
+      let binding = String(repeating: "b", count: 32)
+      let proof = try await phone.pairingChallenge(account: account, binding: binding) { session in
+        let sessions = try await mac.request("Sessions", query: [.init(name: "DeviceId", value: phone.deviceID)])
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: sessions) as? [[String: Any]])
+        guard rows.contains(where: {
+          playlistTrackKey($0["Id"] as? String ?? "") == session
+            && playlistTrackKey($0["UserId"] as? String ?? "") == playlistTrackKey(account.userId)
+        }) else { throw ClientError.invalidResponse }
+        _ = try await mac.request("Sessions/\(session)/Command", body: [
+          "Name": "DisplayMessage", "Arguments": ["JukeboxInvite": binding, "JukeboxPair": challenge]
+        ])
+      }
+      XCTAssertEqual(proof.nonce, challenge)
+      try await phone.verifyIdentity()
+    }
+
     func testQuickConnectSignInAndApproval() async throws {
       let (approver, token) = try await signedIn()
       let owner = await approver.connection

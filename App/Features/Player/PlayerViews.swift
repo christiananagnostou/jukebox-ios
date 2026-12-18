@@ -18,7 +18,7 @@ struct PlayerPresentation {
   let revision: UUID
   let content: AlbumContent
   @MainActor func isCurrent(_ store: PlayerStore) -> Bool {
-    store.playerContentRevision == revision
+    !store.macSelected && store.outputRevision == revision
       && store.playbackOrigin(library: origin.library) == origin
   }
 }
@@ -42,17 +42,18 @@ struct PlayerScreen: View {
         let contentInset: CGFloat = compact ? 12 : 24
         let artSize = horizontal
           ? min(320, max(96, geometry.size.height - (compact ? 96 : 48)), geometry.size.width * 0.4)
-          : min(358, geometry.size.width - 2 * contentInset, max(164, geometry.size.height * 0.46))
+          : min(358, geometry.size.width - 2 * contentInset,
+            max(164, geometry.size.height * (store.macSelected && geometry.size.height < 650 ? 0.38 : 0.46)))
         ScrollView {
-          if let entry = store.current {
-            let revision = store.playerContentRevision
+          if let entry = store.outputEntry {
+            let revision = store.outputRevision
             let origin = store.playbackOrigin(library: entry.libraryID)
             let details = presentation?.isCurrent(store) == true ? presentation : nil
             let track = details?.content.album ?? entry.track
             let artwork = track.imageID == entry.track.imageID && track.imageTag == entry.track.imageTag
               ? entry.track : track
             let current = {
-              store.playerContentRevision == revision && store.playbackOrigin(library: entry.libraryID) == origin
+              store.outputRevision == revision && store.playbackOrigin(library: entry.libraryID) == origin
             }
             let open: (MusicItem) -> Void = { item in
               guard current(), let origin else { return }
@@ -96,7 +97,13 @@ struct PlayerScreen: View {
                   }
                   PlayerProgress(store: store, occurrence: entry.id, isCurrent: current).id(revision)
                   PlayerTransport(store: store, isCurrent: current)
-                  PlayerFailureNotice(store: store, isCurrent: current)
+                  if store.macSelected {
+                    if store.desktop?.access == nil {
+                      Text("Mac unavailable. Check Playback devices.").font(MusicType.notice)
+                    }
+                  } else {
+                    PlayerFailureNotice(store: store, isCurrent: current)
+                  }
                   if !compact {
                     PlayerUtilities(store: store, presentation: details, showLyrics: $showLyrics)
                   }
@@ -108,7 +115,7 @@ struct PlayerScreen: View {
                 if let details {
                   PlayerArtistShelf(store: store, presentation: details, open: related == nil ? nil : open)
                 }
-                PlayerQueuePreview(store: store, isCurrent: current)
+                if !store.macSelected { PlayerQueuePreview(store: store, isCurrent: current) }
               }.id(revision)
             }.padding(contentInset).frame(
               maxWidth: horizontal ? 900 : 540
@@ -122,7 +129,7 @@ struct PlayerScreen: View {
             .padding(24)
           }
         }.accessibilityIdentifier("player-scroll")
-      }.toolbarBackground(.hidden, for: .navigationBar).navigationTitle("Now playing")
+      }.toolbarBackground(.hidden, for: .navigationBar).navigationTitle(store.macSelected ? "On " + store.outputName : "Now playing")
         .navigationBarTitleDisplayMode(.inline).toolbar {
           ToolbarItem(placement: .cancellationAction) {
             MusicSheetClose(
@@ -154,8 +161,8 @@ struct PlayerScreen: View {
         DesktopConnectionView(desktop: desktop, store: store)
       }
     }
-    .task(id: store.playerContentRevision) {
-      guard !Task.isCancelled, let entry = store.current,
+    .task(id: store.outputRevision) {
+      guard !store.macSelected, !Task.isCancelled, let entry = store.current,
         let origin = store.playbackOrigin(library: entry.libraryID),
         let content = store.playerContent(occurrence: entry.id)
       else {
@@ -163,13 +170,14 @@ struct PlayerScreen: View {
         return
       }
       let value = PlayerPresentation(
-        entry: entry, origin: origin, revision: store.playerContentRevision, content: content)
+        entry: entry, origin: origin, revision: store.outputRevision, content: content)
       presentation = value
       if store.isOffline { return }
       await content.load()
       guard !Task.isCancelled, value.isCurrent(store) else { return }
       await content.loadRelatedAlbums()
     }
+    .onChange(of: store.macSelected) { if store.macSelected { showLyrics = false } }
     .sheet(isPresented: $showLyrics) {
       PlayerLyricsSheet(store: store, presentation: presentation)
     }
@@ -182,7 +190,7 @@ struct PlayerScreen: View {
         if let presentation, presentation.isCurrent(store) {
           MusicArtworkBackdrop(
             store: store, item: presentation.content.album, origin: presentation.origin)
-        } else if let entry = store.current {
+        } else if let entry = store.outputEntry {
           MusicArtworkBackdrop(
             store: store, item: entry.track, origin: store.playbackOrigin(library: entry.libraryID))
         }
@@ -196,46 +204,50 @@ private struct PlayerTransport: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
     HStack(spacing: 0) {
+      if !store.macSelected {
+        Button {
+          guard isCurrent() else { return }
+          store.toggleShuffle()
+        } label: {
+          modeIcon("shuffle", enabled: store.shuffleEnabled)
+        }.accessibilityLabel("Shuffle queue").accessibilityValue(store.shuffleEnabled ? "On" : "Off")
+          .accessibilityIdentifier("player-shuffle")
+      }
       Button {
         guard isCurrent() else { return }
-        store.toggleShuffle()
-      } label: {
-        modeIcon("shuffle", enabled: store.shuffleEnabled)
-      }.accessibilityLabel("Shuffle queue").accessibilityValue(store.shuffleEnabled ? "On" : "Off")
-        .accessibilityIdentifier("player-shuffle")
-      Button {
-        guard isCurrent() else { return }
-        store.previous()
+        store.advanceOutput(forward: false)
       } label: {
         MusicTransportSymbol(name: "backward.end.fill", size: 24)
           .frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect)
       }.accessibilityLabel("Previous track").accessibilityIdentifier("player-previous")
       Button {
         guard isCurrent() else { return }
-        store.toggle()
+        store.toggleOutput()
       } label: {
-        MusicTransportSymbol(name: store.playbackRequested ? "pause.fill" : "play.fill", size: 25)
-          .offset(x: store.playbackRequested ? 0 : 1)
+        MusicTransportSymbol(name: store.outputRequested ? "pause.fill" : "play.fill", size: 25)
+          .offset(x: store.outputRequested ? 0 : 1)
           .frame(width: 64, height: 64).foregroundStyle(MusicUI.onTint)
           .background(MusicUI.tint, in: .circle).contentShape(.circle)
-      }.accessibilityLabel(store.playbackRequested ? "Pause" : "Play")
+      }.accessibilityLabel(store.outputRequested ? "Pause" : "Play")
         .accessibilityIdentifier("player-toggle")
       Button {
         guard isCurrent() else { return }
-        store.next()
+        store.advanceOutput(forward: true)
       } label: {
         MusicTransportSymbol(name: "forward.end.fill", size: 24)
           .frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect)
       }.accessibilityLabel("Next track").accessibilityIdentifier("player-next")
-      Button {
-        guard isCurrent() else { return }
-        store.setRepeatMode(
-          store.repeatMode == .off ? .all : store.repeatMode == .all ? .one : .off)
-      } label: {
-        modeIcon(store.repeatMode == .one ? "repeat.1" : "repeat", enabled: store.repeatMode != .off)
-      }.accessibilityLabel("Repeat").accessibilityValue(store.repeatMode.rawValue)
-        .accessibilityIdentifier("player-repeat")
-    }.foregroundStyle(.primary).buttonStyle(.plain)
+      if !store.macSelected {
+        Button {
+          guard isCurrent() else { return }
+          store.setRepeatMode(
+            store.repeatMode == .off ? .all : store.repeatMode == .all ? .one : .off)
+        } label: {
+          modeIcon(store.repeatMode == .one ? "repeat.1" : "repeat", enabled: store.repeatMode != .off)
+        }.accessibilityLabel("Repeat").accessibilityValue(store.repeatMode.rawValue)
+          .accessibilityIdentifier("player-repeat")
+      }
+    }.foregroundStyle(.primary).buttonStyle(.plain).disabled(store.outputBusy)
   }
 
   private func modeIcon(_ symbol: String, enabled: Bool) -> some View {
@@ -291,12 +303,13 @@ private struct PlayerUtilities: View {
     return content.lyricsAvailable
   }
   private var utilities: [PlayerUtility] {
-    hasLyrics
+    if store.macSelected { return [.queue] }
+    return hasLyrics
       ? [.route, .quality, .lyrics, .queue] : [.route, .quality, .queue]
   }
   var body: some View {
     Group {
-      if typeSize.isAccessibilitySize {
+      if typeSize.isAccessibilitySize && !store.macSelected {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
           controls
         }
@@ -335,7 +348,12 @@ private struct PlayerUtilities: View {
           .accessibilityIdentifier("player-lyrics")
         case .queue:
           NavigationLink(value: PlayerDestination.queue) {
-            PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
+            if store.macSelected {
+              Label("Queue", systemImage: "list.bullet").font(MusicType.control)
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+            } else {
+              PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
+            }
           }
           .accessibilityIdentifier("player-queue")
         }

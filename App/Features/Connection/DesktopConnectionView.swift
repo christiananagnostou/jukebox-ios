@@ -4,21 +4,21 @@ import VisionKit
 
 struct DesktopMonitor: View {
   let desktop: LinkedDesktop
+  let store: PlayerStore
 
   var body: some View {
     Color.clear.allowsHitTesting(false)
       .task(id: desktop.phase) {
         if desktop.phase == .initial {
-          await desktop.restore()
+          await desktop.restore(catalog: store.transferCatalog)
           return
         }
         while desktop.phase == .paired && !Task.isCancelled {
-          await desktop.refresh()
+          await desktop.refresh(player: store)
           let delay: Duration
           switch desktop.feed {
-          case .playback(.active): delay = .seconds(5)
-          case .offline: delay = .seconds(30)
-          default: delay = .seconds(12)
+          case .offline: delay = .seconds(12)
+          default: delay = .seconds(2)
           }
           do { try await Task.sleep(for: delay) } catch { return }
         }
@@ -29,7 +29,6 @@ struct DesktopMonitor: View {
 struct DesktopConnectionView: View {
   let desktop: LinkedDesktop
   let store: PlayerStore
-  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
   @State private var link = ""
   @State private var scanner = false
@@ -47,7 +46,7 @@ struct DesktopConnectionView: View {
         case .initial:
           MusicSkeleton(radius: 12).frame(height: 88)
         case .locked:
-          Button("Try again") { Task { await desktop.restore() } }
+          Button("Try again") { Task { await desktop.restore(catalog: store.transferCatalog) } }
         case .unpaired, .pairing:
           invitation
         case .paired, .removing:
@@ -59,13 +58,21 @@ struct DesktopConnectionView: View {
       .navigationTitle(desktop.phase == .paired ? "Playback devices" : "Pair a Mac")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
+        if desktop.phase == .paired {
+          ToolbarItem(placement: .topBarLeading) {
+            Menu("Device options", systemImage: "ellipsis") {
+              Button("Unpair Mac", systemImage: "link.badge.minus", role: .destructive) {
+                confirmDisconnect = true
+              }
+            }.disabled(desktop.move.busy || desktop.commandBusy)
+          }
+        }
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
       }
     }
     .tint(MusicUI.tint)
-    .background {
-      if scenePhase == .active { DesktopMonitor(desktop: desktop) }
-    }
+    .presentationDetents(desktop.phase == .paired ? [.medium, .large] : [.large])
+    .presentationDragIndicator(.visible)
     .onDisappear { desktop.clearMove() }
     .sheet(isPresented: $scanner) {
       NavigationStack {
@@ -81,11 +88,11 @@ struct DesktopConnectionView: View {
         }
       }
     }
-    .alert("Disconnect Desktop?", isPresented: $confirmDisconnect) {
-      Button("Disconnect", role: .destructive) { Task { await desktop.disconnect() } }
+    .alert("Unpair this Mac?", isPresented: $confirmDisconnect) {
+      Button("Unpair", role: .destructive) { Task { await desktop.disconnect() } }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("This device will stop showing Desktop playback. Your music will keep playing.")
+      Text("The two devices will stop sharing playback controls. You can pair them again anytime.")
     }
   }
 
@@ -94,8 +101,8 @@ struct DesktopConnectionView: View {
       VStack(spacing: MusicUI.group) {
         Image(systemName: "desktopcomputer.and.macbook")
           .font(.largeTitle).accessibilityHidden(true)
-        Text("Take your music with you").font(MusicType.identity)
-        Text("In Jukebox on your Mac, open **Remote listening** and choose **Pair iPhone**.")
+        Text("One player, two devices").font(MusicType.identity)
+        Text("Sign in to the same Jellyfin account on both devices. On your Mac, open **Playback devices** and choose **Pair iPhone**.")
           .font(.subheadline).foregroundStyle(.secondary)
       }
       .multilineTextAlignment(.center).frame(maxWidth: .infinity)
@@ -138,204 +145,86 @@ struct DesktopConnectionView: View {
         Label {
           Text(verbatim: invitation.origin.absoluteString).textSelection(.enabled)
         } icon: { Image(systemName: "lock") }
-        Button(desktop.phase == .pairing ? "Connecting…" : "Connect to Desktop") {
+        Button(desktop.phase == .pairing ? "Pairing…" : "Pair") {
           Task {
-            await desktop.pair(invitation)
+            await desktop.pair(invitation, catalog: store.transferCatalog)
             link = ""
           }
         }
         .disabled(desktop.phase == .pairing)
       } footer: {
-        Text("Check that this is the address shown on your computer. Your Jellyfin password stays private.")
+        Text("Check the address on your Mac. Pairing lets both devices see your Jellyfin queue, control playback and move music between them. Your password stays private.")
       }
     }
   }
 
   @ViewBuilder private var connection: some View {
-    switch desktop.feed {
-    case .waiting:
-      MusicSkeleton(radius: 12).frame(height: 88)
-    case .offline:
-      Section {
-        if case .failed(let message) = desktop.move {
-          Label(message, systemImage: "exclamationmark.circle").font(.callout)
-        }
-        Label("Desktop is unreachable", systemImage: "wifi.exclamationmark")
-        Button("Try again") { Task { await desktop.refresh() } }
-      } footer: {
-        Text("Check that Desktop is open and private sharing is on.")
-      }
-    case .playback(let playback):
-      if let access = desktop.access {
-        DesktopActions(desktop: desktop, store: store, playback: playback, access: access)
-      } else {
-        Section("View only") {
-          Text("On your Mac, open **Remote listening**. Turn on **Share Jellyfin playback** and **Play Here** for this iPhone.")
-            .font(.callout)
-        }
-      }
-      if case .active(let session) = playback {
-        DesktopQueue(session: session)
-      } else {
-        Label("No shared music on Mac", systemImage: "music.note")
-      }
-    }
     Section {
-      Label {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(verbatim: desktop.deviceName ?? "Desktop")
-          Text(verbatim: desktop.origin?.absoluteString ?? "")
-            .foregroundStyle(.secondary).font(.caption)
-        }
-      } icon: { Image(systemName: "desktopcomputer") }
-      Button("Disconnect", role: .destructive) { confirmDisconnect = true }
-        .disabled(desktop.phase == .removing || desktop.move.busy)
-    }
-  }
-}
-
-private struct DesktopActions: View {
-  let desktop: LinkedDesktop
-  let store: PlayerStore
-  let playback: DesktopPlayback
-  let access: TransferAccess
-
-  private var sameSong: Bool {
-    guard case .active(let session) = playback, let song = access.song(session.current),
-      let current = store.current else { return false }
-    return playlistTrackKey(current.track.id) == playlistTrackKey(song.itemId)
-  }
-
-  private var macPlaying: Bool {
-    if case .active(let session) = playback { return session.status == .playing }
-    return false
-  }
-
-  var body: some View {
-    Section {
-      switch desktop.move {
-      case .preparing(let direction), .committing(let direction):
-        Label(direction == .toPhone ? "Preparing iPhone…" : "Preparing Mac…",
-          systemImage: "arrow.triangle.2.circlepath")
-      case .limited(let offer):
-        Text("Only the first \(offer.next.count + 1) songs can move. The rest will stay on the original device.")
-          .font(.callout)
-        Button("Move \(offer.next.count + 1) songs") { transfer(offer.direction, accepting: offer) }
-        Button("Cancel", role: .cancel) { desktop.clearMove() }
-      case .failed(let message):
-        Label(message, systemImage: "exclamationmark.circle").font(.callout)
-      case .received:
-        if store.playing {
-          Label("Playing on iPhone", systemImage: "checkmark.circle")
-            .accessibilityIdentifier("move-received")
-        } else if store.playbackRequested {
-          Label("Starting on iPhone…", systemImage: "iphone")
-        } else if store.phase == .failed {
-          Label("Playback stopped. Try Play on this iPhone.", systemImage: "exclamationmark.circle")
-        }
-      case .sent:
-        if macPlaying {
-          Label("Playing on Mac", systemImage: "checkmark.circle")
-            .accessibilityIdentifier("move-sent")
-        }
-      case .idle: EmptyView()
-      }
-      if showDestinations {
-        if case .active(let session) = playback, access.song(session.current) != nil,
-          !(sameSong && !macPlaying && store.playbackRequested) {
-          action(.toPhone, title: "Play Here", song: session.current.title, symbol: "iphone")
-        }
-        if let entry = store.current, !(sameSong && macPlaying && !store.playbackRequested) {
-          action(.toDesktop, title: "Play on Mac", song: entry.track.title, symbol: "desktopcomputer")
-            .disabled(store.phase != .playing && store.phase != .paused)
-        }
-      }
+      output(.phone, name: "This iPhone", symbol: "iphone")
+      output(.desktop, name: desktop.deviceName ?? "Mac", symbol: "laptopcomputer")
     } footer: {
-      if store.current != nil || canReceive {
-        Text("Moving music replaces the queue on the destination device.")
+      if case .offline = desktop.feed, desktop.message == nil {
+        Text("Mac unavailable. Open Jukebox on your Mac and check your private network.")
       }
     }
-  }
-
-  private var canReceive: Bool {
-    if case .active(let session) = playback { return access.song(session.current) != nil }
-    return false
-  }
-
-  private var showDestinations: Bool {
-    if case .limited = desktop.move { return false }
-    return !desktop.move.busy
-  }
-
-  private func action(_ direction: TransferDirection, title: LocalizedStringKey, song: String, symbol: String) -> some View {
-    Button {
-      transfer(direction)
-    } label: {
-      Label {
-        VStack(alignment: .leading, spacing: 3) {
-          Text(title).font(.headline)
-          Text(verbatim: song).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-        }
-      } icon: { Image(systemName: symbol) }
-      .padding(.vertical, 4)
+    if case .offline = desktop.feed {
+      Button("Try again") { Task { await desktop.refresh(player: store) } }
     }
-    .accessibilityIdentifier(direction == .toPhone ? "play-here" : "play-on-mac")
-  }
-
-  private func transfer(_ direction: TransferDirection, accepting review: LinkedDesktop.Review? = nil) {
-    let current = store.current?.id
-    Task {
-      guard desktop.access == access, current == store.current?.id else { return }
-      await desktop.transfer(direction, player: store, accepting: review)
-    }
-  }
-}
-
-struct DesktopQueue: View {
-  let session: DesktopPlayback.Session
-
-  var body: some View {
-    Section(session.status == .paused ? "Paused on Desktop" : "Playing on Desktop") {
-      DesktopTrack(entry: session.current)
-        .accessibilityIdentifier("desktop-current")
-      if let duration = session.current.durationMs, duration > 0 {
-        VStack(spacing: 6) {
-          ProgressView(value: Double(min(session.positionMs, duration)), total: Double(duration))
-          HStack {
-            Text(musicTimeText(Double(session.positionMs) / 1000) ?? "")
-            Spacer()
-            Text(musicTimeText(Double(duration) / 1000) ?? "")
-          }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        }
-      }
-    }
-    if !session.upNext.isEmpty {
+    switch desktop.move {
+    case .limited(let review):
       Section {
-        ForEach(session.upNext.enumerated(), id: \.element.id) { index, entry in
-          DesktopTrack(entry: entry).accessibilityIdentifier("desktop-next-\(index)")
+        Button("Move \(review.next.count + 1) songs") {
+          Task { await desktop.transfer(review.direction, player: store, accepting: review) }
         }
+        Button("Cancel", role: .cancel) { desktop.clearMove() }
       } header: {
-        Text("Up next")
+        Text("Only part of this queue can move")
       } footer: {
-        if session.hasMore { Text("More songs in the Desktop queue") }
+        Text("The current song and the next \(review.next.count) songs will move. The rest stay on the original device.")
       }
+    case .failed(let reason):
+      Text(verbatim: reason).font(.callout).foregroundStyle(.secondary)
+    default: EmptyView()
     }
   }
-}
 
-private struct DesktopTrack: View {
-  let entry: DesktopPlayback.Entry
-  var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(verbatim: entry.title).font(.body.weight(.medium)).lineLimit(2)
-      if let artist = entry.artist, !artist.isEmpty {
-        Text(verbatim: artist).font(.subheadline).foregroundStyle(.secondary)
+  private func output(_ device: PlaybackOutput, name: String, symbol: String) -> some View {
+    let selected = desktop.remote.output == device
+    let unavailable = device == .desktop && desktop.access == nil
+    let moving = !selected && (desktop.move.busy || desktop.commandBusy)
+    return Button {
+      if selected { dismiss(); return }
+      let access = desktop.access
+      let occurrence = store.outputEntry?.id
+      Task {
+        guard desktop.access == access, store.outputEntry?.id == occurrence else { return }
+        await desktop.select(device, player: store)
+        if desktop.remote.output == device, desktop.phase == .paired { dismiss() }
       }
-      if entry.source == .local || entry.source == .unavailable {
-        Label("Desktop only", systemImage: "desktopcomputer").font(.caption).foregroundStyle(.secondary)
+    } label: {
+      HStack(spacing: 14) {
+        Image(systemName: symbol).font(.title2).frame(width: 32)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(verbatim: name).font(.body.weight(.medium))
+          if moving {
+            Text("Switching…").font(.subheadline).foregroundStyle(.secondary)
+          } else if selected && store.outputRequested {
+            Text("Playing here").font(.subheadline).foregroundStyle(.secondary)
+          } else if unavailable {
+            Text(desktop.feed == .waiting ? "Connecting…" : "Unavailable")
+              .font(.subheadline).foregroundStyle(.secondary)
+          }
+        }
+        Spacer()
+        if selected { Image(systemName: "checkmark").fontWeight(.semibold) }
       }
+      .frame(minHeight: 52)
+      .contentShape(.rect)
     }
-    .accessibilityElement(children: .combine)
+    .buttonStyle(.plain)
+    .disabled(unavailable || desktop.move.busy || desktop.commandBusy)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityIdentifier("output-" + device.rawValue)
   }
 }
 

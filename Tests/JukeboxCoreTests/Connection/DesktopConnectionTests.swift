@@ -37,6 +37,29 @@ import XCTest
     }
   }
 
+  func testRestoringAnUnboundOrDifferentAccountForgetsTheTokenBeforeContactingTheMac() async throws {
+    let vault = MemoryVault()
+    let key = LinkedDesktop.vaultKey("first")
+    let transport = ScriptedHTTP(replies: [])
+    let catalog = FixtureCatalog(source: temporaryFixtureURL())
+    for account in [nil, ["serverId": "invented-server", "userId": "other"],
+                    ["serverId": "other", "userId": "invented-listener"]] {
+      var fields = try XCTUnwrap(fixture()["pairResponse"] as? [String: Any])
+      fields["origin"] = "https://example.test"
+      fields["account"] = account
+      let json = try JSONSerialization.data(withJSONObject: fields)
+      await vault.write(String(decoding: json, as: UTF8.self), account: key)
+      let desktop = LinkedDesktop(account: "first", vault: vault, transport: transport)
+      await desktop.restore(catalog: catalog)
+      await desktop.refresh()
+      XCTAssertEqual(desktop.phase, .unpaired)
+      let saved = await vault.read(account: key)
+      XCTAssertNil(saved)
+    }
+    let requests = await transport.requests
+    XCTAssertTrue(requests.isEmpty)
+  }
+
   func testExchangePreviewAndUnpairUseOnlyCompanionAuthorization() async throws {
     let transport = try ScriptedHTTP(replies: [
       reply("pairResponse"), reply("playback"), reply("stopped"),
@@ -49,14 +72,14 @@ import XCTest
     await link.refresh()
     let initial = await transport.requests
     XCTAssertTrue(initial.isEmpty)
-    await link.pair(try invitation)
+    await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
     XCTAssertEqual(link.phase, .paired)
     let other = LinkedDesktop(account: "second", vault: vault, transport: transport)
     await other.restore()
     XCTAssertEqual(other.phase, .unpaired)
     link.retire()
     let restored = LinkedDesktop(account: "first", vault: vault, transport: transport)
-    await restored.restore()
+    await restored.restore(catalog: FixtureCatalog(source: temporaryFixtureURL()))
     await restored.refresh()
     guard case .playback(.active(let session)) = restored.feed else { return XCTFail() }
     XCTAssertEqual(session.status, .playing)
@@ -87,8 +110,12 @@ import XCTest
       XCTAssertNil(url.fragment)
       if index == 0 {
         let data = try XCTUnwrap(request.httpBody)
-        XCTAssertEqual(try JSONSerialization.jsonObject(with: data) as? [String: String],
-          try fixture()["pairRequest"] as? [String: String])
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(fields["controls"] as? Bool, true)
+        XCTAssertEqual(fields["deviceName"] as? String, "iPhone")
+        XCTAssertEqual(fields["serverId"] as? String, "invented-server")
+        XCTAssertEqual(fields["userId"] as? String, "invented-listener")
+        XCTAssertEqual((fields["proof"] as? String)?.count, 64)
       } else {
         XCTAssertNil(request.httpBody)
       }
@@ -103,7 +130,7 @@ import XCTest
     let vault = MemoryVault()
     let link = LinkedDesktop(account: "first", vault: vault, transport: transport)
     await link.restore()
-    await link.pair(try invitation)
+    await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
     await link.refresh()
     await link.refresh()
     guard case .offline = link.feed else { return XCTFail() }
@@ -126,7 +153,7 @@ import XCTest
     await link.restore()
     await transport.holdNext("pair")
     let code = try invitation
-    let request = Task { await link.pair(code) }
+    let request = Task { await link.pair(code, catalog: FixtureCatalog(source: temporaryFixtureURL())) }
     try await wait { await transport.waiting }
     link.retire()
     await transport.release()
@@ -144,7 +171,7 @@ import XCTest
     ])
     let link = LinkedDesktop(account: "first", vault: MemoryVault(), transport: transport)
     await link.restore()
-    await link.pair(try invitation)
+    await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
     await transport.holdNext("playback")
     let request = Task { await link.refresh() }
     try await wait { await transport.waiting }
@@ -180,11 +207,11 @@ import XCTest
     let link = LinkedDesktop(account: "first", vault: vault, transport: transport)
     await link.restore()
     for _ in 0..<2 {
-      await link.pair(try invitation)
+      await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
       XCTAssertEqual(link.phase, .unpaired)
       XCTAssertNotNil(link.message)
     }
-    await link.pair(try invitation)
+    await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
     XCTAssertEqual(link.phase, .paired)
     await link.disconnect()
     XCTAssertEqual(link.phase, .unpaired)

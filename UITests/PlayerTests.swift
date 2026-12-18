@@ -285,6 +285,7 @@ extension JukeboxUITests {
     XCTAssertTrue(save.waitForExistence(timeout: 3))
     save.tap()
     let confirm = app.buttons["Save"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 25), "Files did not present its Save button")
     XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 10))
     capture("save-original-audio", app: app)
     let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Close"])).firstMatch

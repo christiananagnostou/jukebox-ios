@@ -400,7 +400,6 @@ struct BrowserShell: View {
     ToolbarItem(placement: .topBarLeading) {
       MediaPicker(
         mode: mode, identity: context, isCurrent: { menuIdentity == context },
-        search: { if menuIdentity == context { openSearch() } },
         select: { section in
           guard menuIdentity == context else { return }
           switchMedia(to: section)

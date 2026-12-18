@@ -432,7 +432,7 @@
   #Preview("Games — choose a folder") { CollectionPreview(section: .games) }
   #Preview("Media chooser — signed in") {
     NavigationStack {
-      MediaPicker(identity: "preview", isCurrent: { true }, search: {}, select: { _ in })
+      MediaPicker(identity: "preview", isCurrent: { true }, select: { _ in })
     }.tint(MusicUI.tint)
   }
   #Preview("Library Timeline — horizontal year scrubber") { LibraryTimelinePreview() }

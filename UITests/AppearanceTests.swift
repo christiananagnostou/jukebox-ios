@@ -233,6 +233,7 @@ extension JukeboxUITests {
       let selectedMusic = app.buttons["Music"]
       XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
       XCTAssertTrue(selectedMusic.isSelected)
+      XCTAssertFalse(app.buttons["Search music"].exists)
       selectedMusic.tap()
       XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
       library.tap()

@@ -48,12 +48,7 @@ struct LibraryBrowseControls<Utilities: View>: View {
     return Button {
       select(category)
     } label: {
-      Text(title).font(MusicType.control).fontWeight(selected ? .semibold : .regular)
-        .foregroundStyle(selected ? .primary : .secondary)
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .background(selected ? MusicUI.quiet : .clear, in: .capsule)
-        .frame(minWidth: MusicUI.target, minHeight: MusicUI.target).contentShape(.rect)
+      MusicChoiceLabel(title: title, selected: selected, compact: true)
     }.buttonStyle(MusicButtonStyle(radius: 22))
       .accessibilityAddTraits(selected ? [.isSelected] : [])
       .accessibilityIdentifier("music-category-" + title).id(title)

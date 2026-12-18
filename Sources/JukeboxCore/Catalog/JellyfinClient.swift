@@ -123,7 +123,7 @@ private struct ItemDTO: Decodable {
     var roleCredits: [MusicRoleCredit] = []
     if decoder.userInfo[musicDetailKey] as? Bool == true {
       links = ((try? c.decodeIfPresent([External].self, forKey: .externalURLs)) ?? []).compactMap {
-        MusicProviderLink(title: "", url: $0.url)
+        MusicProviderLink(url: $0.url)
       }
       let providers = (try? c.decodeIfPresent([String: String].self, forKey: .providerIDs)) ?? [:]
       for (key, path) in [
@@ -133,7 +133,7 @@ private struct ItemDTO: Decodable {
         if let value = providers[key], let id = UUID(uuidString: value),
           let url = URL(
             string: "https://musicbrainz.org/" + path + "/" + id.uuidString.lowercased()),
-          let link = MusicProviderLink(title: "", url: url)
+          let link = MusicProviderLink(url: url)
         {
           links.append(link)
         }

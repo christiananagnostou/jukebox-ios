@@ -388,6 +388,11 @@ actor MediaHTTPBridge {
     var port: UInt16?
     var sources: [String: Source] = [:]
     var workers: [UUID: Worker] = [:]
+
+    func matches(_ url: URL, token: String) -> Bool {
+      url.scheme == "http" && url.host == "127.0.0.1" && url.port == port.map(Int.init)
+        && url.path == "/m/" + token + (sources[token]?.playlist == nil ? "" : "/index.m3u8")
+    }
   }
   private let catalog = Mutex(Catalog())
   nonisolated var port: UInt16? { catalog.withLock { $0.port } }
@@ -476,8 +481,7 @@ actor MediaHTTPBridge {
   nonisolated func retire(_ url: URL) {
     let token = String(url.path.dropFirst(3).prefix(64))
     let cancelled: [Task<Void, Never>]? = catalog.withLock { state in
-      guard url.scheme == "http", url.host == "127.0.0.1", url.port == state.port.map(Int.init),
-        url.path == "/m/" + token + (state.sources[token]?.playlist == nil ? "" : "/index.m3u8"), state.sources.removeValue(forKey: token) != nil
+      guard state.matches(url, token: token), state.sources.removeValue(forKey: token) != nil
       else { return nil }
       let ids = state.workers.keys.filter { state.workers[$0]?.token == token }
       return ids.compactMap { state.workers.removeValue(forKey: $0)?.task }
@@ -495,9 +499,7 @@ actor MediaHTTPBridge {
   ) -> T? {
     catalog.withLock { state in
       let token = String(url.path.dropFirst(3).prefix(64))
-      guard !state.stopped, url.scheme == "http", url.host == "127.0.0.1",
-        url.port == state.port.map(Int.init), url.path == "/m/" + token + (state.sources[token]?.playlist == nil ? "" : "/index.m3u8"),
-        let source = state.sources[token]
+      guard !state.stopped, state.matches(url, token: token), let source = state.sources[token]
       else { return nil }
       let evidence = source.transfers.values.sorted { $0.evidence.ordinal < $1.evidence.ordinal }
         .map {

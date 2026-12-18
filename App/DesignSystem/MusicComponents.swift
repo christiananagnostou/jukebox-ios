@@ -295,13 +295,14 @@ struct MusicSearchSurface: ViewModifier {
 struct MusicChoiceLabel: View {
   let title: String
   let selected: Bool
+  var compact = false
   var body: some View {
     Text(title).font(MusicType.control).fontWeight(selected ? .semibold : .regular)
       .foregroundStyle(selected ? .primary : .secondary)
       .fixedSize(horizontal: true, vertical: false)
-      .padding(.horizontal, 12).padding(.vertical, 6)
+      .padding(.horizontal, compact ? 8 : 12).padding(.vertical, 6)
       .background(selected ? MusicUI.quiet : .clear, in: .capsule)
-      .frame(minHeight: MusicUI.target).contentShape(.rect)
+      .frame(minWidth: compact ? MusicUI.target : nil, minHeight: MusicUI.target).contentShape(.rect)
   }
 }
 

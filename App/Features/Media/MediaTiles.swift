@@ -4,7 +4,6 @@ struct MediaItemButton<Content: View>: View {
   let item: LibraryMedia
   let space: MediaSpace
   let source: MediaBrowser
-  @Environment(\.photoGrid) private var grid
   let open: (LibraryMedia) -> Void
   @ViewBuilder let content: () -> Content
 
@@ -12,12 +11,8 @@ struct MediaItemButton<Content: View>: View {
     Button {
       open(item)
     } label: {
-      if item.kind == .photo, let grid {
-        content().contentShape(.rect)
-          .matchedTransitionSource(id: PhotoLocation(feed: ObjectIdentifier(source), id: item.id), in: grid)
-      } else {
-        content().contentShape(.rect)
-      }
+      content().contentShape(.rect)
+        .environment(\.photoFeed, ObjectIdentifier(source))
     }
     .buttonStyle(.plain)
     .accessibilityLabel(item.title)

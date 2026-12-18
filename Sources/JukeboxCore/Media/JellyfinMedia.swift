@@ -58,6 +58,46 @@ private struct LibraryView: Decodable {
   }
 }
 
+private func mediaDate(_ text: String?) -> Date? {
+  guard let text else { return nil }
+  return try? Date.ISO8601FormatStyle(includingFractionalSeconds: text.contains(".")).parse(text)
+}
+
+private struct MediaRow: Decodable {
+  let media: MediaDTO
+  var photoInfo: PhotoInfo?
+
+  init(from decoder: Decoder) throws {
+    media = try MediaDTO(from: decoder)
+    guard media.type == LibraryMedia.Kind.photo.rawValue else { return }
+    enum Field: String, CodingKey {
+      case Width, Height, CameraMake, CameraModel, IsoSpeedRating, Aperture, ExposureTime, FocalLength
+    }
+    let fields = try decoder.container(keyedBy: Field.self)
+    func positive<T: Decodable & Numeric & Comparable>(_ key: Field) -> T? {
+      guard let value = try? fields.decodeIfPresent(T.self, forKey: key), value > 0 else { return nil }
+      return value
+    }
+    func text(_ key: Field) -> String? {
+      guard let raw = try? fields.decodeIfPresent(String.self, forKey: key) else { return nil }
+      let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      return value.isEmpty ? nil : value
+    }
+    let make = text(.CameraMake)
+    let model = text(.CameraModel)
+    var camera = model ?? make
+    if let make, let model, !model.lowercased().hasPrefix(make.lowercased()) {
+      camera = "\(make) \(model)"
+    }
+    let info = PhotoInfo(
+      date: mediaDate(media.released), width: positive(.Width), height: positive(.Height),
+      byteCount: media.sources?.first?.size.flatMap { $0 > 0 ? $0 : nil }, camera: camera,
+      iso: positive(.IsoSpeedRating), aperture: positive(.Aperture),
+      exposureTime: positive(.ExposureTime), focalLength: positive(.FocalLength))
+    if info != PhotoInfo() { photoInfo = info }
+  }
+}
+
 private struct MediaDTO: Decodable {
   let id: String
   let type: String
@@ -89,9 +129,13 @@ private struct MediaDTO: Decodable {
   struct Source: Decodable {
     let container: String?
     let id: String?
-    enum CodingKeys: String, CodingKey {
-      case container = "Container"
-      case id = "Id"
+    let size: Int64?
+    init(from decoder: Decoder) throws {
+      enum Field: String, CodingKey { case Container, Id, Size }
+      let fields = try decoder.container(keyedBy: Field.self)
+      container = try fields.decodeIfPresent(String.self, forKey: .Container)
+      id = try fields.decodeIfPresent(String.self, forKey: .Id)
+      size = try? fields.decodeIfPresent(Int64.self, forKey: .Size)
     }
   }
   enum CodingKeys: String, CodingKey {
@@ -113,16 +157,16 @@ private struct MediaDTO: Decodable {
     case released = "PremiereDate"
   }
 
-  func item(in query: MediaQuery) throws -> LibraryMedia {
+  func item(in query: MediaQuery, photoInfo: PhotoInfo?) throws -> LibraryMedia {
     guard JellyfinID.valid(id), let kind = LibraryMedia.Kind(rawValue: type),
       query.kinds.contains(kind), query.ids.isEmpty || query.ids.contains(id)
     else { throw ClientError.invalidResponse }
     let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let duration = ticks.flatMap { $0 > 0 ? Double($0) / 10_000_000 : nil }
     let position = Double(max(0, user?.position ?? 0)) / 10_000_000
-    let date: String? = switch query.sort {
-    case .newest: created
-    case .released: released
+    let date: Date? = switch query.sort {
+    case .newest: mediaDate(created)
+    case .released: photoInfo?.date ?? mediaDate(released)
     default: nil
     }
     return LibraryMedia(
@@ -132,7 +176,7 @@ private struct MediaDTO: Decodable {
       resume: position < (duration ?? .infinity) ? position : 0, sourceID: sources?.first?.id,
       libraryID: query.library.id, favorite: user?.favorite == true, played: user?.played == true,
       genres: genres ?? [], rating: rating.flatMap { (0...10).contains($0) ? $0 : nil },
-      sortName: sortName, sortDate: date.flatMap { try? Date.ISO8601FormatStyle().parse($0) })
+      sortName: sortName, sortDate: date, photoInfo: photoInfo)
   }
 }
 
@@ -280,7 +324,7 @@ extension JellyfinClient: MediaCatalogServing {
       .init(name: "Recursive", value: "true"),
       .init(name: "IncludeItemTypes", value: kinds.map(\.rawValue).joined(separator: ",")),
       .init(name: "Fields", value: query.library.section == .photos
-        ? "Overview,MediaSources,Genres,DateCreated,SortName" : "Overview,MediaSources,Genres"),
+        ? "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height" : "Overview,MediaSources,Genres"),
       .init(name: "EnableUserData", value: "true"),
       .init(name: "EnableImageTypes", value: "Primary"),
       .init(name: "StartIndex", value: String(offset)),
@@ -303,14 +347,15 @@ extension JellyfinClient: MediaCatalogServing {
     }
     if query.favorites { params.append(.init(name: "IsFavorite", value: "true")) }
     let data = try await request("Items", query: params)
-    let page = try JSONDecoder().decode(MediaResults<MediaDTO>.self, from: data)
+    let page = try JSONDecoder().decode(MediaResults<MediaRow>.self, from: data)
     guard page.start ?? offset == offset, page.items.count <= query.limit else {
       throw ClientError.invalidResponse
     }
     let end = offset + page.items.count
     let hasMore = page.count.map { end < $0 } ?? (page.items.count == query.limit)
     return MediaPage(
-      items: try page.items.map { try $0.item(in: query) }, next: hasMore ? end : nil,
+      items: try page.items.map { try $0.media.item(in: query, photoInfo: $0.photoInfo) },
+      next: hasMore ? end : nil,
       total: page.count)
   }
 

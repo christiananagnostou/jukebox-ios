@@ -66,7 +66,7 @@ struct BrowserShell: View {
   @State private var spaces: [MediaSection: MediaSpace] = [:]
   @State private var artwork: MediaArtwork?
   @State private var games = GameCollection()
-  @State private var mediaRoutes: [MediaTab: MediaLibraryScreen.Route] = [:]
+  @State private var mediaRoutes: [MediaTab: LibraryMedia] = [:]
   @State private var groupPaths: [MediaTab: [MediaGroup]] = [:]
   @State private var hasPlayback = false
   @State private var dashboardPath: [BrowseStep] = []
@@ -184,6 +184,7 @@ struct BrowserShell: View {
         }.accessibilityLabel("Library")
       }
       .tabViewStyle(.tabBarOnly)
+      .modifier(PhotoViewer(artwork: artwork, focus: $headerSearchFocused))
     }
   }
   var body: some View {

@@ -45,9 +45,9 @@ import XCTest
     XCTAssertEqual(MediaResumePoint(.greatestFiniteMagnitude, duration: nil).seconds, 0)
   }
 
-  func testFilmstripFollowsMixedPagesInOrderAndStaysBounded() {
+  func testFilmstripFollowsMixedPagesInOrderWithoutDuplicates() {
     var sequence = PhotoSequence()
-    XCTAssertTrue(sequence.neighbors(of: nil, count: 5).isEmpty)
+    XCTAssertNil(sequence.image(nil))
     for batch in 0..<100 {
       let page = (0..<60).map { index -> LibraryMedia in
         let n = batch * 60 + index
@@ -59,17 +59,14 @@ import XCTest
     }
     XCTAssertEqual(sequence.images.count, 4_000)
     XCTAssertNil(sequence.image("0"))
-    XCTAssertEqual(sequence.neighbors(of: "1", count: 5).map(\.id), ["1", "2", "4", "5", "7"])
+    XCTAssertEqual(sequence.images.prefix(5).map(\.id), ["1", "2", "4", "5", "7"])
     for (index, image) in sequence.images.enumerated() {
-      let visible = sequence.neighbors(of: image.id, count: 5)
-      XCTAssertEqual(visible.count, 5)
-      XCTAssertTrue(visible.contains(image))
+      XCTAssertEqual(sequence.image(image.id), image)
       XCTAssertEqual(sequence.index(of: image.id), index)
       XCTAssertEqual(sequence.isNearEnd(image.id), index >= 3_997)
     }
-    XCTAssertTrue(sequence.neighbors(of: "invalid", count: 5).isEmpty)
-    XCTAssertTrue(sequence.neighbors(of: "1", count: 0).isEmpty)
-    XCTAssertEqual(sequence.neighbors(of: "5999", count: 5).last?.id, "5999")
+    XCTAssertNil(sequence.image("invalid"))
+    XCTAssertEqual(sequence.images.last?.id, "5999")
   }
 
   func testPhotoGalleryDropsAllItemsWhenScopeIsLost() async throws {
@@ -137,6 +134,45 @@ import XCTest
     await shelf.reload(query)
     XCTAssertEqual(shelf.phase, .ready)
     XCTAssertEqual(space.homeRows(.newest).map(\.id), ["a"])
+  }
+
+  func testPhotoInfoUsesPhotoFieldsOnTheExistingPageWithoutConfusingImportAndPhotoDates() async throws {
+    let rows: [[String: Any]] = [
+      [
+        "Type": "Photo", "Id": "coast", "PremiereDate": "2025-01-01T00:00:00.0000000Z",
+        "DateCreated": "2026-01-01T00:00:00Z", "Width": 800, "Height": 600,
+        "CameraMake": " Meridian ", "CameraModel": " X2 ", "IsoSpeedRating": 100,
+        "Aperture": 2.8, "ExposureTime": 0.004, "FocalLength": 24,
+        "MediaSources": [["Size": 4_567_890_123]],
+      ],
+      ["Type": "Photo", "Id": "print", "DateCreated": "2026-01-01T00:00:00Z"],
+      [
+        "Type": "Photo", "Id": "old", "PremiereDate": "unknown", "CameraMake": "  ",
+        "CameraModel": "", "Width": -1, "Height": 0, "IsoSpeedRating": "auto",
+        "ExposureTime": -1, "FocalLength": 0, "Aperture": 0, "MediaSources": [["Size": -1]],
+      ],
+      [
+        "Type": "Photo", "Id": "light", "CameraMake": "MERIDIAN", "CameraModel": "Meridian X2",
+        "MediaSources": [["Size": "unknown"]],
+      ],
+      ["Type": "Video", "Id": "clip", "Width": 320, "Height": 180],
+    ]
+    let http = ScriptedHTTP([(200, ["Items": rows])])
+    let library = MediaLibrary(id: "pics", title: "Photos", section: .photos)
+    let page = try await client(http).mediaPage(MediaQuery(library: library, sort: .newest), offset: 0)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 1)
+    let url = try XCTUnwrap(requests.first?.url)
+    let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+    let fields = try XCTUnwrap(params?.first { $0.name == "Fields" }?.value).split(separator: ",")
+    XCTAssertTrue(fields.contains("Width") && fields.contains("Height"))
+    XCTAssertEqual(page.items.first?.sortDate, Date(timeIntervalSince1970: 1_767_225_600))
+    let expected = PhotoInfo(
+      date: Date(timeIntervalSince1970: 1_735_689_600), width: 800, height: 600,
+      byteCount: 4_567_890_123, camera: "Meridian X2", iso: 100, aperture: 2.8,
+      exposureTime: 0.004, focalLength: 24)
+    XCTAssertEqual(
+      page.items.map(\.photoInfo), [expected, nil, nil, PhotoInfo(camera: "Meridian X2"), nil])
   }
 
   func testScopedPagesRejectMusicAndHonorSearchSortAndFavorites() async throws {
@@ -817,19 +853,16 @@ import XCTest
     XCTAssertEqual(params?.first { $0.name == "ParentId" }?.value, "child")
   }
 
-  func testFilmstripStopsAtEdgesAndSpeedsUpWithDistance() {
-    var sequence = PhotoSequence()
-    sequence.append(["a", "b", "c"].map { LibraryMedia(id: $0, title: $0, kind: .photo) })
-    let still = PhotoScrub(displacement: 9, width: 360)
-    let slow = PhotoScrub(displacement: 14, width: 360)
-    let fast = PhotoScrub(displacement: -180, width: 360)
-    XCTAssertNil(still.next(in: sequence, after: "b"))
-    XCTAssertEqual(slow.next(in: sequence, after: "b"), "c")
-    XCTAssertNil(slow.next(in: sequence, after: "c"))
-    XCTAssertEqual(fast.next(in: sequence, after: "b"), "a")
-    XCTAssertNil(fast.next(in: sequence, after: "a"))
-    XCTAssertLessThan(fast.interval, slow.interval)
-    XCTAssertEqual(PhotoScrub(displacement: .infinity, width: 0).direction, 0)
+  func testPhotoPullSeparatesDetailsFromDismissalAndCancelsSmallOrReversedDrags() {
+    XCTAssertEqual(PhotoPull.resolve(distance: 38, velocity: 0, showingDetails: false), .stay)
+    XCTAssertEqual(PhotoPull.resolve(distance: 8, velocity: 1_500, showingDetails: false), .stay)
+    XCTAssertEqual(PhotoPull.resolve(distance: 110, velocity: -500, showingDetails: false), .stay)
+    XCTAssertEqual(PhotoPull.resolve(distance: 38, velocity: 800, showingDetails: false), .dismiss)
+    XCTAssertEqual(PhotoPull.resolve(distance: 160, velocity: 0, showingDetails: false), .dismiss)
+    XCTAssertEqual(PhotoPull.resolve(distance: 160, velocity: 0, showingDetails: true), .hideDetails)
+    XCTAssertEqual(PhotoPull.resolve(distance: -80, velocity: 0, showingDetails: true), .stay)
+    XCTAssertEqual(PhotoPull.resolve(distance: -80, velocity: 0, showingDetails: false), .showDetails)
+    XCTAssertEqual(PhotoPull.resolve(distance: -32, velocity: -500, showingDetails: false), .showDetails)
   }
 
   func testRemovingProgressSuppressesServerResumeWithoutMarkingWatched() async throws {

@@ -83,6 +83,8 @@ struct PhotoHomeLinks: View {
           .font(.subheadline.weight(.medium)).frame(minHeight: 44)
           .accessibilityLabel("See all folders").accessibilityIdentifier("photo-show-folders")
       }.musicPagePadding()
+      let folderWidth: CGFloat = type.isAccessibilitySize ? 212 : 150
+      let folderAspect: CGFloat = 1.38
       if let tree = space.folders {
         let pinned = space.pinnedFolders
         let suggestions = space.libraries.map(MediaFolder.root)
@@ -94,29 +96,24 @@ struct PhotoHomeLinks: View {
             ForEach(cards) { folder in
               PhotoFolderLink(space: space, folder: folder) {
                 VStack(alignment: .leading, spacing: 7) {
-                  PhotoFolderCover(folder: folder, artwork: artwork, aspect: 1.38,
+                  PhotoFolderCover(folder: folder, artwork: artwork, aspect: folderAspect,
                     sample: samples.first { $0.libraryID == folder.id })
+                    .fixedSize(horizontal: false, vertical: true)
                     .overlay(alignment: .topTrailing) {
                       if space.pinnedFolderIDs.contains(folder.id) {
                         Image(systemName: "pin.fill").font(.caption).padding(7)
                           .background(.regularMaterial, in: .circle).padding(7)
                       }
                     }
-                  Text(folder.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                  let path = tree.path(to: folder)
-                  if !path.isEmpty {
-                    Text(path).font(.caption).foregroundStyle(.secondary)
-                      .lineLimit(1).truncationMode(.middle)
-                  }
-                }.frame(width: type.isAccessibilitySize ? 212 : 150)
+                  MediaCardCaption(title: folder.name, subtitle: tree.path(to: folder))
+                    .truncationMode(.middle)
+                }.frame(width: folderWidth)
               }
             }
           }.scrollTargetLayout().musicPagePadding()
         }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
       } else if !space.folderError {
-        HStack { ForEach(0..<2) { _ in MusicSkeleton(radius: 14).frame(height: 110) } }
-          .musicPagePadding()
+        MediaCardPlaceholders(width: folderWidth, aspect: folderAspect, radius: 12)
       }
       if space.folderError {
         RetryNotice(message: "Couldn’t refresh folders.") {

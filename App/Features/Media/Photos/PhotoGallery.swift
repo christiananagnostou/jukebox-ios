@@ -1,100 +1,119 @@
 import SwiftUI
 
-extension EnvironmentValues {
-  @Entry var photoGrid: Namespace.ID?
-  @Entry var photoFeed: ObjectIdentifier?
-}
-
-struct PhotoLocation: Hashable {
-  let feed: ObjectIdentifier
-  let id: String
-}
-
 struct PhotoGallery: View {
-  let browser: MediaBrowser
+  let session: PhotoSession
   let artwork: MediaArtwork
-  let space: MediaSpace
-  let grid: Namespace.ID
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var current: String?
-  @State private var chrome = true
-  @State private var full: (id: String, photo: UIImage)?
-  @State private var failure: String?
-  @State private var attempt = 0
-  @State private var scrolling = false
-  @GestureState private var scrub = PhotoScrub(displacement: 0, width: 0)
+  let source: PhotoAnchor?
+  let close: () -> Void
 
+  private enum Phase { case opening, browsing, closing }
   private struct Request: Equatable {
     let id: String?
     let attempt: Int
   }
 
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var phase = Phase.opening
+  @State private var expanded = false
+  @State private var chrome = true
+  @State private var details: Bool
+  @State private var drag: CGSize = .zero
+  @State private var full: (id: String, photo: UIImage)?
+  @State private var failure: String?
+  @State private var attempt = 0
+  @State private var page: String?
+  @State private var paging = false
+  @State private var scrubbing = false
+
   init(
-    browser: MediaBrowser, artwork: MediaArtwork, initial: LibraryMedia, space: MediaSpace,
-    grid: Namespace.ID
+    session: PhotoSession, artwork: MediaArtwork, source: PhotoAnchor?,
+    details: Bool = false, close: @escaping () -> Void
   ) {
-    self.grid = grid
-    self.space = space
-    self.browser = browser
+    self.session = session
     self.artwork = artwork
-    _current = State(initialValue: initial.id)
+    self.source = source
+    self.close = close
+    _details = State(initialValue: details)
+    _page = State(initialValue: session.current)
   }
 
-  private var selected: LibraryMedia? { browser.photos.image(current) }
-
-  private var still: String? { scrolling || scrub.level != 0 ? nil : current }
+  private var browser: MediaBrowser { session.browser }
+  private var selected: LibraryMedia? { browser.photos.image(session.current) }
+  private var still: String? {
+    paging || scrubbing || phase != .browsing ? nil : session.current
+  }
+  private var pull: CGFloat { details ? 0 : max(0, drag.height) }
+  private var information: CGFloat {
+    min(1, max(0, (details ? 1 : 0) - drag.height / 210))
+  }
+  private var motion: Animation {
+    reduceMotion ? .easeOut(duration: 0.14) : .smooth(duration: 0.32)
+  }
 
   var body: some View {
-    ScrollView(.horizontal) {
-      LazyHStack(spacing: 0) {
-        ForEach(browser.photos.images) { item in
-          PhotoPage(
-            item: item, artwork: artwork, full: full?.id == item.id ? full?.photo : nil,
-            failed: failure == item.id, retry: { attempt += 1 },
-            toggle: {
-              withAnimation(reduceMotion ? nil : .easeOut(duration: 0.17)) { chrome.toggle() }
-            }
-          ).containerRelativeFrame([.horizontal, .vertical])
+    ZStack {
+      Color.black.opacity(expanded ? max(0, 1 - pull / 300) : 0).ignoresSafeArea()
+      GeometryReader { box in
+        let size = box.size
+        let height = size.height * (1 - 0.54 * information)
+        let scale = reduceMotion ? 1 : 1 - min(pull / 1_200, 0.2)
+        let offset = !reduceMotion && pull > 0 ? drag : .zero
+        pager.frame(width: size.width, height: height)
+          .scaleEffect(reduceMotion ? 1 : 1 + information * 0.06)
+          .clipped()
+          .scaleEffect(scale)
+          .offset(offset)
+          .opacity(phase == .browsing ? 1 : 0)
+          .allowsHitTesting(phase == .browsing)
+        if phase != .browsing, let selected,
+          let image = full?.id == selected.id ? full?.photo : artwork.thumbnail(for: selected)
+        {
+          let origin = source.map { box[$0.bounds] }
+          let fit = min(size.width / image.size.width, height / image.size.height) * scale
+          let target = CGRect(
+            x: (size.width - image.size.width * fit) / 2 + offset.width,
+            y: (height - image.size.height * fit) / 2 + offset.height,
+            width: image.size.width * fit, height: image.size.height * fit)
+          let matched = !reduceMotion && (origin?.intersects(CGRect(origin: .zero, size: size)) == true)
+          let rect = matched && !expanded ? origin ?? target : target
+          Image(uiImage: image).resizable().scaledToFill()
+            .frame(width: rect.width, height: rect.height)
+            .clipShape(.rect(cornerRadius: expanded ? 0 : source?.radius ?? 0))
+            .position(x: rect.midX, y: rect.midY)
+            .opacity(matched || expanded ? 1 : 0)
+            .accessibilityHidden(true)
         }
-      }.scrollTargetLayout()
+        if information > 0, let selected {
+          PhotoDetails(item: selected, space: session.space, hide: { showDetails(false) })
+            .frame(height: size.height * 0.54)
+            .offset(y: reduceMotion ? size.height * 0.46 : height)
+            .opacity(information)
+            .transition(.opacity)
+        }
+      }.ignoresSafeArea()
     }
-    .scrollIndicators(.hidden)
-    .scrollTargetBehavior(.paging)
-    .scrollPosition(id: $current)
-    .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
-    .ignoresSafeArea()
-    .background(Color.black.ignoresSafeArea())
-    .overlay(alignment: .bottom) {
-      if chrome && (browser.photos.images.count > 1 || browser.nextOffset != nil) {
-        filmstrip.padding(.bottom, 8).transition(.opacity)
+    .contentShape(.rect)
+    .overlay {
+      if chrome, let selected {
+        controls(selected)
+          .opacity(expanded ? max(0, 1 - pull / 72) : 0)
+          .allowsHitTesting(phase == .browsing && pull == 0)
+          .transition(.opacity)
       }
     }
     .environment(\.colorScheme, .dark)
-    .toolbarColorScheme(.dark, for: .navigationBar)
-    .navigationTitle(selected?.title ?? "Photos")
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar(chrome ? .visible : .hidden, for: .navigationBar)
-    .toolbar(.hidden, for: .tabBar)
-    .statusBarHidden(!chrome)
-    .navigationTransition(.zoom(
-      sourceID: PhotoLocation(feed: ObjectIdentifier(browser), id: current ?? ""), in: grid))
-    .toolbar {
-      if let selected {
-        MediaFavoriteAction(item: selected, space: space)
-        ToolbarItem(placement: .topBarTrailing) {
-          if let full, full.id == selected.id {
-            ShareLink(
-              item: Image(uiImage: full.photo),
-              preview: SharePreview(selected.title, image: Image(uiImage: full.photo))
-            ) {
-              Label("Share photo", systemImage: "square.and.arrow.up")
-            }
-          } else {
-            Button("Share photo", systemImage: "square.and.arrow.up") {}.disabled(true)
-          }
-        }
+    .statusBarHidden(!chrome || pull > 0)
+    .accessibilityAction(.escape) { details ? showDetails(false) : dismiss() }
+    .onAppear {
+      withAnimation(motion) { expanded = true } completion: {
+        if phase == .opening { phase = .browsing }
       }
     }
+    .onChange(of: phase) {
+      guard phase == .closing else { return }
+      withAnimation(motion) { expanded = false } completion: { close() }
+    }
+    .onChange(of: selected == nil) { if selected == nil { close() } }
     .task(id: Request(id: still, attempt: attempt)) {
       guard let item = selected, still == item.id, full?.id != item.id else { return }
       failure = nil
@@ -106,175 +125,120 @@ struct PhotoGallery: View {
         if !Task.isCancelled, still == item.id { failure = item.id }
       }
     }
-    .task(id: browser.pendingPhotoPage(near: current)) {
-      if browser.pendingPhotoPage(near: current) != nil, browser.phase == .ready {
+    .task(id: browser.pendingPhotoPage(near: session.current)) {
+      if browser.pendingPhotoPage(near: session.current) != nil, browser.phase == .ready {
         await browser.more()
       }
     }
-    .task(id: scrub) {
-      let rate = scrub
-      guard rate.direction != 0 else { return }
-      while !Task.isCancelled {
-        if let next = rate.next(in: browser.photos, after: current) {
-          current = next
+  }
+
+  private var pager: some View {
+    ScrollView(.horizontal) {
+      LazyHStack(spacing: 0) {
+        ForEach(browser.photos.images) { item in
+          PhotoPage(
+            item: item, artwork: artwork, full: full?.id == item.id ? full?.photo : nil,
+            failed: failure == item.id, retry: { attempt += 1 },
+            toggle: {
+              if details { showDetails(false) }
+              else { withAnimation(AppMotion.feedback) { chrome.toggle() } }
+            },
+            pull: handlePull
+          ).containerRelativeFrame([.horizontal, .vertical])
+        }
+      }.scrollTargetLayout()
+    }
+    .scrollIndicators(.hidden)
+    .scrollTargetBehavior(.paging)
+    .scrollPosition(id: $page, anchor: .center)
+    .onChange(of: page) {
+      if let page, !scrubbing { session.current = page }
+    }
+    .onChange(of: session.current) {
+      if page != session.current { page = session.current }
+    }
+    .onScrollPhaseChange { _, phase in paging = phase != .idle }
+  }
+
+  private func controls(_ item: LibraryMedia) -> some View {
+    VStack(spacing: 8) {
+      Text(item.title).lineLimit(1).font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 16).frame(minHeight: 40).glassEffect()
+        .accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, 60).frame(maxWidth: .infinity)
+        .overlay(alignment: .leading) {
+          Button(action: dismiss) {
+            Label("Close photo", systemImage: "chevron.backward")
+              .frame(width: 44, height: 44).contentShape(.circle)
+          }
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityIdentifier("photo-close")
+        }
+        .padding(.horizontal, 16)
+      Spacer()
+      if !details {
+        VStack(spacing: 8) {
+          if browser.photos.images.count > 1 || browser.nextOffset != nil {
+            PhotoFilmstrip(session: session, artwork: artwork, scrubbing: $scrubbing)
+          }
+          actions(item)
+        }
+        .padding(.bottom, 6)
+        .opacity(max(0, 1 - information * 4))
+        .transition(.opacity)
+      }
+    }
+    .padding(.top, 4)
+    .font(.title3)
+    .labelStyle(.iconOnly)
+    .buttonStyle(.plain)
+    .foregroundStyle(.white)
+  }
+
+  private func actions(_ item: LibraryMedia) -> some View {
+    HStack(spacing: 8) {
+      Group {
+        if let full, full.id == item.id {
+          ShareLink(
+            item: Image(uiImage: full.photo),
+            preview: SharePreview(item.title, image: Image(uiImage: full.photo))
+          ) { Label("Share photo", systemImage: "square.and.arrow.up") }
         } else {
-          guard rate.direction > 0, browser.pendingPhotoPage(near: current) != nil,
-            browser.phase == .ready || browser.phase == .loadingMore else { return }
+          Button("Share photo", systemImage: "square.and.arrow.up") {}.disabled(true)
         }
-        do { try await Task.sleep(for: rate.interval) } catch { return }
       }
+      .frame(width: 48, height: 48).glassEffect()
+      HStack(spacing: 8) {
+        MediaFavoriteButton(item: item, space: session.space)
+        Button { showDetails(true) } label: {
+          Label("Photo information", systemImage: "info.circle")
+            .frame(width: 44, height: 44).contentShape(.rect)
+        }.accessibilityIdentifier("photo-info")
+      }.padding(.horizontal, 6).frame(height: 48).glassEffect()
     }
   }
 
-  private var filmstrip: some View {
-    GeometryReader { frame in
-      let width = frame.size.width
-      let slots = max(1, Int(width / 46))
-      HStack(spacing: 2) {
-        ForEach(browser.photos.neighbors(of: current, count: slots)) { item in
-          let highlighted = current == item.id
-          Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.17)) { current = item.id }
-          } label: {
-            Color.clear.frame(maxWidth: .infinity).frame(height: 48)
-              .overlay {
-                MediaCover(item: item, artwork: artwork, aspect: 1, radius: 0)
-                  .scaledToFill().allowsHitTesting(false)
-              }.clipShape(.rect(cornerRadius: 5))
-              .overlay {
-                if highlighted {
-                  RoundedRectangle(cornerRadius: 5).strokeBorder(.white, lineWidth: 2)
-                }
-              }.contentShape(.rect)
-          }.buttonStyle(.plain)
-            .accessibilityLabel(item.title)
-            .accessibilityAddTraits(highlighted ? [.isSelected] : [])
-            .accessibilityIdentifier("photo-thumb-" + item.id)
-        }
-        if case .failed = browser.phase, browser.nextOffset != nil {
-          Button("Load more photos", systemImage: "arrow.clockwise") {
-            Task { await browser.more() }
-          }.labelStyle(.iconOnly).frame(width: 44, height: 44)
-        }
-      }.padding(4).background(.ultraThinMaterial, in: .rect(cornerRadius: 10))
-        .contentShape(.rect)
-        .highPriorityGesture(
-          DragGesture(minimumDistance: 10, coordinateSpace: .local)
-            .updating($scrub) { drag, rate, _ in
-              rate = PhotoScrub(displacement: drag.translation.width, width: width)
-            })
-    }.frame(height: 56).padding(.horizontal, 8)
-  }
-}
-
-private struct PhotoPage: View {
-  let item: LibraryMedia
-  let artwork: MediaArtwork
-  let full: UIImage?
-  let failed: Bool
-  let retry: () -> Void
-  let toggle: () -> Void
-  @State private var preview: UIImage?
-
-  var body: some View {
-    ZStack {
-      Color.black
-      if let photo = full ?? preview {
-        ZoomPhoto(image: photo, toggle: toggle)
-          .accessibilityLabel(item.title)
-          .accessibilityIdentifier("photo-image-" + item.id)
-      }
-      if failed {
-        Button("Retry full resolution", systemImage: "arrow.clockwise", action: retry)
-          .buttonStyle(.glass)
-      }
-    }
-    .onDisappear { preview = nil }
-    .task(id: item.id) {
-      guard preview == nil else { return }
-      let image = try? await artwork.image(for: item)
-      if !Task.isCancelled { preview = image }
+  private func showDetails(_ value: Bool) {
+    withAnimation(motion) {
+      drag = .zero
+      chrome = true
+      details = value
     }
   }
-}
 
-private struct ZoomPhoto: UIViewRepresentable {
-  let image: UIImage
-  let toggle: () -> Void
-  @Environment(\.dismiss) private var dismiss
-
-  func makeCoordinator() -> Coordinator { Coordinator() }
-  func makeUIView(context: Context) -> UIScrollView {
-    let view = UIScrollView()
-    view.contentInsetAdjustmentBehavior = .never
-    view.maximumZoomScale = 5
-    view.showsHorizontalScrollIndicator = false
-    view.showsVerticalScrollIndicator = false
-    view.delegate = context.coordinator
-    let photo = context.coordinator.photo
-    photo.contentMode = .scaleAspectFit
-    photo.image = image
-    photo.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(photo)
-    NSLayoutConstraint.activate([
-      photo.leadingAnchor.constraint(equalTo: view.contentLayoutGuide.leadingAnchor),
-      photo.trailingAnchor.constraint(equalTo: view.contentLayoutGuide.trailingAnchor),
-      photo.topAnchor.constraint(equalTo: view.contentLayoutGuide.topAnchor),
-      photo.bottomAnchor.constraint(equalTo: view.contentLayoutGuide.bottomAnchor),
-      photo.widthAnchor.constraint(equalTo: view.frameLayoutGuide.widthAnchor),
-      photo.heightAnchor.constraint(equalTo: view.frameLayoutGuide.heightAnchor),
-    ])
-    let doubleTap = UITapGestureRecognizer(
-      target: context.coordinator, action: #selector(Coordinator.tap))
-    doubleTap.numberOfTapsRequired = 2
-    view.addGestureRecognizer(doubleTap)
-    let single = UITapGestureRecognizer(
-      target: context.coordinator, action: #selector(Coordinator.toggle))
-    single.require(toFail: doubleTap)
-    view.addGestureRecognizer(single)
-    let swipe = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.close))
-    swipe.direction = .down
-    swipe.delegate = context.coordinator
-    view.addGestureRecognizer(swipe)
-    return view
-  }
-  func updateUIView(_ view: UIScrollView, context: Context) {
-    context.coordinator.action = toggle
-    context.coordinator.dismiss = dismiss
-    if context.coordinator.photo.image !== image { context.coordinator.photo.image = image }
+  private func dismiss() {
+    guard phase == .browsing else { return }
+    phase = .closing
   }
 
-  @MainActor final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-    let photo = UIImageView()
-    var action: (() -> Void)?
-    var dismiss: DismissAction?
-
-    func gestureRecognizer(
-      _ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer
-    ) -> Bool {
-      other is UIPanGestureRecognizer
-    }
-
-    @objc func close(_ gesture: UISwipeGestureRecognizer) {
-      guard let view = gesture.view as? UIScrollView, !view.isZooming,
-        view.zoomScale == view.minimumZoomScale else { return }
-      dismiss?()
-    }
-
-    @objc func toggle() { action?() }
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { photo }
-    @objc func tap(_ gesture: UITapGestureRecognizer) {
-      guard let view = gesture.view as? UIScrollView else { return }
-      if view.zoomScale > 1 {
-        view.setZoomScale(1, animated: true)
-        return
-      }
-      let point = gesture.location(in: photo)
-      let size = CGSize(width: view.bounds.width / 2.5, height: view.bounds.height / 2.5)
-      view.zoom(
-        to: CGRect(
-          x: point.x - size.width / 2, y: point.y - size.height / 2,
-          width: size.width, height: size.height), animated: true)
+  private func handlePull(_ offset: CGSize, _ velocity: CGFloat?) {
+    guard phase == .browsing else { return }
+    guard let velocity else { drag = offset; return }
+    switch PhotoPull.resolve(distance: offset.height, velocity: velocity, showingDetails: details) {
+    case .dismiss: dismiss()
+    case .showDetails: showDetails(true)
+    case .hideDetails: showDetails(false)
+    case .stay: withAnimation(motion) { drag = .zero }
     }
   }
 }

@@ -6,11 +6,18 @@ struct MediaItemButton<Content: View>: View {
   let source: MediaBrowser
   let open: (LibraryMedia) -> Void
   @ViewBuilder let content: () -> Content
+  @Environment(\.photoViewer) private var viewer
+
+  private func select() {
+    if item.kind == .photo {
+      viewer?.open(item, in: source, space: space)
+    } else {
+      open(item)
+    }
+  }
 
   var body: some View {
-    Button {
-      open(item)
-    } label: {
+    Button(action: select) {
       content().contentShape(.rect)
         .environment(\.photoFeed, ObjectIdentifier(source))
     }
@@ -22,7 +29,7 @@ struct MediaItemButton<Content: View>: View {
     )
     .accessibilityIdentifier("media-item-" + item.id)
     .contextMenu {
-      Button("Open", systemImage: "arrow.up.right") { open(item) }
+      Button("Open", systemImage: "arrow.up.right", action: select)
       MediaFavoriteButton(item: item, space: space)
       if MediaMark.played.allows(item.kind) { MediaWatchedButton(item: item, space: space) }
     } preview: {
@@ -53,6 +60,28 @@ struct MediaRating: View {
   }
 }
 
+struct MediaCardCaption: View {
+  let title: String
+  let subtitle: String
+  var page: Int?
+  var rating: Double?
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title).font(MusicType.control).truncationMode(.tail)
+      HStack(spacing: 6) {
+        if let page {
+          Text("Page \(page)").fontWeight(.medium).foregroundStyle(MusicUI.tint).layoutPriority(1)
+        } else if let rating, rating > 0 {
+          MediaRating(rating: rating).layoutPriority(1)
+        }
+        Text(subtitle)
+      }.font(MusicType.secondary).foregroundStyle(.secondary)
+    }
+    .lineLimit(1, reservesSpace: true)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
 struct MediaTile: View {
   let item: LibraryMedia
   let space: MediaSpace
@@ -65,14 +94,17 @@ struct MediaTile: View {
     if layout == .list {
       HStack(spacing: 14) {
         cover.frame(width: section == .photos ? 76 : 60)
-        title.frame(maxWidth: .infinity, alignment: .leading)
+        listCaption.frame(maxWidth: .infinity, alignment: .leading)
         Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
           .foregroundStyle(.tertiary)
       }
     } else {
       VStack(alignment: .leading, spacing: 7) {
-        cover
-        if layout != .wall && (section != .photos || position != nil) { title }
+        cover.fixedSize(horizontal: false, vertical: true)
+        if layout != .wall && (section != .photos || position != nil) {
+          MediaCardCaption(
+            title: item.title, subtitle: item.subtitle, page: page, rating: item.rating)
+        }
       }
     }
   }
@@ -105,25 +137,23 @@ struct MediaTile: View {
     }
   }
 
-  private var title: some View {
+  private var page: Int? {
+    guard item.kind == .book, let position, position > 0, position < Double(Int.max) else {
+      return nil
+    }
+    return Int(position) + 1
+  }
+
+  private var listCaption: some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(item.title).font(layout == .list ? .headline : MusicType.control)
-        .lineLimit(2, reservesSpace: section == .books && layout != .list)
-        .fixedSize(horizontal: false, vertical: true)
+      Text(item.title).font(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
       if !item.subtitle.isEmpty {
         Text(item.subtitle).font(MusicType.secondary).foregroundStyle(.secondary).lineLimit(2)
       }
-      if item.kind == .book, let position, position > 0 && position < Double(Int.max) {
-        Text("Page \(Int(position) + 1)").font(.caption.weight(.medium)).foregroundStyle(
-          MusicUI.tint)
-      } else if layout == .list || item.rating != nil {
-        HStack {
-          if let rating = item.rating, rating > 0 {
-            MediaRating(rating: rating)
-          }
-          if layout == .list, let genre = item.genres.first { Text(genre).lineLimit(1) }
-        }.font(.caption).foregroundStyle(.secondary)
-      }
+      HStack {
+        if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
+        if let genre = item.genres.first { Text(genre).lineLimit(1) }
+      }.font(.caption).foregroundStyle(.secondary)
     }.multilineTextAlignment(.leading)
   }
 }

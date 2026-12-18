@@ -276,9 +276,13 @@ extension JukeboxUITests {
     let target = morning.frame
     capture("photo-grid", app: app)
     photo.tap()
-    XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Breakwater"].waitForExistence(timeout: 4))
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 4))
-    XCTAssertTrue(mini.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(mini.wait(for: \.isHittable, toEqual: false, timeout: 3))
+    XCTAssertEqual(app.buttons["photo-thumb-sea"].frame.midX, screen.midX, accuracy: 2)
+    for control in [app.buttons["media-picker"], app.buttons["mini-toggle"], photo] {
+      XCTAssertFalse(control.exists && control.isHittable)
+    }
     let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     func swipeToClose() {
       middle.press(
@@ -289,6 +293,17 @@ extension JukeboxUITests {
       forDuration: 0.06, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 38)),
       withVelocity: .slow, thenHoldForDuration: 0.25)
     XCTAssertTrue(app.buttons["Share photo"].isHittable)
+    middle.press(
+      forDuration: 0.06, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -180)),
+      withVelocity: .fast, thenHoldForDuration: 0)
+    let camera = app.staticTexts["Meridian X2"]
+    XCTAssertTrue(camera.waitForExistence(timeout: 4))
+    capture("photo-details", app: app)
+    let dimensions = app.descendants(matching: .any)["Dimensions"].firstMatch
+    XCTAssertEqual(dimensions.value as? String, "800 × 120 pixels")
+    swipeToClose()
+    XCTAssertTrue(camera.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["photo-info"].isHittable)
     middle.doubleTap()
     middle.press(
       forDuration: 0.06, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 190)),
@@ -299,22 +314,30 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Share photo"].waitForNonExistence(timeout: 5))
     app.swipeLeft()
     middle.tap()
-    XCTAssertTrue(app.navigationBars["Print study"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Print study"].waitForExistence(timeout: 5))
     let left = app.buttons["photo-thumb-print"].coordinate(
       withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     left.press(
-      forDuration: 0.15, thenDragTo: left.withOffset(CGVector(dx: 24, dy: 0)), withVelocity: .fast,
+      forDuration: 0.15, thenDragTo: left.withOffset(CGVector(dx: -24, dy: 0)), withVelocity: .fast,
       thenHoldForDuration: 0.16)
-    XCTAssertTrue(app.navigationBars["Last light"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Last light"].waitForExistence(timeout: 4))
     let current = app.buttons["photo-thumb-light"]
     XCTAssertTrue(current.waitForExistence(timeout: 5))
     XCTAssertTrue(current.isSelected)
+    XCTAssertEqual(current.frame.midX, screen.midX, accuracy: 2)
+    let focused = app.scrollViews["photo-image-light"]
+    XCTAssertEqual(focused.frame.midX, screen.midX, accuracy: 2)
     capture("photo-focus", app: app)
+    app.buttons["photo-info"].tap()
+    XCTAssertTrue(app.staticTexts["Northstar 5"].waitForExistence(timeout: 4))
+    app.buttons["Hide information"].tap()
     let next = app.buttons["photo-thumb-sunrise"]
     XCTAssertGreaterThanOrEqual(next.frame.height, 44)
     next.tap()
-    XCTAssertTrue(app.navigationBars["Morning"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Morning"].waitForExistence(timeout: 5))
     XCTAssertTrue(next.isSelected)
+    XCTAssertEqual(next.frame.midX, screen.midX, accuracy: 2)
+    XCTAssertEqual(app.scrollViews["photo-image-sunrise"].frame.midX, screen.midX, accuracy: 2)
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 5))
     middle.tap()
     XCTAssertTrue(app.buttons["Share photo"].waitForNonExistence(timeout: 5))
@@ -330,7 +353,7 @@ extension JukeboxUITests {
     chooseMediaLayout("List", in: app)
     let row = photo.frame
     photo.tap()
-    XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Breakwater"].waitForExistence(timeout: 4))
     swipeToClose()
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
     XCTAssertTrue(photo.isHittable)
@@ -348,8 +371,8 @@ extension JukeboxUITests {
     XCTAssertTrue(mini.waitForExistence(timeout: 4))
     photo.tap()
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 5))
-    XCTAssertTrue(mini.waitForNonExistence(timeout: 3))
-    let back = app.navigationBars["Breakwater"].buttons.element(boundBy: 0)
+    XCTAssertTrue(mini.wait(for: \.isHittable, toEqual: false, timeout: 3))
+    let back = app.buttons["photo-close"]
     XCTAssertTrue(back.isHittable)
     XCTAssertLessThan(back.frame.midX, screen.midX)
     back.tap()

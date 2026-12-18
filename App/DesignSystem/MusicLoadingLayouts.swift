@@ -3,7 +3,7 @@ import SwiftUI
 struct MusicSkeleton: View {
   var radius: CGFloat = 4
   var body: some View {
-    RoundedRectangle(cornerRadius: radius).fill(.primary.opacity(0.105))
+    RoundedRectangle(cornerRadius: radius).fill(MusicUI.placeholder)
       .accessibilityHidden(true)
   }
 }
@@ -42,7 +42,7 @@ struct RecentAlbumTileLabel<Artwork: View>: View {
         MusicSkeleton().frame(maxWidth: 72).frame(height: 10)
       } else {
         Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
-          .lineLimit(2)
+          .lineLimit(1)
       }
       Spacer(minLength: 0)
     }

@@ -42,6 +42,18 @@ struct MediaLibrary: Identifiable, Hashable, Sendable {
   let section: MediaSection
 }
 
+struct PhotoInfo: Hashable, Sendable {
+  var date: Date?
+  var width: Int?
+  var height: Int?
+  var byteCount: Int64?
+  var camera: String?
+  var iso: Int?
+  var aperture: Double?
+  var exposureTime: Double?
+  var focalLength: Double?
+}
+
 struct LibraryMedia: Identifiable, Hashable, Sendable {
   enum Kind: String, Sendable, CaseIterable {
     case movie = "Movie"
@@ -69,6 +81,7 @@ struct LibraryMedia: Identifiable, Hashable, Sendable {
   var rating: Double?
   var sortName: String?
   var sortDate: Date?
+  var photoInfo: PhotoInfo?
 
   var subtitle: String {
     var parts: [String] = []
@@ -208,13 +221,6 @@ struct PhotoSequence: Sendable {
 
   func image(_ id: String?) -> LibraryMedia? {
     index(of: id).map { images[$0] }
-  }
-
-  func neighbors(of id: String?, count: Int) -> ArraySlice<LibraryMedia> {
-    guard let index = index(of: id), count > 0 else { return [] }
-    let size = min(images.count, count)
-    let start = max(0, min(index - size / 2, images.count - size))
-    return images[start..<(start + size)]
   }
 
   func isNearEnd(_ id: String?) -> Bool {

@@ -7,14 +7,8 @@ struct MediaLibraryScreen: View {
   let artwork: MediaArtwork
   let focused: FocusState<Bool>.Binding
   let showLibrary: () -> Void
-  @Binding var route: Route?
+  @Binding var route: LibraryMedia?
   var player: MiniPlayer?
-  @Namespace private var photos
-
-  struct Route: Hashable {
-    let item: LibraryMedia
-    let shelf: MediaShelf?
-  }
 
   private var browser: MediaBrowser { page == .search ? space.search : space.library }
 
@@ -49,9 +43,7 @@ struct MediaLibraryScreen: View {
               MediaHome(
                 space: space, library: library, artwork: artwork, access: store.mediaStorage,
                 showLibrary: showLibrary
-              ) { item, shelf in
-                route = Route(item: item, shelf: shelf)
-              }
+              ) { route = $0 }
             } else if let request = space.request(for: page) {
               MediaResultsView(
                 space: space, browser: browser, page: page, request: request, artwork: artwork,
@@ -60,22 +52,20 @@ struct MediaLibraryScreen: View {
                 focused: focused
               ) { item in
                 focused.wrappedValue = false
-                route = Route(item: item, shelf: nil)
+                route = item
               }
             }
           }.id(library.id)
         }
       }
     }
-    .environment(\.photoGrid, photos)
     .background(MusicUI.canvas)
     .navigationBarTitleDisplayMode(.inline)
     .task { await space.open() }
     .onChange(of: space.selected) { route = nil }
-    .navigationDestination(item: $route) { target in
-      let item = target.item
+    .navigationDestination(item: $route) { item in
       if space.libraries.contains(where: { $0.id == item.libraryID }) {
-        detail(item, source: target.shelf.flatMap { space.shelves[$0] } ?? browser)
+        detail(item)
       }
     }
     .navigationDestination(for: MediaGroup.self) { group in
@@ -83,7 +73,6 @@ struct MediaLibraryScreen: View {
         group.request.sources.isEmpty || group.request.sources == space.libraries
       {
         MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
-          .environment(\.photoGrid, photos)
           .modifier(PlaybackInset(player: player))
       }
     }
@@ -97,14 +86,11 @@ struct MediaLibraryScreen: View {
       Text(space.notice ?? "")
     }
   }
-  @ViewBuilder private func detail(_ item: LibraryMedia, source: MediaBrowser) -> some View {
-    switch item.kind {
-    case .photo:
-      PhotoGallery(browser: source, artwork: artwork, initial: item, space: space, grid: photos)
-    case .book:
+  @ViewBuilder private func detail(_ item: LibraryMedia) -> some View {
+    if item.kind == .book {
       BookReader(item: item, artwork: artwork, access: store.mediaStorage)
         .toolbar { MediaFavoriteAction(item: item, space: space) }
-    case .audioBook, .movie, .video:
+    } else {
       MediaDetail(
         item: item, artwork: artwork, access: store.mediaStorage, store: store, space: space)
     }
@@ -115,7 +101,7 @@ private struct MediaGroupView<Detail: View>: View {
   let group: MediaGroup
   let space: MediaSpace
   let artwork: MediaArtwork
-  let detail: (LibraryMedia, MediaBrowser) -> Detail
+  let detail: (LibraryMedia) -> Detail
   @State private var feed: MediaBrowser?
   @State private var selected: LibraryMedia?
 
@@ -161,9 +147,7 @@ private struct MediaGroupView<Detail: View>: View {
       if feed == nil { feed = source }
       await source.prepare(group.request)
     }
-    .navigationDestination(item: $selected) { item in
-      if let feed { detail(item, feed) }
-    }
+    .navigationDestination(item: $selected, destination: detail)
   }
 
   private var hasChildren: Bool {

@@ -66,11 +66,11 @@ struct HomeTile<Artwork: View>: View {
   var body: some View {
     Button(action: action) {
       VStack(alignment: .leading, spacing: 9) {
-        artwork().accessibilityHidden(true)
+        artwork().fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
         if let subtitle {
           AlbumCardLabels(title: title, artist: subtitle)
         } else {
-          Text(title).font(MusicType.primary.weight(.medium)).lineLimit(2)
+          Text(title).font(MusicType.control).lineLimit(1, reservesSpace: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
       }.contentShape(.rect)
@@ -184,7 +184,7 @@ struct HomeShelfSkeleton: View {
               AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
                 .redacted(reason: .placeholder)
             } else {
-              Text("Collection").font(MusicType.primary.weight(.medium))
+              Text("Collection").font(MusicType.control).lineLimit(1, reservesSpace: true)
                 .redacted(reason: .placeholder)
             }
           }.frame(width: section.cardWidth, alignment: .leading)

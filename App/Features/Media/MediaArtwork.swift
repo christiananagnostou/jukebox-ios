@@ -23,6 +23,10 @@ import SwiftUI
     return "\(source):\(item.libraryID ?? ""):\(item.id):\(item.imageTag ?? "")"
   }
 
+  func thumbnail(for item: LibraryMedia) -> UIImage? {
+    cache.object(forKey: Self.thumbnailKey(item) as NSString)
+  }
+
   private func store(_ bitmap: CGImage, for key: NSString) -> UIImage {
     let image = UIImage(cgImage: bitmap)
     cache.setObject(image, forKey: key, cost: bitmap.bytesPerRow * bitmap.height)
@@ -123,14 +127,12 @@ struct MediaCover: View {
   var radius: CGFloat = MusicUI.artworkRadius
   var onTone: ((ArtworkTone?) -> Void)?
   @State private var image: UIImage?
-  @Environment(\.photoGrid) private var grid
+  @Environment(\.photoViewer) private var viewer
   @Environment(\.photoFeed) private var feed
 
   var body: some View {
-    if item.kind == .photo, let grid, let feed {
-      cover.matchedTransitionSource(id: PhotoLocation(feed: feed, id: item.id), in: grid) {
-        $0.clipShape(.rect(cornerRadius: radius))
-      }
+    if item.kind == .photo, let feed, let viewer {
+      cover.modifier(PhotoSource(viewer: viewer, feed: feed, id: item.id, radius: radius))
     } else {
       cover
     }
@@ -146,10 +148,7 @@ struct MediaCover: View {
               .frame(width: proxy.size.width, height: proxy.size.height)
           }
         } else {
-          ZStack {
-            LinearGradient(
-              colors: [MusicUI.tint.opacity(0.3), MusicUI.tint.opacity(0.03)],
-              startPoint: .topLeading, endPoint: .bottomTrailing)
+          MusicSkeleton(radius: 0).overlay {
             Image(systemName: item.kind.symbol).font(.title).foregroundStyle(.secondary)
           }
         }

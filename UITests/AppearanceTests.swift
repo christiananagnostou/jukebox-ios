@@ -115,9 +115,9 @@ extension JukeboxUITests {
         "Open Tides and timber · Complete orchestral soundtrack and extended anniversary edition"
       ].tap()
       let row = app.buttons["song-fixture-album-2-track-0"]
-      XCTAssertTrue(row.waitForExistence(timeout: 5))
       let more = app.buttons["song-actions-fixture-album-2-track-0"]
-      if large && !more.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      if large { revealInBrowse(more, app: app) }
+      XCTAssertTrue(row.waitForExistence(timeout: 5))
       XCTAssertEqual(row.label, "Play " + title)
       XCTAssertGreaterThanOrEqual(row.frame.height, 44)
       XCTAssertGreaterThanOrEqual(more.frame.width, 44)
@@ -151,9 +151,11 @@ extension JukeboxUITests {
       details.tap()
       XCTAssertTrue(app.staticTexts["Release year"].waitForExistence(timeout: 3))
       XCTAssertTrue(app.staticTexts["1998"].exists)
+      if large { revealInBrowse(app.staticTexts["Discs"], app: app) }
       XCTAssertTrue(app.staticTexts["Discs"].exists)
       XCTAssertTrue(app.staticTexts["music-overview"].exists)
       capture(large ? "album-metadata-accessibility" : "album-metadata-expanded", app: app)
+      if large { revealInBrowse(details, app: app, up: false) }
       details.tap()
       XCTAssertFalse(app.staticTexts["music-overview"].exists)
       app.buttons["North Window"].tap()

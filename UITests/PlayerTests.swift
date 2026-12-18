@@ -218,13 +218,15 @@ extension JukeboxUITests {
     let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     toggle.tap()
+    let playerTop = toggle.frame.minY
     let actions = app.buttons["album-actions"]
     actions.tap()
     app.buttons["Play next"].tap()
     let undo = app.buttons["queue-undo"]
     XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 3))
-    XCTAssertLessThanOrEqual(undo.frame.maxY, toggle.frame.minY)
-    XCTAssertGreaterThanOrEqual(undo.frame.height, 44)
+    let undoFrame = undo.frame
+    XCTAssertLessThanOrEqual(undoFrame.maxY, playerTop)
+    XCTAssertGreaterThanOrEqual(undoFrame.height, 44)
     capture("queue-undo", app: app, screen: true)
     undo.tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))

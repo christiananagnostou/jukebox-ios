@@ -118,10 +118,12 @@ private struct MediaDTO: Decodable {
 
   struct User: Decodable {
     let position: Int64?
+    let lastPlayed: String?
     let favorite: Bool?
     let played: Bool?
     enum CodingKeys: String, CodingKey {
       case position = "PlaybackPositionTicks"
+      case lastPlayed = "LastPlayedDate"
       case favorite = "IsFavorite"
       case played = "Played"
     }
@@ -173,7 +175,8 @@ private struct MediaDTO: Decodable {
       id: id, title: title.isEmpty ? "Untitled" : title, kind: kind, year: year,
       duration: duration, overview: overview, imageTag: images?["Primary"],
       format: (sources?.first?.container ?? container)?.lowercased(), authors: artists ?? [],
-      resume: position < (duration ?? .infinity) ? position : 0, sourceID: sources?.first?.id,
+      resume: position < (duration ?? .infinity) ? position : 0,
+      lastPlayed: mediaDate(user?.lastPlayed), sourceID: sources?.first?.id,
       libraryID: query.library.id, favorite: user?.favorite == true, played: user?.played == true,
       genres: genres ?? [], rating: rating.flatMap { (0...10).contains($0) ? $0 : nil },
       sortName: sortName, sortDate: date, photoInfo: photoInfo)

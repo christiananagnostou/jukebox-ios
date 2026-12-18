@@ -174,6 +174,76 @@
       }
     }
 
+    private func playState(on receiver: JellyfinClient, from source: JellyfinClient) async throws
+      -> [String: Any]
+    {
+      let senderID = await source.deviceID
+      let sessions = try await receiver.request("Sessions")
+      let devices = try XCTUnwrap(JSONSerialization.jsonObject(with: sessions) as? [[String: Any]])
+      let sender = try XCTUnwrap(devices.first { $0["DeviceId"] as? String == senderID })
+      return try XCTUnwrap(sender["PlayState"] as? [String: Any])
+    }
+
+    func testMusicPlayerReportsAPauseWithoutTransferringTheQueue() async throws {
+      let (source, _) = try await signedIn()
+      let (receiver, _) = try await signedIn()
+      let driver = DriverSpy()
+      let store = PlayerStore(
+        storage: LibraryStorage(), vault: MemoryVault(), driver: driver, deviceID: "fixture")
+      await store.enterFixture(service: source)
+      await store.browser?.start()
+      let library = try await libraryID(source)
+      let songs = try await source.catalog(CatalogQuery(library: library, category: .songs))
+      let song = try XCTUnwrap(songs.first { $0.title == "First" })
+      store.playItems([song, song], library: library)
+      let deadline = ContinuousClock.now + .seconds(10)
+      while !store.playing && store.error == nil && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      XCTAssertTrue(store.playing)
+      let reports = try XCTUnwrap(store.playbackReports)
+      await reports.flush()
+      let occurrence = try XCTUnwrap(store.current?.id)
+      driver.onEvent?(.position(occurrence, 4.5))
+      store.pause()
+      await reports.flush()
+      let state = try await playState(on: receiver, from: source)
+      XCTAssertEqual(state["IsPaused"] as? Bool, true)
+      XCTAssertEqual(state["PositionTicks"] as? Int64, 45_000_000)
+      XCTAssertEqual(store.queue.entries.map(\.track.id), [song.id, song.id])
+      store.yieldToMedia()
+      await reports.flush()
+      XCTAssertEqual(reports.failures, 0)
+    }
+
+    func testSeparateClientsSeeLivePauseAndSavedAudiobookProgress() async throws {
+      let (source, _) = try await signedIn()
+      let (receiver, _) = try await signedIn()
+      let senderID = await source.deviceID
+      let receiverID = await receiver.deviceID
+      XCTAssertNotEqual(senderID, receiverID)
+      let roots = try await source.mediaLibraries(for: .books)
+      let root = try XCTUnwrap(roots.first)
+      let page = try await source.mediaPage(MediaQuery(library: root), offset: 0)
+      let book = try XCTUnwrap(page.items.first { $0.kind == .audioBook })
+      let reports = JellyfinPlayback(source)
+      let entry = UUID()
+      reports.playing(book.id, occurrence: entry, at: 0, source: nil)
+      await reports.flush()
+      reports.observe(entry, at: 375.25, paused: true)
+      await reports.flush()
+      let state = try await playState(on: receiver, from: source)
+      XCTAssertEqual(state["IsPaused"] as? Bool, true)
+      XCTAssertEqual(state["PositionTicks"] as? Int64, 3_752_500_000)
+      reports.stop(entry)
+      await reports.flush()
+      XCTAssertEqual(reports.failures, 0)
+      let updated = try await receiver.mediaPage(MediaQuery(library: root), offset: 0)
+      let received = try XCTUnwrap(updated.items.first { $0.id == book.id })
+      XCTAssertEqual(received.resume, 375.25, accuracy: 0.01)
+      XCTAssertNotNil(received.lastPlayed)
+    }
+
     func testOriginalPlayback() async throws { try await playToEnd(.original) }
     func testHighPlayback() async throws { try await playToEnd(.high) }
 

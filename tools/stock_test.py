@@ -130,7 +130,7 @@ class Fixture:
         for kind, files in [
             ("movies", [(FIXTURES / "tide.mp4", "Tide (2026).mp4")]),
             ("homevideos", [(ROOT / "Resources/Fixtures/square.png", "Shore.png")]),
-            ("books", [(FIXTURES / "shores.pdf", "Shores.pdf"), (FIXTURES / "bridge.mp3", "Sound.mp3")]),
+            ("books", [(FIXTURES / "shores.pdf", "Shores.pdf"), (music.parent / "Sound.mp3", "Sound.mp3")]),
         ]:
             folder = music.parent / kind
             folder.mkdir()
@@ -165,6 +165,11 @@ def smoke(args, work):
         "-threads", "1", str(album / "First.flac"),
     ], check=True)
     shutil.copyfile(FIXTURES / "bridge.mp3", album / "Second.mp3")
+    subprocess.run([
+        str(args.ffmpeg), "-nostdin", "-loglevel", "error", "-filter_threads", "1",
+        "-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono", "-t", "1200",
+        "-threads", "1", "-b:a", "32k", str(work / "Sound.mp3"),
+    ], check=True)
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
@@ -192,7 +197,7 @@ def smoke(args, work):
             )
             print(result.stdout, flush=True)
             result.check_returncode()
-            suite = ROOT / "Tests/JukeboxCoreTests/StockJellyfinTests.swift"
+            suite = ROOT / "Tests/JukeboxCoreTests/Networking/StockJellyfinTests.swift"
             expected = re.findall(r"\bfunc (test\w+)\(", suite.read_text())
             passed = re.findall(r"StockJellyfinTests (test\w+)\]' passed", result.stdout)
             if not expected or sorted(passed) != sorted(expected):

@@ -3,6 +3,7 @@ import SwiftUI
 enum ShellSheet: Hashable, Identifiable {
   case details(Connection)
   case quickConnect(Connection)
+  case desktop(Connection)
   case homeEditor(UUID)
 
   var id: Self { self }
@@ -73,6 +74,7 @@ struct BrowserShell: View {
   @State private var musicPath: [BrowseStep] = []
   @State private var searchPath: [BrowseStep] = []
   @State private var shellSheet: ShellSheet?
+  @Environment(\.scenePhase) private var scenePhase
   @State private var pendingRoute: MusicItem?
   @State private var relatedError: String?
   @State private var searchModel: MusicBrowser?
@@ -116,10 +118,20 @@ struct BrowserShell: View {
     .playlistActions(store: store)
     .musicTextMotion(allowed: shellSheet == nil)
     .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
+    .background {
+      if let desktop = store.desktop, scenePhase == .active, shouldReadDesktop {
+        DesktopMonitor(desktop: desktop).id(ObjectIdentifier(desktop))
+      }
+    }
     .onChange(of: mode, initial: true) { _, next in
       if !store.isOffline { prepareCollection(next) }
     }
     .task(id: mode) { if !store.isOffline { await browser.start() } }
+  }
+  private var shouldReadDesktop: Bool {
+    if case .desktop = shellSheet { return true }
+    return mode == .music && tab == .home && dashboardPath.isEmpty
+      && shellSheet == nil && !store.showPlayer && !store.showQueue
   }
   private var tabs: some View {
     GeometryReader { shell in
@@ -139,7 +151,9 @@ struct BrowserShell: View {
                   && browser.scope == owner
               },
               open: open, openPlaylist: { append(.playlist($0, scope: owner)) },
-              openGenre: { append(.genre($0, scope: owner)) }, customize: { shellSheet = .homeEditor(owner) }
+              openGenre: { append(.genre($0, scope: owner)) },
+              openDesktop: { if let account = store.active { shellSheet = .desktop(account) } },
+              customize: { shellSheet = .homeEditor(owner) }
             )
             .id(owner)
           }
@@ -224,6 +238,10 @@ struct BrowserShell: View {
         }
       case .quickConnect(let account):
         if store.active?.id == account.id { QuickConnectApproval(store: store, account: account) }
+      case .desktop(let account):
+        if store.active?.id == account.id, let desktop = store.desktop {
+          DesktopConnectionView(desktop: desktop)
+        }
       }
     }
     .sheet(isPresented: $store.showPlayer) {

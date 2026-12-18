@@ -4,6 +4,13 @@ import Observation
 struct MediaPlace: Sendable, Equatable, Identifiable {
   let id: String
   let position: Double
+  var savedAt: Date?
+
+  func prefersServer(_ item: LibraryMedia) -> Bool {
+    guard item.kind != .book, item.id == id, let lastPlayed = item.lastPlayed,
+      let savedAt, lastPlayed > savedAt, item.resume > 0 || item.played else { return false }
+    return true
+  }
 }
 
 enum MediaLayout: String, CaseIterable, Sendable {
@@ -351,7 +358,13 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     guard item.libraryID == selected?.id else { return }
     placeRequest = nil
     places.removeAll { $0.id == item.id }
-    places.insert(MediaPlace(id: item.id, position: position), at: 0)
+    places.insert(MediaPlace(id: item.id, position: position, savedAt: .now), at: 0)
+  }
+
+  func localPosition(for item: LibraryMedia) -> Double? {
+    guard let place = places.first(where: { $0.id == item.id }), !place.prefersServer(item)
+    else { return nil }
+    return place.position
   }
 
   func homeRows(_ target: MediaShelf) -> [LibraryMedia] {
@@ -369,8 +382,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       var items = Array(feed.items.prefix(query.limit))
       if shelf == .local {
         items = query.ids.compactMap { id in items.first { $0.id == id } }
+        items.removeAll { localPosition(for: $0) == nil }
       } else if shelf == .resume {
-        items.removeAll { item in places.contains { $0.id == item.id } }
+        items.removeAll { localPosition(for: $0) != nil }
       }
       var rows: [LibraryMedia] = []
       for item in items where seen.insert(item.id).inserted {

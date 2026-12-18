@@ -23,6 +23,7 @@ ACCOUNTS = (
 )
 OPENING = (
     *ACCOUNTS,
+    "testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate",
     "testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable",
     "testArtistPortraitGlassEdgesAndAlbumBack",
     "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",

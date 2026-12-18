@@ -3,6 +3,49 @@ import Vision
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate() throws {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--desktop-fixture")
+    defer { app.terminate() }
+    openAccountAction("Jukebox Desktop", in: app)
+    let field = app.secureTextFields["desktop-invitation"]
+    XCTAssertTrue(field.waitForExistence(timeout: 6))
+    let connect = app.buttons["Connect to Desktop"]
+    XCTAssertFalse(connect.exists)
+    let before = XCTAttachment(screenshot: app.screenshot())
+    before.name = "Desktop before pairing"
+    before.lifetime = .keepAlways
+    add(before)
+    field.tap()
+    field.typeText("jukebox://pair?v=1&origin=https%3A%2F%2Fexample.test#" + String(repeating: "a", count: 64))
+    XCTAssertTrue(app.staticTexts["https://example.test"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(connect.isHittable)
+    XCTAssertFalse(app.staticTexts["Night Ferry"].firstMatch.exists)
+    connect.tap()
+    for (id, title) in [
+      ("desktop-current", "Night Ferry"), ("desktop-next-0", "Pale Blue"),
+      ("desktop-next-1", "Night Ferry")
+    ] {
+      let row = app.descendants(matching: .any).matching(identifier: id).firstMatch
+      XCTAssertTrue(row.waitForExistence(timeout: 6))
+      XCTAssertTrue(row.label.contains(title))
+    }
+    let after = XCTAttachment(screenshot: app.screenshot())
+    after.name = "Desktop repeated song"
+    after.lifetime = .keepAlways
+    add(after)
+    app.buttons["Done"].tap()
+    let card = app.buttons["home-desktop"]
+    XCTAssertTrue(card.waitForExistence(timeout: 6))
+    card.tap()
+    app.buttons["Disconnect"].tap()
+    app.alerts.buttons["Disconnect"].tap()
+    XCTAssertTrue(field.waitForExistence(timeout: 6))
+    app.buttons["Done"].tap()
+    XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+  }
+
   @MainActor func testAccountMenuReopensConnectionDetailsAcrossTabs() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument)

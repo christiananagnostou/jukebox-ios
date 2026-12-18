@@ -14,6 +14,14 @@ Downloads use your Jellyfin download permission and the original audio, up to 51
 
 For a separate copy of a song outside Jukebox, choose **… → Save audio to Files** in Now Playing.
 
+### Listening on another device
+
+Online music, film and audiobook playback reports progress to your signed-in Jellyfin server. Jellyfin decides which items qualify for resume. A newer server position can replace an older movie or audiobook bookmark. Your music queue stays on this device.
+
+If your version of Jukebox Desktop offers **Remote listening → Pair iPhone**, you can also see its current song and upcoming songs on Music Home. Keep Desktop open with private listening started at the root of its private HTTPS address. Both devices need access to that network. Enable mobile sharing for any Jellyfin music you want to show.
+
+On iPhone, open **Accounts → Jukebox Desktop**. Scan the code or use **Copy link** on Desktop and paste it within two minutes. Check the address before connecting. Pairing is read-only and separate from Jellyfin sign-in. Choose **Disconnect** here or **Remove** on Desktop to end it.
+
 In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use the overview to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
 
 Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. Books includes PDF reading, handoff to other readers for formats such as EPUB, and audiobook playback with adjustable speed. Use the player or system controls to go back 15 seconds or forward 30 seconds. Open the page grid in a PDF to jump to a page or search its selectable text. PDF pages and playback positions are saved on this device for each account. Movies and audiobooks offer **Resume** and **Start over** when you return. Use **… → Clear progress** to remove a local resume point without changing your watched status.
@@ -113,4 +121,4 @@ python3 -B -m tools.stock_test --scratch-path .build/stock \
   --jellyfin /path/to/jellyfin --ffmpeg /path/to/ffmpeg
 ```
 
-The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. It removes the fixture server and accounts when it finishes.
+The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, a second client observing a pause and resuming an audiobook, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. It removes the fixture server and accounts when it finishes.

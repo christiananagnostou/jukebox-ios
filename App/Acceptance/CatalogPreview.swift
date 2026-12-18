@@ -7,6 +7,31 @@
     func send(_ request: URLRequest) throws -> HTTPReply { throw URLError(.notConnectedToInternet) }
   }
 
+  struct DesktopFixture: HTTPTransport {
+    static let snapshot = Data("""
+      {"status":"paused","revision":1,"sessionId":"one","positionMs":102000,
+      "current":{"entryId":"first","title":"Night Ferry","artist":"Mira Sol",
+      "durationMs":246000,"source":{"kind":"jellyfin","serverId":"a","userId":"b","itemId":"c"}},
+      "upNext":[{"entryId":"second","title":"Pale Blue","artist":"June North","source":{"kind":"local"}},
+      {"entryId":"repeat","title":"Night Ferry","artist":"Mira Sol",
+      "source":{"kind":"jellyfin","serverId":"a","userId":"b","itemId":"c"}}],"hasMore":true}
+      """.utf8)
+
+    func send(_ request: URLRequest) throws -> HTTPReply {
+      guard request.url?.host == "example.test" else { throw ClientError.invalidServer }
+      switch request.httpMethod {
+      case "POST":
+        let data = try JSONEncoder().encode([
+          "token": String(repeating: "b", count: 64), "deviceName": "Studio"])
+        return HTTPReply(data: data, status: 200)
+      case "GET":
+        return HTTPReply(data: Self.snapshot, status: 200)
+      case "DELETE": return HTTPReply(data: Data(), status: 204)
+      default: throw ClientError.invalidResponse
+      }
+    }
+  }
+
   extension FixtureCatalog: SongDownloadRequests {
     static var downloadPort: UInt16? {
       guard let value = ProcessInfo.processInfo.environment["JUKEBOX_DOWNLOAD_PORT"],
@@ -422,6 +447,19 @@
   #Preview("Games — before transferring a file") {
     GameHandoff(file: GameFile(url: URL(filePath: "/Example/Cloud Relay.iso"), bytes: 2_000_000_000))
       .environment(\.dynamicTypeSize, .accessibility1)
+  }
+  #Preview("Desktop — before pairing") {
+    DesktopConnectionView(desktop: LinkedDesktop(
+      account: "preview", vault: MemoryVault(), transport: DisconnectedFixture()))
+  }
+  #Preview("Desktop — paused with a repeated song") {
+    let feed = try! JSONDecoder().decode(DesktopPlayback.self, from: DesktopFixture.snapshot)
+    if case .active(let session) = feed {
+      NavigationStack {
+        List { DesktopQueue(session: session) }
+          .navigationTitle("Jukebox Desktop")
+      }
+    }
   }
   #Preview("Connection — saved server") {
     ConnectionDetails(

@@ -73,6 +73,7 @@ struct LibraryMedia: Identifiable, Hashable, Sendable {
   var format: String?
   var authors: [String] = []
   var resume: Double = 0
+  var lastPlayed: Date?
   var sourceID: String?
   var libraryID: String?
   var favorite = false

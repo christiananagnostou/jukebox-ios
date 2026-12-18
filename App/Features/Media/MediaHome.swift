@@ -182,7 +182,7 @@ private struct MediaHomeShelf: View {
                 MediaItemButton(item: item, space: space, source: feed, open: open) {
                   MediaTile(
                     item: item, space: space, layout: .grid, artwork: artwork,
-                    position: space.places.first(where: { $0.id == item.id })?.position)
+                    position: space.localPosition(for: item))
                 }.frame(width: space.section.shelfWidth(type))
               }
             }.scrollTargetLayout().musicPagePadding()

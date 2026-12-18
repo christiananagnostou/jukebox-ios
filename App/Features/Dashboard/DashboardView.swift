@@ -9,6 +9,7 @@ struct DashboardView: View {
   let open: (MusicItem, Namespace.ID?) -> Void
   let openPlaylist: (MusicPlaylist) -> Void
   let openGenre: (HomeGenre) -> Void
+  let openDesktop: () -> Void
   let customize: () -> Void
   @State private var confirmDiscard = false
   @Namespace private var recentArtwork
@@ -22,6 +23,28 @@ struct DashboardView: View {
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         VStack(alignment: .leading, spacing: 28) {
+          if let desktop = store.desktop, case .playback(.active(let session)) = desktop.feed {
+            Button(action: openDesktop) {
+              HStack(spacing: MusicUI.group) {
+                Image(systemName: "desktopcomputer").font(.title2)
+                VStack(alignment: .leading, spacing: 3) {
+                  Text(session.status == .paused ? "Paused on Desktop" : "Playing on Desktop")
+                    .font(MusicType.secondary).foregroundStyle(.secondary)
+                  Text(verbatim: session.current.title).font(.headline).lineLimit(1)
+                  if let artist = session.current.artist, !artist.isEmpty {
+                    Text(verbatim: artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                  }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(.secondary)
+              }
+              .padding()
+              .background(MusicUI.panel, in: .rect(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home-desktop")
+            .musicPagePadding()
+          }
           if let message = browser.libraryError {
             RetryNotice(message: message) { Task { await browser.loadLibraries() } }
               .musicPagePadding()

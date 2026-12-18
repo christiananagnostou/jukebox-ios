@@ -108,9 +108,15 @@ private actor LockedVault: TokenVault {
     guard case .signedOut(nil) = empty.session else { return XCTFail("Expected new account entry") }
     let connection = try account
     let wire = ScriptedHTTP([(200, ["Id": connection.userID]), (204, [:])])
-    let (store, _, storage) = try await savedStore(wire)
+    let (store, vault, storage) = try await savedStore(wire)
+    let pairing = LinkedDesktop.vaultKey(connection.id)
+    await vault.write("synthetic", account: pairing)
     await store.bootstrap()
+    XCTAssertNotNil(store.desktop)
     await store.logout()
+    XCTAssertNil(store.desktop)
+    let removed = await vault.read(account: pairing)
+    XCTAssertNil(removed)
     guard case .signedOut(nil) = store.session else { return XCTFail("Expected signed out") }
     let saved = try await storage.connections()
     XCTAssertEqual(saved, [])

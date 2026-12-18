@@ -201,13 +201,13 @@ private struct PhotoPage: View {
 private struct ZoomPhoto: UIViewRepresentable {
   let image: UIImage
   let toggle: () -> Void
+  @Environment(\.dismiss) private var dismiss
 
   func makeCoordinator() -> Coordinator { Coordinator() }
   func makeUIView(context: Context) -> UIScrollView {
     let view = UIScrollView()
     view.contentInsetAdjustmentBehavior = .never
     view.maximumZoomScale = 5
-    view.panGestureRecognizer.isEnabled = false
     view.showsHorizontalScrollIndicator = false
     view.showsVerticalScrollIndicator = false
     view.delegate = context.coordinator
@@ -232,19 +232,33 @@ private struct ZoomPhoto: UIViewRepresentable {
       target: context.coordinator, action: #selector(Coordinator.toggle))
     single.require(toFail: doubleTap)
     view.addGestureRecognizer(single)
+    let swipe = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.close))
+    swipe.direction = .down
+    swipe.delegate = context.coordinator
+    view.addGestureRecognizer(swipe)
     return view
   }
   func updateUIView(_ view: UIScrollView, context: Context) {
     context.coordinator.action = toggle
+    context.coordinator.dismiss = dismiss
     if context.coordinator.photo.image !== image { context.coordinator.photo.image = image }
   }
 
-  @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
+  @MainActor final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     let photo = UIImageView()
     var action: (() -> Void)?
+    var dismiss: DismissAction?
 
-    func scrollViewDidZoom(_ scrollView: UIScrollView) {
-      scrollView.panGestureRecognizer.isEnabled = scrollView.zoomScale > scrollView.minimumZoomScale
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer
+    ) -> Bool {
+      other is UIPanGestureRecognizer
+    }
+
+    @objc func close(_ gesture: UISwipeGestureRecognizer) {
+      guard let view = gesture.view as? UIScrollView, !view.isZooming,
+        view.zoomScale == view.minimumZoomScale else { return }
+      dismiss?()
     }
 
     @objc func toggle() { action?() }

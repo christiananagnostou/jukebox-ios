@@ -157,7 +157,7 @@ extension JukeboxUITests {
       capture(large ? "album-metadata-accessibility" : "album-metadata-expanded", app: app)
       if large { revealInBrowse(details, app: app, up: false) }
       details.tap()
-      XCTAssertFalse(app.staticTexts["music-overview"].exists)
+      XCTAssertTrue(app.staticTexts["music-overview"].waitForNonExistence(timeout: 3))
       app.buttons["North Window"].tap()
       let about = app.buttons["artist-information"]
       XCTAssertTrue(about.waitForExistence(timeout: 5))
@@ -165,7 +165,7 @@ extension JukeboxUITests {
       XCTAssertTrue(app.staticTexts["music-overview"].waitForExistence(timeout: 5))
       capture(large ? "artist-about-accessibility" : "artist-about-expanded", app: app)
       app.buttons["close-artist-information"].tap()
-      XCTAssertFalse(app.staticTexts["music-overview"].exists)
+      XCTAssertTrue(app.staticTexts["music-overview"].waitForNonExistence(timeout: 3))
       app.buttons["Accounts"].tap()
       app.buttons["Connection details"].tap()
       XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 5))

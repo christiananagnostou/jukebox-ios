@@ -92,7 +92,7 @@ extension HomeSection {
     switch self {
     case .playlists, .genres: 119
     case .artists: 116
-    default: 146
+    default: AlbumCard.shelfWidth
     }
   }
 }
@@ -169,28 +169,27 @@ struct HomeShelfSkeleton: View {
           RecentAlbumTileLabel(title: "", placeholder: true) { MusicSkeleton(radius: 0) }
         }
       }.accessibilityHidden(true)
+    } else if section == .favorites || section == .discover {
+      AlbumShelfSkeleton().accessibilityHidden(true)
     } else {
-      ScrollView(.horizontal) {
-        HStack(alignment: .top, spacing: 14) {
-          ForEach(0..<3) { _ in
-            VStack(alignment: .leading, spacing: 9) {
-              if section == .genres || section == .playlists {
-                CollectionSleeves(count: 3) { _ in MusicSkeleton(radius: 6) }
-              } else {
-                MusicSkeleton(radius: section == .artists ? 100 : MusicUI.artworkRadius)
-                  .aspectRatio(1, contentMode: .fit)
-              }
-              if section == .genres || section == .artists {
-                Text("Collection").font(MusicType.primary.weight(.medium))
-                  .redacted(reason: .placeholder)
-              } else {
-                AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
-                  .redacted(reason: .placeholder)
-              }
-            }.frame(width: section.cardWidth, alignment: .leading)
-          }
-        }.musicPagePadding()
-      }.scrollIndicators(.hidden).accessibilityHidden(true)
+      MusicCardShelf {
+        ForEach(0..<3) { _ in
+          VStack(alignment: .leading, spacing: 9) {
+            if section == .artists {
+              MusicSkeleton(radius: 100).aspectRatio(1, contentMode: .fit)
+            } else {
+              CollectionSleeves(count: 3) { _ in MusicSkeleton(radius: 6) }
+            }
+            if section == .playlists {
+              AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
+                .redacted(reason: .placeholder)
+            } else {
+              Text("Collection").font(MusicType.primary.weight(.medium))
+                .redacted(reason: .placeholder)
+            }
+          }.frame(width: section.cardWidth, alignment: .leading)
+        }
+      }.accessibilityHidden(true)
     }
   }
 }

@@ -148,17 +148,17 @@ struct BrowseControlGlass: ViewModifier {
 struct BrowseScrollViewport<Content: View>: View {
   let canvas: CGRect
   @ViewBuilder let content: (EdgeInsets, CGFloat) -> Content
+  @Environment(\.miniPlayerTop) private var miniPlayerTop
 
   var body: some View {
     GeometryReader { viewport in
       let readable = viewport.frame(in: .global)
+      let bottom = min(readable.maxY, miniPlayerTop ?? readable.maxY)
       let insets = EdgeInsets(
         top: max(0, readable.minY - canvas.minY), leading: 0,
-        bottom: max(0, canvas.maxY - readable.maxY), trailing: 0)
-      content(insets, viewport.size.height)
-        .frame(
-          width: viewport.size.width, height: viewport.size.height + insets.top + insets.bottom
-        )
+        bottom: max(0, canvas.maxY - bottom), trailing: 0)
+      content(insets, max(0, bottom - readable.minY))
+        .frame(width: viewport.size.width, height: canvas.height)
         .offset(y: -insets.top)
     }
   }

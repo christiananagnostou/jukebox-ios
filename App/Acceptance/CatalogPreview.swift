@@ -172,7 +172,7 @@
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
-    enum Screen { case queue, lyrics, player, modes, photos, home }
+    enum Screen { case queue, lyrics, player, modes, photos, home, artist }
     private let screen: Screen
     private let dock: HorizontalEdge?
     @State private var store: PlayerStore
@@ -191,6 +191,17 @@
       Group {
         if screen == .photos || screen == .home, let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDock: dock).tint(MusicUI.tint)
+        } else if screen == .artist, let browser = store.browser, browser.authorizedLibrary != nil {
+          GeometryReader { canvas in
+            NavigationStack {
+              ArtistDetailView(
+                store: store, parent: browser, artist: CatalogFixtures.artist(0),
+                canvas: canvas.frame(in: .global), open: { _, _, _ in }, browse: { _, _ in },
+                shellSheet: .constant(nil), isCurrent: { true }, search: { _, _, _ in })
+                .modifier(MusicNavigationChrome(glass: true))
+            }
+            .modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
+          }.tint(MusicUI.tint)
         } else {
           NavigationStack {
             if screen == .lyrics, let entry = store.current {
@@ -207,6 +218,7 @@
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
           longAlbum: screen == .photos))
         if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
+        if screen == .artist { await store.browser?.loadLibraries() }
         if screen == .modes {
           if !store.shuffleEnabled { store.toggleShuffle() }
           store.setRepeatMode(.one)
@@ -215,6 +227,9 @@
     }
   }
 
+  #Preview("Artist discography — North Window with a paused song") {
+    QueuePreview(.artist).preferredColorScheme(.dark)
+  }
   #Preview("Album artwork — open and return with a paused song") {
     QueuePreview(.home).preferredColorScheme(.dark)
   }

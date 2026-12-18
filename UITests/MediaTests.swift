@@ -271,12 +271,20 @@ extension JukeboxUITests {
       XCTAssertGreaterThan(samples.max() ?? 0, 75, "Missing visible text for " + name)
     }
     XCTAssertTrue(mini.isHittable)
+    let morning = app.buttons["media-item-sunrise"]
+    XCTAssertTrue(morning.isHittable)
+    let target = morning.frame
     capture("photo-grid", app: app)
     photo.tap()
     XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 4))
     XCTAssertTrue(mini.waitForNonExistence(timeout: 3))
     let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    func swipeToClose() {
+      middle.press(
+        forDuration: 0.06, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.94)),
+        withVelocity: .fast, thenHoldForDuration: 0)
+    }
     middle.press(
       forDuration: 0.06, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 38)),
       withVelocity: .slow, thenHoldForDuration: 0.25)
@@ -310,14 +318,24 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Share photo"].waitForExistence(timeout: 5))
     middle.tap()
     XCTAssertTrue(app.buttons["Share photo"].waitForNonExistence(timeout: 5))
-    middle.press(
-      forDuration: 0.06, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.94)),
-      withVelocity: .fast, thenHoldForDuration: 0)
+    swipeToClose()
     XCTAssertTrue(photo.waitForExistence(timeout: 4))
     XCTAssertTrue(mini.waitForExistence(timeout: 4))
+    XCTAssertTrue(morning.isHittable)
+    XCTAssertEqual(morning.frame.midX, target.midX, accuracy: 2)
+    XCTAssertEqual(morning.frame.midY, target.midY, accuracy: 2)
     XCTAssertEqual(mini.value as? String, song)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertFalse(app.buttons["media-library"].exists)
+    chooseMediaLayout("List", in: app)
+    let row = photo.frame
+    photo.tap()
+    XCTAssertTrue(app.navigationBars["Breakwater"].waitForExistence(timeout: 4))
+    swipeToClose()
+    XCTAssertTrue(photo.waitForExistence(timeout: 4))
+    XCTAssertTrue(photo.isHittable)
+    XCTAssertEqual(photo.frame.midY, row.midY, accuracy: 2)
+    XCTAssertEqual(app.buttons["media-layout"].value as? String, "List")
     app.buttons["photo-tab-folders"].tap()
     let trips = app.buttons["media-folder-trips"]
     XCTAssertTrue(trips.waitForExistence(timeout: 5))

@@ -123,8 +123,20 @@ struct MediaCover: View {
   var radius: CGFloat = MusicUI.artworkRadius
   var onTone: ((ArtworkTone?) -> Void)?
   @State private var image: UIImage?
+  @Environment(\.photoGrid) private var grid
+  @Environment(\.photoFeed) private var feed
 
   var body: some View {
+    if item.kind == .photo, let grid, let feed {
+      cover.matchedTransitionSource(id: PhotoLocation(feed: feed, id: item.id), in: grid) {
+        $0.clipShape(.rect(cornerRadius: radius))
+      }
+    } else {
+      cover
+    }
+  }
+
+  private var cover: some View {
     Rectangle().fill(MusicUI.quiet)
       .aspectRatio(aspect, contentMode: .fit)
       .overlay {

@@ -2,6 +2,7 @@ import SwiftUI
 
 extension EnvironmentValues {
   @Entry var photoGrid: Namespace.ID?
+  @Entry var photoFeed: ObjectIdentifier?
 }
 
 struct PhotoLocation: Hashable {
@@ -200,13 +201,13 @@ private struct PhotoPage: View {
 private struct ZoomPhoto: UIViewRepresentable {
   let image: UIImage
   let toggle: () -> Void
-  @Environment(\.dismiss) private var dismiss
 
   func makeCoordinator() -> Coordinator { Coordinator() }
   func makeUIView(context: Context) -> UIScrollView {
     let view = UIScrollView()
     view.contentInsetAdjustmentBehavior = .never
     view.maximumZoomScale = 5
+    view.panGestureRecognizer.isEnabled = false
     view.showsHorizontalScrollIndicator = false
     view.showsVerticalScrollIndicator = false
     view.delegate = context.coordinator
@@ -231,50 +232,19 @@ private struct ZoomPhoto: UIViewRepresentable {
       target: context.coordinator, action: #selector(Coordinator.toggle))
     single.require(toFail: doubleTap)
     view.addGestureRecognizer(single)
-    let pull = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pull))
-    pull.maximumNumberOfTouches = 1
-    pull.delegate = context.coordinator
-    view.addGestureRecognizer(pull)
-    view.panGestureRecognizer.require(toFail: pull)
     return view
   }
   func updateUIView(_ view: UIScrollView, context: Context) {
     context.coordinator.action = toggle
-    context.coordinator.dismiss = dismiss
     if context.coordinator.photo.image !== image { context.coordinator.photo.image = image }
   }
 
-  @MainActor final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+  @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
     let photo = UIImageView()
     var action: (() -> Void)?
-    var dismiss: DismissAction?
 
-    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-      guard let pull = gesture as? UIPanGestureRecognizer, let view = pull.view as? UIScrollView,
-        !view.isZooming, view.zoomScale == view.minimumZoomScale
-      else { return false }
-      let velocity = pull.velocity(in: view)
-      return velocity.y > abs(velocity.x) * 1.2
-    }
-
-    @objc func pull(_ gesture: UIPanGestureRecognizer) {
-      guard let view = gesture.view else { return }
-      let travel = max(0, gesture.translation(in: view).y)
-      let threshold = min(140, view.bounds.height * 0.18)
-      switch gesture.state {
-      case .began, .changed:
-        guard !UIAccessibility.isReduceMotionEnabled else { return }
-        let scale = 1 - min(0.15, travel / max(1, view.bounds.height))
-        view.layer.sublayerTransform = CATransform3DScale(
-          CATransform3DMakeTranslation(0, travel, 0), scale, scale, 1)
-      case .ended where travel > 20 && travel + gesture.velocity(in: view).y * 0.12 > threshold:
-        dismiss?()
-      case .ended, .cancelled, .failed:
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-          view.layer.sublayerTransform = CATransform3DIdentity
-        }
-      default: break
-      }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+      scrollView.panGestureRecognizer.isEnabled = scrollView.zoomScale > scrollView.minimumZoomScale
     }
 
     @objc func toggle() { action?() }

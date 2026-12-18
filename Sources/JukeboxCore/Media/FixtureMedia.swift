@@ -105,10 +105,19 @@ extension FixtureCatalog: MediaCatalogServing {
       ]
     case .photos:
       items = [
-        LibraryMedia(id: "sea", title: "Breakwater", kind: .photo, year: 2025, imageTag: "wide"),
+        LibraryMedia(
+          id: "sea", title: "Breakwater", kind: .photo, year: 2025, imageTag: "wide", format: "png",
+          photoInfo: PhotoInfo(
+            date: Date(timeIntervalSince1970: 1_750_707_000), width: 800, height: 120,
+            byteCount: 84_100, camera: "Meridian X2", iso: 100, aperture: 2.8,
+            exposureTime: 1.0 / 250, focalLength: 24)),
         LibraryMedia(
           id: "light", title: "Last light", kind: .photo, year: 2024, imageTag: "square",
-          favorite: true),
+          format: "png", favorite: true,
+          photoInfo: PhotoInfo(
+            date: Date(timeIntervalSince1970: 1_726_173_000), width: 400, height: 400,
+            byteCount: 125_900, camera: "Northstar 5", iso: 400, aperture: 1.8,
+            exposureTime: 1.0 / 60, focalLength: 50)),
         LibraryMedia(
           id: "sunrise", title: "Morning", kind: .photo, year: 2023, imageTag: "portrait"),
       ]

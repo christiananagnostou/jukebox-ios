@@ -261,7 +261,7 @@
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
-    @State private var route: MediaLibraryScreen.Route?
+    @State private var route: LibraryMedia?
     @State private var space: MediaSpace
     @State private var artwork: MediaArtwork
     @State private var games = GameCollection()
@@ -285,7 +285,7 @@
           MediaLibraryScreen(space: space, page: page, store: store, artwork: artwork,
             focused: $focused, showLibrary: {}, route: $route)
         }
-      }.tint(MusicUI.tint)
+      }.modifier(PhotoViewer(artwork: artwork, focus: $focused)).tint(MusicUI.tint)
     }
   }
 
@@ -301,15 +301,15 @@
   }
 
   private struct PhotoPreview: View {
-    @Namespace private var grid
+    var details = false
     @State private var space = MediaSpace(
       section: .photos, service: FixtureCatalog(
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
     var body: some View {
       NavigationStack {
         if let image = space.library.items.first(where: { $0.id == "light" }) {
-          PhotoGallery(browser: space.library, artwork: MediaArtwork(service: space.service),
-            initial: image, space: space, grid: grid)
+          PhotoGallery(session: PhotoSession(item: image, browser: space.library, space: space),
+            artwork: MediaArtwork(service: space.service), source: nil, details: details, close: {})
         }
       }.task {
         await space.open()
@@ -319,6 +319,7 @@
   }
 
   #Preview("Photos — middle of a collection") { PhotoPreview() }
+  #Preview("Photos — camera and file details") { PhotoPreview(details: true) }
   #Preview("Movies — partway through a film") {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
@@ -451,6 +452,42 @@
   #Preview("Shared components — accessible RTL") {
     MusicComponentGallery().environment(\.dynamicTypeSize, .accessibility3)
       .environment(\.layoutDirection, .rightToLeft)
+  }
+  #Preview("Home — short and long names on the same shelf") {
+    @Previewable @Environment(\.dynamicTypeSize) var type
+    let service = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    let books = MediaSpace(section: .books, service: service)
+    let artwork = MediaArtwork(service: service)
+    let store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        HomeShelfSkeleton(section: .artists)
+        MusicCardShelf {
+          ForEach([1, 5], id: \.self) { index in
+            let artist = CatalogFixtures.artist(index)
+            HomeTile(title: artist.title, subtitle: nil, actionLabel: artist.title, action: {}) {
+              CatalogCover(store: store, item: artist, origin: nil)
+            }.frame(width: HomeSection.artists.cardWidth)
+          }
+        }
+        MediaShelfPlaceholder(section: .books, featured: false)
+        ScrollView(.horizontal) {
+          LazyHStack(alignment: .top, spacing: 12) {
+            ForEach([
+              LibraryMedia(id: "a", title: "Shores", kind: .book, authors: ["A. Rowan"]),
+              LibraryMedia(id: "b", title: "A survey of the islands off the western coast",
+                kind: .book, authors: ["The Birdwatching Collective", "A. Rowan"]),
+            ]) { book in
+              MediaTile(item: book, space: books, layout: .grid, artwork: artwork, position: 17)
+                .frame(width: MediaSection.books.shelfWidth(type))
+            }
+          }.musicPagePadding()
+        }
+      }
+    }.background(MusicUI.canvas)
   }
   #Preview("Home waiting for music") {
     ScrollView {

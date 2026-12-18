@@ -1,0 +1,61 @@
+import SwiftUI
+
+struct PhotoFilmstrip: View {
+  let session: PhotoSession
+  let artwork: MediaArtwork
+  @Binding var scrubbing: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.layoutDirection) private var direction
+
+  var body: some View {
+    let browser = session.browser
+    let photos = browser.photos
+    let selected = photos.index(of: session.current) ?? 0
+    GeometryReader { box in
+      let step: CGFloat = 24
+      ScrollView(.horizontal) {
+        LazyHStack(spacing: 0) {
+          ForEach(photos.images) { item in
+            let index = photos.index(of: item.id) ?? 0
+            let active = index == selected
+            let shift = CGFloat((index - selected).signum()) * (direction == .rightToLeft ? -10 : 10)
+            Button {
+              session.current = item.id
+            } label: {
+              Color.clear.frame(width: step, height: 48)
+                .overlay {
+                  MediaCover(item: item, artwork: artwork, aspect: active ? 1 : 0.69, radius: 3)
+                    .frame(width: active ? 38 : 22, height: active ? 38 : 32)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .offset(x: shift)
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(active ? [.isSelected] : [])
+            .accessibilityIdentifier("photo-thumb-" + item.id)
+          }
+          if case .failed = browser.phase, browser.nextOffset != nil {
+            Button("Load more photos", systemImage: "arrow.clockwise") {
+              Task { await browser.more() }
+            }.frame(width: 44, height: 44)
+          }
+        }
+        .scrollTargetLayout()
+      }
+      .scrollIndicators(.hidden)
+      .contentMargins(.horizontal, max(0, (box.size.width - step) / 2), for: .scrollContent)
+      .scrollTargetBehavior(.viewAligned(limitBehavior: .never, anchor: .center))
+      .scrollPosition(id: Binding(
+        get: { session.current },
+        set: { if scrubbing, let id = $0 { session.current = id } }
+      ), anchor: .center)
+      .onScrollPhaseChange { _, phase in
+        scrubbing = phase == .interacting || phase == .decelerating
+      }
+      .animation(scrubbing || reduceMotion ? nil : AppMotion.feedback, value: session.current)
+    }
+    .frame(height: 48)
+    .onDisappear { scrubbing = false }
+  }
+}

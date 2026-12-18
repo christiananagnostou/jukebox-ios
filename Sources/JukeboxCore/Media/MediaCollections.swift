@@ -164,26 +164,15 @@ struct CombinedPhotoPage {
   }
 }
 
-struct PhotoScrub: Equatable, Sendable {
-  let level: Int
-  init(displacement: Double, width: Double) {
-    guard width > 0, width.isFinite, displacement.isFinite, abs(displacement) > 10 else {
-      level = 0
-      return
+enum PhotoPull: Equatable, Sendable {
+  case stay, showDetails, hideDetails, dismiss
+
+  static func resolve(distance: Double, velocity: Double, showingDetails: Bool) -> Self {
+    guard distance.isFinite, velocity.isFinite, abs(distance) > 12 else { return .stay }
+    let projected = distance + min(140, max(-140, velocity * 0.12))
+    if distance > 0, projected >= 90 {
+      return showingDetails ? .hideDetails : .dismiss
     }
-    let fraction = min(1, abs(displacement) / max(1, width * 0.46))
-    level = (displacement > 0 ? 1 : -1) * max(1, Int((fraction * 8).rounded()))
-  }
-
-  var direction: Int { level.signum() }
-  var interval: Duration {
-    .milliseconds(550 / (1 + abs(level) * abs(level) / 6))
-  }
-
-  func next(in photos: PhotoSequence, after current: String?) -> String? {
-    guard direction != 0, let index = photos.index(of: current),
-      photos.images.indices.contains(index + direction)
-    else { return nil }
-    return photos.images[index + direction].id
+    return !showingDetails && distance < 0 && projected <= -68 ? .showDetails : .stay
   }
 }

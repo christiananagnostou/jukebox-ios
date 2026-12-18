@@ -60,13 +60,7 @@ def update(path, data):
 
 
 def main(arguments=None):
-    parser = argparse.ArgumentParser(description='Generate demo fixtures, or explicitly rebuild the icon.')
-    parser.add_argument('--icon', action='store_true', help='Rebuild only the existing installation icon')
-    args = parser.parse_args(arguments)
-    if args.icon:
-        from tools.fixtures.icon import build
-        build()
-        return
+    argparse.ArgumentParser(description='Generate demo fixtures.').parse_args(arguments)
     folder = ROOT / 'Resources/Fixtures'
     folder.mkdir(parents=True, exist_ok=True)
     if not (folder / 'tone.wav').exists():

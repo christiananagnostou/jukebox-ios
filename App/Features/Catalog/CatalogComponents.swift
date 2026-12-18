@@ -65,7 +65,7 @@ struct CatalogCover: View {
     let data = origin.flatMap { store.cover(item, origin: $0) }
     Group {
       if item.kind == "MusicArtist" {
-        Circle().fill(MusicUI.quiet).aspectRatio(1, contentMode: .fit)
+        Circle().fill(MusicUI.placeholder).aspectRatio(1, contentMode: .fit)
           .overlay {
             if let data {
               CoverArt(data: data, demo: false).clipShape(.circle)

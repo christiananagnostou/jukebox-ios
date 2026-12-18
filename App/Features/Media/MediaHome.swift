@@ -6,7 +6,7 @@ struct MediaHome: View {
   let artwork: MediaArtwork
   let access: CatalogSnapshotAccess?
   let showLibrary: () -> Void
-  let open: (LibraryMedia, MediaShelf) -> Void
+  let open: (LibraryMedia) -> Void
 
   var body: some View {
     ScrollView {
@@ -21,7 +21,7 @@ struct MediaHome: View {
           {
             MediaHomeShelf(
               space: space, shelf: shelf, feed: feed, request: request,
-              artwork: artwork, showLibrary: showLibrary, open: { open($0, shelf) })
+              artwork: artwork, showLibrary: showLibrary, open: open)
             if space.section == .photos, shelf == .rediscover {
               PhotoHomeLinks(space: space, library: library, artwork: artwork, showLibrary: showLibrary)
             }
@@ -56,22 +56,34 @@ struct MediaShelfPlaceholder: View {
         if featured {
           MusicSkeleton(radius: 18).frame(height: 194).musicPagePadding()
         }
-        ScrollView(.horizontal) {
-          HStack(alignment: .top, spacing: 12) {
-            ForEach(0..<3) { _ in
-              VStack(alignment: .leading, spacing: 7) {
-                MusicSkeleton(radius: section == .photos ? 3 : 8)
-                  .aspectRatio(section.aspect, contentMode: .fit)
-                if section != .photos {
-                  Text("Sample title").font(MusicType.control)
-                    .lineLimit(2, reservesSpace: section == .books).redacted(reason: .placeholder)
-                }
-              }.frame(width: section.shelfWidth(type))
-            }
-          }.musicPagePadding()
-        }.scrollIndicators(.hidden).allowsHitTesting(false)
+        MediaCardPlaceholders(
+          width: section.shelfWidth(type), aspect: section.aspect,
+          radius: section == .photos ? 3 : 8, captions: section != .photos)
       }
     }.accessibilityElement(children: .ignore).accessibilityLabel("Loading \(section.rawValue)")
+  }
+}
+
+struct MediaCardPlaceholders: View {
+  let width: CGFloat
+  let aspect: CGFloat
+  let radius: CGFloat
+  var captions = true
+
+  var body: some View {
+    ScrollView(.horizontal) {
+      HStack(alignment: .top, spacing: 12) {
+        ForEach(0..<3) { _ in
+          VStack(alignment: .leading, spacing: 7) {
+            MusicSkeleton(radius: radius).aspectRatio(aspect, contentMode: .fit)
+            if captions {
+              MediaCardCaption(title: "Sample title", subtitle: "Details")
+                .redacted(reason: .placeholder)
+            }
+          }.frame(width: width)
+        }
+      }.musicPagePadding()
+    }.scrollIndicators(.hidden).allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 

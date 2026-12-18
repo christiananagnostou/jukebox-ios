@@ -19,7 +19,7 @@ struct PhotoFolderCover: View {
     } else {
       let root = folder.id == folder.library.id
       RoundedRectangle(cornerRadius: 12)
-        .fill(MusicUI.tint.opacity(0.16).gradient)
+        .fill(MusicUI.placeholder)
         .aspectRatio(aspect, contentMode: .fit)
         .overlay {
           Image(systemName: root ? "photo.stack.fill" : "folder.fill")

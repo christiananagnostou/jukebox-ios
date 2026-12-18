@@ -90,7 +90,7 @@ struct CoverArt: View {
               }
             }
           } else {
-            Rectangle().fill(.quaternary)
+            Rectangle().fill(MusicUI.placeholder)
             if let initial = fallbackTitle?.trimmingCharacters(in: .whitespacesAndNewlines).first {
               Text(String(initial)).font(.title.weight(.medium)).foregroundStyle(.secondary)
             } else {

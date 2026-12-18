@@ -19,8 +19,10 @@ struct PhotoDetails: View {
             }
           }
           Spacer()
-          Button("Hide information", systemImage: "xmark", action: hide)
-            .buttonStyle(.glass).buttonBorderShape(.circle).labelStyle(.iconOnly)
+          Button(action: hide) {
+            Label("Hide information", systemImage: "xmark")
+              .labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(.circle)
+          }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
         }
         let info = item.photoInfo
         VStack(alignment: .leading, spacing: 14) {
@@ -31,7 +33,11 @@ struct PhotoDetails: View {
             LabeledContent("Format", value: format.uppercased())
           }
           if let width = info?.width, let height = info?.height {
-            LabeledContent("Dimensions", value: "\(width) × \(height)")
+            let size = "\(width) × \(height)"
+            LabeledContent("Dimensions", value: size)
+              .accessibilityElement(children: .ignore)
+              .accessibilityLabel("Dimensions")
+              .accessibilityValue("\(size) pixels")
           }
           if let bytes = info?.byteCount {
             LabeledContent("File size", value: bytes.formatted(.byteCount(style: .file)))

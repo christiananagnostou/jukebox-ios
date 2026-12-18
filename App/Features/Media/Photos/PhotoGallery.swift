@@ -21,6 +21,7 @@ struct PhotoGallery: View {
   @State private var full: (id: String, photo: UIImage)?
   @State private var failure: String?
   @State private var attempt = 0
+  @State private var page: String?
   @State private var paging = false
   @State private var scrubbing = false
 
@@ -33,6 +34,7 @@ struct PhotoGallery: View {
     self.source = source
     self.close = close
     _details = State(initialValue: details)
+    _page = State(initialValue: session.current)
   }
 
   private var browser: MediaBrowser { session.browser }
@@ -57,6 +59,8 @@ struct PhotoGallery: View {
         let scale = reduceMotion ? 1 : 1 - min(pull / 1_200, 0.2)
         let offset = !reduceMotion && pull > 0 ? drag : .zero
         pager.frame(width: size.width, height: height)
+          .scaleEffect(reduceMotion ? 1 : 1 + information * 0.06)
+          .clipped()
           .scaleEffect(scale)
           .offset(offset)
           .opacity(phase == .browsing ? 1 : 0)
@@ -146,10 +150,13 @@ struct PhotoGallery: View {
     }
     .scrollIndicators(.hidden)
     .scrollTargetBehavior(.paging)
-    .scrollPosition(id: Binding(
-      get: { session.current },
-      set: { if let id = $0, !scrubbing { session.current = id } }
-    ))
+    .scrollPosition(id: $page, anchor: .center)
+    .onChange(of: page) {
+      if let page, !scrubbing { session.current = page }
+    }
+    .onChange(of: session.current) {
+      if page != session.current { page = session.current }
+    }
     .onScrollPhaseChange { _, phase in paging = phase != .idle }
   }
 
@@ -160,36 +167,24 @@ struct PhotoGallery: View {
         .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, 60).frame(maxWidth: .infinity)
         .overlay(alignment: .leading) {
-          Button("Close photo", systemImage: "chevron.backward", action: dismiss)
-            .buttonStyle(.glass).buttonBorderShape(.circle)
+          Button(action: dismiss) {
+            Label("Close photo", systemImage: "chevron.backward")
+              .frame(width: 44, height: 44).contentShape(.circle)
+          }
+            .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityIdentifier("photo-close")
         }
         .padding(.horizontal, 16)
       Spacer()
       if !details {
-        if browser.photos.images.count > 1 || browser.nextOffset != nil {
-          PhotoFilmstrip(session: session, artwork: artwork, scrubbing: $scrubbing)
-        }
-        HStack(spacing: 8) {
-          Group {
-            if let full, full.id == item.id {
-              ShareLink(
-                item: Image(uiImage: full.photo),
-                preview: SharePreview(item.title, image: Image(uiImage: full.photo))
-              ) { Label("Share photo", systemImage: "square.and.arrow.up") }
-            } else {
-              Button("Share photo", systemImage: "square.and.arrow.up") {}.disabled(true)
-            }
+        VStack(spacing: 8) {
+          if browser.photos.images.count > 1 || browser.nextOffset != nil {
+            PhotoFilmstrip(session: session, artwork: artwork, scrubbing: $scrubbing)
           }
-          .frame(width: 48, height: 48).glassEffect()
-          HStack(spacing: 8) {
-            MediaFavoriteButton(item: item, space: session.space)
-            Button { showDetails(true) } label: {
-              Label("Photo information", systemImage: "info.circle").frame(width: 44, height: 44)
-            }.accessibilityIdentifier("photo-info")
-          }.padding(.horizontal, 6).frame(height: 48).glassEffect()
+          actions(item)
         }
         .padding(.bottom, 6)
+        .opacity(max(0, 1 - information * 4))
         .transition(.opacity)
       }
     }
@@ -198,6 +193,29 @@ struct PhotoGallery: View {
     .labelStyle(.iconOnly)
     .buttonStyle(.plain)
     .foregroundStyle(.white)
+  }
+
+  private func actions(_ item: LibraryMedia) -> some View {
+    HStack(spacing: 8) {
+      Group {
+        if let full, full.id == item.id {
+          ShareLink(
+            item: Image(uiImage: full.photo),
+            preview: SharePreview(item.title, image: Image(uiImage: full.photo))
+          ) { Label("Share photo", systemImage: "square.and.arrow.up") }
+        } else {
+          Button("Share photo", systemImage: "square.and.arrow.up") {}.disabled(true)
+        }
+      }
+      .frame(width: 48, height: 48).glassEffect()
+      HStack(spacing: 8) {
+        MediaFavoriteButton(item: item, space: session.space)
+        Button { showDetails(true) } label: {
+          Label("Photo information", systemImage: "info.circle")
+            .frame(width: 44, height: 44).contentShape(.rect)
+        }.accessibilityIdentifier("photo-info")
+      }.padding(.horizontal, 6).frame(height: 48).glassEffect()
+    }
   }
 
   private func showDetails(_ value: Bool) {

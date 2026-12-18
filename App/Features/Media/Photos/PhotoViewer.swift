@@ -65,6 +65,7 @@ struct PhotoViewer: ViewModifier {
     content
       .environment(\.photoViewer, viewer)
       .allowsHitTesting(viewer.session == nil)
+      .accessibilityElement(children: .contain)
       .accessibilityHidden(viewer.session != nil)
       .overlayPreferenceValue(PhotoAnchorKey.self) { source in
         if let session = viewer.session, let artwork {
@@ -72,6 +73,7 @@ struct PhotoViewer: ViewModifier {
             viewer.session = nil
           }
           .onAppear { focus.wrappedValue = false }
+          .accessibilityElement(children: .contain)
           .accessibilityAddTraits(.isModal)
         }
       }

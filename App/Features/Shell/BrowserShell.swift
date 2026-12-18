@@ -110,7 +110,7 @@ struct BrowserShell: View {
         }
         .modifier(PlaybackInset(player: player))
       } else {
-        tabs.modifier(PhotoViewer(artwork: artwork, focus: $headerSearchFocused))
+        tabs
       }
     }
     .playlistActions(store: store)
@@ -184,6 +184,7 @@ struct BrowserShell: View {
         }.accessibilityLabel("Library")
       }
       .tabViewStyle(.tabBarOnly)
+      .modifier(PhotoViewer(artwork: artwork, focus: $headerSearchFocused))
     }
   }
   var body: some View {

@@ -337,7 +337,6 @@ struct MediaPicker: View {
   var mode: MediaMode = .music
   let identity: AnyHashable
   let isCurrent: () -> Bool
-  let search: () -> Void
   let select: (MediaMode) -> Void
   var playerIsHidden: () -> Bool = { false }
   var restorePlayer: () -> Void = {}
@@ -358,9 +357,6 @@ struct MediaPicker: View {
           if isCurrent(), playerIsHidden() { restorePlayer() }
         }
       }
-      Button("Search \(mode.title.lowercased())", systemImage: "magnifyingglass") {
-        if isCurrent() { search() }
-      }.keyboardShortcut("f", modifiers: .command)
     } label: {
       HStack(spacing: 6) {
         Text(mode.title).font(MusicType.identity)

@@ -32,6 +32,8 @@ class NativeWorkflowTests(unittest.TestCase):
                 self.assertEqual(plan(groups(self.ready)), (suite, []))
                 self.assertTrue(set(selected_tests([suite])).issubset(selected_tests(CI_SUITES)))
         self.assertIn("testPasswordSignInWithKeyboardNextAndGo", selected_tests(["accounts"]))
+        self.assertIn("testPairMacRecoversFromRevocationAtLargeType", selected_tests(["accounts"]))
+        self.assertIn("testPlayHereMovesTheSameSongInBothDirections", selected_tests(["accounts"]))
         with patch("tools.ui_ci.changes", return_value=["UITests/AccountTests.swift", "UITests/MediaTests.swift"]):
             self.assertEqual(plan(groups(self.ready)), ("", list(CI_SUITES)))
         self.assertEqual(plan([]), ("", []))

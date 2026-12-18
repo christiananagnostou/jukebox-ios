@@ -297,6 +297,7 @@ final class TransportControlEntryTests: XCTestCase {
     for options in [
       ["--large-text", "--appearance-dark"], ["--paused-album"],
       ["--desktop-fixture"], ["--transfer-fixture"],
+      ["--desktop-fixture", "--desktop-revoked", "--large-text", "--appearance-dark"],
       ["--read-only-mix"], ["--quick-connect-fixture", "--codes-disabled"],
       ["--quick-connect-fixture", "--example-saved-connections"],
       ["--quick-connect-fixture", "--example-saved-connections", "--offline-first-reconnect"],
@@ -316,6 +317,7 @@ final class TransportControlEntryTests: XCTestCase {
     }
     for options in [
       ["--desktop-fixture", "--transfer-fixture"], ["--transfer-fixture", "--saved-account-fixture"],
+      ["--desktop-revoked"], ["--desktop-fixture", "--desktop-revoked", "--saved-account-fixture"],
       ["--example-saved-connections"], ["--offline-first-reconnect"],
       ["--example-saved-connections", "--offline-first-reconnect"],
       ["--quick-connect-fixture", "--offline-first-reconnect"],

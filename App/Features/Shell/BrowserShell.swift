@@ -235,6 +235,7 @@ struct BrowserShell: View {
       case .desktop(let account):
         if store.active?.id == account.id, let desktop = store.desktop {
           DesktopConnectionView(desktop: desktop, store: store)
+            .environment(\.dynamicTypeSize, typeSize)
         }
       }
     }

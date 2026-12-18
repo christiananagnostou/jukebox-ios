@@ -315,11 +315,11 @@ extension JukeboxUITests {
     app.swipeLeft()
     middle.tap()
     XCTAssertTrue(app.staticTexts["Print study"].waitForExistence(timeout: 5))
-    let left = app.buttons["photo-thumb-print"].coordinate(
-      withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    left.press(
-      forDuration: 0.15, thenDragTo: left.withOffset(CGVector(dx: -24, dy: 0)), withVelocity: .fast,
-      thenHoldForDuration: 0.16)
+    let selected = app.buttons["photo-thumb-print"]
+    XCTAssertTrue(selected.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    selected.press(
+      forDuration: 0.15, thenDragTo: app.buttons["photo-thumb-sea"],
+      withVelocity: XCUIGestureVelocity(rawValue: 100), thenHoldForDuration: 0.16)
     XCTAssertTrue(app.staticTexts["Last light"].waitForExistence(timeout: 4))
     let current = app.buttons["photo-thumb-light"]
     XCTAssertTrue(current.waitForExistence(timeout: 5))

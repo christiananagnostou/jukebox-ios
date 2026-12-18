@@ -296,6 +296,7 @@ final class TransportControlEntryTests: XCTestCase {
     let base = ["--fixture", "--muted", "--transport-ui=" + id.uuidString]
     for options in [
       ["--large-text", "--appearance-dark"], ["--paused-album"],
+      ["--desktop-fixture"], ["--transfer-fixture"],
       ["--read-only-mix"], ["--quick-connect-fixture", "--codes-disabled"],
       ["--quick-connect-fixture", "--example-saved-connections"],
       ["--quick-connect-fixture", "--example-saved-connections", "--offline-first-reconnect"],
@@ -314,12 +315,13 @@ final class TransportControlEntryTests: XCTestCase {
       #endif
     }
     for options in [
+      ["--desktop-fixture", "--transfer-fixture"], ["--transfer-fixture", "--saved-account-fixture"],
       ["--example-saved-connections"], ["--offline-first-reconnect"],
       ["--example-saved-connections", "--offline-first-reconnect"],
       ["--quick-connect-fixture", "--offline-first-reconnect"],
     ] {
       if case .rejected = TransportControlLaunch(arguments: base + options) { continue }
-      XCTFail("A reconnect outage requires saved accounts and the isolated Quick Connect service")
+      XCTFail("Unexpected combination of isolated UI scenarios")
     }
   }
   func testLiveAccountCheckStartsWithFreshStorageAndCannotBeCombinedWithFixtures() {

@@ -7,7 +7,13 @@
     func send(_ request: URLRequest) throws -> HTTPReply { throw URLError(.notConnectedToInternet) }
   }
 
-  struct DesktopFixture: HTTPTransport {
+  actor DesktopFixture: HTTPTransport {
+    private let transfers: Bool
+    private var onMac = true
+    private var generation = 1
+    private var request: [String: Any]?
+    init(transfers: Bool = false) { self.transfers = transfers }
+
     static let snapshot = Data("""
       {"status":"paused","revision":1,"sessionId":"one","positionMs":102000,
       "current":{"entryId":"first","title":"Night Ferry","artist":"Mira Sol",
@@ -19,6 +25,9 @@
 
     func send(_ request: URLRequest) throws -> HTTPReply {
       guard request.url?.host == "example.test" else { throw ClientError.invalidServer }
+      if transfers, let url = request.url, url.lastPathComponent != "pair" {
+        return try move(request, operation: url.lastPathComponent)
+      }
       switch request.httpMethod {
       case "POST":
         let data = try JSONEncoder().encode([
@@ -29,6 +38,42 @@
       case "DELETE": return HTTPReply(data: Data(), status: 204)
       default: throw ClientError.invalidResponse
       }
+    }
+
+    private func move(_ call: URLRequest, operation: String) throws -> HTTPReply {
+      let account = ["serverId": "invented-server", "userId": "invented-listener"]
+      let tracks = CatalogFixtures.tracks(CatalogFixtures.album(0))
+      let songs = [tracks[0], tracks[1], tracks[0]]
+      let rows: [[String: Any]] = songs.enumerated().map { index, song in
+        ["entryId": String(index), "title": song.title, "artist": song.artist, "durationMs": 18000,
+          "source": account.merging(["kind": "jellyfin", "itemId": song.id]) { _, v in v }]
+      }
+      let result: [String: Any]
+      if operation == "playback" {
+        let grant: [String: Any] = ["serverId": "invented-server", "userId": "invented-listener",
+          "sessionId": "studio", "revision": 1, "generation": generation]
+        result = ["transfer": grant, "status": onMac ? "playing" : "paused",
+          "sessionId": "studio", "revision": 1, "current": rows[0], "upNext": Array(rows.dropFirst()),
+          "positionMs": 2000, "hasMore": false]
+      } else {
+        guard let data = call.httpBody,
+          let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let id = fields["requestId"] as? String else { throw ClientError.invalidResponse }
+        if operation == "prepare" { request = fields }
+        guard let request, request["requestId"] as? String == id,
+          let direction = request["direction"] as? String, let source = request["source"]
+        else { throw ClientError.invalidResponse }
+        if operation == "commit" {
+          onMac = direction == "toDesktop"
+          generation += 1
+        }
+        result = ["requestId": id, "direction": direction, "source": source,
+          "state": operation == "prepare" ? "prepared" : "committed",
+          "positionMs": fields["positionMs"] as? Int ?? (operation == "prepare" ? 2000 : 2400),
+          "nextItemIds": request["nextItemIds"] as? [String] ?? Array(songs.dropFirst().map(\.id)),
+          "hasMore": false]
+      }
+      return HTTPReply(data: try JSONSerialization.data(withJSONObject: result), status: 200)
     }
   }
 
@@ -197,7 +242,7 @@
   #Preview("Invented catalog — memory only") { CatalogPreview() }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
-    enum Screen { case queue, lyrics, player, modes, photos, home, artist }
+    enum Screen { case queue, lyrics, player, modes, photos, home, artist, devices }
     private let screen: Screen
     private let dock: HorizontalEdge?
     @State private var store: PlayerStore
@@ -214,7 +259,9 @@
 
     var body: some View {
       Group {
-        if screen == .photos || screen == .home, let browser = store.browser {
+        if screen == .devices, let desktop = store.desktop {
+          DesktopConnectionView(desktop: desktop, store: store)
+        } else if screen == .photos || screen == .home, let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDock: dock).tint(MusicUI.tint)
         } else if screen == .artist, let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
@@ -239,9 +286,16 @@
       }
       .task {
         try? await FixtureCatalog.savePausedAlbum(in: storage)
+        let desktop = screen == .devices
+          ? LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture(transfers: true)) : nil
         await store.enterFixture(service: FixtureCatalog(
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-          longAlbum: screen == .photos))
+          longAlbum: screen == .photos), desktop: desktop)
+        if let desktop, let invitation = DesktopInvitation(
+          "jukebox://pair?v=1&origin=https%3A%2F%2Fexample.test#" + String(repeating: "a", count: 64)) {
+          await desktop.restore()
+          await desktop.pair(invitation)
+        }
         if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
         if screen == .artist { await store.browser?.loadLibraries() }
         if screen == .modes {
@@ -450,7 +504,15 @@
   }
   #Preview("Desktop — before pairing") {
     DesktopConnectionView(desktop: LinkedDesktop(
-      account: "preview", vault: MemoryVault(), transport: DisconnectedFixture()))
+      account: "preview", vault: MemoryVault(), transport: DisconnectedFixture()),
+      store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
+        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"))
+  }
+  #Preview("Play Here — paired with a Mac") {
+    QueuePreview(.devices).preferredColorScheme(.dark)
+  }
+  #Preview("Play Here — large text") {
+    QueuePreview(.devices).environment(\.dynamicTypeSize, .accessibility2)
   }
   #Preview("Desktop — paused with a repeated song") {
     let feed = try! JSONDecoder().decode(DesktopPlayback.self, from: DesktopFixture.snapshot)

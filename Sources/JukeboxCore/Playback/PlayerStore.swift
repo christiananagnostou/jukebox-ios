@@ -1098,6 +1098,69 @@ struct PlaybackClock: Sendable {
     let request = playID
     return { [weak self] in self?.playID == request }
   }
+  func transferAnchor() throws -> TransferAnchor {
+    guard let api = service as? any TransferCatalog, !busy, active != nil,
+      seekPresentation == nil, phase != .preparing, restoringQueue == nil,
+      preparation.pendingAlbum == nil else { throw TransferError.changed }
+    let account = epoch, intent = playID, member = queue.membershipRevision
+    let command = playCommandRevision, occurrence = current?.id, quality = queue.quality
+    return TransferAnchor(catalog: api) { [weak self] in
+      guard let self else { return false }
+      return self.ownsCommand(account, intent, occurrence) && self.queue.membershipRevision == member
+        && self.playCommandRevision == command && self.queue.quality == quality && self.seekPresentation == nil
+        && !self.busy && !Task.isCancelled
+    }
+  }
+  func prepareIncoming(_ receipt: TransferReceipt, anchor: TransferAnchor) async throws -> IncomingQueue {
+    let entries = try await anchor.catalog.resolveQueue(receipt)
+    guard anchor.current(), let entry = entries.first, let library = entry.libraryID,
+      let browser, await browser.admitPlaybackLibrary(library), anchor.current()
+    else { throw TransferError.changed }
+    let libraries = Set(entries.compactMap(\.libraryID))
+    let owners = libraries.compactMap { libraryOwner(library: $0) }
+    guard owners.count == libraries.count else { throw TransferError.unavailable }
+    let valid: @MainActor @Sendable () -> Bool = { [weak self] in
+      guard let self, anchor.current() else { return false }
+      return owners.allSatisfy { self.acceptsLibraryOwner($0) }
+    }
+    let source = try await resolveMedia(anchor.catalog, library: library, track: entry.track,
+      quality: queue.quality, isCurrent: valid)
+    guard valid() else { throw TransferError.changed }
+    let prepared = PreparedEntry(entry: entry, source: source)
+    let position = Double(receipt.positionMs) / 1000
+    guard entry.track.duration <= 0 || position < entry.track.duration else { throw TransferError.changed }
+    let audio = try await driver.prebuffer(prepared, position: position)
+    guard valid(), audio.ready() else { throw TransferError.changed }
+    return IncomingQueue(entries: entries, audio: audio, current: valid)
+  }
+  func receiveIncoming(_ prepared: IncomingQueue, positionMs: Int) async throws {
+    let position = Double(positionMs) / 1000
+    guard prepared.current(), prepared.audio.ready(), let first = prepared.entries.first,
+      first.track.duration <= 0 || position < first.track.duration
+    else { throw TransferError.interrupted }
+    repeatMode = .off
+    replaceQueueTarget(entries: prepared.entries, at: 0, canonicalOrder: prepared.entries.map(\.id),
+      shuffle: false, incoming: IncomingPlayback(audio: prepared.audio, position: position))
+    guard current?.id == first.id, let start = preparation.task else { throw TransferError.interrupted }
+    let command = playID
+    await start.value
+    guard playID == command, current?.id == first.id, playbackRequested, phase != .preparing
+    else { throw TransferError.interrupted }
+  }
+  func pauseForTransfer(_ anchor: TransferAnchor) throws -> Int {
+    guard anchor.current(), let id = current?.id, phase == .playing || phase == .paused,
+      observeCurrentForCommand(), anchor.current() else { throw TransferError.changed }
+    if playbackRequested { pause() }
+    guard current?.id == id, phase == .paused, seekPresentation == nil,
+      let milliseconds = transferPosition else { throw TransferError.changed }
+    return milliseconds
+  }
+  var transferPosition: Int? {
+    let time = queue.position
+    guard time.isFinite, time >= 0, time < Double(Int.max / 1000),
+      playbackDuration.map({ time < $0 }) ?? true else { return nil }
+    return Int((time * 1000).rounded())
+  }
   func playSelection(_ selection: PlaybackSelection, startAt index: Int = 0) {
     guard accepts(selection) else { return }
     adoptItems(
@@ -1457,7 +1520,7 @@ struct PlaybackClock: Sendable {
   }
   private func startPlayback(
     replacement: UUID? = nil, position: Double? = nil, diagnostic: DiagnosticContext? = nil,
-    continuingIntent: UUID? = nil
+    continuingIntent: UUID? = nil, incoming: IncomingPlayback? = nil
   ) {
     guard let current = queue.current, let api = service else { return }
     let generation = epoch
@@ -1543,7 +1606,9 @@ struct PlaybackClock: Sendable {
         }
         guard preparationIsCurrent() else { return }
         let admitted: Bool
-        if self?.downloads?.contains(current.track, library: sourceLibrary) == true,
+        if incoming != nil {
+          admitted = true
+        } else if self?.downloads?.contains(current.track, library: sourceLibrary) == true,
           sourceBrowser.libraries.contains(where: { $0.id == sourceLibrary }) {
           admitted = true
         } else {
@@ -1559,17 +1624,26 @@ struct PlaybackClock: Sendable {
           guard let self, preparationIsCurrent() else { return false }
           return self.acceptsLibraryOwner(owner)
         }
-        let negotiated = try await self.resolveMedia(
-          api, library: sourceLibrary, track: current.track, quality: state.quality,
-          isCurrent: mediaIsCurrent)
+        let negotiated: MediaSource
+        if let incoming {
+          negotiated = incoming.audio.source
+        } else {
+          negotiated = try await self.resolveMedia(
+            api, library: sourceLibrary, track: current.track, quality: state.quality,
+            isCurrent: mediaIsCurrent)
+        }
         try Task.checkCancellation()
         guard mediaIsCurrent() else { return }
         let source = try negotiated.starting(at: state.position)
         step = .playbackAudio
         guard self.preparation.handOffToNative() else { return }
         self.nativeDiagnosticOwner = failureOwner
-        try await self.driver.start(
-          [self.prepared(current, source: source, diagnostic: log)], position: state.position)
+        let prepared = self.prepared(current, source: source, diagnostic: log)
+        if let incoming {
+          try await incoming.audio.start(prepared, state.position)
+        } else {
+          try await self.driver.start([prepared], position: state.position)
+        }
         guard mediaIsCurrent() else { return }
         self.persist()
       } catch {
@@ -1667,7 +1741,7 @@ struct PlaybackClock: Sendable {
   private func replaceQueueTarget(
     entries: [QueueEntry]? = nil, at index: Int, diagnostic: DiagnosticContext? = nil,
     action: DiagnosticAction = .selection, canonicalOrder: [UUID]? = nil, shuffle: Bool? = nil,
-    playlistID: String? = nil
+    playlistID: String? = nil, incoming: IncomingPlayback? = nil
   ) {
     cancelAlbumPlay()
     let generation = epoch
@@ -1700,7 +1774,7 @@ struct PlaybackClock: Sendable {
     let request = UUID()
     let replacement = authority(for: target, replacement: request).map {
       PlaybackReplacement(
-        target: target, authority: $0, artwork: cover(target.track, library: target.libraryID),
+        target: target, authority: $0, position: incoming?.position ?? 0, artwork: cover(target.track, library: target.libraryID),
         diagnostic: log?.handoff(scope: .nativeItem))
     }
     let stopped = stopDriver(replacing: replacement)
@@ -1711,7 +1785,7 @@ struct PlaybackClock: Sendable {
     var replacementQueue = queue
     if let entries { replacementQueue.entries = entries }
     replacementQueue.index = index
-    replacementQueue.position = 0
+    replacementQueue.position = incoming?.position ?? 0
     if let canonicalOrder {
       cancelQueueRestoration()
       canonicalQueueOrder = canonicalOrder
@@ -1720,7 +1794,7 @@ struct PlaybackClock: Sendable {
     queue = replacementQueue
     if let shuffle { shuffleEnabled = shuffle }
     persist()
-    startPlayback(replacement: request, diagnostic: log)
+    startPlayback(replacement: request, position: incoming?.position, diagnostic: log, incoming: incoming)
   }
   func previous() {
     if queue.position > 3 {
@@ -1747,6 +1821,7 @@ struct PlaybackClock: Sendable {
   func seek(_ seconds: Double, occurrence: UUID? = nil) {
     guard seconds.isFinite, observeCurrentForCommand() else { return }
     guard occurrence == nil || occurrence == current?.id else { return }
+    playCommandRevision &+= 1
     cancelAlbumPlay()
     let generation = epoch
     let command = playID

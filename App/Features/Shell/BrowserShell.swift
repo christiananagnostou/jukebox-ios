@@ -129,8 +129,7 @@ struct BrowserShell: View {
     .task(id: mode) { if !store.isOffline { await browser.start() } }
   }
   private var shouldReadDesktop: Bool {
-    if case .desktop = shellSheet { return true }
-    return mode == .music && tab == .home && dashboardPath.isEmpty
+    mode == .music && tab == .home && dashboardPath.isEmpty
       && shellSheet == nil && !store.showPlayer && !store.showQueue
   }
   private var tabs: some View {
@@ -240,7 +239,7 @@ struct BrowserShell: View {
         if store.active?.id == account.id { QuickConnectApproval(store: store, account: account) }
       case .desktop(let account):
         if store.active?.id == account.id, let desktop = store.desktop {
-          DesktopConnectionView(desktop: desktop)
+          DesktopConnectionView(desktop: desktop, store: store)
         }
       }
     }

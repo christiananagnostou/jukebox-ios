@@ -341,8 +341,9 @@ import SwiftUI
                 if arguments.contains("--paused-album") {
                   try? await FixtureCatalog.savePausedAlbum(in: storageForAcceptance)
                 }
-                let desktop = arguments.contains("--desktop-fixture")
-                  ? LinkedDesktop(account: "invented", vault: MemoryVault(), transport: DesktopFixture())
+                let moves = arguments.contains("--transfer-fixture")
+                let desktop = arguments.contains("--desktop-fixture") || moves
+                  ? LinkedDesktop(account: "invented", vault: MemoryVault(), transport: DesktopFixture(transfers: moves))
                   : nil
                 await store.enterFixture(service: fixture, desktop: desktop)
               }

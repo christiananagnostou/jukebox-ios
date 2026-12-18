@@ -268,7 +268,7 @@ import UIKit
       }
     }
   }
-  private func rebuildFailedPlayer() {
+  private func replacePlayer(with replacement: AVQueuePlayer = AVQueuePlayer()) {
     let previous = player
     graphID = UUID()
     currentObserver = nil
@@ -280,7 +280,7 @@ import UIKit
     timeObserver = nil
     previous.pause()
     previous.removeAllItems()
-    player = AVQueuePlayer()
+    player = replacement
     installPlayerObservers()
   }
   private func mediaServicesReset() {
@@ -330,6 +330,9 @@ import UIKit
     onRemote?(.pause)
   }
   func start(_ ready: [PreparedEntry], position: Double) async throws {
+    try await start(ready, position: position, buffer: nil)
+  }
+  func start(_ ready: [PreparedEntry], position: Double, buffer: TransferBuffer?) async throws {
     #if DEBUG
       let beforeInsertion = beforeStartInsertionForCheck
       beforeStartInsertionForCheck = nil
@@ -367,37 +370,38 @@ import UIKit
         try await session.activate(owner: request)
       } replacingExpiredPlayer: {
         first.diagnostic?.event(.playback, .init(.audioSession, .reset))
-        rebuildFailedPlayer()
+        replacePlayer()
       }
       guard revision == request, !Task.isCancelled else { return }
-      if player.status == .failed { rebuildFailedPlayer() }
+      if player.status == .failed { replacePlayer() }
       step = .playbackAudio
       installRemoteCommands()
-      if ready.contains(where: { $0.source.usesBridge }) {
+      if let buffer {
+        guard buffer.ready else { throw PlaybackProblem.noSource }
+        replacePlayer(with: buffer.player)
+        mediaBridge = buffer.takeBridge()
+      } else if ready.contains(where: { $0.source.usesBridge }) {
         let bridge = MediaHTTPBridge()
         mediaBridge = bridge
         try await bridge.start()
         guard revision == request, !Task.isCancelled else { return }
       }
-      let prepared = try await bufferedTail(first, position: pendingStartPosition, request: request)
+      let prepared = buffer == nil
+        ? try await bufferedTail(first, position: pendingStartPosition, request: request) : first
       guard revision == request, !Task.isCancelled else { return }
       #if DEBUG
         if let beforeInsertion { await beforeInsertion() }
       #endif
       guard revision == request, !Task.isCancelled else { return }
       let inserted: AVPlayerItem?
+      let payload = try buffer.map { ($0.item, $0.url) } ?? makeItem(prepared)
       #if DEBUG && AUDIO_CLOCK_ACCEPTANCE
         if let measureAudioItem {
-          let payload = try makeItem(prepared)
-          try await measureAudioItem(payload.item, prepared)
+          try await measureAudioItem(payload.0, prepared)
           guard revision == request, !Task.isCancelled else { return }
-          inserted = try appendItem(prepared, prepared: payload)
-        } else {
-          inserted = try appendItem(prepared)
         }
-      #else
-        inserted = try appendItem(prepared)
       #endif
+      inserted = try appendItem(prepared, prepared: payload)
       guard player.currentItem != nil else {
         throw nativeFailure(inserted, step: .playbackItem)
       }
@@ -415,7 +419,7 @@ import UIKit
           preciseEnd = origin + timing.1.seconds
         }
         guard revision == request, player.currentItem === item, !Task.isCancelled else { return }
-        var mustSeek = pendingStartPosition > origin + 0.0001
+        var mustSeek = pendingStartPosition > origin + 0.0001 || (buffer != nil && item.currentTime().seconds > 0)
         while mustSeek {
           let seek = seekRequest
           let completed = await player.seek(
@@ -532,15 +536,19 @@ import UIKit
         diagnostic: ready.diagnostic), prepared: (AVPlayerItem(asset: asset), file))
   }
   private func makeItem(_ ready: PreparedEntry) throws -> (item: AVPlayerItem, url: URL) {
+    try Self.makeItem(ready.source, bridge: mediaBridge, diagnostic: ready.diagnostic)
+  }
+  static func makeItem(_ source: MediaSource, bridge: MediaHTTPBridge?, diagnostic: DiagnosticContext?) throws
+    -> (item: AVPlayerItem, url: URL) {
     let url: URL
-    if ready.source.usesBridge {
-      guard let mediaBridge else { throw ClientError.unavailable }
-      url = try mediaBridge.register(ready.source, diagnostic: ready.diagnostic)
+    if source.usesBridge {
+      guard let bridge else { throw ClientError.unavailable }
+      url = try bridge.register(source, diagnostic: diagnostic)
     } else {
-      url = ready.source.url
+      url = source.url
     }
     let item: AVPlayerItem
-    if ready.source.preferPreciseTiming {
+    if source.preferPreciseTiming {
       let asset = AVURLAsset(
         url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
       item = AVPlayerItem(asset: asset)
@@ -583,7 +591,7 @@ import UIKit
       }
     }
     let request = revision
-    player.insert(item, after: nil)
+    if player.currentItem !== item { player.insert(item, after: nil) }
     guard graphID == graph, revision == request, entries[identity] != nil else {
       throw CancellationError()
     }
@@ -835,7 +843,7 @@ import UIKit
     } else {
       MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
-    if replacingGraph { rebuildFailedPlayer() }
+    if replacingGraph { replacePlayer() }
     if let owner = sessionState.retire() {
       Task { await session.deactivate(owner: owner) }
     }

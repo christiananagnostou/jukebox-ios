@@ -8,7 +8,7 @@ on:
       - 'Sources/JukeboxCore/**'
       - 'Package.swift'
       - 'Tests/JukeboxCoreTests/Fixtures/**'
-      - 'tools/add_source.py'
+      - 'tools/project.py'
       - 'tools/ui_ci.py'
       - 'tools/ui_test.py'
       - 'tools/prepare.py'

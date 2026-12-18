@@ -1222,8 +1222,7 @@ extension StoreTests {
   func testSwitchingPlaylistsWithIdenticalMembershipReplacesTheQueueAndPreservesAlbumMatching()
     async throws
   {
-    let (storage, vault, driver) = memoryStoreContext()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    let (store, _) = memoryPlayer()
     addTeardownBlock { @MainActor in
       await store.logout()
     }

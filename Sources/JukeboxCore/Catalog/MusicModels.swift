@@ -16,7 +16,7 @@ struct MusicProviderLink: Codable, Hashable, Sendable, Identifiable {
   let title: String
   let url: URL
   var id: String { url.absoluteString }
-  init?(title: String, url: URL) {
+  init?(url: URL) {
     guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
       parts.scheme == "https", parts.user == nil, parts.password == nil, parts.port == nil,
       parts.query == nil, parts.fragment == nil, url.absoluteString.utf8.count <= 512
@@ -125,7 +125,7 @@ struct MusicDetails: Codable, Hashable, Sendable {
       labels: (try? c.decodeIfPresent([String].self, forKey: .labels)) ?? [],
       credits: (try? c.decodeIfPresent([MusicRoleCredit].self, forKey: .credits)) ?? [],
       links: ((try? c.decodeIfPresent([MusicProviderLink].self, forKey: .links)) ?? []).compactMap {
-        MusicProviderLink(title: $0.title, url: $0.url)
+        MusicProviderLink(url: $0.url)
       })
   }
 }

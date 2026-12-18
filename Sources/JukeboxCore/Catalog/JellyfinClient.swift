@@ -123,7 +123,7 @@ private struct ItemDTO: Decodable {
     var roleCredits: [MusicRoleCredit] = []
     if decoder.userInfo[musicDetailKey] as? Bool == true {
       links = ((try? c.decodeIfPresent([External].self, forKey: .externalURLs)) ?? []).compactMap {
-        MusicProviderLink(title: "", url: $0.url)
+        MusicProviderLink(url: $0.url)
       }
       let providers = (try? c.decodeIfPresent([String: String].self, forKey: .providerIDs)) ?? [:]
       for (key, path) in [
@@ -133,7 +133,7 @@ private struct ItemDTO: Decodable {
         if let value = providers[key], let id = UUID(uuidString: value),
           let url = URL(
             string: "https://musicbrainz.org/" + path + "/" + id.uuidString.lowercased()),
-          let link = MusicProviderLink(title: "", url: url)
+          let link = MusicProviderLink(url: url)
         {
           links.append(link)
         }
@@ -336,11 +336,10 @@ actor JellyfinClient {
   }
   static func login(
     server: ServerAddress, username: String, password: String, deviceID: String,
-    transport: any HTTPTransport = LiveHTTP(),
-    allowedFamilies: Set<String> = ServerCompatibility.verifiedFamilies
+    transport: any HTTPTransport = LiveHTTP()
   ) async throws -> (Connection, String) {
     try await JellyfinAuthentication(
-      server: server, deviceID: deviceID, transport: transport, allowedFamilies: allowedFamilies
+      server: server, deviceID: deviceID, transport: transport
     ).password(username: username, password: password)
   }
   static func authorization(device: String) -> String {
@@ -992,7 +991,7 @@ extension JellyfinClient: MusicCatalogServing {
     return value
   }
   private func playlistPages<Row: Decodable & Sendable>(
-    _ type: Row.Type, path: String, query: [URLQueryItem], read: PlaylistRead, limit: Int = 200,
+    path: String, query: [URLQueryItem] = [], read: PlaylistRead, limit: Int = 200,
     primaryImages: Bool = false, maximum: Int = 100_000,
     project: ((Data, [Row]) async throws -> [Row])? = nil
   ) async throws -> [Row] {
@@ -1055,7 +1054,7 @@ extension JellyfinClient: MusicCatalogServing {
     var seen = Set<String>()
     var previousPages: [MusicPlaylist] = []
     return try await playlistPages(
-      PlaylistSummaryDTO.self, path: "Items", query: query, read: read, primaryImages: id == nil,
+      path: "Items", query: query, read: read, primaryImages: id == nil,
       maximum: MusicPlaylistSnapshot.indexLimit
     ) { data, page in
       for row in page {
@@ -1118,9 +1117,9 @@ extension JellyfinClient: MusicCatalogServing {
     } catch let error as URLError where error.code == .dataLengthExceedsMaximum { return nil }
   }
   private func pagedPlaylist(_ id: String, read: PlaylistRead) async throws -> [String?] {
-    try await playlistPages(
-      PlaylistEntryDTO.self, path: "Playlists/" + id + "/Items", query: [], read: read, limit: 500
-    ).map { $0.trackID.map(playlistTrackKey) }
+    let entries: [PlaylistEntryDTO] = try await playlistPages(
+      path: "Playlists/" + id + "/Items", read: read, limit: 500)
+    return entries.map { $0.trackID.map(playlistTrackKey) }
   }
   private func playlistReferences(_ id: String, read: PlaylistRead) async throws -> [String?] {
     if let ids = try await compactPlaylist(id, read: read) { return ids }
@@ -1702,8 +1701,8 @@ extension JellyfinClient: MusicPlaylistEditing {
     else { throw PlaylistEditError.readOnly }
     let path = "Playlists/" + id
     guard try await canEditPlaylist(id, read: read) else { throw PlaylistEditError.readOnly }
-    let entries = try await playlistPages(
-      PlaylistEditEntry.self, path: path + "/Items", query: [], read: read, limit: 500)
+    let entries: [PlaylistEditEntry] = try await playlistPages(
+      path: path + "/Items", read: read, limit: 500)
     let order = try await verifiedPlaylistOrder(id, candidate: candidate, read: read)
     guard entries.elementsEqual(order, by: { $0.track == $1 }) else {
       throw PlaylistEditError.limitedToLibrary

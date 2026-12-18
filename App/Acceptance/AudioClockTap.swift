@@ -141,13 +141,11 @@
 
     var dropped: UInt64 { state.droppedCount.load(ordering: .relaxed) }
     var partial: UInt64 { state.partialCount.load(ordering: .relaxed) }
-    var inputSampleRate: Int32 { state.inputRate.load(ordering: .relaxed) }
     var inputChannels: Int32 { state.inputChannels.load(ordering: .relaxed) }
     var conversionMode: Int32 { state.conversionMode.load(ordering: .relaxed) }
     var processCallbacks: UInt64 { state.callbackCount.load(ordering: .relaxed) }
     var formatStatus: Int32 { state.status.load(ordering: .relaxed) }
     var sourceStatus: Int32 { state.sourceStatus.load(ordering: .relaxed) }
-    var discontinuities: UInt64 { state.discontinuityCount.load(ordering: .relaxed) }
 
     func invalidate() { state.active.store(false, ordering: .releasing) }
 
@@ -240,11 +238,9 @@
     let processing = Atomic<Bool>(false)
     let droppedCount = Atomic<UInt64>(0)
     let partialCount = Atomic<UInt64>(0)
-    let inputRate = Atomic<Int32>(0)
     let inputChannels = Atomic<Int32>(0)
     let conversionMode = Atomic<Int32>(0)
     let callbackCount = Atomic<UInt64>(0)
-    let discontinuityCount = Atomic<UInt64>(0)
     let status = Atomic<Int32>(0)
     let sourceStatus = Atomic<Int32>(0)
     private let writeIndex = Atomic<UInt64>(0)
@@ -287,7 +283,6 @@
       resetSequence()
       encoding = .unsupported
       conversionMode.store(0, ordering: .relaxed)
-      inputRate.store(0, ordering: .relaxed)
       inputChannels.store(0, ordering: .relaxed)
       status.store(2, ordering: .relaxed)
       guard format.mFormatID == kAudioFormatLinearPCM,
@@ -325,7 +320,6 @@
         encoding = .unsupported
         return
       }
-      inputRate.store(Int32(sourceRate.rounded()), ordering: .relaxed)
       inputChannels.store(Int32(channels), ordering: .relaxed)
       let resampled = abs(sourceRate - Self.sampleRate) > 0.001
       conversionMode.store(
@@ -401,10 +395,7 @@
       let isNewStream =
         (flags & MTAudioProcessingTapFlags(kMTAudioProcessingTapFlag_StartOfStream)) != 0
       let gap = expectedStart.map { abs(start - $0) > 0.030 } ?? false
-      if isNewStream || gap {
-        discontinuityCount.wrappingAdd(1, ordering: .relaxed)
-        resetSequence()
-      }
+      if isNewStream || gap { resetSequence() }
       let sampleStart = expectedStart ?? start
       sawTimedBuffer = true
       for frame in 0..<frames {
@@ -435,7 +426,6 @@
     private func appendInput(_ value: Double, at time: Double) {
       if let old = sourcePrevious {
         guard time > sourcePreviousTime else {
-          discontinuityCount.wrappingAdd(1, ordering: .relaxed)
           resetSequence()
           appendFirst(value, at: time)
           return

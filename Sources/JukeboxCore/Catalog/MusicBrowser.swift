@@ -81,27 +81,18 @@ import Observation
   private(set) var yearsError = false
   @ObservationIgnored private var yearsRequest = UUID()
   @ObservationIgnored private var yearsTask: Task<Void, Never>?
-  var releaseYearBounds: ClosedRange<Int>? {
+  var releaseYears: CatalogYearFacet? {
     guard !isSearch, category != .artists, metadataIsCurrent,
       let acceptedYears, acceptedYears.scope == scope,
       acceptedYears.library == authorizedLibrary
     else { return nil }
-    return acceptedYears.value.bounds
-  }
-  var releaseYearValues: [Int] {
-    releaseYearsLoaded ? acceptedYears?.value.values ?? [] : []
-  }
-  var releaseYearsLoaded: Bool {
-    guard !isSearch, category != .artists, metadataIsCurrent,
-      let acceptedYears
-    else { return false }
-    return acceptedYears.scope == scope && acceptedYears.library == authorizedLibrary
+    return acceptedYears.value
   }
   func loadYears(scope expected: UUID, force: Bool = false) {
     guard scope == expected, ownerIsCurrent(), !isSearch, category != .artists,
       let service, let library = authorizedLibrary
     else { return }
-    if !force && (releaseYearsLoaded || yearsLoading) { return }
+    if !force && (releaseYears != nil || yearsLoading) { return }
     yearsTask?.cancel()
     let token = UUID()
     yearsRequest = token
@@ -1390,18 +1381,6 @@ import Observation
     }
     for child in scopedChildren { child.browser?.favoriteChanged(library: library) }
   }
-  func artistItems(_ artist: MusicItem, category: MusicCategory = .albums, offset: Int) async throws
-    -> [MusicItem]
-  {
-    guard ownerIsCurrent(), let service, let libraryID = authorizedLibrary else {
-      throw CancellationError()
-    }
-    let owner = scope
-    let items = try await service.catalog(
-      CatalogQuery(library: libraryID, category: category, offset: offset, artist: artist.id))
-    guard scope == owner, !Task.isCancelled else { throw CancellationError() }
-    return items
-  }
   func loadArtistMetadata(_ artist: MusicItem) async {
     guard ownerIsCurrent(), let service, let libraryID = authorizedLibrary,
       artist.kind == "MusicArtist", artistID == artist.id
@@ -1465,23 +1444,6 @@ import Observation
     child.authorizationFailed = { [weak self] reason in _ = self?.rejectAuthorization(reason) }
     if !search { child.loadListing() }
     return child
-  }
-  func relatedArtist(_ artist: MusicItem) async throws -> MusicItem {
-    guard let service else { throw CancellationError() }
-    let owner = scope
-    for root in libraries {
-      let albums = try await service.catalog(CatalogQuery(library: root.id, artist: artist.id))
-      let songs =
-        albums.isEmpty
-        ? try await service.catalog(
-          CatalogQuery(library: root.id, category: .songs, artist: artist.id)) : []
-      guard scope == owner, !Task.isCancelled else { throw CancellationError() }
-      if !albums.isEmpty || !songs.isEmpty {
-        selectLibrary(root.id)
-        return artist
-      }
-    }
-    throw ClientError.forbidden
   }
   func relatedAlbum(_ track: MusicItem) async throws -> MusicItem? {
     guard let service, let id = track.albumID else { return nil }

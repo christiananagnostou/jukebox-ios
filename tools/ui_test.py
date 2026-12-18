@@ -10,7 +10,7 @@ import sys
 import time
 from uuid import UUID, uuid4
 
-from tools.add_source import ROOT
+from tools.project import ROOT, check_build
 
 
 HEADER_MENUS = "testRootHeaderNativeEdgesAndMenus"
@@ -261,6 +261,7 @@ def main():
         if args.build_only:
             xcode(["build-for-testing", *settings, "-destination", "generic/platform=iOS Simulator",
                    f"ARCHS={platform.machine()}"])
+            check_build(derived)
             return
         command = ["test", *settings]
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]

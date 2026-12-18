@@ -84,6 +84,8 @@ For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fi
 
 For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
 
+Xcode tracks `App`, `Sources/JukeboxCore` and `UITests` as folders. Add or move Swift files directly in those folders. The simulator build checks both compiler file lists against the files on disk.
+
 Run these commands from the repository root on a Mac. No phone or server account is needed.
 
 | What to check | Command |
@@ -93,7 +95,7 @@ Run these commands from the repository root on a Mac. No phone or server account
 | One simulator journey | `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume` |
 | List selectable simulator cases | `python3 -B -m tools.ui_test --list` |
 | Full CI simulator selection | `python3 -B -m tools.ui_test opening library media player` |
-| Repository checks | `python3 -B -m unittest discover -s tools/tests`, `python3 -B -m tools.add_source --check`, `python3 -B -m tools.app_transport` and `python3 -B -m tools.comments` |
+| Repository checks | `python3 -B -m unittest discover -s tools/tests`, `python3 -B -m tools.project`, `python3 -B -m tools.app_transport` and `python3 -B -m tools.comments` |
 
 Core uses incremental SwiftPM builds and runs long playback checks in separate processes. Use `swift test` for a conventional serial run. Both Python runners accept `--jobs 1` to limit compilation and keep Core test processes serial. Pass `--simulator UUID` to target a specific iPhone simulator. Live-account, hardware, Settings and iPad checks require their own setup.
 

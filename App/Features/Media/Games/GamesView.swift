@@ -107,7 +107,7 @@ import UniformTypeIdentifiers
 }
 
 struct GamesView: View {
-  @Bindable var model: GameCollection
+  let model: GameCollection
   let page: MediaTab
   let access: CatalogSnapshotAccess?
   var sample = false

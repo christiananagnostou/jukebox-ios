@@ -5,11 +5,7 @@ import XCTest
 extension JukeboxUITests {
   @MainActor func testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = [
-      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--download-library",
-    ]
-    app.launch()
+    let app = launchFixture(transportArgument, "--download-library")
     defer { app.terminate() }
     func tap(_ identifier: String) {
       let button = app.buttons[identifier].firstMatch
@@ -88,7 +84,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let morning = app.descendants(matching: .any)["playlist-fixture-playlist-morning"].firstMatch
@@ -145,7 +141,7 @@ extension JukeboxUITests {
   }
 
   @MainActor private func verifyLongPlaylist(dark: Bool) throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: dark)
+    let app = launchPlaybackFixture(longAlbum: true, dark: dark)
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let card = app.buttons["playlist-fixture-playlist-long"]
@@ -208,7 +204,7 @@ extension JukeboxUITests {
   }
   @MainActor func testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     app.launchArguments = slowCatalogArguments
     app.launch()
     defer { app.terminate() }
@@ -241,12 +237,7 @@ extension JukeboxUITests {
 
   @MainActor func testReadOnlyPlaylistOpensEditableCopyWithOriginalOrderAndRepeats() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = [
-      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString,
-      "--read-only-mix",
-    ]
-    app.launch()
+    let app = launchFixture(transportArgument, "--read-only-mix")
     defer { app.terminate() }
     let library = app.tabBars.buttons["Library"]
     XCTAssertTrue(library.waitForExistence(timeout: 8))
@@ -302,7 +293,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPlaylistCreateAddRenameAndDelete() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     app.buttons["playlist-create"].tap()
@@ -365,7 +356,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPlaylistCoverSharingAndRepeatedEntryEdit() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let card = app.buttons["playlist-fixture-playlist-morning"]
@@ -507,9 +498,9 @@ extension JukeboxUITests {
     let origin = try DownloadOrigin()
     defer { origin.stop() }
     wait(for: [origin.listening], timeout: 5)
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     app.launchArguments = [
-      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--download-library",
+      "--fixture", "--muted", transportArgument, "--download-library",
     ]
     app.launchEnvironment["JUKEBOX_DOWNLOAD_PORT"] = String(try XCTUnwrap(origin.port))
     app.launch()

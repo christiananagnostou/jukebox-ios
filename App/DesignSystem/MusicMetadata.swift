@@ -108,10 +108,9 @@ struct MusicDetailsDisclosure: View {
   var kind = "MusicAlbum"
   var facts: [MusicFact] = []
   var isCurrent: () -> Bool = { true }
-  @State private var expanded = false
   var body: some View {
     if !facts.isEmpty || details?.hasContent(for: kind) == true {
-      DisclosureGroup(isExpanded: $expanded) {
+      DisclosureGroup {
         MusicMetadataContent(details: details, kind: kind, facts: facts, isCurrent: isCurrent)
       } label: {
         Text(title).font(MusicType.control)

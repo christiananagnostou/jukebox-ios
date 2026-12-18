@@ -3,7 +3,7 @@ import XCTest
 
 extension JukeboxUITests {
   @MainActor func testAlbumPlayerQueue() throws {
-    let app = launchMutedPlaylistFixture(slow: true)
+    let app = launchPlaybackFixture(slow: true)
     let open = app.buttons["Open The quiet hours"]
     XCTAssertTrue(open.waitForExistence(timeout: 8))
     capture("library", app: app)
@@ -42,7 +42,7 @@ extension JukeboxUITests {
     capture("queue", app: app)
   }
   @MainActor func testQueueSearchShowsOneMatchAndReturnsToCurrentSong() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openSearch(app)
     app.textFields["global-search-field"].typeText("After the last train\n")
     app.buttons["search-filter-Albums"].tap()
@@ -86,7 +86,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testLyricsFollowAndBrowseIndependently() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.waitForExistence(timeout: 10))
     album.tap()
@@ -130,11 +130,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testFocusPlayerConditionalLyricsArtistShelfAndQueue() throws {
-    continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
-    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
-    app.launch()
+    let app = launchPlaybackFixture()
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.waitForExistence(timeout: 8))
     album.tap()

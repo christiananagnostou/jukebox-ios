@@ -1,6 +1,19 @@
 import Foundation
 import Observation
 
+struct PlaybackClock: Sendable {
+  var preparationTimeout: Duration = .seconds(15)
+  var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  var now: @Sendable () -> Date = { Date() }
+  var sleepUntil: @Sendable (Date) async throws -> Void = { deadline in
+    while deadline.timeIntervalSinceNow > 0 {
+      try await Task.sleep(for: .seconds(deadline.timeIntervalSinceNow))
+    }
+  }
+
+  func waitForPreparationTimeout() async throws { try await sleep(preparationTimeout) }
+}
+
 @MainActor @Observable final class PlayerStore {
   private(set) var connections: [Connection] = []
   private(set) var session = AccountSession.opening
@@ -63,8 +76,7 @@ import Observation
   private(set) var sleepTimerDeadline: Date?
   @ObservationIgnored private var sleepTimerID = UUID()
   @ObservationIgnored private var sleepTimerTask: Task<Void, Never>?
-  @ObservationIgnored private let now: @Sendable () -> Date
-  @ObservationIgnored private let sleepUntil: @Sendable (Date) async throws -> Void
+  private let clock: PlaybackClock
   private(set) var nativeDuration: Double?
   private(set) var sourceDuration: Double?
   private(set) var seekableEnd: Double?
@@ -138,10 +150,7 @@ import Observation
   private let vault: any TokenVault
   private let driver: any PlaybackDriving
   private let deviceID: String
-  private let allowedFamilies: Set<String>
   private let authenticationTransport: any HTTPTransport
-  private let preparationTimeout: Duration
-  private let preparationSleep: @Sendable (Duration) async throws -> Void
   private let factory: @Sendable (Connection, String) throws -> any MusicCatalogServing
   private var service: (any MusicCatalogServing)?
   private(set) var downloads: MusicDownloads?
@@ -200,17 +209,7 @@ import Observation
   private var lastSavedSecond = -1
   init(
     storage: LibraryStorage, vault: any TokenVault, driver: any PlaybackDriving, deviceID: String,
-    allowedFamilies: Set<String> = ServerCompatibility.verifiedFamilies,
-    preparationTimeout: Duration = .seconds(15),
-    preparationSleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    }, diagnostics: DiagnosticSession = .disabled,
-    now: @escaping @Sendable () -> Date = { Date() },
-    sleepUntil: @escaping @Sendable (Date) async throws -> Void = { deadline in
-      while deadline.timeIntervalSinceNow > 0 {
-        try await Task.sleep(for: .seconds(deadline.timeIntervalSinceNow))
-      }
-    },
+    clock: PlaybackClock = .init(), diagnostics: DiagnosticSession = .disabled,
     authenticationTransport: any HTTPTransport = LiveHTTP(),
     prepareCover: @escaping @Sendable (Data) async -> Data? = { $0 },
     artworkTone: @escaping @Sendable (Data) async -> ArtworkTone? = { _ in nil },
@@ -218,8 +217,7 @@ import Observation
       try JellyfinClient(connection: $0, token: $1, deviceID: "jukebox")
     }
   ) {
-    self.now = now
-    self.sleepUntil = sleepUntil
+    self.clock = clock
     self.artworkTone = artworkTone
     self.prepareCover = prepareCover
     self.diagnostics = diagnostics
@@ -227,10 +225,7 @@ import Observation
     self.vault = vault
     self.driver = driver
     self.deviceID = deviceID
-    self.allowedFamilies = allowedFamilies
     self.authenticationTransport = authenticationTransport
-    self.preparationTimeout = preparationTimeout
-    self.preparationSleep = preparationSleep
     self.factory = factory
     driver.onEvent = { [weak self] event in self?.receive(event) }
   }
@@ -392,9 +387,7 @@ import Observation
     }
   }
   private func authentication(for server: ServerAddress) -> JellyfinAuthentication {
-    JellyfinAuthentication(
-      server: server, deviceID: deviceID, transport: authenticationTransport,
-      allowedFamilies: allowedFamilies)
+    JellyfinAuthentication(server: server, deviceID: deviceID, transport: authenticationTransport)
   }
   func serverInfo(for connection: Connection) async throws -> JellyfinServerInfo {
     let generation = epoch
@@ -1234,16 +1227,16 @@ import Observation
     }
     guard current != nil, [15, 30, 60].contains(minutes) else { return nil }
     cancelSleepTimer()
-    let deadline = now().addingTimeInterval(Double(minutes) * 60)
+    let deadline = clock.now().addingTimeInterval(Double(minutes) * 60)
     let request = UUID()
     let account = epoch
-    let wait = sleepUntil
+    let wait = clock.sleepUntil
     sleepTimerID = request
     sleepTimerDeadline = deadline
     sleepTimerTask = Task { [weak self] in
       do { try await wait(deadline) } catch { return }
       guard let self, !Task.isCancelled, self.active != nil, self.epoch == account,
-        self.sleepTimerID == request, self.sleepTimerDeadline == deadline, self.now() >= deadline
+        self.sleepTimerID == request, self.sleepTimerDeadline == deadline, self.clock.now() >= deadline
       else { return }
       self.sleepTimerDeadline = nil
       self.sleepTimerTask = nil
@@ -1253,7 +1246,7 @@ import Observation
     return sleepTimerTask
   }
   private func consumeElapsedSleepTimer() {
-    if let deadline = sleepTimerDeadline, now() >= deadline { cancelSleepTimer() }
+    if let deadline = sleepTimerDeadline, clock.now() >= deadline { cancelSleepTimer() }
   }
   private func cancelSleepTimer() {
     sleepTimerID = UUID()
@@ -1496,8 +1489,8 @@ import Observation
     guard ownsCommand(generation, request, current.id), playbackRequested else { return }
     let failureOwner = diagnosticOwner
     log?.event(.playback, .init(.source, .preparing))
-    let deadline = Task { [weak self, preparationSleep, preparationTimeout] in
-      do { try await preparationSleep(preparationTimeout) } catch { return }
+    let deadline = Task { [weak self, clock] in
+      do { try await clock.waitForPreparationTimeout() } catch { return }
       guard let self, !Task.isCancelled, self.ownsCommand(generation, request, current.id),
         self.playbackRequested
       else { return }

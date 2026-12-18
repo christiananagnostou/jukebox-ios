@@ -15,6 +15,37 @@
       let expectedOriginalSHA256: String
     }
     struct CheckFailure: Error { let step: String }
+
+    static func recordPlaybackFailure(
+      _ report: inout [String: Any], store: PlayerStore, native: NativePlayer
+    ) {
+      let readout = native.queueReadout
+      report["failure_phase"] =
+        switch store.phase {
+        case .paused: 0
+        case .preparing: 1
+        case .playing: 2
+        case .waiting: 3
+        case .failed: 4
+        }
+      report["failure_native_code"] = store.lastPlaybackFailure?.detail.code ?? 0
+      report["failure_native_clock"] = readout.seconds.isFinite ? readout.seconds : -1
+      report["failure_model_clock"] = store.queue.position
+      report["failure_requested"] = store.playbackRequested
+      report["failure_native_queued_count"] = readout.queued.count
+      report["failure_native_ready_count"] = readout.ready.count
+    }
+
+    static func publishReport(
+      _ report: [String: Any], named filename: String, to publish: (([String: Any]) -> Void)?
+    ) {
+      if let publish { return publish(report) }
+      let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+      if let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]) {
+        try? data.write(to: documents.appendingPathComponent(filename), options: .atomic)
+      }
+    }
+
     static func readyBrowser(store: PlayerStore) async throws -> MusicBrowser {
       guard let browser = store.browser, store.active != nil else {
         throw CheckFailure(step: "fixture-browser-missing")

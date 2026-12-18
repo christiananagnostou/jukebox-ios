@@ -196,7 +196,7 @@
             NavigationStack {
               ArtistDetailView(
                 store: store, parent: browser, artist: CatalogFixtures.artist(0),
-                canvas: canvas.frame(in: .global), open: { _, _, _ in }, browse: { _, _ in },
+                canvas: canvas.frame(in: .global), open: { _, _, _ in }, page: .profile { _, _ in },
                 shellSheet: .constant(nil), isCurrent: { true }, search: { _, _, _ in })
                 .modifier(MusicNavigationChrome(glass: true))
             }

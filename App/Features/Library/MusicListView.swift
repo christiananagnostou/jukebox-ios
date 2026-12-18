@@ -1,11 +1,11 @@
 import SwiftUI
 
 struct MusicListView: View {
-  @Bindable var store: PlayerStore
-  @Bindable var browser: MusicBrowser
+  let store: PlayerStore
+  let browser: MusicBrowser
   let open: (MusicItem, Namespace.ID?) -> Void
-  var title = "Music"
-  var artist = false
+  var artistTitle: String? = nil
+  private var artist: Bool { artistTitle != nil }
   let libraryBounds: CGRect
   var openPlaylist: ((MusicPlaylist, UUID) -> Void)? = nil
   let search: (String, MusicCategory) -> Void
@@ -76,7 +76,7 @@ struct MusicListView: View {
       }
     }
     .background(MusicUI.canvas)
-    .navigationTitle(artist ? title : "").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle(artistTitle ?? "").navigationBarTitleDisplayMode(.inline)
     .task(id: artist && browser.category == .albums ? browser.scope : nil) {
       if artist, browser.category == .albums, browser.appearancePage == nil {
         await browser.loadAppearances()
@@ -176,44 +176,37 @@ struct MusicListView: View {
       }
     } row: { item, bindingIsCurrent in
       let actionsAreCurrent = { bindingIsCurrent() && current() }
-      if layout == .grid {
-        if category == .artists {
-          Button {
-            if actionsAreCurrent() { openItem(item) }
-          } label: {
+      let action = CatalogAction(isCurrent: actionsAreCurrent)
+      switch category {
+      case .songs:
+        let song = CatalogSong(
+          store: store, track: item, selection: store.playbackSelection([item], library: browser.authorizedLibrary),
+          action: action, open: openItem, find: search)
+        if layout == .grid { CatalogSongCard(song: song) } else { CatalogSongRow(song: song) }
+      case .albums:
+        if layout == .grid {
+          AlbumCard(
+            store: store, album: item, browser: browser,
+            artwork: artwork, open: open, isCurrent: actionsAreCurrent)
+        } else {
+          CatalogAlbumRow(
+            store: store, album: item, browser: browser, artwork: artwork, action: action, open: open)
+        }
+      case .artists:
+        let show = { if actionsAreCurrent() { openItem(item) } }
+        let origin = store.playbackOrigin(library: browser.authorizedLibrary)
+        if layout == .grid {
+          Button(action: show) {
             VStack(alignment: .leading, spacing: 8) {
-              CatalogCover(
-                store: store, item: item,
-                origin: store.playbackOrigin(library: browser.authorizedLibrary))
+              CatalogCover(store: store, item: item, origin: origin)
               MusicOverflowText(text: item.title, context: .artist(item.id))
                 .font(MusicType.primary.weight(.medium)).foregroundStyle(.primary)
             }.frame(maxWidth: .infinity, alignment: .leading)
           }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open artist " + item.title)
             .accessibilityIdentifier("artist-" + item.id)
-        } else if category == .songs {
-          CatalogSongCard(
-            store: store, track: item, open: openItem, find: search,
-            selection: store.playbackSelection([item], library: browser.authorizedLibrary),
-            actionsAreCurrent: actionsAreCurrent)
         } else {
-          AlbumCard(
-            store: store, album: item, browser: browser,
-            artwork: artwork, open: open, isCurrent: actionsAreCurrent)
+          CatalogArtistRow(store: store, artist: item, origin: origin, open: show)
         }
-      } else if category == .artists {
-        CatalogArtistRow(
-          store: store, artist: item,
-          origin: store.playbackOrigin(library: browser.authorizedLibrary),
-          open: { if actionsAreCurrent() { openItem(item) } })
-      } else if category == .albums {
-        CatalogAlbumRow(
-          store: store, album: item, browser: browser, artwork: artwork,
-          isCurrent: actionsAreCurrent, open: open)
-      } else {
-        CatalogSongRow(
-          store: store, track: item, open: openItem, find: search,
-          selection: store.playbackSelection([item], library: browser.authorizedLibrary),
-          actionsAreCurrent: actionsAreCurrent)
       }
     }.revealAfterLoading(
       waiting: browser.window.items.isEmpty && (browser.window.loading || browser.loadingLibraries),

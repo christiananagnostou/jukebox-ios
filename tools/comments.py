@@ -14,7 +14,7 @@ import tempfile
 import tokenize
 from xml.parsers import expat
 
-from tools.add_source import ROOT
+from tools.project import ROOT
 
 
 def git(*args, root=ROOT):

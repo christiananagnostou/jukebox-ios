@@ -41,7 +41,7 @@ extension JukeboxUITests {
 
   @MainActor func testDismissAndRestoreMiniPlayerAcrossMedia() throws {
     continueAfterFailure = false
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     loadPausedFixtureAlbum(app)
     openCollection("Movies", app: app)
     let mini = app.buttons["Open now playing"].firstMatch
@@ -97,7 +97,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testMiniPlayerParksOnEitherSideAndKeepsItsSong() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     loadPausedFixtureAlbum(app)
     openCollection("Photos", app: app)
     let all = app.buttons["photo-show-all"]
@@ -152,7 +152,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testMovieStartsAndReturnsToMusic() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     loadPausedFixtureAlbum(app)
     openCollection("Movies", app: app)
     let movie = app.buttons["media-item-tide"]
@@ -183,7 +183,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPhotoDashboardPinsFoldersAndOffersAnExplicitImport() async throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Photos", app: app)
     let add = app.buttons["photo-add"]
     XCTAssertTrue(add.waitForExistence(timeout: 6))
@@ -248,7 +248,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPhotoPagingAndGamesFolderChoice() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     loadPausedFixtureAlbum(app)
     let mini = app.buttons["Open now playing"].firstMatch
     let song = try XCTUnwrap(mini.value as? String)
@@ -380,7 +380,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPDFReaderFollowsPageNavigation() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    let app = launchPlaybackFixture(longAlbum: true, dark: false)
     loadPausedFixtureAlbum(app)
     openCollection("Books", app: app)
     let book = app.buttons["media-item-coast"]
@@ -428,7 +428,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testAudiobookPauseSkipAndResume() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    let app = launchPlaybackFixture(longAlbum: true, dark: false)
     openCollection("Books", app: app)
     let recording = app.buttons["media-item-sound"]
     XCTAssertTrue(recording.waitForExistence(timeout: 4))
@@ -485,7 +485,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches() async throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Movies", app: app)
     let title = app.buttons["media-item-tide"]
     XCTAssertTrue(title.waitForExistence(timeout: 5))
@@ -548,7 +548,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testMediaOverviewNarrowsLibraryAndChangesFavorite() throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: false)
+    let app = launchPlaybackFixture(longAlbum: true, dark: false)
     openCollection("Movies", app: app)
     app.tabBars.buttons["Library"].tap()
     chooseMediaLayout("Years and genres", in: app)
@@ -592,7 +592,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testGameCollectionHasSeparateSearchAndFormatViews() async throws {
-    let app = launchMutedPlaylistFixture(longAlbum: true, dark: true)
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Games", app: app)
     let sample = app.buttons["games-sample"]
     XCTAssertTrue(sample.waitForExistence(timeout: 4))

@@ -567,15 +567,15 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertEqual(sampled4, 1, "Stale entry rejected before provider access")
     await api.releaseFacet(.success(try CatalogYearFacet([1900])))
     browser.loadYears(scope: browser.scope)
-    try await settle { browser.releaseYearsLoaded }
-    XCTAssertEqual(browser.releaseYearBounds, 2010...2010)
+    try await settle { browser.releaseYears != nil }
+    XCTAssertEqual(browser.releaseYears?.bounds, 2010...2010)
     var options = browser.options
     options.favoritesOnly = true
     options.years = CatalogYearRange(lower: 1800, upper: 1900)!
     browser.selectOptions(options)
     browser.loadYears(scope: browser.scope)
     XCTAssertEqual(
-      browser.releaseYearBounds, 2010...2010,
+      browser.releaseYears?.bounds, 2010...2010,
       "Stable whole-library bounds, not favorite/range subset")
     let calls = await api.yearRequests.count
     browser.selectCategory(.artists)
@@ -589,11 +589,11 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertEqual(browser.options.years, options.years)
     browser.selectLibrary("empty")
     browser.loadYears(scope: browser.scope)
-    try await settle { browser.releaseYearsLoaded }
-    XCTAssertNil(browser.releaseYearBounds)
+    try await settle { browser.releaseYears != nil }
+    XCTAssertNil(browser.releaseYears?.bounds)
     XCTAssertEqual(browser.options.years, options.years)
     browser.retire()
-    XCTAssertNil(browser.releaseYearBounds)
+    XCTAssertNil(browser.releaseYears?.bounds)
     browser.loadYears(scope: initial)
     let sampled6 = await api.yearRequests.count
     XCTAssertEqual(sampled6, calls + 1)

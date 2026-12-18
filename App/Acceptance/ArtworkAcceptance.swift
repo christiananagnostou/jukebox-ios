@@ -598,35 +598,12 @@
         report["finished"] = true
       } catch {
         report["failure"] = (error as? CheckFailure)?.step ?? "unexpected-artwork-error"
-        report["failure_phase"] =
-          switch store.phase {
-          case .paused: 0
-          case .preparing: 1
-          case .playing: 2
-          case .waiting: 3
-          case .failed: 4
-          }
-        report["failure_native_code"] = store.lastPlaybackFailure?.detail.code ?? 0
-        let nativeClock = native.queueReadout.seconds
-        report["failure_native_clock"] = nativeClock.isFinite ? nativeClock : -1
-        report["failure_model_clock"] = store.queue.position
-        report["failure_requested"] = store.playbackRequested
-        report["failure_native_queued_count"] = native.queueReadout.queued.count
-        report["failure_native_ready_count"] = native.queueReadout.ready.count
+        recordPlaybackFailure(&report, store: store, native: native)
         report["failure_art_cached_count"] = native.artworkPreparationReadout.cached
         report["failure_art_authorized_count"] = native.artworkPreparationReadout.authorized
         report["failure_art_prepared_decoded"] = native.artworkPreparationReadout.decoded
       }
-      if let publish {
-        publish(report)
-      } else {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        if let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]) {
-          try? data.write(
-            to: documents.appendingPathComponent("nowplaying-artwork-report.json"), options: .atomic
-          )
-        }
-      }
+      publishReport(report, named: "nowplaying-artwork-report.json", to: publish)
     }
   }
 #endif

@@ -3,12 +3,7 @@ import XCTest
 
 extension JukeboxUITests {
   @MainActor func testOverflowTextMotionLifecycleAndStableActions() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = [
-      "--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--text-layout",
-      "--appearance-dark",
-    ]
-    app.launch()
+    let app = launchFixture(transportArgument, "--text-layout", "--appearance-dark")
     let title = app.staticTexts["text-motion-reading"]
     let action = app.buttons["text-motion-action"]
     func waitValue(_ value: String, _ selected: XCUIElement? = nil, line: UInt = #line) {
@@ -104,7 +99,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testLongSoundtrackRowsKeepCompactIndependentActions() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     let title =
       "The crossing — Original motion picture soundtrack · Complete orchestral score and extended recording (anniversary remastered edition)"
     var normalHeight: CGFloat = 0
@@ -120,9 +115,9 @@ extension JukeboxUITests {
         "Open Tides and timber · Complete orchestral soundtrack and extended anniversary edition"
       ].tap()
       let row = app.buttons["song-fixture-album-2-track-0"]
-      XCTAssertTrue(row.waitForExistence(timeout: 5))
       let more = app.buttons["song-actions-fixture-album-2-track-0"]
-      if large && !more.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      if large { revealInBrowse(more, app: app) }
+      XCTAssertTrue(row.waitForExistence(timeout: 5))
       XCTAssertEqual(row.label, "Play " + title)
       XCTAssertGreaterThanOrEqual(row.frame.height, 44)
       XCTAssertGreaterThanOrEqual(more.frame.width, 44)
@@ -142,7 +137,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testMusicMetadataDisclosureAndSharedConnectionSurface() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     for large in [false, true] {
       app.launchArguments =
         ["--fixture", "--muted"]
@@ -156,11 +151,13 @@ extension JukeboxUITests {
       details.tap()
       XCTAssertTrue(app.staticTexts["Release year"].waitForExistence(timeout: 3))
       XCTAssertTrue(app.staticTexts["1998"].exists)
+      if large { revealInBrowse(app.staticTexts["Discs"], app: app) }
       XCTAssertTrue(app.staticTexts["Discs"].exists)
       XCTAssertTrue(app.staticTexts["music-overview"].exists)
       capture(large ? "album-metadata-accessibility" : "album-metadata-expanded", app: app)
+      if large { revealInBrowse(details, app: app, up: false) }
       details.tap()
-      XCTAssertFalse(app.staticTexts["music-overview"].exists)
+      XCTAssertTrue(app.staticTexts["music-overview"].waitForNonExistence(timeout: 3))
       app.buttons["North Window"].tap()
       let about = app.buttons["artist-information"]
       XCTAssertTrue(about.waitForExistence(timeout: 5))
@@ -168,7 +165,7 @@ extension JukeboxUITests {
       XCTAssertTrue(app.staticTexts["music-overview"].waitForExistence(timeout: 5))
       capture(large ? "artist-about-accessibility" : "artist-about-expanded", app: app)
       app.buttons["close-artist-information"].tap()
-      XCTAssertFalse(app.staticTexts["music-overview"].exists)
+      XCTAssertTrue(app.staticTexts["music-overview"].waitForNonExistence(timeout: 3))
       app.buttons["Accounts"].tap()
       app.buttons["Connection details"].tap()
       XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 5))
@@ -184,11 +181,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testRootHeaderNativeEdgesAndMenus() throws {
-    continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
-    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
-    app.launch()
+    let app = launchPlaybackFixture()
     let tabs = app.tabBars.firstMatch
     XCTAssertTrue(tabs.buttons["Home"].waitForExistence(timeout: 8))
     let media = app.buttons["media-picker"]
@@ -284,9 +277,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testDecodedWidePortraitAndFailedArtRemainContained() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     let wide = app.buttons["Open The quiet hours"]
     XCTAssertTrue(wide.waitForExistence(timeout: 8))
     XCTAssertEqual(wide.frame.width, wide.frame.height, accuracy: 0.5)
@@ -304,9 +295,7 @@ extension JukeboxUITests {
     capture("decoded-wide-player", app: app)
   }
   @MainActor func testDecodedArtworkPlaceholderLoadedFailureGeometry() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--art-layout"]
-    app.launch()
+    let app = launchFixture("--art-layout")
     let load = app.buttons["Load artwork"]
     XCTAssertTrue(load.waitForExistence(timeout: 8))
     let label = app.staticTexts["art-label"]
@@ -326,9 +315,7 @@ extension JukeboxUITests {
     }
   }
   @MainActor func testCatalogErrorHasTruthfulRetry() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--catalog-error"]
-    app.launch()
+    let app = launchFixture("--catalog-error")
     XCTAssertTrue(app.buttons["Retry"].firstMatch.waitForExistence(timeout: 8))
     capture("dashboard-error", app: app)
     app.tabBars.buttons["Library"].tap()
@@ -352,9 +339,7 @@ extension JukeboxUITests {
 
   @MainActor func testTabletDarkLargeArtworkPlayer() throws {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires an actual iPad idiom")
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--appearance-dark", "--large-text"]
-    app.launch()
+    let app = launchFixture("--appearance-dark", "--large-text")
     let open = app.buttons["Open The quiet hours"]
     XCTAssertTrue(open.waitForExistence(timeout: 8))
     let emptyTitle = app.staticTexts["Find your next album"]
@@ -391,9 +376,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testDarkLargeTextAlbum() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--appearance-dark", "--large-text"]
-    app.launch()
+    let app = launchFixture("--appearance-dark", "--large-text")
     let open = app.buttons["Open The quiet hours"]
     XCTAssertTrue(open.waitForExistence(timeout: 8))
     open.tap()

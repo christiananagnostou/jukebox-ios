@@ -91,7 +91,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testLibraryAndSearchKeepFirstRowsVisibleAndShowPlaylistCovers() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let library = app.tabBars.buttons["Library"]
     library.tap()
     let sections = ["Albums", "Artists", "Songs", "Playlists"].map {
@@ -186,7 +186,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testSearchGlassReturnsToMixedAndFilteredResults() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let play = app.buttons["Play The quiet hours"]
     revealInBrowse(play, app: app)
     XCTAssertTrue(play.waitForExistence(timeout: 8))
@@ -254,7 +254,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testSearchKeyboardScrollingPerformance() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     openSearch(app)
     app.buttons["search-filter-Songs"].tap()
     let field = app.textFields["global-search-field"]
@@ -320,7 +320,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testMusicSearchLinksAndPersistentPlayer() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     capture("dashboard", app: app)
     let header = app.tabBars.buttons["Search"]
@@ -402,9 +402,7 @@ extension JukeboxUITests {
 
   @MainActor func testTabletGlobalSearchAlbumPlayer() throws {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires an actual iPad idiom")
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     let musicTab = app.tabBars.buttons["Library"]
     XCTAssertTrue(musicTab.isHittable)
@@ -470,11 +468,7 @@ extension JukeboxUITests {
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
   }
   @MainActor func testSearchBrowsingFocusAndSelectedEntityRecents() throws {
-    continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
-    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
-    app.launch()
+    let app = launchPlaybackFixture()
     let tabs = app.tabBars.firstMatch
     XCTAssertTrue(tabs.buttons["Search"].waitForExistence(timeout: 8))
     let firstStart = ProcessInfo.processInfo.systemUptime
@@ -713,8 +707,8 @@ extension JukeboxUITests {
     capture("search-selected-recents", app: app, screen: true)
   }
   @MainActor func testCenterSearchTabRetainsPathsScopeScrollAndPlayback() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
+    let app = makeApp()
+    app.launchArguments = ["--fixture", "--muted", transportArgument]
     addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
     app.launch()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
@@ -828,7 +822,7 @@ extension JukeboxUITests {
     XCTAssertEqual(toggle.label, "Play")
   }
   @MainActor func testLiveMixedSearchAndScopedArtistNavigation() throws {
-    let app = launchMutedPlaylistFixture(slow: true)
+    let app = launchPlaybackFixture(slow: true)
     XCTAssertTrue(app.tabBars.buttons["Search"].waitForExistence(timeout: 8))
     openSearch(app)
     let field = app.textFields["global-search-field"].firstMatch
@@ -913,9 +907,7 @@ extension JukeboxUITests {
       "Back preserves the independent main root")
   }
   @MainActor func testSearchDarkLargeFocusAndOrigin() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--appearance-dark", "--large-text"]
-    app.launch()
+    let app = launchFixture("--appearance-dark", "--large-text")
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     app.buttons["Open The quiet hours"].tap()
     XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 5))

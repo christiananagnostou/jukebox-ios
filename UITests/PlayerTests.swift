@@ -53,7 +53,7 @@ extension JukeboxUITests {
     guard prior == "0" || prior == "1" else {
       throw XCTSkip("Owned guest Reduce Motion does not expose a Boolean state")
     }
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     let flag = "--catalog-scale=" + UUID().uuidString + ":50000"
     registerIndexedCleanup(app, flag: flag)
     print("Guest Reduce Motion prior: \(prior)")
@@ -144,7 +144,7 @@ extension JukeboxUITests {
     try playbackPresence(large: true)
   }
   @MainActor private func playbackPresence(large: Bool) throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     let flag = "--catalog-scale=" + UUID().uuidString + ":50000"
     app.launchArguments = ["--fixture", "--muted", flag, "--catalog-scale-ui"]
     if large { app.launchArguments += ["--large-text", "--appearance-dark"] }
@@ -195,9 +195,9 @@ extension JukeboxUITests {
   }
 
   @MainActor private func openPausedPlayer() -> XCUIApplication {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
+    let app = makeApp()
     continueAfterFailure = false
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString, "--paused-album"]
+    app.launchArguments = ["--fixture", "--muted", transportArgument, "--paused-album"]
     addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
     app.launch()
     XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 10))
@@ -208,7 +208,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testQueueUndoAndPlaylistConfirmation() {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.waitForExistence(timeout: 8))
     album.tap()
@@ -218,13 +218,15 @@ extension JukeboxUITests {
     let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     toggle.tap()
+    let playerTop = toggle.frame.minY
     let actions = app.buttons["album-actions"]
     actions.tap()
     app.buttons["Play next"].tap()
     let undo = app.buttons["queue-undo"]
     XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 3))
-    XCTAssertLessThanOrEqual(undo.frame.maxY, toggle.frame.minY)
-    XCTAssertGreaterThanOrEqual(undo.frame.height, 44)
+    let undoFrame = undo.frame
+    XCTAssertLessThanOrEqual(undoFrame.maxY, playerTop)
+    XCTAssertGreaterThanOrEqual(undoFrame.height, 44)
     capture("queue-undo", app: app, screen: true)
     undo.tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))
@@ -283,6 +285,7 @@ extension JukeboxUITests {
     XCTAssertTrue(save.waitForExistence(timeout: 3))
     save.tap()
     let confirm = app.buttons["Save"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 25), "Files did not present its Save button")
     XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 10))
     capture("save-original-audio", app: app)
     let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Close"])).firstMatch
@@ -358,7 +361,7 @@ extension JukeboxUITests {
     capture("player-quality-queue-return", app: app)
   }
   @MainActor func testMiniPlayerUpwardGestureAndSheetDismissal() throws {
-    let app = launchMutedPlaylistFixture()
+    let app = launchPlaybackFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     loadPausedFixtureAlbum(app)
     let mini = app.otherElements["mini-player"]
@@ -420,9 +423,7 @@ extension JukeboxUITests {
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
   }
   @MainActor func testNearEndScrubKeepsOccurrenceTiming() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.waitForExistence(timeout: 8))
     album.tap()
@@ -462,9 +463,7 @@ extension JukeboxUITests {
     toggle.tap()
   }
   @MainActor func testExplicitTransportCaptureAndRootRetirement() throws {
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted"]
-    app.launch()
+    let app = launchFixture()
     let accounts = app.buttons["Accounts"]
     XCTAssertTrue(accounts.waitForExistence(timeout: 8))
     accounts.tap()
@@ -491,11 +490,7 @@ extension JukeboxUITests {
 
   @MainActor func testLargeTextPlayerAndMiniPlayer() throws {
     continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = [
-      "--fixture", "--muted", "--large-text", "--appearance-dark", "--transport-ui=" + UUID().uuidString,
-    ]
-    app.launch()
+    let app = launchFixture("--large-text", "--appearance-dark", transportArgument)
     let open = app.buttons["Open The quiet hours"]
     XCTAssertTrue(open.waitForExistence(timeout: 8))
     open.tap()
@@ -552,11 +547,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPlayerSheetWidthAndInterruptedDrag() throws {
-    continueAfterFailure = false
-    let app = XCUIApplication(bundleIdentifier: "dev.jukebox.ios")
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + UUID().uuidString]
-    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
-    app.launch()
+    let app = launchPlaybackFixture()
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.waitForExistence(timeout: 8))
     album.tap()

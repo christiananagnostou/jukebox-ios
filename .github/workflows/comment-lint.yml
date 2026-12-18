@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - name: Check source membership and test repository tools
         run: |
-          python3 -B -m tools.add_source --check
+          python3 -B -m tools.project
           python3 -B -m unittest discover -s tools/tests
           python3 -B -m unittest tools.lint.test_swift_comments
       - name: Check new comments

@@ -23,9 +23,10 @@ struct ArtistAppearanceSection: View {
               .isHeader)
             ForEach(album.tracks) { track in
               CatalogSongRow(
-                store: store, track: track, open: open, find: search,
-                selection: store.playbackSelection([track], library: library), albumRow: true,
-                actionsAreCurrent: current)
+                song: CatalogSong(
+                  store: store, track: track, selection: store.playbackSelection([track], library: library),
+                  action: .init(isCurrent: current), open: open, find: search),
+                albumIndex: 0)
             }
           }
         }
@@ -57,12 +58,22 @@ struct ArtistAppearanceSection: View {
 }
 
 struct ArtistDetailView: View {
+  enum Page {
+    case profile(browse: (MusicCategory, MusicBrowser) -> Void)
+    case catalog(MusicCategory)
+
+    var category: MusicCategory {
+      if case .catalog(let category) = self { return category }
+      return .albums
+    }
+  }
+
   let store: PlayerStore
   let parent: MusicBrowser
   let artist: MusicItem
   let canvas: CGRect
   let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
-  let browse: (MusicCategory, MusicBrowser) -> Void
+  let page: Page
   @Binding var shellSheet: ShellSheet?
   let isCurrent: () -> Bool
   let search: (String, MusicCategory, MusicBrowser) -> Void
@@ -73,25 +84,34 @@ struct ArtistDetailView: View {
     Group {
       if let model {
         let owner = model.scope
-        ArtistOverview(
-          store: store, model: model, artist: artist, canvas: canvas,
-          isCurrent: { isCurrent() && model.metadataIsCurrent && model.scope == owner },
-          open: { open($0, model, $1) }, browse: { browse($0, model) },
-          search: { search($0, $1, model) }, about: { showInformation = true }
-        )
-        .id(owner)
-        .musicTextMotion(allowed: !showInformation)
-        .toolbar {
+        let current = { isCurrent() && model.scope == owner && model.metadataIsCurrent }
+        Group {
+          switch page {
+          case .profile(let browse):
+            ArtistOverview(
+              store: store, model: model, artist: artist, canvas: canvas, isCurrent: current,
+              open: { open($0, model, $1) }, browse: { browse($0, model) },
+              search: { search($0, $1, model) }, about: { showInformation = true }
+            ).id(owner).musicTextMotion(allowed: !showInformation)
+          case .catalog:
+            MusicListView(
+              store: store, browser: model,
+              open: { if current() { open($0, model, $1) } },
+              artistTitle: artist.title, libraryBounds: canvas,
+              search: { if current() { search($0, $1, model) } })
+          }
+        }.toolbar {
           MusicHeaderActions(
-            store: store, browser: model, context: owner,
-            isCurrent: { isCurrent() && model.scope == owner && model.metadataIsCurrent },
-            shellSheet: $shellSheet)
+            store: store, browser: model, context: owner, isCurrent: current, shellSheet: $shellSheet)
         }
       } else {
-        MusicLoadingRows(label: "Loading artist", count: 5).musicPagePadding()
+        switch page {
+        case .profile: MusicLoadingRows(label: "Loading artist", count: 5).musicPagePadding()
+        case .catalog: MusicLoadingRows(label: "Loading music", count: 5).musicPagePadding()
+        }
       }
     }.task {
-      if model == nil { model = parent.artistBrowser(artist) }
+      if model == nil { model = parent.artistBrowser(artist, category: page.category) }
     }.sheet(isPresented: $showInformation) {
       MusicInformationSheet(title: "Artist information", closeID: "close-artist-information") {
         if let model, model.metadataIsCurrent {
@@ -162,8 +182,10 @@ private struct ArtistOverview: View {
                 let selection = store.playbackSelection(highlights, library: library)
                 ForEach(highlights.enumerated(), id: \.element.id) { index, track in
                   ArtistHighlightRow(
-                    store: store, track: track, rank: index + 1, selection: selection,
-                    isCurrent: current, open: { open($0, nil) }, search: search)
+                    song: CatalogSong(
+                      store: store, track: track, selection: selection, action: .init(isCurrent: current),
+                      open: { open($0, nil) }, find: search),
+                    rank: index + 1)
                 }
               } else if songs?.failed == true {
                 RetryNotice(message: "Songs couldn’t load.") {
@@ -211,9 +233,7 @@ private struct ArtistOverview: View {
             .padding(.top, 10).padding(.bottom, insets.bottom + 20)
         }
       }
-      .contentMargins(0, for: .scrollContent)
-      .contentMargins(.top, insets.top, for: .scrollIndicators)
-      .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
+      .browseScrollMargins(insets)
       .scrollEdgeEffectStyle(.soft, for: .vertical)
       .scrollPosition($position)
       .onAppear { if distance > 0 { position.scrollTo(y: distance) } }
@@ -249,39 +269,5 @@ private struct ArtistOverview: View {
         .font(MusicType.control).foregroundStyle(.secondary).frame(minHeight: 44)
         .accessibilityIdentifier(category == .songs ? "artist-all-songs" : "artist-all-albums")
     }
-  }
-}
-
-struct ArtistCatalogView: View {
-  let store: PlayerStore
-  let parent: MusicBrowser
-  let artist: MusicItem
-  let category: MusicCategory
-  let canvas: CGRect
-  @Binding var shellSheet: ShellSheet?
-  let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
-  let search: (String, MusicCategory, MusicBrowser) -> Void
-  @State private var model: MusicBrowser?
-
-  var body: some View {
-    Group {
-      if let model {
-        let owner = model.scope
-        MusicListView(
-          store: store, browser: model,
-          open: { if model.scope == owner && model.metadataIsCurrent { open($0, model, $1) } },
-          title: artist.title, artist: true, libraryBounds: canvas,
-          search: { if model.scope == owner && model.metadataIsCurrent { search($0, $1, model) } }
-        )
-        .toolbar {
-          MusicHeaderActions(
-            store: store, browser: model, context: owner,
-            isCurrent: { model.scope == owner && model.metadataIsCurrent },
-            shellSheet: $shellSheet)
-        }
-      } else {
-        MusicLoadingRows(label: "Loading music", count: 5).musicPagePadding()
-      }
-    }.task { if model == nil { model = parent.artistBrowser(artist, category: category) } }
   }
 }

@@ -388,6 +388,11 @@ actor MediaHTTPBridge {
     var port: UInt16?
     var sources: [String: Source] = [:]
     var workers: [UUID: Worker] = [:]
+
+    func matches(_ url: URL, token: String) -> Bool {
+      url.scheme == "http" && url.host == "127.0.0.1" && url.port == port.map(Int.init)
+        && url.path == "/m/" + token + (sources[token]?.playlist == nil ? "" : "/index.m3u8")
+    }
   }
   private let catalog = Mutex(Catalog())
   nonisolated var port: UInt16? { catalog.withLock { $0.port } }
@@ -476,8 +481,7 @@ actor MediaHTTPBridge {
   nonisolated func retire(_ url: URL) {
     let token = String(url.path.dropFirst(3).prefix(64))
     let cancelled: [Task<Void, Never>]? = catalog.withLock { state in
-      guard url.scheme == "http", url.host == "127.0.0.1", url.port == state.port.map(Int.init),
-        url.path == "/m/" + token + (state.sources[token]?.playlist == nil ? "" : "/index.m3u8"), state.sources.removeValue(forKey: token) != nil
+      guard state.matches(url, token: token), state.sources.removeValue(forKey: token) != nil
       else { return nil }
       let ids = state.workers.keys.filter { state.workers[$0]?.token == token }
       return ids.compactMap { state.workers.removeValue(forKey: $0)?.task }
@@ -495,9 +499,7 @@ actor MediaHTTPBridge {
   ) -> T? {
     catalog.withLock { state in
       let token = String(url.path.dropFirst(3).prefix(64))
-      guard !state.stopped, url.scheme == "http", url.host == "127.0.0.1",
-        url.port == state.port.map(Int.init), url.path == "/m/" + token + (state.sources[token]?.playlist == nil ? "" : "/index.m3u8"),
-        let source = state.sources[token]
+      guard !state.stopped, state.matches(url, token: token), let source = state.sources[token]
       else { return nil }
       let evidence = source.transfers.values.sorted { $0.evidence.ordinal < $1.evidence.ordinal }
         .map {
@@ -535,28 +537,12 @@ actor MediaHTTPBridge {
       state.sources[token] = source
     }
   }
-  private nonisolated func noteTransfer(
-    _ id: UUID, token: String, status: Int? = nil, expected: Int64? = nil,
-    received: Int64? = nil, delivered: Int64? = nil,
-    terminal: PlaybackTransferEvidence.State? = nil,
-    rejection: DiagnosticResponseRejection? = nil, code: DiagnosticCode? = nil,
-    recovery: PlaybackTransferEvidence.Recovery? = nil
+  private nonisolated func updateTransfer(
+    _ id: UUID, token: String, _ update: (inout Transfer) -> Void
   ) {
     catalog.withLock { state in
       guard !state.stopped, var transfer = state.sources[token]?.transfers[id] else { return }
-      if let status { transfer.evidence.status = status }
-      if let recovery { transfer.evidence.recovery = recovery }
-      if let code { transfer.evidence.code = code }
-      if let rejection { transfer.evidence.rejection = rejection }
-      if let expected { transfer.evidence.expected = expected }
-      if let received {
-        if received > transfer.evidence.received, terminal == nil {
-          transfer.lastByte = ProcessInfo.processInfo.systemUptime
-        }
-        transfer.evidence.received = received
-      }
-      if let delivered { transfer.evidence.delivered = delivered }
-      if let terminal { transfer.evidence.state = terminal }
+      update(&transfer)
       state.sources[token]?.transfers[id] = transfer
     }
   }
@@ -758,9 +744,11 @@ actor MediaHTTPBridge {
           }
           status = plan.status
           if attempt == 0 {
-            self?.noteTransfer(
-              id, token: token, status: plan.status, expected: plan.bodyLength, terminal: .streaming
-            )
+            self?.updateTransfer(id, token: token) {
+              $0.evidence.status = plan.status
+              $0.evidence.expected = plan.bodyLength
+              $0.evidence.state = .streaming
+            }
             if plan.status != 200 && plan.status != 206 {
               await self?.recordFailure(
                 id, context: source.diagnostic, status: plan.status, bytes: 0,
@@ -782,33 +770,41 @@ actor MediaHTTPBridge {
                 bytes, plan: plan, replaying: attempt == 1, deadline: read, deliver: deliver
               ) {
                 [weak self] received, delivered, verified in
-                self?.noteTransfer(
-                  id, token: token, received: received, delivered: delivered,
-                  recovery: verified ? .resumed : nil)
+                self?.updateTransfer(id, token: token) {
+                  if received > $0.evidence.received { $0.lastByte = ProcessInfo.processInfo.systemUptime }
+                  $0.evidence.received = received
+                  $0.evidence.delivered = delivered
+                  if verified { $0.evidence.recovery = .resumed }
+                }
               }
             } catch let failure as MediaBridgeBody.ReadFailure {
               guard !read.finish(), attempt == 0, failure.cause.code == .networkConnectionLost,
                 body.prefix != nil, body.delivered > 0
               else { throw failure.cause }
               transportRequest.setValue(nil, forHTTPHeaderField: "Range")
-              self?.noteTransfer(id, token: token, recovery: .verifying)
+              self?.updateTransfer(id, token: token) { $0.evidence.recovery = .verifying }
               continue
             }
             if read.finish() { throw URLError(.timedOut) }
             if plan.chunked { try await deliver(Data("0\r\n\r\n".utf8), true) }
           }
-          self?.noteTransfer(
-            id, token: token, received: body.received, delivered: body.delivered,
-            terminal: plan.status == 200 || plan.status == 206 ? .completed : .failed)
+          self?.updateTransfer(id, token: token) {
+            $0.evidence.received = body.received
+            $0.evidence.delivered = body.delivered
+            $0.evidence.state = plan.status == 200 || plan.status == 206 ? .completed : .failed
+          }
           break
         }
         await self?.close(id)
       } catch {
         let error: any Error = deadline?.timedOut == true ? URLError(.timedOut) : error
-        self?.noteTransfer(
-          id, token: token, status: status, received: body.received, delivered: body.delivered,
-          terminal: Task.isCancelled || error is CancellationError
-            || (error as? URLError)?.code == .cancelled ? .cancelled : .failed)
+        self?.updateTransfer(id, token: token) {
+          if let status { $0.evidence.status = status }
+          $0.evidence.received = body.received
+          $0.evidence.delivered = body.delivered
+          $0.evidence.state = Task.isCancelled || error is CancellationError
+            || (error as? URLError)?.code == .cancelled ? .cancelled : .failed
+        }
         await self?.recordFailure(
           id, context: source.diagnostic, status: status, bytes: Int(clamping: body.received),
           error: error)
@@ -841,9 +837,11 @@ actor MediaHTTPBridge {
       }
     }
     if let record = emission?.record {
-      noteTransfer(
-        id, token: token, status: record.facts.http,
-        rejection: record.facts.responseRejection, code: record.facts.code)
+      updateTransfer(id, token: token) {
+        if let http = record.facts.http { $0.evidence.status = http }
+        if let rejection = record.facts.responseRejection { $0.evidence.rejection = rejection }
+        if let code = record.facts.code { $0.evidence.code = code }
+      }
     }
     emission?.publish()
   }

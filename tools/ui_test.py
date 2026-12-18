@@ -24,6 +24,7 @@ ACCOUNTS = (
 OPENING = (
     *ACCOUNTS,
     "testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate",
+    "testPlayHereMovesTheSameSongInBothDirections",
     "testPlaylistLoadingReservesTheSongRowsAndCachedReturnIsPlayable",
     "testArtistPortraitGlassEdgesAndAlbumBack",
     "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",

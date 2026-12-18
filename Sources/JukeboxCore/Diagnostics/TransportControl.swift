@@ -54,6 +54,7 @@ enum TransportControlLaunch {
           || options == ["--slow-catalog", "--large-text", "--appearance-dark"]
           || options == ["--paused-album"]
           || options == ["--desktop-fixture"]
+          || options == ["--transfer-fixture"]
           || options == ["--read-only-mix"]
           || options == ["--download-library"]
           || options == ["--download-library", "--disconnected"]

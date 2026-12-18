@@ -9,8 +9,10 @@
 
     func send(_ request: URLRequest) async throws -> HTTPReply {
       guard port >= 1024, let url = request.url,
-        ["https://example.test/api/v1/pair", "https://example.test/api/v1/playback"]
-          .contains(url.absoluteString) else { throw ClientError.invalidServer }
+        url.absoluteString == "https://example.test" + url.path,
+        ["/api/v1/pair", "/api/v1/playback", "/api/v1/transfer/prepare", "/api/v1/transfer/commit"]
+          .contains(url.path) || (url.path == "/api/v1/transfer/" + url.lastPathComponent
+            && UUID(uuidString: url.lastPathComponent) != nil) else { throw ClientError.invalidServer }
       var local = request
       local.url = URL(string: "http://127.0.0.1:\(port)" + url.path)
       return try await live.send(local)
@@ -23,15 +25,51 @@
       var invitation: String
     }
 
-    func testLivePairingRepeatedEntryAndRevocation() async throws {
+    private func connect() async throws -> (DesktopClient, DesktopPairing) {
       let path = try XCTUnwrap(ProcessInfo.processInfo.environment["JUKEBOX_COMPANION_HANDSHAKE"])
       let data = try Data(contentsOf: URL(filePath: path))
       let handshake = try JSONDecoder().decode(Handshake.self, from: data)
       let invitation = try XCTUnwrap(DesktopInvitation(handshake.invitation))
       let client = DesktopClient(transport: SyntheticLoopback(port: handshake.port))
-      let pairing = try await client.pair(invitation)
+      return (client, try await client.pair(invitation))
+    }
+
+    func testLiveTransfersPreserveRepeatedEntriesAndPauseClock() async throws {
+      let (client, pairing) = try await connect()
+      let initial = try await client.snapshot(pairing)
+      guard case .active(let first) = initial.playback else { return XCTFail() }
+      let access = try XCTUnwrap(initial.transfer)
+      let song = try XCTUnwrap(access.song(first.current))
+      let pull = DesktopTransfer(client: client, pairing: pairing, request: TransferRequest(
+        access: access, song: song, entry: first.current.entryId))
+      let prepared = try await pull.prepare()
+      XCTAssertEqual(prepared.positionMs, 102_000)
+      let received = try await pull.commit(prepared, positionMs: nil)
+      XCTAssertEqual(received.positionMs, 103_271)
+      XCTAssertEqual(received.nextItemIds.count, 2)
+      XCTAssertEqual(received.nextItemIds.last, song.itemId)
+      let paused = try await client.snapshot(pairing)
+      let target = try XCTUnwrap(paused.transfer)
+      XCTAssertNotEqual(target, access)
+      let push = DesktopTransfer(client: client, pairing: pairing, request: TransferRequest(
+        access: target, item: song.itemId, position: received.positionMs, next: received.nextItemIds))
+      let ready = try await push.prepare()
+      let result = try await push.commit(ready, positionMs: 104_500)
+      XCTAssertEqual(result.positionMs, 104_500)
+      let status = try await client.send("GET", "transfer/" + push.request.requestId, pairing: pairing)
+      XCTAssertEqual(try JSONDecoder().decode(TransferReceipt.self, from: status), result)
+      let final = try await client.snapshot(pairing)
+      guard case .active(let session) = final.playback else { return XCTFail() }
+      XCTAssertEqual(session.current.source, first.current.source)
+      XCTAssertEqual(session.upNext.map(\.source), first.upNext.map(\.source))
+      XCTAssertNotEqual(session.current.entryId, session.upNext.last?.entryId)
+      try await client.unpair(pairing)
+    }
+
+    func testLivePairingRepeatedEntryAndRevocation() async throws {
+      let (client, pairing) = try await connect()
       do {
-        let snapshot = try await client.playback(pairing)
+        let snapshot = try await client.snapshot(pairing).playback
         guard case .active(let session) = snapshot else { throw ClientError.invalidResponse }
         XCTAssertEqual(session.current.title, "Night Ferry")
         XCTAssertEqual(session.upNext.map(\.title), ["Pale Blue", "Night Ferry"])
@@ -45,7 +83,7 @@
       }
       try await client.unpair(pairing)
       do {
-        _ = try await client.playback(pairing)
+        _ = try await client.snapshot(pairing)
         XCTFail("The removed device still has access")
       } catch ClientError.unauthorized {}
     }

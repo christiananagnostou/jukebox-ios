@@ -14,6 +14,33 @@ import Observation
   private(set) var phase = Phase.initial
   private(set) var feed = Feed.waiting
   private(set) var message: String?
+  private(set) var access: TransferAccess?
+  private(set) var move = Move.idle
+
+  enum Move: Equatable {
+    case idle
+    case preparing(TransferDirection)
+    case limited(Review)
+    case committing(TransferDirection)
+    case failed(String)
+    case sent
+    case received
+
+    var busy: Bool {
+      switch self {
+      case .preparing, .committing: true
+      default: false
+      }
+    }
+  }
+
+  struct Review: Equatable {
+    let access: TransferAccess
+    let direction: TransferDirection
+    let source: TransferSong
+    let entry: String
+    let next: [String]
+  }
 
   var deviceName: String? { pairing?.deviceName }
   var origin: URL? { pairing?.origin }
@@ -25,7 +52,7 @@ import Observation
   init(account: String, vault: any TokenVault, transport: (any HTTPTransport)? = nil) {
     self.key = Self.vaultKey(account)
     self.vault = vault
-    client = DesktopClient(transport: transport ?? LiveHTTP(maximumBytes: 65_536, resourceTimeout: 5))
+    client = DesktopClient(transport: transport ?? LiveHTTP(maximumBytes: 65_536))
   }
 
   func retire() {
@@ -34,6 +61,8 @@ import Observation
     pairing = nil
     phase = .unpaired
     feed = .waiting
+    access = nil
+    move = .idle
   }
 
   func restore() async {
@@ -89,28 +118,36 @@ import Observation
   }
 
   func refresh() async {
-    guard let pairing, phase == .paired, !Task.isCancelled else { return }
+    guard let pairing, phase == .paired, !Task.isCancelled, !move.busy else { return }
     revision += 1
     let owner = revision
     do {
-      let playback = try await client.playback(pairing)
+      let snapshot = try await client.snapshot(pairing)
       guard owner == revision, !Task.isCancelled else { return }
-      feed = .playback(playback)
+      if case .limited(let review) = move, snapshot.transfer != review.access {
+        move = .failed(TransferError.changed.localizedDescription)
+      }
+      access = snapshot.transfer
+      feed = .playback(snapshot.playback)
     } catch {
       guard owner == revision, !Task.isCancelled else { return }
       if error as? ClientError == .unauthorized {
         await disconnect(revoked: true)
       } else {
+        if case .limited = move { move = .idle }
+        access = nil
         feed = .offline
       }
     }
   }
 
   func disconnect(revoked: Bool = false) async {
-    guard let pairing, phase == .paired else { return }
+    guard let pairing, phase == .paired, !move.busy else { return }
     phase = .removing
     revision += 1
     feed = .waiting
+    access = nil
+    move = .idle
     do {
       try await vault.erase(account: key)
     } catch {
@@ -120,12 +157,99 @@ import Observation
       return
     }
     self.pairing = nil
-    message = revoked ? "Desktop ended this connection. Pair again to reconnect." : nil
+    message = revoked ? TransferError.revoked.localizedDescription : nil
     if !revoked {
       do { try await client.unpair(pairing) }
       catch ClientError.unauthorized {}
       catch { message = "Removed here. To finish, remove this device on Desktop too." }
     }
     phase = .unpaired
+  }
+
+  func clearMove() {
+    if !move.busy { move = .idle }
+  }
+
+  func transfer(_ direction: TransferDirection, player: PlayerStore, accepting review: Review? = nil) async {
+    guard phase == .paired, !move.busy, let access, let pairing,
+      player.desktop === self, case .playback(let playback) = feed else { return }
+    revision += 1
+    let owner = revision
+    move = .preparing(direction)
+    var pending: DesktopTransfer?
+    do {
+      let anchor = try player.transferAnchor()
+      let request: TransferRequest
+      let entry: String
+      let limited: Bool
+      switch direction {
+      case .toPhone:
+        guard case .active(let session) = playback, let song = access.song(session.current) else {
+          throw TransferError.unavailable
+        }
+        entry = session.current.entryId
+        request = TransferRequest(access: access, song: song, entry: entry)
+        limited = false
+      case .toDesktop:
+        guard let current = player.current, let position = player.transferPosition,
+          player.phase == .playing || player.phase == .paused else { throw TransferError.changed }
+        let future = player.queue.entries.dropFirst(player.queue.index + 1)
+        let next = future.prefix(TransferRequest.nextLimit).map { $0.track.id }
+        guard JellyfinID.valid(current.track.id), next.allSatisfy(JellyfinID.valid) else {
+          throw TransferError.unavailable
+        }
+        entry = current.id.uuidString
+        request = TransferRequest(access: access, item: current.track.id, position: position, next: next)
+        limited = future.count > next.count
+      }
+      try await anchor.catalog.verifyTransfer(access)
+      guard revision == owner, anchor.current() else { throw TransferError.changed }
+      let operation = DesktopTransfer(client: client, pairing: pairing, request: request)
+      pending = operation
+      let prepared = try await operation.prepare()
+      guard revision == owner, anchor.current() else { throw TransferError.changed }
+      let proposal = Review(access: access, direction: direction, source: request.source, entry: entry,
+        next: prepared.nextItemIds)
+      if let review {
+        guard review == proposal else { throw TransferError.changed }
+      } else if limited || prepared.hasMore {
+        await operation.cancel()
+        if revision == owner { move = .limited(proposal) }
+        return
+      }
+      switch direction {
+      case .toPhone:
+        let queue = try await player.prepareIncoming(prepared, anchor: anchor)
+        guard revision == owner, queue.current(), queue.audio.ready() else { throw TransferError.changed }
+        move = .committing(direction)
+        pending = nil
+        let receipt = try await operation.commit(prepared, positionMs: nil)
+        guard revision == owner else { return }
+        try await player.receiveIncoming(queue, positionMs: receipt.positionMs)
+        guard revision == owner else { return }
+        move = .received
+      case .toDesktop:
+        let position = try player.pauseForTransfer(anchor)
+        guard revision == owner else { throw TransferError.changed }
+        move = .committing(direction)
+        pending = nil
+        _ = try await operation.commit(prepared, positionMs: position)
+        guard revision == owner else { return }
+        guard player.current?.id.uuidString == entry, !player.playbackRequested else {
+          throw TransferError.interrupted
+        }
+        move = .sent
+      }
+    } catch {
+      if let pending { await pending.cancel() }
+      guard revision == owner else { return }
+      move = .failed((error as? TransferError)?.localizedDescription
+        ?? "Couldn’t move playback. Check both devices and try again.")
+      if error as? TransferError == .revoked {
+        await disconnect(revoked: true)
+        return
+      }
+    }
+    await refresh()
   }
 }

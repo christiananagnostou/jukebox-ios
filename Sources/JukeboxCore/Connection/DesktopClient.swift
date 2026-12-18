@@ -120,7 +120,8 @@ struct DesktopClient: Sendable {
 
   func pair(_ invitation: DesktopInvitation) async throws -> DesktopPairing {
     struct Response: Decodable { let token: String; let deviceName: String }
-    let data = try await send("POST", origin: invitation.origin, secret: invitation.code)
+    let data = try await send("POST", "pair", origin: invitation.origin, secret: invitation.code,
+      body: Data(#"{"deviceName":"iPhone"}"#.utf8))
     let response = try JSONDecoder().decode(Response.self, from: data)
     let pairing = DesktopPairing(
       origin: invitation.origin, deviceName: response.deviceName, token: response.token)
@@ -128,28 +129,44 @@ struct DesktopClient: Sendable {
     return pairing
   }
 
-  func playback(_ pairing: DesktopPairing) async throws -> DesktopPlayback {
-    try pairing.validate()
-    let data = try await send("GET", origin: pairing.origin, secret: pairing.token)
-    return try JSONDecoder().decode(DesktopPlayback.self, from: data)
+  func snapshot(_ pairing: DesktopPairing) async throws -> DesktopSnapshot {
+    let data = try await send("GET", "playback", pairing: pairing)
+    return try JSONDecoder().decode(DesktopSnapshot.self, from: data)
   }
 
   func unpair(_ pairing: DesktopPairing) async throws {
-    try pairing.validate()
-    _ = try await send("DELETE", origin: pairing.origin, secret: pairing.token)
+    _ = try await send("DELETE", "pair", pairing: pairing)
   }
 
-  private func send(_ method: String, origin: URL, secret: String) async throws -> Data {
-    let path = method == "GET" ? "api/v1/playback" : "api/v1/pair"
-    var request = URLRequest(url: origin.appending(path: path))
+  func send(_ method: String, _ path: String, pairing: DesktopPairing, body: Data? = nil) async throws -> Data {
+    try pairing.validate()
+    return try await send(method, path, origin: pairing.origin, secret: pairing.token, body: body)
+  }
+
+  private func send(_ method: String, _ path: String, origin: URL, secret: String, body: Data?) async throws -> Data {
+    var request = URLRequest(url: origin.appending(path: "api/v1/" + path))
     request.httpMethod = method
+    switch path {
+    case "transfer/prepare": request.timeoutInterval = 22
+    case "transfer/commit": request.timeoutInterval = 14
+    default: request.timeoutInterval = 5
+    }
     request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-    if method == "POST" {
+    if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.httpBody = Data(#"{"deviceName":"iPhone"}"#.utf8)
+      request.httpBody = body
     }
     let result = try await transport.send(request)
+    if path.hasPrefix("transfer/") {
+      switch result.status {
+      case 401: throw TransferError.revoked
+      case 403: throw TransferError.permission
+      case 409, 410: throw TransferError.changed
+      case 422: throw TransferError.unavailable
+      default: break
+      }
+    }
     guard result.status != 401 else { throw ClientError.unauthorized }
     guard result.status == (method == "DELETE" ? 204 : 200), result.data.count <= 65_536
     else { throw ClientError.invalidResponse }

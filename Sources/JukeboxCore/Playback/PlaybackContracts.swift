@@ -65,6 +65,7 @@ struct PreparedEntry: Sendable {
 @MainActor protocol PlaybackDriving: AnyObject {
   var onEvent: (@MainActor (DriverEvent) -> Void)? { get set }
   func start(_ entries: [PreparedEntry], position: Double) async throws
+  func prebuffer(_ entry: PreparedEntry, position: Double) async throws -> PlaybackBuffer
   func append(
     _ entry: PreparedEntry, isCurrent: @MainActor @Sendable () -> Bool
   ) async throws

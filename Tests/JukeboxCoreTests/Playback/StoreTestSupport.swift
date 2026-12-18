@@ -311,6 +311,15 @@ actor HeldCatalog: OriginalSongDownloading {
   var onEvent: (@MainActor (DriverEvent) -> Void)?
   var startError: (any Error)?
   var beforeStart: (@MainActor () async -> Void)?
+  var bufferError: (any Error)?
+  private(set) var bufferedPositions: [Double] = []
+  func prebuffer(_ entry: PreparedEntry, position: Double) async throws -> PlaybackBuffer {
+    bufferedPositions.append(position)
+    if let bufferError { throw bufferError }
+    return PlaybackBuffer(source: entry.source, ready: { true }) { [weak self] item, clock in
+      try await self?.start([item], position: clock)
+    }
+  }
   var appendError: (any Error)?
   var deferAppend = false
   var deferredEntries: [UUID] = []

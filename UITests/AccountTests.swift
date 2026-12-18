@@ -3,10 +3,43 @@ import Vision
 import XCTest
 
 extension JukeboxUITests {
-  @MainActor func testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate() throws {
+  @MainActor func testPlayHereMovesTheSameSongInBothDirections() throws {
     continueAfterFailure = false
-    let app = launchFixture(transportArgument, "--desktop-fixture")
+    let app = launchFixture(transportArgument, "--transfer-fixture")
     defer { app.terminate() }
+    pairDesktop(in: app)
+    let here = app.buttons["play-here"]
+    XCTAssertTrue(here.waitForExistence(timeout: 6))
+    XCTAssertTrue(here.label.contains("First light"))
+    let before = XCTAttachment(screenshot: app.screenshot())
+    before.name = "Play Here on paired iPhone"
+    before.lifetime = .keepAlways
+    add(before)
+    here.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["move-received"].waitForExistence(timeout: 10))
+    app.buttons["Done"].tap()
+    let title = app.staticTexts["mini-title"]
+    XCTAssertTrue(title.waitForExistence(timeout: 6))
+    XCTAssertEqual(title.label, "First light")
+    title.tap()
+    let devices = app.buttons["player-devices"]
+    XCTAssertTrue(devices.waitForExistence(timeout: 4))
+    devices.tap()
+    let mac = app.buttons["play-on-mac"]
+    XCTAssertTrue(mac.waitForExistence(timeout: 4))
+    XCTAssertTrue(mac.isEnabled)
+    XCTAssertTrue(mac.label.contains("First light"))
+    XCTAssertFalse(app.buttons["play-here"].exists)
+    let destination = XCTAttachment(screenshot: app.screenshot())
+    destination.name = "Return from Now Playing to Mac"
+    destination.lifetime = .keepAlways
+    add(destination)
+    mac.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["move-sent"].waitForExistence(timeout: 8))
+    XCTAssertFalse(mac.exists)
+  }
+
+  @MainActor private func pairDesktop(in app: XCUIApplication) {
     openAccountAction("Jukebox Desktop", in: app)
     let field = app.secureTextFields["desktop-invitation"]
     XCTAssertTrue(field.waitForExistence(timeout: 6))
@@ -23,6 +56,13 @@ extension JukeboxUITests {
     XCTAssertTrue(connect.isHittable)
     XCTAssertFalse(app.staticTexts["Night Ferry"].firstMatch.exists)
     connect.tap()
+  }
+
+  @MainActor func testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate() throws {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--desktop-fixture")
+    defer { app.terminate() }
+    pairDesktop(in: app)
     for (id, title) in [
       ("desktop-current", "Night Ferry"), ("desktop-next-0", "Pale Blue"),
       ("desktop-next-1", "Night Ferry")
@@ -31,6 +71,8 @@ extension JukeboxUITests {
       XCTAssertTrue(row.waitForExistence(timeout: 6))
       XCTAssertTrue(row.label.contains(title))
     }
+    XCTAssertFalse(app.buttons["play-here"].exists)
+    XCTAssertFalse(app.buttons["play-on-mac"].exists)
     let after = XCTAttachment(screenshot: app.screenshot())
     after.name = "Desktop repeated song"
     after.lifetime = .keepAlways
@@ -39,9 +81,13 @@ extension JukeboxUITests {
     let card = app.buttons["home-desktop"]
     XCTAssertTrue(card.waitForExistence(timeout: 6))
     card.tap()
-    app.buttons["Disconnect"].tap()
+    XCTAssertTrue(app.navigationBars["Playback devices"].waitForExistence(timeout: 6))
+    let disconnect = app.buttons["Disconnect"]
+    if !disconnect.exists || !disconnect.isHittable { app.swipeUp() }
+    XCTAssertTrue(disconnect.waitForExistence(timeout: 4))
+    disconnect.tap()
     app.alerts.buttons["Disconnect"].tap()
-    XCTAssertTrue(field.waitForExistence(timeout: 6))
+    XCTAssertTrue(app.secureTextFields["desktop-invitation"].waitForExistence(timeout: 6))
     app.buttons["Done"].tap()
     XCTAssertTrue(card.waitForNonExistence(timeout: 5))
   }

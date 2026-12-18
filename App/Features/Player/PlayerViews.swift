@@ -33,6 +33,7 @@ struct PlayerScreen: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var presentation: PlayerPresentation?
   @State private var showLyrics = false
+  @State private var devices = false
   var body: some View {
     NavigationStack {
       GeometryReader { geometry in
@@ -127,6 +128,14 @@ struct PlayerScreen: View {
             MusicSheetClose(
               title: "Close now playing", symbol: "chevron.down", identifier: "close-player")
           }.sharedBackgroundVisibility(.hidden)
+          if store.desktop != nil {
+            ToolbarItem(placement: .topBarTrailing) {
+              Button("Playback devices", systemImage: "laptopcomputer.and.iphone") {
+                devices = true
+              }
+              .accessibilityIdentifier("player-devices")
+            }.sharedBackgroundVisibility(.hidden)
+          }
           ToolbarItem(placement: .topBarTrailing) {
             if let presentation, presentation.isCurrent(store) {
               PlayerMore(store: store, presentation: presentation, related: related)
@@ -139,6 +148,11 @@ struct PlayerScreen: View {
           case .queue: QueueScreen(store: store)
           }
         }
+    }
+    .sheet(isPresented: $devices) {
+      if let desktop = store.desktop {
+        DesktopConnectionView(desktop: desktop, store: store)
+      }
     }
     .task(id: store.playerContentRevision) {
       guard !Task.isCancelled, let entry = store.current,

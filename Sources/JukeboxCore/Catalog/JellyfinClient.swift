@@ -391,11 +391,25 @@ actor JellyfinClient {
     return response.data
   }
   func verifyIdentity() async throws {
+    _ = try await verifiedUserServer()
+  }
+  private func verifiedUserServer() async throws -> String? {
     let data = try await request("Users/Me")
     guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
       let id = object["Id"] as? String, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { throw ClientError.invalidResponse }
     guard id == connection.userID else { throw ClientError.unauthorized }
+    return object["ServerId"] as? String
+  }
+  func verifyTransfer(_ access: TransferAccess) async throws {
+    var server = try await verifiedUserServer()
+    if server?.isEmpty != false {
+      let data = try await request("System/Info/Public")
+      server = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["Id"] as? String
+    }
+    guard let server, access.matches(server: server, user: connection.userID) else {
+      throw TransferError.account
+    }
   }
   private func page(_ query: [URLQueryItem]) async throws -> [MusicItem] {
     let data = try await request(
@@ -429,9 +443,12 @@ actor JellyfinClient {
     }
   }
   func validate(ids: [String]) async throws -> [MusicItem] {
+    try await verifiedTracks(ids: ids).map(\.track)
+  }
+  func verifiedTracks(ids: [String]) async throws -> [VerifiedTrack] {
     var requested = Set<String>()
     let ids = ids.filter { requested.insert($0).inserted }
-    var result: [MusicItem] = []
+    var result: [VerifiedTrack] = []
     var seen = Set<String>()
     guard !ids.isEmpty else { return [] }
     let batchSize = 40
@@ -458,7 +475,7 @@ actor JellyfinClient {
         guard generation == musicRootRequest else { throw CancellationError() }
         for (_, items) in pages {
           for item in items where requested.contains(item.id) && seen.insert(item.id).inserted {
-            result.append(item)
+            result.append(VerifiedTrack(track: item, library: root.id))
           }
         }
       }

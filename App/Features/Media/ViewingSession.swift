@@ -8,6 +8,9 @@ import Observation
   private var bookRemote: AudiobookRemote?
   private var bridge: MediaHTTPBridge?
   private var status: NSKeyValueObservation?
+  private var activity: NSKeyValueObservation?
+  private var jumped: NSObjectProtocol?
+  private var reports: JellyfinPlayback?
   private var failure: NSObjectProtocol?
   private var ended: NSObjectProtocol?
   private var observer: Any?
@@ -32,6 +35,7 @@ import Observation
       guard let self else { return }
       guard generation == owner, !Task.isCancelled else { return }
       store.yieldToMedia()
+      reports = store.playbackReports
       do {
         try await MusicAudioSession.shared.activate(owner: owner)
         guard owner == generation, !Task.isCancelled else {
@@ -89,6 +93,7 @@ import Observation
         }
       } else {
         recordPosition(item, access: access)
+        reports?.stop(owner, at: player.currentTime().seconds, failed: true)
         state = .failed
         resetPlayer()
       }
@@ -99,9 +104,12 @@ import Observation
     ) { _ in Task { @MainActor in failed() } }
     ended = NotificationCenter.default.addObserver(
       forName: AVPlayerItem.didPlayToEndTimeNotification, object: nativeItem, queue: .main
-    ) { [weak self] _ in
+    ) { [weak self, weak nativeItem] _ in
       Task { @MainActor in
-        guard let self, self.generation == owner else { return }
+        guard let self, let nativeItem, self.generation == owner,
+          self.player.currentItem === nativeItem else { return }
+        let end = nativeItem.duration.seconds
+        self.reports?.stop(owner, at: end.isFinite ? end : item.duration)
         self.checkpoint = 0
         self.save(item, access: access)
       }
@@ -135,6 +143,30 @@ import Observation
         self.startup?.cancel()
         self.startup = nil
         self.state = .ready
+        self.activity = self.player.observe(\.timeControlStatus, options: [.new]) {
+          [weak self, weak nativeItem] _, _ in
+          Task { @MainActor in
+            guard let self, let nativeItem, self.generation == owner,
+              self.player.currentItem === nativeItem else { return }
+            let point = self.player.currentTime().seconds
+            switch self.player.timeControlStatus {
+            case .playing:
+              self.reports?.playing(item.id, occurrence: owner, at: point, source: source)
+            case .paused:
+              self.reports?.observe(owner, at: point, paused: true)
+              self.recordPosition(item, access: access)
+            default: break
+            }
+          }
+        }
+        self.jumped = NotificationCenter.default.addObserver(
+          forName: AVPlayerItem.timeJumpedNotification, object: nativeItem, queue: .main
+        ) { [weak self] _ in
+          Task { @MainActor in
+            guard let self, self.generation == owner else { return }
+            self.reports?.observe(owner, at: self.player.currentTime().seconds, seek: true)
+          }
+        }
         self.observer = self.player.addPeriodicTimeObserver(
           forInterval: CMTime(seconds: 10, preferredTimescale: 600), queue: .main
         ) { [weak self] point in
@@ -166,6 +198,7 @@ import Observation
   func recordPosition(_ item: LibraryMedia, access: CatalogSnapshotAccess?) {
     let seconds = player.currentTime().seconds
     guard state == .ready, seconds.isFinite, seconds >= 0 else { return }
+    reports?.observe(generation, at: seconds)
     let duration = player.currentItem?.duration.seconds
     let point = MediaResumePoint(
       seconds, duration: duration?.isFinite == true ? duration : item.duration)
@@ -182,6 +215,10 @@ import Observation
 
   private func resetPlayer() {
     isSeeking = false
+    activity?.invalidate()
+    activity = nil
+    if let jumped { NotificationCenter.default.removeObserver(jumped) }
+    jumped = nil
     status?.invalidate()
     status = nil
     if let failure { NotificationCenter.default.removeObserver(failure) }
@@ -200,6 +237,8 @@ import Observation
 
   private func stop() {
     let owner = generation
+    reports?.stop(owner, at: player.currentTime().seconds)
+    reports = nil
     generation = UUID()
     Task { await MusicAudioSession.shared.deactivate(owner: owner) }
     startup?.cancel()

@@ -15,11 +15,15 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1</string>
 	<key>CFBundleVersion</key>
-	<string>124</string>
+	<string>125</string>
 	<key>JukeboxBuildMarker</key>
 	<string>Reader-1</string>
 	<key>MinimumOSVersion</key>
 	<string>27.0</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a pairing code shown by Jukebox Desktop.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to your Jellyfin server and a Jukebox Desktop you choose to pair.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

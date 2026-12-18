@@ -341,7 +341,10 @@ import SwiftUI
                 if arguments.contains("--paused-album") {
                   try? await FixtureCatalog.savePausedAlbum(in: storageForAcceptance)
                 }
-                await store.enterFixture(service: fixture)
+                let desktop = arguments.contains("--desktop-fixture")
+                  ? LinkedDesktop(account: "invented", vault: MemoryVault(), transport: DesktopFixture())
+                  : nil
+                await store.enterFixture(service: fixture, desktop: desktop)
               }
             case .cleanup(let runID):
               #if LIVE_MUSIC_ACCEPTANCE && AUDIO_CLOCK_ACCEPTANCE

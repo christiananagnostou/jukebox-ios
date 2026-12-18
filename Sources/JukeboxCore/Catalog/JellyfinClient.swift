@@ -307,6 +307,8 @@ actor JellyfinClient {
   let connection: Connection
   private let token: String
   private let transport: any HTTPTransport
+  lazy var playbackReportTransport: any HTTPTransport =
+    transport is LiveHTTP ? LiveHTTP(maximumBytes: 16_384, resourceTimeout: 4) : transport
   lazy var photoTransport: (any FileTransport)? =
     transport is LiveHTTP ? LiveHTTP(maximumBytes: 256, resourceTimeout: 1800)
       : transport as? any FileTransport

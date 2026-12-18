@@ -236,6 +236,7 @@ actor LibraryStorage {
       var library: String?
       let item: String
       let position: Double
+      var savedAt: Date?
     }
     var folder: Data?
     var photoDestination: Data?
@@ -310,10 +311,16 @@ actor LibraryStorage {
   func mediaPosition(_ item: String, access: CatalogSnapshotAccess) throws -> Double? {
     try mediaPreferences(access).places.first { $0.item == item }?.position
   }
+  func resumePosition(_ item: LibraryMedia, access: CatalogSnapshotAccess) throws -> Double {
+    guard let value = try mediaPreferences(access).places.first(where: { $0.item == item.id })
+    else { return item.resume }
+    let place = MediaPlace(id: value.item, position: value.position, savedAt: value.savedAt)
+    return place.prefersServer(item) ? item.resume : value.position
+  }
   func mediaPlaces(in library: String, access: CatalogSnapshotAccess) throws -> [MediaPlace] {
     try mediaPreferences(access).places.compactMap { place in
       guard place.library == library, JellyfinID.valid(place.item) else { return nil }
-      return MediaPlace(id: place.item, position: place.position)
+      return MediaPlace(id: place.item, position: place.position, savedAt: place.savedAt)
     }
   }
 
@@ -326,7 +333,8 @@ actor LibraryStorage {
     }
     var preferences = try mediaPreferences(access)
     preferences.places.removeAll { $0.item == item }
-    preferences.places.insert(.init(library: library, item: item, position: position), at: 0)
+    preferences.places.insert(
+      .init(library: library, item: item, position: position, savedAt: .now), at: 0)
     preferences.places = Array(preferences.places.prefix(100))
     try write(preferences, to: mediaPath(access.account))
   }

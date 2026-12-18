@@ -152,7 +152,16 @@ struct PlaybackClock: Sendable {
   private let deviceID: String
   private let authenticationTransport: any HTTPTransport
   private let factory: @Sendable (Connection, String) throws -> any MusicCatalogServing
-  private var service: (any MusicCatalogServing)?
+  @ObservationIgnored private(set) var playbackReports: JellyfinPlayback?
+  private(set) var desktop: LinkedDesktop?
+  private var service: (any MusicCatalogServing)? {
+    didSet {
+      desktop?.retire()
+      desktop = nil
+      playbackReports?.retire()
+      playbackReports = (service as? JellyfinClient).map(JellyfinPlayback.init)
+    }
+  }
   private(set) var downloads: MusicDownloads?
   @ObservationIgnored var musicTransfers: MusicTransferSession?
   var isOffline: Bool { service is OfflineCatalog }
@@ -265,8 +274,10 @@ struct PlaybackClock: Sendable {
   }
   func dismissError() { error = nil }
   @discardableResult private func stopDriver(
-    replacing replacement: PlaybackReplacement? = nil, reason: DiagnosticReason = .sourceRetired
+    replacing replacement: PlaybackReplacement? = nil, reason: DiagnosticReason = .sourceRetired,
+    preservingOccurrence: Bool = false
   ) -> UUID {
+    if !preservingOccurrence { playbackReports?.stop(failed: phase == .failed) }
     let generation = epoch
     cancelAlbumPlay(reason: reason)
     playbackDiagnostic?.retire(reason)
@@ -529,6 +540,9 @@ struct PlaybackClock: Sendable {
       generation = epoch
       isFixture = false
       service = api
+      if api is JellyfinClient {
+        desktop = LinkedDesktop(account: connection.id, vault: vault)
+      }
       storageLease = lease
       installBrowser(
         api, connection: connection, preferences: preferences, inventory: inventory,
@@ -553,7 +567,7 @@ struct PlaybackClock: Sendable {
           return
         }
         do {
-          try await vault.erase(account: connection.id)
+          try await eraseCredentials(for: connection.id)
           guard generation == epoch else { return }
           try await storage.removeSavedConnection(account: connection.id)
           guard generation == epoch else { return }
@@ -582,6 +596,10 @@ struct PlaybackClock: Sendable {
       }
     }
   }
+  private func eraseCredentials(for account: String) async throws {
+    try await vault.erase(account: account)
+    try await vault.erase(account: LinkedDesktop.vaultKey(account))
+  }
   func removeSavedConnection(_ connection: Connection) async throws {
     guard !busy, !removingSavedConnection, pendingSignOut == nil, active?.id != connection.id,
       connections.contains(where: { $0.id == connection.id })
@@ -593,11 +611,11 @@ struct PlaybackClock: Sendable {
       removingSavedConnection = false
       if generation == epoch { busy = false }
     }
-    try await vault.erase(account: connection.id)
+    try await eraseCredentials(for: connection.id)
     try await storage.removeSavedConnection(account: connection.id)
     connections.removeAll { $0.id == connection.id }
   }
-  func enterFixture(service: any MusicCatalogServing) async {
+  func enterFixture(service: any MusicCatalogServing, desktop: LinkedDesktop? = nil) async {
     guard !busy, pendingSignOut == nil else { return }
     persist()
     retire()
@@ -620,6 +638,7 @@ struct PlaybackClock: Sendable {
       let lease = await storage.lease(account: connection.id)
       guard generation == epoch else { return }
       self.service = service
+      self.desktop = desktop
       storageLease = lease
       installBrowser(service, connection: connection, preferences: preferences, inventory: inventory)
       installRestoredQueue(restored)
@@ -1623,6 +1642,7 @@ struct PlaybackClock: Sendable {
     preparation.cancel()
     driver.pause()
     guard ownsCommand(generation, request, occurrence) else { return }
+    if let occurrence { playbackReports?.observe(occurrence, at: queue.position, paused: true) }
     persist()
   }
   func yieldToMedia() {
@@ -1771,6 +1791,9 @@ struct PlaybackClock: Sendable {
     queue.position = target
     queue.normalize()
     if queue.quality != .original {
+      if !playbackRequested, let producer {
+        playbackReports?.observe(producer, at: queue.position, paused: true, seek: true)
+      }
       rebuildAfterEdit()
     } else {
       driver.seek(queue.position)
@@ -1781,11 +1804,12 @@ struct PlaybackClock: Sendable {
   private func choosePausedOriginalPosition(
     _ target: Double, generation: UUID, occurrence: UUID?
   ) {
-    let stopped = stopDriver()
+    let stopped = stopDriver(preservingOccurrence: true)
     guard ownsCommand(generation, stopped, occurrence), !playbackRequested else { return }
     queue.position = target
     queue.normalize()
     phase = .paused
+    if let occurrence { playbackReports?.observe(occurrence, at: queue.position, seek: true) }
     persist()
   }
   func quality(_ quality: StreamQuality) {
@@ -1872,17 +1896,17 @@ struct PlaybackClock: Sendable {
     queue = edited
     commitOrder()
     if replacesCurrent {
-      rebuildAfterEdit()
+      rebuildAfterEdit(replacesCurrent: true)
     } else {
       if rebind { prepareNext() }
       persist()
     }
   }
-  private func rebuildAfterEdit(position: Double? = nil) {
+  private func rebuildAfterEdit(position: Double? = nil, replacesCurrent: Bool = false) {
     let generation = epoch
     let producer = current?.id
     let resume = playbackRequested
-    let stopped = stopDriver()
+    let stopped = stopDriver(preservingOccurrence: !replacesCurrent)
     guard ownsCommand(generation, stopped, producer) else { return }
     persist()
     if resume && current != nil {
@@ -1933,6 +1957,11 @@ struct PlaybackClock: Sendable {
         seekPresentation = nil
       }
       queue.position = max(0, seconds)
+      if case .seekCompleted = event {
+        playbackReports?.observe(id, at: queue.position, seek: true)
+      } else if playing {
+        playbackReports?.observe(id, at: queue.position)
+      }
       if pendingIntent?.target.id == id { pendingIntent = nil }
       let second = Int(seconds)
       if case .seekCompleted = event {
@@ -1946,6 +1975,7 @@ struct PlaybackClock: Sendable {
     case .advanced(let id):
       if id != current?.id {
         guard playbackRequested, queue.lookahead(repeating: repeatMode)?.id == id else { return }
+        playbackReports?.stop(current?.id)
         clearTimeline()
         queue.index += 1
         queue.position = 0
@@ -1955,6 +1985,13 @@ struct PlaybackClock: Sendable {
       updateNowPlayingArtwork()
     case .state(let occurrence, let state):
       guard current?.id == occurrence, playbackRequested else { return }
+      if state == .playing, let entry = current,
+        !playing || playbackReports?.needsStart(occurrence) == true
+      {
+        playbackReports?.playing(
+          entry.track.id, occurrence: occurrence, at: queue.position,
+          source: driver.currentSource(occurrence))
+      }
       phase = state == .playing ? .playing : .waiting
       if state == .playing { acceptRecentAlbum(occurrence) }
     case .finished(let id):
@@ -1975,6 +2012,7 @@ struct PlaybackClock: Sendable {
       retireSuccessor(.sourceRetired)
       seekPresentation = nil
       phase = .failed
+      playbackReports?.stop(current?.id, failed: true)
       if case .failureDetails(_, let detail) = event,
         detail.category == .expiredAudioSession
           || (detail.diagnosticDomain == .avFoundation && detail.code == -11819)
@@ -1987,6 +2025,7 @@ struct PlaybackClock: Sendable {
     }
   }
   private func finishCurrent() {
+    playbackReports?.stop(current?.id, at: playbackDuration)
     let listening = playbackIntentID
     let advance = playbackRequested && preparation.pendingAlbum == nil
     let completion =
@@ -2243,7 +2282,7 @@ struct PlaybackClock: Sendable {
     let account = connection.id
     busy = true
     var complete = true
-    do { try await vault.erase(account: account) } catch { complete = false }
+    do { try await eraseCredentials(for: account) } catch { complete = false }
     do { try await storage.removeSavedConnection(account: account) } catch { complete = false }
     if complete {
       session = expired ? .recovery(.expired(connection)) : .signedOut(suggested: nil)

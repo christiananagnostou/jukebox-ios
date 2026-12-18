@@ -115,7 +115,7 @@ struct MediaDetail: View {
     .alert("Couldn’t clear progress", isPresented: $clearFailed) { Button("OK") {} }
     .task(id: item.id) {
       guard resume == nil, let access else { return }
-      let saved = try? await access.storage.mediaPosition(item.id, access: access)
+      let saved = try? await access.storage.resumePosition(item, access: access)
       if !Task.isCancelled, resume == nil { resume = saved ?? item.resume }
     }
   }

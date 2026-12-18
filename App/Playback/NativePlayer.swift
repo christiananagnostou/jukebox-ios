@@ -645,11 +645,15 @@ import UIKit
   func hasPrepared(_ occurrence: UUID) -> Bool {
     player.items().contains { entries[ObjectIdentifier($0)]?.entry.id == occurrence }
   }
-  func hasCompleteLocalFile(occurrence: UUID) -> Bool {
+  func currentSource(_ occurrence: UUID) -> MediaSource? {
     guard let item = player.currentItem, let ready = entries[ObjectIdentifier(item)],
       ready.entry.id == occurrence
-    else { return false }
-    return ready.source.url.isFileURL && ready.source.timeOrigin == 0
+    else { return nil }
+    return ready.source
+  }
+  func hasCompleteLocalFile(occurrence: UUID) -> Bool {
+    guard let source = currentSource(occurrence) else { return false }
+    return source.url.isFileURL && source.timeOrigin == 0
   }
   func requiresSourceReplacementForSeek(occurrence: UUID, position: Double) -> Bool {
     guard position.isFinite, position > 0, let item = player.currentItem,

@@ -1,5 +1,4 @@
 import AVFoundation
-import CryptoKit
 import Foundation
 
 struct DownloadCollection: Identifiable, Codable, Sendable {
@@ -9,7 +8,7 @@ struct DownloadCollection: Identifiable, Codable, Sendable {
     let library: String
     let kind: Kind
     let item: String
-    fileprivate var filename: String { digest([library, kind.rawValue, item]) + ".json" }
+    fileprivate var filename: String { storageKey([library, kind.rawValue, item]) + ".json" }
   }
 
   let id: ID
@@ -27,18 +26,7 @@ struct DownloadCollection: Identifiable, Codable, Sendable {
 struct DownloadKey: Hashable, Sendable {
   let library: String
   let track: String
-  var stem: String { digest([library, track]) }
-}
-
-private func digest(_ parts: [String]) -> String {
-  let digits = Array("0123456789abcdef".utf8)
-  var result: [UInt8] = []
-  result.reserveCapacity(64)
-  for byte in SHA256.hash(data: Data(parts.joined(separator: "\u{0}").utf8)) {
-    result.append(digits[Int(byte >> 4)])
-    result.append(digits[Int(byte & 15)])
-  }
-  return String(decoding: result, as: UTF8.self)
+  var stem: String { storageKey([library, track]) }
 }
 
 struct DownloadAudio: Sendable {
@@ -246,7 +234,7 @@ extension LibraryStorage {
 extension LibraryStorage {
   private func downloadCoverURL(_ track: MusicItem, access: CatalogSnapshotAccess) throws -> URL? {
     guard let image = track.imageID else { return nil }
-    let key = digest([image, track.imageTag ?? ""])
+    let key = storageKey([image, track.imageTag ?? ""])
     return try checkedDownloadDirectory(access).appendingPathComponent(key + ".cover")
   }
 

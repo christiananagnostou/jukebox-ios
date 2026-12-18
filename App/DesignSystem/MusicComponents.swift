@@ -439,6 +439,11 @@ struct MusicHeaderActions: ToolbarContent {
         Button("Connection details", systemImage: "network") {
           if current(), let account = store.active { shellSheet = .details(account) }
         }
+        if store.desktop != nil {
+          Button("Jukebox Desktop", systemImage: "desktopcomputer") {
+            if current(), let account = store.active { shellSheet = .desktop(account) }
+          }
+        }
         if store.canApproveQuickConnect {
           Button("Quick Connect", systemImage: "number.square") {
             if current(), let account = store.active { shellSheet = .quickConnect(account) }

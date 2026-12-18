@@ -71,6 +71,7 @@ struct PreparedEntry: Sendable {
   func observeCurrent() -> Bool
   func retainCurrent(occurrence: UUID, keeping successor: UUID?) -> CurrentItemRetention
   func hasPrepared(_ occurrence: UUID) -> Bool
+  func currentSource(_ occurrence: UUID) -> MediaSource?
   func hasPending(_ occurrence: UUID) -> Bool
   func requiresSourceReplacementForSeek(occurrence: UUID, position: Double) -> Bool
   func hasCompleteLocalFile(occurrence: UUID) -> Bool
@@ -84,6 +85,7 @@ struct PreparedEntry: Sendable {
   func updateArtwork(_ data: Data?, occurrence: UUID)
 }
 extension PlaybackDriving {
+  func currentSource(_ occurrence: UUID) -> MediaSource? { nil }
   func hasCompleteLocalFile(occurrence: UUID) -> Bool { false }
   func requiresSourceReplacementForSeek(occurrence: UUID, position: Double) -> Bool { false }
   func seek(_ seconds: Double) { seek(seconds, request: UUID()) }

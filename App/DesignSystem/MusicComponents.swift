@@ -7,12 +7,12 @@ struct MusicEmptyState: View {
   var body: some View {
     ContentUnavailableView {
       Label {
-        Text(title).font(MusicType.section)
+        Text(title).font(AppType.section)
       } icon: {
         Image(systemName: systemImage)
       }
     } description: {
-      Text(message).font(MusicType.notice)
+      Text(message).font(AppType.notice)
     }
   }
 }
@@ -33,13 +33,13 @@ struct PlaybackActionLabel: View {
 
   var body: some View {
     let symbol = preparing ? "ellipsis" : playing ? "pause.fill" : "play.fill"
-    HStack(spacing: 8) {
+    HStack(spacing: AppSpacing.compact) {
       Image(systemName: symbol).symbolSwap(symbol).frame(width: 18)
       ZStack {
         Text("Pause").hidden().accessibilityHidden(true)
         Text(playing ? "Pause" : "Play").textSwap(playing)
       }
-    }.font(MusicType.control).padding(.horizontal, 18).frame(minHeight: MusicUI.target)
+    }.font(AppType.control).padding(.horizontal, 18).frame(minHeight: AppSize.target)
   }
 }
 
@@ -63,7 +63,7 @@ struct FavoriteButton: View {
       } icon: {
         Image(systemName: selected ? "heart.fill" : "heart").symbolSwap(selected)
       }
-      .frame(minWidth: MusicUI.target, minHeight: MusicUI.target)
+      .frame(minWidth: AppSize.target, minHeight: AppSize.target)
       .contentShape(.rect)
     }
     .selectionHaptic(trigger: activation)
@@ -72,7 +72,7 @@ struct FavoriteButton: View {
 }
 
 struct MusicButtonStyle: ButtonStyle {
-  var radius: CGFloat = MusicUI.artworkRadius
+  var radius: CGFloat = AppRadius.artwork
   @Environment(\.isEnabled) private var enabled
   @State private var hovering = false
   func makeBody(configuration: Configuration) -> some View {
@@ -84,36 +84,6 @@ struct MusicButtonStyle: ButtonStyle {
           .allowsHitTesting(false)
       }
       .onHover { hovering = $0 }
-  }
-}
-
-struct MusicPagePadding: ViewModifier {
-  @Environment(\.horizontalSizeClass) private var sizeClass
-  var onMarginTap: (() -> Void)?
-  func body(content: Content) -> some View {
-    let inset: CGFloat = sizeClass == .regular ? 24 : 16
-    content.padding(.horizontal, inset).overlay {
-      if let onMarginTap {
-        let margin = Color.clear.frame(width: inset).contentShape(.rect)
-          .onTapGesture(perform: onMarginTap)
-        HStack(spacing: 0) {
-          margin
-          Spacer(minLength: 0)
-          margin
-        }.accessibilityHidden(true)
-      }
-    }
-  }
-}
-extension View {
-  func browseScrollMargins(_ insets: EdgeInsets) -> some View {
-    contentMargins(0, for: .scrollContent)
-      .contentMargins(.top, insets.top, for: .scrollIndicators)
-      .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
-  }
-
-  func musicPagePadding(onMarginTap: (() -> Void)? = nil) -> some View {
-    modifier(MusicPagePadding(onMarginTap: onMarginTap))
   }
 }
 
@@ -133,7 +103,7 @@ struct MusicNavigationChrome: ViewModifier {
       content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
     } else {
       content
-        .toolbarBackground(MusicUI.canvas, for: .navigationBar)
+        .toolbarBackground(AppColor.canvas, for: .navigationBar)
         .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .scrollEdgeEffectHidden(true, for: .top)
     }
@@ -144,7 +114,7 @@ struct BrowseControlGlass: ViewModifier {
   @Environment(\.accessibilityReduceTransparency) private var solid
   @ViewBuilder func body(content: Content) -> some View {
     if solid {
-      content.background(MusicUI.panel, in: .capsule)
+      content.background(AppColor.panel, in: .capsule)
     } else {
       content.glassEffect(.regular, in: .capsule)
     }
@@ -177,10 +147,10 @@ struct AlbumCardLabels: View {
   var context: MusicTextContext = .browsing
   @ScaledMetric(relativeTo: .subheadline) private var reservedHeight = AlbumCardLabels.minimumHeight
   var body: some View {
-    VStack(alignment: .leading, spacing: 3) {
-      MusicOverflowText(text: title, context: context).font(MusicType.primary.weight(.medium))
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+      MusicOverflowText(text: title, context: context).font(AppType.primary.weight(.medium))
         .foregroundStyle(.primary)
-      MusicOverflowText(text: artist, context: context).font(MusicType.secondary)
+      MusicOverflowText(text: artist, context: context).font(AppType.secondary)
         .foregroundStyle(.secondary)
     }.frame(maxWidth: .infinity, minHeight: reservedHeight, alignment: .topLeading)
   }
@@ -192,11 +162,11 @@ struct MusicIdentityLabel: View {
   var current = false
   var context: MusicTextContext = .browsing
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
       MusicOverflowText(text: title, context: context)
-        .font(MusicType.primary.weight(current ? .semibold : .regular))
+        .font(AppType.primary.weight(current ? .semibold : .regular))
         .foregroundStyle(.primary)
-      MusicOverflowText(text: subtitle, context: context).font(MusicType.support).foregroundStyle(
+      MusicOverflowText(text: subtitle, context: context).font(AppType.support).foregroundStyle(
         .secondary)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -209,8 +179,8 @@ struct MusicPrimaryActionLabel: View {
     Label(title, systemImage: symbol).labelStyle(.iconOnly).font(
       .system(size: 20, weight: .semibold)
     )
-    .frame(width: 52, height: 52).foregroundStyle(MusicUI.onTint)
-    .background(MusicUI.tint, in: .circle).accessibilityLabel(title)
+    .frame(width: 52, height: 52).foregroundStyle(AppColor.onTint)
+    .background(AppColor.tint, in: .circle).accessibilityLabel(title)
   }
 }
 
@@ -227,9 +197,9 @@ struct MusicUtilityLabel: View {
       Text(title)
     } icon: {
       MusicTransportSymbol(name: symbol, size: 18)
-    }.labelStyle(.iconOnly).font(MusicType.control)
-      .foregroundStyle(secondary ? Color.secondary : MusicUI.tint)
-      .frame(minWidth: MusicUI.target, minHeight: MusicUI.target).contentShape(.rect)
+    }.labelStyle(.iconOnly).font(AppType.control)
+      .foregroundStyle(secondary ? Color.secondary : AppColor.tint)
+      .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
       .accessibilityElement(children: .ignore).accessibilityLabel(title)
   }
 }
@@ -237,9 +207,9 @@ struct MusicUtilityLabel: View {
 struct MusicDismissLabel: View {
   let title: String
   var body: some View {
-    Image(systemName: "xmark").font(MusicType.support.weight(.semibold))
+    Image(systemName: "xmark").font(AppType.support.weight(.semibold))
       .foregroundStyle(.secondary)
-      .frame(minWidth: MusicUI.target, minHeight: MusicUI.target).contentShape(.rect)
+      .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
       .accessibilityLabel(title)
   }
 }
@@ -252,10 +222,10 @@ struct MediaSearchField: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: AppSpacing.compact) {
       Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
       TextField(title, text: $text)
-        .font(MusicType.primary).frame(minHeight: MusicUI.target)
+        .font(AppType.primary).frame(minHeight: AppSize.target)
         .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
         .onSubmit { if isCurrent() { focused.wrappedValue = false } }.focused(focused)
         .textSwap(text.isEmpty)
@@ -270,9 +240,9 @@ struct MediaSearchField: View {
             MusicDismissLabel(title: "Clear search")
           }.buttonStyle(MusicButtonStyle()).transition(.opacity)
         }
-      }.frame(width: MusicUI.target, height: MusicUI.target)
+      }.frame(width: AppSize.target, height: AppSize.target)
         .animation(reduced ? nil : AppMotion.feedback, value: text.isEmpty)
-    }.padding(.leading, 12).frame(minHeight: MusicUI.target)
+    }.padding(.leading, AppSpacing.group).frame(minHeight: AppSize.target)
       .modifier(MusicSearchSurface(focused: focused.wrappedValue))
       .contentShape(.capsule)
       .simultaneousGesture(
@@ -290,7 +260,7 @@ struct MusicSearchSurface: ViewModifier {
       .modifier(BrowseControlGlass())
       .overlay {
         if focused {
-          Capsule().strokeBorder(MusicUI.tint, lineWidth: 2).allowsHitTesting(false)
+          Capsule().strokeBorder(AppColor.tint, lineWidth: 2).allowsHitTesting(false)
         }
       }
   }
@@ -300,12 +270,12 @@ struct MusicChoiceLabel: View {
   let title: String
   let selected: Bool
   var body: some View {
-    Text(title).font(MusicType.control).fontWeight(selected ? .semibold : .regular)
+    Text(title).font(AppType.control).fontWeight(selected ? .semibold : .regular)
       .foregroundStyle(selected ? .primary : .secondary)
       .fixedSize(horizontal: true, vertical: false)
-      .padding(.horizontal, 12).padding(.vertical, 6)
-      .background(selected ? MusicUI.quiet : .clear, in: .capsule)
-      .frame(minHeight: MusicUI.target).contentShape(.rect)
+      .padding(.horizontal, AppSpacing.group).padding(.vertical, 6)
+      .background(selected ? AppColor.quiet : .clear, in: .capsule)
+      .frame(minHeight: AppSize.target).contentShape(.rect)
   }
 }
 
@@ -334,11 +304,11 @@ struct MediaPicker: View {
         }
       }
     } label: {
-      HStack(spacing: 6) {
-        Text(mode.title).font(MusicType.identity)
-        Image(systemName: "chevron.down").font(MusicType.support)
+      HStack(spacing: AppSpacing.compact) {
+        Text(mode.title).font(AppType.identity)
+        Image(systemName: "chevron.down").font(AppType.support)
       }.fixedSize(horizontal: true, vertical: false)
-        .foregroundStyle(.primary).frame(minHeight: MusicUI.target).contentShape(.rect)
+        .foregroundStyle(.primary).frame(minHeight: AppSize.target).contentShape(.rect)
     }
     .menuStyle(.button).buttonStyle(MusicButtonStyle())
     .id(identity)
@@ -500,9 +470,9 @@ struct MusicSheetClose: View {
     Button {
       dismiss()
     } label: {
-      Image(systemName: symbol).frame(width: MusicUI.sheetTarget, height: MusicUI.sheetTarget)
+      Image(systemName: symbol).frame(width: AppSize.sheetTarget, height: AppSize.sheetTarget)
         .contentShape(.circle)
-    }.buttonStyle(MusicButtonStyle(radius: MusicUI.sheetTarget / 2))
+    }.buttonStyle(MusicButtonStyle(radius: AppSize.sheetTarget / 2))
       .accessibilityLabel(title).accessibilityIdentifier(identifier)
   }
 }
@@ -512,7 +482,7 @@ struct MusicDurationLabel: View {
   var body: some View {
     let text = seconds > 0 ? musicTimeText(seconds) : nil
     Text(text ?? "—")
-      .font(MusicType.support.monospacedDigit()).foregroundStyle(.secondary)
+      .font(AppType.support.monospacedDigit()).foregroundStyle(.secondary)
       .accessibilityLabel(text.map { "Duration: " + $0 } ?? "Duration unavailable")
   }
 }
@@ -531,12 +501,12 @@ func musicClockText(_ seconds: Double) -> String {
 
 struct MusicFormSurface: ViewModifier {
   func body(content: Content) -> some View {
-    content.font(MusicType.primary).tint(MusicUI.tint).buttonStyle(MusicButtonStyle())
-      .environment(\.defaultMinListRowHeight, MusicUI.target)
-      .listSectionSpacing(MusicUI.section).scrollContentBackground(.hidden).background(
-        MusicUI.canvas
+    content.font(AppType.primary).tint(AppColor.tint).buttonStyle(MusicButtonStyle())
+      .environment(\.defaultMinListRowHeight, AppSize.target)
+      .listSectionSpacing(AppSpacing.section).scrollContentBackground(.hidden).background(
+        AppColor.canvas
       )
-      .toolbarBackground(MusicUI.canvas, for: .navigationBar).toolbarBackground(
+      .toolbarBackground(AppColor.canvas, for: .navigationBar).toolbarBackground(
         .visible, for: .navigationBar)
   }
 }
@@ -546,10 +516,10 @@ struct RetryNotice: View {
   let retry: () -> Void
   var body: some View {
     HStack {
-      Text(message).font(MusicType.notice)
+      Text(message).font(AppType.notice)
       Spacer()
       Button(action: retry) {
-        Text("Retry").frame(minHeight: 44).contentShape(.rect)
+        Text("Retry").frame(minHeight: AppSize.target).contentShape(.rect)
       }
     }.accessibilityElement(children: .contain)
   }

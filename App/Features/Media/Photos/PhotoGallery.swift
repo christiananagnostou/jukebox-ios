@@ -161,23 +161,23 @@ struct PhotoGallery: View {
   }
 
   private func controls(_ item: LibraryMedia) -> some View {
-    VStack(spacing: 8) {
+    VStack(spacing: AppSpacing.compact) {
       Text(item.title).lineLimit(1).font(.subheadline.weight(.semibold))
-        .padding(.horizontal, 16).frame(minHeight: 40).glassEffect()
+        .padding(.horizontal, AppSpacing.block).frame(minHeight: 40).glassEffect()
         .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, 60).frame(maxWidth: .infinity)
         .overlay(alignment: .leading) {
           Button(action: dismiss) {
             Label("Close photo", systemImage: "chevron.backward")
-              .frame(width: 44, height: 44).contentShape(.circle)
+              .frame(width: AppSize.target, height: AppSize.target).contentShape(.circle)
           }
             .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityIdentifier("photo-close")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, AppSpacing.block)
       Spacer()
       if !details {
-        VStack(spacing: 8) {
+        VStack(spacing: AppSpacing.compact) {
           if browser.photos.images.count > 1 || browser.nextOffset != nil {
             PhotoFilmstrip(session: session, artwork: artwork, scrubbing: $scrubbing)
           }
@@ -188,7 +188,7 @@ struct PhotoGallery: View {
         .transition(.opacity)
       }
     }
-    .padding(.top, 4)
+    .padding(.top, AppSpacing.detail)
     .font(.title3)
     .labelStyle(.iconOnly)
     .buttonStyle(.plain)
@@ -196,7 +196,7 @@ struct PhotoGallery: View {
   }
 
   private func actions(_ item: LibraryMedia) -> some View {
-    HStack(spacing: 8) {
+    HStack(spacing: AppSpacing.compact) {
       Group {
         if let full, full.id == item.id {
           ShareLink(
@@ -208,11 +208,11 @@ struct PhotoGallery: View {
         }
       }
       .frame(width: 48, height: 48).glassEffect()
-      HStack(spacing: 8) {
+      HStack(spacing: AppSpacing.compact) {
         MediaFavoriteButton(item: item, space: session.space)
         Button { showDetails(true) } label: {
           Label("Photo information", systemImage: "info.circle")
-            .frame(width: 44, height: 44).contentShape(.rect)
+            .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
         }.accessibilityIdentifier("photo-info")
       }.padding(.horizontal, 6).frame(height: 48).glassEffect()
     }

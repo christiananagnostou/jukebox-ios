@@ -9,7 +9,7 @@ struct CoverArt: View {
   let cornerRadius: CGFloat
   init(
     data: Data?, demo: Bool, fallbackTitle: String? = nil,
-    cornerRadius: CGFloat = MusicUI.artworkRadius
+    cornerRadius: CGFloat = AppRadius.artwork
   ) {
     self.data = data
     self.demo = demo
@@ -90,7 +90,7 @@ struct CoverArt: View {
               }
             }
           } else {
-            Rectangle().fill(MusicUI.placeholder)
+            Rectangle().fill(AppColor.placeholder)
             if let initial = fallbackTitle?.trimmingCharacters(in: .whitespacesAndNewlines).first {
               Text(String(initial)).font(.title.weight(.medium)).foregroundStyle(.secondary)
             } else {
@@ -169,10 +169,10 @@ struct ArtworkToneGradient: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   var body: some View {
-    let color = tone.map { Color(red: $0.red, green: $0.green, blue: $0.blue) } ?? MusicUI.canvas
+    let color = tone.map { Color(red: $0.red, green: $0.green, blue: $0.blue) } ?? AppColor.canvas
     Group {
       if reduceTransparency {
-        MusicUI.canvas
+        AppColor.canvas
       } else {
         LinearGradient(
           colors: [color.opacity((scheme == .dark ? 0.38 : 0.18) * strength), .clear],

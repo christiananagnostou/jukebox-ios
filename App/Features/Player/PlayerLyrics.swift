@@ -1,5 +1,11 @@
 import SwiftUI
 
+private extension View {
+  func lyricsColumn() -> some View {
+    pagePadding().frame(maxWidth: 690, alignment: .leading).frame(maxWidth: .infinity)
+  }
+}
+
 struct PlayerLyricsSheet: View {
   let store: PlayerStore
   let presentation: PlayerPresentation?
@@ -14,7 +20,7 @@ struct PlayerLyricsSheet: View {
               PlayerLyricLines(store: store, lyrics: lyrics, entry: presentation.entry)
             } else if let error = content.lyricsError {
               RetryNotice(message: error) { Task { await content.loadLyrics() } }
-                .musicPagePadding()
+                .lyricsColumn()
             } else if content.lyricsLoading || content.lyricsAvailable || content.loading {
               loading
             } else {
@@ -39,14 +45,14 @@ struct PlayerLyricsSheet: View {
         if let entry = store.current {
           ToolbarItem(placement: .principal) {
             VStack(spacing: 1) {
-              Text(entry.track.title).font(.headline)
-              Text(entry.track.artist).font(.caption).foregroundStyle(.secondary)
+              Text(entry.track.title).font(AppType.section)
+              Text(entry.track.artist).font(AppType.secondary).foregroundStyle(.secondary)
             }.lineLimit(1).accessibilityElement(children: .combine)
           }
         }
       }
       .background {
-        MusicUI.canvas.ignoresSafeArea()
+        AppColor.canvas.ignoresSafeArea()
         if let presentation, presentation.isCurrent(store) {
           MusicArtworkBackdrop(
             store: store, item: presentation.entry.track, origin: presentation.origin
@@ -59,11 +65,9 @@ struct PlayerLyricsSheet: View {
   }
 
   private var loading: some View {
-    VStack(spacing: 22) {
-      MusicLoadingText(label: "Loading lyrics", lines: 4)
-      MusicLoadingText(label: "Loading lyrics", lines: 4)
-    }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      .accessibilityElement(children: .ignore).accessibilityLabel("Loading lyrics")
+    LoadingText(label: "Loading lyrics", lines: 8)
+      .lyricsColumn().padding(.vertical, AppSpacing.block)
+      .frame(maxHeight: .infinity, alignment: .top)
   }
 }
 
@@ -79,7 +83,7 @@ struct PlayerLyricLines: View {
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 16) {
+        LazyVStack(alignment: .leading, spacing: AppSpacing.block) {
           ForEach(lyrics.lines) { line in
             if lyrics.synchronized, let seconds = line.seconds {
               Button {
@@ -92,7 +96,7 @@ struct PlayerLyricLines: View {
                   .font(.title2.weight(.bold))
                   .fixedSize(horizontal: false, vertical: true)
                   .foregroundStyle(active == line.id ? .primary : .secondary)
-                  .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                  .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
                   .contentShape(.rect)
               }
               .buttonStyle(.plain)
@@ -104,9 +108,7 @@ struct PlayerLyricLines: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
           }
-        }.padding(.horizontal, 24).padding(.vertical, 30)
-          .frame(maxWidth: 690, alignment: .leading)
-          .frame(maxWidth: .infinity)
+        }.lyricsColumn().padding(.vertical, AppSpacing.section)
           .accessibilityIdentifier("player-lyric-lines")
       }
       .scrollEdgeEffectStyle(.soft, for: .vertical)
@@ -148,14 +150,14 @@ private struct LyricTransport: View {
 
   var body: some View {
     let seconds = store.playbackPosition
-    HStack(spacing: 8) {
+    HStack(spacing: AppSpacing.compact) {
       Button {
         guard store.current?.id == occurrence else { return }
         store.toggle()
       } label: {
         Image(systemName: store.playbackRequested ? "pause.fill" : "play.fill")
           .symbolSwap(store.playbackRequested)
-          .frame(width: 44, height: 44).contentShape(.rect)
+          .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
       }.buttonStyle(.plain)
         .accessibilityLabel(store.playbackRequested ? "Pause" : "Play")
         .accessibilityIdentifier("lyrics-toggle")
@@ -163,11 +165,11 @@ private struct LyricTransport: View {
         .accessibilityIdentifier("lyrics-clock")
       if browsing {
         Button("Follow", systemImage: "waveform", action: resume)
-          .font(.subheadline.weight(.semibold)).padding(.horizontal, 6).frame(minHeight: 44)
+          .font(.subheadline.weight(.semibold)).padding(.horizontal, 6).frame(minHeight: AppSize.target)
           .accessibilityLabel("Follow current line").accessibilityIdentifier("lyrics-follow")
       }
-    }.padding(.leading, 4).padding(.trailing, 18)
-      .glassEffect().padding(.bottom, 8)
+    }.padding(.leading, AppSpacing.detail).padding(.trailing, 18)
+      .glassEffect().padding(.bottom, AppSpacing.compact)
       .onChange(of: lyrics.activeLine(at: seconds)?.id, initial: true, highlight)
   }
 }

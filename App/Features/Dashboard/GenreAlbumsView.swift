@@ -21,19 +21,19 @@ struct GenreAlbumsView: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: MusicUI.group) {
+      VStack(alignment: .leading, spacing: AppSpacing.group) {
         switch albums {
         case .loading:
-          LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+          LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.block) {
             ForEach(0..<6) { _ in AlbumCardSkeleton() }
           }.accessibilityElement(children: .ignore).accessibilityLabel("Loading albums")
         case .failed:
           RetryNotice(message: "Albums couldn’t load.") { retry += 1 }
         case .ready(let page):
           if page.items.isEmpty {
-            Text("No albums on this page.").font(MusicType.notice).foregroundStyle(.secondary)
+            Text("No albums on this page.").font(AppType.notice).foregroundStyle(.secondary)
           }
-          LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+          LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.block) {
             ForEach(page.items) { album in
               AlbumCard(
                 store: store, album: album, browser: browser,
@@ -47,7 +47,7 @@ struct GenreAlbumsView: View {
           Spacer()
           if case .ready(let page) = albums, page.rawCount == 40 { Button("More albums") { offset += 40 } }
         }
-      }.musicPagePadding().padding(.vertical)
+      }.pagePadding().padding(.vertical)
     }
     .id(offset)
     .navigationTitle(genre.name).navigationBarTitleDisplayMode(.inline)

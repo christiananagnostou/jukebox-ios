@@ -46,7 +46,7 @@ struct ActiveMusicFilters: View {
             title: options.sort.title(for: browser.category), identifier: "music-sort-summary"
           ) { show(.sort) }
         }
-      }.musicPagePadding()
+      }.pagePadding()
     }
   }
 }
@@ -116,7 +116,7 @@ struct MusicBrowseSheetView: View {
   private var releaseYears: some View {
     ScrollView {
       if current {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.group) {
           if let years = browser.releaseYears, !years.values.isEmpty {
             ReleaseYearControl(
               years: years, selection: browser.options.years,
@@ -126,7 +126,7 @@ struct MusicBrowseSheetView: View {
           } else {
             yearStatus
           }
-        }.musicPagePadding().padding(.vertical, 12)
+        }.pagePadding().padding(.vertical, AppSpacing.group)
       }
     }
     .accessibilityIdentifier("music-year-sheet")
@@ -149,27 +149,27 @@ struct MusicBrowseSheetView: View {
       let noun = input.category == .albums
         ? (count == 1 ? "album" : "albums") : (count == 1 ? "song" : "songs")
       let prefix = browser.options.favoritesOnly ? "Favorites · " : ""
-      Text("\(prefix)\(count) \(noun)").font(.footnote).foregroundStyle(.secondary)
+      Text("\(prefix)\(count) \(noun)").font(AppType.notice).foregroundStyle(.secondary)
         .changingCount(count).frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("music-year-count")
     }
   }
 
   private var yearStatus: some View {
-    VStack(spacing: 12) {
+    VStack(spacing: AppSpacing.group) {
       if !browser.options.years.isAll {
         Button("Show all years") {
           if current { browser.setReleaseYears(.all) }
-        }.frame(minHeight: MusicUI.sheetTarget)
+        }.frame(minHeight: AppSize.sheetTarget)
       }
       if browser.yearsError {
         Button("Retry release years") {
           if current { browser.loadYears(scope: input.owner) }
-        }.frame(minHeight: MusicUI.sheetTarget).accessibilityIdentifier("browse-years-retry")
+        }.frame(minHeight: AppSize.sheetTarget).accessibilityIdentifier("browse-years-retry")
       } else if browser.releaseYears == nil {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 76))]) {
           ForEach(0..<8) { _ in
-            RoundedRectangle(cornerRadius: 12).fill(MusicUI.placeholder).frame(height: MusicUI.sheetTarget)
+            RoundedRectangle(cornerRadius: AppRadius.panel).fill(AppColor.placeholder).frame(height: AppSize.sheetTarget)
           }
         }.accessibilityHidden(true)
       } else {
@@ -181,10 +181,10 @@ struct MusicBrowseSheetView: View {
 
 #if DEBUG
   #Preview("Library loading — six song rows") {
-    MusicBrowseSkeleton(category: .songs, layout: .list).musicPagePadding()
+    MusicBrowseSkeleton(category: .songs, layout: .list).pagePadding()
   }
   #Preview("Library loading — large artist grid, RTL") {
-    ScrollView { MusicBrowseSkeleton(category: .artists, layout: .grid).musicPagePadding() }
+    ScrollView { MusicBrowseSkeleton(category: .artists, layout: .grid).pagePadding() }
       .environment(\.dynamicTypeSize, .accessibility3)
       .environment(\.layoutDirection, .rightToLeft)
   }
@@ -198,8 +198,8 @@ struct MusicBrowseSkeleton: View {
   private var radius: CGFloat {
     switch category {
     case .artists: 1000
-    case .albums: AlbumCard.radius
-    case .songs: MusicUI.artworkRadius
+    case .albums: AppRadius.album
+    case .songs: AppRadius.artwork
     }
   }
 
@@ -210,7 +210,7 @@ struct MusicBrowseSkeleton: View {
       LazyVGrid(columns: [column], spacing: metrics.rowGap) {
         ForEach(0..<9) { _ in
           VStack(alignment: .leading, spacing: 0) {
-            MusicSkeleton(radius: radius).aspectRatio(1, contentMode: .fit)
+            Skeleton(radius: radius).aspectRatio(1, contentMode: .fit)
             CatalogLoadingLabels(category: category)
               .padding(.top, category == .albums ? 9 : 8)
               .frame(height: metrics.cardDetails, alignment: .topLeading)
@@ -292,7 +292,7 @@ struct CatalogPageContinuation: View {
       browser.continueListing(
         direction, scope: scope, category: category, query: query, revision: revision)
     } label: {
-      Text(label).font(MusicType.control).frame(minHeight: 44)
+      Text(label).font(AppType.control).frame(minHeight: AppSize.target)
     }.accessibilityLabel(label + " " + category.rawValue.lowercased())
   }
 }

@@ -211,8 +211,8 @@ private struct TimelineAlbumTile: View {
           .frame(width: side, height: side)
           .overlay {
             if selected {
-              RoundedRectangle(cornerRadius: MusicUI.artworkRadius)
-                .strokeBorder(MusicUI.tint, lineWidth: 2)
+              RoundedRectangle(cornerRadius: AppRadius.artwork)
+                .strokeBorder(AppColor.tint, lineWidth: 2)
             }
           }
         if caption > 0 {

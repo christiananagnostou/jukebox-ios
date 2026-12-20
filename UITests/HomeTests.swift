@@ -437,6 +437,16 @@ extension JukeboxUITests {
         XCTAssertEqual(loaded.minX, reserved.minX, accuracy: 0.01)
         XCTAssertEqual(loaded.maxX, reserved.maxX, accuracy: 0.01)
       }
+      let favorites = app.scrollViews["home-rail-favorites"]
+      let playlists = app.scrollViews["home-rail-playlists"]
+      XCTAssertTrue(playlists.buttons.firstMatch.waitForExistence(timeout: 6))
+      let first = favorites.buttons.firstMatch.frame
+      let playlist = playlists.buttons.firstMatch.frame
+      XCTAssertEqual(first.minX, before[1].minX, accuracy: 0.5)
+      XCTAssertEqual(playlist.minX, before[2].minX, accuracy: 0.5)
+      XCTAssertEqual(first.minY, before[1].maxY, accuracy: 0.5)
+      XCTAssertEqual(playlist.minY, before[2].maxY, accuracy: 0.5)
+      XCTAssertEqual(first.width, playlist.width, accuracy: 0.5)
       let shortCaption = app.buttons["album-caption-fixture-album"]
       let longCaption = app.buttons["album-caption-fixture-album-2"]
       XCTAssertTrue(shortCaption.exists)

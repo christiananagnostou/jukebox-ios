@@ -11,7 +11,7 @@ struct MediaShortcuts: View {
 
   var body: some View {
     ScrollView(.horizontal) {
-      HStack(spacing: 8) {
+      HStack(spacing: AppSpacing.compact) {
         shortcut("Favorites", "heart") { $0.favorites = true }
         switch space.section {
         case .movies:
@@ -24,7 +24,7 @@ struct MediaShortcuts: View {
           }
         case .photos, .games: EmptyView()
         }
-      }.musicPagePadding()
+      }.pagePadding()
     }.scrollIndicators(.hidden)
   }
 
@@ -34,8 +34,8 @@ struct MediaShortcuts: View {
     var query = MediaQuery(library: library)
     change(&query)
     return NavigationLink(value: MediaGroup(title: title, request: query)) {
-      Label(title, systemImage: symbol).font(.subheadline.weight(.medium))
-        .padding(.horizontal, 14).frame(minHeight: 44).background(MusicUI.panel, in: .capsule)
+      Label(title, systemImage: symbol).font(AppType.control)
+        .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target).background(AppColor.panel, in: .capsule)
     }.buttonStyle(.plain)
   }
 }
@@ -64,14 +64,16 @@ struct MediaIndexView: View {
   var body: some View {
     let options = facets
     let active = selection.flatMap { options.contains($0) ? $0 : nil } ?? options.first
-    LazyVStack(alignment: .leading, spacing: 16) {
+    LazyVStack(alignment: .leading, spacing: AppSpacing.block) {
       if search {
         if space.section == .photos {
           Text("Search photos and folders across all libraries").foregroundStyle(.secondary)
           FolderLinks(space: space, artwork: artwork)
         } else if let index = space.index, !index.genres.isEmpty {
-          Text("Search by genre").font(.headline)
-          genres(index)
+          VStack(alignment: .leading, spacing: 0) {
+            ShelfTitle(title: "Search by genre", showsChevron: false)
+            genres(index)
+          }
         } else if space.index != nil {
           Text("Find a title in your library").foregroundStyle(.secondary)
         }
@@ -86,17 +88,17 @@ struct MediaIndexView: View {
             genres(index)
           } else if active == .years {
             ForEach(index.decades, id: \.start) { decade in
-              VStack(alignment: .leading, spacing: 8) {
-                Text("\(String(decade.start))s").font(.headline).accessibilityAddTraits(.isHeader)
+              VStack(alignment: .leading, spacing: 0) {
+                ShelfTitle(title: "\(String(decade.start))s", showsChevron: false)
                 LazyVGrid(columns: [
-                  GridItem(.adaptive(minimum: type.isAccessibilitySize ? 128 : 72))
-                ]) {
+                  GridItem(.adaptive(minimum: type.isAccessibilitySize ? 128 : 72), spacing: AppSpacing.compact)
+                ], spacing: AppSpacing.compact) {
                   ForEach(decade.years, id: \.self) { year in
                     let query = MediaQuery(library: request.library, sort: .released, year: year)
                     NavigationLink(value: MediaGroup(title: String(year), request: space.acrossPhotos(query))) {
                       Text(String(year)).font(.subheadline.weight(.semibold).monospacedDigit())
                         .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(MusicUI.tint.opacity(0.12), in: .rect(cornerRadius: 12))
+                        .background(AppColor.tint.opacity(0.12), in: .rect(cornerRadius: AppRadius.panel))
                     }.buttonStyle(.plain).accessibilityIdentifier("media-year-\(year)")
                   }
                 }
@@ -118,11 +120,11 @@ struct MediaIndexView: View {
             Task { await space.loadIndex() }
           }
         } else if space.index == nil {
-          MusicSkeleton().frame(height: 46)
+          Skeleton().frame(height: AppSize.target)
         }
       }
     }
-    .musicPagePadding().padding(.bottom, 20)
+    .pagePadding().padding(.bottom, AppSpacing.block)
     .task { if !search || space.section != .photos { await space.loadIndex() } }
   }
 

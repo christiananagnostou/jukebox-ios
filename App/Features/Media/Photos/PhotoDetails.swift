@@ -8,9 +8,9 @@ struct PhotoDetails: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
+      VStack(alignment: .leading, spacing: AppSpacing.block) {
         HStack {
-          VStack(alignment: .leading, spacing: 4) {
+          VStack(alignment: .leading, spacing: AppSpacing.detail) {
             Text(item.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             if let date = item.photoInfo?.date {
               Text(date.formatted(date: .long, time: .shortened)).foregroundStyle(.secondary)
@@ -21,13 +21,13 @@ struct PhotoDetails: View {
           Spacer()
           Button(action: hide) {
             Label("Hide information", systemImage: "xmark")
-              .labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(.circle)
+              .labelStyle(.iconOnly).frame(width: AppSize.target, height: AppSize.target).contentShape(.circle)
           }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
         }
         let info = item.photoInfo
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: AppSpacing.group) {
           if let camera = info?.camera {
-            Label(camera, systemImage: "camera").font(.headline)
+            Label(camera, systemImage: "camera").font(AppType.section)
           }
           if let format = item.format {
             LabeledContent("Format", value: format.uppercased())
@@ -51,7 +51,7 @@ struct PhotoDetails: View {
             Text(settings.joined(separator: "   ·   ")).font(.subheadline.monospacedDigit())
           }
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(AppSpacing.block).frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary, in: .rect(cornerRadius: 20))
       }
       .padding(20).padding(.bottom, 44)

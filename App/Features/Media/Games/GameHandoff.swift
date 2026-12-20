@@ -56,20 +56,35 @@ struct Subfolder: View {
   }
 }
 
+#if DEBUG
+  #Preview("Games — opening the folder list") { GameShelfPlaceholder() }
+#endif
+
 struct GameShelfPlaceholder: View {
+  private static let emptyCatalog = GameDirectory(url: nil, folders: [], games: [])
+  var page = MediaTab.library
+
   var body: some View {
-    VStack(spacing: 20) {
+    VStack(spacing: 0) {
+      if page == .home {
+        GameCollectionHeader(directory: Self.emptyCatalog).redacted(reason: .placeholder)
+        ShelfTitle(title: "Games", showsChevron: false).redacted(reason: .placeholder)
+      } else {
+        Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)
+          .padding(.bottom, AppSpacing.compact)
+      }
       ForEach(0..<5) { _ in
-        HStack(spacing: 14) {
-          MusicSkeleton(radius: 10).frame(width: 46, height: 46)
-          VStack(alignment: .leading) {
-            MusicSkeleton().frame(height: 16)
-            MusicSkeleton().frame(width: 100, height: 12)
+        HStack(spacing: AppSpacing.group) {
+          Skeleton(radius: AppRadius.panel).frame(width: 48, height: 48)
+          VStack(alignment: .leading, spacing: AppSpacing.detail) {
+            Skeleton().frame(height: 16)
+            Skeleton().frame(width: 100, height: 12)
           }
-        }
+        }.padding(.bottom, AppSpacing.group)
       }
       Spacer()
-    }.padding().accessibilityElement(children: .ignore).accessibilityLabel("Opening folder")
+    }.pagePadding().padding(.top, AppSpacing.detail)
+      .accessibilityElement(children: .ignore).accessibilityLabel("Opening folder")
   }
 }
 
@@ -88,11 +103,11 @@ struct GameHandoff: View {
   var body: some View {
     NavigationStack {
       ScrollView {
-        VStack(spacing: 16) {
-          Image(systemName: "opticaldisc").font(.largeTitle).foregroundStyle(MusicUI.tint)
-          VStack(spacing: 5) {
+        VStack(spacing: AppSpacing.block) {
+          Image(systemName: "opticaldisc").font(.largeTitle).foregroundStyle(AppColor.tint)
+          VStack(spacing: AppSpacing.detail) {
             Text(file.title).font(.title2.bold())
-            Text(file.summary).font(.subheadline).foregroundStyle(.secondary)
+            Text(file.summary).font(AppType.primary).foregroundStyle(.secondary)
           }
           if let url = file.url {
             Text(
@@ -104,7 +119,7 @@ struct GameHandoff: View {
               preview: SharePreview(file.title, image: Image(systemName: "opticaldisc"))
             ) {
               Label("Open in…", systemImage: "square.and.arrow.up")
-            }.buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+            }.buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(AppColor.onTint)
           } else {
             Text(
               "This catalog contains titles only. Run your game on a computer with Sunshine, then pair Moonlight on this device. Connect a controller in Bluetooth settings."
@@ -114,7 +129,7 @@ struct GameHandoff: View {
               "Moonlight on the App Store",
               destination: URL(string: "https://apps.apple.com/app/id1000551566")!)
           }
-        }.multilineTextAlignment(.center).padding(.horizontal, 24).padding(.bottom, 24)
+        }.multilineTextAlignment(.center).padding(.horizontal, AppSpacing.section).padding(.bottom, AppSpacing.section)
       }
       .scrollBounceBehavior(.basedOnSize)
       .navigationTitle(file.url == nil ? "Game details" : "Game file")

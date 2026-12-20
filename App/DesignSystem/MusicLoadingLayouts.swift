@@ -1,27 +1,5 @@
 import SwiftUI
 
-#if DEBUG
-  #Preview("Loading status — one accessible row") {
-    VStack {
-      MusicSkeleton.status("Searching subfolders")
-      MusicSkeleton.status("Checking destination")
-    }.musicPagePadding()
-  }
-#endif
-
-struct MusicSkeleton: View {
-  var radius: CGFloat = 4
-  var body: some View {
-    RoundedRectangle(cornerRadius: radius).fill(MusicUI.placeholder)
-      .accessibilityHidden(true)
-  }
-
-  static func status(_ label: LocalizedStringKey) -> some View {
-    VStack { MusicSkeleton().frame(height: MusicUI.target) }
-      .accessibilityElement(children: .ignore).accessibilityLabel(label)
-  }
-}
-
 struct ArtworkPlayGlyph: View {
   var preparing = false
   var onArtwork = false
@@ -38,7 +16,7 @@ struct ArtworkPlayGlyph: View {
       .background(.black.opacity(solid ? 1 : 0.72), in: .circle)
       .overlay { Circle().strokeBorder(.white.opacity(solid ? 0.65 : 0.24), lineWidth: 1) }
       .padding(onArtwork ? [.bottom, .trailing] : [], 5)
-      .frame(width: 44, height: 44, alignment: onArtwork ? .bottomTrailing : .center)
+      .frame(width: AppSize.target, height: AppSize.target, alignment: onArtwork ? .bottomTrailing : .center)
       .contentShape(.rect)
       .accessibilityHidden(true)
   }
@@ -50,20 +28,20 @@ struct RecentAlbumTileLabel<Artwork: View>: View {
   @ViewBuilder let artwork: () -> Artwork
   @ScaledMetric(relativeTo: .subheadline) private var edge: CGFloat = 46
   var body: some View {
-    HStack(spacing: 9) {
+    HStack(spacing: AppSpacing.compact) {
       artwork().frame(width: edge, height: edge).clipped().accessibilityHidden(true)
       if placeholder {
-        MusicSkeleton().frame(maxWidth: 72).frame(height: 10)
+        Skeleton().frame(maxWidth: 72).frame(height: 10)
       } else {
         Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
           .lineLimit(1)
       }
       Spacer(minLength: 0)
     }
-    .padding(.trailing, 7)
+    .padding(.trailing, AppSpacing.compact)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(.primary.opacity(0.075))
-    .clipShape(.rect(cornerRadius: 6))
+    .clipShape(.rect(cornerRadius: AppRadius.artwork))
     .contentShape(.rect)
   }
 }
@@ -81,18 +59,25 @@ struct CollectionSleeves<Cover: View>: View {
 
   var body: some View {
     let spread: CGFloat = pressed && !reduced ? (direction == .rightToLeft ? -3 : 3) : 0
+    let reveal: CGFloat = 15
+    let front = AppSize.musicShelfItem - 2 * reveal
     ZStack(alignment: .leading) {
-      if count > 2 { sleeve(2, edge: 70).padding(.leading, 49).offset(x: spread) }
-      if count > 1 { sleeve(1, edge: 82).padding(.leading, 24).offset(x: spread / 2) }
-      sleeve(0, edge: 94)
+      ForEach((0..<max(1, min(count, 3))).reversed(), id: \.self) { index in
+        let step = CGFloat(index)
+        let edge = front - step * 14
+        sleeve(index, edge: edge)
+          .padding(.leading, front - edge + step * reveal)
+          .offset(x: step * spread / 2)
+      }
     }
     .animation(reduced ? nil : AppMotion.feedback, value: pressed)
-    .frame(width: 119, height: 94, alignment: .leading).accessibilityHidden(true)
+    .frame(width: AppSize.musicShelfItem, height: front, alignment: .leading)
+    .accessibilityHidden(true)
   }
 
   private func sleeve(_ index: Int, edge: CGFloat) -> some View {
-    cover(index).frame(width: edge, height: edge).clipShape(.rect(cornerRadius: 6))
-      .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.12)) }
+    cover(index).frame(width: edge, height: edge).clipShape(.rect(cornerRadius: AppRadius.artwork))
+      .overlay { RoundedRectangle(cornerRadius: AppRadius.artwork).strokeBorder(.primary.opacity(0.12)) }
   }
 }
 
@@ -101,8 +86,8 @@ struct PlaylistSongLayout<Cover: View, Identity: View, Duration: View>: View {
   @ViewBuilder let identity: () -> Identity
   @ViewBuilder let duration: () -> Duration
   var body: some View {
-    HStack(spacing: 12) {
-      cover().frame(width: 44, height: 44)
+    HStack(spacing: AppSpacing.group) {
+      cover().frame(width: AppSize.trackCover, height: AppSize.trackCover)
       identity().frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
       Spacer(minLength: 4)
       duration().fixedSize(horizontal: true, vertical: false)
@@ -113,14 +98,12 @@ struct PlaylistSongLayout<Cover: View, Identity: View, Duration: View>: View {
 struct PlaylistSongSkeleton: View {
   var body: some View {
     PlaylistSongLayout {
-      MusicSkeleton(radius: 6)
+      Skeleton(radius: AppRadius.artwork)
     } identity: {
-      VStack(alignment: .leading, spacing: 5) {
-        MusicSkeleton().frame(maxWidth: 126).frame(height: 11)
-        MusicSkeleton().frame(maxWidth: 80).frame(height: 8)
-      }
+      MusicIdentityLabel(title: "A place to return", subtitle: "North Window", context: .inactive)
+        .redacted(reason: .placeholder)
     } duration: {
-      MusicSkeleton().frame(width: 28, height: 8)
+      MusicDurationLabel(seconds: 180).redacted(reason: .placeholder)
     }.accessibilityHidden(true)
   }
 }
@@ -138,23 +121,6 @@ struct MusicLoadingRows: View {
   }
 }
 
-struct MusicLoadingText: View {
-  let label: LocalizedStringKey
-  var lines = 3
-  @ScaledMetric(relativeTo: .body) private var height = 11
-  var body: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      ForEach(0..<lines, id: \.self) { index in
-        MusicSkeleton().frame(height: height)
-          .padding(.trailing, index == lines - 1 ? 82 : 14)
-      }
-    }.padding(.vertical, 8)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Text(label))
-      .allowsHitTesting(false)
-  }
-}
-
 struct OpeningLibrary: View {
   var layout = HomeLayout()
   var recentCount = RecentAlbumPhase.homeLimit
@@ -162,26 +128,26 @@ struct OpeningLibrary: View {
   var body: some View {
     NavigationStack {
       ScrollView {
-        VStack(alignment: .leading, spacing: 28) {
+        HomeShelfStack {
           ForEach(layout.visible.prefix(4)) { section in
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 0) {
               HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
                 .redacted(reason: .placeholder)
               HomeShelfSkeleton(section: section, recentCount: recentCount)
             }
           }
-        }.padding(.top, 12)
+        }
       }
       .scrollDisabled(true)
-      .background(MusicUI.canvas)
+      .background(AppColor.canvas)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
-          MusicSkeleton(radius: 12).frame(width: 76, height: 24)
+          Skeleton(radius: AppRadius.panel).frame(width: 76, height: 24)
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
           HStack(spacing: 32) {
-            ForEach(0..<3) { _ in MusicSkeleton(radius: 11).frame(width: 22, height: 22) }
+            ForEach(0..<3) { _ in Skeleton(radius: 11).frame(width: 22, height: 22) }
           }
         }.sharedBackgroundVisibility(.hidden)
       }
@@ -194,9 +160,9 @@ struct OpeningLibrary: View {
 
 #if DEBUG
   #Preview("Song rows and metadata — loading") {
-    VStack(alignment: .leading, spacing: 16) {
+    VStack(alignment: .leading, spacing: AppSpacing.block) {
       MusicLoadingRows(label: "Loading songs")
-      MusicLoadingText(label: "Loading details")
-    }.musicPagePadding()
+      LoadingText(label: "Loading details")
+    }.pagePadding()
   }
 #endif

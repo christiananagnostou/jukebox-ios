@@ -23,7 +23,7 @@ struct PhotoFilmstrip: View {
             Color.clear.frame(width: step, height: 48)
               .overlay {
                 Button { session.current = item.id } label: {
-                  MediaCover(item: item, artwork: artwork, aspect: active ? 1 : 0.69, radius: 3)
+                  MediaCover(item: item, artwork: artwork, aspect: active ? 1 : 0.69, radius: AppRadius.thumbnail)
                     .frame(width: active ? 38 : 22, height: active ? 38 : 32)
                     .frame(width: active ? 44 : step, height: 48)
                     .contentShape(.rect)
@@ -38,7 +38,7 @@ struct PhotoFilmstrip: View {
           if case .failed = browser.phase, browser.nextOffset != nil {
             Button("Load more photos", systemImage: "arrow.clockwise") {
               Task { await browser.more() }
-            }.frame(width: 44, height: 44)
+            }.frame(width: AppSize.target, height: AppSize.target)
           }
         }
         .scrollTargetLayout()

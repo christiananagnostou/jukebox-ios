@@ -20,8 +20,6 @@ struct AlbumPlaybackControl: View {
 }
 
 struct AlbumCard: View {
-  nonisolated static let shelfWidth: CGFloat = 146
-  nonisolated static let radius: CGFloat = 14
   let store: PlayerStore
   let album: MusicItem
   let browser: MusicBrowser
@@ -34,16 +32,16 @@ struct AlbumCard: View {
   }
   var body: some View {
     let origin = store.playbackOrigin(library: browser.authorizedLibrary)
-    VStack(alignment: .leading, spacing: 9) {
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
       ZStack(alignment: .bottomTrailing) {
         Button(action: showAlbum) {
-          CatalogCover(store: store, item: album, origin: origin, cornerRadius: Self.radius)
+          CatalogCover(store: store, item: album, origin: origin, cornerRadius: AppRadius.album)
             .overlay {
-              RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+              RoundedRectangle(cornerRadius: AppRadius.album, style: .continuous)
                 .strokeBorder(.white.opacity(0.11), lineWidth: 0.7)
             }
             .matchedTransitionSource(id: album.id, in: artwork) {
-              $0.clipShape(.rect(cornerRadius: Self.radius))
+              $0.clipShape(.rect(cornerRadius: AppRadius.album))
             }
             .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
         }
@@ -61,19 +59,19 @@ struct AlbumCard: View {
 
 #if DEBUG
   #Preview("Album shelves and genre cards — loading") {
-    VStack(spacing: MusicUI.group) {
+    VStack(spacing: AppSpacing.group) {
       AlbumShelfSkeleton()
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 145))]) {
         ForEach(0..<2) { _ in AlbumCardSkeleton() }
-      }.musicPagePadding()
+      }.pagePadding()
     }
   }
 #endif
 
 struct AlbumCardSkeleton: View {
   var body: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      MusicSkeleton(radius: AlbumCard.radius).aspectRatio(1, contentMode: .fit)
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      Skeleton(radius: AppRadius.album).aspectRatio(1, contentMode: .fit)
       AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
         .redacted(reason: .placeholder)
     }
@@ -82,9 +80,9 @@ struct AlbumCardSkeleton: View {
 
 struct AlbumShelfSkeleton: View {
   var body: some View {
-    MusicCardShelf {
+    CardShelf {
       ForEach(0..<3) { _ in
-        AlbumCardSkeleton().frame(width: AlbumCard.shelfWidth)
+        AlbumCardSkeleton().frame(width: AppSize.musicShelfItem)
       }
     }.allowsHitTesting(false)
       .accessibilityElement(children: .ignore).accessibilityLabel("Loading releases")
@@ -102,15 +100,15 @@ struct CatalogAlbumRow: View {
 
   var body: some View {
     let origin = store.playbackOrigin(library: browser.authorizedLibrary)
-    HStack(spacing: 8) {
+    HStack(spacing: AppSpacing.compact) {
       Button {
         action.perform { open(album, artwork) }
       } label: {
-        HStack(spacing: 12) {
+        HStack(spacing: AppSpacing.group) {
           CatalogCover(store: store, item: album, origin: origin)
             .catalogRowArtwork(.albums)
             .matchedTransitionSource(id: album.id, in: artwork) {
-              $0.clipShape(.rect(cornerRadius: MusicUI.artworkRadius))
+              $0.clipShape(.rect(cornerRadius: AppRadius.artwork))
             }
           MusicIdentityLabel(
             title: album.title, subtitle: subtitle ?? album.artist, context: .album(album.id))

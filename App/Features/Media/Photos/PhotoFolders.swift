@@ -8,22 +8,22 @@ struct PhotoFolderCover: View {
 
   var body: some View {
     if let sample, folder.id == folder.library.id {
-      MediaCover(item: sample, artwork: artwork, aspect: aspect, radius: 12)
+      MediaCover(item: sample, artwork: artwork, aspect: aspect, radius: AppRadius.panel)
         .overlay(alignment: .bottomLeading) {
-          Image(systemName: "photo.stack.fill").font(.caption).padding(6)
+          Image(systemName: "photo.stack.fill").font(AppType.secondary).padding(6)
             .background(.regularMaterial, in: .circle).padding(7)
         }.accessibilityHidden(true)
     } else if let tag = folder.imageTag {
       MediaCover(item: LibraryMedia(id: folder.id, title: folder.name, kind: .photo,
-        imageTag: tag, libraryID: folder.library.id), artwork: artwork, aspect: aspect, radius: 12)
+        imageTag: tag, libraryID: folder.library.id), artwork: artwork, aspect: aspect, radius: AppRadius.panel)
     } else {
       let root = folder.id == folder.library.id
-      RoundedRectangle(cornerRadius: 12)
-        .fill(MusicUI.placeholder)
+      RoundedRectangle(cornerRadius: AppRadius.panel)
+        .fill(AppColor.placeholder)
         .aspectRatio(aspect, contentMode: .fit)
         .overlay {
           Image(systemName: root ? "photo.stack.fill" : "folder.fill")
-            .resizable().scaledToFit().foregroundStyle(MusicUI.tint)
+            .resizable().scaledToFit().foregroundStyle(AppColor.tint)
             .scaleEffect(0.50)
         }.accessibilityHidden(true)
     }
@@ -76,39 +76,35 @@ struct FolderLinks: View {
   }
 
   var body: some View {
-    LazyVStack(alignment: .leading, spacing: 10) {
+    LazyVStack(alignment: .leading, spacing: 0) {
       if space.folderError {
         RetryNotice(message: "Couldn’t refresh folders.") { Task { await space.loadFolders() } }
+          .padding(.bottom, AppSpacing.group)
       }
       if let tree = space.folders {
         if let parent {
           ForEach(tree.children(of: parent)) { row($0, tree: tree) }
         } else if let query {
           if let result, result.query == query, !result.matches.isEmpty {
-            Text("Folders").font(.headline)
+            ShelfTitle(title: "Folders", showsChevron: false)
             ForEach(result.matches) { row($0, tree: tree, path: true) }
           }
         } else {
           let pinned = space.pinnedFolders
           if !pinned.isEmpty {
-            Text("Pinned").font(.headline)
+            ShelfTitle(title: "Pinned", showsChevron: false)
             ForEach(pinned) { row($0, tree: tree, path: true) }
           }
           ForEach(space.libraries) { root in
             let folder = MediaFolder.root(root)
             PhotoFolderLink(space: space, folder: folder) {
-              HStack {
-                Text(root.title).font(.title3.bold())
-                Image(systemName: "chevron.forward").font(.subheadline.bold()).foregroundStyle(.secondary)
-                Spacer()
-                Text("View all").font(.subheadline).foregroundStyle(MusicUI.tint)
-              }.frame(minHeight: 44)
-            }.padding(.top, 4)
+              ShelfTitle(title: root.title)
+            }.padding(.top, AppSpacing.detail)
             ForEach(tree.children(of: root.id)) { row($0, tree: tree) }
           }
         }
       } else if !space.folderError {
-        ForEach(0..<3) { _ in MusicSkeleton().frame(height: 54) }
+        ForEach(0..<3) { _ in Skeleton().frame(height: 54).padding(.bottom, AppSpacing.group) }
       }
     }
     .task(id: space.folderRevision) { await space.loadFolders() }
@@ -122,25 +118,25 @@ struct FolderLinks: View {
 
   private func row(_ folder: MediaFolder, tree: PhotoFolders, path: Bool = false) -> some View {
     PhotoFolderLink(space: space, folder: folder) {
-      HStack(spacing: 12) {
+      HStack(spacing: AppSpacing.group) {
         PhotoFolderCover(folder: folder, artwork: artwork).frame(width: 54)
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
           Text(folder.name).font(.body.weight(.medium)).lineLimit(2)
           let count = tree.children(of: folder.id).count
           if path, folder.id != folder.library.id {
-            Text(tree.path(to: folder)).font(.caption).foregroundStyle(.secondary)
+            Text(tree.path(to: folder)).font(AppType.secondary).foregroundStyle(.secondary)
               .lineLimit(2).truncationMode(.middle)
           } else if count > 0 {
             Text(count == 1 ? "1 folder" : "\(count.formatted()) folders")
-              .font(.subheadline).foregroundStyle(.secondary)
+              .font(AppType.primary).foregroundStyle(.secondary)
           }
         }
         Spacer()
         if space.pinnedFolderIDs.contains(folder.id) {
-          Image(systemName: "pin.fill").font(.caption).foregroundStyle(MusicUI.tint)
+          Image(systemName: "pin.fill").font(AppType.secondary).foregroundStyle(AppColor.tint)
         }
         Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
       }.frame(minHeight: 54)
-    }
+    }.padding(.bottom, AppSpacing.group)
   }
 }

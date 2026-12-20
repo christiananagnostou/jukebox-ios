@@ -95,7 +95,7 @@ struct MediaSortSheet: View {
             Task { await space.loadIndex() }
           }
         } else {
-          ForEach(0..<4) { _ in MusicSkeleton().frame(height: 44) }
+          ForEach(0..<4) { _ in Skeleton().frame(height: AppSize.target) }
         }
       }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .task { await space.loadIndex() }

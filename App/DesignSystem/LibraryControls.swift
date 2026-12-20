@@ -18,12 +18,12 @@ struct LibraryGenreLabel: View {
 
   var body: some View {
     HStack {
-      Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+      Text(title).font(AppType.control).multilineTextAlignment(.leading)
       Spacer()
-      Image(systemName: search ? "magnifyingglass" : "chevron.forward").font(.caption)
+      Image(systemName: search ? "magnifyingglass" : "chevron.forward").font(AppType.secondary)
         .foregroundStyle(.secondary)
-    }.padding(.horizontal, 12).frame(minHeight: 48).background(
-      MusicUI.panel, in: .rect(cornerRadius: 12))
+    }.padding(.horizontal, AppSpacing.group).frame(minHeight: 48).background(
+      AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
   }
 }
 
@@ -52,7 +52,7 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
   }
 
   private var tabs: some View {
-    HStack(spacing: 4) {
+    HStack(spacing: AppSpacing.detail) {
       ForEach(choices, id: \.self) { choice in tab(choice) }
     }
     .animation(reduceMotion ? nil : AppMotion.feedback, value: selection)
@@ -69,10 +69,10 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
         .foregroundStyle(selected ? .primary : .secondary)
         .fixedSize()
         .padding(.horizontal, 2).padding(.vertical, 7)
-        .frame(minWidth: MusicUI.target, minHeight: MusicUI.target)
+        .frame(minWidth: AppSize.target, minHeight: AppSize.target)
         .overlay(alignment: .bottom) {
           if selected {
-            Capsule().frame(height: 2).padding(.horizontal, 4).padding(.bottom, 3)
+            Capsule().frame(height: 2).padding(.horizontal, AppSpacing.detail).padding(.bottom, 3)
               .matchedGeometryEffect(id: "selected", in: indicator)
           }
         }

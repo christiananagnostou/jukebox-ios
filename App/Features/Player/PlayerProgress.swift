@@ -42,7 +42,7 @@ struct PlayerProgress: View {
           }), in: 0...store.outputSeekLimit, onEditingChanged: editingChanged
       )
       .disabled(store.outputBusy)
-      .tint(MusicUI.tint)
+      .tint(AppColor.tint)
       .accessibilityLabel("Playback position")
       .accessibilityValue(duration.map { elapsed + " of " + $0 } ?? elapsed)
       .accessibilityAdjustableAction { direction in
@@ -64,7 +64,7 @@ struct PlayerProgress: View {
         Text(duration ?? "—").accessibilityLabel(
           duration.map { (store.macSelected ? "Duration" : store.durationAccessibilityLabel) + ": " + $0 } ?? "Duration unavailable"
         ).accessibilityIdentifier("player-duration")
-      }.font(MusicType.secondary.weight(.medium).monospacedDigit()).foregroundStyle(MusicUI.supporting)
+      }.font(AppType.secondary.weight(.medium).monospacedDigit()).foregroundStyle(AppColor.supporting)
     }
   }
 

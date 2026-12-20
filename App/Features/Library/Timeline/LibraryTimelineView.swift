@@ -23,12 +23,12 @@ struct LibraryTimelineView: View {
     ) { item in
       if current, let record = catalog.items[item.id] { open(record) }
     }
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .overlay(alignment: .bottom) {
       if case .failed(let message) = catalog.phase {
         RetryNotice(message: message) { retry += 1 }
-          .padding(8).background(MusicUI.panel, in: .rect(cornerRadius: MusicUI.artworkRadius))
-          .musicPagePadding().padding(.bottom, insets.bottom + 6)
+          .padding(AppSpacing.compact).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.artwork))
+          .pagePadding().padding(.bottom, insets.bottom + 6)
       }
     }
     .task(id: retry) {

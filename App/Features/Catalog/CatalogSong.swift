@@ -1,5 +1,25 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Album tracks — large type and RTL") {
+    @Previewable @State var store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    VStack(spacing: 0) {
+      AlbumTrackSkeleton()
+      ForEach(CatalogFixtures.tracks(CatalogFixtures.album(2))) { track in
+        CatalogSongRow(
+          song: CatalogSong(
+            store: store, track: track, selection: nil, action: .init(isCurrent: { false }),
+            open: { _ in }, find: { _, _ in }),
+          albumIndex: track.number - 1)
+      }
+    }.pagePadding().background(AppColor.canvas)
+      .environment(\.dynamicTypeSize, .accessibility1)
+      .environment(\.layoutDirection, .rightToLeft)
+  }
+#endif
+
 @MainActor struct CatalogSong {
   let store: PlayerStore
   let track: MusicItem
@@ -25,39 +45,24 @@ struct CatalogSongRow: View {
   var albumIndex: Int? = nil
   var subtitle: String? = nil
   var information: (() -> Void)? = nil
-  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let track = song.track
-    let albumRow = albumIndex != nil
-    HStack(spacing: 12) {
+    HStack(spacing: AppSpacing.group) {
       Button {
         song.play(at: albumIndex ?? 0)
       } label: {
-        HStack(spacing: 12) {
-          if albumRow {
-            Text(track.number > 0 ? String(track.number) : "—")
-              .font(MusicType.support.monospacedDigit()).foregroundStyle(.secondary)
-              .frame(width: 24).accessibilityIdentifier("album-track-number-" + track.id)
-          } else {
+        if albumIndex != nil {
+          AlbumTrackLabel(track: track, subtitle: subtitle)
+        } else {
+          HStack(spacing: AppSpacing.group) {
             song.cover.catalogRowArtwork(.songs)
-          }
-          VStack(alignment: .leading, spacing: 3) {
             MusicIdentityLabel(
-              title: track.title,
-              subtitle: subtitle ?? (albumRow ? track.artist : track.artist + " · " + track.album),
-              context: .track(track.id))
-            if albumRow && typeSize.isAccessibilitySize {
-              MusicDurationLabel(seconds: track.duration)
-                .accessibilityIdentifier("album-track-duration-" + track.id)
-            }
-          }.layoutPriority(1)
-          Spacer(minLength: 4)
-          if albumRow && !typeSize.isAccessibilitySize {
-            MusicDurationLabel(seconds: track.duration).fixedSize().accessibilityIdentifier(
-              "album-track-duration-" + track.id)
-          }
-        }.frame(minHeight: MusicCategory.songs.listRowHeight).contentShape(.rect)
+              title: track.title, subtitle: subtitle ?? track.artist + " · " + track.album,
+              context: .track(track.id)).layoutPriority(1)
+            Spacer(minLength: AppSpacing.detail)
+          }.frame(minHeight: MusicCategory.songs.listRowHeight).contentShape(.rect)
+        }
       }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play \(track.title)")
         .accessibilityValue(
           [track.artist, track.album].filter { !$0.isEmpty }.joined(separator: ", ")
@@ -65,6 +70,40 @@ struct CatalogSongRow: View {
         .accessibilityIdentifier("song-" + track.id)
       CatalogSongActions(song: song, information: information)
     }
+  }
+}
+
+private struct AlbumTrackLabel: View {
+  let track: MusicItem?
+  var subtitle: String?
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let number = track?.number ?? 1
+    let id = track?.id ?? ""
+    let duration = MusicDurationLabel(seconds: track?.duration ?? 180)
+      .accessibilityIdentifier("album-track-duration-" + id)
+    HStack(spacing: AppSpacing.group) {
+      Text(number > 0 ? String(number) : "—")
+        .font(AppType.support.monospacedDigit()).foregroundStyle(.secondary)
+        .frame(width: 24).accessibilityIdentifier("album-track-number-" + id)
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
+        MusicIdentityLabel(
+          title: track?.title ?? "Track title", subtitle: subtitle ?? track?.artist ?? "Artist",
+          context: track == nil ? .inactive : .track(id))
+        if typeSize.isAccessibilitySize { duration }
+      }.layoutPriority(1)
+      Spacer(minLength: AppSpacing.detail)
+      if !typeSize.isAccessibilitySize { duration.fixedSize() }
+    }.frame(minHeight: MusicCategory.songs.listRowHeight).contentShape(.rect)
+  }
+}
+
+struct AlbumTrackSkeleton: View {
+  var body: some View {
+    AlbumTrackLabel(track: nil)
+      .padding(.trailing, AppSize.target + AppSpacing.group)
+      .redacted(reason: .placeholder).accessibilityHidden(true)
   }
 }
 
@@ -117,7 +156,7 @@ struct CatalogSongActions: View {
         Button("Find artist") { perform { song.find(track.artist, .artists) } }
       }
     } label: {
-      Image(systemName: "ellipsis").frame(width: 44, height: 44)
+      Image(systemName: "ellipsis").frame(width: AppSize.target, height: AppSize.target)
     }.accessibilityLabel("Actions for \(track.title)")
       .accessibilityIdentifier("song-actions-" + track.id).buttonStyle(MusicButtonStyle())
   }
@@ -128,11 +167,11 @@ struct CatalogSongCard: View {
 
   var body: some View {
     let track = song.track
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
       Button {
         song.play()
       } label: {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.compact) {
           song.cover
           MusicIdentityLabel(title: track.title, subtitle: track.artist, context: .track(track.id))
         }.contentShape(.rect)

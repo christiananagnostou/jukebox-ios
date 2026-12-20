@@ -29,7 +29,7 @@ struct LibraryBrowseControls<Utilities: View>: View {
   }
 
   var body: some View {
-    HStack(spacing: 7) {
+    HStack(spacing: AppSpacing.compact) {
       LibraryCategoryTabs(
         choices: choices, selection: selection, idPrefix: "music-category-", title: \.title
       ) { choice in
@@ -41,8 +41,8 @@ struct LibraryBrowseControls<Utilities: View>: View {
         .accessibilityIdentifier("music-category-tabs")
       LibraryControlGroup { utilities }
     }
-    .padding(.horizontal, 12).padding(.vertical, 4)
-    .background(reduceTransparency ? MusicUI.canvas : .clear)
+    .pagePadding().padding(.top, AppSpacing.detail)
+    .background(reduceTransparency ? AppColor.canvas : .clear)
     .accessibilityElement(children: .contain).accessibilityIdentifier("music-browse-controls")
   }
 }

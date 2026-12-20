@@ -82,9 +82,9 @@ struct MusicListView: View {
         if showingCatalog, browser.authorizedLibrary != nil {
           ActiveMusicFilters(browser: browser, timeline: showingTimeline, show: present)
         }
-      }.padding(.bottom, 8)
+      }.padding(.bottom, AppSpacing.compact)
     }
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .navigationTitle(artistTitle ?? "").navigationBarTitleDisplayMode(.inline)
     .task(id: artist && browser.category == .albums ? browser.scope : nil) {
       if artist, browser.category == .albums, browser.appearancePage == nil {
@@ -160,14 +160,14 @@ struct MusicListView: View {
     } footer: {
       VStack(alignment: .leading, spacing: 0) {
         if let error = browser.window.error {
-          RetryNotice(message: error) { browser.retryListing() }.padding(.vertical, 16)
+          RetryNotice(message: error) { browser.retryListing() }.padding(.vertical, AppSpacing.block)
         }
         if browser.window.loading || browser.loadingLibraries {
           VStack(spacing: 0) {
             if browser.window.items.isEmpty {
               MusicBrowseSkeleton(category: category, layout: layout)
             } else {
-              Color.clear.frame(height: MusicUI.target)
+              Color.clear.frame(height: AppSize.target)
             }
           }.accessibilityElement(children: .ignore).accessibilityLabel("Updating music")
             .accessibilityIdentifier("music-loading")
@@ -198,10 +198,10 @@ struct MusicListView: View {
         let origin = store.playbackOrigin(library: browser.authorizedLibrary)
         if layout == .grid {
           Button(action: show) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: AppSpacing.compact) {
               CatalogCover(store: store, item: item, origin: origin)
               MusicOverflowText(text: item.title, context: .artist(item.id))
-                .font(MusicType.primary.weight(.medium)).foregroundStyle(.primary)
+                .font(AppType.primary.weight(.medium)).foregroundStyle(.primary)
             }.frame(maxWidth: .infinity, alignment: .leading)
           }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open artist " + item.title)
             .accessibilityIdentifier("artist-" + item.id)
@@ -235,7 +235,7 @@ struct MusicListView: View {
     let entries = browser.recentHistory
     let waiting = entries.isEmpty && browser.recentPhase.placeholderCount != nil
     return ScrollView {
-      VStack(alignment: .leading, spacing: MusicUI.group) {
+      VStack(alignment: .leading, spacing: AppSpacing.group) {
         if browser.recentPhase == .failed {
           RetryNotice(message: "Recently played couldn’t refresh. Try again.") {
             Task { await store.loadRecentAlbums() }
@@ -257,7 +257,7 @@ struct MusicListView: View {
             }
           }
         }
-      }.musicPagePadding().padding(.vertical, 8)
+      }.pagePadding().padding(.vertical, AppSpacing.compact)
     }
     .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
     .accessibilityIdentifier("library-recent-albums")
@@ -306,7 +306,7 @@ struct MusicListView: View {
         Button(options.years.isAll ? "Show all \(noun)" : "Show all years") {
           if options.years.isAll { browser.setFavoritesOnly(false) }
           else { browser.setReleaseYears(.all) }
-        }.frame(minHeight: MusicUI.target).accessibilityIdentifier("music-widen-results")
+        }.frame(minHeight: AppSize.target).accessibilityIdentifier("music-widen-results")
       }
     } else {
       MusicEmptyState(
@@ -322,16 +322,16 @@ private struct LibraryGenreIndex: View {
   let insets: EdgeInsets
   let open: (HomeGenre) -> Void
 
-  private enum Page {
-    case next(Int), failed(Int), complete
+  private enum Page: Equatable {
+    case loading(Int), more(Int), failed(Int), complete
   }
   @State private var items: [HomeGenre] = []
-  @State private var page = Page.next(0)
+  @State private var page = Page.loading(0)
 
   var body: some View {
     let owner = browser.scope
     ScrollView {
-      LazyVStack(spacing: 8) {
+      VStack(spacing: AppSpacing.compact) {
         if !items.isEmpty {
           LibraryGenreGrid(layout: layout) {
             ForEach(items) { genre in
@@ -342,16 +342,20 @@ private struct LibraryGenreIndex: View {
           }
         }
         switch page {
-        case .next(let offset):
+        case .loading(let offset):
           LibraryGenreGrid(layout: layout) {
             ForEach(0..<(offset == 0 ? 12 : 2), id: \.self) { _ in
-              MusicSkeleton(radius: 12).frame(height: 48)
+              Skeleton(radius: AppRadius.panel).frame(height: AppSize.sheetTarget)
             }
           }
           .accessibilityElement(children: .ignore).accessibilityLabel("Loading genres")
-          .task(id: offset) { await load(offset, scope: owner) }
+        case .more(let offset):
+          Color.clear.frame(height: 1).accessibilityHidden(true)
+            .onScrollVisibilityChange { visible in
+              if visible, page == .more(offset) { page = .loading(offset) }
+            }
         case .failed(let offset):
-          RetryNotice(message: "Genres couldn’t load.") { page = .next(offset) }
+          RetryNotice(message: "Genres couldn’t load.") { page = .loading(offset) }
         case .complete:
           if items.isEmpty {
             MusicEmptyState(
@@ -359,10 +363,13 @@ private struct LibraryGenreIndex: View {
               message: "Albums with a genre appear here.")
           }
         }
-      }.musicPagePadding().padding(.vertical, 8)
+      }.pagePadding().padding(.vertical, AppSpacing.compact)
     }
     .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
     .accessibilityIdentifier("library-genres")
+    .task(id: page) {
+      if case .loading(let offset) = page { await load(offset, scope: owner) }
+    }
   }
 
   private func load(_ offset: Int, scope: UUID) async {
@@ -373,7 +380,7 @@ private struct LibraryGenreIndex: View {
       let fresh = result.items.filter { seen.insert($0.id).inserted }
       guard fresh.isEmpty == false || result.nextOffset == nil else { throw ClientError.invalidResponse }
       items += fresh
-      page = result.nextOffset.map(Page.next) ?? .complete
+      page = result.nextOffset.map(Page.more) ?? .complete
     } catch {
       if !Task.isCancelled, browser.scope == scope { page = .failed(offset) }
     }

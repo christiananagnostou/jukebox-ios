@@ -124,7 +124,7 @@ struct MediaCover: View {
   let item: LibraryMedia
   let artwork: MediaArtwork
   let aspect: CGFloat
-  var radius: CGFloat = MusicUI.artworkRadius
+  var radius: CGFloat = AppRadius.artwork
   var onTone: ((ArtworkTone?) -> Void)?
   @State private var image: UIImage?
   @Environment(\.photoViewer) private var viewer
@@ -139,7 +139,7 @@ struct MediaCover: View {
   }
 
   private var cover: some View {
-    Rectangle().fill(MusicUI.quiet)
+    Rectangle().fill(AppColor.quiet)
       .aspectRatio(aspect, contentMode: .fit)
       .overlay {
         if let image {
@@ -148,7 +148,7 @@ struct MediaCover: View {
               .frame(width: proxy.size.width, height: proxy.size.height)
           }
         } else {
-          MusicSkeleton(radius: 0).overlay {
+          Skeleton(radius: 0).overlay {
             Image(systemName: item.kind.symbol).font(.title).foregroundStyle(.secondary)
           }
         }

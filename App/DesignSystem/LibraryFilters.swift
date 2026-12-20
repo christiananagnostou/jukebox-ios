@@ -5,14 +5,14 @@ struct LibraryFilterBar<Content: View>: View {
   @ViewBuilder let content: Content
 
   var body: some View {
-    HStack(spacing: 4) {
+    HStack(spacing: AppSpacing.detail) {
       ScrollView(.horizontal) {
-        HStack(spacing: 10) { content }
+        HStack(spacing: AppSpacing.compact) { content }
           .font(.footnote.weight(.medium))
       }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         .fixedSize(horizontal: false, vertical: true)
       LibraryResetButton(action: reset)
-        .background { Circle().fill(MusicUI.quiet).padding(5) }
+        .background { Circle().fill(AppColor.quiet).padding(5) }
     }.buttonStyle(.plain)
   }
 }
@@ -38,25 +38,25 @@ struct LibraryFilterChip: View {
     HStack(spacing: 0) {
       if let edit {
         Button(action: edit) {
-          HStack(spacing: 4) {
+          HStack(spacing: AppSpacing.detail) {
             Text(title).monospacedDigit()
-            Image(systemName: "chevron.down").font(.caption2)
+            Image(systemName: "chevron.down").font(AppType.support)
           }
-          .padding(.leading, 12).padding(.trailing, 7)
-          .frame(minHeight: MusicUI.target).contentShape(.rect)
+          .padding(.leading, AppSpacing.group).padding(.trailing, 7)
+          .frame(minHeight: AppSize.target).contentShape(.rect)
         }.accessibilityLabel(label).accessibilityValue(title)
           .accessibilityIdentifier(identifier)
         Divider().frame(height: 16)
       }
       Button(action: remove) {
         HStack(spacing: 0) {
-          if edit == nil { Text(title).padding(.leading, 12) }
+          if edit == nil { Text(title).padding(.leading, AppSpacing.group) }
           Image(systemName: "xmark").font(.caption.weight(.semibold))
-            .frame(width: MusicUI.target, height: MusicUI.target)
+            .frame(width: AppSize.target, height: AppSize.target)
         }.contentShape(.rect)
       }.accessibilityLabel("Remove \(label) filter")
         .accessibilityIdentifier(edit == nil ? identifier : identifier + "-clear")
-    }.background { Capsule().fill(MusicUI.quiet).padding(.vertical, 5) }
+    }.background { Capsule().fill(AppColor.quiet).padding(.vertical, 5) }
   }
 }
 
@@ -67,12 +67,12 @@ struct LibrarySortSummary: View {
 
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 5) {
+      HStack(spacing: AppSpacing.detail) {
         Image(systemName: "arrow.up.arrow.down")
         Text(title)
-        Image(systemName: "chevron.down").font(.caption2)
-      }.foregroundStyle(MusicUI.supporting)
-        .frame(minHeight: MusicUI.target).contentShape(.rect)
+        Image(systemName: "chevron.down").font(AppType.support)
+      }.foregroundStyle(AppColor.supporting)
+        .frame(minHeight: AppSize.target).contentShape(.rect)
     }.accessibilityLabel("Sort by").accessibilityValue(title)
       .accessibilityIdentifier(identifier)
   }

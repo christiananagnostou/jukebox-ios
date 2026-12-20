@@ -1,5 +1,14 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Sign in — choose a method") {
+    NavigationStack {
+      SignInMethods(
+        server: try! ServerAddress("https://music.invalid/library"), showCode: {}, usePassword: {})
+    }
+  }
+#endif
+
 struct SignInPage<Content: View>: View {
   let title: LocalizedStringKey
   let content: Content
@@ -11,20 +20,21 @@ struct SignInPage<Content: View>: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: MusicUI.group) {
+      VStack(alignment: .leading, spacing: AppSpacing.group) {
         Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
         content
       }
-      .padding(.horizontal, 24).padding(.vertical, 18)
+      .pagePadding().padding(.vertical, AppSpacing.block)
       .frame(maxWidth: 490, alignment: .leading).frame(maxWidth: .infinity)
     }
-    .scrollDismissesKeyboard(.interactively).background(MusicUI.canvas)
+    .scrollDismissesKeyboard(.interactively).background(AppColor.canvas)
     .navigationTitle("Jukebox").navigationBarTitleDisplayMode(.inline)
   }
 }
 
 enum SignInControl {
   static let height: CGFloat = 52
+  static let textInset: CGFloat = 14
 }
 
 struct SignInForward: View {
@@ -36,14 +46,14 @@ struct SignInForward: View {
     Button(action: action) {
       Group {
         if busy {
-          Image(systemName: "ellipsis").font(.headline).foregroundStyle(MusicUI.onTint)
+          Image(systemName: "ellipsis").font(AppType.section).foregroundStyle(AppColor.onTint)
         } else {
           Image(systemName: "arrow.forward").font(.title3.weight(.semibold))
-            .foregroundStyle(MusicUI.onTint)
+            .foregroundStyle(AppColor.onTint)
         }
       }
       .frame(width: SignInControl.height, height: SignInControl.height)
-      .background(MusicUI.tint, in: .circle)
+      .background(AppColor.tint, in: .circle)
       .contentShape(.rect)
     }
     .buttonStyle(MusicButtonStyle()).accessibilityLabel(Text(title))
@@ -56,21 +66,21 @@ struct SignInActionRow: View {
   let action: () -> Void
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 10) {
+      HStack(spacing: AppSpacing.group) {
         Text(title).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
-        Spacer(minLength: 4)
+          .frame(maxWidth: .infinity, alignment: .leading)
         Image(systemName: symbol).font(.callout.weight(.semibold)).accessibilityHidden(true)
       }
-      .frame(minHeight: MusicUI.target).contentShape(.rect)
+      .frame(minHeight: AppSize.target).contentShape(.rect)
     }
-    .buttonStyle(MusicButtonStyle()).foregroundStyle(MusicUI.tint)
+    .buttonStyle(MusicButtonStyle()).foregroundStyle(AppColor.tint)
   }
 }
 
 extension View {
   func signInField(focused: Bool, focus: @escaping () -> Void) -> some View {
     textFieldStyle(.plain)
-      .padding(.horizontal, 14).padding(.vertical, 12)
+      .padding(.horizontal, SignInControl.textInset).padding(.vertical, AppSpacing.group)
       .frame(maxWidth: .infinity, minHeight: SignInControl.height, alignment: .leading)
       .contentShape(.rect)
       .simultaneousGesture(TapGesture().onEnded { focus() })
@@ -79,16 +89,16 @@ extension View {
 
   fileprivate func signInFieldSurface(focused: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
-    return background(MusicUI.panel, in: shape)
+    return background(AppColor.panel, in: shape)
       .overlay {
-        shape.strokeBorder(focused ? MusicUI.tint : MusicUI.border, lineWidth: focused ? 2 : 1)
+        shape.strokeBorder(focused ? AppColor.tint : AppColor.border, lineWidth: focused ? 2 : 1)
           .allowsHitTesting(false).accessibilityHidden(true)
       }
   }
 
   func signInHelp() -> some View {
     font(.footnote).foregroundStyle(.secondary)
-      .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -116,14 +126,14 @@ private struct CredentialInput: UIViewRepresentable {
 
   final class Input: UITextField {
     override func textRect(forBounds bounds: CGRect) -> CGRect {
-      super.textRect(forBounds: bounds.insetBy(dx: 14, dy: 0))
+      super.textRect(forBounds: bounds.insetBy(dx: SignInControl.textInset, dy: 0))
     }
     override func editingRect(forBounds bounds: CGRect) -> CGRect {
-      super.editingRect(forBounds: bounds.insetBy(dx: 14, dy: 0))
+      super.editingRect(forBounds: bounds.insetBy(dx: SignInControl.textInset, dy: 0))
     }
     override func layoutSubviews() {
       super.layoutSubviews()
-      let color = UIColor(isFirstResponder ? MusicUI.tint : MusicUI.border)
+      let color = UIColor(isFirstResponder ? AppColor.tint : AppColor.border)
       layer.borderColor = color.resolvedColor(with: traitCollection).cgColor
       layer.borderWidth = isFirstResponder ? 2 : 1
     }
@@ -155,8 +165,8 @@ private struct CredentialInput: UIViewRepresentable {
     field.autocorrectionType = .no
     field.autocapitalizationType = .none
     field.spellCheckingType = .no
-    field.tintColor = UIColor(MusicUI.tint)
-    field.backgroundColor = UIColor(MusicUI.panel)
+    field.tintColor = UIColor(AppColor.tint)
+    field.backgroundColor = UIColor(AppColor.panel)
     field.layer.cornerRadius = 13
     field.layer.cornerCurve = .continuous
     switch purpose {
@@ -196,7 +206,7 @@ private struct CredentialInput: UIViewRepresentable {
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: Input, context: Context) -> CGSize? {
     CGSize(
       width: proposal.width ?? max(0, uiView.intrinsicContentSize.width),
-      height: max(SignInControl.height, ceil(uiView.font?.lineHeight ?? 0) + 24))
+      height: max(SignInControl.height, ceil(uiView.font?.lineHeight ?? 0) + 2 * AppSpacing.group))
   }
 }
 
@@ -211,17 +221,17 @@ struct SignInMethods: View {
         ? "Sign in on this iPad" : "Sign in on this iPhone"
     ) {
       Label(server.url.absoluteString, systemImage: "server.rack")
-        .font(.subheadline).foregroundStyle(.secondary)
+        .font(AppType.primary).foregroundStyle(.secondary)
         .accessibilityIdentifier("sign-in-method-server")
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Already signed in elsewhere?").font(.headline)
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
+        Text("Already signed in elsewhere?").font(AppType.section)
         Text("Use that browser or device to approve this sign-in.").foregroundStyle(.secondary)
-      }.padding(.top, 8)
-      SignInActionRow(title: "Show a sign-in code", action: showCode)
-        .accessibilityIdentifier("sign-in-show-code")
-      Divider().padding(.vertical, 4)
-      VStack(alignment: .leading, spacing: 0) {
-        Text("First device?").font(.headline)
+        SignInActionRow(title: "Show a sign-in code", action: showCode)
+          .accessibilityIdentifier("sign-in-show-code")
+      }
+      Divider()
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
+        Text("First device?").font(AppType.section)
         SignInActionRow(title: "Use username and password", action: usePassword)
           .accessibilityIdentifier("sign-in-password-method")
       }
@@ -249,12 +259,12 @@ struct PasswordSignIn: View {
           .accessibilityIdentifier("sign-in-codes-disabled")
       }
       Text("Use your Jellyfin account on \(server.url.absoluteString).").foregroundStyle(.secondary)
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
         Text("Username").font(.subheadline.weight(.semibold))
         CredentialInput(.username($username), fields: fields, submit: submit)
           .frame(maxWidth: .infinity)
-        Text("Password").font(.subheadline.weight(.semibold)).padding(.top, 8)
-        HStack(spacing: 4) {
+        Text("Password").font(.subheadline.weight(.semibold)).padding(.top, AppSpacing.detail)
+        HStack(spacing: AppSpacing.detail) {
           CredentialInput(.password, fields: fields, submit: submit)
             .frame(maxWidth: .infinity)
           SignInForward(

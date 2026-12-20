@@ -140,7 +140,7 @@ struct PlaylistEditorView: View {
             }
           }
           Section("Cover") {
-            HStack(spacing: 12) {
+            HStack(spacing: AppSpacing.group) {
               PlaylistCover(
                 store: store, playlist: model.playlist, library: model.browser.authorizedLibrary
               ).frame(width: 56, height: 56)
@@ -183,7 +183,7 @@ struct PlaylistEditorView: View {
             Section { Button("Delete playlist", role: .destructive) { deleteConfirmation = true } }
           }
         } else if model.error == nil {
-          MusicLoadingText(label: "Loading playlist editor")
+          LoadingText(label: "Loading playlist editor")
         }
         if model.readOnly {
           Section {
@@ -272,9 +272,9 @@ private struct PlaylistTrackEditor: View {
               .secondary)
             VStack(alignment: .leading) {
               Text(track.title)
-              Text(track.artist).font(.subheadline).foregroundStyle(.secondary)
+              Text(track.artist).font(AppType.primary).foregroundStyle(.secondary)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: AppSpacing.detail)
             Menu {
               Button("Move up") { move(row.index, row.index - 1) }.disabled(
                 !editable || !state.permitsMove(to: row.index - 1))
@@ -283,7 +283,7 @@ private struct PlaylistTrackEditor: View {
               Button("Remove song", role: .destructive) { removal = row }.disabled(!editable)
               if !editable { Text("Jellyfin can’t distinguish this entry.") }
             } label: {
-              Image(systemName: "ellipsis").frame(width: 44, height: 44)
+              Image(systemName: "ellipsis").frame(width: AppSize.target, height: AppSize.target)
             }
             .accessibilityLabel("Actions for song " + String(row.index + 1))
             .accessibilityIdentifier("playlist-entry-" + String(row.index + 1))
@@ -330,10 +330,10 @@ private struct PlaylistSongSearch: View {
             MusicIdentityLabel(title: song.title, subtitle: song.artist, context: .track(song.id))
             Spacer()
             let count = added[song.id, default: 0]
-            HStack(spacing: 4) {
+            HStack(spacing: AppSpacing.detail) {
               Image(systemName: "checkmark.circle.fill")
               if count > 1 { Text(count.formatted()).changingCount(count) }
-            }.font(.subheadline).foregroundStyle(.secondary)
+            }.font(AppType.primary).foregroundStyle(.secondary)
               .opacity(count == 0 ? 0 : 1).accessibilityHidden(true)
               .animation(reduceMotion ? nil : AppMotion.feedback, value: count > 0)
             Image(systemName: "plus")
@@ -413,7 +413,7 @@ private struct PlaylistAccessView: View {
           }
         }
       } else if error == nil {
-        MusicLoadingText(label: "Loading sharing")
+        LoadingText(label: "Loading sharing")
       }
       if let message = error ?? model.error {
         RetryNotice(message: message) { Task { await load() } }

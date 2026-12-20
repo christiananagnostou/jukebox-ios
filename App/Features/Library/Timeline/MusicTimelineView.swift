@@ -38,7 +38,7 @@ struct MusicTimelineView: View {
             Text(period.title).font(compact ? .title2.bold() : .largeTitle.bold()).monospacedDigit()
               .accessibilityIdentifier("timeline-focus")
             Text(albums.count == 1 ? "1 album" : "\(albums.count) albums")
-              .font(.subheadline).foregroundStyle(.secondary)
+              .font(AppType.primary).foregroundStyle(.secondary)
             Spacer()
             if collage == nil {
               Menu {
@@ -74,7 +74,7 @@ struct MusicTimelineView: View {
                 "timeline-collapse")
             }
           }
-          .frame(minHeight: 44).padding(.horizontal, 20).padding(.top, compact ? 0 : 8)
+          .frame(minHeight: AppSize.target).padding(.horizontal, 20).padding(.top, compact ? 0 : 8)
           if !compact, timeline.count > 1 {
             TimelineOverview(timeline: timeline, period: period) { target in
               catalog.timelineCollage = nil
@@ -101,7 +101,7 @@ struct MusicTimelineView: View {
               if let index, layout.pages > 1 {
                 pageControls(layout.page(containing: index), total: layout.pages)
               }
-            }.frame(height: captionHeight).padding(.horizontal, 16)
+            }.frame(height: captionHeight).padding(.horizontal, AppSpacing.block)
           }
           if compact, let index, layout.pages > 1 {
             pageControls(layout.page(containing: index), total: layout.pages)
@@ -119,9 +119,9 @@ struct MusicTimelineView: View {
       } else if case .failed = catalog.phase {
         Color.clear
       } else {
-        HStack(alignment: .bottom, spacing: 16) {
+        HStack(alignment: .bottom, spacing: AppSpacing.block) {
           ForEach([CGFloat(38), 62, 46], id: \.self) { side in
-            RoundedRectangle(cornerRadius: MusicUI.artworkRadius).fill(MusicUI.quiet)
+            RoundedRectangle(cornerRadius: AppRadius.artwork).fill(AppColor.quiet)
               .frame(width: side, height: side)
           }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -137,17 +137,17 @@ struct MusicTimelineView: View {
     album: MusicItem?, credits: [MusicItem], period: MusicReleaseTimeline.Period,
     albums: [MusicItem], timeline: MusicReleaseTimeline
   ) -> some View {
-    HStack(spacing: 4) {
+    HStack(spacing: AppSpacing.detail) {
       if let album {
         Button {
           open(album)
         } label: {
           VStack(alignment: .leading, spacing: 3) {
-            Text(album.title).font(.headline).lineLimit(1)
+            Text(album.title).font(AppType.section).lineLimit(1)
             if !album.artist.isEmpty {
-              Text(album.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+              Text(album.artist).font(AppType.primary).foregroundStyle(.secondary).lineLimit(1)
             }
-          }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          }.frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
         }.accessibilityIdentifier("timeline-open-album")
         if let artist = credits.first {
           if credits.count == 1 {
@@ -172,9 +172,9 @@ struct MusicTimelineView: View {
           catalog.timelineCollage = MusicTimelineCollage(period: period, albumID: first.id)
         } label: {
           Text(albums.prefix(3).map(\.title).joined(separator: " · "))
-            .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            .font(AppType.primary).foregroundStyle(.secondary).lineLimit(2)
             .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+            .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading).contentShape(.rect)
         }.accessibilityIdentifier("timeline-expand")
           .accessibilityHint("Show albums from this year")
       }
@@ -264,7 +264,7 @@ struct MusicTimelineMark: View {
           }.frame(width: side, height: side, alignment: .topLeading)
             .position(x: artwork.midX, y: artwork.midY)
         } else if showArtwork && !albums.isEmpty {
-          Circle().fill(MusicUI.tint).frame(width: side, height: side)
+          Circle().fill(AppColor.tint).frame(width: side, height: side)
             .position(x: artwork.midX, y: artwork.midY)
         }
         if focused || spacing >= 50 || decade || period == .undated {
@@ -273,7 +273,7 @@ struct MusicTimelineMark: View {
             .monospacedDigit()
             .foregroundStyle(
               focused
-                ? AnyShapeStyle(MusicUI.tint)
+                ? AnyShapeStyle(AppColor.tint)
                 : AnyShapeStyle(decade ? Color.primary : Color.secondary)
             ).lineLimit(1).minimumScaleFactor(0.65).frame(width: labelWidth)
             .position(x: geo.size.width / 2, y: y + 18)
@@ -308,13 +308,13 @@ private struct TimelineOverview: View {
               x: (CGFloat(index) + 0.5) * step - width / 2,
               y: size.height - 4 - height, width: width, height: height)
             let color =
-              index == selected ? MusicUI.tint : Color.secondary.opacity(value == 0 ? 0.2 : 0.5)
+              index == selected ? AppColor.tint : Color.secondary.opacity(value == 0 ? 0.2 : 0.5)
             context.fill(
               Path(roundedRect: rect, cornerRadius: min(3, width / 2)), with: .color(color))
           }
           let x = (CGFloat(selected) + 0.5) * step
           context.fill(
-            Path(ellipseIn: CGRect(x: x - 2, y: 0, width: 4, height: 4)), with: .color(MusicUI.tint)
+            Path(ellipseIn: CGRect(x: x - 2, y: 0, width: 4, height: 4)), with: .color(AppColor.tint)
           )
         }
         .contentShape(.rect)
@@ -333,7 +333,7 @@ private struct TimelineOverview: View {
           }.onEnded { _ in target = nil }
         )
         .selectionHaptic(trigger: feedback)
-      }.frame(height: 44)
+      }.frame(height: AppSize.target)
       HStack {
         Text(timeline.populated.first?.title ?? "")
         Spacer()

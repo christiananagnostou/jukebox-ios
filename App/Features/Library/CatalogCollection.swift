@@ -184,7 +184,9 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       let gap = metrics.columnGap
       return UICollectionViewCompositionalLayout(
         sectionProvider: { section, environment in
-          let available = max(1, environment.container.effectiveContentSize.width - 32)
+          let regular = environment.traitCollection.horizontalSizeClass == .regular
+          let inset = AppSpacing.pageInset(for: regular ? .regular : .compact)
+          let available = max(1, environment.container.effectiveContentSize.width - 2 * inset)
           let cards = section == 1 && grid
           let count = cards ? max(1, Int((available + gap) / (metrics.minimumWidth + gap))) : 1
           let height: NSCollectionLayoutDimension
@@ -208,7 +210,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
           let result = NSCollectionLayoutSection(group: group)
           result.interGroupSpacing = cards ? metrics.rowGap : 0
           result.contentInsets = NSDirectionalEdgeInsets(
-            top: 0, leading: 16, bottom: section == 2 ? 24 : 0, trailing: 16)
+            top: 0, leading: inset, bottom: section == 2 ? AppSpacing.section : 0, trailing: inset)
           return result
         }, configuration: configuration)
     }

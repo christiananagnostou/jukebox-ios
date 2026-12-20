@@ -5,8 +5,8 @@ struct AudioOutputPicker: UIViewRepresentable {
   func makeUIView(context: Context) -> AVRoutePickerView {
     let view = AVRoutePickerView()
     view.prioritizesVideoDevices = false
-    view.tintColor = UIColor(MusicUI.supporting)
-    view.activeTintColor = UIColor(MusicUI.tint)
+    view.tintColor = UIColor(AppColor.supporting)
+    view.activeTintColor = UIColor(AppColor.tint)
     view.accessibilityLabel = "Choose audio output"
     return view
   }
@@ -59,11 +59,11 @@ struct PlayerScreen: View {
               guard current(), let origin else { return }
               related?(item, origin)
             }
-            VStack(alignment: .leading, spacing: MusicUI.section) {
+            VStack(alignment: .leading, spacing: AppSpacing.section) {
               let arrangement =
                 horizontal
-                ? AnyLayout(HStackLayout(alignment: .center, spacing: 24))
-                : AnyLayout(VStackLayout(spacing: 16))
+                ? AnyLayout(HStackLayout(alignment: .center, spacing: AppSpacing.section))
+                : AnyLayout(VStackLayout(spacing: AppSpacing.block))
               arrangement {
                 VStack(spacing: 10) {
                   CatalogCover(store: store, item: artwork, origin: origin, cornerRadius: 16)
@@ -79,7 +79,7 @@ struct PlayerScreen: View {
                   }
                 }.frame(maxWidth: .infinity)
                 VStack(spacing: compact ? 6 : 14) {
-                  HStack(alignment: .top, spacing: 8) {
+                  HStack(alignment: .top, spacing: AppSpacing.compact) {
                     PlayerIdentity(
                       track: track, related: related == nil || origin == nil ? nil : open
                     )
@@ -87,19 +87,19 @@ struct PlayerScreen: View {
                       MusicFavoriteAction(
                         content: details.content, identifier: "player-favorite", isCurrent: current)
                         .background(.primary.opacity(0.06), in: .circle)
-                        .padding(.top, 8)
+                        .padding(.top, AppSpacing.compact)
                     } else {
-                      Color.clear.frame(width: 44, height: 44)
+                      Color.clear.frame(width: AppSize.target, height: AppSize.target)
                     }
                   }
                   if let error = details?.content.favoriteError {
-                    Text(error).font(MusicType.notice).foregroundStyle(.secondary)
+                    Text(error).font(AppType.notice).foregroundStyle(.secondary)
                   }
                   PlayerProgress(store: store, occurrence: entry.id, isCurrent: current).id(revision)
                   PlayerTransport(store: store, isCurrent: current)
                   if store.macSelected {
                     if store.desktop?.access == nil {
-                      Text("Mac unavailable. Check Playback devices.").font(MusicType.notice)
+                      Text("Mac unavailable. Check Playback devices.").font(AppType.notice)
                     }
                   } else {
                     PlayerFailureNotice(store: store, isCurrent: current)
@@ -111,7 +111,7 @@ struct PlayerScreen: View {
               }
               .frame(minHeight: max(0, geometry.size.height - 2 * contentInset))
               .padding(.bottom, geometry.safeAreaInsets.bottom + contentInset)
-              LazyVStack(alignment: .leading, spacing: MusicUI.section) {
+              LazyVStack(alignment: .leading, spacing: AppSpacing.section) {
                 if let details {
                   PlayerArtistShelf(store: store, presentation: details, open: related == nil ? nil : open)
                 }
@@ -126,7 +126,7 @@ struct PlayerScreen: View {
               title: "Nothing queued", systemImage: "music.note",
               message: "Choose music to start listening."
             )
-            .padding(24)
+            .padding(AppSpacing.section)
           }
         }.accessibilityIdentifier("player-scroll")
       }.toolbarBackground(.hidden, for: .navigationBar).navigationTitle(store.macSelected ? "On " + store.outputName : "Now playing")
@@ -187,7 +187,7 @@ struct PlayerScreen: View {
     .presentationDragIndicator(.visible)
     .presentationBackground {
       ZStack {
-        MusicUI.canvas
+        AppColor.canvas
         if let presentation, presentation.isCurrent(store) {
           MusicArtworkBackdrop(
             store: store, item: presentation.content.album, origin: presentation.origin)
@@ -230,8 +230,8 @@ private struct PlayerTransport: View {
       } label: {
         MusicTransportSymbol(name: store.outputRequested ? "pause.fill" : "play.fill", size: 25)
           .offset(x: store.outputRequested ? 0 : 1)
-          .frame(width: 64, height: 64).foregroundStyle(MusicUI.onTint)
-          .background(MusicUI.tint, in: .circle).contentShape(.circle)
+          .frame(width: 64, height: 64).foregroundStyle(AppColor.onTint)
+          .background(AppColor.tint, in: .circle).contentShape(.circle)
       }.accessibilityLabel(store.outputRequested ? "Pause" : "Play")
         .accessibilityIdentifier("player-toggle")
       Button {
@@ -258,10 +258,10 @@ private struct PlayerTransport: View {
 
   private func modeIcon(_ symbol: String, enabled: Bool) -> some View {
     MusicTransportSymbol(name: symbol, size: 19)
-      .frame(maxWidth: .infinity, minHeight: 44)
-      .foregroundStyle(enabled ? MusicUI.tint : MusicUI.supporting)
+      .frame(maxWidth: .infinity, minHeight: AppSize.target)
+      .foregroundStyle(enabled ? AppColor.tint : AppColor.supporting)
       .overlay(alignment: .bottom) {
-        Circle().fill(MusicUI.tint).frame(width: 4, height: 4)
+        Circle().fill(AppColor.tint).frame(width: 4, height: 4)
           .scaleEffect(enabled || reduced ? 1 : 0.5)
           .opacity(enabled ? 1 : 0)
       }
@@ -290,8 +290,8 @@ private struct PlayerUtilityLabel: View {
   let symbol: String
   var body: some View {
     VStack(spacing: 0) {
-      Image(systemName: symbol).font(.system(size: 19)).frame(height: 44)
-      Text(title).font(MusicType.secondary.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+      Image(systemName: symbol).font(.system(size: 19)).frame(height: AppSize.target)
+      Text(title).font(AppType.secondary.weight(.medium)).fixedSize(horizontal: false, vertical: true)
     }.frame(maxWidth: .infinity).contentShape(.rect)
   }
 }
@@ -316,13 +316,13 @@ private struct PlayerUtilities: View {
   var body: some View {
     Group {
       if typeSize.isAccessibilitySize && !store.macSelected {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: AppSpacing.block) {
           controls
         }
       } else {
         HStack(alignment: .top, spacing: 0) { controls }
       }
-    }.buttonStyle(.plain).foregroundStyle(MusicUI.supporting)
+    }.buttonStyle(.plain).foregroundStyle(AppColor.supporting)
       .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: utilities)
       .accessibilityElement(children: .contain).accessibilityIdentifier("player-utilities")
   }
@@ -332,8 +332,8 @@ private struct PlayerUtilities: View {
         switch utility {
         case .route:
           VStack(spacing: 0) {
-            AudioOutputPicker().frame(width: 44, height: 44)
-            Text("Route").font(MusicType.secondary.weight(.medium))
+            AudioOutputPicker().frame(width: AppSize.target, height: AppSize.target)
+            Text("Route").font(AppType.secondary.weight(.medium))
           }.frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain).accessibilityIdentifier("player-route")
         case .quality:
@@ -355,8 +355,8 @@ private struct PlayerUtilities: View {
         case .queue:
           NavigationLink(value: PlayerDestination.queue) {
             if store.macSelected {
-              Label("Queue", systemImage: "list.bullet").font(MusicType.control)
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+              Label("Queue", systemImage: "list.bullet").font(AppType.control)
+                .frame(maxWidth: .infinity, minHeight: AppSize.target).contentShape(.rect)
             } else {
               PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
             }
@@ -395,11 +395,11 @@ private struct PlayerArtistShelf: View {
   var body: some View {
     let content = presentation.content
     if let artist = content.relatedArtist, !content.relatedAlbums.isEmpty {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("More from " + artist.name).font(MusicType.section)
+      VStack(alignment: .leading, spacing: AppSpacing.group) {
+        Text("More from " + artist.name).font(AppType.section)
           .accessibilityIdentifier("player-artist-shelf-heading")
         ScrollView(.horizontal) {
-          LazyHStack(alignment: .top, spacing: 12) {
+          LazyHStack(alignment: .top, spacing: AppSpacing.group) {
             ForEach(content.relatedAlbums) { album in
               VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
@@ -418,10 +418,10 @@ private struct PlayerArtistShelf: View {
                   )
                   .accessibilityIdentifier("player-album-play-" + album.id)
                 }.frame(width: 120, height: 120)
-                Text(album.title).font(MusicType.secondary.weight(.medium)).lineLimit(2)
+                Text(album.title).font(AppType.secondary.weight(.medium)).lineLimit(2)
                   .frame(maxWidth: .infinity, alignment: .leading)
                 if let year = album.details?.releaseYear(for: "MusicAlbum") {
-                  Text(String(year)).font(MusicType.support).foregroundStyle(.secondary)
+                  Text(String(year)).font(AppType.support).foregroundStyle(.secondary)
                 }
               }.frame(width: 120).accessibilityElement(children: .contain)
             }
@@ -436,19 +436,19 @@ private struct PlayerQueuePreview: View {
   let isCurrent: () -> Bool
   var body: some View {
     let upcoming = Array(store.queueContents.entries.dropFirst(store.queueIndex + 1).prefix(2))
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
       HStack {
-        Text("Up next").font(MusicType.section)
+        Text("Up next").font(AppType.section)
         Spacer(minLength: 8)
         NavigationLink("View queue", value: PlayerDestination.queue)
-          .font(MusicType.control)
-          .frame(minHeight: 44).accessibilityIdentifier("player-view-queue")
+          .font(AppType.control)
+          .frame(minHeight: AppSize.target).accessibilityIdentifier("player-view-queue")
       }
       if store.repeatMode == .one {
-        Text("Repeating this track").font(MusicType.notice).foregroundStyle(.secondary)
+        Text("Repeating this track").font(AppType.notice).foregroundStyle(.secondary)
       } else if upcoming.isEmpty {
         Text(store.repeatMode == .all ? "The queue repeats at the end" : "End of queue")
-          .font(MusicType.notice).foregroundStyle(.secondary)
+          .font(AppType.notice).foregroundStyle(.secondary)
       } else {
         ForEach(upcoming) { entry in
           QueueSong(store: store, entry: entry)
@@ -461,7 +461,7 @@ private struct PlayerQueuePreview: View {
           guard isCurrent() else { return }
           store.retryNext()
         }
-        .font(MusicType.control).frame(minHeight: 44)
+        .font(AppType.control).frame(minHeight: AppSize.target)
       }
     }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("player-queue-preview")
   }
@@ -534,9 +534,9 @@ private struct PlayerMore: View {
         if current() {
           let content = presentation.content
           MusicHeroTitle(text: content.album.title)
-          Text("Original file").font(MusicType.control).foregroundStyle(.secondary)
+          Text("Original file").font(AppType.control).foregroundStyle(.secondary)
           if content.trackInformationLoading {
-            MusicLoadingText(label: "Loading track details").frame(minHeight: 80)
+            LoadingText(label: "Loading track details").frame(minHeight: 80)
           } else if let info = content.trackInformation, info.hasContent {
             MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(info))
           } else if let error = content.trackInformationError {
@@ -548,7 +548,7 @@ private struct PlayerMore: View {
             }
           } else {
             Text("Jellyfin hasn’t supplied technical details for this track.").font(
-              MusicType.notice)
+              AppType.notice)
           }
           MusicMetadataContent(details: content.album.details, kind: "Audio", isCurrent: current)
         }
@@ -574,7 +574,7 @@ private struct PlayerIdentity: View {
     let stacked = typeSize.isAccessibilitySize || artists.count > 2
     let arrangement = stacked
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-      : AnyLayout(HStackLayout(spacing: 8))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
     VStack(alignment: .leading, spacing: 0) {
       if let related {
         Button { related(track) } label: { title }
@@ -610,21 +610,21 @@ private struct PlayerIdentity: View {
     Text(track.title).textSwap(track.title).font(.title2.weight(.bold))
       .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
       .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottomLeading)
+      .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .bottomLeading)
       .contentShape(.rect).accessibilityAddTraits(.isHeader)
       .accessibilityIdentifier("player-title")
   }
 
   private func artistName(_ name: String) -> some View {
-    Text(name).textSwap(name).font(.subheadline.weight(.medium))
+    Text(name).textSwap(name).font(AppType.control)
       .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-      .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+      .frame(minWidth: AppSize.target, minHeight: AppSize.target, alignment: .leading)
       .contentShape(.rect)
   }
 
   @ViewBuilder private var album: some View {
     if !track.album.isEmpty {
-      Text(track.album).textSwap(track.album).font(.subheadline).foregroundStyle(MusicUI.supporting)
+      Text(track.album).textSwap(track.album).font(AppType.primary).foregroundStyle(AppColor.supporting)
         .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         .accessibilityIdentifier("player-album-context")
     }

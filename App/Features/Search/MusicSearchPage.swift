@@ -1,6 +1,34 @@
 import SwiftUI
 import UIKit
 
+#if DEBUG
+  #Preview("Music Search — North Window across categories") {
+    @Previewable @State var store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @Previewable @State var search: MusicBrowser?
+    @Previewable @FocusState var focused: Bool
+    @Previewable @State var positions = SearchResultPositions()
+    NavigationStack {
+      GeometryReader { canvas in
+        if let search {
+          MusicSearchPage(
+            store: store, model: search, open: { _, _, _ in }, focused: $focused,
+            canvas: canvas.frame(in: .global), positions: positions, isCurrent: { true })
+        }
+      }
+    }.tint(AppColor.tint).task {
+      await store.enterFixture(
+        service: FixtureCatalog(
+          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+          singleLibrary: true))
+      await store.browser?.loadLibraries()
+      search = store.browser?.searchBrowser()
+      search?.updateSearchText("North Window")
+    }
+  }
+#endif
+
 struct MusicSearchPage: View {
   let store: PlayerStore
   let model: MusicBrowser
@@ -24,7 +52,7 @@ struct MusicSearchPage: View {
       scope: owner, query: query, filter: model.searchCategory)
     BrowseScrollViewport(canvas: canvas) { insets, readableHeight in
       ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: AppSpacing.block) {
           if let error = model.libraryError {
             RetryNotice(message: error) { Task { await model.loadLibraries() } }
           } else if query.isEmpty {
@@ -32,27 +60,24 @@ struct MusicSearchPage: View {
           } else {
             if let category = model.searchCategory {
               if model.visibleSearchCategories.contains(category) {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: AppSpacing.compact) {
                   sectionRows(category, owner: owner, query: query, current: current)
                 }.scrollTargetLayout()
               }
             } else {
               ForEach(model.visibleSearchCategories) { category in
-                VStack(alignment: .leading, spacing: 8) {
-                  HStack {
-                    Text(category.rawValue).font(MusicType.section).accessibilityAddTraits(
-                      .isHeader)
-                    Spacer()
-                    Button {
-                      focused.wrappedValue = false
-                      model.selectSearchCategory(category)
-                    } label: {
-                      Text("See all").font(MusicType.secondary)
-                        .frame(minWidth: MusicUI.target, minHeight: MusicUI.target).contentShape(.rect)
-                    }.buttonStyle(MusicButtonStyle()).accessibilityLabel(
-                      "See all " + category.rawValue.lowercased())
+                VStack(alignment: .leading, spacing: 0) {
+                  Button {
+                    focused.wrappedValue = false
+                    model.selectSearchCategory(category)
+                  } label: {
+                    ShelfTitle(title: category.rawValue)
+                  }.buttonStyle(MusicButtonStyle())
+                    .accessibilityLabel("See all " + category.rawValue.lowercased())
+                    .accessibilityAddTraits(.isHeader)
+                  VStack(alignment: .leading, spacing: AppSpacing.compact) {
+                    sectionRows(category, owner: owner, query: query, current: current)
                   }
-                  sectionRows(category, owner: owner, query: query, current: current)
                 }
               }
             }
@@ -73,10 +98,10 @@ struct MusicSearchPage: View {
               }
             }
           }
-        }.musicPagePadding(
+        }.pagePadding(
           onMarginTap: focused.wrappedValue
             ? { if focusIsCurrent() { focused.wrappedValue = false } } : nil
-        ).padding(.vertical, 8).padding(.bottom, 24)
+        ).padding(.top, AppSpacing.compact).padding(.bottom, AppSpacing.block)
           .frame(maxWidth: .infinity, minHeight: readableHeight, alignment: .topLeading)
           .modifier(MusicFocusDismissal(focused: focused, isCurrent: focusIsCurrent))
           .padding(.top, insets.top).padding(.bottom, insets.bottom)
@@ -102,7 +127,7 @@ struct MusicSearchPage: View {
       waiting: !hasResults && categories.contains { model.needsSearchSkeleton($0) },
       populated: hasResults)
     .safeAreaBar(edge: .top, spacing: 0) { header(current: focusIsCurrent) }
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     .task(id: model.scope) { _ = model.loadSearchRecents() }
     .onDisappear { if focusIsCurrent() { focused.wrappedValue = false } }
@@ -166,8 +191,8 @@ struct MusicSearchPage: View {
   {
     let items = model.searchRecents
     if !items.isEmpty {
-      VStack(alignment: .leading, spacing: 8) {
-        Text("Recent searches").font(MusicType.section).accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        ShelfTitle(title: "Recent searches", showsChevron: false)
           .accessibilityIdentifier("search-recents")
         ForEach(items, id: \.self) { item in
           let library = model.authorizedLibrary
@@ -175,7 +200,7 @@ struct MusicSearchPage: View {
             current() && model.metadataIsCurrent(scope: owner, library: library)
               && model.normalizedSearch.isEmpty
           }
-          HStack(spacing: 4) {
+          HStack(spacing: AppSpacing.detail) {
             result(item, recent: true, current: rowIsCurrent)
             Button {
               guard rowIsCurrent() else { return }
@@ -191,22 +216,22 @@ struct MusicSearchPage: View {
     } else if model.searchRecentsLoading {
       CatalogLoadingRows(rows: 3)
     } else {
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Search your music").font(MusicType.section)
-        Text("Songs, albums and artists").font(MusicType.secondary).foregroundStyle(.secondary)
-      }.padding(.top, 20).contentShape(.rect)
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
+        Text("Search your music").font(AppType.section)
+        Text("Songs, albums and artists").font(AppType.secondary).foregroundStyle(.secondary)
+      }.padding(.top, AppSpacing.block).contentShape(.rect)
     }
   }
   private func header(current: @escaping () -> Bool) -> some View {
-    GlassEffectContainer(spacing: 4) {
-      VStack(alignment: .leading, spacing: 8) {
+    GlassEffectContainer(spacing: AppSpacing.detail) {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
         MediaSearchField(
           title: "Search music",
           text: Binding(get: { model.searchText }, set: { if current() { model.updateSearchText($0) } }),
           focused: focused, isCurrent: current)
         if focused.wrappedValue || !model.searchText.isEmpty || model.searchCategory != nil {
           ScrollView(.horizontal) {
-            HStack(spacing: 4) {
+            HStack(spacing: AppSpacing.detail) {
               filter(nil, current: current)
               ForEach([MusicCategory.songs, .artists, .albums]) { category in
                 filter(category, current: current)
@@ -216,8 +241,8 @@ struct MusicSearchPage: View {
             .modifier(MusicFocusDismissal(focused: focused, isCurrent: current))
         }
       }
-    }.musicPagePadding().padding(.vertical, 8)
-      .background(reduceTransparency ? MusicUI.canvas : .clear)
+    }.pagePadding().padding(.vertical, AppSpacing.compact)
+      .background(reduceTransparency ? AppColor.canvas : .clear)
       .background { dismissibleBackground(current: current) }
       .accessibilityElement(children: .contain).accessibilityIdentifier("search-browse-controls")
   }

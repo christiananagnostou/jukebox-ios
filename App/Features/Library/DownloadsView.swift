@@ -23,7 +23,7 @@ struct DownloadCaption: View {
       } else {
         Text(subtitle)
       }
-    }.font(MusicType.secondary).foregroundStyle(.secondary)
+    }.font(AppType.secondary).foregroundStyle(.secondary)
   }
 }
 
@@ -50,7 +50,7 @@ private struct DownloadStatus: View {
 
   var body: some View {
     if let status {
-      HStack(spacing: 5) {
+      HStack(spacing: AppSpacing.detail) {
         Image(systemName: status.symbol).symbolSwap(status.symbol)
         Text(status.text).monospacedDigit()
           .modifier(FeedbackTransition(
@@ -160,7 +160,7 @@ struct DownloadsView: View {
           ContentUnavailableView.search(text: search)
         } else {
           Section {
-            Text(summary).font(.subheadline).changingCount(downloads.songCount)
+            Text(summary).font(AppType.primary).changingCount(downloads.songCount)
               .foregroundStyle(.secondary)
           }.listRowBackground(Color.clear)
           section("Playlists", groups: matches.filter { $0.id.kind == .playlist })
@@ -195,7 +195,7 @@ struct DownloadsView: View {
     if !groups.isEmpty {
       Section(title) {
         ForEach(groups) { group in
-          HStack(spacing: 8) {
+          HStack(spacing: AppSpacing.compact) {
             if group.id.kind == .song {
               Button {
                 store.playDownload(group.id, startAt: 0)
@@ -233,19 +233,19 @@ struct DownloadsView: View {
   }
 
   private func row(_ group: DownloadCollection) -> some View {
-    HStack(spacing: 12) {
+    HStack(spacing: AppSpacing.group) {
       if let item = group.tracks.first {
         CatalogCover(
           store: store, item: item, origin: store.playbackOrigin(library: group.id.library)
         )
         .frame(width: 52, height: 52)
       }
-      VStack(alignment: .leading, spacing: 4) {
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
         Text(group.title).font(.body.weight(.medium)).lineLimit(2)
         DownloadStatus(
           activity: downloads.activity[group.id], saved: downloads.completed[group.id, default: 0],
           total: group.tracks.count, subtitle: subtitle(group), detailed: true
-        ).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+        ).font(AppType.primary).foregroundStyle(.secondary).lineLimit(2)
       }.frame(maxWidth: .infinity, alignment: .leading)
     }.contentShape(.rect)
   }
@@ -293,12 +293,12 @@ private struct DownloadTracksView: View {
       let tracks = group.tracks
       let library = group.id.library
       if query.isEmpty {
-        HStack(spacing: 12) {
+        HStack(spacing: AppSpacing.group) {
           Button {
             store.playDownload(group.id)
           } label: {
             Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 32)
-          }.buttonStyle(.borderedProminent).foregroundStyle(MusicUI.onTint)
+          }.buttonStyle(.borderedProminent).foregroundStyle(AppColor.onTint)
           Button {
             store.playDownload(group.id, shuffled: true)
           } label: {
@@ -320,7 +320,7 @@ private struct DownloadTracksView: View {
         Button {
           store.playDownload(group.id, startAt: index)
         } label: {
-          HStack(spacing: 12) {
+          HStack(spacing: AppSpacing.group) {
             CatalogCover(store: store, item: song, origin: store.playbackOrigin(library: library))
               .frame(width: 46, height: 46)
             MusicIdentityLabel(title: song.title, subtitle: song.artist)
@@ -344,7 +344,7 @@ private struct DownloadTracksView: View {
   #Preview("Downloads — progress, pause and completion") {
     @Previewable @State var saved = 8
     @Previewable @State var paused = false
-    VStack(spacing: 16) {
+    VStack(spacing: AppSpacing.block) {
       DownloadStatus(
         activity: saved == 12 ? .ready : paused ? .paused : .downloading,
         saved: saved, total: 12, subtitle: "12 songs", detailed: true)
@@ -371,7 +371,7 @@ private struct DownloadTracksView: View {
           .modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
       }
     }
-    .tint(MusicUI.tint)
+    .tint(AppColor.tint)
     .task {
       guard let storage = try? LibraryStorage(directory: directory) else { return }
       try? await FixtureCatalog.savePausedAlbum(in: storage)

@@ -322,29 +322,24 @@ private struct LibraryGenreIndex: View {
   let insets: EdgeInsets
   let open: (HomeGenre) -> Void
 
-  private enum Page: Equatable {
-    case loading(Int), more(Int), failed(Int), complete
-  }
-  @State private var items: [HomeGenre] = []
-  @State private var page = Page.loading(0)
-
   var body: some View {
     let owner = browser.scope
+    let index = browser.genreIndex
     ScrollView {
       VStack(spacing: AppSpacing.compact) {
-        if !items.isEmpty {
+        if !index.items.isEmpty {
           LibraryGenreGrid(layout: layout) {
-            ForEach(items) { genre in
+            ForEach(index.items) { genre in
               Button { open(genre) } label: {
                 LibraryGenreLabel(title: genre.name)
               }.buttonStyle(.plain).accessibilityLabel(genre.name)
             }
           }
         }
-        switch page {
-        case .loading(let offset):
+        switch index.phase {
+        case .loading:
           LibraryGenreGrid(layout: layout) {
-            ForEach(0..<(offset == 0 ? 12 : 2), id: \.self) { _ in
+            ForEach(0..<(index.items.isEmpty ? 12 : 2), id: \.self) { _ in
               Skeleton(radius: AppRadius.panel).frame(height: AppSize.sheetTarget)
             }
           }
@@ -352,12 +347,14 @@ private struct LibraryGenreIndex: View {
         case .more(let offset):
           Color.clear.frame(height: 1).accessibilityHidden(true)
             .onScrollVisibilityChange { visible in
-              if visible, page == .more(offset) { page = .loading(offset) }
+              if visible { browser.loadGenreIndex(.more(offset), scope: owner) }
             }
         case .failed(let offset):
-          RetryNotice(message: "Genres couldn’t load.") { page = .loading(offset) }
+          RetryNotice(message: "Genres couldn’t load.") {
+            browser.loadGenreIndex(.failed(offset), scope: owner)
+          }
         case .complete:
-          if items.isEmpty {
+          if index.items.isEmpty {
             MusicEmptyState(
               title: "No genres", systemImage: "music.note",
               message: "Albums with a genre appear here.")
@@ -367,22 +364,5 @@ private struct LibraryGenreIndex: View {
     }
     .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
     .accessibilityIdentifier("library-genres")
-    .task(id: page) {
-      if case .loading(let offset) = page { await load(offset, scope: owner) }
-    }
-  }
-
-  private func load(_ offset: Int, scope: UUID) async {
-    do {
-      let result = try await browser.libraryGenres(offset: offset, scope: scope)
-      guard !Task.isCancelled, browser.scope == scope else { return }
-      var seen = Set(items.map(\.id))
-      let fresh = result.items.filter { seen.insert($0.id).inserted }
-      guard fresh.isEmpty == false || result.nextOffset == nil else { throw ClientError.invalidResponse }
-      items += fresh
-      page = result.nextOffset.map(Page.more) ?? .complete
-    } catch {
-      if !Task.isCancelled, browser.scope == scope { page = .failed(offset) }
-    }
   }
 }

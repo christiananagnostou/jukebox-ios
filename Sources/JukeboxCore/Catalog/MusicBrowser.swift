@@ -200,6 +200,8 @@ import Observation
     case playlists = "Playlists", recent = "Recent", genres = "Genres"
   }
   private(set) var libraryCollection: LibraryCollection?
+  private(set) var genreIndex = MusicGenreIndex()
+  @ObservationIgnored private var genreIndexTask: Task<Void, Never>?
   var timelineFavoritesOnly: Bool { options.favoritesOnly }
   var activeTimeline: MusicTimelineCatalog {
     timelineFavoritesOnly ? favoriteTimelineCatalog : timelineCatalog
@@ -550,8 +552,29 @@ import Observation
     if !isSearch { loadDashboard() }
   }
   func selectCollection(_ value: LibraryCollection) {
-    guard self === preferenceRoot, metadataIsCurrent else { return }
+    guard self === preferenceRoot, metadataIsCurrent, libraryCollection != value else { return }
+    leaveCollection()
     libraryCollection = value
+    if value == .genres { loadGenreIndex(.more(0), scope: scope) }
+  }
+
+  private func leaveCollection() {
+    guard libraryCollection != nil else { return }
+    genreIndexTask?.cancel()
+    genreIndexTask = nil
+    genreIndex = MusicGenreIndex()
+    libraryCollection = nil
+  }
+
+  func loadGenreIndex(_ request: MusicGenreIndex.Phase, scope owner: UUID) {
+    guard owner == scope, libraryCollection == .genres,
+      let offset = genreIndex.begin(request) else { return }
+    genreIndexTask = Task { [weak self] in
+      let page = try? await self?.libraryGenres(offset: offset, scope: owner)
+      guard let self, !Task.isCancelled, self.scope == owner else { return }
+      self.genreIndex.finish(page, offset: offset)
+      self.genreIndexTask = nil
+    }
   }
 
   func showLibraryShelf(_ shelf: HomeSection) {
@@ -597,7 +620,7 @@ import Observation
   }
   private func showCatalog(_ value: MusicCategory, favoritesOnly: Bool? = nil) {
     guard metadataIsCurrent else { return }
-    libraryCollection = nil
+    leaveCollection()
     let changed = value != category
     if changed {
       listingTask?.cancel()
@@ -1589,7 +1612,7 @@ import Observation
     favoriteTimelineCatalog = MusicTimelineCatalog()
     favoriteAddition = nil
     libraryPresentation = .catalog
-    libraryCollection = nil
+    leaveCollection()
     appearanceRequest = UUID()
     appearancesLoading = false
     appearancePage = nil

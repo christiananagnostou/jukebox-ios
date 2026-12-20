@@ -388,6 +388,41 @@ struct MusicGenrePage: Sendable {
   let items: [HomeGenre]
   let nextOffset: Int?
 }
+struct MusicGenreIndex {
+  enum Phase: Equatable {
+    case more(Int), loading(Int), failed(Int), complete
+  }
+
+  private(set) var items: [HomeGenre] = []
+  private(set) var phase = Phase.more(0)
+  private var seen = Set<String>()
+
+  mutating func begin(_ request: Phase) -> Int? {
+    guard phase == request else { return nil }
+    switch request {
+    case .more(let offset), .failed(let offset):
+      phase = .loading(offset)
+      return offset
+    case .loading, .complete: return nil
+    }
+  }
+
+  mutating func finish(_ result: MusicGenrePage?, offset: Int) {
+    guard phase == .loading(offset) else { return }
+    guard let result, result.nextOffset.map({ $0 > offset }) ?? true else {
+      phase = .failed(offset)
+      return
+    }
+    let fresh = result.items.filter { seen.insert($0.id).inserted }
+    guard !fresh.isEmpty || result.nextOffset == nil else {
+      phase = .failed(offset)
+      return
+    }
+    items += fresh
+    phase = result.nextOffset.map(Phase.more) ?? .complete
+  }
+}
+
 struct CatalogQuery: Equatable, Sendable {
   let library: String
   var category: MusicCategory = .albums

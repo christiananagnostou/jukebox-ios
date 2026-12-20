@@ -296,6 +296,28 @@ final class CatalogTests: XCTestCase {
     XCTAssertFalse(stale)
   }
 
+  func testGenreIndexOnlyAcceptsCurrentPageAndRetriesWithoutDuplicatingRows() {
+    var index = MusicGenreIndex()
+    let first = HomeGenre(id: "a", name: "Ambient")
+    let second = HomeGenre(id: "b", name: "Blues")
+    XCTAssertEqual(index.begin(.more(0)), 0)
+    XCTAssertNil(index.begin(.more(0)))
+    index.finish(MusicGenrePage(items: [first, first], nextOffset: 2), offset: 0)
+    XCTAssertEqual(index.items, [first])
+    XCTAssertNil(index.begin(.more(0)))
+    XCTAssertEqual(index.begin(.more(2)), 2)
+    index.finish(nil, offset: 0)
+    XCTAssertEqual(index.phase, .loading(2))
+    index.finish(nil, offset: 2)
+    XCTAssertEqual(index.phase, .failed(2))
+    XCTAssertNil(index.begin(.more(2)))
+    XCTAssertEqual(index.begin(.failed(2)), 2)
+    index.finish(MusicGenrePage(items: [first, second], nextOffset: nil), offset: 2)
+    XCTAssertEqual(index.items, [first, second])
+    XCTAssertEqual(index.phase, .complete)
+    XCTAssertNil(index.begin(.more(2)))
+  }
+
   func testHomeLayoutMigratesOrdersAndRoundTripsWithoutLosingLibraryFilters() throws {
     var preferences = CatalogBrowsePreferences()
     preferences.favoritesOnly = true
@@ -3112,8 +3134,8 @@ extension CatalogTests {
     XCTAssertEqual(browser.recentAlbums.map(\.id), Array(ids.prefix(6)))
     browser.showLibraryShelf(.genres)
     XCTAssertEqual(browser.libraryCollection, .genres)
-    let page = try await browser.libraryGenres(offset: 0, scope: scope)
-    XCTAssertEqual(page.items.map(\.id), ["fixture-instrumental"])
+    try await waitForDetail { browser.genreIndex.phase == .complete }
+    XCTAssertEqual(browser.genreIndex.items.map(\.id), ["fixture-instrumental"])
     browser.showLibraryShelf(.artists)
     try await waitForDetail { browser.resultsAreCurrent }
     XCTAssertNil(browser.libraryCollection)
@@ -3132,8 +3154,12 @@ extension CatalogTests {
     XCTAssertEqual(browser.category, .albums)
     XCTAssertEqual(browser.libraryPresentation, .catalog)
     XCTAssertEqual(browser.options, CatalogBrowseOptions(sort: .recentlyAdded))
+    browser.selectCollection(.playlists)
     browser.showLibraryShelf(.genres)
+    XCTAssertEqual(browser.genreIndex.phase, .loading(0))
     browser.selectLibrary("fixture-concerts")
+    XCTAssertTrue(browser.genreIndex.items.isEmpty)
+    XCTAssertEqual(browser.genreIndex.phase, .more(0))
     XCTAssertNil(browser.libraryCollection)
     XCTAssertTrue(browser.recentHistory.isEmpty)
     do {

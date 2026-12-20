@@ -24,6 +24,7 @@ enum MusicUI {
   }
   static let artworkRadius: CGFloat = 6
   static let target: CGFloat = 44
+  static let sheetTarget: CGFloat = 48
   static let group: CGFloat = 12
   static let section: CGFloat = 24
 }

@@ -29,7 +29,7 @@ struct ReleaseYearControl: View {
             HStack(spacing: 5) {
               Text("Custom range")
               Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
-            }.font(MusicType.control).frame(minHeight: MusicUI.target)
+            }.font(MusicType.control).frame(minHeight: MusicUI.sheetTarget)
           }.accessibilityIdentifier("browse-years-from")
         }
       }
@@ -74,7 +74,7 @@ struct ReleaseYearControl: View {
   {
     Button(action: action) {
       Text(title).font(.subheadline.weight(.medium).monospacedDigit())
-        .frame(maxWidth: .infinity, minHeight: MusicUI.target)
+        .frame(maxWidth: .infinity, minHeight: MusicUI.sheetTarget)
         .foregroundStyle(selected ? MusicUI.onTint : MusicUI.tint)
         .background(selected ? MusicUI.tint : MusicUI.quiet, in: .rect(cornerRadius: 13))
         .contentShape(.rect)

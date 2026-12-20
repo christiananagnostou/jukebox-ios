@@ -500,9 +500,9 @@ struct MusicSheetClose: View {
     Button {
       dismiss()
     } label: {
-      Image(systemName: symbol).frame(width: MusicUI.target, height: MusicUI.target)
+      Image(systemName: symbol).frame(width: MusicUI.sheetTarget, height: MusicUI.sheetTarget)
         .contentShape(.circle)
-    }.buttonStyle(MusicButtonStyle(radius: MusicUI.target / 2))
+    }.buttonStyle(MusicButtonStyle(radius: MusicUI.sheetTarget / 2))
       .accessibilityLabel(title).accessibilityIdentifier(identifier)
   }
 }

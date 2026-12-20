@@ -160,16 +160,16 @@ struct MusicBrowseSheetView: View {
       if !browser.options.years.isAll {
         Button("Show all years") {
           if current { browser.setReleaseYears(.all) }
-        }.frame(minHeight: MusicUI.target)
+        }.frame(minHeight: MusicUI.sheetTarget)
       }
       if browser.yearsError {
         Button("Retry release years") {
           if current { browser.loadYears(scope: input.owner, force: true) }
-        }.frame(minHeight: MusicUI.target).accessibilityIdentifier("browse-years-retry")
+        }.frame(minHeight: MusicUI.sheetTarget).accessibilityIdentifier("browse-years-retry")
       } else if browser.releaseYears == nil {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 76))]) {
           ForEach(0..<8) { _ in
-            RoundedRectangle(cornerRadius: 12).fill(MusicUI.placeholder).frame(height: MusicUI.target)
+            RoundedRectangle(cornerRadius: 12).fill(MusicUI.placeholder).frame(height: MusicUI.sheetTarget)
           }
         }.accessibilityHidden(true)
       } else {

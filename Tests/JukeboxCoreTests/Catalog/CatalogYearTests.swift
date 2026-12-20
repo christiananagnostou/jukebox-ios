@@ -526,6 +526,30 @@ final class CatalogYearTests: XCTestCase {
     let roots = try await api.musicLibraries(refresh: false)
     XCTAssertEqual(roots.map(\.id), ["other"])
   }
+  @MainActor func testChangingReleaseYearsPreservesFavoritesAndEachCategoryOrder() async throws {
+    let service = YearCatalog()
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let nineties = try XCTUnwrap(CatalogYearRange(lower: 1990, upper: 1999))
+    XCTAssertEqual(nineties.label, "1990s")
+    XCTAssertEqual(CatalogYearRange(lower: 1998, upper: 1998)?.label, "1998")
+    XCTAssertEqual(CatalogYearRange(lower: 1985, upper: 1992)?.label, "1985–1992")
+    browser.selectOptions(.init(sort: .recentlyAdded, favoritesOnly: true))
+    browser.setReleaseYears(nineties)
+    browser.selectCategory(.artists)
+    browser.setReleaseYears(.all)
+    XCTAssertEqual(browser.options.years.label, "All years")
+    browser.selectCategory(.songs)
+    XCTAssertEqual(browser.options, .init(favoritesOnly: true, years: nineties))
+    browser.setReleaseYears(.all)
+    browser.selectCategory(.albums)
+    XCTAssertEqual(browser.options, .init(sort: .recentlyAdded, favoritesOnly: true))
+    browser.setFavoritesOnly(false)
+    XCTAssertEqual(browser.options, .init(sort: .recentlyAdded))
+    let requests = await service.yearRequests
+    XCTAssertTrue(requests.isEmpty)
+  }
+
   func testSharedAbsoluteRangeSurvivesArtistOptionsAndFullNumericExcludesUnknown() throws {
     var preferences = CatalogBrowsePreferences()
     let numeric = CatalogYearRange(lower: 1951, upper: 2025)!

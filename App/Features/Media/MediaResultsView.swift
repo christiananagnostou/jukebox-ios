@@ -175,10 +175,7 @@ struct MediaResultsView: View {
         Button("Clear filters", systemImage: "xmark") { clearFilters() }
       }
     } label: {
-      MusicUtilityLabel(
-        title: "Sort and filter",
-        symbol: request.filtered
-          ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+      MusicUtilityLabel.filter("Sort and filter", active: request.filtered)
     }.accessibilityIdentifier("media-options")
   }
 

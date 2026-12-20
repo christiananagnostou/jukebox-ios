@@ -359,22 +359,15 @@ extension JukeboxUITests {
     app.tabBars.buttons["Library"].tap()
     app.buttons["Songs"].tap()
     chooseBrowseLayout(app, "List")
-    app.buttons["music-sort-filter"].tap()
-    app.buttons["browse-sort-title"].tap()
-    app.buttons["browse-favorites-all"].tap()
-    XCTAssertTrue(app.buttons["browse-sort-title"].isSelected)
-    XCTAssertTrue(app.buttons["browse-favorites-all"].isSelected)
-    let sheet = app.scrollViews["music-browse-sheet"]
-    let allYears = app.buttons["browse-years-all"]
-    for _ in 0..<3 {
-      if allYears.isHittable { break }
-      sheet.swipeUp()
+    let heart = app.buttons["music-favorites"]
+    if heart.isSelected { heart.tap() }
+    if app.buttons["music-year-clear"].exists { app.buttons["music-year-clear"].tap() }
+    if app.buttons["music-sort-summary"].exists {
+      app.buttons["music-sort-summary"].tap()
+      app.buttons["browse-sort-title"].tap()
     }
-    XCTAssertTrue(allYears.waitForExistence(timeout: 5))
-    XCTAssertTrue(allYears.isHittable)
-    allYears.tap()
-    XCTAssertTrue(allYears.isSelected)
-    app.buttons["close-browse-sheet"].tap()
+    XCTAssertFalse(heart.isSelected)
+    XCTAssertFalse(app.buttons["music-sort-summary"].exists)
     let collection = app.collectionViews["music-collection"]
     let firstSong = collection.buttons["song-fixture-track-0"]
     XCTAssertTrue(firstSong.waitForExistence(timeout: 5))

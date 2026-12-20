@@ -51,6 +51,12 @@ struct CatalogYearRange: Equatable, Codable, Sendable {
     self.upper = upper
   }
   var isAll: Bool { lower == nil }
+  var label: String {
+    guard let lower, let upper else { return "All years" }
+    if lower == upper { return String(lower) }
+    if lower % 10 == 0 && upper == lower + 9 { return "\(lower)s" }
+    return "\(lower)–\(upper)"
+  }
   func contains(_ year: Int?) -> Bool {
     if isAll { return true }
     guard let year, let lower, let upper else { return false }

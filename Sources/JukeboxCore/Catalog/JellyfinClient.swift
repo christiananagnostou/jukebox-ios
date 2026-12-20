@@ -709,6 +709,15 @@ extension JellyfinClient: QuickConnectAuthorizing {
 }
 
 extension JellyfinClient: MusicCatalogServing {
+  func userViews() async throws -> Data {
+    try await request(
+      "UserViews",
+      query: [
+        .init(name: "UserId", value: connection.userID),
+        .init(name: "IncludeExternalContent", value: "false"),
+      ])
+  }
+
   func musicLibraries(refresh: Bool = false) async throws -> [MusicLibrary] {
     try await loadMusicLibraries(refresh: refresh, isCurrent: { true })
   }
@@ -733,12 +742,7 @@ extension JellyfinClient: MusicCatalogServing {
       }
     }
     do {
-      let data = try await request(
-        "UserViews",
-        query: [
-          .init(name: "UserId", value: connection.userID),
-          .init(name: "IncludeExternalContent", value: "false"),
-        ])
+      let data = try await userViews()
       try Task.checkCancellation()
       guard await isCurrent() else { throw CancellationError() }
       try Task.checkCancellation()

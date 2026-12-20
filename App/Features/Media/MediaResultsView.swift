@@ -1,20 +1,62 @@
 import SwiftUI
 
 #if DEBUG
+  private struct MovieLibraryPreview: View {
+    @Bindable var space: MediaSpace
+    @FocusState private var focused: Bool
+
+    var body: some View {
+      NavigationStack {
+        if let request = space.request(for: .library) {
+          MediaResultsView(
+            space: space, browser: space.library, page: .library, request: request,
+            artwork: MediaArtwork(service: space.service), layout: $space.layout,
+            anchor: $space.libraryAnchor, focused: $focused, open: { _ in })
+        }
+      }.tint(MusicUI.tint)
+    }
+  }
+
+  #Preview("Movies — page two fails once, retry below the list") {
+    @Previewable @State var space = MediaSpace(
+      section: .movies, service: try! JellyfinClient(
+        connection: Connection(server: ServerAddress("https://example.invalid"),
+          userID: "preview", username: "Preview"),
+        token: "preview", deviceID: "preview", transport: MoviePagePreview()))
+    MovieLibraryPreview(space: space).task {
+      space.layout = .list
+      await space.open()
+    }
+  }
+
+  private actor MoviePagePreview: HTTPTransport {
+    private var failed = false
+
+    func send(_ request: URLRequest) async throws -> HTTPReply {
+      let result: [String: Any]
+      if request.url?.lastPathComponent == "UserViews" {
+        result = ["Items": [
+          ["Type": "CollectionFolder", "Name": "Films", "CollectionType": "movies", "Id": "films"]
+        ]]
+      } else {
+        let next = request.url?.query?.contains("StartIndex=2") == true
+        if next && !failed {
+          failed = true
+          throw URLError(.notConnectedToInternet)
+        }
+        let titles = next ? ["Breakwater"] : ["Dawn", "Headland"]
+        result = ["Items": titles.map { ["Type": "Movie", "Name": $0, "Id": $0] },
+          "StartIndex": next ? 2 : 0, "TotalRecordCount": 3]
+      }
+      return HTTPReply(data: try JSONSerialization.data(withJSONObject: result), status: 200)
+    }
+  }
+
   #Preview("Movies — favorite dramas by release date") {
-    @Previewable @State var model = MediaSpace(
+    @Previewable @State var space = MediaSpace(
       section: .movies, service: FixtureCatalog(
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
-    @Previewable @FocusState var focused: Bool
-    @Bindable var space = model
-    NavigationStack {
-      if let request = space.request(for: .library) {
-        MediaResultsView(
-          space: space, browser: space.library, page: .library, request: request,
-          artwork: MediaArtwork(service: space.service), layout: $space.layout,
-          anchor: $space.libraryAnchor, focused: $focused, open: { _ in })
-      }
-    }.tint(MusicUI.tint).task {
+    MovieLibraryPreview(space: space).task {
       await space.open()
       guard let library = space.selected else { return }
       space.configure(MediaQuery(
@@ -27,6 +69,36 @@ import SwiftUI
 struct MediaLoad: Equatable {
   let request: MediaQuery
   let refresh: Int
+}
+
+struct MediaPagedGrid: View {
+  let space: MediaSpace
+  let browser: MediaBrowser
+  let layout: MediaLayout
+  let artwork: MediaArtwork
+  let open: (LibraryMedia) -> Void
+
+  var body: some View {
+    let action = browser.pageAction
+    if case .retryFirst(let message) = action { retry(message) }
+    if !browser.items.isEmpty {
+      MediaGrid(section: space.section, layout: layout) {
+        ForEach(browser.items) { item in
+          MediaItemButton(item: item, space: space, source: browser, open: open) {
+            MediaTile(item: item, space: space, layout: layout, artwork: artwork)
+          }
+        }
+        if case .loadMore(let next) = action {
+          MusicSkeleton().frame(height: 56).task(id: next) { await browser.more() }
+        }
+      }
+    }
+    if case .retryMore(let message) = action { retry(message) }
+  }
+
+  private func retry(_ message: String) -> some View {
+    RetryNotice(message: message) { Task { await browser.retry() } }.musicPagePadding()
+  }
 }
 
 struct MediaResultsView: View {
@@ -196,26 +268,9 @@ struct MediaResultsView: View {
   }
 
   @ViewBuilder private var results: some View {
-    if case .failed(let message) = browser.phase, request == browser.query {
-      RetryNotice(message: message) {
-        Task { await browser.retry() }
-      }.musicPagePadding()
-    }
     if waiting {
       MediaPlaceholders(section: section, page: page, layout: layout)
-    } else if !browser.items.isEmpty {
-      MediaGrid(section: section, layout: layout) {
-        ForEach(browser.items) { item in
-          MediaItemButton(item: item, space: space, source: browser, open: open) {
-            MediaTile(item: item, space: space, layout: layout, artwork: artwork)
-          }
-        }
-        if let next = browser.nextOffset, browser.phase == .ready || browser.phase == .loadingMore {
-          MusicSkeleton().frame(height: 56).accessibilityHidden(true)
-            .task(id: next) { await browser.more() }
-        }
-      }.padding(.bottom, 16)
-    } else if browser.phase == .ready {
+    } else if browser.items.isEmpty && browser.phase == .ready {
       if request.filtered {
         ContentUnavailableView {
           Label("No matches", systemImage: "line.3.horizontal.decrease")
@@ -232,6 +287,9 @@ struct MediaResultsView: View {
       } else {
         ContentUnavailableView("Library empty", systemImage: section.symbol)
       }
+    } else {
+      MediaPagedGrid(space: space, browser: browser, layout: layout, artwork: artwork, open: open)
+        .padding(.bottom, 16)
     }
   }
 

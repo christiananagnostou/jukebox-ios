@@ -153,6 +153,14 @@ class SimulatorTests(unittest.TestCase):
         self.assertIn("  MissingCase()", report)
         self.assertLessEqual(len(report), 16)
 
+    def test_keeps_missing_symbol_before_linker_failure(self):
+        report = list(diagnostic_lines([
+            "Undefined symbols for architecture arm64:", "  OfflineQueue.checkpoint, referenced from:",
+            "    PlayerStore.o", "ld: symbol(s) not found", "clang: error: linker command failed",
+        ]))
+        self.assertIn("  OfflineQueue.checkpoint, referenced from:", report)
+        self.assertIn("    PlayerStore.o", report)
+
     def test_only_failed_cases_show_recent_activity_without_input_or_labels(self):
         report = list(diagnostic_lines([
             "Test Case 'first' started.", "   t = 1.0s Tap a button", "Test Case 'first' passed.",

@@ -27,6 +27,20 @@ import XCTest
     ]
   }
 
+  private func hold(
+    _ path: String, on http: ScriptedHTTP, file: StaticString = #filePath, line: UInt = #line,
+    _ read: @MainActor @escaping () async -> Void
+  ) async -> Task<Void, Never> {
+    await http.holdNext(path)
+    let task = Task { await read() }
+    for _ in 0..<1000 {
+      if await http.waiting { return task }
+      await Task.yield()
+    }
+    XCTFail("\(path) never started", file: file, line: line)
+    return task
+  }
+
   func testResumeAcceptsPartialPlaybackAndNeverSeeksPastTheEnd() {
     for seconds in [Double.nan, .infinity, -.infinity, -2, 0.8, 89.9, 90, 100] {
       let point = MediaResumePoint(seconds, duration: 90)
@@ -131,7 +145,7 @@ import XCTest
     XCTAssertTrue(message.contains("HTTP 500"))
     XCTAssertFalse(message.contains("connection"))
     XCTAssertFalse(message.contains("private"))
-    await shelf.reload(query)
+    await shelf.retry()
     XCTAssertEqual(shelf.phase, .ready)
     XCTAssertEqual(space.homeRows(.newest).map(\.id), ["a"])
   }
@@ -223,11 +237,7 @@ import XCTest
     let browser = space.library
     await space.open()
     await browser.prepare(try XCTUnwrap(space.libraryOptions))
-    await http.holdNext("Items")
-    let pending = Task { await browser.more() }
-    for _ in 0..<500 where !(await http.waiting) { await Task.yield() }
-    let waiting = await http.waiting
-    XCTAssertTrue(waiting)
+    let pending = await hold("Items", on: http) { await browser.more() }
     var query = try XCTUnwrap(browser.query)
     query.text = "new"
     await browser.reload(query)
@@ -373,6 +383,83 @@ import XCTest
     XCTAssertNil(resumed)
   }
 
+  func testConcurrentTabsShareDiscoveryAndFilterRequestsUntilResultsAreReady() async throws {
+    let roots = try JSONSerialization.data(withJSONObject: views)
+    let filters = Data(#"{"Years":[1990]}"#.utf8)
+    let http = ScriptedHTTP { request in
+      HTTPReply(data: request.url?.lastPathComponent == "UserViews" ? roots : filters, status: 200)
+    }
+    let space = MediaSpace(section: .movies, service: try client(http))
+    @MainActor func overlap(_ path: String, _ read: @MainActor @escaping () async -> Void) async {
+      let first = await hold(path, on: http, read)
+      var started = 0
+      let tabs = [MediaTab.search, .library].map { _ in
+        Task {
+          started += 1
+          await read()
+        }
+      }
+      for _ in 0..<1000 where started < tabs.count { await Task.yield() }
+      XCTAssertEqual(started, tabs.count)
+      await http.release()
+      await first.value
+      for tab in tabs { await tab.value }
+    }
+    await overlap("UserViews") {
+      await space.open()
+      XCTAssertEqual(space.phase, .ready)
+    }
+    await overlap("Filters2") {
+      await space.loadIndex()
+      XCTAssertEqual(space.index?.years, [1990])
+    }
+    let paths = await http.paths
+    XCTAssertEqual(paths, ["/base/UserViews", "/base/Items/Filters2"])
+  }
+
+  func testLeavingFirstTabKeepsDiscoveryAliveForAnotherTab() async throws {
+    let http = ScriptedHTTP([(200, views)])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    let first = await hold("UserViews", on: http) { await space.open() }
+    var joined = false
+    let second = Task {
+      joined = true
+      await space.open()
+      return space.phase
+    }
+    for _ in 0..<1000 where !joined { await Task.yield() }
+    XCTAssertTrue(joined)
+    first.cancel()
+    await http.release()
+    let phase = await second.value
+    await first.value
+    XCTAssertEqual(phase, .ready)
+    let paths = await http.paths
+    XCTAssertEqual(paths, ["/base/UserViews"])
+  }
+
+  func testExplicitRefreshSupersedesDiscoveryAndRejectsStaleFilterDenials() async throws {
+    let http = ScriptedHTTP([
+      (403, [:]), (200, views), (403, [:]), (200, views), (200, ["Years": [2020]]), (403, [:]),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    let opening = await hold("UserViews", on: http) { await space.open() }
+    await space.open(refresh: true)
+    await http.release()
+    await opening.value
+    XCTAssertEqual(space.phase, .ready)
+    let filters = await hold("Filters2", on: http) { await space.loadIndex() }
+    await space.open(refresh: true)
+    await space.loadIndex()
+    await http.release()
+    await filters.value
+    XCTAssertEqual(space.index?.years, [2020])
+    await space.open(refresh: true)
+    XCTAssertNil(space.selected)
+    XCTAssertNil(space.index)
+    guard case .failed = space.phase else { return XCTFail("Current access loss must revoke the library") }
+  }
+
   func testSeparateTabsReuseLibraryDiscoveryAndDoNotOverwriteEachOthersPages() async throws {
     let http = ScriptedHTTP([
       (200, views), (200, page(["movie", "other"])), (200, page(["search"])),
@@ -422,11 +509,7 @@ import XCTest
     space.searchText = "Light"
     space.searchAnchor = "photo"
     space.layout = .list
-    await http.holdNext("Items")
-    let delayed = Task { await space.search.prepare(old) }
-    for _ in 0..<1000 where !(await http.waiting) { await Task.yield() }
-    let waiting = await http.waiting
-    XCTAssertTrue(waiting)
+    let delayed = await hold("Items", on: http) { await space.search.prepare(old) }
     space.select(try XCTUnwrap(space.libraries.last))
     await http.release()
     await delayed.value
@@ -549,11 +632,7 @@ import XCTest
     let http = ScriptedHTTP([(200, views), (200, ["Years": [1990]]), (200, ["Years": [2001]])])
     let space = MediaSpace(section: .movies, service: try client(http))
     await space.open()
-    await http.holdNext("Filters2")
-    let previous = Task { await space.loadIndex() }
-    for _ in 0..<1000 where !(await http.waiting) { await Task.yield() }
-    let waiting = await http.waiting
-    XCTAssertTrue(waiting)
+    let previous = await hold("Filters2", on: http) { await space.loadIndex() }
     previous.cancel()
     await space.loadIndex()
     await http.release()
@@ -622,6 +701,14 @@ import XCTest
     XCTAssertEqual(all.games.count, 2)
     XCTAssertEqual(Set(all.games.map(\.id)).count, 2)
     XCTAssertFalse(all.incomplete)
+    XCTAssertEqual(all.revision, directory.revision)
+    try Data().write(to: root.appendingPathComponent("B/New arrival.iso"))
+    let refreshed = try await GameDirectory.read(root)
+    XCTAssertEqual(refreshed.folders, directory.folders)
+    XCTAssertNotEqual(refreshed.revision, all.revision)
+    let updated = try await refreshed.subfolderIndex()
+    XCTAssertEqual(updated.revision, refreshed.revision)
+    XCTAssertEqual(updated.games.count, 3)
   }
 
   func testHomeKeepsFavoritesVisibleEvenWhenAlsoFeaturedOrRecentlyAdded() async throws {
@@ -629,6 +716,7 @@ import XCTest
       let catalog = FixtureCatalog(source: URL(fileURLWithPath: "/sample"))
       let space = MediaSpace(section: section, service: catalog)
       await space.open()
+      XCTAssertEqual(Set(space.shelves.keys), Set(space.homeShelves))
       for shelf in space.homeShelves {
         if let request = space.homeQuery(shelf) { await space.shelves[shelf]?.prepare(request) }
       }
@@ -768,6 +856,27 @@ import XCTest
     XCTAssertEqual(feed.items.map(\.id), ["b", "a"])
   }
 
+  func testFirstPageAndRefreshFailuresOfferReloadEvenWithRetainedItems() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (503, [:]), (200, page(["a"], total: 2)), (503, [:]), (200, page(["b"])),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let browser = space.library
+    let query = try XCTUnwrap(space.request(for: .library))
+    await browser.prepare(query)
+    guard case .retryFirst = browser.pageAction else { return XCTFail("Missing first-page retry") }
+    XCTAssertTrue(browser.items.isEmpty)
+    await browser.retry()
+    XCTAssertEqual(browser.pageAction, .loadMore(1))
+    await browser.reload(query)
+    guard case .retryFirst = browser.pageAction else { return XCTFail("Missing refresh retry") }
+    XCTAssertEqual(browser.items.map(\.id), ["a"])
+    await browser.retry()
+    XCTAssertEqual(browser.items.map(\.id), ["b"])
+    XCTAssertNil(browser.pageAction)
+  }
+
   func testRetryAfterGroupPagingFailureKeepsLoadedItems() async throws {
     let http = ScriptedHTTP([(200, views), (200, page(["a"], total: 2)), (503, [:]),
       (200, page(["b"], start: 1))])
@@ -776,11 +885,17 @@ import XCTest
     let root = try XCTUnwrap(space.selected)
     let group = space.groupBrowser(for: root)
     await group.prepare(MediaQuery(library: root, limit: 1))
-    await group.more()
+    XCTAssertEqual(group.pageAction, .loadMore(1))
+    let pageTask = await hold("Items", on: http) { await group.more() }
+    XCTAssertEqual(group.pageAction, .loadMore(1), "Keep the lazy task alive during the fetch")
+    await http.release()
+    await pageTask.value
+    guard case .retryMore = group.pageAction else { return XCTFail("Missing next-page retry") }
     XCTAssertEqual(group.items.map(\.id), ["a"])
     await group.retry()
     XCTAssertEqual(group.items.map(\.id), ["a", "b"])
     XCTAssertNil(group.nextOffset)
+    XCTAssertNil(group.pageAction)
   }
 
   func testPhotoLibrariesCombineEveryTabButKeepFoldersAndEditsScoped() async throws {

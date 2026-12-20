@@ -60,7 +60,7 @@ struct PlaybackClock: Sendable {
   private(set) var queueRestoreFailed = false
   @ObservationIgnored private var offlineQueue: OfflineQueue?
   private var queueCheckpoint: QueueState {
-    restoringQueue?.checkpoint(queue) ?? offlineQueue?.checkpoint(queue) ?? queue
+    restoringQueue?.checkpoint(queue) ?? offlineQueue?.checkpoint(queue, playing: playing) ?? queue
   }
   private var successorPreparation: SuccessorPreparation?
   var nextRequiresRetry: Bool {
@@ -151,9 +151,9 @@ struct PlaybackClock: Sendable {
   @ObservationIgnored var musicTransfers: MusicTransferSession?
   var isOffline: Bool { service is OfflineCatalog }
   var mediaCatalog: (any MediaCatalogServing)? { service as? any MediaCatalogServing }
-  var mediaStorage: CatalogSnapshotAccess? {
-    guard let active, let storageLease else { return nil }
-    return CatalogSnapshotAccess(storage: storage, account: active.id, lease: storageLease)
+  var mediaStorage: CatalogSnapshotAccess? { active.flatMap(catalogAccess) }
+  private func catalogAccess(_ connection: Connection) -> CatalogSnapshotAccess? {
+    storageLease.map { CatalogSnapshotAccess(storage: storage, account: connection.id, lease: $0) }
   }
   private struct DiagnosticOwner: Equatable {
     let account: UUID
@@ -478,7 +478,9 @@ struct PlaybackClock: Sendable {
       try Task.checkCancellation()
       var api = try factory(connection, token)
       step = .identity
-      async let inventoryRead = try? storage.downloadInventory(account: connection.id)
+      let reconnecting = isOffline && active == connection && playing
+      async let inventoryRead: DownloadInventory? =
+        reconnecting ? nil : (try? await storage.downloadInventory(account: connection.id))
       let inventory: DownloadInventory?
       do {
         try await api.verifyIdentity()
@@ -494,6 +496,13 @@ struct PlaybackClock: Sendable {
       guard generation == epoch, playCommand == playCommandRevision, playID == intent,
         playbackRequested || saveRevision == revision
       else { return }
+      if reconnecting {
+        guard playing, let current, let downloads, let online = api as? any OriginalSongDownloading
+        else { return }
+        step = .restoration
+        try await reconnectDownload(current, using: online, connection: connection, downloads: downloads)
+        return
+      }
       if active != nil {
         step = .savingQueue
         pause()
@@ -534,10 +543,6 @@ struct PlaybackClock: Sendable {
       retire()
       generation = epoch
       isFixture = false
-      service = api
-      if api is JellyfinClient {
-        desktop = LinkedDesktop(account: connection.id, vault: vault)
-      }
       storageLease = lease
       installBrowser(
         api, connection: connection, preferences: preferences, inventory: inventory,
@@ -555,7 +560,10 @@ struct PlaybackClock: Sendable {
       #endif
     } catch {
       guard generation == epoch else { return }
-      if error is CancellationError && !restoringAtLaunch { return }
+      if !restoringAtLaunch && (Task.isCancelled || error is CancellationError) { return }
+      if error as? ClientError == .forbidden, isOffline, active == connection {
+        browser?.rejectAuthorization(error)
+      }
       if error as? ClientError == .unauthorized {
         if active?.id == connection.id {
           await logout(ifCurrent: generation)
@@ -590,6 +598,66 @@ struct PlaybackClock: Sendable {
         self.error = message(detail)
       }
     }
+  }
+  private func reconnectDownload(
+    _ entry: QueueEntry, using api: any OriginalSongDownloading, connection: Connection,
+    downloads: MusicDownloads
+  ) async throws {
+    let unchanged = playbackGuard()
+    let preferences = try await storage.catalogPreferences(account: connection.id)
+    guard unchanged() else { return }
+    let model = makeBrowser(api, connection: connection, preferences: preferences)
+    var denied: ClientError?
+    model.authorizationFailed = { denied = $0 }
+    do {
+      try await model.prepareSavedQueueLibraries()
+    } catch {
+      throw denied ?? error
+    }
+    guard unchanged() else { return }
+    let libraries = Set(model.libraries.map(\.id))
+    var saved = queueCheckpoint
+    let removed = Set(saved.entries.compactMap {
+      $0.libraryID.map(libraries.contains) == true ? nil : $0.id
+    })
+    if !removed.isEmpty { saved.remove(removed) }
+    var restored = try await saved.restoredForPlayback(using: api)
+    guard unchanged() else { return }
+    func locallyAvailable(_ item: QueueEntry) async throws -> Bool {
+      guard let library = item.libraryID else { return false }
+      return try await downloads.source(item.track, library: library) != nil
+    }
+    var keep: UUID?
+    if let next = restored.ready.lookahead(repeating: repeatMode), driver.hasPrepared(next.id),
+      try await locallyAvailable(next) { keep = next.id }
+    let available = try await locallyAvailable(entry)
+    guard unchanged(), driver.observeCurrent(), unchanged(), playing else { return }
+    let retaining = restored.ready.current?.id == entry.id && available
+      && driver.hasCompleteLocalFile(occurrence: entry.id)
+    if retaining {
+      guard case .retained = driver.retainCurrent(occurrence: entry.id, keeping: keep),
+        unchanged() else { return }
+      restored.ready.position = queue.position
+      retireSuccessor(.superseded)
+    } else {
+      phase = .paused
+      let generation = epoch
+      let stopped = stopDriver(reason: .sourceRetired)
+      guard ownsCommand(generation, stopped, entry.id) else { return }
+    }
+
+    browser?.retire()
+    libraryOwners.removeAll()
+    offlineQueue = nil
+    error = nil
+    installSession(api, connection: connection, model: model)
+    downloads.reconnect(api, libraries: libraries)
+    installRestoredQueue(restored)
+    if retaining {
+      receive(.state(entry.id, .playing))
+      prepareNext()
+    }
+    persist()
   }
   private func eraseCredentials(for account: String) async throws {
     try await vault.erase(account: account)
@@ -632,10 +700,9 @@ struct PlaybackClock: Sendable {
         ?? CatalogBrowsePreferences()
       let lease = await storage.lease(account: connection.id)
       guard generation == epoch else { return }
-      self.service = service
-      self.desktop = desktop
       storageLease = lease
       installBrowser(service, connection: connection, preferences: preferences, inventory: inventory)
+      self.desktop = desktop
       installRestoredQueue(restored)
       busy = false
     } catch {
@@ -769,26 +836,32 @@ struct PlaybackClock: Sendable {
     retryQueueRestoration()
     return true
   }
-  private func installBrowser(
+  private func makeBrowser(
     _ service: any MusicCatalogServing, connection: Connection,
-    preferences: CatalogBrowsePreferences, inventory: DownloadInventory?,
-    restoringAtLaunch: Bool = false
-  ) {
+    preferences: CatalogBrowsePreferences
+  ) -> MusicBrowser {
     let account = connection.id
     let generation = epoch
-    let snapshot = storageLease.map {
-      CatalogSnapshotAccess(storage: storage, account: account, lease: $0)
-    }
-    let model = MusicBrowser(
+    return MusicBrowser(
       service: service,
       isCurrent: { [weak self] in
         guard let self, self.epoch == generation else { return false }
         return self.active?.id == account
-      }, preferences: preferences, catalogSnapshot: isOffline ? nil : snapshot)
+      }, preferences: preferences,
+      catalogSnapshot: service is OfflineCatalog ? nil : catalogAccess(connection))
+  }
+  private func installBrowser(
+    _ service: any MusicCatalogServing, connection: Connection, preferences: CatalogBrowsePreferences,
+    inventory: DownloadInventory?, restoringAtLaunch: Bool = false
+  ) {
+    let model = makeBrowser(service, connection: connection, preferences: preferences)
+    let generation = epoch
     if inventory == nil {
       error = "Downloads couldn’t open on this device. You can still stream music."
     }
-    if let snapshot, let inventory, service is any OriginalSongDownloading || isOffline {
+    if let snapshot = catalogAccess(connection), let inventory,
+      service is any OriginalSongDownloading || service is OfflineCatalog
+    {
       let library = MusicDownloads(
         inventory: inventory, access: snapshot, service: service as? any OriginalSongDownloading,
         transfers: musicTransfers,
@@ -801,8 +874,7 @@ struct PlaybackClock: Sendable {
           Task(operation: self.authorizationLogoutOperation())
         })
       downloads = library
-      model.librariesAdmitted = { [weak library] in library?.retainLibraries($0) }
-      if restoringAtLaunch, !isOffline, !inventory.collections.isEmpty {
+      if restoringAtLaunch, !(service is OfflineCatalog), !inventory.collections.isEmpty {
         model.initialOfflineFallback = { [weak self, weak library] in
           guard let self, self.epoch == generation, let offline = library?.offlineCatalog()
           else { return nil }
@@ -811,6 +883,19 @@ struct PlaybackClock: Sendable {
         }
       }
     }
+    installSession(service, connection: connection, model: model)
+    if !isOffline, musicTransfers != nil, inventory?.jobs.isEmpty == false {
+      Task { try? await model.prepareSavedQueueLibraries() }
+    }
+  }
+  private func installSession(
+    _ service: any MusicCatalogServing, connection: Connection, model: MusicBrowser
+  ) {
+    let account = connection.id
+    let generation = epoch
+    self.service = service
+    if service is JellyfinClient { desktop = LinkedDesktop(account: account, vault: vault) }
+    model.librariesAdmitted = { [weak downloads] in downloads?.retainLibraries($0) }
     model.preferencesChanged = { [weak self] value in
       guard let self, self.epoch == generation, self.active?.id == account,
         let lease = self.storageLease
@@ -874,9 +959,6 @@ struct PlaybackClock: Sendable {
       self.retireUnavailablePlayback(removedLibraries: removed)
     }
     session = .signedIn(connection, model)
-    if !isOffline, musicTransfers != nil, inventory?.jobs.isEmpty == false {
-      Task { try? await model.prepareSavedQueueLibraries() }
-    }
   }
   private func retireUnavailablePlayback(removedLibraries: Set<String>) {
     if let pending = restoringQueue {
@@ -1133,13 +1215,16 @@ struct PlaybackClock: Sendable {
     guard let api = service as? any TransferCatalog, !busy, active != nil,
       seekPresentation == nil, phase != .preparing, restoringQueue == nil,
       preparation.pendingAlbum == nil else { throw TransferError.changed }
-    let account = epoch, intent = playID, member = queue.membershipRevision
+    return TransferAnchor(catalog: api, current: playbackGuard())
+  }
+  private func playbackGuard() -> @MainActor @Sendable () -> Bool {
+    let account = epoch, intent = playID, member = queue.membershipRevision, wasBusy = busy
     let command = playCommandRevision, occurrence = current?.id, quality = queue.quality
-    return TransferAnchor(catalog: api) { [weak self] in
+    return { [weak self] in
       guard let self else { return false }
       return self.ownsCommand(account, intent, occurrence) && self.queue.membershipRevision == member
         && self.playCommandRevision == command && self.queue.quality == quality && self.seekPresentation == nil
-        && !self.busy && !Task.isCancelled
+        && self.busy == wasBusy && !Task.isCancelled
     }
   }
 

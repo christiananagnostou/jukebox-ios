@@ -1,7 +1,6 @@
 import AVFoundation
 import AudioToolbox
 import Foundation
-import Synchronization
 
 enum QueuedTranscode {
   static let maximumBytes = 16 * 1024 * 1024
@@ -29,24 +28,13 @@ enum QueuedTranscode {
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
     configuration.urlCredentialStorage = nil
-    let running = Mutex<URLSessionDataTask?>(nil)
-    let encodedDuration = try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation {
-        (completion: CheckedContinuation<Double, any Error>) in
-        let sink = FileReceiver(file: handle, completion: completion)
-        let session = URLSession(configuration: configuration, delegate: sink, delegateQueue: nil)
-        let task = session.dataTask(with: request)
-        task.priority = URLSessionTask.lowPriority
-        running.withLock { active in
-          active = task
-          task.resume()
-          if Task.isCancelled { task.cancel() }
-        }
-      }
-    } onCancel: {
-      running.withLock { $0?.cancel() }
+    let encodedDuration: Double = try await withCancellableDataTask { completion in
+      let sink = FileReceiver(file: handle, completion: completion)
+      let session = URLSession(configuration: configuration, delegate: sink, delegateQueue: nil)
+      let task = session.dataTask(with: request)
+      task.priority = URLSessionTask.lowPriority
+      return task
     }
-    try Task.checkCancellation()
     let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
     let duration = try await asset.load(.duration).seconds
     try Task.checkCancellation()

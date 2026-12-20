@@ -84,53 +84,53 @@ import Observation
       loadListing()
     }
   }
-  private var acceptedYears: (scope: UUID, library: String, value: CatalogYearFacet)?
-  private(set) var yearsLoading = false
-  private(set) var yearsError = false
-  @ObservationIgnored private var yearsRequest = UUID()
-  @ObservationIgnored private var yearsTask: Task<Void, Never>?
-  var releaseYears: CatalogYearFacet? {
-    guard !isSearch, category != .artists, metadataIsCurrent,
-      let acceptedYears, acceptedYears.scope == scope,
-      acceptedYears.library == authorizedLibrary
-    else { return nil }
-    return acceptedYears.value
+  private enum YearChoices {
+    case idle, loading(Task<Void, Never>), ready(CatalogYearFacet), failed
   }
-  func loadYears(scope expected: UUID, force: Bool = false) {
+  private var yearChoices = YearChoices.idle
+  var yearsLoading: Bool {
+    if case .loading = yearChoices { return true }
+    return false
+  }
+  var yearsError: Bool {
+    if case .failed = yearChoices { return true }
+    return false
+  }
+  var releaseYears: CatalogYearFacet? {
+    guard !isSearch, category != .artists, metadataIsCurrent, authorizedLibrary != nil,
+      case .ready(let years) = yearChoices
+    else { return nil }
+    return years
+  }
+  func loadYears(scope expected: UUID) {
     guard scope == expected, ownerIsCurrent(), !isSearch, category != .artists,
       let service, let library = authorizedLibrary
     else { return }
-    if !force && (releaseYears != nil || yearsLoading) { return }
-    yearsTask?.cancel()
-    let token = UUID()
-    yearsRequest = token
-    yearsLoading = true
-    yearsError = false
-    yearsTask = Task { [weak self] in
+    switch yearChoices {
+    case .loading, .ready: return
+    case .idle, .failed: break
+    }
+    let task = Task { [weak self] in
+      let result: Result<CatalogYearFacet, Error>
       do {
         try Task.checkCancellation()
-        let value = try await service.catalogYears(library: library)
-        guard let self, self.scope == expected, self.yearsRequest == token,
-          self.ownerIsCurrent(), self.authorizedLibrary == library, !Task.isCancelled
-        else { return }
-        self.acceptedYears = (expected, library, value)
-        self.yearsLoading = false
+        result = .success(try await service.catalogYears(library: library))
       } catch {
-        guard let self, self.scope == expected, self.yearsRequest == token,
-          self.ownerIsCurrent(), !Task.isCancelled
-        else { return }
-        self.yearsLoading = false
-        if self.rejectAuthorization(error) { return }
-        self.yearsError = true
+        result = .failure(error)
+      }
+      guard !Task.isCancelled, let self, self.metadataIsCurrent(scope: expected, library: library)
+      else { return }
+      switch result {
+      case .success(let years): self.yearChoices = .ready(years)
+      case .failure(let error):
+        if !self.rejectAuthorization(error) { self.yearChoices = .failed }
       }
     }
+    yearChoices = .loading(task)
   }
   private func retireYears() {
-    yearsTask?.cancel()
-    yearsRequest = UUID()
-    yearsLoading = false
-    yearsError = false
-    acceptedYears = nil
+    if case .loading(let task) = yearChoices { task.cancel() }
+    yearChoices = .idle
   }
   private var acceptedArtistMetadata: MusicItem?
   var metadataIsCurrent: Bool { service != nil && ownerIsCurrent() }
@@ -222,29 +222,7 @@ import Observation
   @ObservationIgnored private var playlistDetailLoads: [String: Task<PlaylistContents, Error>] = [:]
   @ObservationIgnored private var playlistLoad: Task<Void, Never>?
   @ObservationIgnored private var playlistsUpdated: ContinuousClock.Instant?
-  private(set) var scope = UUID() {
-    didSet {
-      timelineCatalog = MusicTimelineCatalog()
-      favoriteTimelineCatalog = MusicTimelineCatalog()
-      favoriteAddition = nil
-      libraryPresentation = .catalog
-      showingPlaylists = false
-      appearanceRequest = UUID()
-      appearancesLoading = false
-      appearancePage = nil
-      appearanceFailure = nil
-      playlistMutation = nil
-      playlistRestore?.cancel()
-      playlistRestore = nil
-      playlistLoad?.cancel()
-      playlistLoad = nil
-      playlistsUpdated = nil
-      playlistIndex = MusicPlaylistIndex()
-      for load in playlistDetailLoads.values { load.cancel() }
-      playlistDetailLoads.removeAll()
-      playlistDetails = PlaylistDetailCache()
-    }
-  }
+  private(set) var scope = UUID()
   private(set) var loadingLibraries = false
   private(set) var libraryError: String?
   var searchText = ""
@@ -271,16 +249,25 @@ import Observation
   @ObservationIgnored var changeSearchHistory: (@MainActor (RecentSearchIdentity, Bool) -> Void)?
   private var searchRecentIDs: [RecentSearchIdentity] = []
   private var searchRecentItems: [RecentSearchIdentity: MusicItem] = [:]
-  private var searchRecentScope: UUID?
-  private(set) var searchRecentsLoading = false
-  @ObservationIgnored private var searchRecentTask: Task<Void, Never>?
-  @ObservationIgnored private var searchRecentRequest = UUID()
+  private enum HistoryRead {
+    case idle, loading(UUID, Task<Void, Never>), ready
+  }
+  private var historyRead = HistoryRead.idle
+  var searchRecentsLoading: Bool {
+    if case .loading = historyRead { return true }
+    return false
+  }
   var searchRecents: [MusicItem] {
     guard isSearch, metadataIsCurrent, let library = authorizedLibrary else { return [] }
-    return searchRecentIDs.filter {
-      $0.library == library
-        && (searchCategory == nil || $0.category == searchCategory)
-    }.compactMap { searchRecentItems[$0] }
+    return searchRecentIDs.compactMap { id in
+      guard id.library == library, searchCategory == nil || id.category == searchCategory
+      else { return nil }
+      return searchRecentItems[id]
+    }
+  }
+  private func cancelHistoryRead() {
+    if case .loading(_, let task) = historyRead { task.cancel() }
+    historyRead = .idle
   }
   @discardableResult func performSearchAction(
     scope owner: UUID, library: String?, query: String, item: @autoclosure () -> MusicItem,
@@ -296,10 +283,7 @@ import Observation
         ? searchRecentItems[identity] == value
         : searchWindow(category).items.contains(value)
     else { return false }
-    searchRecentTask?.cancel()
-    searchRecentRequest = UUID()
-    searchRecentScope = nil
-    searchRecentsLoading = false
+    cancelHistoryRead()
     searchRecentIDs.removeAll { $0 == identity }
     searchRecentIDs.insert(identity, at: 0)
     searchRecentIDs = Array(searchRecentIDs.prefix(RecentSearchIdentity.limit))
@@ -320,10 +304,7 @@ import Observation
       let identity = RecentSearchIdentity(library: library, category: category, id: item.id),
       searchRecentIDs.contains(identity)
     else { return }
-    searchRecentTask?.cancel()
-    searchRecentRequest = UUID()
-    searchRecentScope = nil
-    searchRecentsLoading = false
+    cancelHistoryRead()
     searchRecentIDs.removeAll { $0 == identity }
     searchRecentItems[identity] = nil
     changeSearchHistory?(identity, true)
@@ -331,23 +312,18 @@ import Observation
   }
   @discardableResult func loadSearchRecents() -> Task<Void, Never>? {
     guard isSearch, normalizedSearch.isEmpty, metadataIsCurrent, !Task.isCancelled,
-      !searchRecentsLoading, searchRecentScope != scope, let library = authorizedLibrary,
-      let service,
-      let readSearchHistory
+      case .idle = historyRead, let library = authorizedLibrary, let service, let readSearchHistory
     else { return nil }
-    searchRecentTask?.cancel()
     let owner = scope
     let token = UUID()
-    searchRecentRequest = token
-    searchRecentsLoading = true
-    searchRecentTask = Task { [weak self] in
-      guard let self, self.metadataIsCurrent(scope: owner, library: library),
-        self.searchRecentRequest == token, !Task.isCancelled
-      else { return }
+    let task = Task { [weak self] in
+      guard let self else { return }
+      defer {
+        if case .loading(let id, _) = self.historyRead, id == token { self.historyRead = .idle }
+      }
+      guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
       let ids = await readSearchHistory(library)
-      guard self.metadataIsCurrent(scope: owner, library: library),
-        self.searchRecentRequest == token, !Task.isCancelled
-      else { return }
+      guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
       let entries = Array(ids.filter { $0.library == library }.prefix(RecentSearchIdentity.limit))
       self.searchRecentIDs = entries
       let retained = Set(entries)
@@ -361,23 +337,18 @@ import Observation
           }
         }
       } catch {
-        guard self.metadataIsCurrent(scope: owner, library: library),
-          self.searchRecentRequest == token, !Task.isCancelled else { return }
+        guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
         if self.rejectAuthorization(error) { return }
       }
-      guard self.metadataIsCurrent(scope: owner, library: library),
-        self.searchRecentRequest == token, !Task.isCancelled else { return }
+      guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
       self.searchRecentItems = items
-      self.searchRecentScope = owner
-      self.searchRecentsLoading = false
+      self.historyRead = .ready
     }
-    return searchRecentTask
+    historyRead = .loading(token, task)
+    return task
   }
   private func retireSearchRecents() {
-    searchRecentTask?.cancel()
-    searchRecentRequest = UUID()
-    searchRecentScope = nil
-    searchRecentsLoading = false
+    cancelHistoryRead()
     searchRecentIDs = []
     searchRecentItems = [:]
   }
@@ -479,24 +450,13 @@ import Observation
         self.initialOfflineFallback = nil
         let parentScope = self.scope
         if !removed.isEmpty {
-          self.scope = UUID()
+          self.invalidateLibraryScope()
           self.favoriteStates = .strongToWeakObjects()
-          self.request = UUID()
-          self.listingTask?.cancel()
-          self.retireChildren()
-          self.retireYears()
-          self.retireSearchRecents()
-          self.retireDashboard()
           for key in self.windows.keys { self.windows[key]?.loading = false }
           if !roots.contains(where: { $0.id == self.libraryID }) {
             self.started = false
             self.libraryID = nil
-            self.windows = [:]
-            self.shelves = [:]
-            self.recentRequest = UUID()
-            self.recentAlbums = []
-            self.recentPhase = .unread
-            self.acceptedArtistMetadata = nil
+            self.clearLibraryContent()
           }
         }
         let admission = RootAdmission(
@@ -570,22 +530,11 @@ import Observation
     #if DEBUG
       TransportCapture.shared.clear(retire: true)
     #endif
-    listingTask?.cancel()
-    retireDashboard()
-    request = UUID()
-    retireChildren()
-    retireYears()
-    retireSearchRecents()
-    scope = UUID()
+    invalidateLibraryScope()
     libraryID = id
     restoreSavedPlaylists(id)
     started = true
-    windows = [:]
-    shelves = [:]
-    recentRequest = UUID()
-    recentAlbums = []
-    recentPhase = .unread
-    acceptedArtistMetadata = nil
+    clearLibraryContent()
     loadListing()
     if !isSearch { loadDashboard() }
   }
@@ -632,11 +581,7 @@ import Observation
     listingTask?.cancel()
     request = UUID()
     category = value
-    if value == .artists {
-      yearsTask?.cancel()
-      yearsRequest = UUID()
-      yearsLoading = false
-    }
+    if value == .artists, yearsLoading { retireYears() }
     for key in windows.keys { windows[key]?.loading = false }
     loadListing()
   }
@@ -918,23 +863,10 @@ import Observation
       return false
     }
     updatePlaylistStorage { try await $0.storage.retainCatalogLibraries([], access: $0) }
-    rootLoad?.cancel()
-    rootLoad = nil
-    loadingLibraries = false
-    retireChildren()
-    retireYears()
-    retireSearchRecents()
+    retireRoots()
+    invalidateLibraryScope()
     favoriteStates = .strongToWeakObjects()
-    scope = UUID()
-    request = UUID()
-    listingTask?.cancel()
-    retireDashboard()
-    windows = [:]
-    shelves = [:]
-    recentRequest = UUID()
-    recentAlbums = []
-    recentPhase = .unread
-    acceptedArtistMetadata = nil
+    clearLibraryContent()
     let removed = Set(libraries.map(\.id))
     libraries = []
     libraryID = nil
@@ -1576,31 +1508,61 @@ import Observation
     }
     throw ClientError.forbidden
   }
-  func retire() {
+  private func retireRoots() {
     rootLoad?.cancel()
     rootLoad = nil
     loadingLibraries = false
-    libraryRetired?()
-    #if DEBUG
-      TransportCapture.shared.clear(retire: true)
-    #endif
-    retireChildren()
-    retireYears()
-    retireSearchRecents()
-    favoriteStates = .strongToWeakObjects()
+  }
+  private func invalidateLibraryScope() {
     scope = UUID()
     request = UUID()
     listingTask?.cancel()
+    listingTask = nil
+    retireChildren()
+    retireYears()
+    retireSearchRecents()
     retireDashboard()
-    service = nil
-    libraries = []
-    libraryID = nil
+    timelineCatalog = MusicTimelineCatalog()
+    favoriteTimelineCatalog = MusicTimelineCatalog()
+    favoriteAddition = nil
+    libraryPresentation = .catalog
+    showingPlaylists = false
+    appearanceRequest = UUID()
+    appearancesLoading = false
+    appearancePage = nil
+    appearanceFailure = nil
+    playlistMutation = nil
+    playlistRestore?.cancel()
+    playlistRestore = nil
+    playlistLoad?.cancel()
+    playlistLoad = nil
+    playlistsUpdated = nil
+    playlistIndex = MusicPlaylistIndex()
+    for load in playlistDetailLoads.values { load.cancel() }
+    playlistDetailLoads.removeAll()
+    playlistDetails = PlaylistDetailCache()
+  }
+  private func clearLibraryContent() {
     windows = [:]
     shelves = [:]
     recentRequest = UUID()
     recentAlbums = []
     recentPhase = .unread
     acceptedArtistMetadata = nil
+  }
+  func retire() {
+    retireRoots()
+    libraryRetired?()
+    ownerIsCurrent = { false }
+    #if DEBUG
+      TransportCapture.shared.clear(retire: true)
+    #endif
+    invalidateLibraryScope()
+    favoriteStates = .strongToWeakObjects()
+    service = nil
+    libraries = []
+    libraryID = nil
+    clearLibraryContent()
     searchText = ""
   }
 }

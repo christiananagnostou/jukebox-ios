@@ -98,39 +98,48 @@ actor LiveHTTP: HTTPTransport, FileTransport {
       let capture = TransportCapture.shared
       let ticket = capture.begin(context: TransportCapture.caller)
     #endif
-    let running = Mutex<URLSessionDataTask?>(nil)
-    let reply: HTTPReply = try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { completion in
-        let task: URLSessionDataTask
-        if let file {
-          task = session.uploadTask(with: request, fromFile: file)
-        } else {
-          task = session.dataTask(with: request)
-        }
-        task.delegate = BoundedHTTPBody(limit: maximumBytes) { result, response, count in
-          #if DEBUG
-            if let ticket {
-              capture.finish(ticket) {
-                var code = 0
-                if case .failure(let error) = result { code = (error as? URLError)?.errorCode ?? 0 }
-                return .init(
-                  stage: .classify(request), http: response?.statusCode ?? 0, error: code,
-                  bytes: count, httpResponseObserved: response != nil)
-              }
-            }
-          #endif
-          completion.resume(with: result)
-        }
-        running.withLock { active in
-          active = task
-          task.resume()
-          if Task.isCancelled { task.cancel() }
-        }
+    return try await withCancellableDataTask { completion in
+      let task: URLSessionDataTask
+      if let file {
+        task = session.uploadTask(with: request, fromFile: file)
+      } else {
+        task = session.dataTask(with: request)
       }
-    } onCancel: {
-      running.withLock { $0?.cancel() }
+      task.delegate = BoundedHTTPBody(limit: maximumBytes) { result, response, count in
+        #if DEBUG
+          if let ticket {
+            capture.finish(ticket) {
+              var code = 0
+              if case .failure(let error) = result { code = (error as? URLError)?.errorCode ?? 0 }
+              return .init(
+                stage: .classify(request), http: response?.statusCode ?? 0, error: code,
+                bytes: count, httpResponseObserved: response != nil)
+            }
+          }
+        #endif
+        completion.resume(with: result)
+      }
+      return task
     }
-    try Task.checkCancellation()
-    return reply
   }
+}
+
+func withCancellableDataTask<Output: Sendable>(
+  isolation: isolated (any Actor)? = #isolation,
+  _ makeTask: (CheckedContinuation<Output, any Error>) -> URLSessionDataTask
+) async throws -> Output {
+  let running = Mutex<URLSessionDataTask?>(nil)
+  let result = try await withTaskCancellationHandler {
+    try await withCheckedThrowingContinuation { completion in
+      let task = makeTask(completion)
+      running.withLock { $0 = task }
+      task.resume()
+      if Task.isCancelled { task.cancel() }
+    }
+  } onCancel: {
+    let task = running.withLock { $0 }
+    task?.cancel()
+  }
+  try Task.checkCancellation()
+  return result
 }

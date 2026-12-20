@@ -333,6 +333,27 @@ private actor RecentArtistHTTP: HTTPTransport {
     XCTAssertEqual(search.searchRecents.map(\.id), order)
   }
 
+  func testCancelledHistoryReadCanRestartAndCompletesOnlyOnce() async throws {
+    let parent = MusicBrowser(service: RecentCatalog())
+    await parent.start()
+    var reads = 0
+    parent.readSearchHistory = { _ in
+      reads += 1
+      return []
+    }
+    let search = try XCTUnwrap(parent.searchBrowser())
+    let first = try XCTUnwrap(search.loadSearchRecents())
+    first.cancel()
+    await first.value
+    XCTAssertFalse(search.searchRecentsLoading)
+    XCTAssertEqual(reads, 0)
+    let retry = try XCTUnwrap(search.loadSearchRecents())
+    XCTAssertNil(search.loadSearchRecents())
+    await retry.value
+    XCTAssertNil(search.loadSearchRecents())
+    XCTAssertEqual(reads, 1)
+  }
+
   func testRetiredBeforeScheduledHydrationNeverInvokesHistoryReader() async throws {
     let parent = MusicBrowser(service: RecentCatalog())
     await parent.start()

@@ -1,7 +1,77 @@
 import SwiftUI
+import UIKit
 
 extension MusicCategory {
   var listRowHeight: CGFloat { self == .songs ? 56 : 64 }
+}
+
+extension View {
+  func catalogRowArtwork(_ category: MusicCategory) -> some View {
+    let side: CGFloat = category == .songs ? 40 : 48
+    return frame(width: side, height: side)
+  }
+}
+
+struct CatalogItemMetrics {
+  let columnGap: CGFloat = 12
+  let rowGap: CGFloat = 18
+  let minimumWidth: CGFloat
+  let rowHeight: CGFloat
+  let cardDetails: CGFloat
+
+  @MainActor init(category: MusicCategory, typeSize: DynamicTypeSize) {
+    let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+    func line(_ style: UIFont.TextStyle) -> CGFloat {
+      ceil(UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).lineHeight)
+    }
+    let title = line(.subheadline)
+    let support = line(.caption2)
+    minimumWidth = typeSize.isAccessibilitySize ? 188 : 104
+    rowHeight = max(category.listRowHeight, title + 4 + support + 4)
+    cardDetails = switch category {
+    case .artists: 8 + title
+    case .albums:
+      9
+        + max(
+          title + 3 + line(.caption1),
+          UIFontMetrics(forTextStyle: .subheadline).scaledValue(
+            for: AlbumCardLabels.minimumHeight, compatibleWith: traits))
+    case .songs: 8 + title + 4 + support + 6 + max(MusicUI.target, support)
+    }
+  }
+}
+
+struct CatalogLoadingLabels: View {
+  let category: MusicCategory
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      MusicSkeleton().frame(maxWidth: 190).frame(height: 12)
+      if category != .artists {
+        MusicSkeleton().frame(maxWidth: 130).frame(height: 10)
+      }
+    }.frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+struct CatalogLoadingRows: View {
+  var category: MusicCategory = .songs
+  var rows = 4
+  var spacing: CGFloat = 8
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let metrics = CatalogItemMetrics(category: category, typeSize: typeSize)
+    VStack(spacing: spacing) {
+      ForEach(0..<rows, id: \.self) { _ in
+        HStack(spacing: 12) {
+          MusicSkeleton(radius: category == .artists ? 24 : MusicUI.artworkRadius)
+            .catalogRowArtwork(category)
+          CatalogLoadingLabels(category: category)
+          Spacer(minLength: MusicUI.target)
+        }.frame(height: metrics.rowHeight)
+      }
+    }.accessibilityHidden(true).allowsHitTesting(false)
+  }
 }
 
 struct CatalogAction {
@@ -173,8 +243,7 @@ struct CatalogArtistRow: View {
   var body: some View {
     Button(action: open) {
       HStack(spacing: 12) {
-        CatalogCover(store: store, item: artist, origin: origin).frame(
-          width: 48, height: 48)
+        CatalogCover(store: store, item: artist, origin: origin).catalogRowArtwork(.artists)
         VStack(alignment: .leading, spacing: 3) {
           MusicOverflowText(text: artist.title, context: .artist(artist.id))
             .font(MusicType.primary.weight(.medium)).foregroundStyle(.primary)

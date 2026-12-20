@@ -197,12 +197,7 @@ extension MediaSection {
 extension JellyfinClient: MediaCatalogServing {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary] {
     guard section != .games else { return [] }
-    let data = try await request(
-      "UserViews",
-      query: [
-        .init(name: "UserId", value: connection.userID),
-        .init(name: "IncludeExternalContent", value: "false"),
-      ])
+    let data = try await userViews()
     let views = try JSONDecoder().decode(MediaResults<LibraryView>.self, from: data).items
     let result = views.compactMap(\.library).filter { $0.section == section }
     guard views.count <= 128, Set(result.map(\.id)).count == result.count else {

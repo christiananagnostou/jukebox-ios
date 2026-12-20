@@ -216,6 +216,61 @@ import XCTest
     XCTAssertEqual(paths.filter { $0.hasSuffix("/presence") }.count, 1)
   }
 
+  func testHideWaitsForOneConfirmedPauseAndNeverTogglesPausedOutput() async throws {
+    let (phone, _, desktop, http) = try await setup([
+      (200, snapshot()), (200, ["output": "desktop"]), (200, snapshot(playing: false))
+    ])
+    await desktop.refresh(player: phone)
+    let occurrence = try XCTUnwrap(phone.outputEntry?.id)
+    await http.holdNext("command")
+    var results: [UUID?] = []
+    phone.pauseOutputForHiding { results.append($0) }
+    try await wait { await http.waiting }
+    XCTAssertTrue(results.isEmpty)
+    phone.pauseOutputForHiding { results.append($0) }
+    XCTAssertEqual(results, [nil], "A second gesture cannot take over a pending pause")
+    await http.release()
+    try await wait { !desktop.busy }
+    XCTAssertEqual(results, [nil, occurrence])
+    XCTAssertFalse(phone.outputRequested)
+    phone.pauseOutputForHiding { results.append($0) }
+    XCTAssertEqual(results, [nil, occurrence, occurrence])
+    let commands = await http.requests.filter { $0.url?.lastPathComponent == "command" }
+    XCTAssertEqual(try commands.map { try fields($0.httpBody)["action"] as? String }, ["pause"])
+  }
+
+  func testHideRefusesFailedUnpausedOrReplacedMacPlayback() async throws {
+    var replaced = try snapshot(playing: false)
+    var current = try XCTUnwrap(replaced["current"] as? [String: Any])
+    current["entryId"] = "another-occurrence"
+    replaced["current"] = current
+    let replies: [(Int, [String: Any])] = [(503, [:]), (200, try snapshot()), (200, replaced)]
+    for reply in replies {
+      let (phone, _, desktop, _) = try await setup([
+        (200, snapshot()), (200, ["output": "desktop"]), reply
+      ])
+      await desktop.refresh(player: phone)
+      var results: [UUID?] = []
+      phone.pauseOutputForHiding { results.append($0) }
+      try await wait { !desktop.busy }
+      XCTAssertEqual(results, [nil])
+    }
+  }
+
+  func testMacSeekBackNearStartSendsZeroForTheCurrentOccurrenceOnly() async throws {
+    let paused = try snapshot(playing: false)
+    let (phone, _, desktop, http) = try await setup([
+      (200, paused), (200, ["output": "desktop"]), (200, paused)
+    ])
+    await desktop.refresh(player: phone)
+    let occurrence = try XCTUnwrap(phone.outputEntry?.id)
+    phone.seekOutput(1, occurrence: UUID())
+    phone.seekOutput(phone.outputPosition - 10, occurrence: occurrence)
+    try await wait { !desktop.busy }
+    let commands = await http.requests.filter { $0.url?.lastPathComponent == "command" }
+    XCTAssertEqual(try commands.map { try fields($0.httpBody)["positionMs"] as? Int }, [0])
+  }
+
   func testQueuePageRetryRejectsRepeatedOccurrencesButKeepsRepeatedSongs() async throws {
     var state = try snapshot()
     state["hasMore"] = true

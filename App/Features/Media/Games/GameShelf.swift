@@ -7,7 +7,7 @@ struct GameShelf: View {
   let focused: FocusState<Bool>.Binding
   var nested = false
   @State private var selection: GameFile?
-  @State private var index: GameDirectory.SearchIndex?
+  @State private var cachedIndex: GameDirectory.SearchIndex?
   @State private var showingFormats = false
   @Environment(\.dynamicTypeSize) private var type
 
@@ -16,6 +16,7 @@ struct GameShelf: View {
   private var includeFolders: Bool { page == .search && model.searchAll }
 
   var body: some View {
+    let index = cachedIndex?.revision == directory.revision ? cachedIndex : nil
     let term = searching ? model.term.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     let folders = term.isEmpty ? directory.folders : directory.folders.filter {
       $0.lastPathComponent.localizedStandardContains(term)
@@ -69,7 +70,7 @@ struct GameShelf: View {
         }
         if includeFolders {
           if index == nil {
-            MusicSkeleton().frame(height: 44).accessibilityLabel("Searching subfolders")
+            MusicSkeleton.status("Searching subfolders")
           }
           if index?.incomplete == true {
             Text("Some folders couldn’t be searched. Open a smaller folder to see more.")
@@ -104,9 +105,9 @@ struct GameShelf: View {
     .safeAreaInset(edge: .top, spacing: 0) { controls }
     .scrollDismissesKeyboard(.interactively)
     .sheet(item: $selection) { GameHandoff(file: $0) }
-    .task(id: includeFolders) {
+    .task(id: includeFolders ? directory.revision : nil) {
       guard includeFolders, index == nil else { return }
-      if let result = try? await directory.subfolderIndex(), !Task.isCancelled { index = result }
+      if let result = try? await directory.subfolderIndex(), !Task.isCancelled { cachedIndex = result }
     }
   }
 

@@ -1,10 +1,24 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Loading status — one accessible row") {
+    VStack {
+      MusicSkeleton.status("Searching subfolders")
+      MusicSkeleton.status("Checking destination")
+    }.musicPagePadding()
+  }
+#endif
+
 struct MusicSkeleton: View {
   var radius: CGFloat = 4
   var body: some View {
     RoundedRectangle(cornerRadius: radius).fill(MusicUI.placeholder)
       .accessibilityHidden(true)
+  }
+
+  static func status(_ label: LocalizedStringKey) -> some View {
+    VStack { MusicSkeleton().frame(height: MusicUI.target) }
+      .accessibilityElement(children: .ignore).accessibilityLabel(label)
   }
 }
 

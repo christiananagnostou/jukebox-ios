@@ -8,6 +8,7 @@ private actor DownloadServer: SongDownloadRequests {
   private(set) var validations = 0
   private var identity: (any Error)?
   private var libraryError: (any Error)?
+  private var libraries = ["fixture-music"]
   private var stopAt: Int?
   private var unsupported: String?
   private var endpoint: URL?
@@ -18,19 +19,27 @@ private actor DownloadServer: SongDownloadRequests {
   }
   private var hold: CheckedContinuation<Void, Never>?
   var held: Bool { hold != nil }
-  var block = false
-  func blockTransfer() { block = true }
+  enum Request { case transfer, validation }
+  private var blocked: Request?
+  func block(_ request: Request) { blocked = request }
+  private func suspendIfBlocked(_ request: Request) async {
+    guard blocked == request else { return }
+    blocked = nil
+    await withCheckedContinuation { hold = $0 }
+  }
   func release() {
     hold?.resume()
     hold = nil
   }
   func interrupt(_ call: Int) { stopAt = call }
   func reject(_ id: String) { unsupported = id }
-  func disconnect(_ reason: any Error) { identity = reason }
+  func disconnect(_ reason: (any Error)?) { identity = reason }
   func failLibraryLoad(_ reason: (any Error)?) { libraryError = reason }
+  func allowLibraries(_ ids: [String]) { libraries = ids }
   func verifyIdentity() throws { if let identity { throw identity } }
-  func validate(ids: [String]) throws -> [MusicItem] {
+  func validate(ids: [String]) async throws -> [MusicItem] {
     validations += 1
+    await suspendIfBlocked(.validation)
     return ids.compactMap { CatalogFixtures.song($0) }
   }
   func catalog(_ query: CatalogQuery) throws -> [MusicItem] {
@@ -41,7 +50,7 @@ private actor DownloadServer: SongDownloadRequests {
   func albumTracks(library: String, album: String) -> [MusicItem] { [] }
   func musicLibraries(refresh: Bool) throws -> [MusicLibrary] {
     if let libraryError { throw libraryError }
-    return [MusicLibrary(id: "fixture-music", title: "Music")]
+    return libraries.map { MusicLibrary(id: $0, title: "Music") }
   }
   func artwork(item: MusicItem) -> Data? { nil }
   func media(
@@ -55,10 +64,7 @@ private actor DownloadServer: SongDownloadRequests {
     transfers.append(track.id)
     if track.id == unsupported { throw DownloadError.unsupported }
     if transfers.count == stopAt { throw URLError(.networkConnectionLost) }
-    if block {
-      block = false
-      await withCheckedContinuation { hold = $0 }
-    }
+    await suspendIfBlocked(.transfer)
     let sample = try XCTUnwrap(
       Bundle.module.url(forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures"))
     return try await FixtureCatalog(source: sample).downloadOriginal(track)
@@ -75,13 +81,16 @@ private actor DownloadServer: SongDownloadRequests {
         server: try ServerAddress("https://example.invalid"), userID: "a", username: "Demo")
     }
   }
-  private func makeStore(_ storage: LibraryStorage, _ vault: MemoryVault, _ driver: DriverSpy)
-    -> PlayerStore
-  {
+  private func makeStore(
+    _ storage: LibraryStorage, _ vault: MemoryVault, _ driver: DriverSpy, http: ScriptedHTTP? = nil
+  ) -> PlayerStore {
     let server = server
     return PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "offline",
-      factory: { _, _ in server })
+      factory: { account, token in
+        guard let http else { return server }
+        return try JellyfinClient(connection: account, token: token, deviceID: "offline", transport: http)
+      })
   }
   private func signedIn(
     _ storage: LibraryStorage, _ vault: MemoryVault, _ driver: DriverSpy,
@@ -348,7 +357,7 @@ private actor DownloadServer: SongDownloadRequests {
   func testSignOutRetiresHeldTransferAndDoesNotRecreateFiles() async throws {
     let (storage, vault, driver) = try diskStoreContext()
     let store = try await signedIn(storage, vault, driver)
-    await server.blockTransfer()
+    await server.block(.transfer)
     let downloads = try XCTUnwrap(store.downloads)
     downloads.add(mix())
     try await wait { await server.held }
@@ -365,7 +374,7 @@ private actor DownloadServer: SongDownloadRequests {
     let store = try await signedIn(storage, vault, driver)
     let downloads = try XCTUnwrap(store.downloads)
     let playlist = mix()
-    await server.blockTransfer()
+    await server.block(.transfer)
     downloads.add(playlist)
     try await wait { await server.held }
     downloads.pause(playlist.id)
@@ -493,6 +502,166 @@ private actor DownloadServer: SongDownloadRequests {
     XCTAssertEqual(second.queue.entries.map(\.id), first.queue.entries.map(\.id))
   }
 
+  private func playingOffline(saved: QueueState? = nil, http: ScriptedHTTP? = nil) async throws
+    -> (PlayerStore, DriverSpy, LibraryStorage, MemoryVault)
+  {
+    let (storage, vault, driver) = try diskStoreContext()
+    let first = try await signedIn(storage, vault, DriverSpy())
+    let group = mix()
+    first.downloads?.add(group)
+    try await settle { first.downloads?.activity[group.id] == .ready }
+    if let saved { try await storage.save(saved, account: account.id) }
+    await server.disconnect(URLError(.notConnectedToInternet))
+    let store = makeStore(storage, vault, driver, http: http)
+    await store.bootstrap()
+    try await store.browser?.prepareSavedQueueLibraries()
+    XCTAssertTrue(store.isOffline)
+    if saved != nil {
+      try await settle { !store.hasRemainingQueue && store.current != nil }
+      store.play()
+    } else {
+      store.playDownload(group.id, startAt: 1)
+    }
+    try await settle { store.playing && driver.prepared.count == 2 }
+    let current = try XCTUnwrap(store.current)
+    driver.completeLocalOccurrence = current.id
+    driver.onEvent?(.position(current.id, 2.5))
+    await server.disconnect(nil)
+    return (store, driver, storage, vault)
+  }
+
+  func testReconnectKeepsPlayingTheSameDownloadAndItsPreparedSuccessor() async throws {
+    let (store, driver, _, _) = try await playingOffline()
+    let current = try XCTUnwrap(store.current)
+    let ids = store.queue.entries.map(\.id)
+    let browser = try XCTUnwrap(store.browser)
+    let downloads = try XCTUnwrap(store.downloads)
+    let stops = driver.stops
+    let pauses = driver.pauses
+    await store.activate(try account)
+    XCTAssertFalse(store.isOffline)
+    XCTAssertTrue(downloads === store.downloads && downloads.canDownload)
+    browser.selectionHapticsEnabled = false
+    XCTAssertTrue(browser.selectionHapticsEnabled)
+    XCTAssertTrue(store.playing)
+    XCTAssertEqual(store.queue.entries.map(\.id), ids)
+    XCTAssertEqual(store.current?.id, current.id)
+    XCTAssertEqual(store.playbackPosition, 2.5)
+    XCTAssertEqual(driver.stops, stops)
+    XCTAssertEqual(driver.pauses, pauses)
+    XCTAssertEqual(driver.starts, 1)
+    XCTAssertEqual(driver.prepared, Array(ids.suffix(2)))
+    if driver.prepared.count == 2 { driver.advance() }
+    XCTAssertEqual(store.current?.id, ids.last)
+  }
+
+  func testReconnectReportsTheLivePositionExactlyOnce() async throws {
+    let root = ["Id": library, "Type": "CollectionFolder", "CollectionType": "music", "Name": "Music"]
+    let songs = tracks.prefix(2).map { ["Id": $0.id, "Name": $0.title, "Type": "Audio"] }
+    let http = ScriptedHTTP([
+      (503, [:]), (200, ["Id": "a"]), (200, ["Items": [root]]), (200, ["Items": songs]), (204, [:]),
+    ])
+    let (store, driver, _, _) = try await playingOffline(http: http)
+    let current = try XCTUnwrap(store.current)
+    driver.sampledPausePosition = 4.25
+    await store.activate(try account)
+    driver.onEvent?(.state(current.id, .playing))
+    await store.playbackReports?.flush()
+    let reports = await http.requests.filter { $0.url?.path == "/Sessions/Playing" }
+    XCTAssertEqual(reports.count, 1)
+    let body = try JSONSerialization.jsonObject(with: XCTUnwrap(reports.first?.httpBody)) as? [String: Any]
+    XCTAssertEqual(body?["PositionTicks"] as? Int, 42_500_000)
+    XCTAssertEqual(body?["PlaylistItemId"] as? String, current.id.uuidString)
+  }
+
+  func testReconnectRestoresTheStreamingRepeatFromAnotherAuthorizedLibrary() async throws {
+    let entries = [
+      QueueEntry(tracks[0], libraryID: library), QueueEntry(tracks[1], libraryID: library),
+      QueueEntry(tracks[1], libraryID: "other"), QueueEntry(tracks[0], libraryID: library),
+    ]
+    let (store, driver, _, _) = try await playingOffline(saved: QueueState(entries: entries, index: 1))
+    store.setRepeatMode(.all)
+    XCTAssertEqual(driver.prepared, [entries[1].id, entries[3].id])
+    await server.allowLibraries([library, "other"])
+    await store.activate(try account)
+    try await settle { driver.prepared.count == 2 }
+    XCTAssertEqual(store.queue.entries.map(\.id), entries.map(\.id))
+    XCTAssertEqual(driver.prepared, [entries[1].id, entries[2].id])
+    XCTAssertEqual(driver.starts, 1)
+    XCTAssertEqual(store.repeatMode, .all)
+    XCTAssertEqual(store.playbackPosition, 2.5)
+    let streams = await server.streams
+    XCTAssertEqual(streams, 1)
+    driver.advance()
+    XCTAssertEqual(store.current?.libraryID, "other")
+  }
+
+  func testReconnectDoesNotRetainMissingAudio() async throws {
+    let (store, driver, storage, _) = try await playingOffline()
+    let inventory = try await storage.downloadInventory(account: account.id)
+    let file = try XCTUnwrap(inventory.audio[mix().key(tracks[1])])
+    try FileManager.default.removeItem(at: file.url)
+    await store.activate(try account)
+    XCTAssertFalse(store.playing)
+    XCTAssertNil(driver.current)
+    XCTAssertEqual(store.downloads?.activity[mix().id], .paused)
+  }
+
+  func testReconnectRetiresRevokedLibraryAndItsPreparedSongs() async throws {
+    let (store, driver, _, _) = try await playingOffline()
+    await server.allowLibraries(["other"])
+    await store.activate(try account)
+    XCTAssertFalse(store.playing)
+    XCTAssertTrue(driver.prepared.isEmpty)
+    XCTAssertTrue(store.queue.entries.isEmpty)
+    try await settle { store.downloads?.collections.isEmpty == true }
+  }
+
+  func testReconnectExpiresSessionWhenLibrariesRejectCredentials() async throws {
+    let (store, driver, _, _) = try await playingOffline()
+    await server.failLibraryLoad(ClientError.unauthorized)
+    await store.activate(try account)
+    XCTAssertNil(store.active)
+    XCTAssertNil(store.downloads)
+    XCTAssertNil(driver.current)
+  }
+
+  func testReconnectCannotCarryALocalSongToAnotherAccount() async throws {
+    let (store, driver, _, vault) = try await playingOffline()
+    let other = Connection(server: try account.server, userID: "another", username: "Demo")
+    await vault.write("another-token", account: other.id)
+    await store.activate(other)
+    XCTAssertEqual(store.active, other)
+    XCTAssertNil(store.current)
+    XCTAssertNil(driver.current)
+    XCTAssertEqual(store.downloads?.songCount, 0)
+  }
+
+  private func duringValidation(_ store: PlayerStore, _ action: () async -> Void) async throws {
+    let listener = try account
+    await server.block(.validation)
+    let reconnect = Task { await store.activate(listener) }
+    try await wait { await server.held }
+    await action()
+    await server.release()
+    await reconnect.value
+  }
+
+  func testReconnectDoesNotUndoPauseDuringValidation() async throws {
+    let (store, driver, _, _) = try await playingOffline()
+    try await duringValidation(store) { store.pause() }
+    XCTAssertFalse(store.playing)
+    XCTAssertTrue(store.isOffline)
+    XCTAssertEqual(driver.starts, 1)
+  }
+
+  func testReconnectCannotResurrectADownloadRemovedDuringValidation() async throws {
+    let (store, driver, _, _) = try await playingOffline()
+    try await duringValidation(store) { await store.downloads?.remove(mix().id) }
+    XCTAssertTrue(store.downloads?.collections.isEmpty == true)
+    XCTAssertNil(driver.current)
+  }
+
   func testUnreadableDownloadFolderDoesNotBlockOnlineAccount() async throws {
     let (storage, vault, driver) = try diskStoreContext()
     let path = try await storage.downloadsDirectory(account.id)
@@ -511,6 +680,7 @@ private actor DownloadServer: SongDownloadRequests {
     var current = offline.playable
     XCTAssertEqual(current.current?.id, saved.entries[2].id)
     XCTAssertEqual(offline.checkpoint(current), saved)
+    XCTAssertEqual(offline.checkpoint(current, playing: true).index, 2)
     current.position = 5
     XCTAssertEqual(offline.checkpoint(current).index, 2)
     XCTAssertEqual(offline.checkpoint(current).position, 5)

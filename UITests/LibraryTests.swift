@@ -2,6 +2,47 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testLibraryLoadingReservesSongRowsAndLargeArtistGrid() throws {
+    let app = makeApp()
+    defer { app.terminate() }
+    let library = app.tabBars.buttons["Library"]
+    let loading = app.descendants(matching: .any).matching(identifier: "music-loading").firstMatch
+    for large in [false, true] {
+      app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
+      app.launch()
+      XCTAssertTrue(library.waitForExistence(timeout: 8))
+      library.tap()
+      XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 12))
+      chooseBrowseLayout(app, large ? "Grid" : "List")
+      let name = large ? "Artists" : "Songs"
+      let category = app.buttons["music-category-" + name]
+      if !category.isHittable {
+        app.descendants(matching: .any).matching(identifier: "music-category-tabs").firstMatch
+          .swipeLeft()
+      }
+      category.tap()
+      let visibleContent = try loadingFrame(loading, timeout: 4)
+      capture("library-loading-" + name, app: app, screen: true)
+      let first = app.buttons[large ? "artist-fixture-artist-0" : "song-fixture-track-0"]
+      XCTAssertTrue(first.waitForExistence(timeout: 10))
+      capture("library-populated-" + name, app: app, screen: true)
+      let button = first.frame
+      if large {
+        XCTAssertEqual(visibleContent.minY, button.minY, accuracy: 1)
+        let columns = max(1, ((visibleContent.width + 12) / (button.width + 12)).rounded())
+        let lastRow = ceil(9 / columns) - 1
+        let lastCoverBottom = button.minY + lastRow * (button.height + 18) + button.width
+        let captionHeight: CGFloat = 8 + 12
+        XCTAssertEqual(visibleContent.maxY, lastCoverBottom + captionHeight, accuracy: 1)
+      } else {
+        let halfCover: CGFloat = 20
+        XCTAssertEqual(visibleContent.minY, button.midY - halfCover, accuracy: 1)
+        XCTAssertEqual(visibleContent.maxY, button.midY + 5 * button.height + halfCover, accuracy: 1)
+      }
+      app.terminate()
+    }
+  }
+
   @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")

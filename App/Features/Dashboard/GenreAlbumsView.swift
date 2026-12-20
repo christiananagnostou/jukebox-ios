@@ -8,8 +8,10 @@ struct GenreAlbumsView: View {
   let open: (MusicItem, Namespace.ID?) -> Void
   @Namespace private var artwork
   @State private var offset = 0
-  @State private var page: CatalogPage?
-  @State private var failed = false
+  private enum Albums {
+    case loading, ready(CatalogPage), failed
+  }
+  @State private var albums = Albums.loading
   @State private var retry = 0
   @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -20,16 +22,18 @@ struct GenreAlbumsView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: MusicUI.group) {
-        if failed {
+        switch albums {
+        case .loading:
+          LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+            ForEach(0..<6) { _ in AlbumCardSkeleton() }
+          }.accessibilityElement(children: .ignore).accessibilityLabel("Loading albums")
+        case .failed:
           RetryNotice(message: "Albums couldn’t load.") { retry += 1 }
-        } else if let page {
+        case .ready(let page):
           if page.items.isEmpty {
             Text("No albums on this page.").font(MusicType.notice).foregroundStyle(.secondary)
           }
-          LazyVGrid(
-            columns: columns,
-            alignment: .leading, spacing: 18
-          ) {
+          LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
             ForEach(page.items) { album in
               AlbumCard(
                 store: store, album: album, browser: browser,
@@ -37,34 +41,23 @@ struct GenreAlbumsView: View {
                 isCurrent: { browser.scope == scope })
             }
           }
-        } else {
-          LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
-            ForEach(0..<6) { _ in
-              VStack(alignment: .leading, spacing: 8) {
-                MusicSkeleton(radius: MusicUI.artworkRadius).aspectRatio(1, contentMode: .fit)
-                AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
-                  .redacted(reason: .placeholder)
-              }
-            }
-          }.accessibilityElement(children: .ignore).accessibilityLabel("Loading albums")
         }
         HStack {
           if offset > 0 { Button("Previous albums") { offset -= 40 } }
           Spacer()
-          if page?.rawCount == 40 { Button("More albums") { offset += 40 } }
+          if case .ready(let page) = albums, page.rawCount == 40 { Button("More albums") { offset += 40 } }
         }
       }.musicPagePadding().padding(.vertical)
     }
     .id(offset)
     .navigationTitle(genre.name).navigationBarTitleDisplayMode(.inline)
     .task(id: [offset, retry]) {
-      page = nil
-      failed = false
+      albums = .loading
       do {
         let value = try await browser.genreAlbums(genre, offset: offset, scope: scope)
-        if !Task.isCancelled { page = value }
+        if !Task.isCancelled { albums = .ready(value) }
       } catch {
-        if !Task.isCancelled, browser.scope == scope { failed = true }
+        if !Task.isCancelled, browser.scope == scope { albums = .failed }
       }
     }
   }

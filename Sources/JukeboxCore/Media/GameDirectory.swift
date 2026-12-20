@@ -73,6 +73,7 @@ struct GameCatalog: Codable, Sendable {
 }
 
 struct GameDirectory: Sendable {
+  let revision = UUID()
   let url: URL?
   var title: String { url?.lastPathComponent ?? "Server collection" }
   let folders: [URL]
@@ -111,6 +112,7 @@ struct GameDirectory: Sendable {
 
 extension GameDirectory {
   struct SearchIndex: Sendable {
+    let revision: UUID
     var games: [GameFile] = []
     var incomplete = false
   }
@@ -118,10 +120,11 @@ extension GameDirectory {
   @concurrent func subfolderIndex(maximumFolders: Int = 150, maximumFiles: Int = 5_000) async throws
     -> SearchIndex
   {
+    var result = SearchIndex(revision: revision)
     guard maximumFolders > 0, maximumFiles > 0 else {
-      return SearchIndex(incomplete: !folders.isEmpty)
+      result.incomplete = !folders.isEmpty
+      return result
     }
-    var result = SearchIndex()
     var pending = Array(folders.prefix(maximumFolders))
     result.incomplete = pending.count < folders.count
     var index = 0

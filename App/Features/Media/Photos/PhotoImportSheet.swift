@@ -190,7 +190,7 @@ struct PhotoImportSheet: View {
   @ViewBuilder private var destinationRow: some View {
     switch destination {
     case .checking:
-      MusicSkeleton().frame(height: 44).accessibilityLabel("Checking destination")
+      MusicSkeleton.status("Checking destination")
     case .server(let inbox):
       Label {
         VStack(alignment: .leading, spacing: 4) {

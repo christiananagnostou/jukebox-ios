@@ -153,11 +153,13 @@ struct MusicListView: View {
           RetryNotice(message: error) { browser.retryListing() }.padding(.vertical, 16)
         }
         if browser.window.loading || browser.loadingLibraries {
-          if browser.window.items.isEmpty {
-            MusicBrowseSkeleton(category: category, layout: layout)
-          }
-          Color.clear.frame(height: browser.window.items.isEmpty ? 1 : MusicUI.target)
-            .accessibilityLabel("Updating music")
+          VStack(spacing: 0) {
+            if browser.window.items.isEmpty {
+              MusicBrowseSkeleton(category: category, layout: layout)
+            } else {
+              Color.clear.frame(height: MusicUI.target)
+            }
+          }.accessibilityElement(children: .ignore).accessibilityLabel("Updating music")
             .accessibilityIdentifier("music-loading")
         } else if browser.window.needsExplicitContinuation {
           CatalogPageContinuation(

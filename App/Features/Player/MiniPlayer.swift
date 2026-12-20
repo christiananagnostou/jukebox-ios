@@ -97,7 +97,7 @@ struct MiniPlayer: View {
     .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
     .contentShape(.accessibility, Capsule())
     .accessibilityAction(named: Text(sizeAction), resize)
-    .accessibilityAction(named: Text(hideTitle), hide)
+    .accessibilityAction(named: Text(hideTitle), requestHide)
     .geometryGroup()
     .contextMenu {
       Button(sizeAction, systemImage: compact ? "arrow.up.left.and.arrow.down.right"
@@ -105,10 +105,16 @@ struct MiniPlayer: View {
       if compact {
         Button("Now playing", systemImage: "music.note") { store.showPlayer = true }
         Button("Next track", systemImage: "forward.end.fill") { store.advanceOutput(forward: true) }
+          .disabled(store.outputBusy)
       }
-      Button(hideTitle, systemImage: "chevron.down", action: hide)
+      Button(hideTitle, systemImage: "chevron.down", action: requestHide)
+        .disabled(store.outputBusy)
     }
     .modifier(PlayerSwipe(store: store, dock: $dock, hide: hide))
+  }
+
+  private func requestHide() {
+    store.pauseOutputForHiding { if $0 != nil { hide() } }
   }
 
   private func resize() {
@@ -187,13 +193,20 @@ private struct MiniProgress: View {
 
 private struct PlayerSwipe: ViewModifier {
   private enum Motion: Equatable {
-    case idle, horizontal(CGFloat), vertical(CGFloat), opening, dismissing
+    case idle, horizontal(CGFloat), vertical(CGFloat), opening, pausing, dismissing
 
     static let exitDistance: CGFloat = 68
 
+    var finishing: Bool {
+      switch self {
+      case .pausing, .dismissing: true
+      default: false
+      }
+    }
+
     var offset: CGSize {
       switch self {
-      case .idle, .opening: .zero
+      case .idle, .opening, .pausing: .zero
       case .horizontal(let distance): CGSize(width: min(12, max(-12, distance * 0.16)), height: 0)
       case .vertical(let distance): CGSize(width: 0, height: min(Self.exitDistance, max(0, distance)))
       case .dismissing: CGSize(width: 0, height: Self.exitDistance)
@@ -205,7 +218,7 @@ private struct PlayerSwipe: ViewModifier {
       case .idle: abs(shift.width) > abs(shift.height) ? .horizontal(shift.width) : .vertical(shift.height)
       case .horizontal: .horizontal(shift.width)
       case .vertical: .vertical(shift.height)
-      case .opening, .dismissing: self
+      case .opening, .pausing, .dismissing: self
       }
     }
   }
@@ -222,7 +235,7 @@ private struct PlayerSwipe: ViewModifier {
     content
       .offset(reduced ? .zero : motion.offset)
       .opacity(1 - max(0, motion.offset.height) / Motion.exitDistance)
-      .allowsHitTesting(motion != .dismissing)
+      .allowsHitTesting(!motion.finishing)
       .highPriorityGesture(
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
           .updating($touching) { _, active, _ in active = true }
@@ -237,7 +250,7 @@ private struct PlayerSwipe: ViewModifier {
           }
           .onEnded(release))
       .onChange(of: touching) { _, active in
-        if !active && motion != .dismissing && motion != .idle { settle() }
+        if !active && !motion.finishing && motion != .idle { settle() }
       }
   }
 
@@ -263,7 +276,7 @@ private struct PlayerSwipe: ViewModifier {
         return
       }
       if distance < -12 && projected < -32 { store.showPlayer = true }
-    case .idle, .dismissing: return
+    case .idle, .pausing, .dismissing: return
     case .opening: break
     }
     settle()
@@ -274,16 +287,17 @@ private struct PlayerSwipe: ViewModifier {
   }
 
   private func dismiss() {
-    let song = store.outputRevision
-    if store.outputRequested { store.toggleOutput() }
-    withAnimation(reduced ? .easeOut(duration: 0.12) : .smooth(duration: 0.18)) {
-      motion = .dismissing
-    } completion: {
-      guard store.outputRevision == song, !store.outputRequested else {
-        settle()
-        return
+    if store.macSelected && store.outputRequested {
+      withAnimation(reduced ? nil : .smooth(duration: 0.2)) { motion = .pausing }
+    }
+    store.pauseOutputForHiding { occurrence in
+      guard let occurrence else { return settle() }
+      withAnimation(reduced ? .easeOut(duration: 0.12) : .smooth(duration: 0.18)) {
+        motion = .dismissing
+      } completion: {
+        guard store.outputEntry?.id == occurrence, !store.outputRequested else { return settle() }
+        hide()
       }
-      hide()
     }
   }
 }

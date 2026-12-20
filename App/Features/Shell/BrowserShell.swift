@@ -174,7 +174,7 @@ struct BrowserShell: View {
                       && store.active?.id == account && browser.scope == owner
                   })
               } else {
-                SearchSkeleton()
+                CatalogLoadingRows()
               }
             }.task(id: owner) { _ = ensureSearch() }
           }
@@ -408,8 +408,7 @@ struct BrowserShell: View {
   }
 
   private func hidePlayer() {
-    guard let entry = store.outputEntry else { return }
-    if store.outputRequested { store.toggleOutput() }
+    guard let entry = store.outputEntry, !store.outputRequested else { return }
     hiddenPlayer = entry.id
   }
   private var representedBrowser: MusicBrowser? {

@@ -164,7 +164,7 @@ struct MusicBrowseSheetView: View {
       }
       if browser.yearsError {
         Button("Retry release years") {
-          if current { browser.loadYears(scope: input.owner, force: true) }
+          if current { browser.loadYears(scope: input.owner) }
         }.frame(minHeight: MusicUI.sheetTarget).accessibilityIdentifier("browse-years-retry")
       } else if browser.releaseYears == nil {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 76))]) {
@@ -179,42 +179,47 @@ struct MusicBrowseSheetView: View {
   }
 }
 
+#if DEBUG
+  #Preview("Library loading — six song rows") {
+    MusicBrowseSkeleton(category: .songs, layout: .list).musicPagePadding()
+  }
+  #Preview("Library loading — large artist grid, RTL") {
+    ScrollView { MusicBrowseSkeleton(category: .artists, layout: .grid).musicPagePadding() }
+      .environment(\.dynamicTypeSize, .accessibility3)
+      .environment(\.layoutDirection, .rightToLeft)
+  }
+#endif
+
 struct MusicBrowseSkeleton: View {
   let category: MusicCategory
   let layout: CatalogLayout
-  var body: some View {
-    Group {
-      if layout == .grid {
-        LazyVGrid(
-          columns: [GridItem(.adaptive(minimum: 104, maximum: 180), spacing: 12)], spacing: 18
-        ) {
-          ForEach(0..<9) { _ in
-            VStack(alignment: .leading, spacing: 8) {
-              shape.aspectRatio(1, contentMode: .fit)
-              Rectangle().fill(MusicUI.quiet).frame(height: 12)
-              Rectangle().fill(MusicUI.quiet).frame(width: 64, height: 10)
-            }
-          }
-        }
-      } else {
-        VStack(spacing: 0) {
-          ForEach(0..<6) { _ in
-            HStack(spacing: 12) {
-              shape.frame(width: 48, height: 48)
-              VStack(alignment: .leading, spacing: 6) {
-                Rectangle().fill(MusicUI.quiet).frame(height: 12)
-                Rectangle().fill(MusicUI.quiet).frame(width: 100, height: 10)
-              }
-              Spacer(minLength: 44)
-            }.frame(minHeight: 64)
-          }
-        }
-      }
-    }.accessibilityHidden(true).allowsHitTesting(false)
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  private var radius: CGFloat {
+    switch category {
+    case .artists: 1000
+    case .albums: AlbumCard.radius
+    case .songs: MusicUI.artworkRadius
+    }
   }
-  private var shape: some View {
-    RoundedRectangle(cornerRadius: category == .artists ? 1000 : MusicUI.artworkRadius).fill(
-      MusicUI.quiet)
+
+  var body: some View {
+    if layout == .grid {
+      let metrics = CatalogItemMetrics(category: category, typeSize: typeSize)
+      let column = GridItem(.adaptive(minimum: metrics.minimumWidth), spacing: metrics.columnGap)
+      LazyVGrid(columns: [column], spacing: metrics.rowGap) {
+        ForEach(0..<9) { _ in
+          VStack(alignment: .leading, spacing: 0) {
+            MusicSkeleton(radius: radius).aspectRatio(1, contentMode: .fit)
+            CatalogLoadingLabels(category: category)
+              .padding(.top, category == .albums ? 9 : 8)
+              .frame(height: metrics.cardDetails, alignment: .topLeading)
+          }
+        }
+      }.accessibilityHidden(true).allowsHitTesting(false)
+    } else {
+      CatalogLoadingRows(category: category, rows: 6, spacing: 0)
+    }
   }
 }
 

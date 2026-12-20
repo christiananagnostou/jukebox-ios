@@ -180,38 +180,19 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       let configuration = UICollectionViewCompositionalLayoutConfiguration()
       configuration.contentInsetsReference = .none
       let grid = input.layout == .grid
-      let category = input.browser.category
-      let size = input.typeSize
-      let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
-      func line(_ style: UIFont.TextStyle) -> CGFloat {
-        ceil(UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).lineHeight)
-      }
-      let title = line(.subheadline)
-      let support = line(.caption2)
-      let rowHeight = max(category.listRowHeight, title + 4 + support + 4)
-      let cardDetails: CGFloat =
-        switch category {
-        case .artists: 8 + title
-        case .albums:
-          9
-            + max(
-              title + 3 + line(.caption1),
-              UIFontMetrics(forTextStyle: .subheadline).scaledValue(
-                for: AlbumCardLabels.minimumHeight, compatibleWith: traits))
-        case .songs: 8 + title + 4 + support + 6 + max(MusicUI.target, support)
-        }
+      let metrics = CatalogItemMetrics(category: input.browser.category, typeSize: input.typeSize)
+      let gap = metrics.columnGap
       return UICollectionViewCompositionalLayout(
         sectionProvider: { section, environment in
           let available = max(1, environment.container.effectiveContentSize.width - 32)
           let cards = section == 1 && grid
-          let count =
-            cards ? max(1, Int((available + 12) / (size.isAccessibilitySize ? 200 : 116))) : 1
+          let count = cards ? max(1, Int((available + gap) / (metrics.minimumWidth + gap))) : 1
           let height: NSCollectionLayoutDimension
           if cards {
-            let width = (available - CGFloat(count - 1) * 12) / CGFloat(count)
-            height = .absolute(ceil(width + cardDetails))
+            let width = (available - CGFloat(count - 1) * gap) / CGFloat(count)
+            height = .absolute(ceil(width + metrics.cardDetails))
           } else if section == 1 {
-            height = .absolute(rowHeight)
+            height = .absolute(metrics.rowHeight)
           } else {
             height = .estimated(80)
           }
@@ -223,9 +204,9 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
             layoutSize: NSCollectionLayoutSize(
               widthDimension: .fractionalWidth(1),
               heightDimension: height), repeatingSubitem: item, count: count)
-          group.interItemSpacing = .fixed(12)
+          group.interItemSpacing = .fixed(gap)
           let result = NSCollectionLayoutSection(group: group)
-          result.interGroupSpacing = cards ? 18 : 0
+          result.interGroupSpacing = cards ? metrics.rowGap : 0
           result.contentInsets = NSDirectionalEdgeInsets(
             top: 0, leading: 16, bottom: section == 2 ? 24 : 0, trailing: 16)
           return result

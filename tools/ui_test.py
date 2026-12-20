@@ -31,6 +31,7 @@ OPENING = (
     "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",
     "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
     "testFavoriteAlbumAppearsFirstOnHomeAndCanBeRemovedThere",
+    "testHomeFavoritesFiltersTheRegularMusicLibrary",
 )
 BROWSE = (
     "testAlbumArtworkReturnsToShelfGridAndList",

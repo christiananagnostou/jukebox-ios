@@ -204,9 +204,8 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
-    for title in ["Discover", "Favorites"] {
-      XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 3))
-    }
+    XCTAssertTrue(app.staticTexts["Discover"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["home-heading-favorites"].waitForExistence(timeout: 3))
     XCTAssertTrue(app.staticTexts["Discover"].isHittable)
     XCTAssertFalse(app.staticTexts["Recently added"].exists)
     capture("home-live-root", app: app)

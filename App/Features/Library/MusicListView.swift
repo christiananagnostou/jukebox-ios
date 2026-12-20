@@ -12,7 +12,7 @@ struct MusicListView: View {
   @Namespace private var artwork
   @State private var sheet: MusicBrowseSheet?
   @Environment(\.layoutDirection) private var direction
-  @State private var showingPlaylists = false
+  private var showingPlaylists: Bool { browser.showingPlaylists }
   @State private var createPlaylist = false
   @State private var createdPlaylist: MusicPlaylist?
   @State private var playlistPosition: MusicPlaylist.ID?
@@ -52,8 +52,7 @@ struct MusicListView: View {
         LibraryBrowseControls(
           category: browser.category, showingPlaylists: showingPlaylists,
           select: { category in
-            showingPlaylists = category == nil
-            if let category { browser.selectCategory(category) }
+            browser.selectLibraryCategory(category)
             sheet = nil
           }
         ) {
@@ -84,7 +83,6 @@ struct MusicListView: View {
     }
     .onChange(of: browser.scope) { _, _ in
       sheet = nil
-      showingPlaylists = false
       createPlaylist = false
       createdPlaylist = nil
       playlistPosition = nil

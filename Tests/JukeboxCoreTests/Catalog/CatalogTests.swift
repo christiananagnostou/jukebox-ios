@@ -3001,6 +3001,36 @@ extension CatalogTests {
     XCTAssertEqual(saved[id], true)
   }
 
+  @MainActor func testHomeFavoritesUsesLibraryOptionsAcrossCategoriesAndExitsPlaylists() async throws {
+    let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
+    let year = try XCTUnwrap(CatalogYearRange(lower: 1980, upper: 1980))
+    let browser = MusicBrowser(
+      service: service, preferences: CatalogBrowsePreferences(years: year, sorts: [.albums: .year]))
+    await browser.start()
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    browser.libraryPresentation = .timeline
+    browser.selectLibraryCategory(.artists)
+    browser.selectLibraryCategory(nil)
+    XCTAssertTrue(browser.showingPlaylists)
+    browser.showLibraryFavorites()
+    try await waitForDetail { browser.resultsAreCurrent }
+    XCTAssertFalse(browser.showingPlaylists)
+    XCTAssertEqual(browser.libraryPresentation, .catalog)
+    XCTAssertEqual(browser.category, .albums)
+    XCTAssertEqual(browser.options, CatalogBrowseOptions(sort: .year, favoritesOnly: true))
+    XCTAssertTrue(browser.window.items.contains { $0.id == CatalogFixtures.album(1).id })
+    browser.selectLibraryCategory(.songs)
+    try await waitForDetail { browser.resultsAreCurrent }
+    XCTAssertTrue(browser.options.favoritesOnly)
+    XCTAssertTrue(browser.window.items.allSatisfy { $0.favorite == true })
+    browser.setFavoritesOnly(false)
+    try await waitForDetail { browser.resultsAreCurrent }
+    XCTAssertTrue(browser.window.items.contains { $0.favorite != true })
+    browser.selectLibraryCategory(.albums)
+    XCTAssertFalse(browser.options.favoritesOnly)
+    XCTAssertEqual(browser.options.sort, .year)
+  }
+
   @MainActor func testFavoritesSavedWhileHiddenLoadWithExistingFavoritesWhenShown() async throws {
     let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
     var preferences = CatalogBrowsePreferences()

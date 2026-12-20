@@ -171,7 +171,7 @@
       let origin = store.playbackOrigin(library: store.browser?.authorizedLibrary)
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          HomeShelfHeading(section: .recent, loading: false, canRefresh: false) {}
+          HomeShelfHeading(section: .recent, loading: false, enabled: false) {}
           HomeRecentGrid {
             ForEach([3, 7], id: \.self) { index in
               let album = CatalogFixtures.album(index)
@@ -180,7 +180,7 @@
               }
             }
           }
-          HomeShelfHeading(section: .playlists, loading: false, canRefresh: false) {}
+          HomeShelfHeading(section: .playlists, loading: false, enabled: false) {}
           ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 12) {
               ForEach(stacks, id: \.title) { stack in
@@ -259,6 +259,12 @@
       .preferredColorScheme(.dark)
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
+  #Preview("Home — Favorites shortcut, large type and RTL") {
+    CatalogPreview()
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
+      .preferredColorScheme(.dark)
+  }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
     enum Screen {
@@ -630,7 +636,7 @@
       VStack(alignment: .leading, spacing: 28) {
         ForEach(HomeLayout().visible) { section in
           VStack(alignment: .leading, spacing: 9) {
-            HomeShelfHeading(section: section, loading: true, canRefresh: false) {}
+            HomeShelfHeading(section: section, loading: true, enabled: false) {}
             HomeShelfSkeleton(section: section)
           }
         }

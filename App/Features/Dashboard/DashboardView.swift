@@ -9,6 +9,7 @@ struct DashboardView: View {
   let open: (MusicItem, Namespace.ID?) -> Void
   let openPlaylist: (MusicPlaylist) -> Void
   let openGenre: (HomeGenre) -> Void
+  let openFavorites: () -> Void
   let customize: () -> Void
   @State private var confirmDiscard = false
   @Namespace private var recentArtwork
@@ -92,11 +93,10 @@ struct DashboardView: View {
     let library = browser.authorizedLibrary
     let state = presentation(section)
     return VStack(alignment: .leading, spacing: 9) {
-      HomeShelfHeading(section: section, loading: state == .loading, canRefresh: library != nil) {
-        if current() {
-          positions.permitsColdReveal = false
-          load(section, force: true)
-        }
+      HomeShelfHeading(section: section, loading: state == .loading, enabled: library != nil) {
+        guard current() else { return }
+        positions.permitsColdReveal = false
+        if section == .favorites { openFavorites() } else { load(section, force: true) }
       }
       HomeShelfArrival(waiting: state == .loading, populated: state == .ready, positions: positions)
       {

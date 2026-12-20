@@ -150,20 +150,42 @@ struct HomeRecentGrid<Tiles: View>: View {
 struct HomeShelfHeading: View {
   let section: HomeSection
   let loading: Bool
-  let canRefresh: Bool
-  let refresh: () -> Void
+  let enabled: Bool
+  let action: () -> Void
+
+  private var title: some View {
+    Text(section.title).font(MusicType.section)
+  }
 
   var body: some View {
-    HStack {
-      Text(section.title).font(MusicType.section).accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("home-heading-" + section.rawValue)
-        .accessibilityValue(loading ? "Loading" : "")
-      Spacer()
-      if [.discover, .artists, .genres].contains(section) {
-        Button(action: refresh) {
-          Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
-        }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(!canRefresh)
-          .accessibilityLabel("Refresh " + section.title)
+    Group {
+      if section == .favorites {
+        Button(action: action) {
+          HStack {
+            title
+            Spacer()
+            Image(systemName: "chevron.forward")
+              .font(.body.weight(.semibold)).foregroundStyle(.secondary)
+          }
+          .frame(minHeight: MusicUI.target).contentShape(.rect)
+        }
+        .buttonStyle(.plain).disabled(!enabled)
+        .accessibilityLabel("View all favorites")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("home-heading-favorites")
+      } else {
+        HStack {
+          title.accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("home-heading-" + section.rawValue)
+            .accessibilityValue(loading ? "Loading" : "")
+          Spacer()
+          if [.discover, .artists, .genres].contains(section) {
+            Button(action: action) {
+              Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+            }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(!enabled)
+              .accessibilityLabel("Refresh " + section.title)
+          }
+        }
       }
     }.musicPagePadding()
   }

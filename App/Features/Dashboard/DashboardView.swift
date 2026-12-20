@@ -205,10 +205,32 @@ struct DashboardView: View {
         : "There’s no music in this shelf yet.",
       current: current
     ) { item in
-      MusicShelfCard(
-        store: store, browser: browser, item: item,
-        artwork: shelf == .favorites ? favoriteArtwork : discoveryArtwork,
-        open: open, isCurrent: current)
+      if item.kind == "MusicAlbum" {
+        AlbumCard(
+          store: store, album: item, browser: browser,
+          artwork: shelf == .favorites ? favoriteArtwork : discoveryArtwork,
+          open: open, isCurrent: current)
+      } else if item.kind == "MusicArtist" {
+        HomeTile(
+          title: item.title, subtitle: nil, actionLabel: "Open " + item.title,
+          action: { if current() { open(item, nil) } }
+        ) {
+          CatalogCover(store: store, item: item, origin: origin).clipShape(.circle)
+        }
+      } else {
+        let selection = store.playbackSelection([item], library: browser.authorizedLibrary)
+        HomeTile(
+          title: item.title, subtitle: item.artist, actionLabel: "Play " + item.title,
+          action: {
+            if current(), let selection { store.playSelection(selection) }
+          }
+        ) {
+          CatalogCover(store: store, item: item, origin: selection?.origin)
+            .overlay(alignment: .bottomTrailing) {
+              ArtworkPlayGlyph(onArtwork: true).allowsHitTesting(false)
+            }
+        }
+      }
     }
   }
 

@@ -180,6 +180,7 @@ import Observation
   private(set) var favoriteTimelineCatalog = MusicTimelineCatalog()
   enum LibraryPresentation { case catalog, timeline }
   var libraryPresentation = LibraryPresentation.catalog
+  private(set) var showingPlaylists = false
   var timelineFavoritesOnly: Bool { options.favoritesOnly }
   var activeTimeline: MusicTimelineCatalog {
     timelineFavoritesOnly ? favoriteTimelineCatalog : timelineCatalog
@@ -219,6 +220,7 @@ import Observation
       favoriteTimelineCatalog = MusicTimelineCatalog()
       favoriteAddition = nil
       libraryPresentation = .catalog
+      showingPlaylists = false
       appearanceRequest = UUID()
       appearancesLoading = false
       appearancePage = nil
@@ -579,6 +581,28 @@ import Observation
     loadListing()
     if !isSearch { loadDashboard() }
   }
+  func selectLibraryCategory(_ value: MusicCategory?) {
+    guard self === preferenceRoot, metadataIsCurrent else { return }
+    showingPlaylists = value == nil
+    if let value { selectCategory(value) }
+  }
+
+  func showLibraryFavorites() {
+    guard self === preferenceRoot, metadataIsCurrent, authorizedLibrary != nil else { return }
+    let items = shelves[.favorites]?.items ?? []
+    let songsOnly = !items.isEmpty && items.allSatisfy { $0.kind == "Audio" }
+    libraryPresentation = .catalog
+    selectLibraryCategory(songsOnly ? .songs : .albums)
+    setFavoritesOnly(true, allYears: true)
+  }
+
+  func setFavoritesOnly(_ enabled: Bool, allYears: Bool = false) {
+    var updated = options
+    updated.favoritesOnly = enabled
+    if allYears { updated.years = .all }
+    selectOptions(updated)
+  }
+
   func selectCategory(_ value: MusicCategory) {
     if isSearch {
       selectSearchCategory(value)
@@ -946,11 +970,6 @@ import Observation
       return
     }
     requestShelf(shelf, offset: 0)
-  }
-
-  func refreshFavorites() async {
-    loadShelf(.favorites, force: true)
-    await dashboardTasks[.favorites]?.value
   }
 
   func moreFavorites(after id: String) {

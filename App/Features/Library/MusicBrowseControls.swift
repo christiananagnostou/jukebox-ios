@@ -42,9 +42,7 @@ struct MusicBrowseSheetView: View {
                   selected: browser.options.favoritesOnly == favorite,
                   identifier: favorite ? "browse-favorites-only" : "browse-favorites-all"
                 ) {
-                  var options = browser.options
-                  options.favoritesOnly = favorite
-                  browser.selectOptions(options)
+                  browser.setFavoritesOnly(favorite)
                 }
               }
             }

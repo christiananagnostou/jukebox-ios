@@ -58,7 +58,7 @@ extension JukeboxUITests {
     XCTAssertEqual(original.frame.minX, leading, accuracy: 2)
   }
 
-  @MainActor func testHomeAndLibraryOpenTheSameFavoritesWithoutFilteringAlbums() throws {
+  @MainActor func testHomeFavoritesFiltersTheRegularMusicLibrary() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let shortcut = app.buttons["home-heading-favorites"]
     XCTAssertTrue(shortcut.waitForExistence(timeout: 8))
@@ -66,30 +66,25 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(shortcut.frame.height, 44)
     XCTAssertGreaterThan(shortcut.frame.width, app.frame.width * 0.8)
     let leading = shortcut.frame.minY
-    capture("favorites-heading", app: app)
     shortcut.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
 
-    let page = app.navigationBars["Favorites"]
-    XCTAssertTrue(page.waitForExistence(timeout: 8))
+    let collection = app.collectionViews["music-collection"]
+    let album = collection.buttons["Open A field guide to distant weather"]
+    XCTAssertTrue(album.waitForExistence(timeout: 8))
     XCTAssertTrue(app.tabBars.buttons["Library"].isSelected)
-    let album = app.buttons["Open A field guide to distant weather"].firstMatch
-    XCTAssertTrue(album.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
-    capture("favorites-grid", app: app)
-    album.tap()
-    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 6))
-    app.navigationBars.buttons.element(boundBy: 0).tap()
-    XCTAssertTrue(page.waitForExistence(timeout: 5))
-    page.buttons["music-layout"].tap()
-    let track = app.buttons["song-fixture-album-1-track-0"]
-    XCTAssertTrue(track.waitForExistence(timeout: 6))
-    capture("favorites-list", app: app)
-    page.buttons.element(boundBy: 0).tap()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["music-category-Albums"].isSelected)
+    XCTAssertFalse(app.navigationBars["Favorites"].exists)
+    XCTAssertFalse(collection.buttons["Open The quiet hours"].exists)
     let heart = app.buttons["music-favorites"]
-    XCTAssertTrue(heart.isHittable)
+    XCTAssertTrue(heart.isSelected)
+    XCTAssertTrue((app.buttons["music-sort-filter"].value as? String ?? "").contains("Favorites"))
+    capture("library-favorites", app: app)
+    app.buttons["music-category-Songs"].tap()
+    XCTAssertTrue(collection.buttons["song-fixture-album-1-track-0"].waitForExistence(timeout: 6))
+    XCTAssertTrue(heart.isSelected)
     heart.tap()
-    XCTAssertTrue(track.waitForExistence(timeout: 5))
+    XCTAssertTrue(collection.buttons["song-fixture-track-0"].waitForExistence(timeout: 6))
+    XCTAssertFalse(heart.isSelected)
     app.tabBars.buttons["Home"].tap()
     XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
     XCTAssertEqual(shortcut.frame.minY, leading, accuracy: 2)

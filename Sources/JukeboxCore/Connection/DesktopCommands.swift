@@ -23,21 +23,30 @@ extension LinkedDesktop {
     }
   }
 
-  func send(_ action: PlaybackAction, player: PlayerStore) {
+  func send(
+    _ action: PlaybackAction, player: PlayerStore,
+    completion: (@MainActor (Bool) -> Void)? = nil
+  ) {
     guard player.desktop === self, player.macSelected, !busy,
       let pairing, let access, let catalog = player.transferCatalog else {
       if access == nil { player.playbackDeviceError("Mac unavailable. Check Playback devices.") }
+      completion?(false)
       return
     }
     let current = remote.queue?.current.id
     activity = .command
     launch { [self] in
-      defer { if activity == .command { activity = .idle } }
+      var accepted = false
+      defer {
+        if activity == .command { activity = .idle }
+        completion?(accepted)
+      }
       do {
         try Task.checkCancellation()
         let result = try await client.command(action, access: access, current: current, pairing: pairing)
         try Task.checkCancellation()
         try accept(result, player: player, catalog: catalog)
+        accepted = true
       } catch {
         guard !Task.isCancelled else { return }
         if let issue = error as? TransferError, issue == .changed || issue == .unavailable {

@@ -535,14 +535,16 @@ final class APITests: XCTestCase, StoreTestSupport {
       XCTAssertEqual(beforeUI.filter { $0.url?.lastPathComponent == "UserViews" }.count, 2)
       XCTAssertEqual(beforeUI.filter { $0.url?.lastPathComponent == "PlaybackInfo" }.count, 1)
       let proofs = beforeUI.filter { $0.url?.lastPathComponent == "Items" }
-      XCTAssertEqual(proofs.count, 3, "Both restoration roots plus the exact current media proof")
-      let fields = proofs.map {
-        URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)!.queryItems!
+      func values(_ field: String) -> [String?] {
+        proofs.map { request in
+          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+            .first(where: { $0.name == field })?.value
+        }
       }
-      XCTAssertEqual(
-        fields.map { $0.first(where: { $0.name == "ParentId" })?.value }, ["r1", "r2", "r1"])
-      XCTAssertEqual(
-        fields.map { $0.first(where: { $0.name == "Limit" })?.value }, ["40", "40", "1"])
+      let track = MusicItem.fixtureTracks[0].id
+      XCTAssertEqual(values("ParentId"), ["r1", "r1"])
+      XCTAssertEqual(values("Ids"), [track, track])
+      XCTAssertEqual(values("Limit"), ["40", "1"], "One restoration batch and a separate current song check")
       await browser.start()
       try await wait { browser.window.loaded }
       XCTAssertEqual(browser.libraryID, "r1")

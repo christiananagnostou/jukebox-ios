@@ -26,7 +26,7 @@ struct RecentAlbumTileLabel<Artwork: View>: View {
   let title: String
   var placeholder = false
   @ViewBuilder let artwork: () -> Artwork
-  @ScaledMetric(relativeTo: .subheadline) private var edge: CGFloat = 46
+  @ScaledMetric(relativeTo: .subheadline) private var edge = AppSize.recentAlbumCover
   var body: some View {
     HStack(spacing: AppSpacing.compact) {
       artwork().frame(width: edge, height: edge).clipped().accessibilityHidden(true)

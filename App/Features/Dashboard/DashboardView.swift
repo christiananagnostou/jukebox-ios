@@ -200,7 +200,7 @@ struct DashboardView: View {
         }
       }.accessibilityIdentifier("recently-played")
     } else if browser.recentPhase == .ready {
-      HomeShelfNote.recent
+      EmptyRecentAlbums()
     }
   }
 

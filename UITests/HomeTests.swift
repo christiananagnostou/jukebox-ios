@@ -35,6 +35,7 @@ extension JukeboxUITests {
     capture("page-daily-playing", app: app)
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(entry.waitForExistence(timeout: 6))
+    capture("page-discovery-return", app: app)
     XCTAssertEqual(entry.frame.minY, start, accuracy: 2)
   }
 

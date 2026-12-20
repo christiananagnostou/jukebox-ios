@@ -1,5 +1,29 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Home — first album and empty history") {
+    @Previewable @State var played = false
+    NavigationStack {
+      ScrollView {
+        HomeShelfStack {
+          VStack(alignment: .leading, spacing: 0) {
+            HomeShelfHeading(section: .recent, loading: false, enabled: false, action: {})
+            if played {
+              HomeRecentGrid {
+                RecentAlbumTileLabel(title: "The quiet hours") { Color.indigo }
+              }
+            } else {
+              EmptyRecentAlbums()
+            }
+          }
+          HomeShelfHeading(section: .favorites, loading: false, enabled: false, action: {})
+        }
+      }
+      .safeAreaInset(edge: .bottom) { Toggle("First album played", isOn: $played).pagePadding() }
+    }
+  }
+#endif
+
 @MainActor final class HomeScrollPositions {
   var offsets: [HomeSection?: CGFloat] = [:]
   var permitsColdReveal = true
@@ -237,12 +261,19 @@ struct HomeShelfHeading: View {
 }
 
 struct HomeShelfNote: View {
-  static let recent = HomeShelfNote(text: "Albums you play on this iPhone appear here.")
   let text: String
 
   var body: some View {
     Text(text).font(AppType.notice).foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true).pagePadding()
+  }
+}
+
+struct EmptyRecentAlbums: View {
+  @ScaledMetric(relativeTo: .subheadline) private var height = AppSize.recentAlbumCover
+
+  var body: some View {
+    HomeShelfNote(text: "Albums you play on this iPhone appear here.").frame(minHeight: height)
   }
 }
 
@@ -252,7 +283,7 @@ struct HomeShelfSkeleton: View {
 
   var body: some View {
     if section == .recent && recentCount == 0 {
-      HomeShelfNote.recent.redacted(reason: .placeholder)
+      EmptyRecentAlbums().redacted(reason: .placeholder)
     } else if section == .recent {
       HomeRecentGrid {
         ForEach(0..<recentCount, id: \.self) { _ in

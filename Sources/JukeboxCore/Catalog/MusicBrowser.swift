@@ -1426,23 +1426,35 @@ import Observation
         request = UUID()
         loadListing()
       }
-      if self === preferenceRoot {
-        var state = shelves[.favorites] ?? HomeShelfState()
-        state.items.removeAll { $0.id == item.id }
-        if item.favorite == true {
-          state.items.insert(item, at: 0)
-          favoriteAddition = UUID()
-        }
-        shelves[.favorites] = state
-        if item.favorite == false, state.loaded, !state.loading, state.error == nil {
-          nextFavoriteOffset = nextFavoriteOffset.map { max(0, $0 - 1) }
-        } else if !homeLayout.hidden.contains(.favorites) {
-          loadShelf(.favorites, force: true)
-        }
-      }
+      if self === preferenceRoot { updateFavoriteShelf(item) }
     }
     for child in scopedChildren { child.browser?.favoriteChanged(item, library: library) }
   }
+
+  private func updateFavoriteShelf(_ item: MusicItem) {
+    guard !homeLayout.hidden.contains(.favorites) else {
+      dashboardTasks.removeValue(forKey: .favorites)?.cancel()
+      dashboardRequests[.favorites] = nil
+      shelves[.favorites] = nil
+      nextFavoriteOffset = nil
+      return
+    }
+    var state = shelves[.favorites] ?? HomeShelfState()
+    state.items.removeAll { $0.id == item.id }
+    if item.favorite == true {
+      state.items.insert(item, at: 0)
+      favoriteAddition = UUID()
+    }
+    shelves[.favorites] = state
+    if item.favorite == false, state.loaded, !state.loading, state.error == nil,
+      !state.items.isEmpty || nextFavoriteOffset == nil
+    {
+      nextFavoriteOffset = nextFavoriteOffset.map { max(0, $0 - 1) }
+    } else {
+      loadShelf(.favorites, force: true)
+    }
+  }
+
   func loadArtistMetadata(_ artist: MusicItem) async {
     guard ownerIsCurrent(), let service, let libraryID = authorizedLibrary,
       artist.kind == "MusicArtist", artistID == artist.id

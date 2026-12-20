@@ -47,7 +47,8 @@ struct MusicSearchPage: View {
                       focused.wrappedValue = false
                       model.selectSearchCategory(category)
                     } label: {
-                      Text("See all").font(MusicType.secondary).frame(minHeight: 44)
+                      Text("See all").font(MusicType.secondary)
+                        .frame(minWidth: MusicUI.target, minHeight: MusicUI.target).contentShape(.rect)
                     }.buttonStyle(MusicButtonStyle()).accessibilityLabel(
                       "See all " + category.rawValue.lowercased())
                   }
@@ -119,7 +120,7 @@ struct MusicSearchPage: View {
         if model.searchCategory == nil { model.loadSearch() } else { model.retryListing() }
       }
     }
-    if model.needsSearchSkeleton(category) { SearchSkeleton(category: category) }
+    if model.needsSearchSkeleton(category) { CatalogLoadingRows(category: category) }
   }
   @ViewBuilder private func result(
     _ item: MusicItem, recent: Bool = false, current: @escaping () -> Bool
@@ -188,7 +189,7 @@ struct MusicSearchPage: View {
         }
       }
     } else if model.searchRecentsLoading {
-      SearchSkeleton(rows: 3)
+      CatalogLoadingRows(rows: 3)
     } else {
       VStack(alignment: .leading, spacing: 6) {
         Text("Search your music").font(MusicType.section)
@@ -328,28 +329,5 @@ private struct SearchScrollRestoration: ViewModifier {
   func save(_ offset: CGFloat, for context: Context) {
     guard active == context, offset.isFinite else { return }
     offsets[context.filter] = offset
-  }
-}
-
-struct SearchSkeleton: View {
-  var category: MusicCategory = .songs
-  var rows = 4
-  var body: some View {
-    VStack(spacing: 8) {
-      ForEach(0..<rows, id: \.self) { _ in
-        HStack(spacing: 12) {
-          RoundedRectangle(cornerRadius: category == .artists ? 24 : MusicUI.artworkRadius)
-            .fill(MusicUI.quiet).frame(
-              width: category == .songs ? 40 : 48, height: category == .songs ? 40 : 48)
-          VStack(alignment: .leading, spacing: 8) {
-            RoundedRectangle(cornerRadius: 3).fill(MusicUI.quiet).frame(maxWidth: 190).frame(
-              height: 12)
-            RoundedRectangle(cornerRadius: 3).fill(MusicUI.quiet.opacity(0.65)).frame(maxWidth: 130)
-              .frame(height: 10)
-          }.frame(maxWidth: .infinity, alignment: .leading)
-          Spacer(minLength: 20)
-        }.frame(minHeight: category == .songs ? 56 : 64)
-      }
-    }.accessibilityHidden(true).accessibilityIdentifier("search-skeleton")
   }
 }

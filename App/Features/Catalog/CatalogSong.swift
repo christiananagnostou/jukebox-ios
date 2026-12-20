@@ -40,7 +40,7 @@ struct CatalogSongRow: View {
               .font(MusicType.support.monospacedDigit()).foregroundStyle(.secondary)
               .frame(width: 24).accessibilityIdentifier("album-track-number-" + track.id)
           } else {
-            song.cover.frame(width: 40, height: 40)
+            song.cover.catalogRowArtwork(.songs)
           }
           VStack(alignment: .leading, spacing: 3) {
             MusicIdentityLabel(

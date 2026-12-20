@@ -589,6 +589,32 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertEqual(
       preferences.years, numeric, "Empty/new root metadata never clamps stored preference")
   }
+  @MainActor func testFailedReleaseYearsRetryOnceAndStayCachedAcrossCategories() async throws {
+    let api = YearCatalog()
+    let browser = MusicBrowser(service: api)
+    await browser.start()
+    await api.holdFacet()
+    browser.loadYears(scope: browser.scope)
+    for _ in 0..<100 {
+      if await api.heldCount() == 1 { break }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    await api.releaseFacet(.failure(.unavailable))
+    try await settle { browser.yearsError }
+    XCTAssertFalse(browser.yearsLoading)
+    browser.loadYears(scope: browser.scope)
+    browser.loadYears(scope: browser.scope)
+    XCTAssertFalse(browser.yearsError)
+    try await settle { browser.releaseYears != nil }
+    browser.selectCategory(.artists)
+    XCTAssertNil(browser.releaseYears)
+    browser.selectCategory(.songs)
+    browser.loadYears(scope: browser.scope)
+    XCTAssertEqual(browser.releaseYears?.bounds, 1951...2025)
+    let requests = await api.yearRequests
+    XCTAssertEqual(requests, ["music", "music"])
+  }
+
   @MainActor func testBrowserFacetScopeArtistSearchSuppressionAndStableFavoritesBounds()
     async throws
   {

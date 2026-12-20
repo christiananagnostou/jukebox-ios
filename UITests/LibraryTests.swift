@@ -2,6 +2,44 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testLibraryLoadingReservesSongRowsAndLargeArtistGrid() throws {
+    let app = makeApp()
+    defer { app.terminate() }
+    let library = app.tabBars.buttons["Library"]
+    let loading = app.descendants(matching: .any).matching(identifier: "music-loading").firstMatch
+    for large in [false, true] {
+      app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
+      app.launch()
+      XCTAssertTrue(library.waitForExistence(timeout: 8))
+      library.tap()
+      XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 12))
+      chooseBrowseLayout(app, large ? "Grid" : "List")
+      let name = large ? "Artists" : "Songs"
+      let category = app.buttons["music-category-" + name]
+      if !category.isHittable {
+        app.descendants(matching: .any).matching(identifier: "music-category-tabs").firstMatch
+          .swipeLeft()
+      }
+      category.tap()
+      let boundary = try loadingFrame(loading, timeout: 4)
+      capture("library-loading-" + name, app: app, screen: true)
+      let first = app.buttons[large ? "artist-fixture-artist-0" : "song-fixture-track-0"]
+      XCTAssertTrue(first.waitForExistence(timeout: 10))
+      capture("library-populated-" + name, app: app, screen: true)
+      let item = first.frame
+      XCTAssertEqual(boundary.minY, item.minY, accuracy: 1)
+      if large {
+        let columns = ((boundary.width + 12) / (item.width + 12)).rounded()
+        XCTAssertGreaterThanOrEqual(columns, 1)
+        let rows = ceil(9 / max(1, columns))
+        XCTAssertEqual((boundary.height - (rows - 1) * 18) / rows, item.height, accuracy: 1)
+      } else {
+        XCTAssertEqual(boundary.height, 6 * item.height, accuracy: 1)
+      }
+      app.terminate()
+    }
+  }
+
   @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")

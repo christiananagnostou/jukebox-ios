@@ -174,7 +174,7 @@ struct BrowserShell: View {
                       && store.active?.id == account && browser.scope == owner
                   })
               } else {
-                SearchSkeleton()
+                CatalogLoadingRows()
               }
             }.task(id: owner) { _ = ensureSearch() }
           }

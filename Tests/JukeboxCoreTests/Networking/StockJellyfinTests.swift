@@ -79,6 +79,41 @@
       _ = try await libraryID(client)
     }
 
+    func testDiscoveryUsesTheReturnedTrackHistoryAndOpensTheCorrectAlbum() async throws {
+      let (client, _) = try await signedIn()
+      let library = try await libraryID(client)
+      let songs = try await client.catalog(CatalogQuery(library: library, category: .songs))
+      let first = try XCTUnwrap(songs.first { $0.title == "First" })
+      let userID = await client.connection.userID
+      for _ in 0..<2 {
+        _ = try await client.request("UserPlayedItems/" + first.id, query: [
+          .init(name: "UserId", value: userID),
+          .init(name: "DatePlayed", value: "20260201000000"),
+        ], method: "POST")
+      }
+      let discovery = try await MusicDiscovery.load(
+        from: client, library: library, history: ListeningHistory(), recentAlbums: [],
+        now: try XCTUnwrap(mediaDate("2026-12-01T12:00:00Z")), isCurrent: { true })
+      XCTAssertTrue(discovery.onRepeat.contains { $0.id == first.id })
+      XCTAssertEqual(Set(discovery.daily.map(\.id)), Set(songs.map(\.id)))
+      XCTAssertTrue(discovery.rediscover.contains { $0.id == first.albumID })
+      XCTAssertEqual(discovery.periods[.year]?.plays, 0)
+    }
+
+    func testStockLRCWithBothOffsetSignsFollowsReturnedStarts() async throws {
+      let (client, _) = try await signedIn()
+      let library = try await libraryID(client)
+      let songs = try await client.catalog(CatalogQuery(library: library, category: .songs))
+      for title in ["First", "Second"] {
+        let track = try XCTUnwrap(songs.first { $0.title == title })
+        let sheet = try await client.lyrics(library: library, track: track, isCurrent: { true })
+        let lyrics = try XCTUnwrap(sheet)
+        XCTAssertEqual(lyrics.lines.map(\.seconds), [2, 4], title)
+        XCTAssertEqual(lyrics.activeLine(at: 4)?.text, "Second step", title)
+        XCTAssertEqual(lyrics.activeLine(at: 3.999)?.text, "First step", title)
+      }
+    }
+
     func testCopyPreservesRepeatsOrderAndPrivacy() async throws {
       let (client, _) = try await signedIn()
       let library = try await libraryID(client)

@@ -199,16 +199,21 @@ struct MusicLyrics: Equatable, Sendable {
     }
     let reply = try JSONDecoder().decode(Reply.self, from: data)
     guard reply.rows.count <= 1_000 else { throw ClientError.invalidResponse }
-    let offset = reply.metadata?.offset ?? 0
-    guard offset.isFinite, abs(offset) <= 36_000_000_000 else { throw ClientError.invalidResponse }
+    let ticksPerSecond: Int64 = 10_000_000
+    let hour = 3_600 * ticksPerSecond
+    let validStart = 0...(24 * hour)
+    let offset = Int64(exactly: reply.metadata?.offset ?? 0)
     var length = 0
     let lines = reply.rows.enumerated().compactMap { index, row -> Line? in
       let text = MusicDetails.plain(row.text, limit: 512)
       guard !text.isEmpty else { return nil }
       length += text.utf8.count
-      let time = row.start.flatMap { ticks -> Double? in
-        let value = ticks / 10_000_000
-        return value.isFinite && (0...86_400).contains(value) ? value : nil
+      let time = row.start.flatMap { start -> Double? in
+        guard let offset, (-hour...hour).contains(offset),
+          let ticks = Int64(exactly: start), validStart.contains(ticks)
+        else { return nil }
+        let adjusted = ticks - offset
+        return validStart.contains(adjusted) ? Double(adjusted) / Double(ticksPerSecond) : nil
       }
       return Line(id: index, text: text, seconds: time)
     }
@@ -216,7 +221,7 @@ struct MusicLyrics: Equatable, Sendable {
     guard !lines.isEmpty else { return nil }
     let times = lines.compactMap(\.seconds)
     let synchronized =
-      offset == 0 && !times.isEmpty && times.count == lines.count
+      times.count == lines.count
       && zip(times, times.dropFirst()).allSatisfy { pair in pair.0 <= pair.1 }
     return Self(lines: lines, synchronized: synchronized)
   }

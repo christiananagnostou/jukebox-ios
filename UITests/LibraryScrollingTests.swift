@@ -267,10 +267,7 @@ extension JukeboxUITests {
     ) { _ in }
     XCTAssertEqual(collection.frame.minY, app.frame.minY, accuracy: 1)
     XCTAssertEqual(collection.frame.maxY, app.frame.maxY, accuracy: 1)
-    let rows = collection.buttons.matching(
-      NSPredicate(
-        format: "identifier BEGINSWITH %@ AND NOT (identifier BEGINSWITH %@)", "song-",
-        "song-actions-"))
+    let rows = collection.buttons.matching(songPlayButton)
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
     XCTAssertGreaterThanOrEqual(rows.firstMatch.frame.minY, songs.frame.maxY - 1)
     let start = collection.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.72))

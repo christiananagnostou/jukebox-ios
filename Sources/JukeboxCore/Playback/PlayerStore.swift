@@ -38,6 +38,7 @@ struct PlaybackClock: Sendable {
       if queue.index != oldValue.index { queueIndex = queue.index }
       if queue.quality != oldValue.quality { streamQuality = queue.quality }
       if (changed || queue.index != oldValue.index) && queue.current != oldValue.current {
+        if queue.current?.id != current?.id { listeningProgress = .counting(seconds: 0, start: .new) }
         current = queue.current
         playerContentRevision = UUID()
       }
@@ -200,6 +201,9 @@ struct PlaybackClock: Sendable {
   @ObservationIgnored private var recentOccurrence: UUID?
   @ObservationIgnored private var recentLoadID = UUID()
   @ObservationIgnored private var recentRevision: UInt64 = 0
+  @ObservationIgnored private var listeningProgress = ListeningProgress.counting(seconds: 0, start: .new)
+  private(set) var listeningRevision: UInt64 = 0
+  @ObservationIgnored private var listeningWrite: Task<Void, Never>?
   private var lastSavedSecond = -1
   init(
     storage: LibraryStorage, vault: any TokenVault, driver: any PlaybackDriving, deviceID: String,
@@ -305,6 +309,8 @@ struct PlaybackClock: Sendable {
     recentOccurrence = nil
     recentRevision = 0
     recentLoadID = UUID()
+    listeningWrite?.cancel()
+    listeningWrite = nil
     browser?.retire()
     session = .signedOut(suggested: nil)
     epoch = UUID()
@@ -721,7 +727,11 @@ struct PlaybackClock: Sendable {
   private func installRestoredQueue(
     _ result: (ready: QueueState, remainder: QueueState?), actions: [(PlayerStore) -> Void] = []
   ) {
+    let previous = current?.id
     queue = result.ready
+    if let current, current.id != previous, queue.position > 0 {
+      listeningProgress = .counting(seconds: 0, start: .restored)
+    }
     if let remainder = result.remainder {
       let pending = QueueRestoration(
         remainder, stage: .remaining(result.ready.entries.map(\.track)))
@@ -2194,10 +2204,13 @@ struct PlaybackClock: Sendable {
         guard request == seekPresentation?.request else { return }
         seekPresentation = nil
       }
+      let prior =
+        pendingIntent?.target.id == id ? pendingIntent?.position ?? queue.position : queue.position
       queue.position = max(0, seconds)
       if case .seekCompleted = event {
         playbackReports?.observe(id, at: queue.position, seek: true)
       } else if playing {
+        if seekPresentation == nil { countListening(advance: queue.position - prior) }
         playbackReports?.observe(id, at: queue.position)
       }
       if pendingIntent?.target.id == id { pendingIntent = nil }
@@ -2263,6 +2276,7 @@ struct PlaybackClock: Sendable {
     }
   }
   private func finishCurrent() {
+    listeningProgress = .counting(seconds: 0, start: .new)
     playbackReports?.stop(current?.id, at: playbackDuration)
     let listening = playbackIntentID
     let advance = playbackRequested && preparation.pendingAlbum == nil
@@ -2300,6 +2314,36 @@ struct PlaybackClock: Sendable {
       startPlayback(position: 0, continuingIntent: listening)
     }
     persist()
+  }
+  private func countListening(advance: Double) {
+    guard case .counting = listeningProgress,
+      let start = listeningProgress.advance(by: advance, duration: playbackDuration),
+      let entry = current, entry.track.kind == "Audio", let library = entry.libraryID,
+      let owner = libraryOwner(library: library), let access = mediaStorage
+    else { return }
+    let play = ListeningHistory.Play(
+      song: entry.track.id, album: entry.track.albumID, date: clock.now())
+    let previous = listeningWrite
+    listeningWrite = Task { [weak self, occurrence = entry.id] in
+      await previous?.value
+      guard !Task.isCancelled, self?.acceptsLibraryOwner(owner) == true else { return }
+      do {
+        try await access.storage.recordListening(
+          play, occurrence: occurrence, start: start, in: library, access: access)
+        if !Task.isCancelled, self?.acceptsLibraryOwner(owner) == true {
+          self?.listeningRevision &+= 1
+        }
+      } catch { return }
+    }
+  }
+  func listeningHistory(in library: String) async throws -> ListeningHistory {
+    guard let owner = libraryOwner(library: library), let access = mediaStorage
+    else { throw CancellationError() }
+    await listeningWrite?.value
+    guard !Task.isCancelled, acceptsLibraryOwner(owner) else { throw CancellationError() }
+    let history = try await storage.listeningHistory(in: library, access: access, now: clock.now())
+    guard !Task.isCancelled, acceptsLibraryOwner(owner) else { throw CancellationError() }
+    return history
   }
   func loadRecentAlbums() async {
     guard let browser, let library = browser.libraryID, let account = active?.id else { return }

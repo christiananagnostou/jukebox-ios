@@ -207,7 +207,7 @@ extension JukeboxUITests {
     return app
   }
 
-  @MainActor func testQueueUndoAndPlaylistConfirmation() {
+  @MainActor func testQueueUndoAndPlaylistConfirmation() throws {
     let app = launchPlaybackFixture()
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.waitForExistence(timeout: 8))
@@ -234,19 +234,18 @@ extension JukeboxUITests {
     XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
 
     let destination = app.buttons["playlist-destination-fixture-playlist-morning"]
-    let confirmed = app.staticTexts["Added to playlist"]
+    let confirmed = app.staticTexts["Added to playlist"].firstMatch
     for saving in [false, true] {
       actions.tap()
       app.buttons["Add to playlist"].tap()
       XCTAssertTrue(destination.waitForExistence(timeout: 5))
       (saving ? destination : app.buttons["Cancel"]).tap()
-      XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
       if saving {
-        XCTAssertTrue(confirmed.waitForExistence(timeout: 2))
-        XCTAssertLessThanOrEqual(confirmed.frame.maxY, toggle.frame.minY)
-      } else {
-        XCTAssertFalse(confirmed.exists)
+        let notice = try visibleFrame(confirmed, timeout: 2)
+        XCTAssertLessThanOrEqual(notice.maxY, toggle.frame.minY)
       }
+      XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
+      if !saving { XCTAssertFalse(confirmed.exists) }
       XCTAssertFalse(undo.exists)
     }
   }

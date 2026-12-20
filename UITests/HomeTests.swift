@@ -2,6 +2,43 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testForYouMixAndListeningStayInHome() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let home = app.scrollViews["home-scroll"]
+    XCTAssertTrue(home.waitForExistence(timeout: 8))
+    let entry = home.buttons["music-discovery"].firstMatch
+    revealInBrowse(entry, app: app)
+    capture("page-discovery-entry", app: app)
+    let start = entry.frame.minY
+    entry.tap()
+    let play = app.buttons["daily-play"]
+    XCTAssertTrue(play.waitForExistence(timeout: 6))
+    XCTAssertTrue(play.isEnabled)
+    XCTAssertTrue(app.staticTexts["On repeat"].exists)
+    capture("page-discovery", app: app)
+    app.segmentedControls.buttons["Listening"].tap()
+    XCTAssertTrue(app.staticTexts["On this iPhone"].waitForExistence(timeout: 5))
+    app.segmentedControls.buttons["7 days"].tap()
+    XCTAssertTrue(app.segmentedControls.buttons["7 days"].isSelected)
+    capture("page-listening", app: app)
+    app.segmentedControls.buttons["Music"].tap()
+    app.buttons["daily-tracks"].tap()
+    let rows = app.buttons.matching(songPlayButton)
+    let second = rows.element(boundBy: 1)
+    XCTAssertTrue(second.waitForExistence(timeout: 5))
+    let title = String(second.label.dropFirst("Play ".count))
+    capture("page-daily-tracks", app: app)
+    second.tap()
+    let current = app.staticTexts["mini-title"]
+    XCTAssertTrue(current.waitForExistence(timeout: 6))
+    XCTAssertEqual(current.label, title)
+    capture("page-daily-playing", app: app)
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(entry.waitForExistence(timeout: 6))
+    capture("page-discovery-return", app: app)
+    XCTAssertEqual(entry.frame.minY, start, accuracy: 2)
+  }
+
   @MainActor func testHomeAndPlaylistPullToRefresh() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     func pull(_ marker: XCUIElement, name: String) {
@@ -425,7 +462,7 @@ extension JukeboxUITests {
       app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       let headings = ["recent", "favorites", "playlists"].map { app.buttons["home-heading-" + $0] }
-      let before = try headings.map { try loadingFrame($0, timeout: 5) }
+      let before = try headings.map { try visibleFrame($0, timeout: 5) }
       XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
       capture(large ? "dashboard-loading-accessibility" : "dashboard-loading", app: app)
       XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))

@@ -68,7 +68,7 @@ final class JukeboxUITests: XCTestCase {
       add(attachment)
     #endif
   }
-  @MainActor func loadingFrame(
+  @MainActor func visibleFrame(
     _ element: XCUIElement, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line
   ) throws -> CGRect {
     var reserved: CGRect?
@@ -83,7 +83,7 @@ final class JukeboxUITests: XCTestCase {
       let ready = XCTNSPredicateExpectation(predicate: visible, object: nil)
       _ = XCTWaiter.wait(for: [ready], timeout: timeout)
     }
-    return try XCTUnwrap(reserved, "Loading state had no visible frame", file: file, line: line)
+    return try XCTUnwrap(reserved, "Element had no visible frame", file: file, line: line)
   }
   @MainActor func waitForToolbarButton(
     _ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval
@@ -109,8 +109,12 @@ final class JukeboxUITests: XCTestCase {
       forDuration: 0.08,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
       withVelocity: .fast, thenHoldForDuration: 0.08)
+    let restored = NSPredicate { _, _ in
+      MainActor.assumeIsolated { destination.exists && destination.isHittable }
+    }
     XCTAssertTrue(
-      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      restored.evaluate(with: nil) || XCTWaiter.wait(
+        for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 5) == .completed,
       "Back did not reach \(destination.identifier)", file: file, line: line)
   }
 
@@ -278,6 +282,12 @@ final class JukeboxUITests: XCTestCase {
 
   var slowCatalogArguments: [String] {
     ["--fixture", "--muted", transportArgument, "--slow-catalog"]
+  }
+
+  var songPlayButton: NSPredicate {
+    NSPredicate(
+      format: "identifier BEGINSWITH %@ AND NOT (identifier BEGINSWITH %@)", "song-",
+      "song-actions-")
   }
 
   @MainActor func launchPlaybackFixture(

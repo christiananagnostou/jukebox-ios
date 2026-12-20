@@ -22,6 +22,7 @@ struct DashboardView: View {
   let openPlaylist: (MusicPlaylist) -> Void
   let openGenre: (HomeGenre) -> Void
   let openShelf: (HomeSection) -> Void
+  let openDiscovery: () -> Void
   let customize: () -> Void
   @State private var confirmDiscard = false
   @Namespace private var recentArtwork
@@ -199,7 +200,7 @@ struct DashboardView: View {
         }
       }.accessibilityIdentifier("recently-played")
     } else if browser.recentPhase == .ready {
-      HomeShelfNote.recent
+      EmptyRecentAlbums()
     }
   }
 
@@ -283,8 +284,17 @@ struct DashboardView: View {
     if let error {
       RetryNotice(message: error) { if current() { refresh(section, scope: owner) } }.pagePadding()
     }
-    if !items.isEmpty {
+    if !items.isEmpty || section == .discover {
       CardShelf {
+        if section == .discover {
+          HomeTile(title: "For you", subtitle: "Mix & listening stats", actionLabel: "For you") {
+            if current() { openDiscovery() }
+          } artwork: {
+            MixArtwork()
+          }
+          .frame(width: AppSize.musicShelfItem, alignment: .leading)
+          .accessibilityIdentifier("music-discovery")
+        }
         ForEach(items) { item in
           let tile = card(item).frame(width: AppSize.musicShelfItem, alignment: .leading)
           if section == .favorites, item.id == items.last?.id {

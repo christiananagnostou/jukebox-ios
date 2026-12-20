@@ -1,5 +1,29 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("North Window — similar artists") {
+    @Previewable @State var store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @Previewable @State var artists: [MusicItem] = []
+    VStack {
+      SimilarArtistShelf(
+        store: store, artists: artists, origin: store.playbackOrigin(library: "fixture-music"),
+        open: { _ in })
+    }.task {
+      await store.enterFixture(
+        service: FixtureCatalog(
+          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+          singleLibrary: true))
+      await store.browser?.loadLibraries()
+      let artist = CatalogFixtures.artist(0)
+      let profile = store.browser?.artistBrowser(artist)
+      await profile?.loadArtistMetadata(artist)
+      artists = await profile?.similarArtists() ?? []
+    }
+  }
+#endif
+
 struct ArtistAppearanceSection: View {
   let store: PlayerStore
   let browser: MusicBrowser
@@ -157,6 +181,7 @@ private struct ArtistOverview: View {
   let search: (String, MusicCategory) -> Void
   let about: () -> Void
   @State private var songs: ArtistSongs?
+  @State private var similar: [MusicItem] = []
   @State private var position = ScrollPosition()
   @State private var distance: CGFloat = 0
 
@@ -233,6 +258,11 @@ private struct ArtistOverview: View {
               populated: !model.window.items.isEmpty)
             ArtistAppearanceSection(store: store, browser: model, open: { open($0, nil) }, search: search)
               .pagePadding()
+            if !similar.isEmpty, model.artistMetadata != nil {
+              SimilarArtistShelf(
+                store: store, artists: similar, origin: store.playbackOrigin(library: library)
+              ) { if current() { open($0, nil) } }
+            }
           }.frame(maxWidth: 960).frame(maxWidth: .infinity)
             .padding(.top, AppSpacing.group).padding(.bottom, insets.bottom + AppSpacing.block)
         }
@@ -256,6 +286,11 @@ private struct ArtistOverview: View {
       if model.appearancePage == nil { await model.loadAppearances() }
       _ = await (tracks, metadata)
     }
+    .task(id: model.artistMetadata?.id, priority: .utility) {
+      guard model.artistMetadata != nil, similar.isEmpty else { return }
+      let matches = await model.similarArtists()
+      if !Task.isCancelled, current() { similar = matches }
+    }
   }
 
   private func loadMetadata() async {
@@ -274,6 +309,30 @@ private struct ArtistOverview: View {
         Text(link).font(AppType.control).foregroundStyle(.secondary)
           .frame(minHeight: AppSize.target).contentShape(.rect)
       }.accessibilityIdentifier(category == .songs ? "artist-all-songs" : "artist-all-albums")
+    }
+  }
+}
+
+private struct SimilarArtistShelf: View {
+  let store: PlayerStore
+  let artists: [MusicItem]
+  let origin: PlaybackOrigin?
+  let open: (MusicItem) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ShelfTitle(title: "Similar artists", showsChevron: false).pagePadding()
+      CardShelf {
+        ForEach(artists) { artist in
+          HomeTile(
+            title: artist.title, subtitle: nil, actionLabel: "Open artist " + artist.title,
+            action: { open(artist) }
+          ) {
+            CatalogCover(store: store, item: artist, origin: origin)
+          }.frame(width: AppSize.musicShelfItem)
+            .accessibilityIdentifier("similar-artist-" + artist.id)
+        }
+      }.accessibilityIdentifier("artist-similar")
     }
   }
 }

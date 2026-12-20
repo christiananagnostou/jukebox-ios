@@ -2691,15 +2691,9 @@ private actor AlbumMutationCatalog: MusicCatalogServing {
   private var holdRead = false
   private var capturedRead: MusicAlbumPage?
   private var favorite = false
-  private var holdFavorite = false
-  private var shelfWaiter: ([MusicItem], CheckedContinuation<[MusicItem], Never>)?
+  private var favoriteReplies: ControlledSleep?
   private(set) var queries: [CatalogQuery] = []
-  var shelfWaiting: Bool { shelfWaiter != nil }
-  func holdNextFavoriteShelf() { holdFavorite = true }
-  func releaseFavoriteShelf() {
-    if let (items, waiter) = shelfWaiter { waiter.resume(returning: items) }
-    shelfWaiter = nil
-  }
+  func holdFavoriteShelves(_ replies: ControlledSleep) { favoriteReplies = replies }
   private(set) var readWaiting = false
   func holdNextRead() { holdRead = true }
   func releaseRead() {
@@ -2737,10 +2731,7 @@ private actor AlbumMutationCatalog: MusicCatalogServing {
     let items =
       query.offset == 0 && (!(query.options.favoritesOnly || query.shelf == .favorites) || favorite)
       ? [page.album] : []
-    if query.shelf == .favorites && holdFavorite {
-      holdFavorite = false
-      return await withCheckedContinuation { shelfWaiter = (items, $0) }
-    }
+    if query.shelf == .favorites { await favoriteReplies?.hold() }
     return items
   }
   func albumTracks(library: String, album: String) async throws -> [MusicItem] { page.tracks }
@@ -3264,33 +3255,49 @@ extension CatalogTests {
 
   @MainActor func testFavoriteShelfRefreshRejectsHeldOldReplyWithoutRerollingDiscover() async throws
   {
+    for oldFirst in [true, false] {
+      try await checkRetiredShelf(oldFirst: oldFirst)
+    }
+  }
+
+  @MainActor private func checkRetiredShelf(oldFirst: Bool) async throws {
     let service = AlbumMutationCatalog()
     let browser = MusicBrowser(service: service)
+    defer { browser.retire() }
     await browser.start()
-    await service.holdNextFavoriteShelf()
-    browser.loadDashboard()
     try await waitForDetail {
-      await service.shelfWaiting && browser.shelves[.discover]?.loaded == true
+      browser.shelves[.favorites]?.loaded == true && browser.shelves[.discover]?.loaded == true
     }
     let discover = try XCTUnwrap(browser.shelves[.discover]?.items)
+    let replies = ControlledSleep()
+    await service.holdFavoriteShelves(replies)
+    addTeardownBlock { await replies.releaseAll() }
+    let owner = browser.scope
+    let retired = Task { await browser.refreshHomeShelf(.favorites, scope: owner) }
+    try await waitForDetail { await replies.calls == 1 }
     let content = try XCTUnwrap(browser.detail(.fixtureAlbum))
     await content.load()
     content.toggleFavorite()
     try await waitForDetail { await service.writes.count == 1 }
     await service.releaseWrite(1, value: true)
-    try await waitForDetail {
-      !content.favoritePending && browser.shelves[.favorites]?.loaded == true
-        && browser.shelves[.favorites]?.loading == false
+    try await waitForDetail { await replies.calls == 2 }
+    for response in oldFirst ? [1, 2] : [2, 1] {
+      await replies.release(response)
+      if response == 1 {
+        let accepted = await retired.value
+        XCTAssertFalse(accepted)
+      } else {
+        try await waitForDetail {
+          !content.favoritePending && browser.shelves[.favorites]?.loading == false
+        }
+      }
+      XCTAssertEqual(browser.shelves[.favorites]?.items.map(\.id), ["fixture-album"])
+      XCTAssertNil(browser.shelves[.favorites]?.error)
     }
-    XCTAssertEqual(browser.shelves[.favorites]?.items.map(\.id), ["fixture-album"])
-    await service.releaseFavoriteShelf()
-    try await Task.sleep(for: .milliseconds(20))
-    XCTAssertEqual(browser.shelves[.favorites]?.items.map(\.id), ["fixture-album"])
     XCTAssertEqual(browser.shelves[.discover]?.items, discover)
     let calls = await service.queries
     XCTAssertEqual(calls.filter { $0.shelf == .discover }.count, 1)
-    XCTAssertEqual(calls.filter { $0.shelf == .favorites }.count, 2)
-    browser.retire()
+    XCTAssertEqual(calls.filter { $0.shelf == .favorites }.count, 3, "Initial read and two refreshes")
   }
   @MainActor func testAlbumArtistPortraitIsOwnOptionalEntityAndRetiresWithAlbum() async throws {
     let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
@@ -3640,8 +3647,8 @@ extension CatalogTests {
         Data(
           #"{"Metadata":{"IsSynced":true,"Offset":10000000},"Lyrics":[{"Text":"Invented first","Start":20000000},{"Text":"Invented second","Start":40000000}]}"#
             .utf8)))
-    XCTAssertEqual(offset.lines.map(\.seconds), [2, 4], "Never guess Offset's sign")
-    XCTAssertFalse(offset.synchronized, "Nonzero Offset timing remains unverified")
+    XCTAssertEqual(offset.lines.map(\.seconds), [1, 3])
+    XCTAssertTrue(offset.synchronized)
     let claimed = try XCTUnwrap(
       MusicLyrics.decode(
         Data(

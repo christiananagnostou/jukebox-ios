@@ -2035,3 +2035,157 @@ extension JellyfinClient: MusicPlaylistEditing {
     }
   }
 }
+
+private extension JellyfinClient {
+  func discoveryData(
+    _ path: String, query: [URLQueryItem], library: String, generation: UUID, allowMissing: Bool,
+    isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> Data {
+    try await requireMediaCurrent(library: library, generation: generation, isCurrent: isCurrent)
+    let data: Data
+    do {
+      data = try await request(path, query: query, allowMissing: allowMissing)
+    } catch {
+      try await requireMediaCurrent(library: library, generation: generation, isCurrent: isCurrent)
+      throw error
+    }
+    try await requireMediaCurrent(library: library, generation: generation, isCurrent: isCurrent)
+    return data
+  }
+}
+
+extension JellyfinClient: SimilarArtistServing {
+  func similarArtists(
+    library: String, artist: MusicItem, isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [MusicItem] {
+    guard artist.kind == "MusicArtist", JellyfinID.valid(artist.id),
+      try await loadMusicLibraries(refresh: false, isCurrent: isCurrent)
+        .contains(where: { $0.id == library })
+    else { throw ClientError.forbidden }
+    let generation = musicRootRequest
+    func rows(_ path: String, limit: Int, filters: [URLQueryItem]) async throws -> [MusicItem] {
+      let data = try await discoveryData(
+        path, query: filters + [
+          .init(name: "UserId", value: connection.userID), .init(name: "Limit", value: String(limit)),
+        ], library: library, generation: generation, allowMissing: true, isCurrent: isCurrent)
+      if data.isEmpty { return [] }
+      let page = try JSONDecoder().decode(ItemPage.self, from: data).items
+      guard page.count <= limit else { throw ClientError.invalidResponse }
+      return page.filter {
+        JellyfinID.valid($0.id) && ($0.kind != "MusicArtist" || $0.name?.isEmpty == false)
+      }.map(\.item)
+    }
+    let root: [URLQueryItem] = [
+      .init(name: "ParentId", value: library), .init(name: "Recursive", value: "true"),
+      .init(name: "Fields", value: "Artists,AlbumArtist,Genres"),
+      .init(name: "EnableTotalRecordCount", value: "false"),
+    ]
+    let suggested = try await rows("Artists/" + artist.id + "/Similar", limit: 16, filters: [])
+    let candidates = SimilarArtists.candidates(suggested, excluding: artist.id)
+    if !candidates.isEmpty {
+      let songs = try await rows("Items", limit: 80, filters: root + [
+        .init(name: "IncludeItemTypes", value: "Audio"),
+        .init(name: "ArtistIds", value: candidates.map(\.id).joined(separator: ",")),
+      ])
+      let credited = Set(songs.filter { $0.kind == "Audio" }.flatMap { $0.artistCredits?.map(\.id) ?? [] })
+      let matches = candidates.filter { credited.contains($0.id) }
+      if !matches.isEmpty { return Array(matches.prefix(SimilarArtists.limit)) }
+    }
+
+    let albums = root + [.init(name: "IncludeItemTypes", value: "MusicAlbum")]
+    var genres = artist.details?.genres ?? []
+    if genres.isEmpty {
+      let own = try await rows("Items", limit: 4, filters: albums + [
+        .init(name: "AlbumArtistIds", value: artist.id)
+      ])
+      genres = own.filter { $0.kind == "MusicAlbum" && $0.albumArtistIDs?.contains(artist.id) == true }
+        .flatMap { $0.details?.genres ?? [] }
+    }
+    var seen = Set<String>()
+    genres = Array(genres.filter { !$0.contains("|") && seen.insert($0.lowercased()).inserted }.prefix(4))
+    guard !genres.isEmpty else { return [] }
+    let related = try await rows("Items", limit: 40, filters: albums + [
+      .init(name: "Genres", value: genres.joined(separator: "|")),
+      .init(name: "ExcludeArtistIds", value: artist.id),
+    ])
+    let matches = SimilarArtists.fromAlbums(related, sharing: genres, excluding: artist.id)
+    guard !matches.isEmpty else { return [] }
+    let portraits = try await rows("Items", limit: matches.count, filters: root + [
+      .init(name: "IncludeItemTypes", value: "MusicArtist"),
+      .init(name: "Ids", value: matches.map(\.id).joined(separator: ",")),
+    ])
+    return matches.map { match in
+      portraits.first { $0.kind == "MusicArtist" && $0.id == match.id } ?? match
+    }
+  }
+}
+
+extension JellyfinClient: DiscoveryServing {
+  private struct DiscoveryPage: Decodable {
+    let Items: [Row]
+    let TotalRecordCount: Int?
+    struct Row: Decodable {
+      let dto: ItemDTO
+      let history: History?
+      struct History: Decodable {
+        let PlayCount: Int?
+        let LastPlayedDate: String?
+      }
+      init(from decoder: any Decoder) throws {
+        dto = try ItemDTO(from: decoder)
+        let container = try decoder.container(keyedBy: ItemDTO.CodingKeys.self)
+        history = try? container.decode(History.self, forKey: .userData)
+      }
+      var song: DiscoverySong? {
+        guard dto.kind == "Audio", JellyfinID.valid(dto.id),
+          dto.albumID.map(JellyfinID.valid) != false else { return nil }
+        let date = mediaDate(history?.LastPlayedDate)
+        return DiscoverySong(item: dto.item, plays: max(0, history?.PlayCount ?? 0), lastPlayed: date)
+      }
+    }
+  }
+
+  func discoverySongs(
+    library: String, day: Int, isCurrent: @escaping @MainActor @Sendable () -> Bool = { true }
+  ) async throws -> [DiscoverySong] {
+    guard try await loadMusicLibraries(refresh: false, isCurrent: isCurrent)
+      .contains(where: { $0.id == library })
+    else { throw ClientError.forbidden }
+    let generation = musicRootRequest
+    let limit = 40
+    func read(_ sort: String, order: String = "Ascending", offset: Int = 0, played: Bool = false)
+      async throws -> DiscoveryPage
+    {
+      var query: [URLQueryItem] = [
+        .init(name: "ParentId", value: library), .init(name: "UserId", value: connection.userID),
+        .init(name: "Recursive", value: "true"), .init(name: "IncludeItemTypes", value: "Audio"),
+        .init(name: "Fields", value: "Artists,AlbumArtist,AlbumId"),
+        .init(name: "Limit", value: String(limit)), .init(name: "StartIndex", value: String(offset)),
+        .init(name: "SortBy", value: sort), .init(name: "SortOrder", value: order),
+        .init(name: "EnableUserData", value: "true"),
+        .init(name: "EnableTotalRecordCount", value: sort.hasPrefix("PlayCount") ? "true" : "false"),
+      ]
+      if played { query.append(.init(name: "Filters", value: "IsPlayed")) }
+      let data = try await discoveryData(
+        "Items", query: query, library: library, generation: generation, allowMissing: false,
+        isCurrent: isCurrent)
+      let page = try JSONDecoder().decode(DiscoveryPage.self, from: data)
+      guard page.Items.count <= limit else { throw ClientError.invalidResponse }
+      return page
+    }
+    let top = try await read("PlayCount,SortName", order: "Descending,Ascending")
+    var songs = top.Items.compactMap(\.song)
+    let total = top.TotalRecordCount ?? top.Items.count
+    if total > limit {
+      let pages = 1 + (total - 1) / limit
+      let offset = min(day % pages * limit, total - limit)
+      let slice = try await read("SortName", offset: offset)
+      songs += slice.Items.compactMap(\.song)
+      if top.Items.last?.song?.plays ?? 0 > 0 {
+        let early = try await read("DatePlayed", played: true)
+        songs += early.Items.compactMap(\.song)
+      }
+    }
+    return songs
+  }
+}

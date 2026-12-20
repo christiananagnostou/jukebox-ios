@@ -35,6 +35,7 @@ enum AppRadius {
 
 enum AppSize {
   static let musicShelfItem: CGFloat = 146
+  static let recentAlbumCover: CGFloat = 46
   static let trackCover: CGFloat = 44
   static let target: CGFloat = 44
   static let sheetTarget: CGFloat = 48

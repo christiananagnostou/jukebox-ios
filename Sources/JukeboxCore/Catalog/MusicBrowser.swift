@@ -263,12 +263,24 @@ import Observation
   private var searchRecentIDs: [RecentSearchIdentity] = []
   private var searchRecentItems: [RecentSearchIdentity: MusicItem] = [:]
   private enum HistoryRead {
-    case idle, loading(UUID, Task<Void, Never>), ready
+    case idle, loading(UUID, Task<Void, Never>, retrying: [RecentSearchIdentity]), ready
+    case retry([RecentSearchIdentity])
+
+    var failed: [RecentSearchIdentity] {
+      switch self {
+      case .retry(let ids), .loading(_, _, let ids): ids
+      case .idle, .ready: []
+      }
+    }
   }
   private var historyRead = HistoryRead.idle
   var searchRecentsLoading: Bool {
     if case .loading = historyRead { return true }
     return false
+  }
+  var searchRecentsNeedRetry: Bool {
+    guard metadataIsCurrent, normalizedSearch.isEmpty else { return false }
+    return historyRead.failed.contains { searchCategory == nil || $0.category == searchCategory }
   }
   var searchRecents: [MusicItem] {
     guard isSearch, metadataIsCurrent, let library = authorizedLibrary else { return [] }
@@ -279,7 +291,7 @@ import Observation
     }
   }
   private func cancelHistoryRead() {
-    if case .loading(_, let task) = historyRead { task.cancel() }
+    if case .loading(_, let task, _) = historyRead { task.cancel() }
     historyRead = .idle
   }
   @discardableResult func performSearchAction(
@@ -296,6 +308,7 @@ import Observation
         ? searchRecentItems[identity] == value
         : searchWindow(category).items.contains(value)
     else { return false }
+    let failed = historyRead.failed
     cancelHistoryRead()
     searchRecentIDs.removeAll { $0 == identity }
     searchRecentIDs.insert(identity, at: 0)
@@ -303,6 +316,8 @@ import Observation
     searchRecentItems[identity] = value
     let retained = Set(searchRecentIDs)
     searchRecentItems = searchRecentItems.filter { retained.contains($0.key) }
+    let pending = failed.filter { retained.contains($0) && $0 != identity }
+    if !pending.isEmpty { historyRead = .retry(pending) }
     changeSearchHistory?(identity, false)
     action()
     return true
@@ -325,39 +340,55 @@ import Observation
   }
   @discardableResult func loadSearchRecents() -> Task<Void, Never>? {
     guard isSearch, normalizedSearch.isEmpty, metadataIsCurrent, !Task.isCancelled,
-      case .idle = historyRead, let library = authorizedLibrary, let service, let readSearchHistory
+      let library = authorizedLibrary, let service, let readSearchHistory
     else { return nil }
+    let retry: [RecentSearchIdentity]?
+    switch historyRead {
+    case .idle: retry = nil
+    case .retry(let failed): retry = failed
+    case .loading, .ready: return nil
+    }
     let owner = scope
     let token = UUID()
     let task = Task { [weak self] in
       guard let self else { return }
       defer {
-        if case .loading(let id, _) = self.historyRead, id == token { self.historyRead = .idle }
+        if case .loading(let id, _, _) = self.historyRead, id == token {
+          self.historyRead = retry.map(HistoryRead.retry) ?? .idle
+        }
       }
       guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
-      let ids = await readSearchHistory(library)
-      guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
-      let entries = Array(ids.filter { $0.library == library }.prefix(RecentSearchIdentity.limit))
-      self.searchRecentIDs = entries
-      let retained = Set(entries)
+      if retry == nil {
+        let ids = await readSearchHistory(library)
+        guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
+        self.searchRecentIDs = Array(ids.filter { $0.library == library }.prefix(RecentSearchIdentity.limit))
+      }
+      let retained = Set(self.searchRecentIDs)
       var items = self.searchRecentItems.filter { retained.contains($0.key) }
-      let missing = entries.filter { items[$0] == nil }
+      let missing = retry ?? self.searchRecentIDs.filter { items[$0] == nil }
       do {
-        let rows = try await service.recentSearchResults(missing, library: library)
-        for row in rows {
-          if let identity = missing.first(where: { $0.id == row.id && $0.category.itemType == row.kind }) {
-            items[identity] = row
+        let batches = try await service.recentSearchResults(missing, library: library)
+        guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
+        var failed: [RecentSearchIdentity] = []
+        for batch in batches {
+          switch batch {
+          case .retry(let ids): failed += ids
+          case .loaded(let rows):
+            for row in rows {
+              if let id = missing.first(where: { $0.id == row.id && $0.category.itemType == row.kind }) {
+                items[id] = row
+              }
+            }
           }
         }
+        self.searchRecentItems = items
+        self.historyRead = failed.isEmpty ? .ready : .retry(failed)
       } catch {
         guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
-        if self.rejectAuthorization(error) { return }
+        self.rejectAuthorization(error)
       }
-      guard !Task.isCancelled, self.metadataIsCurrent(scope: owner, library: library) else { return }
-      self.searchRecentItems = items
-      self.historyRead = .ready
     }
-    historyRead = .loading(token, task)
+    historyRead = .loading(token, task, retrying: retry ?? [])
     return task
   }
   private func retireSearchRecents() {
@@ -1543,6 +1574,23 @@ import Observation
     else { return nil }
     return scopedBrowser(artist: artist.id, category: category)
   }
+  func discovery(scope owner: UUID, history: ListeningHistory?) async throws -> MusicDiscovery {
+    guard let service = service as? any DiscoveryServing, let library = authorizedLibrary,
+      metadataIsCurrent(scope: owner, library: library) else { throw CancellationError() }
+    do {
+      let result = try await MusicDiscovery.load(
+        from: service, library: library, history: history, recentAlbums: Set(recentAlbums.map(\.id))
+      ) { [weak self] in self?.metadataIsCurrent(scope: owner, library: library) == true }
+      guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library)
+      else { throw CancellationError() }
+      return result
+    } catch {
+      if !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) {
+        rejectAuthorization(error)
+      }
+      throw error
+    }
+  }
   func songsForArtist(_ artist: MusicItem) -> ArtistSongs? {
     guard artist.kind == "MusicArtist", artistID == artist.id, let service,
       let library = authorizedLibrary
@@ -1552,6 +1600,27 @@ import Observation
       service: service, library: library, artist: artist.id,
       isCurrent: { [weak self] in self?.metadataIsCurrent(scope: owner, library: library) == true },
       rejected: { [weak self] error in _ = self?.rejectAuthorization(error) })
+  }
+  func similarArtists() async -> [MusicItem] {
+    guard let service = service as? any SimilarArtistServing, let library = authorizedLibrary,
+      let artist = artistMetadata, artist.kind == "MusicArtist", artist.id == artistID,
+      !Task.isCancelled
+    else { return [] }
+    let owner = scope
+    let current: @MainActor @Sendable () -> Bool = { [weak self] in
+      self?.metadataIsCurrent(scope: owner, library: library) == true
+        && self?.artistMetadata?.id == artist.id
+    }
+    do {
+      let matches = try await service.similarArtists(
+        library: library, artist: artist, isCurrent: current)
+      return !Task.isCancelled && current() ? matches : []
+    } catch {
+      if !Task.isCancelled, current(), error as? ClientError == .unauthorized {
+        rejectAuthorization(error)
+      }
+      return []
+    }
   }
   func searchBrowser() -> MusicBrowser? { scopedBrowser(artist: nil, search: true) }
   private func scopedBrowser(
@@ -1653,9 +1722,14 @@ import Observation
   }
 }
 
+private enum RecentBatch: Sendable {
+  case loaded([MusicItem])
+  case retry([RecentSearchIdentity])
+}
+
 private extension MusicCatalogServing {
   func recentSearchResults(_ identities: [RecentSearchIdentity], library: String) async throws
-    -> [MusicItem]
+    -> [RecentBatch]
   {
     var batches: [[RecentSearchIdentity]] = []
     for category in MusicCategory.allCases {
@@ -1663,10 +1737,10 @@ private extension MusicCatalogServing {
       if category == .artists { batches += group.map { [$0] } }
       else if !group.isEmpty { batches.append(group) }
     }
-    return try await withThrowingTaskGroup(of: [MusicItem].self) { tasks in
-      var result: [MusicItem] = []
+    return try await withThrowingTaskGroup(of: RecentBatch.self) { tasks in
+      var result: [RecentBatch] = []
       for (index, batch) in batches.enumerated() {
-        if index >= 4 { result += try await tasks.next() ?? [] }
+        if index >= 4, let completed = try await tasks.next() { result.append(completed) }
         try Task.checkCancellation()
         tasks.addTask {
           do {
@@ -1676,18 +1750,18 @@ private extension MusicCatalogServing {
                 id: entry.id, title: "", artist: "", album: "", duration: 0, number: 0,
                 kind: "MusicArtist", imageID: nil, imageTag: nil)
               let artist = try await artistDetail(library: library, artist: seed)
-              return artist.id == entry.id && artist.kind == seed.kind ? [artist] : []
+              return .loaded(artist.id == entry.id && artist.kind == seed.kind ? [artist] : [])
             }
             let rows = try await catalog(
               CatalogQuery(library: library, category: entry.category, ids: batch.map(\.id)))
-            return rows.filter { $0.kind == entry.category.itemType }
+            return .loaded(rows.filter { $0.kind == entry.category.itemType })
           } catch {
             if error as? ClientError == .unauthorized || Task.isCancelled { throw error }
-            return []
+            return error as? ClientError == .forbidden ? .loaded([]) : .retry(batch)
           }
         }
       }
-      for try await rows in tasks { result += rows }
+      for try await completed in tasks { result.append(completed) }
       return result
     }
   }

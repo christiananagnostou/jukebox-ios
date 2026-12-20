@@ -21,7 +21,7 @@ extension JukeboxUITests {
           .swipeLeft()
       }
       category.tap()
-      let visibleContent = try loadingFrame(loading, timeout: 4)
+      let visibleContent = try visibleFrame(loading, timeout: 4)
       capture("library-loading-" + name, app: app, screen: true)
       let first = app.buttons[large ? "artist-fixture-artist-0" : "song-fixture-track-0"]
       XCTAssertTrue(first.waitForExistence(timeout: 10))

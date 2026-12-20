@@ -50,7 +50,7 @@ struct MiniPlayer: View {
   }
 
   private var controls: some View {
-    HStack(spacing: PlayerSlot.spacing) {
+    HStack(spacing: AppSpacing.detail) {
       Button {
         if compact { resize() } else { store.showPlayer = true }
       } label: {
@@ -64,7 +64,7 @@ struct MiniPlayer: View {
             }
           }
             .frame(width: 40, height: 40)
-            .frame(width: PlayerSlot.target, height: PlayerSlot.target)
+            .frame(width: AppSize.target, height: AppSize.target)
           if !compact { metadata.transition(detailTransition) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,7 +77,7 @@ struct MiniPlayer: View {
       Button { store.toggleOutput() } label: {
         MusicTransportSymbol(name: store.outputRequested ? "pause.fill" : "play.fill", size: 16)
           .offset(x: store.outputRequested ? 0 : 1)
-          .frame(width: PlayerSlot.target, height: PlayerSlot.target)
+          .frame(width: AppSize.target, height: AppSize.target)
           .background { OutputClock(store: store) { MiniProgress(store: store) } }
       }.buttonStyle(MusicButtonStyle(radius: 22))
         .accessibilityLabel(store.outputRequested ? "Pause" : "Play")
@@ -86,7 +86,7 @@ struct MiniPlayer: View {
       if !compact {
         Button { store.advanceOutput(forward: true) } label: {
           MusicTransportSymbol(name: "forward.end.fill", size: 18)
-            .frame(width: PlayerSlot.target, height: PlayerSlot.target)
+            .frame(width: AppSize.target, height: AppSize.target)
         }.buttonStyle(MusicButtonStyle(radius: 22))
           .disabled(store.outputBusy).accessibilityLabel("Next track").transition(detailTransition)
       }
@@ -141,8 +141,6 @@ struct MiniPlayer: View {
 }
 
 private struct PlayerSlot: Layout {
-  static let target: CGFloat = 44
-  static let spacing: CGFloat = 4
   static let margin: CGFloat = 7
   var animatableData: CGFloat
 
@@ -155,7 +153,7 @@ private struct PlayerSlot: Layout {
   }
 
   private func inset(for width: CGFloat) -> CGFloat {
-    let compactWidth = 2 * Self.target + Self.spacing + 2 * Self.margin
+    let compactWidth = 2 * AppSize.target + AppSpacing.detail + 2 * Self.margin
     return max(0, width - compactWidth) * animatableData
   }
 

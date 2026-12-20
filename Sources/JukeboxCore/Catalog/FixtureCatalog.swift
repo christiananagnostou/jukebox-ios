@@ -554,3 +554,18 @@ extension FixtureCatalog: MusicPlaylistEditing {
     return PlaylistSave(id: try await savedLists.change(state: state, change))
   }
 }
+
+extension FixtureCatalog: DiscoveryServing {
+  func discoverySongs(
+    library: String, day: Int, isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [DiscoverySong] {
+    let examples = (0..<10).flatMap { CatalogFixtures.tracks(album($0)) }
+    let songs = try await catalog(CatalogQuery(library: library, category: .songs, ids: examples.map(\.id)))
+    return songs.map { track in
+      let index = track.albumID.flatMap(CatalogFixtures.albumIndex) ?? 0
+      let plays = Self.artistPlays[track.id] ?? (index < 7 && index % 4 == track.number - 1 ? 8 - index : 0)
+      let date = plays > 0 ? Date.now.addingTimeInterval(-Double(index * 14 + 1) * 86400) : nil
+      return DiscoverySong(item: track, plays: plays, lastPlayed: date)
+    }
+  }
+}

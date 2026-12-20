@@ -42,6 +42,7 @@ import SwiftUI
 
 struct CatalogSongRow: View {
   let song: CatalogSong
+  var queueIndex = 0
   var albumIndex: Int? = nil
   var subtitle: String? = nil
   var information: (() -> Void)? = nil
@@ -50,7 +51,7 @@ struct CatalogSongRow: View {
     let track = song.track
     HStack(spacing: AppSpacing.group) {
       Button {
-        song.play(at: albumIndex ?? 0)
+        song.play(at: albumIndex ?? queueIndex)
       } label: {
         if albumIndex != nil {
           AlbumTrackLabel(track: track, subtitle: subtitle)

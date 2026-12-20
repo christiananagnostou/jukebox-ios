@@ -24,6 +24,7 @@ private struct BrowseStep: Hashable {
 
 private enum BrowseRoute: Hashable {
   case downloads
+  case discovery(scope: UUID)
   case item(MusicItem)
   case scopedItem(CatalogResultRoute)
   case artistCatalog(CatalogResultRoute, MusicCategory)
@@ -35,7 +36,7 @@ private enum BrowseRoute: Hashable {
     case .item(let item): item.kind == "MusicAlbum" || item.kind == "MusicArtist"
     case .scopedItem(let route): route.item.kind == "MusicAlbum" || route.item.kind == "MusicArtist"
     case .artistCatalog, .playlist, .downloads: true
-    case .genre: false
+    case .genre, .discovery: false
     }
   }
 }
@@ -154,6 +155,7 @@ struct BrowserShell: View {
                 musicPath = []
                 tab = .library
               },
+              openDiscovery: { append(.discovery(scope: owner)) },
               customize: { shellSheet = .homeEditor(owner) }
             )
             .id(owner)
@@ -485,6 +487,17 @@ struct BrowserShell: View {
       case .downloads:
         if let downloads = store.downloads {
           DownloadsView(store: store, downloads: downloads)
+        }
+      case .discovery(let owner):
+        if browser.scope == owner, browser.metadataIsCurrent {
+          DiscoveryView(
+            store: store, browser: browser, scope: owner,
+            isCurrent: {
+              tab == selectedTab && activePath.wrappedValue.last == step
+                && browser.scope == owner && browser.metadataIsCurrent
+            },
+            open: open, find: { find($0, $1, source: browser, owner: owner) })
+            .id(route)
         }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {

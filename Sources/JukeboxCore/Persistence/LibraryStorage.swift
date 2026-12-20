@@ -537,6 +537,54 @@ actor LibraryStorage {
     guard leases[access.account] == access.lease, musicIdentifier(library) else { return nil }
     return try catalogDirectory(access.account).appendingPathComponent(library + "." + suffix)
   }
+  private static let listeningMonths = (0..<13).map { "listens-\($0)" }
+  private func listeningMonth(_ date: Date) -> Int {
+    let calendar = Calendar(identifier: .gregorian)
+    let year = calendar.component(.year, from: date)
+    return (year * 12 + calendar.component(.month, from: date)) % Self.listeningMonths.count
+  }
+  private func readListeningMonth(_ url: URL, now: Date) throws -> ListeningHistory {
+    try Task.checkCancellation()
+    guard let data = try boundedData(url, maximum: ListeningHistory.monthByteLimit) else {
+      return ListeningHistory()
+    }
+    var history = try PropertyListDecoder().decode(ListeningHistory.self, from: data)
+    history.retainYear(at: now)
+    return history
+  }
+  func listeningHistory(in library: String, access: CatalogSnapshotAccess, now: Date) throws
+    -> ListeningHistory
+  {
+    let months = Self.listeningMonths
+    let current = listeningMonth(now)
+    var history = ListeningHistory()
+    for offset in 1...months.count {
+      let suffix = months[(current + offset) % months.count]
+      guard let url = try catalogFile(access, library: library, suffix: suffix)
+      else { throw CancellationError() }
+      history.include(try readListeningMonth(url, now: now))
+    }
+    return history
+  }
+  func recordListening(
+    _ play: ListeningHistory.Play, occurrence: UUID, start: ListeningProgress.Start,
+    in library: String, access: CatalogSnapshotAccess
+  ) throws {
+    guard JellyfinID.valid(play.song), play.album.map(JellyfinID.valid) != false,
+      play.date.timeIntervalSinceReferenceDate.isFinite else { return }
+    let suffix = Self.listeningMonths[listeningMonth(play.date)]
+    guard let url = try catalogFile(access, library: library, suffix: suffix) else { return }
+    var history = try readListeningMonth(url, now: play.date)
+    if start == .restored, history.lastOccurrence == nil {
+      let prior = try listeningHistory(in: library, access: access, now: play.date)
+      if prior.lastOccurrence == occurrence { return }
+    }
+    guard history.record(play, occurrence: occurrence, start: start) else { return }
+    let data = try PropertyListEncoder().encode(history)
+    guard data.count <= ListeningHistory.monthByteLimit else { throw ClientError.invalidResponse }
+    try prepareCatalogFolder(for: url)
+    try writeData(data, to: url)
+  }
   private static let previousTimelineExtension = "web"
 
   private func movePreviousTimelineSeed(from previous: URL, to destination: URL) throws {
@@ -661,6 +709,7 @@ actor LibraryStorage {
         try? movePreviousTimelineSeed(from: url, to: destination)
       } else if !ids.contains(library),
         ["plist", "timeline", Self.previousTimelineExtension].contains(suffix)
+          || Self.listeningMonths.contains(suffix)
       {
         try removeCatalogFile(url)
       }

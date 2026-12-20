@@ -111,21 +111,13 @@ private struct MediaGroupView<Detail: View>: View {
         FolderLinks(space: space, artwork: artwork, parent: folder.id).musicPagePadding()
       }
       if let feed {
-        if case .failed(let message) = feed.phase {
-          RetryNotice(message: message) { Task { await feed.retry() } }
-        } else if feed.phase == .opening && feed.items.isEmpty {
+        if feed.phase == .opening && feed.items.isEmpty {
           MediaPlaceholders(section: space.section, page: .library, layout: .grid)
-        } else if feed.items.isEmpty && !hasChildren {
+        } else if feed.phase == .ready && feed.items.isEmpty && !hasChildren {
           ContentUnavailableView("No matches", systemImage: space.section.symbol)
-        }
-        MediaGrid(section: space.section, layout: .grid) {
-          ForEach(feed.items) { item in
-            MediaItemButton(item: item, space: space, source: feed, open: { selected = $0 }) {
-              MediaTile(item: item, space: space, layout: .grid, artwork: artwork)
-            }
-          }
-          if let next = feed.nextOffset, feed.phase == .ready || feed.phase == .loadingMore {
-            MusicSkeleton().frame(height: 50).task(id: next) { await feed.more() }
+        } else {
+          MediaPagedGrid(space: space, browser: feed, layout: .grid, artwork: artwork) {
+            selected = $0
           }
         }
       }

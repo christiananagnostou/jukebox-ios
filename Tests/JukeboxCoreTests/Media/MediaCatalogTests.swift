@@ -145,7 +145,7 @@ import XCTest
     XCTAssertTrue(message.contains("HTTP 500"))
     XCTAssertFalse(message.contains("connection"))
     XCTAssertFalse(message.contains("private"))
-    await shelf.reload(query)
+    await shelf.retry()
     XCTAssertEqual(shelf.phase, .ready)
     XCTAssertEqual(space.homeRows(.newest).map(\.id), ["a"])
   }
@@ -848,6 +848,27 @@ import XCTest
     XCTAssertEqual(feed.items.map(\.id), ["b", "a"])
   }
 
+  func testFirstPageAndRefreshFailuresOfferReloadEvenWithRetainedItems() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (503, [:]), (200, page(["a"], total: 2)), (503, [:]), (200, page(["b"])),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let browser = space.library
+    let query = try XCTUnwrap(space.request(for: .library))
+    await browser.prepare(query)
+    guard case .retryFirst = browser.pageAction else { return XCTFail("Missing first-page retry") }
+    XCTAssertTrue(browser.items.isEmpty)
+    await browser.retry()
+    XCTAssertEqual(browser.pageAction, .loadMore(1))
+    await browser.reload(query)
+    guard case .retryFirst = browser.pageAction else { return XCTFail("Missing refresh retry") }
+    XCTAssertEqual(browser.items.map(\.id), ["a"])
+    await browser.retry()
+    XCTAssertEqual(browser.items.map(\.id), ["b"])
+    XCTAssertNil(browser.pageAction)
+  }
+
   func testRetryAfterGroupPagingFailureKeepsLoadedItems() async throws {
     let http = ScriptedHTTP([(200, views), (200, page(["a"], total: 2)), (503, [:]),
       (200, page(["b"], start: 1))])
@@ -856,11 +877,17 @@ import XCTest
     let root = try XCTUnwrap(space.selected)
     let group = space.groupBrowser(for: root)
     await group.prepare(MediaQuery(library: root, limit: 1))
-    await group.more()
+    XCTAssertEqual(group.pageAction, .loadMore(1))
+    let pageTask = await hold("Items", on: http) { await group.more() }
+    XCTAssertEqual(group.pageAction, .loadMore(1), "Keep the lazy task alive during the fetch")
+    await http.release()
+    await pageTask.value
+    guard case .retryMore = group.pageAction else { return XCTFail("Missing next-page retry") }
     XCTAssertEqual(group.items.map(\.id), ["a"])
     await group.retry()
     XCTAssertEqual(group.items.map(\.id), ["a", "b"])
     XCTAssertNil(group.nextOffset)
+    XCTAssertNil(group.pageAction)
   }
 
   func testPhotoLibrariesCombineEveryTabButKeepFoldersAndEditsScoped() async throws {

@@ -252,6 +252,18 @@ struct PhotoSequence: Sendable {
     case failed(String)
   }
 
+  enum PageAction: Equatable {
+    case loadMore(Int), retryFirst(String), retryMore(String)
+  }
+
+  var pageAction: PageAction? {
+    switch phase {
+    case .opening: nil
+    case .ready, .loadingMore: nextOffset.map(PageAction.loadMore)
+    case .failed(let message): nextOffset == nil ? .retryFirst(message) : .retryMore(message)
+    }
+  }
+
   private let section: MediaSection
   private let service: any MediaCatalogServing
   private var library: MediaLibrary?

@@ -1,0 +1,265 @@
+import XCTest
+
+@testable import JukeboxCore
+
+@MainActor final class MusicDiscoveryTests: XCTestCase, StoreTestSupport {
+  private func client(_ http: ScriptedHTTP) throws -> JellyfinClient {
+    try JellyfinClient(
+      connection: Connection(
+        server: ServerAddress("https://invented.invalid"), userID: "listener", username: "Test"),
+      token: "invented-token", deviceID: "test", transport: http)
+  }
+
+  private func query(_ request: URLRequest) -> [String: String] {
+    let fields = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    return Dictionary(uniqueKeysWithValues: fields.map { ($0.name, $0.value ?? "") })
+  }
+
+  private func track(_ id: String, album: String, plays: Int, date: String) -> [String: Any] {
+    ["Id": id, "Type": "Audio", "Name": id, "AlbumId": album,
+      "UserData": ["PlayCount": plays, "LastPlayedDate": date] as [String: Any]]
+  }
+
+  func testStableDailyOrderRotatesAndSpreadsArtistsWithNoHistory() {
+    let pool = (0..<24).flatMap { index in
+      CatalogFixtures.tracks(CatalogFixtures.album(index)).map { DiscoverySong(item: $0) }
+    }
+    let ranked = MusicDiscovery.rankedSongs(pool + pool.reversed(), local: [])
+    let daily = MusicDiscovery.mix(ranked, day: 54321)
+    XCTAssertEqual(ranked.count, 96)
+    XCTAssertEqual(daily.count, 20)
+    XCTAssertEqual(Set(daily.map(\.id)).count, daily.count)
+    XCTAssertEqual(Set(daily.prefix(5).map(\.artist)).count, 5)
+    XCTAssertEqual(MusicDiscovery.mix(ranked, day: 54321), daily)
+    XCTAssertNotEqual(MusicDiscovery.mix(ranked, day: 54322), daily)
+    XCTAssertEqual(MusicDiscovery.mix([], day: 1), [])
+    XCTAssertEqual(MusicDiscovery.mix([ranked[0]], day: 1), [ranked[0].item])
+  }
+
+  func testSamePlayIsNotCountedTwiceAndLocalListensKeepAlbumsOutOfRediscover() async throws {
+    let now = try XCTUnwrap(mediaDate("2026-09-01T00:00:00Z"))
+    let old = "2026-01-13T12:30:20.0000000Z"
+    let loved = track("repeat", album: "album", plays: 3, date: old)
+    let songs = [loved, loved, track("long-ago", album: "past", plays: 1, date: old),
+      track("played", album: "again", plays: 2, date: old),
+      track("../invalid", album: "missing", plays: 3, date: old)]
+    let http = ScriptedHTTP([
+      (200, ["Items": songs]),
+      (200, ["Items": ["album", "past", "again", "foreign"].map { ["Id": $0, "Type": "MusicAlbum"] }]),
+    ], musicRoot: true)
+    let history = ListeningHistory(plays: Array(repeating:
+      .init(song: "repeat", album: "album", date: now), count: 2))
+    let result = try await MusicDiscovery.load(
+      from: client(http), library: "music", history: history, recentAlbums: ["again"],
+      now: now, isCurrent: { true })
+    XCTAssertEqual(result.periods[.month]?.plays, 2)
+    XCTAssertEqual(result.daily.count, 3)
+    XCTAssertEqual(result.onRepeat.map(\.id), ["repeat", "played"])
+    XCTAssertEqual(result.rediscover.map(\.id), ["past"])
+    XCTAssertNil(result.albums["foreign"])
+    let ranked = MusicDiscovery.rankedSongs(
+      [DiscoverySong(item: result.onRepeat[0], plays: 3)], local: result.periods[.month]?.topSongs ?? [])
+    XCTAssertEqual(ranked.first?.plays, 3)
+    XCTAssertEqual(ranked.first?.lastPlayed, now)
+  }
+
+  func testTenThousandSongsUseThreeBoundedReadsAndNoFullLibraryWalk() async throws {
+    let first = track("first", album: "album", plays: 5, date: "2026-01-01T01:02:03.0000000Z")
+    let http = ScriptedHTTP([
+      (200, ["Items": [first], "TotalRecordCount": 10_000]),
+      (200, ["Items": []]), (200, ["Items": []]),
+    ], musicRoot: true)
+    let songs = try await client(http).discoverySongs(library: "music", day: 412)
+    XCTAssertEqual(songs.first?.lastPlayed, mediaDate("2026-01-01T01:02:03Z"))
+    let requests = await http.requests
+    let queries = requests.dropFirst().map(query)
+    XCTAssertEqual(queries.compactMap { $0["StartIndex"] }, ["0", "6480", "0"])
+    XCTAssertEqual(queries.compactMap { $0["SortBy"] }, ["PlayCount,SortName", "SortName", "DatePlayed"])
+    XCTAssertTrue(queries.allSatisfy {
+      $0["Limit"] == "40" && $0["ParentId"] == "music" && $0["UserId"] == "listener"
+    })
+    XCTAssertEqual(queries.last?["Filters"], "IsPlayed")
+  }
+
+  func testLibraryChangesAndAuthorizationLossDiscardResults() async throws {
+    let browser = MusicBrowser(service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))
+    defer { browser.retire() }
+    await browser.start()
+    let owner = browser.scope
+    let first = try await browser.discovery(scope: owner, history: ListeningHistory())
+    XCTAssertFalse(first.daily.isEmpty)
+    browser.selectLibrary("fixture-concerts")
+    do {
+      _ = try await browser.discovery(scope: owner, history: ListeningHistory())
+      XCTFail("An old library returned music")
+    } catch is CancellationError {}
+    let http = ScriptedHTTP([(401, ["Items": []])], musicRoot: true)
+    do {
+      _ = try await client(http).discoverySongs(library: "music", day: 1)
+      XCTFail("Authorization loss must propagate")
+    } catch ClientError.unauthorized {}
+  }
+
+  func testRetiringWhileLoadingPreventsFurtherPagesAndIgnoresLateRejection() async throws {
+    for status in [200, 401] {
+      let http = ScriptedHTTP([(status, ["Items": [], "TotalRecordCount": 10_000])], musicRoot: true)
+      let api = try client(http)
+      let browser = MusicBrowser(service: api)
+      await http.holdNext("Items")
+      addTeardownBlock { await http.release() }
+      let response = Task {
+        try await api.discoverySongs(library: "music", day: 10, isCurrent: { browser.metadataIsCurrent })
+      }
+      try await wait { await http.waiting }
+      browser.retire()
+      await http.release()
+      do {
+        _ = try await response.value
+        XCTFail("Expected the retired request to cancel")
+      } catch is CancellationError {}
+      let paths = await http.paths
+      XCTAssertEqual(paths, ["/UserViews", "/Items"])
+    }
+  }
+
+  func testEveryDayVisitsAFreshSliceEvenWithSeventySixSongs() async throws {
+    let http = ScriptedHTTP([
+      (200, ["Items": [], "TotalRecordCount": 76]), (200, ["Items": []]),
+      (200, ["Items": [], "TotalRecordCount": 76]), (200, ["Items": []])
+    ], musicRoot: true)
+    let service = try client(http)
+    for day in 12...13 { _ = try await service.discoverySongs(library: "music", day: day) }
+    let requests = await http.requests
+    XCTAssertEqual(requests.dropFirst().map(query).compactMap { $0["StartIndex"] }, ["0", "0", "0", "36"])
+  }
+
+  func testOneBoundedCreditLookupPreservesServerOrderAndRejectsOtherLibraries() async throws {
+    let ids = ["unheard", "canal", "fixture-artist-0", "juniper", "canal", "../unsafe"]
+    let suggestions = ids.map { ["Id": $0, "Name": $0, "Type": "MusicArtist"] }
+    let credits = [["Id": "juniper", "Name": "Juniper Brass"], ["Id": "canal", "Name": "Canal"]]
+    let song: [String: Any] = ["Id": "echo", "Type": "Audio", "ArtistItems": credits]
+    let http = ScriptedHTTP(
+      [(200, ["Items": suggestions]), (200, ["Items": [song]])], musicRoot: true)
+    let results = try await client(http).similarArtists(
+      library: "music", artist: CatalogFixtures.artist(0), isCurrent: { true })
+    XCTAssertEqual(results.map(\.id), ["canal", "juniper"])
+    let requests = await http.requests
+    XCTAssertEqual(requests.compactMap { $0.url?.path }, [
+      "/UserViews", "/Artists/fixture-artist-0/Similar", "/Items",
+    ])
+    let proof = query(try XCTUnwrap(requests.last))
+    XCTAssertEqual(proof["ParentId"], "music")
+    XCTAssertEqual(proof["IncludeItemTypes"], "Audio")
+    XCTAssertEqual(proof["ArtistIds"], "unheard,canal,juniper")
+    XCTAssertEqual(proof["Limit"], "80")
+  }
+
+  func testEmptySimilarUsesCreditedGenresAndOnlyHydratesMatchedArtists() async throws {
+    func album(_ id: String, _ genres: [String]) -> [String: Any] {
+      [
+        "Id": "release-" + id, "Type": "MusicAlbum", "Genres": genres,
+        "AlbumArtists": [["Id": id, "Name": id]],
+        "ArtistItems": [["Id": "guest", "Name": "Guest"]],
+      ]
+    }
+    let own = [album("fixture-artist-0", ["Chamber", "Folk"]), album("other", ["Rock"])]
+    let related = [
+      album("canal", ["folk"]), album("unrelated", ["Rock"]), album("fixture-artist-0", ["Folk"]),
+      album("juniper", ["Chamber"]), album("juniper", ["Folk"]),
+    ]
+    let portrait: [String: Any] = [
+      "Id": "juniper", "Type": "MusicArtist", "Name": "Juniper Brass",
+      "ImageTags": ["Primary": "portrait"],
+    ]
+    let http = ScriptedHTTP([
+      (200, ["Items": []]), (200, ["Items": own]), (200, ["Items": related]),
+      (200, ["Items": [portrait, ["Id": "unrelated", "Type": "MusicArtist"]]]),
+    ], musicRoot: true)
+    var artist = CatalogFixtures.artist(0)
+    artist.details = nil
+    let results = try await client(http).similarArtists(
+      library: "music", artist: artist, isCurrent: { true })
+    XCTAssertEqual(results.map(\.id), ["juniper", "canal"])
+    XCTAssertEqual(results.first?.imageTag, "portrait")
+    XCTAssertEqual(results.last?.title, "canal")
+    let requests = await http.requests
+    let queries = requests.dropFirst(2).map(query)
+    XCTAssertEqual(queries.compactMap { $0["ParentId"] }, ["music", "music", "music"])
+    XCTAssertEqual(queries.compactMap { $0["AlbumArtistIds"] }, [artist.id])
+    XCTAssertEqual(queries.compactMap { $0["Genres"] }, ["Chamber|Folk"])
+    XCTAssertEqual(queries.compactMap { $0["Ids"] }, ["juniper,canal"])
+  }
+
+  func testFixtureRequiresVerifiedArtistAndStaysInsideSelectedLibrary() async throws {
+    let browser = MusicBrowser(service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))
+    defer { browser.retire() }
+    await browser.start()
+    let artist = CatalogFixtures.artist(0)
+    let profile = try XCTUnwrap(browser.artistBrowser(artist))
+    let before = await profile.similarArtists()
+    XCTAssertTrue(before.isEmpty)
+    await profile.loadArtistMetadata(artist)
+    let related = await profile.similarArtists()
+    XCTAssertEqual(related.first?.title, "Mira Sol")
+    browser.selectLibrary("fixture-concerts")
+    let retired = await profile.similarArtists()
+    XCTAssertTrue(retired.isEmpty)
+    let other = try XCTUnwrap(browser.artistBrowser(artist))
+    await other.loadArtistMetadata(artist)
+    let excluded = await other.similarArtists()
+    XCTAssertTrue(excluded.isEmpty)
+  }
+
+  func testRetiredOrCancelledLookupStopsBeforeFallback() async throws {
+    for cancel in [false, true] {
+      let http = ScriptedHTTP([(200, ["Items": []])], musicRoot: true)
+      let api = try client(http)
+      await http.holdNext("Similar")
+      addTeardownBlock { await http.release() }
+      let browser = MusicBrowser(service: api)
+      let lookup = Task {
+        try await api.similarArtists(
+          library: "music", artist: CatalogFixtures.artist(0), isCurrent: { browser.metadataIsCurrent })
+      }
+      try await wait { await http.waiting }
+      if cancel { lookup.cancel() } else { browser.retire() }
+      await http.release()
+      do {
+        _ = try await lookup.value
+        XCTFail("The retired lookup should stop immediately")
+      } catch is CancellationError {}
+      let paths = await http.paths
+      XCTAssertEqual(paths, ["/UserViews", "/Artists/fixture-artist-0/Similar"])
+    }
+  }
+
+  func testOptionalShelfFailureKeepsArtistButExpiredSessionRetiresAccount() async throws {
+    for status in [404, 503, 401] {
+      let http = ScriptedHTTP { request in
+        let body: String
+        switch request.url?.lastPathComponent {
+        case "UserViews":
+          body = #"{"Items":[{"Type":"CollectionFolder","CollectionType":"music","Id":"music","Name":"Music"}]}"#
+        case "fixture-artist-0":
+          body = #"{"Id":"fixture-artist-0","Name":"North Window","Type":"MusicArtist"}"#
+        case "Similar": return HTTPReply(data: Data(), status: status)
+        case "Items" where request.url?.query?.contains("ArtistIds=fixture-artist-0") == true:
+          body = #"{"Items":[{"Id":"song","Type":"Audio","ArtistItems":[{"Id":"fixture-artist-0","Name":"North Window"}]}]}"#
+        default: body = #"{"Items":[]}"#
+        }
+        return HTTPReply(data: Data(body.utf8), status: 200)
+      }
+      let browser = MusicBrowser(service: try client(http))
+      defer { browser.retire() }
+      await browser.start()
+      let artist = CatalogFixtures.artist(0)
+      let profile = try XCTUnwrap(browser.artistBrowser(artist))
+      await profile.loadArtistMetadata(artist)
+      XCTAssertEqual(profile.artistMetadata?.id, artist.id)
+      let matches = await profile.similarArtists()
+      XCTAssertTrue(matches.isEmpty)
+      XCTAssertEqual(browser.authorizedLibrary, status == 401 ? nil : "music")
+      XCTAssertEqual(profile.artistMetadata?.id, status == 401 ? nil : artist.id)
+    }
+  }
+}

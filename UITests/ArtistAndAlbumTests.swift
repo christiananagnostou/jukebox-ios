@@ -61,7 +61,7 @@ extension JukeboxUITests {
     let shelf = scroll.scrollViews["artist-discography"]
     let release = shelf.buttons["Open The quiet hours"]
     let caption = shelf.buttons["album-caption-fixture-album"]
-    scroll.swipeUp()
+    revealInBrowse(caption, app: app)
     capture("artist-discography", app: app)
     XCTAssertTrue(caption.waitForExistence(timeout: 5))
     XCTAssertLessThanOrEqual(caption.frame.maxY, mini.frame.minY)
@@ -92,6 +92,11 @@ extension JukeboxUITests {
       named:
         "Artist portrait rgb=\(rgb) viewport=\(viewport.minY),\(viewport.maxY) anchor=\(anchor),\(restored)"
     ) { _ in }
+    let related = scroll.scrollViews["artist-similar"].buttons["similar-artist-fixture-artist-1"]
+    revealInBrowse(related, app: app)
+    capture("artist-similar", app: app)
+    related.tap()
+    XCTAssertTrue(app.staticTexts["artist-heading"].wait(for: \.label, toEqual: "Mira Sol", timeout: 6))
   }
 
   @MainActor func testArtistMostPlayedOrderPlayShuffleAndAllSongs() throws {

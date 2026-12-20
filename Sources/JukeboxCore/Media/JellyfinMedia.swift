@@ -58,7 +58,7 @@ private struct LibraryView: Decodable {
   }
 }
 
-private func mediaDate(_ text: String?) -> Date? {
+func mediaDate(_ text: String?) -> Date? {
   guard let text else { return nil }
   return try? Date.ISO8601FormatStyle(includingFractionalSeconds: text.contains(".")).parse(text)
 }

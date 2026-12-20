@@ -1574,6 +1574,23 @@ import Observation
     else { return nil }
     return scopedBrowser(artist: artist.id, category: category)
   }
+  func discovery(scope owner: UUID, history: ListeningHistory?) async throws -> MusicDiscovery {
+    guard let service = service as? any DiscoveryServing, let library = authorizedLibrary,
+      metadataIsCurrent(scope: owner, library: library) else { throw CancellationError() }
+    do {
+      let result = try await MusicDiscovery.load(
+        from: service, library: library, history: history, recentAlbums: Set(recentAlbums.map(\.id))
+      ) { [weak self] in self?.metadataIsCurrent(scope: owner, library: library) == true }
+      guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library)
+      else { throw CancellationError() }
+      return result
+    } catch {
+      if !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) {
+        rejectAuthorization(error)
+      }
+      throw error
+    }
+  }
   func songsForArtist(_ artist: MusicItem) -> ArtistSongs? {
     guard artist.kind == "MusicArtist", artistID == artist.id, let service,
       let library = authorizedLibrary
@@ -1583,6 +1600,27 @@ import Observation
       service: service, library: library, artist: artist.id,
       isCurrent: { [weak self] in self?.metadataIsCurrent(scope: owner, library: library) == true },
       rejected: { [weak self] error in _ = self?.rejectAuthorization(error) })
+  }
+  func similarArtists() async -> [MusicItem] {
+    guard let service = service as? any SimilarArtistServing, let library = authorizedLibrary,
+      let artist = artistMetadata, artist.kind == "MusicArtist", artist.id == artistID,
+      !Task.isCancelled
+    else { return [] }
+    let owner = scope
+    let current: @MainActor @Sendable () -> Bool = { [weak self] in
+      self?.metadataIsCurrent(scope: owner, library: library) == true
+        && self?.artistMetadata?.id == artist.id
+    }
+    do {
+      let matches = try await service.similarArtists(
+        library: library, artist: artist, isCurrent: current)
+      return !Task.isCancelled && current() ? matches : []
+    } catch {
+      if !Task.isCancelled, current(), error as? ClientError == .unauthorized {
+        rejectAuthorization(error)
+      }
+      return []
+    }
   }
   func searchBrowser() -> MusicBrowser? { scopedBrowser(artist: nil, search: true) }
   private func scopedBrowser(

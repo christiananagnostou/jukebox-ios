@@ -39,6 +39,7 @@ OPENING = (
     "testHomeShelfRefreshAndLibraryShortcut",
 )
 BROWSE = (
+    "testForYouMixAndListeningStayInHome",
     "testLibraryLoadingReservesSongRowsAndLargeArtistGrid",
     "testAlbumArtworkReturnsToShelfGridAndList",
     "testHomeAndPlaylistPullToRefresh",

@@ -118,10 +118,7 @@ extension JukeboxUITests {
         switch category {
         case "Albums": predicate = NSPredicate(format: "label BEGINSWITH %@", "Open ")
         case "Artists": predicate = NSPredicate(format: "identifier BEGINSWITH %@", "artist-")
-        default:
-          predicate = NSPredicate(
-            format: "identifier BEGINSWITH %@ AND NOT (identifier BEGINSWITH %@)", "song-",
-            "song-actions-")
+        default: predicate = songPlayButton
         }
         let first = collection.buttons.matching(predicate).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 5), category + " " + layout)

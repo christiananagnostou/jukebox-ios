@@ -284,6 +284,12 @@ final class JukeboxUITests: XCTestCase {
     ["--fixture", "--muted", transportArgument, "--slow-catalog"]
   }
 
+  var songPlayButton: NSPredicate {
+    NSPredicate(
+      format: "identifier BEGINSWITH %@ AND NOT (identifier BEGINSWITH %@)", "song-",
+      "song-actions-")
+  }
+
   @MainActor func launchPlaybackFixture(
     slow: Bool = false, longAlbum: Bool = false, dark: Bool? = nil
   )

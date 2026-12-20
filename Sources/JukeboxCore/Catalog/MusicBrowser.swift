@@ -172,6 +172,10 @@ import Observation
   private(set) var playlistIndex = MusicPlaylistIndex()
   private var playlistDetails = PlaylistDetailCache()
   private let catalogSnapshot: CatalogSnapshotAccess?
+  private let favoriteShelf: FavoriteShelf
+  @ObservationIgnored private var favoriteStates = NSMapTable<NSString, MusicFavorite>.strongToWeakObjects()
+  private(set) var favoriteAddition: UUID?
+  private(set) var nextFavoriteOffset: Int?
   private(set) var timelineCatalog = MusicTimelineCatalog()
   private(set) var favoriteTimelineCatalog = MusicTimelineCatalog()
   enum LibraryPresentation { case catalog, timeline }
@@ -213,6 +217,7 @@ import Observation
     didSet {
       timelineCatalog = MusicTimelineCatalog()
       favoriteTimelineCatalog = MusicTimelineCatalog()
+      favoriteAddition = nil
       libraryPresentation = .catalog
       appearanceRequest = UUID()
       appearancesLoading = false
@@ -248,6 +253,7 @@ import Observation
     genreRequest = UUID()
     homeGenres = HomeShelfState(loading: false)
     for task in dashboardTasks.values { task.cancel() }
+    nextFavoriteOffset = nil
     dashboardTasks = [:]
     dashboardRequests = [:]
   }
@@ -388,6 +394,7 @@ import Observation
   ) {
     self.service = service
     self.catalogSnapshot = catalogSnapshot
+    favoriteShelf = FavoriteShelf(catalogSnapshot)
     ownerIsCurrent = isCurrent
     browsePreferences = preferences
     if let offline = service as? OfflineCatalog { useDownloads(offline) }
@@ -463,6 +470,7 @@ import Observation
         let parentScope = self.scope
         if !removed.isEmpty {
           self.scope = UUID()
+          self.favoriteStates = .strongToWeakObjects()
           self.request = UUID()
           self.listingTask?.cancel()
           self.retireChildren()
@@ -872,6 +880,7 @@ import Observation
     retireChildren()
     retireYears()
     retireSearchRecents()
+    favoriteStates = .strongToWeakObjects()
     scope = UUID()
     request = UUID()
     listingTask?.cancel()
@@ -933,10 +942,20 @@ import Observation
     }
   }
   func loadShelf(_ shelf: CatalogShelf, force: Bool = false) {
-    guard let service, let library = authorizedLibrary, ownerIsCurrent() else { return }
     guard force || (shelves[shelf]?.loaded != true && shelves[shelf]?.loading != true) else {
       return
     }
+    requestShelf(shelf, offset: 0)
+  }
+
+  func moreFavorites(after id: String) {
+    guard let offset = nextFavoriteOffset, let state = shelves[.favorites],
+      state.items.last?.id == id, !state.loading, state.error == nil else { return }
+    requestShelf(.favorites, offset: offset)
+  }
+
+  private func requestShelf(_ shelf: CatalogShelf, offset: Int) {
+    guard let service, let library = authorizedLibrary else { return }
     dashboardTasks[shelf]?.cancel()
     let owner = scope
     let ticket = UUID()
@@ -945,16 +964,34 @@ import Observation
     value.loading = true
     value.error = nil
     shelves[shelf] = value
-    dashboardTasks[shelf] = Task { [weak self] in
-      let items: [MusicItem]?
-      let failure: ClientError?
+    dashboardTasks[shelf] = Task { [weak self, favoriteShelf] in
+      var state = value
+      var next: Int?
+      var failure: Error?
       do {
-        items = try await service.catalog(
-          CatalogQuery(library: library, category: shelf.category, shelf: shelf))
-        failure = nil
+        let query = CatalogQuery(library: library, category: shelf.category, offset: offset, shelf: shelf)
+        if shelf == .favorites {
+          let page = try await service.catalogPage(query)
+          let full = page.rawCount == FavoriteShelf.limit
+          if offset == 0 {
+            state.items = try await favoriteShelf.ordered(
+              page.items, libraries: [library], hasMore: full
+            ) { _, ids in
+              var lookup = query
+              lookup.ids = ids
+              return try await service.catalog(lookup)
+            }
+          } else {
+            var seen = Set(state.items.map(\.id))
+            state.items += page.items.filter { seen.insert($0.id).inserted }
+          }
+          if full, state.items.count > offset { next = offset + page.rawCount }
+        } else {
+          state.items = try await service.catalog(query)
+        }
+        state.loaded = true
       } catch {
-        items = nil
-        failure = error as? ClientError ?? .unavailable
+        failure = error
       }
       guard let self, self.scope == owner, self.ownerIsCurrent(),
         self.authorizedLibrary == library, self.dashboardRequests[shelf] == ticket,
@@ -962,12 +999,8 @@ import Observation
       else { return }
       self.dashboardTasks[shelf] = nil
       if let failure, self.rejectAuthorization(failure) { return }
-      var state = self.shelves[shelf] ?? HomeShelfState<MusicItem>()
+      if shelf == .favorites { self.nextFavoriteOffset = next }
       state.loading = false
-      if let items {
-        state.items = items
-        state.loaded = true
-      }
       state.error = failure != nil ? "Couldn’t refresh this shelf." : nil
       self.shelves[shelf] = state
     }
@@ -1357,13 +1390,31 @@ import Observation
         self?.scope == owner && self?.service != nil && self?.ownerIsCurrent() == true
       },
       rejected: { [weak self] reason in _ = self?.rejectAuthorization(reason) },
-      favoriteChanged: { [weak self] in
-        guard let self, self.scope == owner, self.ownerIsCurrent() else { return }
-        self.preferenceRoot.favoriteChanged(library: libraryID)
-      })
+      favorite: preferenceRoot.favorite(for: album, library: libraryID))
   }
-  func favoriteChanged(library: String) {
-    guard ownerIsCurrent(), service != nil else { return }
+
+  func favorite(for item: MusicItem, library: String) -> MusicFavorite {
+    let key = "\(library):\(item.id)" as NSString
+    if let state = favoriteStates.object(forKey: key) { return state }
+    let state = MusicFavorite(
+      item.favorite,
+      isCurrent: { [weak self, weak favoriteStates] in
+        guard let self, let favoriteStates, self.favoriteStates === favoriteStates,
+          self.metadataIsCurrent else { return false }
+        return self.libraries.contains { $0.id == library }
+      },
+      rejected: { [weak self] error in self?.rejectAuthorization(error) },
+      changed: { [weak self] updated in
+        guard let self else { return }
+        self.favoriteShelf.record(library: library, id: updated.id, saved: updated.favorite == true)
+        self.favoriteChanged(updated, library: library)
+      })
+    favoriteStates.setObject(state, forKey: key)
+    return state
+  }
+
+  private func favoriteChanged(_ item: MusicItem, library: String) {
+    guard metadataIsCurrent else { return }
     if authorizedLibrary == library {
       favoriteTimelineCatalog = MusicTimelineCatalog()
       let reload = windows[category]?.options.favoritesOnly == true
@@ -1375,12 +1426,35 @@ import Observation
         request = UUID()
         loadListing()
       }
-      if !isSearch, artistID == nil, !homeLayout.hidden.contains(.favorites) {
-        loadShelf(.favorites, force: true)
-      }
+      if self === preferenceRoot { updateFavoriteShelf(item) }
     }
-    for child in scopedChildren { child.browser?.favoriteChanged(library: library) }
+    for child in scopedChildren { child.browser?.favoriteChanged(item, library: library) }
   }
+
+  private func updateFavoriteShelf(_ item: MusicItem) {
+    guard !homeLayout.hidden.contains(.favorites) else {
+      dashboardTasks.removeValue(forKey: .favorites)?.cancel()
+      dashboardRequests[.favorites] = nil
+      shelves[.favorites] = nil
+      nextFavoriteOffset = nil
+      return
+    }
+    var state = shelves[.favorites] ?? HomeShelfState()
+    state.items.removeAll { $0.id == item.id }
+    if item.favorite == true {
+      state.items.insert(item, at: 0)
+      favoriteAddition = UUID()
+    }
+    shelves[.favorites] = state
+    if item.favorite == false, state.loaded, !state.loading, state.error == nil,
+      !state.items.isEmpty || nextFavoriteOffset == nil
+    {
+      nextFavoriteOffset = nextFavoriteOffset.map { max(0, $0 - 1) }
+    } else {
+      loadShelf(.favorites, force: true)
+    }
+  }
+
   func loadArtistMetadata(_ artist: MusicItem) async {
     guard ownerIsCurrent(), let service, let libraryID = authorizedLibrary,
       artist.kind == "MusicArtist", artistID == artist.id
@@ -1469,6 +1543,7 @@ import Observation
     retireChildren()
     retireYears()
     retireSearchRecents()
+    favoriteStates = .strongToWeakObjects()
     scope = UUID()
     request = UUID()
     listingTask?.cancel()

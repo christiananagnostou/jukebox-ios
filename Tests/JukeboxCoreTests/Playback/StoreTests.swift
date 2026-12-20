@@ -2572,6 +2572,28 @@ extension StoreTests {
 }
 
 extension StoreTests {
+  func testFavoriteFromPlayerFinishesForTheTappedSongAfterSkipping() async throws {
+    let (store, _) = memoryPlayer()
+    let service = FixtureCatalog(source: URL(string: "https://invented.invalid/audio")!)
+    await store.enterFixture(service: service)
+    let browser = try XCTUnwrap(store.browser)
+    let selection = try await acceptedAlbumSelection(store)
+    store.playSelection(selection)
+    try await wait { store.playing }
+    let first = try XCTUnwrap(store.current)
+    let detail = try XCTUnwrap(store.playerContent(occurrence: first.id))
+    await detail.load()
+    XCTAssertEqual(detail.favoriteValue, false)
+    detail.toggleFavorite()
+    let next = store.queue.entries[1]
+    store.select(next.id)
+    XCTAssertNil(detail.favoriteValue)
+    try await wait { browser.shelves[.favorites]?.items.first?.id == first.track.id }
+    let saved = await service.favorites.snapshot()
+    XCTAssertEqual(saved, [first.track.id: true])
+    XCTAssertEqual(store.current?.id, next.id)
+  }
+
   func testPlayerOptionalDetailLifetimeRejectsReselectionAndKeepsQueueRootAcrossBrowsing()
     async throws
   {

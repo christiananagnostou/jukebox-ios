@@ -2959,6 +2959,142 @@ extension CatalogTests {
       XCTAssertEqual(calls.first?.url?.lastPathComponent, "UserViews")
     }
   }
+  @MainActor func testTwoHeartsShareOneWriterAndReopeningWhileSavingStillLoadsTracks() async throws {
+    let service = AlbumMutationCatalog()
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let first = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    await first.load()
+    first.toggleFavorite()
+    try await waitForDetail { await service.writes.count == 1 }
+    let search = try XCTUnwrap(browser.searchBrowser())
+    let second = try XCTUnwrap(search.detail(.fixtureAlbum))
+    await second.load()
+    XCTAssertFalse(second.tracks.isEmpty)
+    XCTAssertEqual(second.favoriteValue, true)
+    XCTAssertTrue(second.favoritePending)
+    second.toggleFavorite()
+    XCTAssertEqual(first.favoriteValue, false)
+    await service.releaseWrite(1, value: true)
+    try await waitForDetail { await service.writes.count == 2 }
+    await service.releaseWrite(2, value: false)
+    try await waitForDetail { !first.favoritePending && browser.shelves[.favorites]?.loading == false }
+    XCTAssertEqual(second.favoriteValue, false)
+    XCTAssertTrue(browser.shelves[.favorites]?.items.isEmpty == true)
+  }
+
+  @MainActor func testSavingFromSearchThenLeavingImmediatelyStillUpdatesHome() async throws {
+    let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    var search = browser.searchBrowser()
+    var detail = search?.detail(CatalogFixtures.album(24))
+    await detail?.load()
+    let id = try XCTUnwrap(detail?.album.id)
+    XCTAssertEqual(detail?.favoriteValue, false)
+    detail?.toggleFavorite()
+    detail = nil
+    search = nil
+    try await waitForDetail { browser.shelves[.favorites]?.items.first?.id == id }
+    let saved = await service.favorites.snapshot()
+    XCTAssertEqual(saved[id], true)
+  }
+
+  @MainActor func testFavoritesSavedWhileHiddenLoadWithExistingFavoritesWhenShown() async throws {
+    let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
+    var preferences = CatalogBrowsePreferences()
+    var layout = HomeLayout()
+    layout.setVisible(false, section: .favorites)
+    preferences.home = layout
+    let browser = MusicBrowser(service: service, preferences: preferences)
+    await browser.start()
+    let detail = try XCTUnwrap(browser.detail(CatalogFixtures.album(24)))
+    await detail.load()
+    detail.toggleFavorite()
+    try await waitForDetail { !detail.favoritePending }
+    XCTAssertNil(browser.shelves[.favorites])
+    browser.setHomeLayout(HomeLayout(), scope: browser.scope)
+    browser.loadShelf(.favorites)
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    let items = try XCTUnwrap(browser.shelves[.favorites]?.items)
+    XCTAssertEqual(items.first?.id, detail.album.id)
+    XCTAssertTrue(items.contains { $0.id == CatalogFixtures.album(1).id })
+  }
+
+  @MainActor func testRemovingEntireFirstFavoritesPageRevealsRemainingItems() async throws {
+    let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
+    for index in 0..<16 { await service.favorites.set(CatalogFixtures.album(index).id, true) }
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    let first = try XCTUnwrap(browser.shelves[.favorites]?.items)
+    XCTAssertEqual(first.count, FavoriteShelf.limit)
+    for item in first {
+      let detail = try XCTUnwrap(browser.detail(item))
+      await detail.load()
+      detail.toggleFavorite()
+      try await waitForDetail { !detail.favoritePending && browser.shelves[.favorites]?.loading == false }
+    }
+    let remaining = try await service.catalog(CatalogQuery(library: "fixture-music", shelf: .favorites))
+    XCTAssertFalse(remaining.isEmpty)
+    XCTAssertEqual(browser.shelves[.favorites]?.items.map(\.id), remaining.map(\.id))
+  }
+
+  @MainActor func testAlbumAndSongBeyondFirstPageLeadFavoritesAcrossRefreshAndRelaunch() async throws {
+    let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
+    let storage = LibraryStorage()
+    let account = String(repeating: "a", count: 64)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: account, lease: await storage.lease(account: account))
+    for index in 0..<16 { await service.favorites.set(CatalogFixtures.album(index).id, true) }
+    let browser = MusicBrowser(service: service, catalogSnapshot: access)
+    await browser.start()
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    let album = CatalogFixtures.album(34)
+    let track = CatalogFixtures.tracks(album)[1]
+    let added = [album, track]
+    XCTAssertEqual(browser.shelves[.favorites]?.items.count, 12)
+    for target in added {
+      let content = try XCTUnwrap(browser.detail(target))
+      await content.load()
+      XCTAssertEqual(content.favoriteValue, false)
+      content.toggleFavorite()
+      try await waitForDetail { !content.favoritePending && browser.shelves[.favorites]?.loading == false }
+      XCTAssertEqual(content.favoriteValue, true)
+      XCTAssertEqual(browser.shelves[.favorites]?.items.first?.id, target.id)
+    }
+    browser.loadShelf(.favorites, force: true)
+    try await waitForDetail { browser.shelves[.favorites]?.loading == false }
+    let ids = try XCTUnwrap(browser.shelves[.favorites]?.items.map(\.id))
+    XCTAssertEqual(Array(ids.prefix(2)), [track.id, album.id])
+    XCTAssertEqual(Set(ids).count, ids.count)
+    browser.retire()
+    let restored = MusicBrowser(service: service, catalogSnapshot: access)
+    await restored.start()
+    try await waitForDetail { restored.shelves[.favorites]?.loaded == true }
+    XCTAssertEqual(restored.shelves[.favorites]?.items.map(\.id), ids)
+    XCTAssertEqual(restored.nextFavoriteOffset, 12)
+    restored.moreFavorites(after: try XCTUnwrap(ids.last))
+    try await waitForDetail { restored.shelves[.favorites]?.loading == false }
+    let all = try XCTUnwrap(restored.shelves[.favorites]?.items.map(\.id))
+    let server = try await service.catalog(
+      CatalogQuery(library: "fixture-music", offset: 12, shelf: .favorites))
+    XCTAssertTrue(server.contains { !ids.contains($0.id) })
+    XCTAssertEqual(Set(all), Set(ids + server.map(\.id)))
+    XCTAssertEqual(Set(all).count, all.count)
+    XCTAssertNil(restored.nextFavoriteOffset)
+    await service.favorites.set(album.id, false)
+    restored.loadShelf(.favorites, force: true)
+    try await waitForDetail { restored.shelves[.favorites]?.loading == false }
+    XCTAssertFalse(restored.shelves[.favorites]?.items.contains { $0.id == album.id } == true)
+    let removed = try XCTUnwrap(restored.detail(track))
+    await removed.load()
+    removed.toggleFavorite()
+    try await waitForDetail { !removed.favoritePending && restored.shelves[.favorites]?.loading == false }
+    XCTAssertFalse(restored.shelves[.favorites]?.items.contains { $0.id == track.id } == true)
+  }
+
   @MainActor func testFavoriteShelfRefreshRejectsHeldOldReplyWithoutRerollingDiscover() async throws
   {
     let service = AlbumMutationCatalog()

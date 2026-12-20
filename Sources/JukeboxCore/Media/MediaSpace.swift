@@ -26,7 +26,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   var id: Self { self }
 
   func request(in library: MediaLibrary, places: [MediaPlace]) -> MediaQuery? {
-    var query = MediaQuery(library: library, sort: .newest, limit: 12)
+    var query = MediaQuery(library: library, sort: .newest, limit: FavoriteShelf.limit)
     switch self {
     case .local:
       query.ids = places.filter { $0.position > 0 }.prefix(query.limit).map(\.id)
@@ -107,7 +107,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     search = MediaBrowser(section: section, service: service)
     shelves = Dictionary(
       uniqueKeysWithValues: MediaShelf.allCases.map {
-        ($0, MediaBrowser(section: section, service: service))
+        ($0, MediaBrowser(
+          section: section, service: service, favoriteShelf: $0 == .favorites ? FavoriteShelf(access) : nil))
       })
     for feed in feeds { feed.revoked = { [weak self] in self?.revoke() } }
   }
@@ -368,7 +369,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   func homeRows(_ target: MediaShelf) -> [LibraryMedia] {
-    if section == .photos {
+    if section == .photos || target == .favorites {
       guard let query = homeQuery(target), let feed = shelves[target], feed.query == query else {
         return []
       }
@@ -412,6 +413,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       try await service.setMediaMark(mark, item: item, in: library, value: value)
       guard scope == owner else { return }
       changes[mark, default: [:]][item.id] = value
+      if mark == .favorite { shelves[.favorites]?.favoriteChanged(item, saved: value) }
       for feed in feeds + groups.allObjects {
         guard let query = feed.query else { continue }
         if mark == .favorite ? query.favorites : query.playback != .any || query.sort == .recent {

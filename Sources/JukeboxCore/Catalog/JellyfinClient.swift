@@ -823,7 +823,7 @@ extension JellyfinClient: MusicCatalogServing {
   }
   func catalogPage(_ input: CatalogQuery) async throws -> CatalogPage {
     guard input.ids.count <= 40 else { throw ClientError.forbidden }
-    return try await readCatalogPage(input, limit: input.shelf == nil ? 40 : 12)
+    return try await readCatalogPage(input, limit: input.shelf == nil ? 40 : FavoriteShelf.limit)
   }
   private func readCatalogPage(_ input: CatalogQuery, limit: Int) async throws -> CatalogPage {
     guard input.offset >= 0, input.search.count <= 128,

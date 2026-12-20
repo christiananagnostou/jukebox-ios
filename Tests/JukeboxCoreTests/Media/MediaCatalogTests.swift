@@ -563,6 +563,29 @@ import XCTest
     XCTAssertFalse(all.incomplete)
   }
 
+  func testHomeKeepsFavoritesVisibleEvenWhenAlsoFeaturedOrRecentlyAdded() async throws {
+    for section in [MediaSection.movies, .books, .photos] {
+      let catalog = FixtureCatalog(source: URL(fileURLWithPath: "/sample"))
+      let space = MediaSpace(section: section, service: catalog)
+      await space.open()
+      for shelf in space.homeShelves {
+        if let request = space.homeQuery(shelf) { await space.shelves[shelf]?.prepare(request) }
+      }
+      let favorites = try XCTUnwrap(space.shelves[.favorites])
+      let query = try XCTUnwrap(space.homeQuery(.favorites))
+      let item = try XCTUnwrap(space.homeShelves.flatMap { space.homeRows($0) }.first {
+        !space.has(.favorite, on: $0)
+      })
+      await space.toggle(.favorite, on: item)
+      await favorites.prepare(query)
+      XCTAssertEqual(space.homeRows(.favorites).first?.id, item.id)
+      XCTAssertEqual(space.homeRows(.favorites).filter { $0.id == item.id }.count, 1)
+      await space.toggle(.favorite, on: item)
+      await favorites.prepare(query)
+      XCTAssertFalse(space.homeRows(.favorites).contains { $0.id == item.id })
+    }
+  }
+
   func testHomePrioritizesContinueWithoutRepeatingTheSameTitleOnEveryShelf() async throws {
     let catalog = FixtureCatalog(source: URL(fileURLWithPath: "/sample"))
     let space = MediaSpace(section: .books, service: catalog)

@@ -380,7 +380,6 @@ extension FixtureCatalog: MusicCatalogServing {
     if let genre = query.genreID, genre != "fixture-instrumental" || query.category != .albums {
       return []
     }
-    if !query.ids.isEmpty { result = result.filter { query.ids.contains($0.id) } }
     if !query.search.isEmpty {
       result = result.filter {
         ($0.title + " " + $0.artist + " " + $0.album).localizedCaseInsensitiveContains(query.search)
@@ -397,6 +396,7 @@ extension FixtureCatalog: MusicCatalogServing {
       case .artists: break
       }
     }
+    if !query.ids.isEmpty { result = result.filter { query.ids.contains($0.id) } }
     if query.library == "fixture-concerts" {
       let artists = Set(
         (0..<CatalogFixtures.albumCount).map(album)
@@ -464,7 +464,7 @@ extension FixtureCatalog: MusicCatalogServing {
       }
     }
     let start = min(query.offset, result.count)
-    return Array(result[start..<min(start + (query.shelf == nil ? 40 : 12), result.count)])
+    return Array(result[start..<min(start + (query.shelf == nil ? 40 : FavoriteShelf.limit), result.count)])
   }
   func artistDetail(library: String, artist: MusicItem) async throws -> MusicItem {
     if artist.id == CatalogFixtures.guest.id {

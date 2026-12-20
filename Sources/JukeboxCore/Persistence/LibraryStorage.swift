@@ -215,7 +215,8 @@ actor LibraryStorage {
     var failure: Error?
     var paths = [
       queueURL, progressPath(queueURL), try browsePath(account), try searchPath(account),
-      try recentPath(account), try mediaPath(account), try gamePath(account), catalogDirectory,
+      try recentPath(account), try favoritePath(account), try mediaPath(account), try gamePath(account),
+      catalogDirectory,
     ]
     if let folder = try downloadsDirectory(account) { paths.append(folder) }
     for url in paths {
@@ -227,6 +228,26 @@ actor LibraryStorage {
     }
     if let failure { throw failure }
   }
+  private func favoritePath(_ account: String) throws -> URL {
+    try path(account).deletingPathExtension().appendingPathExtension("favorites.json")
+  }
+
+  func favoriteOrder(_ access: CatalogSnapshotAccess) throws -> FavoriteOrder {
+    guard leases[access.account] == access.lease else { throw CancellationError() }
+    guard let data = try boundedData(favoritePath(access.account), maximum: 32_768),
+      let order = try? JSONDecoder().decode(FavoriteOrder.self, from: data),
+      order.entries.allSatisfy({ musicIdentifier($0.library) && musicIdentifier($0.id) })
+    else { return FavoriteOrder() }
+    return order
+  }
+
+  func recordFavorite(_ entry: FavoriteOrder.Entry, saved: Bool, access: CatalogSnapshotAccess) throws {
+    guard musicIdentifier(entry.library), musicIdentifier(entry.id) else { return }
+    var order = try favoriteOrder(access)
+    order.record(entry, saved: saved)
+    try write(order, to: favoritePath(access.account))
+  }
+
   private struct RecentAlbum: Codable {
     let library: String
     let album: String

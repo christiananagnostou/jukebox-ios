@@ -2,7 +2,12 @@ import Foundation
 import Observation
 
 @MainActor @Observable final class AlbumContent {
-  private(set) var album: MusicItem
+  private var item: MusicItem
+  var album: MusicItem {
+    var result = item
+    result.favorite = favorite.confirmed
+    return result
+  }
   private(set) var tracks: [MusicItem] = []
   private(set) var loading = false
   private(set) var error: String?
@@ -12,54 +17,13 @@ import Observation
   private let isCurrent: @MainActor () -> Bool
   private let rejected: @MainActor (ClientError) -> Void
   private var request = UUID()
-  private(set) var favoritePending = false
-  private(set) var favoriteError: String?
-  private var favoriteTarget: Bool?
-  private var favoriteRequest = UUID()
-  private var favoriteRevision: UInt64 = 0
-  private let favoriteChanged: @MainActor () -> Void
-  var favoriteValue: Bool? { isCurrent() ? favoriteTarget ?? album.favorite : nil }
+  private let favorite: MusicFavorite
+  var favoritePending: Bool { favorite.pending }
+  var favoriteError: String? { favorite.error }
+  var favoriteValue: Bool? { isCurrent() ? favorite.value : nil }
   func toggleFavorite() {
-    guard isCurrent(), let current = favoriteTarget ?? album.favorite else { return }
-    favoriteTarget = !current
-    favoriteError = nil
-    guard !favoritePending else { return }
-    favoritePending = true
-    let token = UUID()
-    favoriteRequest = token
-    Task { [weak self] in await self?.writeFavorite(token: token) }
-  }
-  private func writeFavorite(token: UUID) async {
-    while isCurrent(), favoriteRequest == token, let target = favoriteTarget {
-      do {
-        let value = try await service.setFavorite(
-          library: library, item: album, value: target,
-          isCurrent: { [weak self] in
-            self?.isCurrent() == true && self?.favoriteRequest == token
-          })
-        guard isCurrent(), favoriteRequest == token, !Task.isCancelled else { return }
-        album.favorite = value
-        favoriteRevision += 1
-        favoriteChanged()
-        if favoriteTarget == value {
-          favoriteTarget = nil
-          break
-        }
-      } catch {
-        guard isCurrent(), favoriteRequest == token, !Task.isCancelled else { return }
-        if let reason = error as? ClientError, [.unauthorized, .forbidden].contains(reason) {
-          favoriteTarget = nil
-          favoritePending = false
-          rejected(reason)
-          return
-        }
-        if favoriteTarget != target { continue }
-        favoriteTarget = nil
-        favoriteError = "Favorite couldn’t save. Try again."
-        break
-      }
-    }
-    if favoriteRequest == token { favoritePending = false }
+    guard isCurrent() else { return }
+    favorite.toggle(album, library: library, service: service)
   }
   private var acceptedLyrics: MusicLyrics?
   private var lyricAvailability: Bool?
@@ -184,19 +148,19 @@ import Observation
     album: MusicItem, library: String, service: any MusicCatalogServing,
     isCurrent: @escaping @MainActor () -> Bool,
     rejected: @escaping @MainActor (ClientError) -> Void = { _ in },
-    favoriteChanged: @escaping @MainActor () -> Void = {}
+    favorite: MusicFavorite? = nil
   ) {
-    self.favoriteChanged = favoriteChanged
-    self.album = album
+    self.favorite = favorite ?? MusicFavorite(album.favorite, isCurrent: isCurrent, rejected: rejected)
+    self.item = album
     self.library = library
     self.service = service
     self.isCurrent = isCurrent
     self.rejected = rejected
   }
   func load() async {
-    guard !Task.isCancelled, isCurrent(), !loading, !favoritePending else { return }
+    guard !Task.isCancelled, isCurrent(), !loading else { return }
     let token = UUID()
-    let favoriteVersion = favoriteRevision
+    let favoriteVersion = favorite.revision
     request = token
     informationRequest = UUID()
     trackInformation = nil
@@ -230,9 +194,9 @@ import Observation
         page = try await service.albumDetail(library: library, album: album)
       }
       guard request == token, isCurrent(), !Task.isCancelled else { return }
-      var fresh = page.album
-      if favoriteVersion != favoriteRevision { fresh.favorite = album.favorite }
-      album = fresh
+      let fresh = page.album
+      favorite.accept(fresh.favorite, readAt: favoriteVersion)
+      item = fresh
       lyricAvailability = fresh.hasLyrics
       tracks =
         fresh.kind == "Audio" ? [fresh] : page.tracks.map { $0.inheritingArtwork(from: page.album) }

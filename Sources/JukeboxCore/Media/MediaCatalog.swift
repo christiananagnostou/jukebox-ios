@@ -252,9 +252,28 @@ struct PhotoSequence: Sendable {
   @ObservationIgnored private var combined = CombinedPhotoPage()
   private(set) var refreshToken = 0
 
-  init(section: MediaSection, service: any MediaCatalogServing) {
+  private let favoriteShelf: FavoriteShelf?
+
+  init(section: MediaSection, service: any MediaCatalogServing, favoriteShelf: FavoriteShelf? = nil) {
     self.section = section
     self.service = service
+    self.favoriteShelf = favoriteShelf
+  }
+
+  func favoriteChanged(_ item: LibraryMedia, saved: Bool) {
+    guard let favoriteShelf, let library = item.libraryID else { return }
+    favoriteShelf.record(library: library, id: item.id, saved: saved)
+    guard let query, query.favorites else { return }
+    items.removeAll { $0.id == item.id }
+    if saved {
+      var updated = item
+      updated.favorite = true
+      items.insert(updated, at: 0)
+    }
+    if section == .photos {
+      photos = PhotoSequence()
+      photos.append(items)
+    }
   }
 
   func connect(_ target: MediaLibrary?) {
@@ -275,6 +294,7 @@ struct PhotoSequence: Sendable {
   }
 
   func markForRefresh() {
+    generation = UUID()
     needsRefresh = true
     refreshToken &+= 1
   }
@@ -346,8 +366,30 @@ struct PhotoSequence: Sendable {
     if let next = result.next, next <= offset || result.items.isEmpty {
       throw ClientError.invalidResponse
     }
-    if offset == 0 { resetItems() }
-    let additions = result.items.filter { seen.insert($0.id).inserted }
+    var rows = result.items
+    if offset == 0, let favoriteShelf, request.favorites {
+      let roots = request.sources.isEmpty ? [request.library] : request.sources
+      rows = try await favoriteShelf.ordered(
+        rows, libraries: Set(roots.map(\.id)), hasMore: result.next != nil || rows.count > request.limit
+      ) { library, ids in
+        guard let root = roots.first(where: { $0.id == library }) else { return [] }
+        let check = MediaQuery(library: root, favorites: true, ids: ids, limit: ids.count)
+        return try await service.mediaPage(check, offset: 0).items
+      }
+      guard ticket == generation else { return }
+      try Task.checkCancellation()
+    }
+    if offset == 0 {
+      resetItems()
+    } else if favoriteShelf != nil, items.count > offset, let next = result.next,
+      rows.allSatisfy({ seen.contains($0.id) })
+    {
+      combined = cursor
+      nextOffset = next
+      try await fetch(request, offset: next, ticket: ticket)
+      return
+    }
+    let additions = rows.filter { seen.insert($0.id).inserted }
     guard result.next == nil || !additions.isEmpty else { throw ClientError.invalidResponse }
     items.append(contentsOf: additions)
     if section == .photos { photos.append(additions) }

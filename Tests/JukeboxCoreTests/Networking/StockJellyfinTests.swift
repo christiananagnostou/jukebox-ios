@@ -114,6 +114,29 @@
       XCTAssertTrue(sharing.people.allSatisfy { $0.canEdit == nil })
     }
 
+    func testAlbumAndSongFavoritesRoundTripBetweenClients() async throws {
+      let (phone, _) = try await signedIn()
+      let (other, _) = try await signedIn()
+      let library = try await libraryID(phone)
+      let albums = try await phone.catalog(CatalogQuery(library: library))
+      let album = try XCTUnwrap(albums.first)
+      let page = try await phone.albumDetail(library: library, album: album)
+      let song = try XCTUnwrap(page.tracks.first)
+      let ids = [album.id, song.id]
+      let query = CatalogQuery(library: library, shelf: .favorites, ids: ids)
+      for item in [album, song] {
+        _ = try await phone.setFavorite(library: library, item: item, value: true)
+      }
+      let marked = try await other.catalog(query)
+      XCTAssertEqual(Set(marked.map(\.id)), Set(ids))
+      XCTAssertTrue(marked.allSatisfy { $0.favorite == true })
+      for item in [album, song] {
+        _ = try await other.setFavorite(library: library, item: item, value: false)
+      }
+      let removed = try await phone.catalog(query)
+      XCTAssertTrue(removed.isEmpty)
+    }
+
     func testHomeIndexAndFavoritesStayInTheSelectedLibrary() async throws {
       let (client, _) = try await signedIn()
       for section in [MediaSection.movies, .photos, .books] {

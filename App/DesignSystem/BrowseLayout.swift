@@ -31,13 +31,20 @@ extension View {
 }
 
 struct CardShelf<Cards: View>: View {
+  var snapsToCards = false
   @ViewBuilder let cards: () -> Cards
 
   var body: some View {
-    ScrollView(.horizontal) {
-      LazyHStack(alignment: .top, spacing: AppSpacing.group, content: cards)
-        .scrollTargetLayout().pagePadding()
-    }.scrollIndicators(.hidden)
+    let row = LazyHStack(alignment: .top, spacing: AppSpacing.group, content: cards)
+    Group {
+      if snapsToCards {
+        ScrollView(.horizontal) { row.scrollTargetLayout().pagePadding() }
+          .scrollTargetBehavior(.viewAligned)
+      } else {
+        ScrollView(.horizontal) { row.pagePadding() }
+      }
+    }
+    .scrollIndicators(.hidden)
   }
 }
 

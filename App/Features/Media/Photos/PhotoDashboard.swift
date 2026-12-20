@@ -89,7 +89,7 @@ struct PhotoHomeLinks: View {
           + space.libraries.flatMap { tree.children(of: $0.id).prefix(4) }
         let cards = pinned + suggestions.filter { !space.pinnedFolderIDs.contains($0.id) }
         let samples = space.homeRows(.rediscover)
-        CardShelf {
+        CardShelf(snapsToCards: true) {
           ForEach(cards) { folder in
             PhotoFolderLink(space: space, folder: folder) {
               VStack(alignment: .leading, spacing: AppSpacing.compact) {
@@ -107,7 +107,7 @@ struct PhotoHomeLinks: View {
               }.frame(width: folderWidth)
             }
           }
-        }.scrollTargetBehavior(.viewAligned)
+        }
       } else if !space.folderError {
         MediaCardPlaceholders(width: folderWidth, aspect: folderAspect, radius: AppRadius.panel)
       }

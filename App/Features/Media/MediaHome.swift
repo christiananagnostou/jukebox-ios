@@ -180,7 +180,7 @@ private struct MediaHomeShelf: View {
         }
         let rest = rows.dropFirst(featuredShelf ? 1 : 0)
         if !collage && !rest.isEmpty {
-          CardShelf {
+          CardShelf(snapsToCards: true) {
             ForEach(rest) { item in
               MediaItemButton(item: item, space: space, source: feed, open: open) {
                 MediaTile(
@@ -188,7 +188,7 @@ private struct MediaHomeShelf: View {
                   position: space.localPosition(for: item))
               }.frame(width: space.section.shelfWidth(type))
             }
-          }.scrollTargetBehavior(.viewAligned).padding(.top, featuredShelf ? AppSpacing.group : 0)
+          }.padding(.top, featuredShelf ? AppSpacing.group : 0)
         }
       }
     }

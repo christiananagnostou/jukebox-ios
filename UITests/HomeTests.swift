@@ -56,6 +56,7 @@ extension JukeboxUITests {
     XCTAssertTrue(original.waitForExistence(timeout: 8))
     XCTAssertTrue(target.waitForNonExistence(timeout: 5))
     XCTAssertEqual(original.frame.minX, leading, accuracy: 2)
+    capture("home-favorite-removed", app: app)
   }
 
   @MainActor func testHomeFavoritesFiltersTheRegularMusicLibrary() throws {

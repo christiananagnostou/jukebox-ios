@@ -29,9 +29,16 @@ extension JukeboxUITests {
       let button = first.frame
       if large {
         XCTAssertEqual(visibleContent.minY, button.minY, accuracy: 1)
-        let columns = max(1, ((visibleContent.width + 12) / (button.width + 12)).rounded())
-        let lastRow = ceil(9 / columns) - 1
-        let lastCoverBottom = button.minY + lastRow * (button.height + 18) + button.width
+        let columns = max(1, Int((visibleContent.width / max(1, button.width)).rounded()))
+        let next = app.buttons["artist-fixture-artist-\(columns)"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        let secondRow = next.frame
+        XCTAssertEqual(button.minX, secondRow.minX, accuracy: 1)
+        XCTAssertEqual(button.width, secondRow.width, accuracy: 1)
+        let rowStep = secondRow.minY - button.minY
+        XCTAssertGreaterThan(rowStep, button.height)
+        let lastRow = CGFloat((9 - 1) / columns)
+        let lastCoverBottom = button.minY + lastRow * rowStep + button.width
         let captionHeight: CGFloat = 8 + 12
         XCTAssertEqual(visibleContent.maxY, lastCoverBottom + captionHeight, accuracy: 1)
       } else {

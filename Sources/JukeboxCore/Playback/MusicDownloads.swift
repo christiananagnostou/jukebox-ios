@@ -61,6 +61,12 @@ import Observation
     return OfflineCatalog(collections)
   }
 
+  func reconnect(_ service: any OriginalSongDownloading, libraries: Set<String>) {
+    guard !retired, self.service == nil else { return }
+    self.service = service
+    retainLibraries(libraries)
+  }
+
   private func register(_ group: DownloadCollection) {
     var count = 0
     totals[group.id] = group.tracks.count
@@ -495,11 +501,11 @@ struct OfflineQueue {
     playable = value
   }
 
-  func checkpoint(_ current: QueueState) -> QueueState {
+  func checkpoint(_ current: QueueState, playing: Bool = false) -> QueueState {
     guard current.membershipRevision == playable.membershipRevision else { return current }
     var result = saved
     let untouched =
-      playable.current?.id != saved.current?.id
+      !playing && playable.current?.id != saved.current?.id
       && current.index == playable.index && current.position == playable.position
     if !untouched, indices.indices.contains(current.index) {
       result.index = indices[current.index]

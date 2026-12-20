@@ -14,7 +14,6 @@ import XCTest
     await store.enterFixture(service: api)
     let browser = try XCTUnwrap(store.browser)
     await browser.start()
-    store.toggleCatalogLayout()
     store.setCatalogLayout(.list)
     XCTAssertEqual(store.catalogLayout, .list)
     store.setCatalogSelectionFeedback(false)

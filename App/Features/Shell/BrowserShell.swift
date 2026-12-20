@@ -445,20 +445,6 @@ struct BrowserShell: View {
         }.accessibilityIdentifier("home-customize")
       }.sharedBackgroundVisibility(background)
     }
-    if mode == .music, tab == .library, !browser.showingPlaylists, browser.authorizedLibrary != nil {
-      let filtered = browser.options.favoritesOnly
-      ToolbarItem(placement: .topBarTrailing) {
-        Button {
-          guard menuIdentity == context else { return }
-          browser.setFavoritesOnly(!filtered)
-        } label: {
-          MusicUtilityLabel(title: "Favorites", symbol: filtered ? "heart.fill" : "heart")
-        }
-        .accessibilityIdentifier("music-favorites")
-        .accessibilityAddTraits(filtered ? .isSelected : [])
-        .accessibilityHint(filtered ? "Show all music" : "Show favorites only")
-      }.sharedBackgroundVisibility(background)
-    }
     if mode == .music, tab == .library, store.downloads != nil {
       ToolbarItem(placement: .topBarTrailing) {
         Button { if menuIdentity == context { append(.downloads) } } label: {

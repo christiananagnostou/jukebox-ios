@@ -4,7 +4,7 @@ private enum LibraryLayoutChoice: Hashable {
   case catalog(CatalogLayout)
   case timeline
 
-  static let choices = CatalogLayout.allCases.map(Self.catalog) + [.timeline]
+  static let formats = CatalogLayout.allCases.map(Self.catalog)
 
   var title: String {
     switch self {
@@ -26,18 +26,20 @@ private enum LibraryLayoutChoice: Hashable {
 struct LibraryLayoutMenu: View {
   let store: PlayerStore
   let browser: MusicBrowser
+  let supportsTimeline: Bool
 
   var body: some View {
     let current: LibraryLayoutChoice =
-      browser.libraryPresentation == .timeline ? .timeline : .catalog(store.catalogLayout)
+      supportsTimeline && browser.libraryPresentation == .timeline ? .timeline : .catalog(store.catalogLayout)
+    let choices = LibraryLayoutChoice.formats + (supportsTimeline ? [.timeline] : [])
     Menu {
       Section("Library view") {
-        ForEach(LibraryLayoutChoice.choices, id: \.self) { choice in
+        ForEach(choices, id: \.self) { choice in
           Button {
             switch choice {
             case .catalog(let layout):
               store.setCatalogLayout(layout)
-              browser.libraryPresentation = .catalog
+              if supportsTimeline { browser.libraryPresentation = .catalog }
             case .timeline:
               browser.libraryPresentation = .timeline
             }
@@ -46,22 +48,18 @@ struct LibraryLayoutMenu: View {
           }
         }
       }
+      if !browser.showingPlaylists {
+        Section("Preferences") {
+          Toggle(
+            "Selection haptics", systemImage: "hand.tap",
+            isOn: Binding(
+              get: { store.catalogSelectionFeedback }, set: store.setCatalogSelectionFeedback)
+          ).accessibilityIdentifier("browse-selection-feedback")
+        }
+      }
     } label: {
       MusicUtilityLabel(title: "Library view", symbol: current.symbol)
     }.accessibilityLabel("Library view").accessibilityValue(current.title)
       .accessibilityIdentifier("music-layout")
-  }
-}
-
-struct CatalogLayoutButton: View {
-  let store: PlayerStore
-  var body: some View {
-    let choice = LibraryLayoutChoice.catalog(store.catalogLayout)
-    Button {
-      store.toggleCatalogLayout()
-    } label: {
-      MusicUtilityLabel(title: choice.title, symbol: choice.symbol)
-    }.accessibilityLabel("Layout").accessibilityValue(choice.title)
-      .accessibilityHint("Switch between grid and list").accessibilityIdentifier("music-layout")
   }
 }

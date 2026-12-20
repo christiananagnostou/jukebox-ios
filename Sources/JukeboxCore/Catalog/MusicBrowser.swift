@@ -603,6 +603,13 @@ import Observation
     selectOptions(updated)
   }
 
+  func setReleaseYears(_ range: CatalogYearRange) {
+    guard category != .artists else { return }
+    var updated = options
+    updated.years = range
+    selectOptions(updated)
+  }
+
   func selectCategory(_ value: MusicCategory) {
     if isSearch {
       selectSearchCategory(value)

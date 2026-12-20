@@ -46,16 +46,16 @@ struct MusicListView: View {
       }
     }
     .safeAreaBar(edge: .top, spacing: 0) {
-      if artist {
-        browseControls
-      } else {
+      VStack(spacing: 0) {
         LibraryBrowseControls(
-          category: browser.category, showingPlaylists: showingPlaylists,
-          select: { category in
+          category: browser.category, artist: artist, showingPlaylists: showingPlaylists
+        ) { category in
+          if artist, let category {
+            browser.selectCategory(category)
+          } else {
             browser.selectLibraryCategory(category)
-            sheet = nil
           }
-        ) {
+        } utilities: {
           if showingPlaylists {
             Button {
               createPlaylist = true
@@ -63,16 +63,18 @@ struct MusicListView: View {
               MusicUtilityLabel(title: "New playlist", symbol: "plus")
             }
             .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-          } else {
-            filterButton
+          } else if browser.authorizedLibrary != nil {
+            favoriteButton
+            if !showingTimeline || browser.category != .artists { filterButton }
           }
-          if supportsTimeline {
-            LibraryLayoutMenu(store: store, browser: browser)
-          } else {
-            CatalogLayoutButton(store: store)
-          }
+          LibraryLayoutMenu(store: store, browser: browser, supportsTimeline: supportsTimeline)
         }
-      }
+        if !showingPlaylists, browser.authorizedLibrary != nil {
+          ActiveMusicFilters(
+            options: browser.options, category: browser.category, timeline: showingTimeline,
+            show: present, clearYears: { browser.setReleaseYears(.all) })
+        }
+      }.padding(.bottom, 8)
     }
     .background(MusicUI.canvas)
     .navigationTitle(artistTitle ?? "").navigationBarTitleDisplayMode(.inline)
@@ -164,9 +166,7 @@ struct MusicListView: View {
             browser: browser, scope: owner, category: category,
             query: query, revision: revision)
         } else if emptyResults {
-          MusicEmptyState(
-            title: "No \(category.rawValue.lowercased()) yet",
-            systemImage: "magnifyingglass", message: "Try another filter or music library.")
+          emptyCatalog(category: category)
         }
         if artistAlbums {
           ArtistAppearanceSection(store: store, browser: browser, open: openItem, search: search)
@@ -210,32 +210,58 @@ struct MusicListView: View {
       waiting: browser.window.items.isEmpty && (browser.window.loading || browser.loadingLibraries),
       populated: !browser.window.items.isEmpty)
   }
-  private var categories: [MusicCategory] {
-    MusicCategory.allCases.filter { !artist || $0 != .artists }
+
+  private func present(_ screen: MusicBrowseSheet.Screen) {
+    sheet = MusicBrowseSheet(owner: browser.scope, category: browser.category, screen: screen)
   }
-  private var browseControls: some View {
-    HStack(spacing: 4) {
-      MusicCategoryTabs(
-        selection: browser.category, categories: categories, select: browser.selectCategory)
-      Spacer(minLength: 4)
-      filterButton
-      CatalogLayoutButton(store: store)
-    }.buttonStyle(MusicButtonStyle()).musicPagePadding().padding(.vertical, 4)
-      .accessibilityElement(children: .contain).accessibilityIdentifier("music-browse-controls")
-  }
-  private var filterButton: some View {
-    Button {
-      sheet = MusicBrowseSheet(owner: browser.scope, category: browser.category, timeline: showingTimeline)
+
+  private var favoriteButton: some View {
+    let selected = browser.options.favoritesOnly
+    return Button {
+      browser.setFavoritesOnly(!browser.options.favoritesOnly)
     } label: {
-      MusicUtilityLabel(title: showingTimeline ? "Filter" : "Sort & filter", symbol: "slider.horizontal.3")
-        .overlay(alignment: .topTrailing) {
-          if browser.options != CatalogBrowseOptions() {
-            Circle().fill(MusicUI.tint).frame(width: 5, height: 5).padding(5)
-              .allowsHitTesting(false).accessibilityHidden(true)
-          }
-        }
-    }.accessibilityIdentifier("music-sort-filter").accessibilityValue(
-      browser.options.sort.label + (browser.options.favoritesOnly ? ", Favorites" : ", All")
-    ).accessibilityAddTraits(browser.options != CatalogBrowseOptions() ? [.isSelected] : [])
+      MusicUtilityLabel(title: "Favorites", symbol: selected ? "heart.fill" : "heart")
+    }
+    .sensoryFeedback(.selection, trigger: selected) { _, _ in store.catalogSelectionFeedback }
+    .accessibilityIdentifier("music-favorites")
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityHint(selected ? "Turn off the favorites filter" : "Show favorites only")
+  }
+
+  private var filterButton: some View {
+    let options = browser.options
+    let title = showingTimeline ? "Release year"
+      : browser.category == .artists ? "Sort artists" : "Sort and filter"
+    let description = [
+      showingTimeline ? nil : options.sort.title(for: browser.category),
+      options.favoritesOnly ? "Favorites" : "All",
+      browser.category == .artists ? nil : options.years.label,
+    ].compactMap { $0 }.joined(separator: ", ")
+    return Button {
+      present(showingTimeline ? .years : .sort)
+    } label: {
+      MusicUtilityLabel.filter(title, active: !options.years.isAll)
+    }.accessibilityIdentifier("music-sort-filter").accessibilityValue(description)
+  }
+
+  @ViewBuilder private func emptyCatalog(category: MusicCategory) -> some View {
+    let options = browser.options
+    let noun = category.rawValue.lowercased()
+    if !options.years.isAll || options.favoritesOnly {
+      let items = options.favoritesOnly ? "favorite \(noun)" : noun
+      let title = options.years.isAll ? "No \(items)" : "No \(items) in \(options.years.label)"
+      ContentUnavailableView {
+        Label(title, systemImage: options.years.isAll ? "heart" : "calendar")
+      } actions: {
+        Button(options.years.isAll ? "Show all \(noun)" : "Show all years") {
+          if options.years.isAll { browser.setFavoritesOnly(false) }
+          else { browser.setReleaseYears(.all) }
+        }.frame(minHeight: MusicUI.target).accessibilityIdentifier("music-widen-results")
+      }
+    } else {
+      MusicEmptyState(
+        title: "No \(noun) yet", systemImage: "magnifyingglass",
+        message: "Try another music library.")
+    }
   }
 }

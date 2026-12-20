@@ -295,7 +295,7 @@ enum ServerCompatibility {
 
 enum AccountSession {
   case opening
-  case reconnecting(Connection)
+  case reconnecting(Connection, HomeOpening)
   case signedOut(suggested: Connection?)
   case recovery(AccountRecovery)
   case ending(Connection, expired: Bool)

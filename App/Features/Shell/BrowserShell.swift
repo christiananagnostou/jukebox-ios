@@ -148,8 +148,9 @@ struct BrowserShell: View {
               },
               open: open, openPlaylist: { append(.playlist($0, scope: owner)) },
               openGenre: { append(.genre($0, scope: owner)) },
-              openFavorites: {
-                browser.showLibraryFavorites()
+              openShelf: { section in
+                guard tab == .home, browser.scope == owner, browser.authorizedLibrary != nil else { return }
+                browser.showLibraryShelf(section)
                 musicPath = []
                 tab = .library
               },
@@ -187,9 +188,12 @@ struct BrowserShell: View {
             MusicListView(
               store: store, browser: browser, open: open,
               libraryBounds: browseBounds,
-              openPlaylist: { playlist, visibleScope in
+              openCollection: { item, visibleScope in
                 guard tab == .library, browser.scope == visibleScope else { return }
-                append(.playlist(playlist, scope: visibleScope))
+                switch item {
+                case .playlist(let playlist): append(.playlist(playlist, scope: visibleScope))
+                case .genre(let genre): append(.genre(genre, scope: visibleScope))
+                }
               },
               search: { find($0, $1, source: browser, owner: owner) })
           }

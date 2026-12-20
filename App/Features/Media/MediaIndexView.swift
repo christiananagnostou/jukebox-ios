@@ -127,7 +127,7 @@ struct MediaIndexView: View {
   }
 
   private func genres(_ index: MediaIndex) -> some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 194 : 144))]) {
+    LibraryGenreGrid {
       ForEach(index.genres) { genre in
         let query = MediaQuery(library: request.library, genre: genre)
         Group {
@@ -135,23 +135,15 @@ struct MediaIndexView: View {
             Button {
               apply(query)
             } label: {
-              row(genre.name)
+              LibraryGenreLabel(title: genre.name, search: true)
             }
           } else {
-            NavigationLink(value: MediaGroup(title: genre.name, request: query)) { row(genre.name) }
+            NavigationLink(value: MediaGroup(title: genre.name, request: query)) {
+              LibraryGenreLabel(title: genre.name)
+            }
           }
         }.buttonStyle(.plain).accessibilityIdentifier("media-genre-" + genre.id)
       }
     }
-  }
-
-  private func row(_ title: String) -> some View {
-    HStack {
-      Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
-      Spacer()
-      Image(systemName: search ? "magnifyingglass" : "chevron.forward").font(.caption)
-        .foregroundStyle(.secondary)
-    }.padding(.horizontal, 12).frame(minHeight: 48).background(
-      MusicUI.panel, in: .rect(cornerRadius: 12))
   }
 }

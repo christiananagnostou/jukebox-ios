@@ -156,30 +156,39 @@ struct MusicLoadingText: View {
 }
 
 struct OpeningLibrary: View {
+  var layout = HomeLayout()
+  var recentCount = RecentAlbumPhase.homeLimit
+
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 28) {
-        ForEach([HomeSection.recent, .favorites, .playlists]) { section in
-          VStack(alignment: .leading, spacing: 9) {
-            Text(section.title).font(MusicType.section).redacted(reason: .placeholder)
-              .musicPagePadding()
-            HomeShelfSkeleton(section: section)
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 28) {
+          ForEach(layout.visible.prefix(4)) { section in
+            VStack(alignment: .leading, spacing: 9) {
+              HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
+                .redacted(reason: .placeholder)
+              HomeShelfSkeleton(section: section, recentCount: recentCount)
+            }
           }
-        }
-      }.padding(.top, 12)
+        }.padding(.top, 12)
+      }
+      .scrollDisabled(true)
+      .background(MusicUI.canvas)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
+          MusicSkeleton(radius: 12).frame(width: 76, height: 24)
+        }.sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .topBarTrailing) {
+          HStack(spacing: 32) {
+            ForEach(0..<3) { _ in MusicSkeleton(radius: 11).frame(width: 22, height: 22) }
+          }
+        }.sharedBackgroundVisibility(.hidden)
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Opening your music")
+      .accessibilityIdentifier("account-opening")
     }
-    .safeAreaInset(edge: .top, spacing: 0) {
-      HStack(spacing: 12) {
-        MusicSkeleton(radius: 22).frame(width: 98, height: 40)
-        Spacer()
-        ForEach(0..<2) { _ in MusicSkeleton(radius: 22).frame(width: 40, height: 40) }
-      }.musicPagePadding().frame(height: 54)
-    }
-    .scrollDisabled(true)
-    .background(MusicUI.canvas)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Opening your music")
-    .accessibilityIdentifier("account-opening")
   }
 }
 

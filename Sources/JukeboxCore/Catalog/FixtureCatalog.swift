@@ -342,6 +342,11 @@ extension FixtureCatalog: MusicCatalogServing {
         HomeGenre(id: "fixture-instrumental", name: "Instrumental", covers: Array(albums.prefix(4)))
       ]
   }
+  func libraryGenres(library: String, offset: Int) async throws -> MusicGenrePage {
+    guard offset >= 0 else { throw ClientError.forbidden }
+    let items = try await homeGenres(library: library)
+    return MusicGenrePage(items: Array(items.dropFirst(offset)), nextOffset: nil)
+  }
   func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
     if let catalogFailure { throw catalogFailure }
     guard availableLibraryIDs.contains(query.library), query.offset >= 0 else {

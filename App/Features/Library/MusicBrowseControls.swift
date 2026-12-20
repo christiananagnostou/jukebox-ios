@@ -58,7 +58,7 @@ struct MusicBrowseSheetView: View {
 
   private var current: Bool {
     browser.metadataIsCurrent && browser.scope == input.owner && browser.category == input.category
-      && !browser.showingPlaylists
+      && browser.libraryCollection == nil
   }
 
   var body: some View {

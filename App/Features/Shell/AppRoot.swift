@@ -10,8 +10,19 @@ struct AppRoot: View {
   var body: some View {
     Group {
       switch store.session {
-      case .opening, .reconnecting:
-        OpeningLibrary()
+      case .opening:
+        MusicUI.canvas.ignoresSafeArea()
+      case .reconnecting(_, let home):
+        switch home.preferences.mediaMode {
+        case .music:
+          OpeningLibrary(layout: home.preferences.home ?? HomeLayout(), recentCount: home.recentCount())
+        case .collection(let section):
+          MediaPlaceholders(section: section, page: .home, layout: .grid)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(MusicUI.canvas)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Opening your library").accessibilityIdentifier("account-opening")
+        }
       case .ending:
         if store.busy {
           Text("Signing out…").font(MusicType.notice).foregroundStyle(.secondary)

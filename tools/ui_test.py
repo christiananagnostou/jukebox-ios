@@ -35,6 +35,8 @@ OPENING = (
     "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
     "testFavoriteAlbumAppearsFirstOnHomeAndCanBeRemovedThere",
     "testHomeFavoritesFiltersTheRegularMusicLibrary",
+    "testDashboardLoadingCardGeometry",
+    "testHomeShelfRefreshAndLibraryShortcut",
 )
 BROWSE = (
     "testLibraryLoadingReservesSongRowsAndLargeArtistGrid",

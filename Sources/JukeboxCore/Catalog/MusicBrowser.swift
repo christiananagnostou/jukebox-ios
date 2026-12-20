@@ -171,7 +171,15 @@ import Observation
     }
   }
   private(set) var recentPhase = RecentAlbumPhase.unread
-  private(set) var recentAlbums: [MusicItem] = []
+  @ObservationIgnored var openingHome: HomeOpening?
+  var recentPlaceholderCount: Int {
+    if recentPhase == .unread, let openingHome {
+      return openingHome.recentCount(in: libraryID)
+    }
+    return recentPhase.placeholderCount ?? recentAlbums.count
+  }
+  private(set) var recentHistory: [MusicItem] = []
+  var recentAlbums: ArraySlice<MusicItem> { recentHistory.prefix(RecentAlbumPhase.homeLimit) }
   @ObservationIgnored private var recentRequest = UUID()
   private(set) var shelves: [CatalogShelf: HomeShelfState<MusicItem>] = [:]
   private(set) var homeGenres = HomeShelfState<HomeGenre>(loading: false)
@@ -188,7 +196,10 @@ import Observation
   private(set) var favoriteTimelineCatalog = MusicTimelineCatalog()
   enum LibraryPresentation { case catalog, timeline }
   var libraryPresentation = LibraryPresentation.catalog
-  private(set) var showingPlaylists = false
+  enum LibraryCollection: String, CaseIterable {
+    case playlists = "Playlists", recent = "Recent", genres = "Genres"
+  }
+  private(set) var libraryCollection: LibraryCollection?
   var timelineFavoritesOnly: Bool { options.favoritesOnly }
   var activeTimeline: MusicTimelineCatalog {
     timelineFavoritesOnly ? favoriteTimelineCatalog : timelineCatalog
@@ -538,30 +549,35 @@ import Observation
     loadListing()
     if !isSearch { loadDashboard() }
   }
-  func selectLibraryCategory(_ value: MusicCategory?) {
+  func selectCollection(_ value: LibraryCollection) {
     guard self === preferenceRoot, metadataIsCurrent else { return }
-    showingPlaylists = value == nil
-    if let value { selectCategory(value) }
+    libraryCollection = value
   }
 
-  func showLibraryFavorites() {
+  func showLibraryShelf(_ shelf: HomeSection) {
     guard self === preferenceRoot, metadataIsCurrent, authorizedLibrary != nil else { return }
-    let items = shelves[.favorites]?.items ?? []
-    let songsOnly = !items.isEmpty && items.allSatisfy { $0.kind == "Audio" }
     libraryPresentation = .catalog
-    selectLibraryCategory(songsOnly ? .songs : .albums)
-    setFavoritesOnly(true, allYears: true)
+    switch shelf {
+    case .recent: selectCollection(.recent)
+    case .playlists: selectCollection(.playlists)
+    case .genres: selectCollection(.genres)
+    case .artists: showCatalog(.artists, favoritesOnly: false)
+    case .discover: showCatalog(.albums, favoritesOnly: false)
+    case .favorites:
+      let items = shelves[.favorites]?.items ?? []
+      let songsOnly = !items.isEmpty && items.allSatisfy { $0.kind == "Audio" }
+      showCatalog(songsOnly ? .songs : .albums, favoritesOnly: true)
+    }
   }
 
-  func setFavoritesOnly(_ enabled: Bool, allYears: Bool = false) {
+  func setFavoritesOnly(_ enabled: Bool) {
     var updated = options
     updated.favoritesOnly = enabled
-    if allYears { updated.years = .all }
     selectOptions(updated)
   }
 
   func resetBrowseOptions() {
-    guard metadataIsCurrent, !showingPlaylists else { return }
+    guard metadataIsCurrent, libraryCollection == nil else { return }
     selectOptions(CatalogBrowseOptions())
   }
 
@@ -577,13 +593,24 @@ import Observation
       selectSearchCategory(value)
       return
     }
-    guard value != category else { return }
-    listingTask?.cancel()
-    request = UUID()
-    category = value
-    if value == .artists, yearsLoading { retireYears() }
-    for key in windows.keys { windows[key]?.loading = false }
-    loadListing()
+    showCatalog(value)
+  }
+  private func showCatalog(_ value: MusicCategory, favoritesOnly: Bool? = nil) {
+    guard metadataIsCurrent else { return }
+    libraryCollection = nil
+    let changed = value != category
+    if changed {
+      listingTask?.cancel()
+      request = UUID()
+      category = value
+      if value == .artists, yearsLoading { retireYears() }
+      for key in windows.keys { windows[key]?.loading = false }
+    }
+    if let favoritesOnly, options.favoritesOnly != favoritesOnly || !options.years.isAll {
+      selectOptions(CatalogBrowseOptions(sort: options.sort, favoritesOnly: favoritesOnly))
+    } else if changed {
+      loadListing()
+    }
   }
   func updateSearchText(_ value: String) {
     guard searchText != value else { return }
@@ -885,18 +912,20 @@ import Observation
       return
     }
     guard !ids.isEmpty else {
-      recentAlbums = []
+      recentHistory = []
       recentPhase = .ready
       return
     }
-    recentPhase = .fetching(min(6, Set(ids.prefix(24)).count))
+    var seen = Set<String>()
+    let ordered = ids.prefix(RecentAlbumPhase.historyLimit).filter { seen.insert($0).inserted }
+    recentPhase = .fetching(min(RecentAlbumPhase.homeLimit, ordered.count))
     do {
       let rows = try await service.catalog(
-        CatalogQuery(library: libraryID, ids: Array(ids.prefix(24))))
+        CatalogQuery(library: libraryID, ids: ordered))
       guard scope == expectedScope, recentRequest == token, ownerIsCurrent(), !Task.isCancelled
       else { return }
       let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-      recentAlbums = Array(ids.compactMap { byID[$0] }.prefix(6))
+      recentHistory = ordered.compactMap { byID[$0] }
       recentPhase = .ready
     } catch {
       guard scope == expectedScope, recentRequest == token, ownerIsCurrent(), !Task.isCancelled
@@ -905,6 +934,29 @@ import Observation
       recentPhase = .failed
     }
   }
+  func refreshHomeShelf(_ section: HomeSection, scope owner: UUID) async -> Bool {
+    guard owner == scope, metadataIsCurrent, authorizedLibrary != nil, !Task.isCancelled else { return false }
+    let success: Bool
+    switch section {
+    case .playlists:
+      await loadPlaylistIndex(scope: owner, refresh: true)
+      success = playlistIndex.error == nil && playlistIndex.items != nil
+    case .genres:
+      if !homeGenres.loading { loadGenres(force: true) }
+      let ticket = genreRequest
+      await genreTask?.value
+      success = ticket == genreRequest && homeGenres.loaded && homeGenres.error == nil
+    case .artists, .discover, .favorites:
+      guard let shelf = section.catalogShelf else { return false }
+      if shelves[shelf]?.loading != true { loadShelf(shelf, force: true) }
+      let ticket = dashboardRequests[shelf]
+      await dashboardTasks[shelf]?.value
+      success = ticket == dashboardRequests[shelf] && shelves[shelf]?.loaded == true && shelves[shelf]?.error == nil
+    case .recent: return false
+    }
+    return success && owner == scope && metadataIsCurrent && !Task.isCancelled
+  }
+
   func loadDashboard(force: Bool = false) {
     for shelf in CatalogShelf.allCases
     where !homeLayout.hidden.contains(shelf.section) && (shelf != .artists || shelves[shelf] != nil)
@@ -1007,14 +1059,25 @@ import Observation
       }
     }
   }
+  func libraryGenres(offset: Int, scope owner: UUID) async throws -> MusicGenrePage {
+    try await genrePage(offset: offset, scope: owner) { service, library in
+      try await service.libraryGenres(library: library, offset: offset)
+    }
+  }
   func genreAlbums(_ genre: HomeGenre, offset: Int, scope owner: UUID) async throws -> CatalogPage {
+    try await genrePage(offset: offset, scope: owner) { service, library in
+      try await service.catalogPage(CatalogQuery(library: library, offset: offset, genreID: genre.id))
+    }
+  }
+  private func genrePage<Page: Sendable>(
+    offset: Int, scope owner: UUID,
+    load: @MainActor (any MusicCatalogServing, String) async throws -> Page
+  ) async throws -> Page {
     guard let service, let library = authorizedLibrary,
-      metadataIsCurrent(scope: owner, library: library),
-      offset >= 0
+      metadataIsCurrent(scope: owner, library: library), !Task.isCancelled, offset >= 0
     else { throw CancellationError() }
     do {
-      let page = try await service.catalogPage(
-        CatalogQuery(library: library, offset: offset, genreID: genre.id))
+      let page = try await load(service, library)
       guard metadataIsCurrent(scope: owner, library: library), !Task.isCancelled else {
         throw CancellationError()
       }
@@ -1526,7 +1589,7 @@ import Observation
     favoriteTimelineCatalog = MusicTimelineCatalog()
     favoriteAddition = nil
     libraryPresentation = .catalog
-    showingPlaylists = false
+    libraryCollection = nil
     appearanceRequest = UUID()
     appearancesLoading = false
     appearancePage = nil
@@ -1546,7 +1609,7 @@ import Observation
     windows = [:]
     shelves = [:]
     recentRequest = UUID()
-    recentAlbums = []
+    recentHistory = []
     recentPhase = .unread
     acceptedArtistMetadata = nil
   }

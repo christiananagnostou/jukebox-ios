@@ -384,6 +384,10 @@ struct CatalogPage: Sendable {
   let rawCount: Int
   var playedIDs: Set<String> = []
 }
+struct MusicGenrePage: Sendable {
+  let items: [HomeGenre]
+  let nextOffset: Int?
+}
 struct CatalogQuery: Equatable, Sendable {
   let library: String
   var category: MusicCategory = .albums
@@ -440,6 +444,7 @@ protocol MusicCatalogServing: Sendable {
   func musicLibraries(refresh: Bool) async throws -> [MusicLibrary]
   func catalogYears(library: String) async throws -> CatalogYearFacet
   func homeGenres(library: String) async throws -> [HomeGenre]
+  func libraryGenres(library: String, offset: Int) async throws -> MusicGenrePage
   func catalog(_ query: CatalogQuery) async throws -> [MusicItem]
   func catalogPage(_ query: CatalogQuery) async throws -> CatalogPage
   func albumTracks(library: String, album: String) async throws -> [MusicItem]
@@ -472,6 +477,9 @@ struct MusicAlbumPage: Sendable {
 extension MusicCatalogServing {
   func endSession() async throws {}
   func homeGenres(library: String) async throws -> [HomeGenre] { throw ClientError.unavailable }
+  func libraryGenres(library: String, offset: Int) async throws -> MusicGenrePage {
+    throw ClientError.unavailable
+  }
   func playlists(
     library: String, isCurrent: @escaping @MainActor @Sendable () -> Bool,
     onUpdate: PlaylistUpdate? = nil

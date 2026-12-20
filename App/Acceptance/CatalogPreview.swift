@@ -148,7 +148,6 @@
   }
   #Preview("Album download — The quiet hours") { AlbumDownloadPreview() }
   private struct CatalogPreview: View {
-    var opening = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
@@ -156,7 +155,7 @@
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
     var body: some View {
       AppRoot(store: store, fixture: fixture).task {
-        if !opening { await store.enterFixture(service: fixture) }
+        await store.enterFixture(service: fixture)
       }
     }
   }
@@ -171,7 +170,7 @@
       let origin = store.playbackOrigin(library: store.browser?.authorizedLibrary)
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          HomeShelfHeading(section: .recent, loading: false, enabled: false) {}
+          HomeShelfHeading(section: .recent, loading: false, enabled: false, action: {})
           HomeRecentGrid {
             ForEach([3, 7], id: \.self) { index in
               let album = CatalogFixtures.album(index)
@@ -180,7 +179,7 @@
               }
             }
           }
-          HomeShelfHeading(section: .playlists, loading: false, enabled: false) {}
+          HomeShelfHeading(section: .playlists, loading: false, enabled: false, action: {})
           ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 12) {
               ForEach(stacks, id: \.title) { stack in
@@ -250,16 +249,17 @@
     }
   }
   #Preview("Home — reconnecting to a saved library") {
-    CatalogPreview(opening: true)
+    OpeningLibrary()
   }
-  #Preview("Home — reconnecting with large type") {
-    CatalogPreview(opening: true)
+  #Preview("Home — loading with two recent albums") { OpeningLibrary(recentCount: 2) }
+  #Preview("Home — empty history, large type and RTL") {
+    OpeningLibrary(recentCount: 0)
       .environment(\.dynamicTypeSize, .accessibility3)
       .environment(\.layoutDirection, .rightToLeft)
       .preferredColorScheme(.dark)
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
-  #Preview("Home — Favorites shortcut, large type and RTL") {
+  #Preview("Home — shelf shortcuts, large type and RTL") {
     CatalogPreview()
       .environment(\.dynamicTypeSize, .accessibility2)
       .environment(\.layoutDirection, .rightToLeft)
@@ -267,6 +267,7 @@
   }
   private struct LibraryFilterPreview: View {
     var favoritesOnly = false
+    var shelf: HomeSection?
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
@@ -276,7 +277,7 @@
           if let browser = store.browser {
             MusicListView(
               store: store, browser: browser, open: { _, _ in },
-              libraryBounds: canvas.frame(in: .global), openPlaylist: { _, _ in }, search: { _, _ in })
+              libraryBounds: canvas.frame(in: .global), openCollection: { _, _ in }, search: { _, _ in })
           }
         }
       }.tint(MusicUI.tint).task {
@@ -290,11 +291,26 @@
           CatalogBrowseOptions(
             sort: .recentlyAdded, favoritesOnly: favoritesOnly,
             years: CatalogYearRange(lower: 1990, upper: 1999)!))
+        if let shelf {
+          if shelf == .recent {
+            let ids = (0..<12).map { CatalogFixtures.album($0).id }
+            await browser.loadRecentAlbums(ids, scope: browser.scope)
+          }
+          browser.showLibraryShelf(shelf)
+        }
       }
     }
   }
   #Preview("Music Library — nineties, recently added") {
     LibraryFilterPreview().preferredColorScheme(.dark)
+  }
+  #Preview("Music Library — all recent albums from Home") {
+    LibraryFilterPreview(shelf: .recent).preferredColorScheme(.dark)
+  }
+  #Preview("Music Library — genre index from Home, large RTL") {
+    LibraryFilterPreview(shelf: .genres)
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
   }
   #Preview("Music Library — reset year, favorites and order") {
     LibraryFilterPreview(favoritesOnly: true).preferredColorScheme(.dark)
@@ -679,7 +695,7 @@
       VStack(alignment: .leading, spacing: 28) {
         ForEach(HomeLayout().visible) { section in
           VStack(alignment: .leading, spacing: 9) {
-            HomeShelfHeading(section: section, loading: true, enabled: false) {}
+            HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
             HomeShelfSkeleton(section: section)
           }
         }

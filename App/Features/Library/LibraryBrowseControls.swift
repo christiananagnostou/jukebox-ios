@@ -1,23 +1,43 @@
 import SwiftUI
 
 struct LibraryBrowseControls<Utilities: View>: View {
-  let category: MusicCategory
+  let browser: MusicBrowser
   let artist: Bool
-  let showingPlaylists: Bool
-  let select: (MusicCategory?) -> Void
   @ViewBuilder let utilities: Utilities
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-  private var choices: [MusicCategory?] {
-    artist ? [.albums, .songs] : [.albums, .artists, .songs, nil]
+  private enum Choice: Hashable {
+    case category(MusicCategory)
+    case collection(MusicBrowser.LibraryCollection)
+
+    var title: String {
+      switch self {
+      case .category(let category): category.rawValue
+      case .collection(let collection): collection.rawValue
+      }
+    }
+  }
+
+  private var choices: [Choice] {
+    if artist { return [.category(.albums), .category(.songs)] }
+    return MusicCategory.allCases.map(Choice.category)
+      + MusicBrowser.LibraryCollection.allCases.map(Choice.collection)
+  }
+
+  private var selection: Choice {
+    browser.libraryCollection.map(Choice.collection) ?? .category(browser.category)
   }
 
   var body: some View {
     HStack(spacing: 7) {
       LibraryCategoryTabs(
-        choices: choices, selection: showingPlaylists ? nil : category, idPrefix: "music-category-",
-        title: { $0?.rawValue ?? "Playlists" }, select: select
-      ).accessibilityElement(children: .contain).accessibilityLabel("Browse music")
+        choices: choices, selection: selection, idPrefix: "music-category-", title: \.title
+      ) { choice in
+        switch choice {
+        case .category(let category): browser.selectCategory(category)
+        case .collection(let collection): browser.selectCollection(collection)
+        }
+      }.accessibilityElement(children: .contain).accessibilityLabel("Browse music")
         .accessibilityIdentifier("music-category-tabs")
       LibraryControlGroup { utilities }
     }

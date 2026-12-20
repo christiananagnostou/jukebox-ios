@@ -381,13 +381,24 @@ actor LibraryStorage {
     !value.isEmpty && value.count <= 128
       && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
   }
+  func homeOpening(account: String) -> HomeOpening {
+    let preferences = (try? catalogPreferences(account: account)) ?? CatalogBrowsePreferences()
+    var counts: [String: Int] = [:]
+    if preferences.mediaMode == .music, preferences.home?.hidden.contains(.recent) != true {
+      for row in (try? recentRows(account: account)) ?? []
+      where musicIdentifier(row.library) && musicIdentifier(row.album) {
+        counts[row.library, default: 0] += 1
+      }
+    }
+    return HomeOpening(preferences: preferences, recentCounts: counts)
+  }
   func recentAlbums(account: String, library: String) throws -> [String] {
     guard musicIdentifier(library) else { return [] }
     var seen = Set<String>()
     return Array(
       try recentRows(account: account).filter {
         $0.library == library && musicIdentifier($0.album) && seen.insert($0.album).inserted
-      }.prefix(24).map(\.album))
+      }.prefix(RecentAlbumPhase.historyLimit).map(\.album))
   }
   func acceptRecentAlbum(
     account: String, lease: UUID, library: String, album: String,
@@ -414,7 +425,7 @@ actor LibraryStorage {
     var counts: [String: Int] = [:]
     rows = rows.filter { row in
       counts[row.library, default: 0] += 1
-      return counts[row.library, default: 0] <= 24
+      return counts[row.library, default: 0] <= RecentAlbumPhase.historyLimit
     }
     while try JSONEncoder().encode(rows).count > 32_768 { rows.removeLast() }
     let retained = Set(rows.map { $0.library + "/" + $0.album })

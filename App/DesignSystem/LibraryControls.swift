@@ -1,5 +1,32 @@
 import SwiftUI
 
+struct LibraryGenreGrid<Content: View>: View {
+  var layout: CatalogLayout = .grid
+  @ViewBuilder let content: () -> Content
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let minimum: CGFloat = type.isAccessibilitySize ? 194 : 144
+    let column = GridItem(layout == .list ? .flexible() : .adaptive(minimum: minimum))
+    LazyVGrid(columns: [column], content: content)
+  }
+}
+
+struct LibraryGenreLabel: View {
+  let title: String
+  var search = false
+
+  var body: some View {
+    HStack {
+      Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+      Spacer()
+      Image(systemName: search ? "magnifyingglass" : "chevron.forward").font(.caption)
+        .foregroundStyle(.secondary)
+    }.padding(.horizontal, 12).frame(minHeight: 48).background(
+      MusicUI.panel, in: .rect(cornerRadius: 12))
+  }
+}
+
 struct LibraryCategoryTabs<Choice: Hashable>: View {
   let choices: [Choice]
   let selection: Choice

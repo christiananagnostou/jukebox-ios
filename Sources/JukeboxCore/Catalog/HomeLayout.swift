@@ -1,13 +1,60 @@
 import Foundation
 
+struct HomeOpening: Sendable {
+  let preferences: CatalogBrowsePreferences
+  let recentCounts: [String: Int]
+
+  func recentCount(in library: String? = nil) -> Int {
+    let count = library.map { recentCounts[$0, default: 0] } ?? recentCounts.values.max() ?? 0
+    return min(RecentAlbumPhase.homeLimit, count)
+  }
+}
+
+enum ShelfPull: Equatable, Sendable {
+  case idle, tracking, pulling, armed, refreshing, refreshed
+
+  enum Distance: Equatable, Sendable {
+    case inside, beyond, threshold
+
+    init(_ overshoot: CGFloat) {
+      if !overshoot.isFinite || overshoot < 14 { self = .inside }
+      else if overshoot < 56 { self = .beyond }
+      else { self = .threshold }
+    }
+  }
+
+  mutating func begin() {
+    if self != .refreshing { self = .tracking }
+  }
+
+  mutating func drag(_ distance: Distance) {
+    switch self {
+    case .tracking, .pulling, .armed:
+      switch distance {
+      case .inside: self = .tracking
+      case .beyond: self = .pulling
+      case .threshold: self = .armed
+      }
+    default: break
+    }
+  }
+
+  mutating func release() {
+    if self != .refreshing { self = self == .armed ? .refreshing : .idle }
+  }
+}
+
 enum RecentAlbumPhase: Equatable, Sendable {
+  static let homeLimit = 6
+  static let historyLimit = 24
+
   case unread
   case fetching(Int)
   case ready, failed
 
   var placeholderCount: Int? {
     switch self {
-    case .unread: 6
+    case .unread: Self.homeLimit
     case .fetching(let count): count
     case .ready, .failed: nil
     }
@@ -17,6 +64,7 @@ enum RecentAlbumPhase: Equatable, Sendable {
 enum HomeSection: String, CaseIterable, Identifiable, Sendable {
   case recent, favorites, playlists, discover, artists, genres
   var id: Self { self }
+  var catalogShelf: CatalogShelf? { CatalogShelf.allCases.first { $0.section == self } }
   var title: String {
     switch self {
     case .recent: "Recently played"

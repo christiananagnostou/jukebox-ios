@@ -24,7 +24,18 @@ struct HomeScrollRestoration: ViewModifier {
   let section: HomeSection?
   let isCurrent: () -> Bool
   var favoriteAddition: UUID?
+  var refresh: (() async -> Bool)?
   @State private var position = ScrollPosition()
+  @State private var pull = ShelfPull.idle
+  @Environment(\.layoutDirection) private var direction
+  @Environment(\.selectionHapticsEnabled) private var haptics
+
+  private func distance(_ bounds: ScrollGeometry) -> ShelfPull.Distance {
+    let leading = bounds.contentOffset.x + bounds.contentInsets.leading
+    let extent = max(0, bounds.contentSize.width + bounds.contentInsets.leading
+      + bounds.contentInsets.trailing - bounds.containerSize.width)
+    return .init(direction == .rightToLeft ? -leading : leading - extent)
+  }
 
   func body(content: Content) -> some View {
     content.scrollPosition($position)
@@ -48,6 +59,15 @@ struct HomeScrollRestoration: ViewModifier {
       }
       .onScrollPhaseChange { old, new, change in
         if new == .interacting { positions.permitsColdReveal = false }
+        if refresh != nil {
+          if new == .interacting {
+            pull.begin()
+            pull.drag(distance(change.geometry))
+          } else if old == .interacting {
+            pull.drag(distance(change.geometry))
+            pull.release()
+          }
+        }
         guard new == .idle, old != .tracking, isCurrent() else { return }
         let geometry = change.geometry
         let distance =
@@ -56,6 +76,44 @@ struct HomeScrollRestoration: ViewModifier {
           : geometry.contentOffset.x + geometry.contentInsets.leading
         if distance.isFinite { positions.offsets[section] = max(0, distance) }
       }
+      .onScrollGeometryChange(for: ShelfPull.Distance.self) { geometry in
+        refresh == nil ? .inside : distance(geometry)
+      } action: { _, value in
+        pull.drag(value)
+      }
+      .overlay(alignment: .trailing) { ShelfPullHint(state: pull) }
+      .sensoryFeedback(.selection, trigger: pull) { old, next in
+        haptics && next == .armed && old != .armed
+      }
+      .accessibilityValue(pull == .refreshed ? "Refreshed" : "")
+      .task(id: pull == .refreshing) {
+        guard pull == .refreshing, let refresh else { return }
+        let completed = await refresh()
+        guard !Task.isCancelled else { return }
+        pull = completed ? .refreshed : .idle
+      }
+      .onDisappear { pull = .idle }
+  }
+}
+
+struct ShelfPullHint: View {
+  let state: ShelfPull
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    if state != .idle && state != .tracking {
+      let complete = state == .refreshed
+      Image(systemName: complete ? "checkmark" : "arrow.clockwise")
+        .font(.body.weight(.semibold))
+        .contentTransition(.identity)
+        .rotationEffect(.degrees(!reduceMotion && state == .pulling ? -75 : 0))
+        .frame(width: 34, height: 34)
+        .background(.regularMaterial, in: .circle)
+        .opacity(complete ? 0 : (state == .pulling ? 0.55 : 1))
+        .padding(.trailing, 10)
+        .animation(complete ? AppMotion.feedback.delay(0.55) : AppMotion.feedback, value: state)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
   }
 }
 
@@ -76,29 +134,32 @@ struct HomeTile<Artwork: View>: View {
 
   var body: some View {
     Button(action: action) {
-      VStack(alignment: .leading, spacing: 9) {
-        artwork().fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
-        if let subtitle {
-          AlbumCardLabels(title: title, artist: subtitle)
-        } else {
-          Text(title).font(MusicType.control).lineLimit(1, reservesSpace: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-      }.contentShape(.rect)
+      HomeTileLabel(title: title, subtitle: subtitle, artwork: artwork)
     }.buttonStyle(HomeTileStyle()).accessibilityLabel(actionLabel)
       .accessibilityValue(subtitle ?? "")
   }
 }
 
-extension HomeSection {
-  var catalogShelf: CatalogShelf? {
-    switch self {
-    case .artists: .artists
-    case .discover: .discover
-    case .favorites: .favorites
-    default: nil
-    }
+private struct HomeTileLabel<Artwork: View>: View {
+  let title: String
+  let subtitle: String?
+  var context: MusicTextContext = .browsing
+  @ViewBuilder let artwork: () -> Artwork
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      artwork().fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+      if let subtitle {
+        AlbumCardLabels(title: title, artist: subtitle, context: context)
+      } else {
+        Text(title).font(MusicType.control).lineLimit(1, reservesSpace: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }.contentShape(.rect)
   }
+}
+
+extension HomeSection {
   var cardWidth: CGFloat {
     switch self {
     case .playlists, .genres: 119
@@ -151,52 +212,55 @@ struct HomeShelfHeading: View {
   let section: HomeSection
   let loading: Bool
   let enabled: Bool
+  var refresh: (() -> Void)?
   let action: () -> Void
 
-  private var title: some View {
-    Text(section.title).font(MusicType.section)
+  @ViewBuilder private var refreshButton: some View {
+    if let refresh, !loading, enabled {
+      Button("Refresh " + section.title, systemImage: "arrow.clockwise", action: refresh)
+    }
   }
 
   var body: some View {
-    Group {
-      if section == .favorites {
-        Button(action: action) {
-          HStack {
-            title
-            Spacer()
-            Image(systemName: "chevron.forward")
-              .font(.body.weight(.semibold)).foregroundStyle(.secondary)
-          }
-          .frame(minHeight: MusicUI.target).contentShape(.rect)
-        }
-        .buttonStyle(.plain).disabled(!enabled)
-        .accessibilityLabel("View all favorites")
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("home-heading-favorites")
-      } else {
-        HStack {
-          title.accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("home-heading-" + section.rawValue)
-            .accessibilityValue(loading ? "Loading" : "")
-          Spacer()
-          if [.discover, .artists, .genres].contains(section) {
-            Button(action: action) {
-              Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
-            }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(!enabled)
-              .accessibilityLabel("Refresh " + section.title)
-          }
-        }
+    Button(action: action) {
+      HStack {
+        Text(section.title).font(MusicType.section)
+          .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        Spacer()
+        Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+          .foregroundStyle(.secondary)
       }
-    }.musicPagePadding()
+      .frame(minHeight: MusicUI.target).contentShape(.rect)
+    }
+    .buttonStyle(.plain).disabled(!enabled)
+    .contextMenu { refreshButton }
+    .accessibilityLabel(section == .favorites ? "View all favorites" : section.title)
+    .accessibilityAddTraits(.isHeader)
+    .accessibilityIdentifier("home-heading-" + section.rawValue)
+    .accessibilityValue(loading ? "Loading" : "")
+    .accessibilityActions { refreshButton }
+    .musicPagePadding()
+  }
+}
+
+struct HomeShelfNote: View {
+  static let recent = HomeShelfNote(text: "Albums you play on this iPhone appear here.")
+  let text: String
+
+  var body: some View {
+    Text(text).font(MusicType.notice).foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true).musicPagePadding()
   }
 }
 
 struct HomeShelfSkeleton: View {
   let section: HomeSection
-  var recentCount = 6
+  var recentCount = RecentAlbumPhase.homeLimit
 
   var body: some View {
-    if section == .recent {
+    if section == .recent && recentCount == 0 {
+      HomeShelfNote.recent.redacted(reason: .placeholder)
+    } else if section == .recent {
       HomeRecentGrid {
         ForEach(0..<recentCount, id: \.self) { _ in
           RecentAlbumTileLabel(title: "", placeholder: true) { MusicSkeleton(radius: 0) }
@@ -207,20 +271,17 @@ struct HomeShelfSkeleton: View {
     } else {
       MusicCardShelf {
         ForEach(0..<3) { _ in
-          VStack(alignment: .leading, spacing: 9) {
+          HomeTileLabel(
+            title: "Collection", subtitle: section == .playlists ? "Songs" : nil, context: .inactive
+          ) {
             if section == .artists {
               MusicSkeleton(radius: 100).aspectRatio(1, contentMode: .fit)
             } else {
               CollectionSleeves(count: 3) { _ in MusicSkeleton(radius: 6) }
             }
-            if section == .playlists {
-              AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
-                .redacted(reason: .placeholder)
-            } else {
-              Text("Collection").font(MusicType.control).lineLimit(1, reservesSpace: true)
-                .redacted(reason: .placeholder)
-            }
-          }.frame(width: section.cardWidth, alignment: .leading)
+          }
+          .redacted(reason: .placeholder)
+          .frame(width: section.cardWidth, alignment: .leading)
         }
       }.accessibilityHidden(true)
     }

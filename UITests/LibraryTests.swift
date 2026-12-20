@@ -222,9 +222,9 @@ extension JukeboxUITests {
     let app = launchFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     XCTAssertFalse(app.navigationBars.staticTexts["Dashboard"].exists)
-    let heading = app.staticTexts["Discover"]
+    let heading = app.buttons["home-heading-discover"]
     let defaultHeadingHeight = heading.frame.height
-    XCTAssertLessThanOrEqual(defaultHeadingHeight, 24)
+    XCTAssertEqual(defaultHeadingHeight, 44, accuracy: 1)
     let library = app.buttons["music-library-picker"]
     XCTAssertTrue(
       app.descendants(matching: .any).matching(identifier: "music-library-picker").firstMatch.exists
@@ -240,9 +240,9 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
-    XCTAssertTrue(app.staticTexts["Discover"].waitForExistence(timeout: 3))
+    XCTAssertTrue(heading.waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["home-heading-favorites"].waitForExistence(timeout: 3))
-    XCTAssertTrue(app.staticTexts["Discover"].isHittable)
+    XCTAssertTrue(heading.isHittable)
     XCTAssertFalse(app.staticTexts["Recently added"].exists)
     capture("home-live-root", app: app)
     openSearch(app)
@@ -285,7 +285,8 @@ extension JukeboxUITests {
     ]
     app.launch()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    XCTAssertGreaterThan(app.staticTexts["Discover"].frame.height, defaultHeadingHeight * 1.5)
+    XCTAssertGreaterThanOrEqual(heading.frame.height, defaultHeadingHeight)
+    XCTAssertLessThanOrEqual(heading.frame.maxY, app.scrollViews["home-rail-discover"].frame.minY)
     capture("home-accessibility-growth", app: app)
     app.tabBars.buttons["Library"].tap()
     let categoryStrip = app.descendants(matching: .any).matching(

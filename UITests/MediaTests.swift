@@ -210,7 +210,7 @@ extension JukeboxUITests {
     XCTAssertTrue(hasValue("Pinned", in: pin))
     edgeBack(app, returningTo: coast)
     edgeBack(app, returningTo: trips)
-    app.buttons["photo-tab-years"].tap()
+    app.buttons["photo-tab-Years"].tap()
     let year = app.buttons["media-year-1998"]
     XCTAssertTrue(year.waitForExistence(timeout: 5))
     year.tap()
@@ -261,7 +261,7 @@ extension JukeboxUITests {
     XCTAssertTrue(photo.waitForExistence(timeout: 5))
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
     let screen = app.frame
-    for name in ["all", "folders", "years"] {
+    for name in ["All", "Folders", "Years"] {
       let tab = app.buttons["photo-tab-" + name]
       let bounds = tab.frame
       XCTAssertTrue(tab.isHittable && screen.contains(bounds))
@@ -359,7 +359,7 @@ extension JukeboxUITests {
     XCTAssertTrue(photo.isHittable)
     XCTAssertEqual(photo.frame.midY, row.midY, accuracy: 2)
     XCTAssertEqual(app.buttons["media-layout"].value as? String, "List")
-    app.buttons["photo-tab-folders"].tap()
+    app.buttons["photo-tab-Folders"].tap()
     let trips = app.buttons["media-folder-trips"]
     XCTAssertTrue(trips.waitForExistence(timeout: 5))
     trips.tap()
@@ -589,6 +589,51 @@ extension JukeboxUITests {
     XCTAssertFalse(title.exists)
   }
 
+  @MainActor func testMediaFiltersAndSortResetWithoutChangingLayout() throws {
+    continueAfterFailure = false
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    openCollection("Movies", app: app)
+    app.tabBars.buttons["Library"].tap()
+    chooseMediaLayout("List", in: app)
+    let favorite = app.buttons["media-favorites"]
+    let options = app.buttons["media-options"]
+    let layout = app.buttons["media-layout"]
+    let reset = app.buttons["library-reset"]
+    let excluded = app.buttons["media-item-tide"]
+    XCTAssertTrue(excluded.waitForExistence(timeout: 5))
+    XCTAssertEqual(favorite.frame.midY, options.frame.midY, accuracy: 2)
+    XCTAssertEqual(options.frame.midY, layout.frame.midY, accuracy: 2)
+    XCTAssertGreaterThanOrEqual(favorite.frame.width, 44)
+    XCTAssertFalse(reset.exists)
+    favorite.tap()
+    XCTAssertTrue(favorite.isSelected)
+    XCTAssertTrue(excluded.waitForNonExistence(timeout: 5))
+    XCTAssertFalse(reset.exists)
+    options.tap()
+    let genre = app.buttons["media-filter-genre"]
+    XCTAssertTrue(genre.waitForExistence(timeout: 5))
+    capture("movie-filter-options", app: app)
+    genre.tap()
+    let drama = app.buttons["media-filter-genre-Drama"]
+    XCTAssertTrue(drama.waitForExistence(timeout: 6))
+    drama.tap()
+    let order = app.buttons["media-sort-released"]
+    XCTAssertTrue(order.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    order.tap()
+    XCTAssertTrue(app.buttons["media-sort-summary"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["media-genre-filter"].exists)
+    XCTAssertTrue(app.buttons["media-item-alps"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["media-item-island"].exists)
+    capture("movie-filtered-list", app: app)
+    reset.tap()
+    XCTAssertTrue(excluded.waitForExistence(timeout: 5))
+    XCTAssertFalse(favorite.isSelected)
+    XCTAssertFalse(app.buttons["media-sort-summary"].exists)
+    XCTAssertFalse(app.buttons["media-genre-filter"].exists)
+    XCTAssertFalse(reset.exists)
+    XCTAssertEqual(layout.value as? String, "List")
+  }
+
   @MainActor func testMediaOverviewNarrowsLibraryAndChangesFavorite() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: false)
     openCollection("Movies", app: app)
@@ -676,6 +721,11 @@ extension JukeboxUITests {
       app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Drift Circuit"))
         .firstMatch.waitForExistence(timeout: 4))
     XCTAssertFalse(game.exists)
+    let chip = app.buttons["games-format-filter"]
+    XCTAssertTrue(chip.waitForExistence(timeout: 4))
+    app.buttons["library-reset"].tap()
+    XCTAssertTrue(chip.waitForNonExistence(timeout: 4))
+    XCTAssertEqual(app.buttons["media-layout"].value as? String, "List")
     app.tabBars.buttons["Search"].tap()
     XCTAssertTrue(game.waitForExistence(timeout: 5))
     XCTAssertEqual(field.value as? String, "cloud")

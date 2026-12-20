@@ -2,6 +2,7 @@ import SwiftUI
 
 enum ShellSheet: Hashable, Identifiable {
   case details(Connection)
+  case settings(Connection)
   case quickConnect(Connection)
   case desktop(Connection)
   case homeEditor(UUID)
@@ -234,6 +235,11 @@ struct BrowserShell: View {
           || store.connections.contains(where: { $0.id == account.id })
         {
           ConnectionDetails(store: store, connection: account)
+        }
+      case .settings(let account):
+        if store.active?.id == account.id {
+          @Bindable var profile = browser
+          AccountSettings(username: account.username, haptics: $profile.selectionHapticsEnabled)
         }
       case .quickConnect(let account):
         if store.active?.id == account.id { QuickConnectApproval(store: store, account: account) }

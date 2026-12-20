@@ -258,14 +258,22 @@ extension JukeboxUITests {
     let name = app.textFields["playlist-name"]
     XCTAssertTrue(name.waitForExistence(timeout: 5))
     XCTAssertEqual(name.value as? String, "Morning rotation (Editable copy)")
-    app.buttons["Cancel"].tap()
+    let cancel = app.buttons["Cancel"]
+    let create = app.buttons["playlist-create-save"]
+    XCTAssertEqual(create.label, "Create copy")
+    for button in [cancel, create] {
+      XCTAssertTrue(button.isHittable)
+      XCTAssertLessThanOrEqual(button.frame.width, button.frame.height + 8)
+    }
+    capture("playlist-copy-toolbar", app: app)
+    cancel.tap()
     XCTAssertTrue(actions.waitForExistence(timeout: 5))
     actions.tap()
     app.buttons["Edit playlist"].tap()
     let copy = app.buttons["playlist-readonly-copy"]
     XCTAssertTrue(copy.waitForExistence(timeout: 5))
     copy.tap()
-    app.buttons["playlist-create-save"].tap()
+    create.tap()
     XCTAssertTrue(
       heading.wait(for: \.label, toEqual: "Morning rotation (Editable copy)", timeout: 10))
     XCTAssertTrue(rows[2].waitForExistence(timeout: 5))
@@ -280,9 +288,17 @@ extension JukeboxUITests {
     XCTAssertEqual(visibility.value as? String, "0")
     app.navigationBars["Sharing"].buttons["BackButton"].tap()
     app.buttons["playlist-edit-order"].tap()
+    let orderBar = app.navigationBars["Song order"]
+    let edit = orderBar.buttons["Edit"]
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    edit.tap()
+    let done = orderBar.buttons["Done"]
+    XCTAssertTrue(done.waitForExistence(timeout: 5))
+    done.tap()
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
     app.buttons["playlist-entry-3"].tap()
     app.buttons["Move up"].firstMatch.tap()
-    app.navigationBars["Song order"].buttons["BackButton"].tap()
+    orderBar.buttons["BackButton"].tap()
     app.buttons["playlist-editor-done"].tap()
     XCTAssertTrue(rows[2].waitForExistence(timeout: 5))
     XCTAssertTrue(rows[1].wait(for: \.label, toEqual: original[2], timeout: 5))

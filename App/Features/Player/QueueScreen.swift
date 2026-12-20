@@ -178,8 +178,7 @@ struct QueueScreen: View {
       }
     }
     ToolbarItem(placement: .primaryAction) {
-      EditButton().font(MusicType.control).frame(minWidth: 44, minHeight: 44)
-        .buttonStyle(MusicButtonStyle())
+      EditButton().buttonStyle(SongOrderButtonStyle())
         .disabled(store.hasRemainingQueue || !query.isEmpty || contents.entries.isEmpty)
     }.sharedBackgroundVisibility(.hidden)
   }

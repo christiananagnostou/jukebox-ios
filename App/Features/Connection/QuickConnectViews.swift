@@ -146,8 +146,11 @@ struct QuickConnectApproval: View {
         }
       }
       .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { dismiss() }.disabled(submitting)
+        ToolbarItem(placement: .topBarTrailing) {
+          let approved = phase == .approved
+          Button(approved ? "Done" : "Close", systemImage: approved ? "checkmark" : "xmark") {
+            dismiss()
+          }.labelStyle(.iconOnly).disabled(submitting)
         }
       }
     }

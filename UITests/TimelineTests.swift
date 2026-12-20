@@ -22,7 +22,7 @@ extension JukeboxUITests {
       control.tap()
       XCTAssertTrue(menu.waitForExistence(timeout: 5))
       XCTAssertEqual(
-        menu.buttons.allElementsBoundByIndex.map(\.label).filter { $0 != "Selection haptics" },
+        menu.buttons.allElementsBoundByIndex.map(\.label),
         ["Grid", "List", "Timeline"])
       menu.buttons["Timeline"].tap()
       XCTAssertTrue(rail.waitForExistence(timeout: 5))

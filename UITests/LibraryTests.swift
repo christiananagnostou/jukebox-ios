@@ -440,11 +440,6 @@ extension JukeboxUITests {
     chooseBrowseLayout(app, "List")
     let heart = app.buttons["music-favorites"]
     if heart.isSelected { heart.tap() }
-    let feedback = app.buttons["Selection haptics"]
-    app.buttons["music-layout"].tap()
-    XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-    let initialFeedback = feedback.isSelected
-    feedback.tap()
     app.buttons["music-sort-filter"].tap()
     showYearChoices(app)
     let sheet = app.scrollViews["music-year-sheet"]
@@ -479,7 +474,7 @@ extension JukeboxUITests {
     app.buttons["close-browse-sheet"].tap()
     let chip = app.buttons["music-year-filter"]
     XCTAssertEqual(chip.value as? String, "1998")
-    XCTAssertGreaterThanOrEqual(app.buttons["music-year-clear"].frame.width, 44)
+    XCTAssertGreaterThanOrEqual(app.buttons["music-year-filter-clear"].frame.width, 44)
     heart.tap()
     XCTAssertEqual(chip.value as? String, "1998", "Favorites must preserve the year")
     heart.tap()
@@ -576,16 +571,25 @@ extension JukeboxUITests {
     XCTAssertEqual(caption.label, "1700")
     app.buttons["close-browse-sheet"].tap()
     XCTAssertTrue(app.buttons["Open Soft geometry · Volume 16"].waitForExistence(timeout: 5))
-    app.buttons["music-layout"].tap()
-    XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-    XCTAssertEqual(feedback.isSelected, !initialFeedback)
-    feedback.tap()
     chip.tap()
     XCTAssertEqual(caption.label, "1700")
     capture("music-release-years-wide-exact", app: app, screen: true)
     app.buttons["close-browse-sheet"].tap()
-    app.buttons["music-year-clear"].tap()
+    let reset = app.buttons["library-reset"]
+    XCTAssertTrue(reset.isHittable)
+    XCTAssertGreaterThanOrEqual(reset.frame.width, 44)
+    app.buttons["music-sort-filter"].tap()
+    app.buttons["browse-sort-year"].tap()
+    let order = app.buttons["music-sort-summary"]
+    XCTAssertTrue(order.waitForExistence(timeout: 5))
+    heart.tap()
+    XCTAssertTrue(heart.isSelected)
+    reset.tap()
     XCTAssertTrue(chip.waitForNonExistence(timeout: 4))
+    XCTAssertFalse(reset.exists)
+    XCTAssertFalse(order.exists)
+    XCTAssertFalse(heart.isSelected)
+    XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
   }
 }

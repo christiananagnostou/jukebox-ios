@@ -466,20 +466,30 @@ actor LibraryStorage {
     let data = try handle.read(upToCount: maximum + 1) ?? Data()
     return data.count <= maximum ? data : nil
   }
-  func catalogDevicePreferences() throws -> CatalogDevicePreferences {
-    let url = directory.appendingPathComponent("music-layout.json")
-    guard let data = try boundedData(url, maximum: 128) else { return .init() }
-    if let value = try? JSONDecoder().decode(CatalogDevicePreferences.self, from: data) {
-      return value
+  private var layoutURL: URL { directory.appendingPathComponent("music-layout.json") }
+  func catalogLayout(migratingFeedbackFor account: String? = nil) throws -> CatalogLayout {
+    guard let data = try boundedData(layoutURL, maximum: 128) else { return .grid }
+    let decoder = JSONDecoder()
+    if let layout = try? decoder.decode(CatalogLayout.self, from: data) { return layout }
+
+    struct LegacyPreferences: Decodable {
+      let layout: CatalogLayout
+      let selectionFeedback: Bool
     }
-    if let layout = try? JSONDecoder().decode(CatalogLayout.self, from: data) {
-      return CatalogDevicePreferences(layout: layout)
+    guard let old = try? decoder.decode(LegacyPreferences.self, from: data) else { return .grid }
+    if !old.selectionFeedback, let account, leases[account] == nil {
+      var preferences = try catalogPreferences(account: account)
+      if preferences.selectionHaptics == nil {
+        preferences.selectionHaptics = false
+        try writeCatalogPreferences(preferences, account: account)
+      }
     }
-    return .init()
+    try write(old.layout, to: layoutURL)
+    return old.layout
   }
-  func saveCatalogDevicePreferences(_ value: CatalogDevicePreferences, revision: UInt64) throws {
+  func saveCatalogLayout(_ layout: CatalogLayout, revision: UInt64) throws {
     guard revision > devicePreferenceRevision else { return }
-    try write(value, to: directory.appendingPathComponent("music-layout.json"))
+    try write(layout, to: layoutURL)
     devicePreferenceRevision = revision
   }
   private func browsePath(_ account: String) throws -> URL {
@@ -498,9 +508,13 @@ actor LibraryStorage {
     guard leases[account] == lease,
       browseRevisions[account].map({ revision > $0 }) ?? true
     else { return }
-    guard try JSONEncoder().encode(value).count <= 8192 else { throw ClientError.invalidResponse }
-    try write(value, to: browsePath(account))
+    try writeCatalogPreferences(value, account: account)
     browseRevisions[account] = revision
+  }
+  private func writeCatalogPreferences(_ value: CatalogBrowsePreferences, account: String) throws {
+    let data = try JSONEncoder().encode(value)
+    guard data.count <= 8192 else { throw ClientError.invalidResponse }
+    try writeData(data, to: browsePath(account))
   }
   private func catalogDirectory(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("playlists")

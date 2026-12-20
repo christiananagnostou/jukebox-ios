@@ -121,7 +121,8 @@ struct GameHandoff: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Close", systemImage: "xmark") { dismiss() }.accessibilityIdentifier("game-close")
+          Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+            .accessibilityIdentifier("game-close")
         }
       }
     }

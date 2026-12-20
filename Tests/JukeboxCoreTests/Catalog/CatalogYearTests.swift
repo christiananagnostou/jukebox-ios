@@ -196,20 +196,18 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertFalse(facet.decades.contains(1980...1989))
     XCTAssertTrue(try CatalogYearFacet([]).decades.isEmpty)
   }
-  func testDeviceFeedbackPreferenceMigratesLayoutAndRejectsStaleCombinedWrites() async throws {
+  func testDeviceLayoutReadsPreviousFormatAndRejectsStaleWrites() async throws {
     let root = temporaryFixtureURL()
     let store = try LibraryStorage(directory: root)
     try JSONEncoder().encode(CatalogLayout.list).write(
       to: root.appendingPathComponent("music-layout.json"))
-    let migrated = try await store.catalogDevicePreferences()
-    XCTAssertEqual(migrated, CatalogDevicePreferences(layout: .list, selectionFeedback: true))
-    try await store.saveCatalogDevicePreferences(
-      .init(layout: .grid, selectionFeedback: false), revision: 12)
-    try await store.saveCatalogDevicePreferences(
-      .init(layout: .list, selectionFeedback: true), revision: 11)
+    let migrated = try await store.catalogLayout()
+    XCTAssertEqual(migrated, .list)
+    try await store.saveCatalogLayout(.grid, revision: 12)
+    try await store.saveCatalogLayout(.list, revision: 11)
     let reopened = try LibraryStorage(directory: root)
-    let restored = try await reopened.catalogDevicePreferences()
-    XCTAssertEqual(restored, .init(layout: .grid, selectionFeedback: false))
+    let restored = try await reopened.catalogLayout()
+    XCTAssertEqual(restored, .grid)
     XCTAssertLessThanOrEqual(
       try Data(contentsOf: root.appendingPathComponent("music-layout.json")).count, 128)
   }
@@ -526,6 +524,27 @@ final class CatalogYearTests: XCTestCase {
     let roots = try await api.musicLibraries(refresh: false)
     XCTAssertEqual(roots.map(\.id), ["other"])
   }
+  @MainActor func testResetClearsVisibleBrowseChoicesInOneWriteAndKeepsOtherPreferences() async throws {
+    let browser = MusicBrowser(service: YearCatalog())
+    await browser.start()
+    browser.selectionHapticsEnabled = false
+    browser.selectCategory(.songs)
+    browser.selectOptions(.init(sort: .album))
+    browser.selectCategory(.albums)
+    let years = try XCTUnwrap(CatalogYearRange(lower: 1990, upper: 1999))
+    browser.selectOptions(.init(sort: .year, favoritesOnly: true, years: years))
+    var saves = [CatalogBrowsePreferences]()
+    browser.preferencesChanged = { saves.append($0) }
+    browser.resetBrowseOptions()
+    browser.resetBrowseOptions()
+    XCTAssertEqual(saves.count, 1)
+    let saved = try XCTUnwrap(saves.first)
+    XCTAssertEqual(saved.options(for: .albums), CatalogBrowseOptions())
+    XCTAssertEqual(saved.options(for: .songs), CatalogBrowseOptions(sort: .album))
+    XCTAssertFalse(browser.selectionHapticsEnabled)
+    XCTAssertEqual(browser.category, .albums)
+  }
+
   @MainActor func testChangingReleaseYearsPreservesFavoritesAndEachCategoryOrder() async throws {
     let service = YearCatalog()
     let browser = MusicBrowser(service: service)

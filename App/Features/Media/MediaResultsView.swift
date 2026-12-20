@@ -1,5 +1,29 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Movies — favorite dramas by release date") {
+    @Previewable @State var model = MediaSpace(
+      section: .movies, service: FixtureCatalog(
+        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
+    @Previewable @FocusState var focused: Bool
+    @Bindable var space = model
+    NavigationStack {
+      if let request = space.request(for: .library) {
+        MediaResultsView(
+          space: space, browser: space.library, page: .library, request: request,
+          artwork: MediaArtwork(service: space.service), layout: $space.layout,
+          anchor: $space.libraryAnchor, focused: $focused, open: { _ in })
+      }
+    }.tint(MusicUI.tint).task {
+      await space.open()
+      guard let library = space.selected else { return }
+      space.configure(MediaQuery(
+        library: library, sort: .released, favorites: true, genre: .init(id: "Drama", name: "Drama")),
+        on: .library)
+    }
+  }
+#endif
+
 struct MediaLoad: Equatable {
   let request: MediaQuery
   let refresh: Int
@@ -15,6 +39,8 @@ struct MediaResultsView: View {
   @Binding var anchor: String?
   let focused: FocusState<Bool>.Binding
   let open: (LibraryMedia) -> Void
+  @State private var pinched = false
+  @State private var showingOptions = false
 
   private var discovering: Bool {
     page == .search && request.text.isEmpty && !request.filtered
@@ -52,12 +78,18 @@ struct MediaResultsView: View {
     .simultaneousGesture(
       MagnifyGesture(minimumScaleDelta: 0.15)
         .onEnded { value in
-          if value.magnification > 1.15 { layout = .grid }
-          if value.magnification < 0.85 { layout = .wall }
+          if layout == .wall && value.magnification > 1.15 {
+            layout = .grid
+          } else if layout == .grid && value.magnification < 0.85 {
+            layout = .wall
+          } else {
+            return
+          }
+          pinched.toggle()
         },
       isEnabled: !showingIndex && (layout == .grid || layout == .wall)
     )
-    .sensoryFeedback(.selection, trigger: layout)
+    .selectionHaptic(trigger: pinched)
     .scrollPosition(id: showingIndex ? .constant(nil) : $anchor, anchor: .top)
     .scrollDismissesKeyboard(.interactively)
     .scrollEdgeEffectStyle(.soft, for: .vertical)
@@ -75,108 +107,92 @@ struct MediaResultsView: View {
   }
 
   private var header: some View {
-    VStack(spacing: 6) {
+    VStack(spacing: 0) {
       if page == .search {
         MediaSearchField(
           title: "Search \(section.rawValue.lowercased())", text: $space.searchText,
-          focused: focused)
+          focused: focused
+        ).musicPagePadding()
       }
-      if !discovering {
-        HStack(spacing: 8) {
-          if photoLibrary {
-            photoTabs
-          } else if page == .library {
-            MediaLibraryName(space: space, title: "Library")
-          } else {
-            Text("Results").font(.headline)
-          }
-          if !photoLibrary, !showingIndex, browser.query == request, let total = browser.total, total > 0 {
-            Text(total.formatted()).font(.subheadline).changingCount(total).foregroundStyle(.secondary)
-              .lineLimit(1)
-          }
-          Spacer(minLength: 0)
-          if !photoLibrary || !showingIndex {
-            HStack(spacing: 0) {
-              if layout != .index, page == .library { options }
-              MediaLayoutControl(layout: $layout, section: section,
-                allowsIndex: page == .library && !photoLibrary)
-            }.modifier(BrowseControlGlass())
-          }
-        }.frame(minHeight: 44)
+      if !discovering { controls }
+      if !showingIndex && (request.hasFacetFilters || changedOrder) { filterBar }
+    }.padding(.bottom, 8)
+      .sheet(isPresented: $showingOptions) {
+        MediaSortSheet(
+          space: space, request: request, reset: request.filtered || changedOrder ? { reset() } : nil)
       }
-      if request.filtered && !showingIndex {
-        ScrollView(.horizontal) {
-          HStack(spacing: 6) {
-            if let year = request.year { chip(String(year)) { $0.year = nil } }
-            if let genre = request.genre { chip(genre.name) { $0.genre = nil } }
-            if let kind = request.kind { chip(kind.plural) { $0.kind = nil } }
-            if request.favorites { chip("Favorites") { $0.favorites = false } }
-            if request.playback != .any { chip(request.playback.rawValue) { $0.playback = .any } }
-          }
-        }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
-      }
-    }.musicPagePadding().padding(.bottom, 8)
   }
 
-  private var photoTabs: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: 2) { photoChoices }
-      VStack(alignment: .leading, spacing: 0) { photoChoices }
-    }.accessibilityElement(children: .contain)
-      .accessibilityLabel("Browse photos")
-  }
-
-  private var photoChoices: some View {
-    ForEach(PhotoTab.allCases) { tab in
-      Button { space.photoTab = tab } label: {
-        MusicChoiceLabel(title: tab.rawValue, selected: tab == space.photoTab)
-      }.buttonStyle(MusicButtonStyle(radius: 8))
-        .accessibilityIdentifier("photo-tab-" + tab.rawValue.lowercased())
-        .accessibilityAddTraits(tab == space.photoTab ? .isSelected : [])
-    }
-  }
-
-  private func chip(_ name: String, change: @escaping (inout MediaQuery) -> Void) -> some View {
-    Button {
-      update(change)
-    } label: {
-      HStack(spacing: 6) {
-        Text(name)
-        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-      }.font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(minHeight: 44)
-        .modifier(BrowseControlGlass())
-    }.buttonStyle(.plain).accessibilityLabel("Remove \(name) filter")
-  }
-
-  private var options: some View {
-    Menu {
-      Menu("Sort by", systemImage: "arrow.up.arrow.down") {
-        Picker("Sort by", selection: binding(\.sort)) {
-          ForEach(section.sortOptions, id: \.self) { sort in
-            Text(section == .photos && sort == .released ? "Date taken" : sort.rawValue).tag(sort)
+  private var controls: some View {
+    HStack(spacing: 7) {
+      if photoLibrary {
+        LibraryCategoryTabs(
+          choices: PhotoTab.allCases, selection: space.photoTab, idPrefix: "photo-tab-",
+          title: \.rawValue
+        ) { space.photoTab = $0 }
+        .accessibilityElement(children: .contain).accessibilityLabel("Browse photos")
+      } else {
+        if page == .library {
+          MediaLibraryName(space: space, title: "Library")
+        } else {
+          Text("Results").font(.headline)
+        }
+        if !showingIndex, browser.query == request, let total = browser.total, total > 0 {
+          Text(total.formatted()).font(.subheadline).changingCount(total).foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 0)
+      }
+      if !photoLibrary || !showingIndex {
+        LibraryControlGroup {
+          if !showingIndex, page == .library {
+            LibraryFavoriteToggle(selected: request.favorites, identifier: "media-favorites") {
+              update { $0.favorites.toggle() }
+            }
+            LibraryFilterButton(
+              active: request.hasFacetFilters, title: "Sort and filter",
+              value: request.summary, identifier: "media-options"
+            ) { showingOptions = true }
           }
-        }.pickerStyle(.inline)
+          MediaLayoutControl(
+            layout: $layout, section: section, allowsIndex: page == .library && !photoLibrary)
+        }
       }
-      Toggle("Favorites only", systemImage: "heart", isOn: binding(\.favorites))
-      if section.kinds.count > 1 {
-        Picker("Type", selection: binding(\.kind)) {
-          Text("All types").tag(LibraryMedia.Kind?.none)
-          ForEach(section.kinds, id: \.self) { kind in
-            Label(kind.plural, systemImage: kind.symbol).tag(Optional(kind))
-          }
-        }.pickerStyle(.inline)
+    }.padding(.horizontal, 12).padding(.vertical, 4)
+  }
+
+  private var filterBar: some View {
+    LibraryFilterBar(reset: reset) {
+      if let year = request.year {
+        chip(String(year), "Year", "media-year-filter") { $0.year = nil }
       }
-      if section == .movies || request.kind == .audioBook || request.kind == .video {
-        Picker("Playback", selection: binding(\.playback)) {
-          ForEach(MediaQuery.Playback.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }.pickerStyle(.inline)
+      if let genre = request.genre {
+        chip(genre.name, "Genre", "media-genre-filter") { $0.genre = nil }
       }
-      if request.filtered {
-        Button("Clear filters", systemImage: "xmark") { clearFilters() }
+      if let kind = request.kind {
+        chip(kind.plural, "Type", "media-type-filter") { $0.kind = nil }
       }
-    } label: {
-      MusicUtilityLabel.filter("Sort and filter", active: request.filtered)
-    }.accessibilityIdentifier("media-options")
+      if request.playback != .any {
+        chip(request.playback.rawValue, "Playback", "media-playback-filter") { $0.playback = .any }
+      }
+      if changedOrder {
+        LibrarySortSummary(title: request.sort.title(for: section), identifier: "media-sort-summary") {
+          showingOptions = true
+        }
+      }
+    }.musicPagePadding()
+  }
+
+  private func chip(
+    _ value: String, _ label: String, _ identifier: String, remove: @escaping (inout MediaQuery) -> Void
+  ) -> some View {
+    LibraryFilterChip(
+      title: value, label: label, identifier: identifier,
+      edit: page == .library ? { showingOptions = true } : nil, remove: { update(remove) })
+  }
+
+  private var changedOrder: Bool {
+    page == .library && request.sort != section.defaultSort(on: page)
   }
 
   @ViewBuilder private var results: some View {
@@ -204,7 +220,7 @@ struct MediaResultsView: View {
         ContentUnavailableView {
           Label("No matches", systemImage: "line.3.horizontal.decrease")
         } actions: {
-          Button("Clear filters") { clearFilters() }
+          Button("Reset filters and sort", systemImage: "arrow.counterclockwise", action: reset)
         }
       } else if page == .search {
         if section == .photos {
@@ -219,30 +235,12 @@ struct MediaResultsView: View {
     }
   }
 
-  private func clearFilters() {
-    space.configure(MediaQuery(library: request.library, sort: request.sort), on: page)
+  private func reset() {
+    update { $0 = $0.resettingFilters(on: page) }
   }
 
   private func update(_ change: (inout MediaQuery) -> Void) {
-    var query = request
-    change(&query)
-    if query.kind != request.kind { query.playback = .any }
-    space.configure(query, on: page)
-  }
-
-  private func binding<Value>(_ key: WritableKeyPath<MediaQuery, Value>) -> Binding<Value> {
-    Binding(get: { request[keyPath: key] }, set: { value in update { $0[keyPath: key] = value } })
-  }
-}
-
-extension MediaSection {
-  var sortOptions: [MediaQuery.Sort] {
-    switch self {
-    case .movies: [.title, .newest, .released, .rating, .time, .recent]
-    case .photos: [.newest, .title, .released]
-    case .books: [.title, .newest, .released, .rating]
-    case .games: []
-    }
+    space.editFilters(in: request.library, on: page, change)
   }
 }
 
@@ -264,17 +262,10 @@ struct MediaLayoutControl: View {
   var allowsIndex = true
 
   var body: some View {
-    Menu {
-      Section("Library view") {
-        ForEach(MediaLayout.allCases.filter { allowsIndex || $0 != .index }, id: \.self) { option in
-          Button(title(option), systemImage: option == layout ? "checkmark" : symbol(option)) {
-            layout = option
-          }
-        }
-      }
-    } label: {
-      MusicUtilityLabel(title: "Change layout", symbol: symbol(layout))
-    }.accessibilityLabel("Change layout").accessibilityValue(title(layout))
+    LibraryLayoutPicker(
+      selection: layout, choices: MediaLayout.allCases.filter { allowsIndex || $0 != .index },
+      title: title, symbol: symbol
+    ) { layout = $0 }
       .accessibilityIdentifier("media-layout")
   }
 

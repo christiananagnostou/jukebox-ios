@@ -2,11 +2,6 @@ import Foundation
 
 enum CatalogLayout: String, Codable, CaseIterable, Sendable { case grid, list }
 
-struct CatalogDevicePreferences: Equatable, Codable, Sendable {
-  var layout = CatalogLayout.grid
-  var selectionFeedback = true
-}
-
 struct CatalogSelectionFeedback {
   private var last: TimeInterval?
   mutating func admit(enabled: () -> Bool, at now: TimeInterval) -> Bool {
@@ -80,6 +75,7 @@ struct CatalogBrowsePreferences: Equatable, Codable, Sendable {
   var sorts: [MusicCategory: CatalogSort] = [:]
   var home: HomeLayout?
   var lastSection: String?
+  var selectionHaptics: Bool?
   var mediaMode: MediaMode {
     get { lastSection.flatMap(MediaSection.init(rawValue:)).map(MediaMode.collection) ?? .music }
     set { lastSection = newValue == .music ? nil : newValue.title }

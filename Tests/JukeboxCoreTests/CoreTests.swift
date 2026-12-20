@@ -72,10 +72,10 @@ final class CoreTests: XCTestCase {
     try await storage.saveIfCurrent(
       QueueState(entries: [QueueEntry(MusicItem.fixtureTracks[0])], position: 2),
       account: first, lease: lease, revision: 1)
-    try await storage.saveCatalogDevicePreferences(.init(layout: .list), revision: 10)
-    try await storage.saveCatalogDevicePreferences(.init(layout: .grid), revision: 9)
+    try await storage.saveCatalogLayout(.list, revision: 10)
+    try await storage.saveCatalogLayout(.grid, revision: 9)
     let reopened = try LibraryStorage(directory: directory)
-    let layout = try await reopened.catalogDevicePreferences().layout
+    let layout = try await reopened.catalogLayout()
     let restored = try await reopened.catalogPreferences(account: first)
     let unrelated = try await reopened.catalogPreferences(account: other)
     let queue = try await reopened.restore(account: first)

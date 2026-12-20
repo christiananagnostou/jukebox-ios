@@ -32,34 +32,14 @@ struct LibraryLayoutMenu: View {
     let current: LibraryLayoutChoice =
       supportsTimeline && browser.libraryPresentation == .timeline ? .timeline : .catalog(store.catalogLayout)
     let choices = LibraryLayoutChoice.formats + (supportsTimeline ? [.timeline] : [])
-    Menu {
-      Section("Library view") {
-        ForEach(choices, id: \.self) { choice in
-          Button {
-            switch choice {
-            case .catalog(let layout):
-              store.setCatalogLayout(layout)
-              if supportsTimeline { browser.libraryPresentation = .catalog }
-            case .timeline:
-              browser.libraryPresentation = .timeline
-            }
-          } label: {
-            Label(choice.title, systemImage: choice == current ? "checkmark" : choice.symbol)
-          }
-        }
+    LibraryLayoutPicker(selection: current, choices: choices, title: \.title, symbol: \.symbol) { choice in
+      switch choice {
+      case .catalog(let layout):
+        store.setCatalogLayout(layout)
+        if supportsTimeline { browser.libraryPresentation = .catalog }
+      case .timeline:
+        browser.libraryPresentation = .timeline
       }
-      if !browser.showingPlaylists {
-        Section("Preferences") {
-          Toggle(
-            "Selection haptics", systemImage: "hand.tap",
-            isOn: Binding(
-              get: { store.catalogSelectionFeedback }, set: store.setCatalogSelectionFeedback)
-          ).accessibilityIdentifier("browse-selection-feedback")
-        }
-      }
-    } label: {
-      MusicUtilityLabel(title: "Library view", symbol: current.symbol)
-    }.accessibilityLabel("Library view").accessibilityValue(current.title)
-      .accessibilityIdentifier("music-layout")
+    }.accessibilityIdentifier("music-layout")
   }
 }

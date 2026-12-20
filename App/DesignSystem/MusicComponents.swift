@@ -66,7 +66,7 @@ struct FavoriteButton: View {
       .frame(minWidth: MusicUI.target, minHeight: MusicUI.target)
       .contentShape(.rect)
     }
-    .sensoryFeedback(.selection, trigger: activation)
+    .selectionHaptic(trigger: activation)
     .accessibilityLabel(title)
   }
 }
@@ -425,6 +425,9 @@ struct MusicHeaderActions: ToolbarContent {
             if current(), let account = store.active { shellSheet = .quickConnect(account) }
           }
         }
+        Button("Account settings", systemImage: "gearshape") {
+          if current(), let account = store.active { shellSheet = .settings(account) }
+        }
         Section {
           ForEach(store.connections) { account in
             Button {
@@ -474,6 +477,17 @@ struct MusicHeaderActions: ToolbarContent {
         Text("This account’s downloaded music will be removed from this device. Your Jellyfin library stays intact.")
       }
     }.sharedBackgroundVisibility(backgroundVisibility)
+  }
+}
+
+struct SongOrderButtonStyle: ButtonStyle {
+  @Environment(\.editMode) private var mode
+  @Environment(\.isEnabled) private var enabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    let editing = mode?.wrappedValue.isEditing == true
+    MusicUtilityLabel(title: editing ? "Done" : "Edit", symbol: editing ? "checkmark" : "pencil")
+      .opacity(enabled && !configuration.isPressed ? 1 : 0.5)
   }
 }
 

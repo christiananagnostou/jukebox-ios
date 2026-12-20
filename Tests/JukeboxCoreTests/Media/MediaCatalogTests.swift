@@ -439,6 +439,67 @@ import XCTest
     XCTAssertTrue(space.search.items.isEmpty)
   }
 
+  func testFilterResetRestoresEachLibraryOrderAndPreservesSearchAndLayout() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
+    for section in [MediaSection.movies, .photos, .books] {
+      let space = MediaSpace(section: section, service: fixture)
+      await space.open()
+      let original = try XCTUnwrap(space.request(for: .library))
+      let library = original.library
+      XCTAssertEqual(original.sort, section == .photos ? .newest : .title)
+      XCTAssertEqual(original.supportsPlaybackFilter, section == .movies)
+      space.layout = .wall
+      space.searchText = "light"
+      space.searchAnchor = "unchanged"
+      let search = try XCTUnwrap(space.request(for: .search))
+      space.editFilters(in: library, on: .library) { query in
+        query.favorites = true
+        query.sort = .released
+        query.year = 1998
+        if section == .photos { query.kind = .video }
+        if section == .books { query.kind = .audioBook }
+      }
+      space.editFilters(in: library, on: .library) { $0.playback = .resume }
+      let filtered = try XCTUnwrap(space.request(for: .library))
+      XCTAssertTrue(filtered.supportsPlaybackFilter)
+      XCTAssertTrue(filtered.filtered)
+      XCTAssertEqual(filtered.playback, .resume)
+      XCTAssertEqual(filtered.sources, original.sources)
+      if section != .movies {
+        space.editFilters(in: library, on: .library) { $0.kind = nil }
+        let changed = try XCTUnwrap(space.request(for: .library))
+        XCTAssertEqual(changed.playback, .any)
+        XCTAssertTrue(changed.favorites)
+        XCTAssertEqual(changed.year, 1998)
+        XCTAssertEqual(changed.sort, .released)
+      }
+      space.libraryAnchor = "filtered"
+      space.editFilters(in: library, on: .library) { $0 = $0.resettingFilters(on: .library) }
+      XCTAssertEqual(space.request(for: .library), original)
+      XCTAssertEqual(space.request(for: .search), search)
+      XCTAssertEqual(space.searchAnchor, "unchanged")
+      XCTAssertNil(space.libraryAnchor)
+      XCTAssertEqual(space.layout, .wall)
+    }
+  }
+
+  func testSearchResetKeepsTheTermAndRejectsEditsFromAnOldLibrary() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
+    let space = MediaSpace(section: .photos, service: fixture)
+    await space.open()
+    space.searchText = "light"
+    let original = try XCTUnwrap(space.request(for: .search))
+    space.editFilters(in: original.library, on: .search) { $0.year = 2024 }
+    XCTAssertEqual(space.request(for: .search)?.year, 2024)
+    space.editFilters(in: original.library, on: .search) { $0 = $0.resettingFilters(on: .search) }
+    XCTAssertEqual(space.request(for: .search), original)
+    space.select(try XCTUnwrap(space.libraries.last))
+    space.libraryAnchor = "print"
+    space.editFilters(in: original.library, on: .library) { $0.favorites = true }
+    XCTAssertEqual(space.libraryAnchor, "print")
+    XCTAssertEqual(space.request(for: .library)?.favorites, false)
+  }
+
   func testOverviewUsesScopedJellyfinFacetsAndDrillsDownWithoutScanningAllPages() async throws {
     let filters: [String: Any] = [
       "Years": [1990, 1998, 2001, 2001, 0, 11000],

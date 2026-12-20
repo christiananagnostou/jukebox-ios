@@ -361,7 +361,7 @@ extension JukeboxUITests {
     chooseBrowseLayout(app, "List")
     let heart = app.buttons["music-favorites"]
     if heart.isSelected { heart.tap() }
-    if app.buttons["music-year-clear"].exists { app.buttons["music-year-clear"].tap() }
+    if app.buttons["music-year-filter-clear"].exists { app.buttons["music-year-filter-clear"].tap() }
     if app.buttons["music-sort-summary"].exists {
       app.buttons["music-sort-summary"].tap()
       app.buttons["browse-sort-title"].tap()

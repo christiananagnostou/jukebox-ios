@@ -89,6 +89,12 @@ CI_SUITES = {
 SUITES = {
     **CI_SUITES,
     "accounts": ACCOUNTS,
+    "library-controls": (
+        "testAccountHapticsDefaultOnAndPersistAcrossTabs",
+        "testMediaFiltersAndSortResetWithoutChangingLayout",
+        "testReadOnlyPlaylistOpensEditableCopyWithOriginalOrderAndRepeats",
+        "testMusicBrowseLayoutsSortFilterAndRetention",
+    ),
     "opening": (HEADER_MENUS, *OPENING, MUSIC_SEARCH),
     "browsing": (MOTION, *BROWSE, *COLLECTIONS),
     "timeline": TIMELINE,

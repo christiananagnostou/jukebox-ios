@@ -201,8 +201,9 @@ struct PlaylistEditorView: View {
         }
       }.navigationTitle("Edit playlist").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-          ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }.accessibilityIdentifier("playlist-editor-done")
+          ToolbarItem(placement: .topBarTrailing) {
+            Button("Close playlist editor", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+              .accessibilityIdentifier("playlist-editor-done")
           }
         }
         .disabled(model.busy || importing)
@@ -292,7 +293,9 @@ private struct PlaylistTrackEditor: View {
           move(from, to > from ? to - 1 : to)
         }
       }
-    }.navigationTitle("Song order").toolbar { EditButton() }.disabled(model.busy)
+    }.navigationTitle("Song order")
+      .toolbar { EditButton().buttonStyle(SongOrderButtonStyle()) }
+      .disabled(model.busy)
       .confirmationDialog(
         "Remove this copy from the playlist?",
         isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),

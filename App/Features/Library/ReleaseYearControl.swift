@@ -3,7 +3,7 @@ import SwiftUI
 struct ReleaseYearControl: View {
   let years: CatalogYearFacet
   let selection: CatalogYearRange
-  let feedbackEnabled: () -> Bool
+  @Environment(\.selectionHapticsEnabled) private var haptics
   let isCurrent: () -> Bool
   let commit: (CatalogYearRange) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduced
@@ -59,7 +59,7 @@ struct ReleaseYearControl: View {
       }
     }
     .animation(reduced ? nil : AppMotion.feedback, value: selectedDecade)
-    .sensoryFeedback(.selection, trigger: feedback)
+    .selectionHaptic(trigger: feedback)
   }
 
   private var selectedDecade: Int? {
@@ -85,7 +85,7 @@ struct ReleaseYearControl: View {
 
   private func accept(_ range: CatalogYearRange) {
     guard isCurrent(), range != selection else { return }
-    if gate.admit(enabled: feedbackEnabled, at: ProcessInfo.processInfo.systemUptime) {
+    if gate.admit(enabled: { haptics }, at: ProcessInfo.processInfo.systemUptime) {
       feedback += 1
     }
     commit(range)
@@ -133,17 +133,18 @@ private struct ReleaseYearEditor: View {
       ToolbarItemGroup(placement: .keyboard) {
         Spacer()
         Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = nil }
-          .accessibilityIdentifier("year-editor-keyboard")
+          .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-keyboard")
       }
       ToolbarItem(placement: .cancellationAction) {
-        Button("Cancel") { dismiss() }.accessibilityIdentifier("year-editor-cancel")
+        Button("Cancel", systemImage: "xmark") { dismiss() }
+          .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-cancel")
       }
       ToolbarItem(placement: .confirmationAction) {
-        Button("Done") {
+        Button("Done", systemImage: "checkmark") {
           guard isCurrent(), let value = draft.accepted else { return }
           accept(value)
           dismiss()
-        }.disabled(draft.accepted == nil).accessibilityIdentifier("year-editor-done")
+        }.labelStyle(.iconOnly).disabled(draft.accepted == nil).accessibilityIdentifier("year-editor-done")
       }
     }
     .onAppear { focused = .from }

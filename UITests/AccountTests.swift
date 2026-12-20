@@ -145,6 +145,28 @@ extension JukeboxUITests {
     XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
   }
 
+  @MainActor func testAccountHapticsDefaultOnAndPersistAcrossTabs() {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument)
+    defer { app.terminate() }
+    let setting = app.switches["account-haptics"].firstMatch
+    openAccountAction("Account settings", in: app)
+    XCTAssertTrue(setting.waitForExistence(timeout: 5))
+    XCTAssertTrue(hasValue("1", in: setting))
+    let done = app.buttons["account-settings-done"]
+    XCTAssertEqual(done.label, "Done")
+    XCTAssertGreaterThanOrEqual(done.frame.height, 44)
+    capture("account-haptics", app: app)
+    setting.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+    XCTAssertTrue(hasValue("0", in: setting))
+    done.tap()
+    XCTAssertTrue(setting.waitForNonExistence(timeout: 4))
+    app.tabBars.buttons["Library"].tap()
+    openAccountAction("Account settings", in: app)
+    XCTAssertTrue(setting.waitForExistence(timeout: 5))
+    XCTAssertTrue(hasValue("0", in: setting))
+  }
+
   @MainActor func testAccountMenuReopensConnectionDetailsAcrossTabs() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument)
@@ -594,7 +616,7 @@ extension JukeboxUITests {
     XCTAssertEqual(signOutInk, regularInk, accuracy: 3, "Menu symbols should share a center column")
     approve.tap()
     XCTAssertTrue(app.textFields["quick-connect-input"].waitForExistence(timeout: 6))
-    app.buttons["Done"].tap()
+    app.buttons["Close"].tap()
     XCTAssertTrue(account.waitForExistence(timeout: 4))
     openAccountAction("Sign out", in: app)
     XCTAssertTrue(app.textFields["sign-in-server"].waitForExistence(timeout: 8))

@@ -202,13 +202,16 @@ struct PlayerScreen: View {
 private struct PlayerTransport: View {
   let store: PlayerStore
   let isCurrent: () -> Bool
+  @State private var modeChanged = false
   @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
     HStack(spacing: 0) {
       if !store.macSelected {
         Button {
           guard isCurrent() else { return }
+          let previous = store.shuffleEnabled
           store.toggleShuffle()
+          if previous != store.shuffleEnabled { modeChanged.toggle() }
         } label: {
           modeIcon("shuffle", enabled: store.shuffleEnabled)
         }.accessibilityLabel("Shuffle queue").accessibilityValue(store.shuffleEnabled ? "On" : "Off")
@@ -241,14 +244,16 @@ private struct PlayerTransport: View {
       if !store.macSelected {
         Button {
           guard isCurrent() else { return }
-          store.setRepeatMode(
-            store.repeatMode == .off ? .all : store.repeatMode == .all ? .one : .off)
+          let previous = store.repeatMode
+          store.setRepeatMode(previous == .off ? .all : previous == .all ? .one : .off)
+          if previous != store.repeatMode { modeChanged.toggle() }
         } label: {
           modeIcon(store.repeatMode == .one ? "repeat.1" : "repeat", enabled: store.repeatMode != .off)
         }.accessibilityLabel("Repeat").accessibilityValue(store.repeatMode.rawValue)
           .accessibilityIdentifier("player-repeat")
       }
     }.foregroundStyle(.primary).buttonStyle(.plain).disabled(store.outputBusy)
+      .selectionHaptic(trigger: modeChanged)
   }
 
   private func modeIcon(_ symbol: String, enabled: Bool) -> some View {

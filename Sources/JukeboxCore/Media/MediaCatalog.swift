@@ -26,6 +26,10 @@ enum MediaSection: String, CaseIterable, Identifiable, Sendable {
 
   var id: Self { self }
 
+  func defaultSort(on page: MediaTab) -> MediaQuery.Sort {
+    self == .photos && page == .library ? .newest : .title
+  }
+
   var symbol: String {
     switch self {
     case .movies: "film"
@@ -182,8 +186,20 @@ struct MediaQuery: Hashable, Sendable {
     return library.section.kinds.contains(kind) ? [kind] : []
   }
 
-  var filtered: Bool {
-    folder != nil || favorites || kind != nil || playback != .any || year != nil || genre != nil
+  var hasFacetFilters: Bool {
+    kind != nil || playback != .any || year != nil || genre != nil
+  }
+
+  var filtered: Bool { favorites || hasFacetFilters }
+
+  var supportsPlaybackFilter: Bool {
+    library.section == .movies || kind == .audioBook || kind == .video
+  }
+
+  func resettingFilters(on page: MediaTab) -> MediaQuery {
+    MediaQuery(
+      library: library, sources: sources, folder: folder, text: text,
+      sort: library.section.defaultSort(on: page), ids: ids, limit: limit)
   }
 }
 

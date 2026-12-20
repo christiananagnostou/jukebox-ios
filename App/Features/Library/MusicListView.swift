@@ -70,9 +70,7 @@ struct MusicListView: View {
           LibraryLayoutMenu(store: store, browser: browser, supportsTimeline: supportsTimeline)
         }
         if !showingPlaylists, browser.authorizedLibrary != nil {
-          ActiveMusicFilters(
-            options: browser.options, category: browser.category, timeline: showingTimeline,
-            show: present, clearYears: { browser.setReleaseYears(.all) })
+          ActiveMusicFilters(browser: browser, timeline: showingTimeline, show: present)
         }
       }.padding(.bottom, 8)
     }
@@ -105,13 +103,13 @@ struct MusicListView: View {
           createPlaylist = false
         }.toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel") { createPlaylist = false }
+            Button("Cancel", systemImage: "xmark") { createPlaylist = false }.labelStyle(.iconOnly)
           }
         }
       }.presentationDragIndicator(.visible)
     }
     .sheet(item: $sheet) { input in
-      MusicBrowseSheetView(store: store, browser: browser, input: input)
+      MusicBrowseSheetView(browser: browser, input: input)
         .environment(\.layoutDirection, direction)
     }
   }
@@ -216,16 +214,9 @@ struct MusicListView: View {
   }
 
   private var favoriteButton: some View {
-    let selected = browser.options.favoritesOnly
-    return Button {
+    LibraryFavoriteToggle(selected: browser.options.favoritesOnly, identifier: "music-favorites") {
       browser.setFavoritesOnly(!browser.options.favoritesOnly)
-    } label: {
-      MusicUtilityLabel(title: "Favorites", symbol: selected ? "heart.fill" : "heart")
     }
-    .sensoryFeedback(.selection, trigger: selected) { _, _ in store.catalogSelectionFeedback }
-    .accessibilityIdentifier("music-favorites")
-    .accessibilityAddTraits(selected ? .isSelected : [])
-    .accessibilityHint(selected ? "Turn off the favorites filter" : "Show favorites only")
   }
 
   private var filterButton: some View {
@@ -237,11 +228,11 @@ struct MusicListView: View {
       options.favoritesOnly ? "Favorites" : "All",
       browser.category == .artists ? nil : options.years.label,
     ].compactMap { $0 }.joined(separator: ", ")
-    return Button {
+    return LibraryFilterButton(
+      active: !options.years.isAll, title: title, value: description, identifier: "music-sort-filter"
+    ) {
       present(showingTimeline ? .years : .sort)
-    } label: {
-      MusicUtilityLabel.filter(title, active: !options.years.isAll)
-    }.accessibilityIdentifier("music-sort-filter").accessibilityValue(description)
+    }
   }
 
   @ViewBuilder private func emptyCatalog(category: MusicCategory) -> some View {

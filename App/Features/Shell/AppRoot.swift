@@ -32,6 +32,7 @@ struct AppRoot: View {
         LoginScreen(store: store, fixture: fixture, suggested: suggested)
       case .signedIn(_, let browser):
         BrowserShell(store: store, browser: browser).id(ObjectIdentifier(browser))
+          .environment(\.selectionHapticsEnabled, store.selectionHapticsEnabled)
       }
     }
     .overlay(alignment: .top) {

@@ -65,7 +65,9 @@ struct DesktopConnectionView: View {
         .navigationTitle("Scan QR code")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-          ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanner = false } }
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel", systemImage: "xmark") { scanner = false }.labelStyle(.iconOnly)
+          }
         }
       }
     }

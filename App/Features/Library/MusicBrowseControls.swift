@@ -27,64 +27,34 @@ extension CatalogSort {
 }
 
 struct ActiveMusicFilters: View {
-  let options: CatalogBrowseOptions
-  let category: MusicCategory
+  let browser: MusicBrowser
   let timeline: Bool
   let show: (MusicBrowseSheet.Screen) -> Void
-  let clearYears: () -> Void
 
   var body: some View {
+    let options = browser.options
     let ordered = !timeline && options.sort != .title
     if !options.years.isAll || ordered {
-      ScrollView(.horizontal) {
-        HStack(spacing: 12) {
-          if !options.years.isAll {
-            HStack(spacing: 0) {
-              Button {
-                show(.years)
-              } label: {
-                HStack(spacing: 4) {
-                  Text(options.years.label).monospacedDigit()
-                  Image(systemName: "chevron.down").font(.caption2)
-                }
-                .padding(.leading, 12).padding(.trailing, 7)
-                .frame(minHeight: MusicUI.target).contentShape(.rect)
-              }.accessibilityLabel("Release year").accessibilityValue(options.years.label)
-                .accessibilityIdentifier("music-year-filter")
-              Divider().frame(height: 16)
-              Button(action: clearYears) {
-                Image(systemName: "xmark").font(.caption.weight(.semibold))
-                  .frame(width: MusicUI.target, height: MusicUI.target).contentShape(.rect)
-              }.accessibilityLabel("Remove release year filter")
-                .accessibilityIdentifier("music-year-clear")
-            }.background { Capsule().fill(MusicUI.quiet).padding(.vertical, 5) }
-          }
-          if ordered {
-            Button {
-              show(.sort)
-            } label: {
-              HStack(spacing: 5) {
-                Image(systemName: "arrow.up.arrow.down")
-                Text(options.sort.title(for: category))
-                Image(systemName: "chevron.down").font(.caption2)
-              }.foregroundStyle(MusicUI.supporting)
-                .frame(minHeight: MusicUI.target).contentShape(.rect)
-            }.accessibilityLabel("Sort by").accessibilityValue(options.sort.title(for: category))
-              .accessibilityIdentifier("music-sort-summary")
-          }
-        }.font(.footnote.weight(.medium)).buttonStyle(.plain)
-      }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
-        .fixedSize(horizontal: false, vertical: true).musicPagePadding()
+      LibraryFilterBar(reset: browser.resetBrowseOptions) {
+        if !options.years.isAll {
+          LibraryFilterChip(
+            title: options.years.label, label: "Release year", identifier: "music-year-filter",
+            edit: { show(.years) }, remove: { browser.setReleaseYears(.all) })
+        }
+        if ordered {
+          LibrarySortSummary(
+            title: options.sort.title(for: browser.category), identifier: "music-sort-summary"
+          ) { show(.sort) }
+        }
+      }.musicPagePadding()
     }
   }
 }
 
 struct MusicBrowseSheetView: View {
-  let store: PlayerStore
   let browser: MusicBrowser
   let input: MusicBrowseSheet
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.dynamicTypeSize) private var type
 
   private var current: Bool {
     browser.metadataIsCurrent && browser.scope == input.owner && browser.category == input.category
@@ -92,19 +62,26 @@ struct MusicBrowseSheetView: View {
   }
 
   var body: some View {
-    NavigationStack {
+    Group {
       switch input.screen {
       case .sort: sort
-      case .years: releaseYears
+      case .years:
+        NavigationStack { releaseYears }.modifier(LibrarySheetPresentation())
       }
     }
-    .presentationDetents(type.isAccessibilitySize ? [.large] : [.fraction(0.58), .large])
-    .presentationDragIndicator(.visible)
     .onChange(of: current) { _, valid in if !valid { dismiss() } }
   }
 
+  private var resetAction: (() -> Void)? {
+    guard browser.options != CatalogBrowseOptions() else { return nil }
+    return { if current { browser.resetBrowseOptions() } }
+  }
+
   private var sort: some View {
-    List {
+    LibrarySortSheet(
+      title: input.category == .artists ? "Sort artists" : "Sort & filter",
+      identifier: "music-browse-sheet", closeID: "close-browse-sheet", reset: resetAction
+    ) {
       if input.category != .artists {
         Section {
           NavigationLink {
@@ -119,34 +96,20 @@ struct MusicBrowseSheetView: View {
         }
       }
       Section("Sort by") {
-        ForEach(CatalogSort.choices(for: input.category)) { choice in
-          let selected = browser.options.sort == choice
-          Button {
-            guard current else { return }
-            var updated = browser.options
-            updated.sort = choice
-            browser.selectOptions(updated)
-            dismiss()
-          } label: {
-            HStack {
-              Label(choice.title(for: input.category), systemImage: choice.symbol)
-              Spacer(minLength: 8)
-              if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
-            }.frame(minHeight: 34).contentShape(.rect)
-          }.accessibilityIdentifier("browse-sort-" + choice.rawValue)
-            .accessibilityAddTraits(selected ? [.isSelected] : [])
-        }
+        ForEach(CatalogSort.choices(for: input.category)) { choice in sortRow(choice) }
       }
     }
-    .listSectionSpacing(.compact)
-    .contentMargins(.top, 10, for: .scrollContent)
-    .accessibilityIdentifier("music-browse-sheet")
-    .navigationTitle(input.category == .artists ? "Sort artists" : "Sort & filter")
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
-        Button("Close", systemImage: "xmark") { dismiss() }.accessibilityIdentifier("close-browse-sheet")
-      }
+  }
+
+  private func sortRow(_ choice: CatalogSort) -> some View {
+    LibrarySortChoice(
+      title: choice.title(for: input.category), symbol: choice.symbol,
+      selected: browser.options.sort == choice, identifier: "browse-sort-" + choice.rawValue
+    ) {
+      guard current else { return }
+      var updated = browser.options
+      updated.sort = choice
+      browser.selectOptions(updated)
     }
   }
 
@@ -157,7 +120,7 @@ struct MusicBrowseSheetView: View {
           if let years = browser.releaseYears, !years.values.isEmpty {
             ReleaseYearControl(
               years: years, selection: browser.options.years,
-              feedbackEnabled: { store.catalogSelectionFeedback }, isCurrent: { current },
+              isCurrent: { current },
               commit: browser.setReleaseYears)
             resultCount
           } else {
@@ -170,7 +133,8 @@ struct MusicBrowseSheetView: View {
     .navigationTitle("Release year").navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .confirmationAction) {
-        Button("Done", systemImage: "checkmark") { dismiss() }.accessibilityIdentifier("close-browse-sheet")
+        Button("Done", systemImage: "checkmark") { dismiss() }
+          .labelStyle(.iconOnly).accessibilityIdentifier("close-browse-sheet")
       }
     }
     .task(id: input.owner) { if current { browser.loadYears(scope: input.owner) } }

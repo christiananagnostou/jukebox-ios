@@ -8,6 +8,7 @@ struct GameShelf: View {
   var nested = false
   @State private var selection: GameFile?
   @State private var index: GameDirectory.SearchIndex?
+  @State private var showingFormats = false
   @Environment(\.dynamicTypeSize) private var type
 
   private var layout: MediaLayout { page == .library ? model.layout : .list }
@@ -118,23 +119,60 @@ struct GameShelf: View {
         }
       }.musicPagePadding().padding(.bottom, 8)
     } else if page == .library {
-      HStack {
-        if let format = model.format {
-          Button("\(format)", systemImage: "xmark.circle.fill") { model.format = nil }
-            .accessibilityLabel("Clear format filter").frame(minHeight: 44)
-        } else {
+      VStack(spacing: 0) {
+        HStack(spacing: 7) {
           Text(nested ? "Games" : directory.title).font(.headline).lineLimit(1)
+          Spacer(minLength: 0)
+          LibraryControlGroup {
+            if layout != .index, canFilter {
+              LibraryFilterButton(
+                active: model.format != nil, title: "Filter by format",
+                value: model.format ?? "All formats", identifier: "games-options"
+              ) { showingFormats = true }
+            }
+            MediaLayoutControl(
+              layout: Binding(
+                get: { model.layout },
+                set: {
+                  model.layout = $0
+                  if $0 == .index { model.format = nil }
+                }), section: .games)
+          }
+        }.padding(.horizontal, 12).padding(.vertical, 4)
+        if let format = model.format {
+          LibraryFilterBar(reset: clearFormat) {
+            LibraryFilterChip(
+              title: format, label: "Format", identifier: "games-format-filter",
+              edit: { showingFormats = true }, remove: clearFormat)
+          }.musicPagePadding()
         }
-        Spacer()
-        MediaLayoutControl(
-          layout: Binding(
-            get: { model.layout },
-            set: {
-              model.layout = $0
-              if $0 == .index { model.format = nil }
-            }), section: .games
-        ).modifier(BrowseControlGlass())
-      }.musicPagePadding().padding(.bottom, 8)
+      }.padding(.bottom, 8)
+        .sheet(isPresented: $showingFormats) { formatSheet }
+    }
+  }
+
+  private var canFilter: Bool {
+    if model.format != nil { return true }
+    guard let first = directory.games.first else { return false }
+    return directory.games.dropFirst().contains { $0.format != first.format }
+  }
+
+  private func clearFormat() { model.format = nil }
+
+  private var formatSheet: some View {
+    LibrarySortSheet(
+      title: "Format", identifier: "games-format-sheet", closeID: "close-game-formats",
+      reset: model.format == nil ? nil : { clearFormat() }
+    ) {
+      LibrarySortChoice(
+        title: "All formats", symbol: nil, selected: model.format == nil,
+        identifier: "games-filter-all", action: clearFormat)
+      ForEach(Set(directory.games.map(\.format)).sorted(), id: \.self) { format in
+        LibrarySortChoice(
+          title: format, symbol: nil, selected: model.format == format,
+          identifier: "games-filter-" + format
+        ) { model.format = format }
+      }
     }
   }
 

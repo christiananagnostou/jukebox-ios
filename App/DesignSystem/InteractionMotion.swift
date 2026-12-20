@@ -5,6 +5,19 @@ enum AppMotion {
   static let reveal = Animation.easeOut(duration: 0.22)
 }
 
+extension EnvironmentValues {
+  @Entry var selectionHapticsEnabled = false
+}
+
+private struct SelectionHaptic<Trigger: Equatable>: ViewModifier {
+  @Environment(\.selectionHapticsEnabled) private var enabled
+  let trigger: Trigger
+
+  func body(content: Content) -> some View {
+    content.sensoryFeedback(.selection, trigger: trigger) { _, _ in enabled }
+  }
+}
+
 struct FeedbackTransition<Value: Equatable>: ViewModifier {
   let transition: ContentTransition
   let value: Value
@@ -35,6 +48,10 @@ private struct ContentArrival: ViewModifier {
 }
 
 extension View {
+  func selectionHaptic(trigger: some Equatable) -> some View {
+    modifier(SelectionHaptic(trigger: trigger))
+  }
+
   func revealAfterLoading(waiting: Bool, populated: Bool) -> some View {
     modifier(ContentArrival(stage: waiting ? .placeholder : populated ? .content : .empty))
   }

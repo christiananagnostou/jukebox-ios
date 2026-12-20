@@ -169,8 +169,10 @@ struct MusicListView: View {
             } else {
               Color.clear.frame(height: AppSize.target)
             }
-          }.accessibilityElement(children: .ignore).accessibilityLabel("Updating music")
-            .accessibilityIdentifier("music-loading")
+          }
+          .contentShape(.accessibility, .rect)
+          .accessibilityElement(children: .ignore).accessibilityLabel("Updating music")
+          .accessibilityIdentifier("music-loading")
         } else if browser.window.needsExplicitContinuation {
           CatalogPageContinuation(
             browser: browser, scope: owner, category: category,
@@ -200,8 +202,7 @@ struct MusicListView: View {
           Button(action: show) {
             VStack(alignment: .leading, spacing: AppSpacing.compact) {
               CatalogCover(store: store, item: item, origin: origin)
-              MusicOverflowText(text: item.title, context: .artist(item.id))
-                .font(AppType.primary.weight(.medium)).foregroundStyle(.primary)
+              CatalogArtistName(title: item.title, context: .artist(item.id))
             }.frame(maxWidth: .infinity, alignment: .leading)
           }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open artist " + item.title)
             .accessibilityIdentifier("artist-" + item.id)

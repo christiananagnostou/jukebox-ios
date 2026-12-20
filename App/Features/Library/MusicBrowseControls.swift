@@ -188,6 +188,12 @@ struct MusicBrowseSheetView: View {
       .environment(\.dynamicTypeSize, .accessibility3)
       .environment(\.layoutDirection, .rightToLeft)
   }
+  #Preview("Library — artist captions at large text") {
+    HStack(alignment: .top, spacing: AppSpacing.group) {
+      CatalogLoadingLabels(category: .artists)
+      CatalogArtistName(title: "North Window", context: .inactive)
+    }.pagePadding().environment(\.dynamicTypeSize, .accessibility3)
+  }
 #endif
 
 struct MusicBrowseSkeleton: View {
@@ -211,8 +217,8 @@ struct MusicBrowseSkeleton: View {
         ForEach(0..<9) { _ in
           VStack(alignment: .leading, spacing: 0) {
             Skeleton(radius: radius).aspectRatio(1, contentMode: .fit)
-            CatalogLoadingLabels(category: category)
-              .padding(.top, category == .albums ? 9 : 8)
+            CatalogLoadingLabels(category: category, layout: .grid)
+              .padding(.top, AppSpacing.compact)
               .frame(height: metrics.cardDetails, alignment: .topLeading)
           }
         }

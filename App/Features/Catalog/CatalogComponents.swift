@@ -41,22 +41,38 @@ struct CatalogItemMetrics {
   }
 }
 
+struct CatalogArtistName: View {
+  let title: String
+  let context: MusicTextContext
+
+  var body: some View {
+    MusicOverflowText(text: title, context: context)
+      .font(AppType.primary.weight(.medium)).foregroundStyle(.primary)
+  }
+}
+
 struct CatalogLoadingLabels: View {
   let category: MusicCategory
+  var layout: CatalogLayout = .list
+
   var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      Skeleton().frame(maxWidth: 190).frame(height: 12)
-      if category != .artists {
-        Skeleton().frame(maxWidth: 130).frame(height: 10)
+    Group {
+      switch (category, layout) {
+      case (.artists, _):
+        CatalogArtistName(title: "Artist name", context: .inactive)
+      case (.albums, .grid):
+        AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
+      default:
+        MusicIdentityLabel(title: "Music title", subtitle: "Artist name", context: .inactive)
       }
-    }.frame(maxWidth: .infinity, alignment: .leading)
+    }.redacted(reason: .placeholder)
   }
 }
 
 struct CatalogLoadingRows: View {
   var category: MusicCategory = .songs
   var rows = 4
-  var spacing: CGFloat = 8
+  var spacing: CGFloat = AppSpacing.compact
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -235,8 +251,7 @@ struct CatalogArtistRow: View {
       HStack(spacing: AppSpacing.group) {
         CatalogCover(store: store, item: artist, origin: origin).catalogRowArtwork(.artists)
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          MusicOverflowText(text: artist.title, context: .artist(artist.id))
-            .font(AppType.primary.weight(.medium)).foregroundStyle(.primary)
+          CatalogArtistName(title: artist.title, context: .artist(artist.id))
           if let subtitle { Text(subtitle).font(AppType.support).foregroundStyle(.secondary) }
         }
         Spacer(minLength: 4)

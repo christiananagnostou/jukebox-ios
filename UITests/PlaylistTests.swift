@@ -3,6 +3,14 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func openDownloadFixtureAlbum(in app: XCUIApplication) {
+    let shelf = app.scrollViews["home-rail-discover"]
+    let album = shelf.buttons["Open The quiet hours"].firstMatch
+    XCTAssertTrue(album.waitForExistence(timeout: 8))
+    XCTAssertTrue(album.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    album.tap()
+  }
+
   @MainActor func testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")
@@ -12,7 +20,7 @@ extension JukeboxUITests {
       XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), identifier)
       button.tap()
     }
-    tap("Open The quiet hours")
+    openDownloadFixtureAlbum(in: app)
     tap("album-actions")
     XCTAssertTrue(app.buttons["Download album"].waitForExistence(timeout: 4))
     capture("album-download", app: app, screen: true)
@@ -521,7 +529,8 @@ extension JukeboxUITests {
     app.launchEnvironment["JUKEBOX_DOWNLOAD_PORT"] = String(try XCTUnwrap(origin.port))
     app.launch()
     defer { app.terminate() }
-    for label in ["Open The quiet hours", "album-actions", "Download album"] {
+    openDownloadFixtureAlbum(in: app)
+    for label in ["album-actions", "Download album"] {
       let button = app.buttons[label].firstMatch
       XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), label)
       button.tap()

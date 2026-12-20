@@ -72,8 +72,7 @@ struct AlbumCardSkeleton: View {
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       Skeleton(radius: AppRadius.album).aspectRatio(1, contentMode: .fit)
-      AlbumCardLabels(title: "Album title", artist: "Artist", context: .inactive)
-        .redacted(reason: .placeholder)
+      CatalogLoadingLabels(category: .albums, layout: .grid)
     }
   }
 }

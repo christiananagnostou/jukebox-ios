@@ -37,6 +37,7 @@ OPENING = (
     "testHomeFavoritesFiltersTheRegularMusicLibrary",
 )
 BROWSE = (
+    "testLibraryLoadingReservesSongRowsAndLargeArtistGrid",
     "testAlbumArtworkReturnsToShelfGridAndList",
     "testHomeAndPlaylistPullToRefresh",
     "testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely",
@@ -190,7 +191,7 @@ def diagnostic_lines(lines):
         if " error:" in line or line.startswith("Test Case ") and " failed" in line:
             yield from recent
             recent.clear()
-        if line.lstrip().startswith(("Testing failed:", "Failing tests:")):
+        if line.lstrip().startswith(("Testing failed:", "Failing tests:", "Undefined symbols for architecture")):
             remaining = 16
         if remaining or diagnostic(line):
             yield line.rstrip()

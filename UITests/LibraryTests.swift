@@ -21,20 +21,23 @@ extension JukeboxUITests {
           .swipeLeft()
       }
       category.tap()
-      let boundary = try loadingFrame(loading, timeout: 4)
+      let visibleContent = try loadingFrame(loading, timeout: 4)
       capture("library-loading-" + name, app: app, screen: true)
       let first = app.buttons[large ? "artist-fixture-artist-0" : "song-fixture-track-0"]
       XCTAssertTrue(first.waitForExistence(timeout: 10))
       capture("library-populated-" + name, app: app, screen: true)
-      let item = first.frame
-      XCTAssertEqual(boundary.minY, item.minY, accuracy: 1)
+      let button = first.frame
       if large {
-        let columns = ((boundary.width + 12) / (item.width + 12)).rounded()
-        XCTAssertGreaterThanOrEqual(columns, 1)
-        let rows = ceil(9 / max(1, columns))
-        XCTAssertEqual((boundary.height - (rows - 1) * 18) / rows, item.height, accuracy: 1)
+        XCTAssertEqual(visibleContent.minY, button.minY, accuracy: 1)
+        let columns = max(1, ((visibleContent.width + 12) / (button.width + 12)).rounded())
+        let lastRow = ceil(9 / columns) - 1
+        let lastCoverBottom = button.minY + lastRow * (button.height + 18) + button.width
+        let captionHeight: CGFloat = 8 + 12
+        XCTAssertEqual(visibleContent.maxY, lastCoverBottom + captionHeight, accuracy: 1)
       } else {
-        XCTAssertEqual(boundary.height, 6 * item.height, accuracy: 1)
+        let halfCover: CGFloat = 20
+        XCTAssertEqual(visibleContent.minY, button.midY - halfCover, accuracy: 1)
+        XCTAssertEqual(visibleContent.maxY, button.midY + 5 * button.height + halfCover, accuracy: 1)
       }
       app.terminate()
     }

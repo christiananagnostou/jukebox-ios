@@ -35,7 +35,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
     private let layout = TimelineLayout()
     private lazy var rail = HorizontalTimelineCollection(frame: .zero, collectionViewLayout: layout)
     private lazy var feedback = UISelectionFeedbackGenerator(view: rail)
-    private lazy var decadeFeedback = UIImpactFeedbackGenerator(style: .medium, view: rail)
+    private lazy var decadeFeedback = UIImpactFeedbackGenerator(style: .light, view: rail)
     private let cursor = CAShapeLayer()
     private let spanLine = CAShapeLayer()
     private var haptics = MusicTimelineHaptics()
@@ -150,7 +150,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       input.catalog.timelinePosition = MusicTimelinePosition(
         period: period, fraction: position - Double(ordinal),
         spacing: layout.spacing)
-      if scrubbing,
+      if scrubbing, input.store.selectionHapticsEnabled,
         let tick = haptics.cross(
           input.timeline.year(at: position), at: CACurrentMediaTime())
       {
@@ -298,7 +298,8 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
       guard pinchAnchor == nil else { return }
       input.catalog.timelineCollage = nil
-      scrubbing = true
+      scrubbing = input.store.selectionHapticsEnabled
+      guard scrubbing else { return }
       haptics.begin(at: input.timeline.year(at: center))
       feedback.prepare()
       decadeFeedback.prepare()

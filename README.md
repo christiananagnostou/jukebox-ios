@@ -70,9 +70,11 @@ Home opens while Jellyfin checks the saved queue. Your saved song stays paused a
 
 ## Library views
 
-In Library, choose Albums or Artists and open the **Library view** menu next to the category tabs. It offers Grid, List and Timeline.
+In Library, tap the heart to show favorites. The three lines open **Sort & filter**. Tap a filter to change it, × to remove it, or the reset arrow to clear filters and restore the default order. Your layout stays in place. If only the heart is active, tap it again. Games offers format filtering when there are multiple formats.
 
-**Timeline** places every album on one horizontal release calendar. Drag across the overview to jump to a year with releases. Taller bars mean more albums. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Open **Timeline controls (…)** to jump between release years or zoom. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. Open **Filter** to choose Favorites, a decade, a specific year or a custom range. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
+On Music’s Albums and Artists tabs, the **Library view** menu offers Grid, List and Timeline. **Accounts → Account settings → Haptic feedback** controls the app’s subtle taps for this account on this device. It starts on. System controls follow iOS settings.
+
+**Timeline** places every album on one horizontal release calendar. Drag across the overview to jump to a year with releases. Taller bars mean more albums. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Open **Timeline controls (…)** to jump between release years or zoom. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. In Albums, open **Release year** to choose a decade, a specific year or a custom range. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
 
 ## Playing next
 
@@ -104,6 +106,7 @@ Run these commands from the repository root on a Mac. No phone or server account
 | --- | --- |
 | One Core area (or a single test name) | `python3 -B -m tools.core MediaCatalogTests` |
 | All Core tests | `python3 -B -m tools.core` |
+| Filters, account haptics and playlist controls | `python3 -B -m tools.ui_test library-controls` |
 | One simulator journey | `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume` |
 | List selectable simulator cases | `python3 -B -m tools.ui_test --list` |
 | Full CI simulator selection | `python3 -B -m tools.ui_test opening library media player` |

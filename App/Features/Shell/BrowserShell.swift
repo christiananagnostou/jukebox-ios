@@ -2,6 +2,7 @@ import SwiftUI
 
 enum ShellSheet: Hashable, Identifiable {
   case details(Connection)
+  case settings(Connection)
   case quickConnect(Connection)
   case desktop(Connection)
   case homeEditor(UUID)
@@ -235,6 +236,11 @@ struct BrowserShell: View {
         {
           ConnectionDetails(store: store, connection: account)
         }
+      case .settings(let account):
+        if store.active?.id == account.id {
+          @Bindable var profile = browser
+          AccountSettings(username: account.username, haptics: $profile.selectionHapticsEnabled)
+        }
       case .quickConnect(let account):
         if store.active?.id == account.id { QuickConnectApproval(store: store, account: account) }
       case .desktop(let account):
@@ -443,20 +449,6 @@ struct BrowserShell: View {
         } label: {
           MusicUtilityLabel(title: "Customize Home", symbol: "slider.horizontal.3")
         }.accessibilityIdentifier("home-customize")
-      }.sharedBackgroundVisibility(background)
-    }
-    if mode == .music, tab == .library, !browser.showingPlaylists, browser.authorizedLibrary != nil {
-      let filtered = browser.options.favoritesOnly
-      ToolbarItem(placement: .topBarTrailing) {
-        Button {
-          guard menuIdentity == context else { return }
-          browser.setFavoritesOnly(!filtered)
-        } label: {
-          MusicUtilityLabel(title: "Favorites", symbol: filtered ? "heart.fill" : "heart")
-        }
-        .accessibilityIdentifier("music-favorites")
-        .accessibilityAddTraits(filtered ? .isSelected : [])
-        .accessibilityHint(filtered ? "Show all music" : "Show favorites only")
       }.sharedBackgroundVisibility(background)
     }
     if mode == .music, tab == .library, store.downloads != nil {

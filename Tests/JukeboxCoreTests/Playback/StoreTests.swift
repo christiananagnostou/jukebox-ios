@@ -14,29 +14,71 @@ import XCTest
     await store.enterFixture(service: api)
     let browser = try XCTUnwrap(store.browser)
     await browser.start()
-    store.toggleCatalogLayout()
     store.setCatalogLayout(.list)
     XCTAssertEqual(store.catalogLayout, .list)
-    store.setCatalogSelectionFeedback(false)
+    XCTAssertTrue(store.selectionHapticsEnabled)
+    browser.selectionHapticsEnabled = false
     var options = browser.options
     options.favoritesOnly = true
     browser.selectOptions(options)
     let account = try XCTUnwrap(store.active?.id)
     try await wait {
-      let layout = try? await storage.catalogDevicePreferences().layout
+      let layout = try? await storage.catalogLayout()
       let preferences = try? await storage.catalogPreferences(account: account)
-      let feedback = try? await storage.catalogDevicePreferences().selectionFeedback
-      return layout == .list && feedback == false && preferences?.favoritesOnly == true
+      return layout == .list && preferences?.selectionHaptics == false && preferences?.favoritesOnly == true
     }
     XCTAssertFalse(store.playbackRequested)
     XCTAssertEqual(store.phase, .paused)
     await store.enterFixture(service: api)
     XCTAssertEqual(store.catalogLayout, .list)
-    XCTAssertFalse(store.catalogSelectionFeedback)
+    XCTAssertFalse(store.selectionHapticsEnabled)
+    browser.selectionHapticsEnabled = true
+    XCTAssertFalse(store.selectionHapticsEnabled, "A retired account’s sheet cannot edit the live profile")
     XCTAssertTrue(try XCTUnwrap(store.browser).options.favoritesOnly)
     XCTAssertFalse(store.playbackRequested)
     XCTAssertTrue(store.queue.entries.isEmpty)
   }
+  func testLegacyHapticOptOutFollowsOnlyTheLastAccountAndCoexistsWithBrowseChanges()
+    async throws
+  {
+    let (storage, vault, driver) = try diskStoreContext()
+    let server = try ServerAddress("https://fixture.invalid")
+    let first = Connection(server: server, userID: "one", username: "Listener")
+    let second = Connection(server: server, userID: "two", username: "Listener")
+    try await storage.saveConnections([first, second])
+    for account in [first, second] { await vault.write("fixture-token", account: account.id) }
+    let layout = await storage.directory.appendingPathComponent("music-layout.json")
+    try Data(#"{"layout":"list","selectionFeedback":false}"#.utf8).write(to: layout)
+    let store = PlayerStore(
+      storage: storage, vault: vault, driver: driver, deviceID: "test",
+      factory: { _, _ in ControlledCatalog() })
+    await store.bootstrap()
+    XCTAssertEqual(store.active?.id, first.id)
+    XCTAssertEqual(store.catalogLayout, .list)
+    XCTAssertFalse(store.selectionHapticsEnabled)
+    let reloaded = try await storage.catalogLayout(migratingFeedbackFor: second.id)
+    XCTAssertEqual(reloaded, .list)
+
+    await store.activate(second)
+    XCTAssertEqual(store.active?.id, second.id)
+    XCTAssertTrue(store.selectionHapticsEnabled)
+    let profile = try XCTUnwrap(store.browser)
+    profile.selectionHapticsEnabled = false
+    profile.selectionHapticsEnabled = true
+    profile.setFavoritesOnly(true)
+    try await wait {
+      let saved = try? await storage.catalogPreferences(account: second.id)
+      return saved?.selectionHaptics == true && saved?.favoritesOnly == true
+    }
+    await store.activate(first)
+    XCTAssertEqual(store.active?.id, first.id)
+    XCTAssertFalse(store.selectionHapticsEnabled)
+    XCTAssertFalse(try XCTUnwrap(store.browser).options.favoritesOnly)
+    try await store.removeSavedConnection(second)
+    let cleared = try await storage.catalogPreferences(account: second.id)
+    XCTAssertNil(cleared.selectionHaptics)
+  }
+
   func testQueueClockIsolation() async throws {
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: ControlledCatalog())

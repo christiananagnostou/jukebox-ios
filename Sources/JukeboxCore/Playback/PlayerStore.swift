@@ -83,36 +83,20 @@ struct PlaybackClock: Sendable {
   private var seekPresentation: (occurrence: UUID, request: UUID, position: Double)?
   private(set) var phase: PlayerPhase = .paused
   private(set) var catalogLayout = CatalogLayout.grid
-  private(set) var catalogSelectionFeedback = true
+  var selectionHapticsEnabled: Bool { browser?.selectionHapticsEnabled ?? false }
   @ObservationIgnored private var devicePreferenceRevision: UInt64 = 0
   @ObservationIgnored private var browseRevision: UInt64 = 0
-  func toggleCatalogLayout() {
-    setCatalogLayout(catalogLayout == .grid ? .list : .grid)
-  }
   func setCatalogLayout(_ layout: CatalogLayout) {
     guard layout != catalogLayout else { return }
     catalogLayout = layout
-    persistCatalogDevicePreferences()
-  }
-  func setCatalogSelectionFeedback(_ value: Bool) {
-    guard value != catalogSelectionFeedback else { return }
-    catalogSelectionFeedback = value
-    persistCatalogDevicePreferences()
-  }
-  private func persistCatalogDevicePreferences() {
     devicePreferenceRevision += 1
-    let value = CatalogDevicePreferences(
-      layout: catalogLayout, selectionFeedback: catalogSelectionFeedback)
     let revision = devicePreferenceRevision
-    Task { try? await storage.saveCatalogDevicePreferences(value, revision: revision) }
+    Task { try? await storage.saveCatalogLayout(layout, revision: revision) }
   }
-  private func restoreCatalogDevicePreferences() async {
+  private func restoreCatalogLayout() async {
     let revision = devicePreferenceRevision
-    let value = (try? await storage.catalogDevicePreferences()) ?? .init()
-    if devicePreferenceRevision == revision {
-      catalogLayout = value.layout
-      catalogSelectionFeedback = value.selectionFeedback
-    }
+    let layout = try? await storage.catalogLayout(migratingFeedbackFor: connections.first?.id)
+    if devicePreferenceRevision == revision { catalogLayout = layout ?? .grid }
   }
   private(set) var busy = false
   private(set) var error: String?
@@ -348,7 +332,7 @@ struct PlaybackClock: Sendable {
       let saved = try await storage.connections()
       guard generation == epoch else { return }
       connections = saved
-      await restoreCatalogDevicePreferences()
+      await restoreCatalogLayout()
       guard generation == epoch else { return }
       busy = false
       guard autoConnect, let first = saved.first else {
@@ -642,7 +626,7 @@ struct PlaybackClock: Sendable {
       let restored = try await savedQueue.restoredForPlayback(using: service)
       let inventory = try await storage.downloadInventory(account: connection.id)
       guard generation == epoch else { return }
-      await restoreCatalogDevicePreferences()
+      await restoreCatalogLayout()
       let preferences =
         (try? await storage.catalogPreferences(account: connection.id))
         ?? CatalogBrowsePreferences()

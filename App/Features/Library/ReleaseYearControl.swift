@@ -3,30 +3,37 @@ import SwiftUI
 struct ReleaseYearControl: View {
   let years: CatalogYearFacet
   let selection: CatalogYearRange
-  let feedbackEnabled: () -> Bool
+  @Environment(\.selectionHapticsEnabled) private var haptics
   let isCurrent: () -> Bool
   let commit: (CatalogYearRange) -> Void
-  @State private var editing: YearEndpoint?
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @ScaledMetric(relativeTo: .subheadline) private var column = 76.0
   @State private var feedback = 0
   @State private var gate = CatalogSelectionFeedback()
 
-  private var caption: String {
-    guard let low = selection.lower, let high = selection.upper else { return "All years" }
-    if low == high { return String(low) }
-    if low % 10 == 0 && high == low + 9 { return "\(low)s" }
-    return "\(low)–\(high)"
+  private var columns: [GridItem] {
+    [GridItem(.adaptive(minimum: min(145, column)), spacing: 7)]
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text(caption).font(.headline.monospacedDigit()).accessibilityIdentifier(
-          "browse-years-caption")
+        Text(selection.label).font(.headline.monospacedDigit()).textSwap(selection)
+          .accessibilityIdentifier("browse-years-caption")
         Spacer()
-        Button("Custom range") { editing = .from }
-          .frame(minHeight: 44).accessibilityIdentifier("browse-years-from")
+        if let bounds = years.bounds {
+          NavigationLink {
+            ReleaseYearEditor(
+              selection: selection, bounds: bounds, isCurrent: isCurrent, accept: accept)
+          } label: {
+            HStack(spacing: 5) {
+              Text("Custom range")
+              Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
+            }.font(MusicType.control).frame(minHeight: MusicUI.sheetTarget)
+          }.accessibilityIdentifier("browse-years-from")
+        }
       }
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 6)], spacing: 6) {
+      LazyVGrid(columns: columns, spacing: 7) {
         option("All", selected: selection.isAll, id: "all") { accept(.all) }
         ForEach(years.decades.reversed(), id: \.self) { decade in
           let start = decade.lowerBound / 10 * 10
@@ -38,7 +45,8 @@ struct ReleaseYearControl: View {
         }
       }
       if let start = selectedDecade {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], spacing: 6) {
+        Text("Year").font(MusicType.control).foregroundStyle(.secondary).padding(.top, 8)
+        LazyVGrid(columns: columns, spacing: 7) {
           ForEach(years.values.filter { $0 / 10 * 10 == start }, id: \.self) { year in
             option(
               String(year), selected: selection.lower == year && selection.upper == year,
@@ -47,17 +55,11 @@ struct ReleaseYearControl: View {
               if let range = CatalogYearRange(lower: year, upper: year) { accept(range) }
             }
           }
-        }.padding(.top, 6)
+        }
       }
     }
-    .sensoryFeedback(.selection, trigger: feedback)
-    .sheet(item: $editing) { endpoint in
-      if let bounds = years.bounds {
-        ReleaseYearEditor(
-          endpoint: endpoint, selection: selection, bounds: bounds,
-          isCurrent: isCurrent, accept: accept)
-      }
-    }
+    .animation(reduced ? nil : AppMotion.feedback, value: selectedDecade)
+    .selectionHaptic(trigger: feedback)
   }
 
   private var selectedDecade: Int? {
@@ -72,10 +74,9 @@ struct ReleaseYearControl: View {
   {
     Button(action: action) {
       Text(title).font(.subheadline.weight(.medium).monospacedDigit())
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .background(
-          selected ? MusicUI.tint.opacity(0.2) : MusicUI.panel, in: .rect(cornerRadius: 12)
-        )
+        .frame(maxWidth: .infinity, minHeight: MusicUI.sheetTarget)
+        .foregroundStyle(selected ? MusicUI.onTint : MusicUI.tint)
+        .background(selected ? MusicUI.tint : MusicUI.quiet, in: .rect(cornerRadius: 13))
         .contentShape(.rect)
     }.buttonStyle(.plain)
       .accessibilityIdentifier("browse-years-" + id)
@@ -84,75 +85,69 @@ struct ReleaseYearControl: View {
 
   private func accept(_ range: CatalogYearRange) {
     guard isCurrent(), range != selection else { return }
-    if gate.admit(enabled: feedbackEnabled, at: ProcessInfo.processInfo.systemUptime) {
+    if gate.admit(enabled: { haptics }, at: ProcessInfo.processInfo.systemUptime) {
       feedback += 1
     }
     commit(range)
   }
 }
 
-private enum YearEndpoint: String, Identifiable, Hashable {
-  case from, to
-  var id: String { rawValue }
-}
+private enum YearEndpoint: Hashable { case from, to }
 
 private struct ReleaseYearEditor: View {
   let isCurrent: () -> Bool
   let accept: (CatalogYearRange) -> Void
   @State private var draft: CatalogYearDraft
   @FocusState private var focused: YearEndpoint?
-  let endpoint: YearEndpoint
   @Environment(\.dismiss) private var dismiss
   init(
-    endpoint: YearEndpoint, selection: CatalogYearRange, bounds: ClosedRange<Int>,
+    selection: CatalogYearRange, bounds: ClosedRange<Int>,
     isCurrent: @escaping () -> Bool,
     accept: @escaping (CatalogYearRange) -> Void
   ) {
-    self.endpoint = endpoint
     self.isCurrent = isCurrent
     self.accept = accept
     _draft = State(initialValue: CatalogYearDraft(selection: selection, bounds: bounds))
   }
   var body: some View {
-    NavigationStack {
-      Form {
-        Section {
-          LabeledContent("From") {
-            TextField("Year", text: $draft.from).focused($focused, equals: .from)
-              .multilineTextAlignment(.trailing).accessibilityLabel("From release year")
-              .accessibilityIdentifier("year-editor-from")
-          }
-          LabeledContent("To") {
-            TextField("Year", text: $draft.to).focused($focused, equals: .to)
-              .multilineTextAlignment(.trailing).accessibilityLabel("To release year")
-              .accessibilityIdentifier("year-editor-to")
-          }
-        } footer: {
-          if draft.accepted == nil { Text("Enter years 1–9999, earliest first.") }
+    Form {
+      Section {
+        LabeledContent("From") {
+          TextField("Year", text: $draft.from).focused($focused, equals: .from)
+            .multilineTextAlignment(.trailing).accessibilityLabel("From release year")
+            .accessibilityIdentifier("year-editor-from")
         }
-      }
-      .keyboardType(.numberPad).monospacedDigit()
-      .navigationTitle("Release years").navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItemGroup(placement: .keyboard) {
-          Spacer()
-          Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = nil }
-            .accessibilityIdentifier("year-editor-keyboard")
+        LabeledContent("To") {
+          TextField("Year", text: $draft.to).focused($focused, equals: .to)
+            .multilineTextAlignment(.trailing).accessibilityLabel("To release year")
+            .accessibilityIdentifier("year-editor-to")
         }
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") { dismiss() }.accessibilityIdentifier("year-editor-cancel")
-        }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") {
-            guard isCurrent(), let value = draft.accepted else { return }
-            accept(value)
-            dismiss()
-          }.disabled(draft.accepted == nil).accessibilityIdentifier("year-editor-done")
-        }
+      } footer: {
+        if draft.accepted == nil { Text("Enter years 1–9999, earliest first.") }
       }
     }
-    .onAppear { focused = endpoint }
+    .keyboardType(.numberPad).monospacedDigit()
+    .navigationBarBackButtonHidden()
+    .navigationTitle("Custom range").navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItemGroup(placement: .keyboard) {
+        Spacer()
+        Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = nil }
+          .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-keyboard")
+      }
+      ToolbarItem(placement: .cancellationAction) {
+        Button("Cancel", systemImage: "xmark") { dismiss() }
+          .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-cancel")
+      }
+      ToolbarItem(placement: .confirmationAction) {
+        Button("Done", systemImage: "checkmark") {
+          guard isCurrent(), let value = draft.accepted else { return }
+          accept(value)
+          dismiss()
+        }.labelStyle(.iconOnly).disabled(draft.accepted == nil).accessibilityIdentifier("year-editor-done")
+      }
+    }
+    .onAppear { focused = .from }
     .onChange(of: isCurrent()) { _, current in if !current { dismiss() } }
-    .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
   }
 }

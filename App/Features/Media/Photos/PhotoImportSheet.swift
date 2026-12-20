@@ -158,13 +158,13 @@ struct PhotoImportSheet: View {
       .toolbar {
         if !selected.isEmpty {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Close", systemImage: "xmark") { dismiss() }.disabled(operation != nil)
-              .accessibilityIdentifier("photo-close")
+            Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+              .disabled(operation != nil).accessibilityIdentifier("photo-close")
           }
         }
         ToolbarItem(placement: .confirmationAction) {
           if selected.isEmpty {
-            Button("Done") { dismiss() }
+            Button("Done", systemImage: "checkmark") { dismiss() }.labelStyle(.iconOnly)
           } else if destination.enabled {
             Button(uploading ? "Upload" : "Copy") { copySelection() }
               .disabled(operation != nil).accessibilityIdentifier("photo-copy")

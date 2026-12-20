@@ -288,6 +288,9 @@ private struct TimelineOverview: View {
   let period: MusicReleaseTimeline.Period
   let jump: (MusicReleaseTimeline.Period) -> Void
   @State private var target: MusicReleaseTimeline.Period?
+  @Environment(\.selectionHapticsEnabled) private var haptics
+  @State private var gate = CatalogSelectionFeedback()
+  @State private var feedback = false
 
   var body: some View {
     let selected =
@@ -323,10 +326,13 @@ private struct TimelineOverview: View {
             let fraction = (value.location.x - halfStop) / max(1, width - halfStop * 2)
             guard let year = timeline.nearestRelease(at: fraction), year != target else { return }
             target = year
+            if year != period, gate.admit(enabled: { haptics }, at: ProcessInfo.processInfo.systemUptime) {
+              feedback.toggle()
+            }
             jump(year)
           }.onEnded { _ in target = nil }
         )
-        .sensoryFeedback(.selection, trigger: target) { _, new in new != nil }
+        .selectionHaptic(trigger: feedback)
       }.frame(height: 44)
       HStack {
         Text(timeline.populated.first?.title ?? "")

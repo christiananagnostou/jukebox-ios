@@ -110,7 +110,9 @@ private struct PlaylistDestinationPicker: View {
         }
       }.navigationTitle("Add to playlist")
         .toolbar {
-          ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finished(false) } }
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel", systemImage: "xmark") { finished(false) }.labelStyle(.iconOnly)
+          }
         }
         .disabled(busy).interactiveDismissDisabled(busy)
         .task { await browser.loadPlaylistIndex(scope: scope) }
@@ -174,11 +176,12 @@ struct PlaylistCreateForm: View {
       .toolbar {
         if source != nil {
           ToolbarItem(placement: .cancellationAction) {
-            Button(creationUnknown ? "Done" : "Cancel") { dismiss() }.disabled(busy)
+            Button(creationUnknown ? "Close" : "Cancel", systemImage: "xmark") { dismiss() }
+              .labelStyle(.iconOnly).disabled(busy)
           }
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button(source == nil ? "Create" : "Create copy") {
+          Button(source == nil ? "Create" : "Create copy", systemImage: "checkmark") {
             guard !busy, !creationUnknown else { return }
             busy = true
             Task {
@@ -196,7 +199,7 @@ struct PlaylistCreateForm: View {
                 self.error = playlistMessage(error)
               }
             }
-          }.disabled(
+          }.labelStyle(.iconOnly).disabled(
             busy || creationUnknown || savedWithNotice != nil
               || (try? PlaylistMutation.name(name)) == nil
           )

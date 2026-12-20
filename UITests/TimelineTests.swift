@@ -22,7 +22,8 @@ extension JukeboxUITests {
       control.tap()
       XCTAssertTrue(menu.waitForExistence(timeout: 5))
       XCTAssertEqual(
-        menu.buttons.allElementsBoundByIndex.map(\.label), ["Grid", "List", "Timeline"])
+        menu.buttons.allElementsBoundByIndex.map(\.label),
+        ["Grid", "List", "Timeline"])
       menu.buttons["Timeline"].tap()
       XCTAssertTrue(rail.waitForExistence(timeout: 5))
       XCTAssertEqual(control.value as? String, "Timeline")
@@ -30,7 +31,7 @@ extension JukeboxUITests {
     for category in ["Songs", "Playlists"] {
       app.buttons["music-category-" + category].tap()
       XCTAssertFalse(rail.exists)
-      XCTAssertEqual(control.label, "Layout")
+      XCTAssertEqual(control.label, "Library view")
       let next = control.value as? String == "Grid" ? "List" : "Grid"
       chooseBrowseLayout(app, next)
     }

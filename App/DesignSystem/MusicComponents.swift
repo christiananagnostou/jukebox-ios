@@ -66,7 +66,7 @@ struct FavoriteButton: View {
       .frame(minWidth: MusicUI.target, minHeight: MusicUI.target)
       .contentShape(.rect)
     }
-    .sensoryFeedback(.selection, trigger: activation)
+    .selectionHaptic(trigger: activation)
     .accessibilityLabel(title)
   }
 }
@@ -215,6 +215,10 @@ struct MusicPrimaryActionLabel: View {
 }
 
 struct MusicUtilityLabel: View {
+  static func filter(_ title: String, active: Bool) -> Self {
+    Self(title: title, symbol: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+  }
+
   let title: String
   let symbol: String
   var secondary = false
@@ -295,41 +299,13 @@ struct MusicSearchSurface: ViewModifier {
 struct MusicChoiceLabel: View {
   let title: String
   let selected: Bool
-  var compact = false
   var body: some View {
     Text(title).font(MusicType.control).fontWeight(selected ? .semibold : .regular)
       .foregroundStyle(selected ? .primary : .secondary)
       .fixedSize(horizontal: true, vertical: false)
-      .padding(.horizontal, compact ? 8 : 12).padding(.vertical, 6)
+      .padding(.horizontal, 12).padding(.vertical, 6)
       .background(selected ? MusicUI.quiet : .clear, in: .capsule)
-      .frame(minWidth: compact ? MusicUI.target : nil, minHeight: MusicUI.target).contentShape(.rect)
-  }
-}
-
-struct MusicCategoryTabs: View {
-  let selection: MusicCategory
-  let categories: [MusicCategory]
-  let select: (MusicCategory) -> Void
-  var body: some View {
-    ScrollViewReader { proxy in
-      ScrollView(.horizontal) {
-        HStack(spacing: 4) {
-          ForEach(categories) { category in
-            Button {
-              select(category)
-            } label: {
-              MusicChoiceLabel(title: category.rawValue, selected: category == selection)
-            }.buttonStyle(MusicButtonStyle(radius: 8))
-              .accessibilityAddTraits(category == selection ? [.isSelected] : [])
-              .accessibilityIdentifier("music-category-" + category.rawValue).id(category)
-          }
-        }
-      }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
-        .onChange(of: selection, initial: true) { _, value in
-          proxy.scrollTo(value, anchor: .center)
-        }
-    }.accessibilityElement(children: .contain).accessibilityLabel("Browse music")
-      .accessibilityIdentifier("music-category-tabs")
+      .frame(minHeight: MusicUI.target).contentShape(.rect)
   }
 }
 
@@ -449,6 +425,9 @@ struct MusicHeaderActions: ToolbarContent {
             if current(), let account = store.active { shellSheet = .quickConnect(account) }
           }
         }
+        Button("Account settings", systemImage: "gearshape") {
+          if current(), let account = store.active { shellSheet = .settings(account) }
+        }
         Section {
           ForEach(store.connections) { account in
             Button {
@@ -501,6 +480,17 @@ struct MusicHeaderActions: ToolbarContent {
   }
 }
 
+struct SongOrderButtonStyle: ButtonStyle {
+  @Environment(\.editMode) private var mode
+  @Environment(\.isEnabled) private var enabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    let editing = mode?.wrappedValue.isEditing == true
+    MusicUtilityLabel(title: editing ? "Done" : "Edit", symbol: editing ? "checkmark" : "pencil")
+      .opacity(enabled && !configuration.isPressed ? 1 : 0.5)
+  }
+}
+
 struct MusicSheetClose: View {
   let title: String
   let symbol: String
@@ -510,9 +500,9 @@ struct MusicSheetClose: View {
     Button {
       dismiss()
     } label: {
-      Image(systemName: symbol).frame(width: MusicUI.target, height: MusicUI.target)
+      Image(systemName: symbol).frame(width: MusicUI.sheetTarget, height: MusicUI.sheetTarget)
         .contentShape(.circle)
-    }.buttonStyle(MusicButtonStyle(radius: MusicUI.target / 2))
+    }.buttonStyle(MusicButtonStyle(radius: MusicUI.sheetTarget / 2))
       .accessibilityLabel(title).accessibilityIdentifier(identifier)
   }
 }

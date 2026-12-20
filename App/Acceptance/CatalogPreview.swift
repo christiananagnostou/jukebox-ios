@@ -265,6 +265,45 @@
       .environment(\.layoutDirection, .rightToLeft)
       .preferredColorScheme(.dark)
   }
+  private struct LibraryFilterPreview: View {
+    var favoritesOnly = false
+    @State private var store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    var body: some View {
+      NavigationStack {
+        GeometryReader { canvas in
+          if let browser = store.browser {
+            MusicListView(
+              store: store, browser: browser, open: { _, _ in },
+              libraryBounds: canvas.frame(in: .global), openPlaylist: { _, _ in }, search: { _, _ in })
+          }
+        }
+      }.tint(MusicUI.tint).task {
+        await store.enterFixture(
+          service: FixtureCatalog(
+            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+            singleLibrary: true))
+        guard let browser = store.browser else { return }
+        await browser.loadLibraries()
+        browser.selectOptions(
+          CatalogBrowseOptions(
+            sort: .recentlyAdded, favoritesOnly: favoritesOnly,
+            years: CatalogYearRange(lower: 1990, upper: 1999)!))
+      }
+    }
+  }
+  #Preview("Music Library — nineties, recently added") {
+    LibraryFilterPreview().preferredColorScheme(.dark)
+  }
+  #Preview("Music Library — reset year, favorites and order") {
+    LibraryFilterPreview(favoritesOnly: true).preferredColorScheme(.dark)
+  }
+  #Preview("Music Library — active filters, large type and RTL") {
+    LibraryFilterPreview()
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
+  }
   private struct QueuePreview: View {
     private let storage: LibraryStorage
     enum Screen {
@@ -564,6 +603,10 @@
   }
   #Preview("Playback devices — large text") {
     QueuePreview(.devices).environment(\.dynamicTypeSize, .accessibility2)
+  }
+  #Preview("Account settings — haptic feedback") {
+    @Previewable @State var enabled = true
+    AccountSettings(username: "Demo listener", haptics: $enabled)
   }
   #Preview("Connection — saved server") {
     ConnectionDetails(

@@ -16,7 +16,10 @@ from tools.project import ROOT, check_build
 HEADER_MENUS = "testRootHeaderNativeEdgesAndMenus"
 MOTION = "testOverflowTextMotionLifecycleAndStableActions"
 MUSIC_SEARCH = "testMusicSearchLinksAndPersistentPlayer"
+ACCOUNT_HAPTICS = "testAccountHapticsDefaultOnAndPersistAcrossTabs"
+MEDIA_FILTERS = "testMediaFiltersAndSortResetWithoutChangingLayout"
 ACCOUNTS = (
+    ACCOUNT_HAPTICS,
     "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
     "testQuickConnectSignInCancellationAndDeviceApproval",
     "testPasswordSignInWithKeyboardNextAndGo",
@@ -70,6 +73,7 @@ PLAYER = (
     "testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList",
 )
 VIEWERS = (
+    MEDIA_FILTERS,
     "testDismissAndRestoreMiniPlayerAcrossMedia",
     "testMediaOverviewNarrowsLibraryAndChangesFavorite",
     "testMovieStartsAndReturnsToMusic",
@@ -89,6 +93,12 @@ CI_SUITES = {
 SUITES = {
     **CI_SUITES,
     "accounts": ACCOUNTS,
+    "library-controls": (
+        ACCOUNT_HAPTICS,
+        MEDIA_FILTERS,
+        "testReadOnlyPlaylistOpensEditableCopyWithOriginalOrderAndRepeats",
+        "testMusicBrowseLayoutsSortFilterAndRetention",
+    ),
     "opening": (HEADER_MENUS, *OPENING, MUSIC_SEARCH),
     "browsing": (MOTION, *BROWSE, *COLLECTIONS),
     "timeline": TIMELINE,

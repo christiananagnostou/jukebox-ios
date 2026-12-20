@@ -162,6 +162,38 @@ struct LoginScreen: View {
     }.disabled(store.busy || checking != nil)
   }
 }
+
+struct AccountSettings: View {
+  let username: String
+  @Binding var haptics: Bool
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          Toggle(isOn: $haptics) {
+            Label("Haptic feedback", systemImage: "hand.tap")
+          }.accessibilityIdentifier("account-haptics")
+        } header: {
+          Text(verbatim: username).textCase(nil).privacySensitive()
+        } footer: {
+          Text("Feel a light tap when you mark a favorite, change a filter or scrub through years.")
+        }
+      }
+      .modifier(MusicFormSurface())
+      .navigationTitle("Account settings").navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "account-settings-done")
+        }
+      }
+    }
+    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(280), .large])
+    .presentationDragIndicator(.visible)
+  }
+}
+
 struct ConnectionDetails: View {
   let store: PlayerStore
   let connection: Connection
@@ -348,7 +380,11 @@ struct ConnectionDetails: View {
             "This removes the saved sign-in, downloads, queue, and preferences for \(connection.username) at \(connection.server.url.absoluteString) from this device. Your Jellyfin account and music stay on the server."
           )
         }
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done", systemImage: "checkmark") { dismiss() }.labelStyle(.iconOnly)
+          }
+        }
     }
     .presentationDragIndicator(.visible)
   }

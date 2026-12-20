@@ -126,7 +126,8 @@ struct MediaDetail: View {
         Label("Opening movie", systemImage: "play.fill")
           .symbolEffect(.pulse, isActive: !reduced).font(.headline)
         Spacer()
-        Button("Cancel", action: closeFilm).frame(minHeight: 48)
+        Button("Cancel", systemImage: "xmark", action: closeFilm)
+          .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
       } else {
         Button {
           play(point)

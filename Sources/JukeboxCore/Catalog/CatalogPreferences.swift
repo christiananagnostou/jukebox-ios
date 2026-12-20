@@ -2,11 +2,6 @@ import Foundation
 
 enum CatalogLayout: String, Codable, CaseIterable, Sendable { case grid, list }
 
-struct CatalogDevicePreferences: Equatable, Codable, Sendable {
-  var layout = CatalogLayout.grid
-  var selectionFeedback = true
-}
-
 struct CatalogSelectionFeedback {
   private var last: TimeInterval?
   mutating func admit(enabled: () -> Bool, at now: TimeInterval) -> Bool {
@@ -51,6 +46,12 @@ struct CatalogYearRange: Equatable, Codable, Sendable {
     self.upper = upper
   }
   var isAll: Bool { lower == nil }
+  var label: String {
+    guard let lower, let upper else { return "All years" }
+    if lower == upper { return String(lower) }
+    if lower % 10 == 0 && upper == lower + 9 { return "\(lower)s" }
+    return "\(lower)–\(upper)"
+  }
   func contains(_ year: Int?) -> Bool {
     if isAll { return true }
     guard let year, let lower, let upper else { return false }
@@ -74,6 +75,7 @@ struct CatalogBrowsePreferences: Equatable, Codable, Sendable {
   var sorts: [MusicCategory: CatalogSort] = [:]
   var home: HomeLayout?
   var lastSection: String?
+  var selectionHaptics: Bool?
   var mediaMode: MediaMode {
     get { lastSection.flatMap(MediaSection.init(rawValue:)).map(MediaMode.collection) ?? .music }
     set { lastSection = newValue == .music ? nil : newValue.title }

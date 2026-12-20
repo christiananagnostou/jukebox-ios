@@ -21,6 +21,14 @@ import Observation
   }
   @ObservationIgnored var preferencesChanged: (@MainActor (CatalogBrowsePreferences) -> Void)?
   private var preferenceRoot: MusicBrowser { preferenceOwner ?? self }
+  var selectionHapticsEnabled: Bool {
+    get { preferenceRoot.browsePreferences.selectionHaptics ?? true }
+    set {
+      guard self === preferenceRoot, ownerIsCurrent(), newValue != selectionHapticsEnabled else { return }
+      browsePreferences.selectionHaptics = newValue
+      preferencesChanged?(browsePreferences)
+    }
+  }
   var mediaMode: MediaMode {
     get { preferenceRoot.browsePreferences.mediaMode }
     set {
@@ -600,6 +608,18 @@ import Observation
     var updated = options
     updated.favoritesOnly = enabled
     if allYears { updated.years = .all }
+    selectOptions(updated)
+  }
+
+  func resetBrowseOptions() {
+    guard metadataIsCurrent, !showingPlaylists else { return }
+    selectOptions(CatalogBrowseOptions())
+  }
+
+  func setReleaseYears(_ range: CatalogYearRange) {
+    guard category != .artists else { return }
+    var updated = options
+    updated.years = range
     selectOptions(updated)
   }
 

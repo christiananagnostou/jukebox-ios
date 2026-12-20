@@ -95,7 +95,7 @@ struct BookPages: View {
       )
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Close", systemImage: "xmark") { dismiss() }
+          Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
         }
       }
     }

@@ -353,7 +353,9 @@ struct HomeLayoutEditor: View {
       .environment(\.editMode, .constant(.active))
       .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done", systemImage: "checkmark") { dismiss() }.labelStyle(.iconOnly)
+        }
       }
     }.presentationDragIndicator(.visible)
   }
@@ -370,3 +372,16 @@ struct HomeLayoutEditor: View {
     browser.setHomeLayout(layout, scope: scope)
   }
 }
+
+#if DEBUG
+  #Preview("Customize Home — large text and RTL") {
+    @Previewable @State var browser = MusicBrowser(
+      service: FixtureCatalog(
+        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+        singleLibrary: true))
+    HomeLayoutEditor(browser: browser, scope: browser.scope)
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
+      .task { await browser.start() }
+  }
+#endif

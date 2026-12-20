@@ -180,7 +180,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     clear()
     selected = target
     for feed in feeds { feed.connect(target) }
-    libraryOptions = MediaQuery(library: target, sort: section == .photos ? .newest : .title)
+    libraryOptions = MediaQuery(library: target, sort: section.defaultSort(on: .library))
     searchOptions = MediaQuery(library: target)
     phase = .ready
   }
@@ -308,6 +308,16 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     } catch {
       if owner == scope { notice = "Couldn’t save pinned folders on this device." }
     }
+  }
+
+  func editFilters(
+    in library: MediaLibrary, on page: MediaTab, _ change: (inout MediaQuery) -> Void
+  ) {
+    guard let current = request(for: page), current.library == library else { return }
+    var updated = current
+    change(&updated)
+    if current.kind != updated.kind { updated.playback = .any }
+    if updated != current { configure(updated, on: page) }
   }
 
   func configure(_ query: MediaQuery, on page: MediaTab) {

@@ -1,5 +1,61 @@
 import Foundation
 import Observation
+import Synchronization
+
+@MainActor private final class MediaRead {
+  private final class Request: Sendable {
+    let work: Task<Void, Never>
+    private let readers = Mutex(1)
+
+    init(_ load: @MainActor @escaping () async -> Void) {
+      work = Task { @MainActor in
+        if !Task.isCancelled { await load() }
+      }
+    }
+
+    func join() -> Bool {
+      readers.withLock { count in
+        guard count > 0 else { return false }
+        count += 1
+        return true
+      }
+    }
+
+    @MainActor func wait() async {
+      await withTaskCancellationHandler {
+        await work.value
+      } onCancel: {
+        let last = self.readers.withLock { count in
+          count -= 1
+          return count == 0
+        }
+        if last { self.work.cancel() }
+      }
+    }
+  }
+
+  private var pending: Request?
+  var isPending: Bool { pending != nil }
+
+  func cancel() {
+    pending?.work.cancel()
+    pending = nil
+  }
+
+  func run(replacing: Bool = false, _ load: @MainActor @escaping () async -> Void) async {
+    guard !Task.isCancelled else { return }
+    let request: Request
+    if !replacing, let pending, pending.join() {
+      request = pending
+    } else {
+      cancel()
+      request = Request(load)
+      pending = request
+    }
+    await request.wait()
+    if pending === request { pending = nil }
+  }
+}
 
 struct MediaPlace: Sendable, Equatable, Identifiable {
   let id: String
@@ -67,7 +123,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   let access: CatalogSnapshotAccess?
   let library: MediaBrowser
   let search: MediaBrowser
+  let homeShelves: [MediaShelf]
   let shelves: [MediaShelf: MediaBrowser]
+  private let feeds: [MediaBrowser]
   private(set) var libraries: [MediaLibrary] = []
   private(set) var selected: MediaLibrary?
   private(set) var phase: Phase = .idle
@@ -78,7 +136,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   private(set) var folderError = false
   private(set) var folderRevision = UUID()
   @ObservationIgnored private var loadedFolders: UUID?
-  @ObservationIgnored private var folderRequest: Task<Void, Never>?
+  private let folderRequest = MediaRead()
   @ObservationIgnored private let groups = NSHashTable<MediaBrowser>.weakObjects()
   private(set) var index: MediaIndex?
   private(set) var indexFailed = false
@@ -93,9 +151,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   var searchAnchor: String?
   var layout = MediaLayout.grid
   var searchLayout = MediaLayout.list
-  @ObservationIgnored private var generation = UUID()
+  private let discovery = MediaRead()
   @ObservationIgnored private var scope = UUID()
-  @ObservationIgnored private var indexRequest: UUID?
+  private let indexRequest = MediaRead()
   @ObservationIgnored private var placeRequest: UUID?
 
   init(section: MediaSection, service: any MediaCatalogServing, access: CatalogSnapshotAccess? = nil) {
@@ -105,15 +163,20 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     if section == .photos { searchLayout = .grid }
     library = MediaBrowser(section: section, service: service)
     search = MediaBrowser(section: section, service: service)
+    homeShelves = switch section {
+    case .movies: [.local, .resume, .newest, .favorites, .unwatched]
+    case .books: [.local, .resume, .rediscover, .favorites, .newest, .recordings]
+    case .photos: [.rediscover, .local, .favorites, .videos]
+    case .games: []
+    }
     shelves = Dictionary(
-      uniqueKeysWithValues: MediaShelf.allCases.map {
+      uniqueKeysWithValues: homeShelves.map {
         ($0, MediaBrowser(
           section: section, service: service, favoriteShelf: $0 == .favorites ? FavoriteShelf(access) : nil))
       })
+    feeds = [library, search] + shelves.values
     for feed in feeds { feed.revoked = { [weak self] in self?.revoke() } }
   }
-
-  private var feeds: [MediaBrowser] { [library, search] + shelves.values }
 
   func groupBrowser(for target: MediaLibrary) -> MediaBrowser {
     let group = MediaBrowser(section: section, service: service)
@@ -125,24 +188,24 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func open(refresh: Bool = false) async {
     if !refresh, phase != .idle, phase != .opening { return }
+    await discovery.run(replacing: refresh, discoverLibraries)
+    if phase == .opening, !discovery.isPending { phase = .idle }
+  }
+
+  private func discoverLibraries() async {
     if selected == nil {
       phase = .opening
     } else {
       for feed in feeds { feed.stopPaging() }
     }
-    let ticket = UUID()
-    generation = ticket
-    defer {
-      if ticket == generation && phase == .opening { phase = .idle }
-    }
     do {
       let available = try await service.mediaLibraries(for: section)
-      guard generation == ticket, !Task.isCancelled else { return }
+      guard !Task.isCancelled else { return }
       let previous = selected
       let previousRoots = libraries
       libraries = available.filter { $0.section == section }
       guard let next = libraries.first(where: { $0.id == previous?.id }) ?? libraries.first else {
-        clear()
+        reset()
         phase = .empty
         return
       }
@@ -158,13 +221,11 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
             group.markForRefresh()
           }
         }
-        indexRequest = nil
-        index = nil
-        indexFailed = false
+        invalidateIndex()
         for feed in feeds { feed.markForRefresh() }
       }
     } catch {
-      guard ticket == generation, !Task.isCancelled else { return }
+      guard !Task.isCancelled else { return }
       if denied(error) {
         revoke()
       } else if selected == nil {
@@ -177,22 +238,16 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func select(_ target: MediaLibrary) {
     guard libraries.contains(target), target != selected else { return }
-    clear()
-    selected = target
-    for feed in feeds { feed.connect(target) }
-    libraryOptions = MediaQuery(library: target, sort: section.defaultSort(on: .library))
-    searchOptions = MediaQuery(library: target)
+    reset(to: target)
     phase = .ready
   }
 
-  private func clear() {
-    generation = UUID()
+  private func reset(to target: MediaLibrary? = nil) {
+    discovery.cancel()
     scope = UUID()
-    indexRequest = nil
+    invalidateIndex()
     placeRequest = nil
-    selected = nil
-    index = nil
-    indexFailed = false
+    selected = target
     places = []
     pinnedFolderIDs = []
     savingPin = false
@@ -201,14 +256,14 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     for group in groups.allObjects { group.connect(nil) }
     groups.removeAllObjects()
     searchText = ""
-    libraryOptions = nil
-    searchOptions = nil
+    libraryOptions = target.map { MediaQuery(library: $0, sort: section.defaultSort(on: .library)) }
+    searchOptions = target.map { MediaQuery(library: $0) }
     searchAnchor = nil
     libraryAnchor = nil
     notice = nil
     changes = [:]
     edits = []
-    for feed in feeds { feed.connect(nil) }
+    for feed in feeds { feed.connect(target) }
   }
 
   private func denied(_ error: Error) -> Bool {
@@ -217,7 +272,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   private func revoke() {
     libraries = []
-    clear()
+    reset()
     phase = .failed("This library is unavailable. Check your account and try again.")
   }
 
@@ -237,15 +292,6 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     return value
   }
 
-  var homeShelves: [MediaShelf] {
-    switch section {
-    case .movies: [.local, .resume, .newest, .favorites, .unwatched]
-    case .books: [.local, .resume, .rediscover, .favorites, .newest, .recordings]
-    case .photos: [.rediscover, .local, .favorites, .videos]
-    case .games: []
-    }
-  }
-
   func homeQuery(_ shelf: MediaShelf) -> MediaQuery? {
     guard let selected, let request = shelf.request(in: selected, places: places) else {
       return nil
@@ -254,8 +300,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   private func invalidateFolders(clear: Bool) {
-    folderRequest?.cancel()
-    folderRequest = nil
+    folderRequest.cancel()
     folderRevision = UUID()
     folderError = false
     if clear { folders = nil }
@@ -263,26 +308,21 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func loadFolders() async {
     guard section == .photos, !libraries.isEmpty, loadedFolders != folderRevision else { return }
-    if let folderRequest { return await folderRequest.value }
-    let revision = folderRevision
-    folderError = false
-    let task = Task { [weak self, service, libraries, access] in
+    await folderRequest.run { [self] in
+      folderError = false
       do {
         let tree = try await PhotoFolders.load(libraries, from: service)
         var pins: [String]?
         if let access { pins = try? await access.storage.pinnedFolders(access) }
-        guard let self, self.folderRevision == revision else { return }
-        if let pins, self.folders == nil { self.pinnedFolderIDs = pins }
-        self.folders = tree
-        self.loadedFolders = revision
+        guard !Task.isCancelled else { return }
+        if let pins, folders == nil { pinnedFolderIDs = pins }
+        folders = tree
+        loadedFolders = folderRevision
       } catch {
-        guard let self, self.folderRevision == revision else { return }
-        if self.denied(error) { self.revoke() } else { self.folderError = true }
+        guard !Task.isCancelled else { return }
+        if denied(error) { revoke() } else { folderError = true }
       }
     }
-    folderRequest = task
-    await task.value
-    if revision == folderRevision { folderRequest = nil }
   }
 
   var pinnedFolders: [MediaFolder] {
@@ -334,25 +374,33 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     }
   }
 
+  private func invalidateIndex() {
+    indexRequest.cancel()
+    index = nil
+    indexFailed = false
+  }
+
   func loadIndex() async {
     guard let selected, index == nil else { return }
-    let ticket = UUID()
-    indexRequest = ticket
-    indexFailed = false
-    defer { if indexRequest == ticket { indexRequest = nil } }
-    do {
-      var years: [Int] = []
-      var genres: [MediaIndex.Genre] = []
-      for root in section == .photos ? libraries : [selected] {
-        let result = try await service.mediaIndex(root)
-        guard ticket == indexRequest, !Task.isCancelled else { return }
-        years += result.years
-        if section != .photos { genres = result.genres }
+    await indexRequest.run { [self] in
+      indexFailed = false
+      do {
+        let result: MediaIndex
+        if section == .photos {
+          var years: [Int] = []
+          for root in libraries {
+            try Task.checkCancellation()
+            years += try await service.mediaIndex(root).years
+          }
+          result = MediaIndex(years: years, genres: [])
+        } else {
+          result = try await service.mediaIndex(selected)
+        }
+        if !Task.isCancelled { index = result }
+      } catch {
+        guard !Task.isCancelled else { return }
+        if denied(error) { revoke() } else { indexFailed = true }
       }
-      index = MediaIndex(years: years, genres: genres)
-    } catch {
-      guard indexRequest == ticket, !Task.isCancelled else { return }
-      if denied(error) { revoke() } else { indexFailed = true }
     }
   }
 

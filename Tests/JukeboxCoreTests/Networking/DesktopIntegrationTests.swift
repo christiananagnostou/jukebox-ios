@@ -107,36 +107,36 @@
       XCTAssertEqual(session.upNext.map(\.source), first.upNext.map(\.source))
       XCTAssertNotEqual(session.current.entryId, session.upNext.last?.entryId)
       let accessAfterMove = try XCTUnwrap(final.transfer)
-      let page = try await client.queue(pairing, session: session, offset: 0)
+      let page = try await client.queue(pairing, version: session.queue.id, offset: 0)
       XCTAssertEqual(page.upNext.map(\.id), session.upNext.map(\.id))
       let report = PhonePresence(serverId: accessAfterMove.serverId, userId: accessAfterMove.userId,
         status: .stopped, phoneState: "phone-1", output: .desktop)
       let reply = try await client.presence(report, pairing: pairing)
       XCTAssertEqual(reply.output, .desktop)
-      let next = try DesktopCommand(.next, access: accessAfterMove, entryId: session.current.id)
+      let next = try DesktopCommand(.transport(.next), access: accessAfterMove, current: session.current.id)
       let advanced = try await client.command(next, pairing: pairing)
       let duplicate = try await client.command(next, pairing: pairing)
       guard case .active(let second) = advanced.playback, case .active(let retry) = duplicate.playback
       else { return XCTFail() }
       XCTAssertEqual(second.current.title, "Pale Blue")
       XCTAssertEqual(second.current.id, retry.current.id)
-      let seek = try DesktopCommand(.seek, access: XCTUnwrap(duplicate.transfer), positionMs: 74000)
+      let seek = try DesktopCommand(.seek(74000), access: XCTUnwrap(duplicate.transfer))
       let moved = try await client.command(seek, pairing: pairing)
       guard case .active(let sought) = moved.playback else { return XCTFail() }
       XCTAssertEqual(sought.positionMs, 74000, accuracy: 1000)
-      let pause = try DesktopCommand(.pause, access: XCTUnwrap(moved.transfer), entryId: sought.current.id)
+      let pause = try DesktopCommand(.transport(.pause), access: XCTUnwrap(moved.transfer), current: sought.current.id)
       var updated = try await client.command(pause, pairing: pairing)
       guard case .active(let held) = updated.playback else { return XCTFail() }
       XCTAssertEqual(held.current.id, sought.current.id)
       XCTAssertEqual(held.status, .paused)
-      for (index, action) in [PlaybackAction.append, .playNext].enumerated() {
-        let edit = try DesktopCommand(action, access: XCTUnwrap(updated.transfer), itemIds: [song.itemId])
+      for (index, action) in [PlaybackAction.QueueEdit.append, .playNext].enumerated() {
+        let edit = try DesktopCommand(.items(action, [song.itemId]), access: XCTUnwrap(updated.transfer))
         updated = try await client.command(edit, pairing: pairing)
         guard case .active(let edited) = updated.playback else { return XCTFail() }
         XCTAssertEqual(edited.current.id, sought.current.id)
         XCTAssertEqual(edited.status, .paused)
         XCTAssertEqual(edited.positionMs, held.positionMs)
-        let queue = try await client.queue(pairing, session: edited, offset: 0)
+        let queue = try await client.queue(pairing, version: edited.queue.id, offset: 0)
         XCTAssertEqual(queue.upNext.count, sought.upNext.count + index + 1)
         XCTAssertEqual(Set(queue.upNext.map(\.id)).count, queue.upNext.count)
         XCTAssertEqual(queue.upNext.first?.source, first.current.source)

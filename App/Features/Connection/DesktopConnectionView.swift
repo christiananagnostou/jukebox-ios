@@ -8,21 +8,7 @@ struct DesktopMonitor: View {
 
   var body: some View {
     Color.clear.allowsHitTesting(false)
-      .task(id: desktop.phase) {
-        if desktop.phase == .initial {
-          await desktop.restore(catalog: store.transferCatalog)
-          return
-        }
-        while desktop.phase == .paired && !Task.isCancelled {
-          await desktop.refresh(player: store)
-          let delay: Duration
-          switch desktop.feed {
-          case .offline: delay = .seconds(12)
-          default: delay = .seconds(2)
-          }
-          do { try await Task.sleep(for: delay) } catch { return }
-        }
-      }
+      .task(id: desktop.pairing != nil) { await desktop.monitor(store) }
   }
 }
 
@@ -43,8 +29,6 @@ struct DesktopConnectionView: View {
     _invitation = State(initialValue: invitation)
   }
 
-  private var paired: Bool { desktop.phase == .paired || desktop.phase == .removing }
-
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
@@ -55,7 +39,7 @@ struct DesktopConnectionView: View {
           MusicSkeleton(radius: 16).frame(height: 112)
         case .locked:
           retry { await desktop.restore(catalog: store.transferCatalog) }
-        case .unpaired, .pairing:
+        case .retired, .unpaired, .pairing:
           if let invitation { review(invitation) } else { start }
         case .paired, .removing:
           outputs
@@ -70,7 +54,7 @@ struct DesktopConnectionView: View {
     .presentationBackground(MusicUI.canvas)
     .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height), .large])
     .presentationDragIndicator(.visible)
-    .onDisappear { desktop.clearMove() }
+    .onDisappear { desktop.clearActivity() }
     .sheet(isPresented: $scanner) {
       NavigationStack {
         PairingScanner { result in
@@ -95,10 +79,10 @@ struct DesktopConnectionView: View {
 
   private var header: some View {
     HStack(spacing: 8) {
-      Text(paired ? "Playback devices" : "Pair a Mac")
+      Text(desktop.phase.showsDevices ? "Playback devices" : "Pair a Mac")
         .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
       Spacer(minLength: 0)
-      if paired {
+      if desktop.phase.showsDevices {
         Menu {
           Button("Unpair Mac", systemImage: "link.badge.minus", role: .destructive) {
             confirmDisconnect = true
@@ -109,7 +93,7 @@ struct DesktopConnectionView: View {
             .contentShape(.circle)
         }
         .accessibilityLabel("Device options")
-        .disabled(desktop.move.busy || desktop.commandBusy || desktop.phase == .removing)
+        .disabled(!desktop.canSelect)
       }
       MusicSheetClose(title: "Done", symbol: "xmark", identifier: "close-devices")
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -232,13 +216,13 @@ struct DesktopConnectionView: View {
       if desktop.message == nil { notice("Mac unavailable. Check your private network and open Jukebox on your Mac.") }
       retry { await desktop.refresh(player: store) }
     }
-    switch desktop.move {
+    switch desktop.activity {
     case .limited(let review):
       notice("Only the current song and the next \(review.next.count) songs can move. The rest stay on the original device.")
       primary("Move \(review.next.count + 1) songs", symbol: "arrow.right") {
         Task { await desktop.transfer(review.direction, player: store, accepting: review) }
       }
-      Button("Cancel", role: .cancel) { desktop.clearMove() }
+      Button("Cancel", role: .cancel) { desktop.clearActivity() }
         .frame(maxWidth: .infinity, minHeight: MusicUI.target)
     case .failed(let reason):
       notice(reason)
@@ -249,7 +233,7 @@ struct DesktopConnectionView: View {
   private func output(_ device: PlaybackOutput, name: String, symbol: String) -> some View {
     let selected = desktop.remote.output == device
     let unavailable = device == .desktop && desktop.access == nil
-    let moving = !selected && (desktop.move.busy || desktop.commandBusy)
+    let moving = !selected && desktop.busy
     let indicator: (symbol: String, value: String)?
     if moving {
       indicator = ("ellipsis", "Switching")
@@ -267,7 +251,7 @@ struct DesktopConnectionView: View {
       Task {
         guard desktop.access == access, store.outputEntry?.id == occurrence else { return }
         await desktop.select(device, player: store)
-        if desktop.remote.output == device, desktop.phase == .paired { dismiss() }
+        if desktop.remote.output == device, desktop.pairing != nil { dismiss() }
       }
     } label: {
       HStack(spacing: 14) {
@@ -287,7 +271,7 @@ struct DesktopConnectionView: View {
       .contentShape(.rect)
     }
     .buttonStyle(MusicButtonStyle(radius: 18))
-    .disabled(unavailable || desktop.move.busy || desktop.commandBusy || desktop.phase == .removing)
+    .disabled(unavailable || !desktop.canSelect)
     .accessibilityLabel(name)
     .accessibilityValue(indicator?.value ?? "")
     .accessibilityAddTraits(selected ? .isSelected : [])

@@ -480,6 +480,7 @@ actor JellyfinClient {
           }
         }
       }
+      if seen.count == requested.count { break }
     }
     return result
   }

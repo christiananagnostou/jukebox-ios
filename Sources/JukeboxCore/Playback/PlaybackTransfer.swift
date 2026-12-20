@@ -67,11 +67,8 @@ extension TransferCatalog {
     guard access.matches(server: identity.serverId, user: identity.userId) else { throw TransferError.account }
   }
 
-  func resolveQueue(_ receipt: TransferReceipt) async throws -> [QueueEntry] {
-    try await resolveQueue(ids: [receipt.source.itemId] + receipt.nextItemIds)
-  }
-
   func resolveQueue(ids: [String]) async throws -> [QueueEntry] {
+    try PlaybackAction.validate(ids)
     let keys = ids.map(playlistTrackKey)
     let tracks = try await verifiedTracks(ids: keys)
     var found: [String: VerifiedTrack] = [:]

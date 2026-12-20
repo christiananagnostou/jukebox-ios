@@ -114,21 +114,25 @@ import XCTest
   }
 
   private enum Mode { case normal, paused, denied, revoked, swapped, wrongAccount, lost, partial, wrongReceipt, missing }
-  private func setup(_ mode: Mode = .normal) async throws -> (PlayerStore, DriverSpy, LinkedDesktop, ScriptedHTTP) {
+  private func setup(_ mode: Mode = .normal, startsOnPhone: Bool = false) async throws -> (PlayerStore, DriverSpy, LinkedDesktop, ScriptedHTTP) {
     let account = mode == .wrongAccount ? "other" : "invented-listener"
     let grant = #""sessionId":"s","revision":4,"generation":2,"serverId":"invented-server","userId":"\#(account)""#
     let source = #"{"kind":"jellyfin","serverId":"invented-server","userId":"\#(account)","itemId":"fixture-track-0"}"#
-    let status = mode == .paused ? "paused" : "playing"
-    let snapshot = #"{"controls":true,"output":"desktop","status":"\#(status)","sessionId":"s","revision":4,"positionMs":1250,"transfer":{\#(grant)},"current":{"entryId":"first","title":"Night","source":\#(source)},"upNext":[],"hasMore":true}"#
+    let status = mode == .paused || startsOnPhone ? "paused" : "playing"
+    let output = startsOnPhone ? "phone" : "desktop"
     let invitation = paired
-    let onPhone = Mutex(false)
+    let moved = Mutex<PlaybackOutput?>(nil)
     let http = ScriptedHTTP { request in
       let empty = HTTPReply(data: Data(), status: 503)
       switch request.url?.lastPathComponent {
       case "pair": return invitation
+      case "presence": return HTTPReply(data: Data(#"{"output":"\#(output)"}"#.utf8), status: 200)
       case "playback":
         let playingHere = #"{"controls":true,"output":"phone","status":"stopped","transfer":{"sessionId":"s","revision":4,"generation":3,"serverId":"invented-server","userId":"invented-listener"}}"#
-        return HTTPReply(data: Data((onPhone.withLock { $0 } ? playingHere : snapshot).utf8), status: 200)
+        let target = moved.withLock { $0 }
+        let selected = target?.rawValue ?? output
+        let snapshot = #"{"controls":true,"output":"\#(selected)","status":"\#(status)","sessionId":"s","revision":4,"positionMs":1250,"transfer":{\#(grant)},"current":{"entryId":"first","title":"Night","source":\#(source)},"upNext":[],"hasMore":true}"#
+        return HTTPReply(data: Data((target == .phone ? playingHere : snapshot).utf8), status: 200)
       case "prepare", "commit":
         guard let body = request.httpBody,
           let contents = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -138,7 +142,7 @@ import XCTest
         if mode == .revoked { return HTTPReply(data: Data(), status: 401) }
         if commit, mode == .lost { return empty }
         let push = contents["positionMs"] != nil
-        if commit { onPhone.withLock { $0 = !push } }
+        if commit { moved.withLock { $0 = push ? .desktop : .phone } }
         let second = mode == .missing ? "missing" : "fixture-track-1"
         var response: [String: Any] = [
           "direction": push ? "toDesktop" : "toPhone",
@@ -162,8 +166,12 @@ import XCTest
     await store.browser?.loadLibraries()
     await desktop.restore()
     await desktop.pair(link, catalog: store.transferCatalog)
-    await desktop.refresh()
-    XCTAssertNotNil(desktop.access)
+    await desktop.refresh(player: store)
+    if mode == .wrongAccount {
+      XCTAssertNil(desktop.access)
+    } else {
+      XCTAssertNotNil(desktop.access)
+    }
     return (store, driver, desktop, http)
   }
 
@@ -188,19 +196,19 @@ import XCTest
     XCTAssertEqual(driver.startedPositions, [2.725])
     XCTAssertEqual(player.queue.entries.map(\.track.id), ["fixture-track-0", "fixture-track-1", "fixture-track-0"])
     XCTAssertEqual(Set(player.queue.entries.map(\.id)).count, 3)
-    XCTAssertEqual(desktop.move, .received)
+    XCTAssertEqual(desktop.remote.output, .phone)
   }
 
   func testMovingWhilePausedPreservesPositionAndNeverStartsPlayback() async throws {
     let (phone, driver, link, http) = try await setup(.paused)
     await link.transfer(.toPhone, player: phone)
-    XCTAssertEqual(link.move, .received)
+    XCTAssertEqual(link.remote.output, .phone)
     XCTAssertEqual(driver.starts, 0)
     XCTAssertEqual(phone.phase, .paused)
     XCTAssertEqual(phone.playbackPosition, 2.725, accuracy: 0.001)
     XCTAssertEqual(phone.queue.entries.map(\.track.id), ["fixture-track-0", "fixture-track-1", "fixture-track-0"])
     await link.transfer(.toDesktop, player: phone)
-    XCTAssertEqual(link.move, .sent)
+    XCTAssertEqual(link.remote.output, .desktop)
     let requests = await http.requests
     let prepare = try XCTUnwrap(requests.last { $0.url?.lastPathComponent == "prepare" })
     XCTAssertEqual(try json(prepare.httpBody)["paused"] as? Bool, true)
@@ -210,7 +218,7 @@ import XCTest
   }
 
   func testPlayOnMacSamplesClockAfterPauseAndLeavesLocalQueueIntact() async throws {
-    let (player, driver, desktop, http) = try await setup()
+    let (player, driver, desktop, http) = try await setup(startsOnPhone: true)
     try await play(player)
     let queue = player.queue.entries
     driver.sampledPausePosition = 2.725
@@ -223,14 +231,14 @@ import XCTest
     let requests = await http.requests
     let commit = try XCTUnwrap(requests.first { $0.url?.lastPathComponent == "commit" })
     XCTAssertEqual(try json(commit.httpBody)["positionMs"] as? Int, 2725)
-    XCTAssertEqual(desktop.move, .sent)
+    XCTAssertEqual(desktop.remote.output, .desktop)
     XCTAssertEqual(player.queue.entries, queue)
     XCTAssertFalse(player.playbackRequested)
   }
 
   func testFailedOrUnconfirmedReceiverDoesNotReplaceThePhoneQueue() async throws {
     for mode in [Mode.denied, .swapped, .missing, .wrongAccount, .wrongReceipt, .lost, .normal] {
-      let (player, driver, desktop, http) = try await setup(mode)
+      let (player, driver, desktop, http) = try await setup(mode, startsOnPhone: true)
       try await play(player)
       let queue = player.queue.entries
       driver.bufferError = mode == .normal ? PlaybackProblem.stalled : nil
@@ -243,21 +251,27 @@ import XCTest
     }
   }
 
-  func testSeekSkipOrSignOutCancelsAnUncommittedSend() async throws {
-    for operation in 0..<3 {
-      let (player, _, desktop, http) = try await setup()
+  func testInterruptedSendCancelsPreparationBeforeAnyCommit() async throws {
+    enum Interruption: CaseIterable { case seek, skip, signOut, cancel }
+    for operation in Interruption.allCases {
+      let (player, _, desktop, http) = try await setup(startsOnPhone: true)
       try await play(player)
       await http.holdNext("prepare")
       let move = Task { await desktop.transfer(.toDesktop, player: player) }
       try await wait { await http.waiting }
-      if operation == 0 { player.seek(3) }
-      else if operation == 1 { player.next() }
-      else { player.addConnection() }
+      switch operation {
+      case .seek: player.seek(3)
+      case .skip: player.next()
+      case .signOut: player.addConnection()
+      case .cancel: move.cancel()
+      }
       await http.release()
       await move.value
       let requests = await http.requests
       XCTAssertFalse(requests.contains { $0.url?.lastPathComponent == "commit" })
-      XCTAssertTrue(requests.contains { $0.httpMethod == "DELETE" })
+      XCTAssertEqual(requests.filter { $0.httpMethod == "DELETE" }.count, 1)
+      XCTAssertFalse(desktop.busy)
+      if operation == .cancel { XCTAssertTrue(player.playing) }
     }
   }
 
@@ -268,7 +282,7 @@ import XCTest
     let (phone, driver, mac, _) = try await setup()
     driver.bufferError = ClientError.unauthorized
     await mac.transfer(.toPhone, player: phone)
-    XCTAssertEqual(mac.phase, .paired)
+    XCTAssertNotNil(mac.pairing)
     XCTAssertNil(phone.current)
   }
 
@@ -277,13 +291,13 @@ import XCTest
     driver.startError = PlaybackProblem.nativeStart
     await mac.transfer(.toPhone, player: phone)
     XCTAssertEqual(phone.phase, .failed)
-    XCTAssertEqual(mac.move, .failed(TransferError.interrupted.localizedDescription))
+    XCTAssertEqual(mac.activity, .failed(TransferError.interrupted.localizedDescription))
     let paths = await http.paths
     XCTAssertEqual(paths.filter { $0.hasSuffix("/commit") }.count, 1)
   }
 
   func testNewSelectionDuringIncomingCommitWins() async throws {
-    let (phone, driver, mac, http) = try await setup()
+    let (phone, driver, mac, http) = try await setup(startsOnPhone: true)
     await http.holdNext("commit")
     let move = Task { await mac.transfer(.toPhone, player: phone) }
     try await wait { await http.waiting }
@@ -293,42 +307,42 @@ import XCTest
     await move.value
     XCTAssertEqual(phone.queue.entries, original)
     XCTAssertEqual(driver.starts, 1)
-    XCTAssertEqual(mac.move, .failed(TransferError.interrupted.localizedDescription))
+    XCTAssertEqual(mac.activity, .failed(TransferError.interrupted.localizedDescription))
   }
 
   func testPartialQueueRequiresExplicitConsentAndLostAckNeverRestartsPhone() async throws {
     let (player, driver, desktop, http) = try await setup(.partial)
     await desktop.transfer(.toPhone, player: player)
-    guard case .limited(let review) = desktop.move else { return XCTFail() }
+    guard case .limited(let review) = desktop.activity else { return XCTFail() }
     XCTAssertEqual(driver.starts, 0)
     let requests = await http.requests
     XCTAssertEqual(requests.last?.httpMethod, "DELETE")
     await desktop.transfer(.toPhone, player: player, accepting: review)
     try await wait { player.playing }
-    let (sender, _, target, lost) = try await setup(.lost)
+    let (sender, _, target, lost) = try await setup(.lost, startsOnPhone: true)
     try await play(sender)
     await target.transfer(.toDesktop, player: sender)
-    XCTAssertEqual(target.move, .failed(TransferError.unconfirmed.localizedDescription))
+    XCTAssertEqual(target.activity, .failed(TransferError.unconfirmed.localizedDescription))
     XCTAssertFalse(sender.playbackRequested)
     let calls = await lost.paths
     XCTAssertEqual(calls.filter { $0.hasSuffix("/commit") }.count, 1)
   }
 
   func testLargeQueueOffersBoundedPrefixBeforePausingAndHonorsAChangedSelection() async throws {
-    let (phone, _, mac, http) = try await setup()
+    let (phone, _, mac, http) = try await setup(startsOnPhone: true)
     let tracks = CatalogFixtures.tracks(CatalogFixtures.album(0))
     let songs = (0..<7_790).map { tracks[$0 % 2] }
     phone.playItems(songs, startAt: 0, library: "fixture-music")
     try await wait { phone.playing }
     await mac.transfer(.toDesktop, player: phone)
-    guard case .limited(let offer) = mac.move else { return XCTFail() }
+    guard case .limited(let offer) = mac.activity else { return XCTFail() }
     XCTAssertEqual(offer.next, songs[1..<100].map(\.id))
     XCTAssertTrue(phone.playing)
     XCTAssertEqual(phone.queue.entries.count, 7_790)
     phone.next()
     try await wait { phone.playing && phone.queue.index == 1 }
     await mac.transfer(.toDesktop, player: phone, accepting: offer)
-    XCTAssertEqual(mac.move, .failed(TransferError.changed.localizedDescription))
+    XCTAssertEqual(mac.activity, .failed(TransferError.changed.localizedDescription))
     let paths = await http.paths
     XCTAssertFalse(paths.contains("/api/v1/transfer/commit"))
     XCTAssertTrue(phone.playing)

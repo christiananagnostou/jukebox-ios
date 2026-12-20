@@ -3,6 +3,12 @@ import XCTest
 @testable import JukeboxCore
 
 @MainActor final class DesktopConnectionTests: XCTestCase, StoreTestSupport {
+  private func phone(_ link: LinkedDesktop) async -> PlayerStore {
+    let (store, _) = memoryPlayer()
+    await store.enterFixture(service: FixtureCatalog(source: temporaryFixtureURL()), desktop: link)
+    return store
+  }
+
   private func fixture() throws -> [String: Any] {
     let url = try XCTUnwrap(Bundle.module.url(
       forResource: "companion-v1", withExtension: "json", subdirectory: "Fixtures"))
@@ -51,7 +57,7 @@ import XCTest
       await vault.write(String(decoding: json, as: UTF8.self), account: key)
       let desktop = LinkedDesktop(account: "first", vault: vault, transport: transport)
       await desktop.restore(catalog: catalog)
-      await desktop.refresh()
+      await desktop.refresh(player: phone(desktop))
       XCTAssertEqual(desktop.phase, .unpaired)
       let saved = await vault.read(account: key)
       XCTAssertNil(saved)
@@ -69,19 +75,21 @@ import XCTest
     await vault.write("untouched", account: "first")
     let link = LinkedDesktop(account: "first", vault: vault, transport: transport)
     await link.restore()
-    await link.refresh()
+    let player = await phone(link)
+    await link.refresh(player: player)
     let initial = await transport.requests
     XCTAssertTrue(initial.isEmpty)
     await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
-    XCTAssertEqual(link.phase, .paired)
+    XCTAssertNotNil(link.pairing)
     let other = LinkedDesktop(account: "second", vault: vault, transport: transport)
     await other.restore()
     XCTAssertEqual(other.phase, .unpaired)
     link.retire()
     let restored = LinkedDesktop(account: "first", vault: vault, transport: transport)
     await restored.restore(catalog: FixtureCatalog(source: temporaryFixtureURL()))
-    await restored.refresh()
-    guard case .playback(.active(let session)) = restored.feed else { return XCTFail() }
+    let client = DesktopClient(transport: transport)
+    let peer = try XCTUnwrap(restored.pairing)
+    guard case .active(let session) = try await client.snapshot(peer).playback else { return XCTFail() }
     XCTAssertEqual(session.status, .playing)
     XCTAssertEqual(session.positionMs, 102000)
     XCTAssertTrue(session.hasMore)
@@ -89,8 +97,7 @@ import XCTest
     XCTAssertEqual(session.upNext.first?.source, .local)
     XCTAssertEqual(session.current.source, session.upNext.last?.source)
     XCTAssertNotEqual(session.current.id, session.upNext.last?.id)
-    await restored.refresh()
-    guard case .playback(.stopped) = restored.feed else { return XCTFail() }
+    guard case .stopped = try await client.snapshot(peer).playback else { return XCTFail() }
     await restored.disconnect()
     XCTAssertEqual(restored.phase, .unpaired)
     let account = await vault.read(account: "first")
@@ -131,13 +138,14 @@ import XCTest
     let link = LinkedDesktop(account: "first", vault: vault, transport: transport)
     await link.restore()
     await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
-    await link.refresh()
-    await link.refresh()
+    let player = await phone(link)
+    await link.refresh(player: player)
+    await link.refresh(player: player)
     guard case .offline = link.feed else { return XCTFail() }
-    XCTAssertEqual(link.phase, .paired)
-    await link.refresh()
-    guard case .playback(.active) = link.feed else { return XCTFail() }
-    await link.refresh()
+    XCTAssertNotNil(link.pairing)
+    await link.refresh(player: player)
+    XCTAssertEqual(link.feed, .unavailable)
+    await link.refresh(player: player)
     XCTAssertEqual(link.phase, .unpaired)
     let saved = await vault.read(account: LinkedDesktop.vaultKey("first"))
     XCTAssertNil(saved)
@@ -173,7 +181,8 @@ import XCTest
     await link.restore()
     await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
     await transport.holdNext("playback")
-    let request = Task { await link.refresh() }
+    let player = await phone(link)
+    let request = Task { await link.refresh(player: player) }
     try await wait { await transport.waiting }
     await link.disconnect()
     await transport.release()
@@ -212,7 +221,7 @@ import XCTest
       XCTAssertNotNil(link.message)
     }
     await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()))
-    XCTAssertEqual(link.phase, .paired)
+    XCTAssertNotNil(link.pairing)
     await link.disconnect()
     XCTAssertEqual(link.phase, .unpaired)
     XCTAssertNotNil(link.message)

@@ -1117,38 +1117,36 @@ struct PlaybackClock: Sendable {
 
   func handlePhoneCommand(_ request: PhoneRequest, access: TransferAccess) async throws {
     guard !macSelected, !Task.isCancelled, desktop?.access == access,
-      request.matches(access, state: phoneState), let action = request.action else { throw TransferError.changed }
+      request.matches(access, state: phoneState) else { throw TransferError.changed }
     let anchor = try transferAnchor()
-    if action.takesItems {
+    switch try request.command() {
+    case .items(let edit, let ids):
       let deadline = ContinuousClock.now + .seconds(5)
-      guard let ids = request.itemIds, (1...10_000).contains(ids.count), ids.allSatisfy(JellyfinID.valid)
-      else { throw TransferError.unavailable }
-      let entries = try await anchor.catalog.resolveQueue(ids: ids)
-      guard anchor.current(), let library = entries.first?.libraryID,
-        await browser?.admitPlaybackLibrary(library) == true, anchor.current(), !macSelected,
-        desktop?.access == access, request.phoneState == phoneState, .now < deadline,
-        entries.allSatisfy({ entry in entry.libraryID.flatMap { libraryOwner(library: $0) } != nil })
-      else { throw TransferError.changed }
-      if action == .playItems {
+      let batch = try await admitIncoming(ids, anchor: anchor)
+      guard batch.current(), !macSelected, desktop?.access == access, request.phoneState == phoneState,
+        .now < deadline else { throw TransferError.changed }
+      let entries = batch.entries
+      if edit == .playItems {
         repeatMode = .off
         replaceQueueTarget(entries: entries, at: 0, canonicalOrder: entries.map(\.id), shuffle: false)
       } else {
-        guard retainCurrentBeforeFutureEdit(), anchor.current() else { throw TransferError.changed }
-        insert(entries, next: action == .playNext)
+        guard retainCurrentBeforeFutureEdit(), batch.current() else { throw TransferError.changed }
+        insert(entries, next: edit == .playNext)
       }
-      return
-    }
-    guard let current, JellyfinID.valid(current.track.id), anchor.current() else { throw TransferError.changed }
-    switch action {
-    case .play: if !playbackRequested { play() }
-    case .pause: if playbackRequested { pause() }
-    case .next: next()
-    case .previous: previous()
-    case .seek:
-      guard let ms = request.positionMs, ms >= 0, Double(ms) / 1000 <= seekUpperBound
+    case .transport(let operation):
+      guard let current, JellyfinID.valid(current.track.id) else { throw TransferError.changed }
+      switch operation {
+      case .play: if !playbackRequested { play() }
+      case .pause: if playbackRequested { pause() }
+      case .next: next()
+      case .previous: previous()
+      }
+    case .seek(let milliseconds):
+      let position = Double(milliseconds) / 1000
+      guard let current, JellyfinID.valid(current.track.id), position <= seekUpperBound
       else { throw TransferError.unavailable }
-      seek(Double(ms) / 1000, occurrence: current.id)
-    case .playItems, .playEntry, .playNext, .append: throw TransferError.unavailable
+      seek(position, occurrence: current.id)
+    case .playEntry: throw TransferError.unavailable
     }
   }
 
@@ -1165,18 +1163,27 @@ struct PlaybackClock: Sendable {
         && !self.busy && !Task.isCancelled
     }
   }
-  func prepareIncoming(_ receipt: TransferReceipt, anchor: TransferAnchor) async throws -> IncomingQueue {
-    let entries = try await anchor.catalog.resolveQueue(receipt)
-    guard anchor.current(), let entry = entries.first, let library = entry.libraryID,
-      let browser, await browser.admitPlaybackLibrary(library), anchor.current()
+
+  private func admitIncoming(_ ids: [String], anchor: TransferAnchor) async throws -> (
+    entries: [QueueEntry], current: @MainActor @Sendable () -> Bool
+  ) {
+    let entries = try await anchor.catalog.resolveQueue(ids: ids)
+    guard anchor.current(), let library = entries.first?.libraryID,
+      await browser?.admitPlaybackLibrary(library) == true, anchor.current()
     else { throw TransferError.changed }
-    let libraries = Set(entries.compactMap(\.libraryID))
-    let owners = libraries.compactMap { libraryOwner(library: $0) }
-    guard owners.count == libraries.count else { throw TransferError.unavailable }
-    let valid: @MainActor @Sendable () -> Bool = { [weak self] in
+    let owners = try Set(entries.lazy.map(\.libraryID)).map { library in
+      guard let library, let owner = libraryOwner(library: library) else { throw TransferError.unavailable }
+      return owner
+    }
+    return (entries, { [weak self] in
       guard let self, anchor.current() else { return false }
       return owners.allSatisfy { self.acceptsLibraryOwner($0) }
-    }
+    })
+  }
+
+  func prepareIncoming(_ receipt: TransferReceipt, anchor: TransferAnchor) async throws -> IncomingQueue {
+    let (entries, valid) = try await admitIncoming([receipt.source.itemId] + receipt.nextItemIds, anchor: anchor)
+    guard let entry = entries.first, let library = entry.libraryID else { throw TransferError.changed }
     let source = try await resolveMedia(anchor.catalog, library: library, track: entry.track,
       quality: queue.quality, isCurrent: valid)
     guard valid() else { throw TransferError.changed }
@@ -1260,13 +1267,13 @@ struct PlaybackClock: Sendable {
     guard service != nil else { return }
     if let origin, !accepts(origin) { return }
     guard items.indices.contains(index), items.allSatisfy({ $0.kind == "Audio" }) else { return }
-    if desktop?.move == .committing(.toDesktop) { return }
+    if desktop?.activity == .committing(.toDesktop) { return }
     if macSelected {
       if !continuingIntent { cancelAlbumPlay() }
       var ids = items[index...].map(\.id)
       if shuffle == true { ids.shuffle() }
       diagnostic?.retire(.sourceRetired)
-      desktop?.send(.playItems, player: self, itemIds: ids)
+      desktop?.send(.items(.playItems, ids), player: self)
       return
     }
     if !continuingIntent { consumeElapsedSleepTimer() }
@@ -1330,7 +1337,7 @@ struct PlaybackClock: Sendable {
       selection.items.allSatisfy({ $0.kind == "Audio" })
     else { return }
     if macSelected {
-      desktop?.send(next ? .playNext : .append, player: self, itemIds: selection.items.map(\.id))
+      desktop?.send(.items(next ? .playNext : .append, selection.items.map(\.id)), player: self)
       return
     }
     if afterQueueRestoration({ $0.enqueueSelection(selection, next: next) }) { return }
@@ -1597,7 +1604,7 @@ struct PlaybackClock: Sendable {
     #endif
   }
   func play() {
-    guard !macSelected, desktop?.move.busy != true else { return }
+    guard !macSelected, desktop?.activity.moving != true else { return }
     playCommandRevision &+= 1
     consumeElapsedSleepTimer()
     cancelAlbumPlay()

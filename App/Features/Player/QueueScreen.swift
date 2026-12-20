@@ -23,9 +23,8 @@ struct QueueScreen: View {
   var body: some View {
     if store.macSelected, let desktop = store.desktop {
       Group {
-        if let session = desktop.remote.session {
-          DesktopQueue(desktop: desktop, store: store, session: session)
-            .id([session.sessionId, String(session.revision), session.current.id])
+        if let queue = desktop.remote.queue {
+          DesktopQueue(desktop: desktop, store: store, queue: queue).id(queue.id)
         } else {
           ContentUnavailableView("Nothing queued", systemImage: "music.note")
         }
@@ -284,35 +283,34 @@ struct QueueSong: View {
 private struct DesktopQueue: View {
   let desktop: LinkedDesktop
   let store: PlayerStore
-  let session: DesktopPlayback.Session
-
-  @State private var entries: [DesktopPlayback.Entry] = []
-  @State private var more = true
-  @State private var failed = false
+  let queue: DesktopPlayback.Queue
+  @State private var pages = DesktopQueuePages()
 
   var body: some View {
     List {
-      Section(session.status == .playing ? "Playing on \(store.outputName)" : "Paused on \(store.outputName)") {
-        row(session.current).accessibilityIdentifier("desktop-current")
+      Section(desktop.remote.playing ? "Playing on \(store.outputName)" : "Paused on \(store.outputName)") {
+        row(queue.current).accessibilityIdentifier("desktop-current")
       }
-      if !session.upNext.isEmpty || session.hasMore {
+      if !queue.upNext.isEmpty || queue.hasMore {
         Section("Up next") {
-          ForEach((entries.isEmpty ? session.upNext : entries).enumerated(), id: \.element.id) { index, item in
+          let rows = pages.entries.isEmpty ? queue.upNext : pages.entries
+          ForEach(rows.enumerated(), id: \.element.id) { index, item in
             Button {
-              guard desktop.remote.session?.revision == session.revision,
-                desktop.remote.session?.sessionId == session.sessionId else { return }
-              desktop.send(.playEntry, player: store, entry: item.id)
+              guard desktop.remote.queue?.id == queue.id else { return }
+              desktop.send(.playEntry(item.id), player: store)
             } label: { row(item) }
               .buttonStyle(.plain)
               .disabled(store.outputBusy || desktop.access?.song(item) == nil)
               .accessibilityIdentifier("desktop-next-\(index)")
           }
-          if session.hasMore && more {
-            if failed {
-              Button("Try loading more songs again") { failed = false }
-            } else {
+          if queue.hasMore {
+            switch pages.phase {
+            case .more:
               MusicSkeleton(radius: 6).frame(height: 42)
-                .task(id: entries.count) { await loadMore() }
+                .task(id: pages.entries.count) { await pages.load(queue, from: desktop) }
+            case .failed:
+              Button("Try loading more songs again") { pages.retry() }
+            case .complete: EmptyView()
             }
           }
         }
@@ -320,21 +318,6 @@ private struct DesktopQueue: View {
     }
     .scrollContentBackground(.hidden)
     .background(MusicUI.canvas)
-  }
-
-  private func loadMore() async {
-    let offset = entries.count
-    do {
-      let page = try await desktop.page(after: offset, session: session)
-      guard !Task.isCancelled, offset == entries.count else { return }
-      let ids = Set(page.upNext.map(\.id))
-      guard !entries.contains(where: { ids.contains($0.id) }),
-        offset != 0 || page.upNext.starts(with: session.upNext) else { throw TransferError.changed }
-      more = page.hasMore
-      entries += page.upNext
-    } catch {
-      if !Task.isCancelled { failed = true }
-    }
   }
 
   private func row(_ entry: DesktopPlayback.Entry) -> some View {

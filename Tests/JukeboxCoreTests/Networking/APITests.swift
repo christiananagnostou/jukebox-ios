@@ -121,6 +121,25 @@ final class APITests: XCTestCase, StoreTestSupport {
     }
   }
   @MainActor
+  func testResolvedRepeatsDoNotRequireSearchingUnrelatedLibraries() async throws {
+    let roots = ["first", "second", "third"].map {
+      ["CollectionType": "music", "Type": "CollectionFolder", "Id": $0, "Name": $0]
+    }
+    let http = ScriptedHTTP([
+      (200, ["Items": roots]),
+      (200, ["Items": [["Id": "a", "Name": "Same song", "Type": "Audio"]]]),
+      (403, [:])
+    ])
+    let client = try JellyfinClient(
+      connection: Connection(server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
+      token: "invented", deviceID: "test", transport: http)
+    let songs = try await client.resolveQueue(ids: ["a", "a"])
+    XCTAssertEqual(songs.map(\.libraryID), ["first", "first"])
+    XCTAssertNotEqual(songs.first?.id, songs.last?.id)
+    let paths = await http.paths
+    XCTAssertEqual(paths.filter { $0.hasSuffix("/Items") }.count, 1)
+  }
+  @MainActor
   func testPausedValidationRetainsAllRootGlobalPoolAndBatchBounds() async throws {
     let ids = (0..<205).map { "restore-\($0)" }
     let roots = HTTPReply(
@@ -516,14 +535,16 @@ final class APITests: XCTestCase, StoreTestSupport {
       XCTAssertEqual(beforeUI.filter { $0.url?.lastPathComponent == "UserViews" }.count, 2)
       XCTAssertEqual(beforeUI.filter { $0.url?.lastPathComponent == "PlaybackInfo" }.count, 1)
       let proofs = beforeUI.filter { $0.url?.lastPathComponent == "Items" }
-      XCTAssertEqual(proofs.count, 3, "Both restoration roots plus the exact current media proof")
-      let fields = proofs.map {
-        URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)!.queryItems!
+      func values(_ field: String) -> [String?] {
+        proofs.map { request in
+          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+            .first(where: { $0.name == field })?.value
+        }
       }
-      XCTAssertEqual(
-        fields.map { $0.first(where: { $0.name == "ParentId" })?.value }, ["r1", "r2", "r1"])
-      XCTAssertEqual(
-        fields.map { $0.first(where: { $0.name == "Limit" })?.value }, ["40", "40", "1"])
+      let track = MusicItem.fixtureTracks[0].id
+      XCTAssertEqual(values("ParentId"), ["r1", "r1"])
+      XCTAssertEqual(values("Ids"), [track, track])
+      XCTAssertEqual(values("Limit"), ["40", "1"], "One restoration batch and a separate current song check")
       await browser.start()
       try await wait { browser.window.loaded }
       XCTAssertEqual(browser.libraryID, "r1")

@@ -235,7 +235,7 @@ struct DesktopConnectionView: View {
   private func output(_ device: PlaybackOutput, name: String, symbol: String) -> some View {
     let selected = desktop.remote.output == device
     let unavailable = device == .desktop && desktop.access == nil
-    let moving = !selected && desktop.busy
+    let moving = !selected && desktop.busy && desktop.activity != .command
     let indicator: (symbol: String, value: String)?
     if moving {
       indicator = ("ellipsis", "Switching")

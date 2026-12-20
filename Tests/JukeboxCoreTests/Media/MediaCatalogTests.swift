@@ -701,6 +701,14 @@ import XCTest
     XCTAssertEqual(all.games.count, 2)
     XCTAssertEqual(Set(all.games.map(\.id)).count, 2)
     XCTAssertFalse(all.incomplete)
+    XCTAssertEqual(all.revision, directory.revision)
+    try Data().write(to: root.appendingPathComponent("B/New arrival.iso"))
+    let refreshed = try await GameDirectory.read(root)
+    XCTAssertEqual(refreshed.folders, directory.folders)
+    XCTAssertNotEqual(refreshed.revision, all.revision)
+    let updated = try await refreshed.subfolderIndex()
+    XCTAssertEqual(updated.revision, refreshed.revision)
+    XCTAssertEqual(updated.games.count, 3)
   }
 
   func testHomeKeepsFavoritesVisibleEvenWhenAlsoFeaturedOrRecentlyAdded() async throws {

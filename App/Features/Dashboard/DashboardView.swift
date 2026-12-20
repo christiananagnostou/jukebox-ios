@@ -9,6 +9,7 @@ struct DashboardView: View {
   let open: (MusicItem, Namespace.ID?) -> Void
   let openPlaylist: (MusicPlaylist) -> Void
   let openGenre: (HomeGenre) -> Void
+  let openFavorites: () -> Void
   let customize: () -> Void
   @State private var confirmDiscard = false
   @Namespace private var recentArtwork
@@ -92,11 +93,10 @@ struct DashboardView: View {
     let library = browser.authorizedLibrary
     let state = presentation(section)
     return VStack(alignment: .leading, spacing: 9) {
-      HomeShelfHeading(section: section, loading: state == .loading, canRefresh: library != nil) {
-        if current() {
-          positions.permitsColdReveal = false
-          load(section, force: true)
-        }
+      HomeShelfHeading(section: section, loading: state == .loading, enabled: library != nil) {
+        guard current() else { return }
+        positions.permitsColdReveal = false
+        if section == .favorites { openFavorites() } else { load(section, force: true) }
       }
       HomeShelfArrival(waiting: state == .loading, populated: state == .ready, positions: positions)
       {
@@ -205,32 +205,10 @@ struct DashboardView: View {
         : "There’s no music in this shelf yet.",
       current: current
     ) { item in
-      if item.kind == "MusicAlbum" {
-        AlbumCard(
-          store: store, album: item, browser: browser,
-          artwork: shelf == .favorites ? favoriteArtwork : discoveryArtwork,
-          open: open, isCurrent: current)
-      } else if item.kind == "MusicArtist" {
-        HomeTile(
-          title: item.title, subtitle: nil, actionLabel: "Open " + item.title,
-          action: { if current() { open(item, nil) } }
-        ) {
-          CatalogCover(store: store, item: item, origin: origin).clipShape(.circle)
-        }
-      } else {
-        let selection = store.playbackSelection([item], library: browser.authorizedLibrary)
-        HomeTile(
-          title: item.title, subtitle: item.artist, actionLabel: "Play " + item.title,
-          action: {
-            if current(), let selection { store.playSelection(selection) }
-          }
-        ) {
-          CatalogCover(store: store, item: item, origin: selection?.origin)
-            .overlay(alignment: .bottomTrailing) {
-              ArtworkPlayGlyph(onArtwork: true).allowsHitTesting(false)
-            }
-        }
-      }
+      MusicShelfCard(
+        store: store, browser: browser, item: item,
+        artwork: shelf == .favorites ? favoriteArtwork : discoveryArtwork,
+        open: open, isCurrent: current)
     }
   }
 

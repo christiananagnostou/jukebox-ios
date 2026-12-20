@@ -948,6 +948,11 @@ import Observation
     requestShelf(shelf, offset: 0)
   }
 
+  func refreshFavorites() async {
+    loadShelf(.favorites, force: true)
+    await dashboardTasks[.favorites]?.value
+  }
+
   func moreFavorites(after id: String) {
     guard let offset = nextFavoriteOffset, let state = shelves[.favorites],
       state.items.last?.id == id, !state.loading, state.error == nil else { return }

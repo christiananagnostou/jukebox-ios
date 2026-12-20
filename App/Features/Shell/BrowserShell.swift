@@ -23,6 +23,7 @@ private struct BrowseStep: Hashable {
 
 private enum BrowseRoute: Hashable {
   case downloads
+  case favorites(scope: UUID)
   case item(MusicItem)
   case scopedItem(CatalogResultRoute)
   case artistCatalog(CatalogResultRoute, MusicCategory)
@@ -33,7 +34,7 @@ private enum BrowseRoute: Hashable {
     switch self {
     case .item(let item): item.kind == "MusicAlbum" || item.kind == "MusicArtist"
     case .scopedItem(let route): route.item.kind == "MusicAlbum" || route.item.kind == "MusicArtist"
-    case .artistCatalog, .playlist, .downloads: true
+    case .artistCatalog, .playlist, .downloads, .favorites: true
     case .genre: false
     }
   }
@@ -147,6 +148,7 @@ struct BrowserShell: View {
               },
               open: open, openPlaylist: { append(.playlist($0, scope: owner)) },
               openGenre: { append(.genre($0, scope: owner)) },
+              openFavorites: showFavorites,
               customize: { shellSheet = .homeEditor(owner) }
             )
             .id(owner)
@@ -440,6 +442,15 @@ struct BrowserShell: View {
         }.accessibilityIdentifier("home-customize")
       }.sharedBackgroundVisibility(background)
     }
+    if mode == .music, tab == .library, browser.authorizedLibrary != nil {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button {
+          if menuIdentity == context { showFavorites() }
+        } label: {
+          MusicUtilityLabel(title: "View all favorites", symbol: "heart")
+        }.accessibilityIdentifier("music-favorites")
+      }.sharedBackgroundVisibility(background)
+    }
     if mode == .music, tab == .library, store.downloads != nil {
       ToolbarItem(placement: .topBarTrailing) {
         Button { if menuIdentity == context { append(.downloads) } } label: {
@@ -471,6 +482,17 @@ struct BrowserShell: View {
       case .downloads:
         if let downloads = store.downloads {
           DownloadsView(store: store, downloads: downloads)
+        }
+      case .favorites(let owner):
+        if browser.scope == owner, browser.metadataIsCurrent {
+          MusicFavoritesView(
+            store: store, browser: browser, open: open,
+            search: { find($0, $1, source: browser, owner: owner) },
+            isCurrent: {
+              tab == .library && musicPath.last == step
+                && browser.scope == owner && browser.metadataIsCurrent
+            }
+          ).id(route)
         }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
@@ -572,6 +594,13 @@ struct BrowserShell: View {
     }
     activePath.wrappedValue = path
   }
+  private func showFavorites() {
+    guard mode == .music, browser.metadataIsCurrent, browser.authorizedLibrary != nil else { return }
+    headerSearchFocused = false
+    musicPath = [BrowseStep(route: .favorites(scope: browser.scope), artwork: nil)]
+    tab = .library
+  }
+
   private func open(_ item: MusicItem, artwork: Namespace.ID? = nil) {
     headerSearchFocused = false
     append(.item(item), artwork: artwork)

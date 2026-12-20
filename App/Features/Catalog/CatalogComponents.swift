@@ -23,6 +23,45 @@ struct MusicCardShelf<Cards: View>: View {
   }
 }
 
+struct MusicShelfCard: View {
+  let store: PlayerStore
+  let browser: MusicBrowser
+  let item: MusicItem
+  let artwork: Namespace.ID
+  let open: (MusicItem, Namespace.ID?) -> Void
+  let isCurrent: () -> Bool
+
+  var body: some View {
+    if item.kind == "MusicAlbum" {
+      AlbumCard(
+        store: store, album: item, browser: browser,
+        artwork: artwork,
+        open: open, isCurrent: isCurrent)
+    } else if item.kind == "MusicArtist" {
+      HomeTile(
+        title: item.title, subtitle: nil, actionLabel: "Open " + item.title,
+        action: { if isCurrent() { open(item, nil) } }
+      ) {
+        CatalogCover(store: store, item: item, origin: store.playbackOrigin(library: browser.authorizedLibrary))
+          .clipShape(.circle)
+      }
+    } else {
+      let selection = store.playbackSelection([item], library: browser.authorizedLibrary)
+      HomeTile(
+        title: item.title, subtitle: item.artist, actionLabel: "Play " + item.title,
+        action: {
+          if isCurrent(), let selection { store.playSelection(selection) }
+        }
+      ) {
+        CatalogCover(store: store, item: item, origin: selection?.origin)
+          .overlay(alignment: .bottomTrailing) {
+            ArtworkPlayGlyph(onArtwork: true).allowsHitTesting(false)
+          }
+      }
+    }
+  }
+}
+
 struct CatalogCover: View {
   let store: PlayerStore
   let item: MusicItem

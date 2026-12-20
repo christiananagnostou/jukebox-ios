@@ -58,6 +58,43 @@ extension JukeboxUITests {
     XCTAssertEqual(original.frame.minX, leading, accuracy: 2)
   }
 
+  @MainActor func testHomeAndLibraryOpenTheSameFavoritesWithoutFilteringAlbums() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let shortcut = app.buttons["home-heading-favorites"]
+    XCTAssertTrue(shortcut.waitForExistence(timeout: 8))
+    XCTAssertEqual(shortcut.label, "View all favorites")
+    XCTAssertGreaterThanOrEqual(shortcut.frame.height, 44)
+    XCTAssertGreaterThan(shortcut.frame.width, app.frame.width * 0.8)
+    let leading = shortcut.frame.minY
+    capture("favorites-heading", app: app)
+    shortcut.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+
+    let page = app.navigationBars["Favorites"]
+    XCTAssertTrue(page.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.tabBars.buttons["Library"].isSelected)
+    let album = app.buttons["Open A field guide to distant weather"].firstMatch
+    XCTAssertTrue(album.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
+    capture("favorites-grid", app: app)
+    album.tap()
+    XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 6))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(page.waitForExistence(timeout: 5))
+    page.buttons["music-layout"].tap()
+    let track = app.buttons["song-fixture-album-1-track-0"]
+    XCTAssertTrue(track.waitForExistence(timeout: 6))
+    capture("favorites-list", app: app)
+    page.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    let heart = app.buttons["music-favorites"]
+    XCTAssertTrue(heart.isHittable)
+    heart.tap()
+    XCTAssertTrue(track.waitForExistence(timeout: 5))
+    app.tabBars.buttons["Home"].tap()
+    XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
+    XCTAssertEqual(shortcut.frame.minY, leading, accuracy: 2)
+  }
+
   @MainActor func testAlbumArtworkReturnsToShelfGridAndList() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let title = "A field guide to distant weather"
@@ -288,7 +325,7 @@ extension JukeboxUITests {
     app.buttons["Hide Discover"].tap()
     XCTAssertTrue(app.buttons["Show Discover"].exists)
     app.buttons["Done"].tap()
-    let favorites = app.staticTexts["home-heading-favorites"]
+    let favorites = app.buttons["home-heading-favorites"]
     let playlists = app.staticTexts["home-heading-playlists"]
     XCTAssertTrue(playlists.waitForExistence(timeout: 5))
     XCTAssertLessThan(playlists.frame.minY, favorites.frame.minY)
@@ -340,7 +377,7 @@ extension JukeboxUITests {
       app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       let nextShelf = app.staticTexts["home-heading-playlists"]
-      let albums = app.staticTexts["home-heading-favorites"]
+      let albums = app.buttons["home-heading-favorites"]
       XCTAssertTrue(nextShelf.waitForExistence(timeout: 3))
       XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
       let before = nextShelf.frame.minY - albums.frame.minY

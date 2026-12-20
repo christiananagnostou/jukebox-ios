@@ -177,10 +177,9 @@ extension JukeboxUITests {
       let before = target.frame
       target.tap()
       XCTAssertTrue(heading.wait(for: \.label, toEqual: "The quiet hours", timeout: 5))
-      edge.press(forDuration: 0.08, thenDragTo: edge.withOffset(
-        CGVector(dx: app.frame.width * 0.8, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0)
-      XCTAssertTrue(target.waitForExistence(timeout: 5))
-      XCTAssertTrue(target.isHittable)
+      let back = app.navigationBars.buttons.element(boundBy: 0)
+      XCTAssertTrue(waitForToolbarButton(back, in: app, timeout: 5), layout)
+      edgeBack(app, returningTo: target)
       XCTAssertEqual(target.frame.minY, before.minY, accuracy: 2)
       XCTAssertTrue(collection.buttons["Play The quiet hours"].isHittable)
     }

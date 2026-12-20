@@ -2,20 +2,6 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  @MainActor private func edgeBack(
-    _ app: XCUIApplication, returningTo destination: XCUIElement,
-    file: StaticString = #filePath, line: UInt = #line
-  ) {
-    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.45))
-    start.press(
-      forDuration: 0.08,
-      thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
-      withVelocity: .fast, thenHoldForDuration: 0.08)
-    XCTAssertTrue(
-      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
-      "Back did not reach \(destination.identifier)", file: file, line: line)
-  }
-
   @MainActor private func openCollection(
     _ title: String, app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
   ) {

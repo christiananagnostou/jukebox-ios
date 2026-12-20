@@ -137,7 +137,7 @@
               open: { _ in }, find: { _, _ in })
           }
         }
-      }.tint(MusicUI.tint).task {
+      }.tint(AppColor.tint).task {
         await store.enterFixture(
           service: FixtureCatalog(
             source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
@@ -148,7 +148,6 @@
   }
   #Preview("Album download — The quiet hours") { AlbumDownloadPreview() }
   private struct CatalogPreview: View {
-    var opening = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
@@ -156,7 +155,7 @@
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
     var body: some View {
       AppRoot(store: store, fixture: fixture).task {
-        if !opening { await store.enterFixture(service: fixture) }
+        await store.enterFixture(service: fixture)
       }
     }
   }
@@ -171,7 +170,7 @@
       let origin = store.playbackOrigin(library: store.browser?.authorizedLibrary)
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          HomeShelfHeading(section: .recent, loading: false, enabled: false) {}
+          HomeShelfHeading(section: .recent, loading: false, enabled: false, action: {})
           HomeRecentGrid {
             ForEach([3, 7], id: \.self) { index in
               let album = CatalogFixtures.album(index)
@@ -180,7 +179,7 @@
               }
             }
           }
-          HomeShelfHeading(section: .playlists, loading: false, enabled: false) {}
+          HomeShelfHeading(section: .playlists, loading: false, enabled: false, action: {})
           ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 12) {
               ForEach(stacks, id: \.title) { stack in
@@ -189,12 +188,12 @@
                     store: store, origin: origin,
                     covers: stack.covers.map { CatalogFixtures.album($0) },
                     fallbackTitle: stack.title)
-                }.frame(width: HomeSection.playlists.cardWidth)
+                }.frame(width: AppSize.musicShelfItem)
               }
-            }.musicPagePadding()
+            }.pagePadding()
           }.scrollIndicators(.hidden)
         }
-      }.background(MusicUI.canvas).task {
+      }.background(AppColor.canvas).task {
         await store.enterFixture(
           service: FixtureCatalog(
             source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
@@ -210,15 +209,15 @@
       overview: "An invented album used to review compact typography and progressive details.")
     var body: some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: MusicUI.section) {
+        VStack(alignment: .leading, spacing: AppSpacing.section) {
           MusicHeroTitle(text: "A Long Invented Album Title for Readable Wrapping")
           MusicIdentityLabel(title: "Example Artist", subtitle: "Album artist")
-          HStack(spacing: MusicUI.group) {
+          HStack(spacing: AppSpacing.group) {
             MusicChoiceLabel(title: "Albums", selected: true)
             MusicChoiceLabel(title: "Artists", selected: false)
             Spacer(minLength: 0)
           }
-          HStack(spacing: MusicUI.group) {
+          HStack(spacing: AppSpacing.group) {
             Button {
             } label: {
               MusicUtilityLabel(title: "Favorite", symbol: "heart")
@@ -245,21 +244,25 @@
           MusicEmptyState(
             title: "No matching music", systemImage: "music.note",
             message: "Try another filter.")
-        }.musicPagePadding().padding(.vertical, MusicUI.section)
-      }.background(MusicUI.canvas).tint(MusicUI.tint)
+        }.pagePadding().padding(.vertical, AppSpacing.section)
+      }.background(AppColor.canvas).tint(AppColor.tint)
     }
   }
-  #Preview("Home — reconnecting to a saved library") {
-    CatalogPreview(opening: true)
+  #Preview("Home — shared artwork columns and heading baselines") {
+    CatalogPreview().preferredColorScheme(.dark)
   }
-  #Preview("Home — reconnecting with large type") {
-    CatalogPreview(opening: true)
+  #Preview("Home — reconnecting to a saved library") {
+    OpeningLibrary()
+  }
+  #Preview("Home — loading with two recent albums") { OpeningLibrary(recentCount: 2) }
+  #Preview("Home — empty history, large type and RTL") {
+    OpeningLibrary(recentCount: 0)
       .environment(\.dynamicTypeSize, .accessibility3)
       .environment(\.layoutDirection, .rightToLeft)
       .preferredColorScheme(.dark)
   }
   #Preview("Invented catalog — memory only") { CatalogPreview() }
-  #Preview("Home — Favorites shortcut, large type and RTL") {
+  #Preview("Home — shelf shortcuts, large type and RTL") {
     CatalogPreview()
       .environment(\.dynamicTypeSize, .accessibility2)
       .environment(\.layoutDirection, .rightToLeft)
@@ -267,6 +270,7 @@
   }
   private struct LibraryFilterPreview: View {
     var favoritesOnly = false
+    var shelf: HomeSection?
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
@@ -276,10 +280,10 @@
           if let browser = store.browser {
             MusicListView(
               store: store, browser: browser, open: { _, _ in },
-              libraryBounds: canvas.frame(in: .global), openPlaylist: { _, _ in }, search: { _, _ in })
+              libraryBounds: canvas.frame(in: .global), openCollection: { _, _ in }, search: { _, _ in })
           }
         }
-      }.tint(MusicUI.tint).task {
+      }.tint(AppColor.tint).task {
         await store.enterFixture(
           service: FixtureCatalog(
             source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
@@ -290,11 +294,26 @@
           CatalogBrowseOptions(
             sort: .recentlyAdded, favoritesOnly: favoritesOnly,
             years: CatalogYearRange(lower: 1990, upper: 1999)!))
+        if let shelf {
+          if shelf == .recent {
+            let ids = (0..<12).map { CatalogFixtures.album($0).id }
+            await browser.loadRecentAlbums(ids, scope: browser.scope)
+          }
+          browser.showLibraryShelf(shelf)
+        }
       }
     }
   }
   #Preview("Music Library — nineties, recently added") {
     LibraryFilterPreview().preferredColorScheme(.dark)
+  }
+  #Preview("Music Library — all recent albums from Home") {
+    LibraryFilterPreview(shelf: .recent).preferredColorScheme(.dark)
+  }
+  #Preview("Music Library — genre index from Home, large RTL") {
+    LibraryFilterPreview(shelf: .genres)
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
   }
   #Preview("Music Library — reset year, favorites and order") {
     LibraryFilterPreview(favoritesOnly: true).preferredColorScheme(.dark)
@@ -340,7 +359,7 @@
         } else if screen == .connectedPlayer {
           PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
-          BrowserShell(store: store, browser: browser, playerDock: dock).tint(MusicUI.tint)
+          BrowserShell(store: store, browser: browser, playerDock: dock).tint(AppColor.tint)
         } else if screen == .artist, let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
             NavigationStack {
@@ -351,7 +370,7 @@
                 .modifier(MusicNavigationChrome(glass: true))
             }
             .modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
-          }.tint(MusicUI.tint)
+          }.tint(AppColor.tint)
         } else {
           NavigationStack {
             if screen == .lyrics, let entry = store.current {
@@ -448,7 +467,7 @@
           MediaLibraryScreen(space: space, page: page, store: store, artwork: artwork,
             focused: $focused, showLibrary: {}, route: $route)
         }
-      }.modifier(PhotoViewer(artwork: artwork, focus: $focused)).tint(MusicUI.tint)
+      }.modifier(PhotoViewer(artwork: artwork, focus: $focused)).tint(AppColor.tint)
     }
   }
 
@@ -502,7 +521,7 @@
       BookReader(
         item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
         artwork: MediaArtwork(service: catalog), access: nil)
-    }.tint(MusicUI.tint)
+    }.tint(AppColor.tint)
   }
 
   #Preview("Reader — embedded PDF information") {
@@ -619,7 +638,7 @@
   #Preview("Media chooser — signed in") {
     NavigationStack {
       MediaPicker(identity: "preview", isCurrent: { true }, select: { _ in })
-    }.tint(MusicUI.tint)
+    }.tint(AppColor.tint)
   }
   #Preview("Library Timeline — horizontal year scrubber") { LibraryTimelinePreview() }
   #Preview("Library Timeline — open year collage") {
@@ -650,12 +669,12 @@
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         HomeShelfSkeleton(section: .artists)
-        MusicCardShelf {
+        CardShelf {
           ForEach([1, 5], id: \.self) { index in
             let artist = CatalogFixtures.artist(index)
             HomeTile(title: artist.title, subtitle: nil, actionLabel: artist.title, action: {}) {
               CatalogCover(store: store, item: artist, origin: nil)
-            }.frame(width: HomeSection.artists.cardWidth)
+            }.frame(width: AppSize.musicShelfItem)
           }
         }
         MediaShelfPlaceholder(section: .books, featured: false)
@@ -669,22 +688,13 @@
               MediaTile(item: book, space: books, layout: .grid, artwork: artwork, position: 17)
                 .frame(width: MediaSection.books.shelfWidth(type))
             }
-          }.musicPagePadding()
+          }.pagePadding()
         }
       }
-    }.background(MusicUI.canvas)
+    }.background(AppColor.canvas)
   }
   #Preview("Home waiting for music") {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 28) {
-        ForEach(HomeLayout().visible) { section in
-          VStack(alignment: .leading, spacing: 9) {
-            HomeShelfHeading(section: section, loading: true, enabled: false) {}
-            HomeShelfSkeleton(section: section)
-          }
-        }
-      }.padding(.vertical, 12)
-    }.background(MusicUI.canvas)
+    OpeningLibrary()
   }
   #Preview("Playlist songs arriving") {
     VStack(spacing: 0) {
@@ -696,7 +706,7 @@
       } duration: {
         MusicDurationLabel(seconds: 184)
       }
-    }.padding(.horizontal, 16).background(MusicUI.canvas)
+    }.padding(.horizontal, 16).background(AppColor.canvas)
   }
 
   #Preview("Photos — upload to an open folder") {

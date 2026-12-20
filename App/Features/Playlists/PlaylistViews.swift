@@ -1,8 +1,18 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Library playlists — varied titles and missing counts") {
+    PlaylistGrid(layout: .grid) {
+      PlaylistPlaceholder(layout: .grid)
+      PlaylistLabel(title: "A long walk through the forest after midnight", count: nil, layout: .grid) {
+        CoverArt(data: nil, demo: true)
+      }
+    }.background(AppColor.canvas)
+  }
+#endif
+
 struct PlaylistLibraryView: View {
   let store: PlayerStore
-  @Environment(\.dynamicTypeSize) private var typeSize
   let browser: MusicBrowser
   let scope: UUID
   @Binding var position: MusicPlaylist.ID?
@@ -13,16 +23,14 @@ struct PlaylistLibraryView: View {
     let index = browser.playlistIndex
     Group {
       if let message = browser.libraryError, browser.authorizedLibrary == nil {
-        RetryNotice(message: message) { Task { await browser.loadLibraries() } }.musicPagePadding()
+        RetryNotice(message: message) { Task { await browser.loadLibraries() } }.pagePadding()
       } else if !browser.awaitingMusicLibrary && browser.libraries.isEmpty {
         MusicEmptyState(
           title: "No music libraries", systemImage: "music.note",
           message: "Check Music library access for this account in Jellyfin.")
       } else if let lists = index.items, browser.scope == scope, browser.authorizedLibrary != nil {
         ScrollView {
-          LazyVGrid(
-            columns: columns, alignment: .leading, spacing: store.catalogLayout == .grid ? 18 : 4
-          ) {
+          PlaylistGrid(layout: store.catalogLayout) {
             ForEach(lists) { playlist in
               Button {
                 open(playlist)
@@ -37,52 +45,38 @@ struct PlaylistLibraryView: View {
                 .accessibilityValue(playlist.countLabel ?? "")
                 .accessibilityIdentifier("playlist-" + playlist.id)
             }
-          }.scrollTargetLayout().musicPagePadding().padding(.vertical, 8)
-          if let message = index.error { retry(message).musicPagePadding() }
+          }
+          if let message = index.error { retry(message).pagePadding() }
           if lists.isEmpty && index.error == nil {
             MusicEmptyState(
               title: "No playlists", systemImage: "music.note.list",
               message: "Your Jellyfin music playlists appear here.")
           }
         }
-        .contentMargins(.top, insets.top)
-        .contentMargins(.bottom, insets.bottom)
         .scrollPosition(id: $position, anchor: .top)
         .accessibilityIdentifier("playlist-collection")
       } else if let message = index.error {
-        retry(message).musicPagePadding()
+        retry(message).pagePadding()
       } else if index.restoring {
         Color.clear
       } else {
         ScrollView {
-          LazyVGrid(
-            columns: columns, alignment: .leading, spacing: store.catalogLayout == .grid ? 18 : 4
-          ) {
-            ForEach(0..<6) { _ in
-              PlaylistLabel(
-                title: "Playlist name", count: "Song count", layout: store.catalogLayout
-              ) {
-                MusicSkeleton(radius: MusicUI.artworkRadius).aspectRatio(1, contentMode: .fit)
-              }.redacted(reason: .placeholder)
-            }
-          }.musicPagePadding().padding(.vertical, 8)
+          PlaylistGrid(layout: store.catalogLayout) {
+            ForEach(0..<6) { _ in PlaylistPlaceholder(layout: store.catalogLayout) }
+          }
         }
-        .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
         .accessibilityElement(children: .ignore).accessibilityLabel("Loading playlists")
         .accessibilityIdentifier("playlist-index-loading")
       }
     }
+    .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .revealAfterLoading(
       waiting: index.items == nil && !index.restoring && index.error == nil,
       populated: index.items?.isEmpty == false)
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .task(id: browser.authorizedLibrary) { await browser.loadPlaylistIndex(scope: scope) }
     .refreshable { await browser.loadPlaylistIndex(scope: scope, refresh: true) }
-  }
-  private var columns: [GridItem] {
-    store.catalogLayout == .list || typeSize.isAccessibilitySize
-      ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 12)]
   }
   private func retry(_ message: String) -> some View {
     RetryNotice(message: message) {
@@ -91,10 +85,36 @@ struct PlaylistLibraryView: View {
   }
 }
 
-extension MusicPlaylist {
-  var countLabel: String? {
-    songCount.map { $0 == 1 ? "1 song" : "\($0.formatted()) songs" }
+private struct PlaylistGrid<Cells: View>: View {
+  let layout: CatalogLayout
+  @ViewBuilder let cells: () -> Cells
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let singleColumn = layout == .list || typeSize.isAccessibilitySize
+    LazyVGrid(
+      columns: [GridItem(singleColumn ? .flexible() : .adaptive(minimum: 140), spacing: AppSpacing.group)],
+      alignment: .leading, spacing: layout == .grid ? AppSpacing.block : AppSpacing.detail,
+      content: cells
+    ).scrollTargetLayout().pagePadding().padding(.vertical, AppSpacing.compact)
   }
+}
+
+private struct PlaylistPlaceholder: View {
+  let layout: CatalogLayout
+  var body: some View {
+    PlaylistLabel(title: "Playlist name", count: "Song count", layout: layout) {
+      Skeleton(radius: AppRadius.artwork).aspectRatio(1, contentMode: .fit)
+    }.redacted(reason: .placeholder)
+  }
+}
+
+private func playlistSongCount(_ count: Int) -> String {
+  count == 1 ? "1 song" : "\(count.formatted()) songs"
+}
+
+extension MusicPlaylist {
+  var countLabel: String? { songCount.map(playlistSongCount) }
 }
 
 struct PlaylistCover: View {
@@ -120,24 +140,24 @@ private struct PlaylistLabel<Cover: View>: View {
 
   var body: some View {
     if layout == .grid {
-      VStack(alignment: .leading, spacing: 8) {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
         cover()
-        labels
+        labels.lineLimit(1, reservesSpace: true)
       }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
     } else {
-      HStack(spacing: 12) {
+      HStack(spacing: AppSpacing.group) {
         cover().frame(width: 56, height: 56)
         labels
-        Spacer(minLength: 4)
-        Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(.tertiary)
+        Spacer(minLength: AppSpacing.detail)
+        Image(systemName: "chevron.forward").font(AppType.notice).foregroundStyle(.tertiary)
       }.frame(minHeight: 68).contentShape(.rect)
     }
   }
   private var labels: some View {
-    VStack(alignment: .leading, spacing: 3) {
-      Text(title).font(MusicType.primary.weight(.semibold)).foregroundStyle(.primary)
-      if let count {
-        Text(count).font(MusicType.secondary).foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+      Text(title).font(AppType.primary.weight(.semibold)).foregroundStyle(.primary)
+      if layout == .grid || count != nil {
+        Text(count ?? " ").font(AppType.secondary).foregroundStyle(.secondary)
       }
     }
   }
@@ -177,7 +197,6 @@ struct PlaylistDetailView: View {
             selection: selection, count: contents?.rows.count,
             waiting: contents == nil && failure == nil
           )
-          .padding(.top, 12)
           .background {
             if let item = current.artworkItem {
               MusicArtworkBackdrop(
@@ -199,12 +218,9 @@ struct PlaylistDetailView: View {
               message: "Add songs from the playlist editor."
             ).listRowSeparator(.hidden)
           } else if contents == nil && failure == nil {
-            VStack(spacing: 0) {
-              ForEach(0..<min(5, max(1, current.songCount ?? 5)), id: \.self) { _ in
-                PlaylistSongSkeleton()
-              }
-            }.modifier(PlaylistSongInsets())
-              .accessibilityElement(children: .ignore).accessibilityLabel("Loading songs")
+            MusicLoadingRows(
+              label: "Loading songs", count: min(5, max(1, current.songCount ?? 5))
+            ).modifier(PlaylistSongInsets())
               .accessibilityIdentifier("playlist-detail-loading")
           } else if failure == nil {
             Text("These songs are unavailable for playback.").modifier(PlaylistSongInsets())
@@ -218,11 +234,11 @@ struct PlaylistDetailView: View {
         }
       }.listStyle(.plain).listRowSpacing(0).scrollContentBackground(.hidden)
         .safeAreaPadding(.top, insets.top)
-        .contentMargins(.bottom, insets.bottom + 12, for: .scrollContent)
+        .contentMargins(.bottom, insets.bottom + AppSpacing.block, for: .scrollContent)
         .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .accessibilityIdentifier("playlist-detail-songs")
-    }.background(MusicUI.canvas)
+    }.background(AppColor.canvas)
       .navigationTitle(current.title).navigationBarTitleDisplayMode(.inline)
       .task(id: browser.playlistIndex.revision) { await load() }
       .refreshable { await load(refresh: true) }
@@ -263,26 +279,25 @@ struct PlaylistDetailView: View {
     }
   }
   private func header(selection: PlaybackSelection?, count: Int?, waiting: Bool) -> some View {
-    VStack(spacing: 12) {
+    VStack(spacing: AppSpacing.group) {
       PlaylistCover(store: store, playlist: current, library: browser.authorizedLibrary)
         .frame(width: 168, height: 168)
       MusicHeroTitle(text: current.title).multilineTextAlignment(.center).accessibilityIdentifier(
         "playlist-heading")
       let library = browser.libraries.first { $0.id == browser.authorizedLibrary }?.title
-      let subtitle = [
-        count.map { $0 == 1 ? "1 song" : "\($0.formatted()) songs" } ?? current.countLabel, library,
-      ].compactMap { $0 }.joined(separator: " · ")
+      let subtitle = [(count ?? current.songCount).map(playlistSongCount), library]
+        .compactMap { $0 }.joined(separator: " · ")
       if !subtitle.isEmpty {
         DownloadCaption(
           store: store, selection: selection, kind: .playlist, itemID: current.id, subtitle: subtitle)
       }
-      HStack(spacing: 12) {
+      HStack(spacing: AppSpacing.group) {
         if selection != nil || waiting {
           PlaylistPlaybackButton(store: store, selection: selection)
           Button {
             if let selection { store.shuffleSelection(selection) }
           } label: {
-            Image(systemName: "shuffle").frame(width: 44, height: 44)
+            Image(systemName: "shuffle").frame(width: AppSize.target, height: AppSize.target)
           }
           .disabled(selection == nil).accessibilityHidden(waiting).accessibilityLabel(
             "Shuffle playlist")
@@ -301,11 +316,11 @@ struct PlaylistDetailView: View {
           .accessibilityIdentifier("playlist-copy")
         } label: {
           Image(systemName: "ellipsis.circle").frame(
-            minWidth: MusicUI.target, minHeight: MusicUI.target)
+            minWidth: AppSize.target, minHeight: AppSize.target)
         }
         .accessibilityLabel("Playlist actions").accessibilityIdentifier("playlist-actions")
       }.buttonStyle(MusicButtonStyle())
-    }.musicPagePadding().padding(.bottom, 12).frame(maxWidth: .infinity)
+    }.pagePadding().padding(.vertical, AppSpacing.block).frame(maxWidth: .infinity)
   }
   private func load(refresh: Bool = false) async {
     guard browser.playlistIndex.permitsOpening(playlist.id) else { return }
@@ -359,9 +374,11 @@ struct PlaylistDetailView: View {
 }
 
 private struct PlaylistSongInsets: ViewModifier {
+  @Environment(\.horizontalSizeClass) private var sizeClass
   func body(content: Content) -> some View {
+    let inset = AppSpacing.pageInset(for: sizeClass)
     content.listRowSeparator(.hidden).listRowBackground(Color.clear)
-      .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+      .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
   }
 }
 
@@ -375,8 +392,8 @@ private struct PlaylistPlaybackButton: View {
     } label: {
       PlaybackActionLabel(playing: playing)
         .opacity(selection == nil ? 0 : 1)
-        .background(selection == nil ? MusicUI.quiet : MusicUI.tint, in: .capsule).foregroundStyle(
-          MusicUI.onTint
+        .background(selection == nil ? AppColor.quiet : AppColor.tint, in: .capsule).foregroundStyle(
+          AppColor.onTint
         )
         .revealAfterLoading(waiting: selection == nil, populated: selection != nil)
     }.buttonStyle(MusicButtonStyle()).accessibilityLabel(

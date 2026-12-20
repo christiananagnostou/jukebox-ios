@@ -23,26 +23,26 @@ struct CatalogAlbumView: View {
     let current = { library != nil && accepted.authorizedLibrary == library }
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.group) {
           header(library: library, current: current)
             .albumColumn()
-            .padding(.top, insets.top + 16)
+            .padding(.top, insets.top + AppSpacing.block)
             .background {
               MusicArtworkBackdrop(
                 store: store, item: content.album, origin: store.playbackOrigin(library: library),
                 startPoint: UnitPoint(x: 0.5, y: 0.25))
             }
-          VStack(alignment: .leading, spacing: 12) {
+          VStack(alignment: .leading, spacing: AppSpacing.group) {
             details(current: current)
             trackList(library: library, current: current)
           }.albumColumn()
-        }.padding(.bottom, insets.bottom + 16)
+        }.padding(.bottom, insets.bottom + AppSpacing.block)
       }
       .browseScrollMargins(insets)
       .scrollEdgeEffectStyle(.soft, for: .vertical)
       .accessibilityIdentifier("album-scroll")
     }
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     .task {
       await content.load()
@@ -52,9 +52,9 @@ struct CatalogAlbumView: View {
       MusicInformationSheet(title: "Track information", closeID: "close-track-information") {
         if current() {
           MusicHeroTitle(text: track.title)
-          Text("Original file").font(MusicType.control).foregroundStyle(.secondary)
+          Text("Original file").font(AppType.control).foregroundStyle(.secondary)
           if content.trackInformationLoading {
-            MusicLoadingText(label: "Loading track information").frame(minHeight: 80)
+            LoadingText(label: "Loading track information").frame(minHeight: 80)
           } else if let value = content.trackInformation, value.hasContent {
             MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(value))
           } else if let error = content.trackInformationError {
@@ -63,7 +63,7 @@ struct CatalogAlbumView: View {
             }
           } else {
             Text("Jellyfin hasn’t supplied technical details for this track.")
-              .font(MusicType.notice).foregroundStyle(.secondary)
+              .font(AppType.notice).foregroundStyle(.secondary)
           }
         }
       }.task(id: track.id) { await content.loadTrackInformation(id: track.id) }
@@ -74,7 +74,7 @@ struct CatalogAlbumView: View {
       store: store, item: content.album,
       origin: store.playbackOrigin(library: library)
     ) {
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
         MusicHeroTitle(text: content.album.title).accessibilityIdentifier("album-heading")
         artistIdentity(current: current)
         DownloadCaption(
@@ -87,7 +87,7 @@ struct CatalogAlbumView: View {
   }
   @ViewBuilder private func details(current: @escaping () -> Bool) -> some View {
     if let error = content.favoriteError {
-      Text(error).font(MusicType.notice).foregroundStyle(.secondary)
+      Text(error).font(AppType.notice).foregroundStyle(.secondary)
         .accessibilityIdentifier("album-favorite-error")
     }
     if !content.loading {
@@ -95,7 +95,7 @@ struct CatalogAlbumView: View {
         title: "Album details", details: content.album.details,
         facts: albumFacts, isCurrent: current)
     } else {
-      Text("Album details").font(MusicType.control).frame(minHeight: MusicUI.target)
+      Text("Album details").font(AppType.control).frame(minHeight: AppSize.target)
         .redacted(reason: .placeholder).accessibilityHidden(true)
     }
     if let error = content.error {
@@ -106,15 +106,7 @@ struct CatalogAlbumView: View {
     let selection = store.playbackSelection(content.tracks, library: library)
     return LazyVStack(spacing: 0) {
       if content.loading && content.tracks.isEmpty {
-        ForEach(0..<4) { _ in
-          HStack(spacing: 12) {
-            Rectangle().fill(.quaternary).frame(width: 24, height: 16)
-            MusicIdentityLabel(title: "Track title", subtitle: "Artist").redacted(
-              reason: .placeholder)
-            MusicDurationLabel(seconds: 180).redacted(reason: .placeholder)
-            Color.clear.frame(width: 44, height: 44)
-          }.frame(minHeight: 56).accessibilityHidden(true)
-        }
+        ForEach(0..<4) { _ in AlbumTrackSkeleton() }
       } else {
         ForEach(content.tracks.enumerated(), id: \.element.id) { index, track in
           CatalogSongRow(
@@ -134,20 +126,20 @@ struct CatalogAlbumView: View {
   }
   private func artistIdentity(current: @escaping () -> Bool) -> some View {
     let credits = content.album.artistCredits ?? []
-    return HStack(spacing: 6) {
+    return HStack(spacing: AppSpacing.compact) {
       if let credit = credits.first {
         Button {
           guard current() else { return }
           open(credit.item)
         } label: {
-          HStack(spacing: 8) {
+          HStack(spacing: AppSpacing.compact) {
             CatalogCover(
               store: store, item: content.artistPortrait ?? credit.item,
               origin: store.playbackOrigin(library: content.authorizedLibrary)
             ).frame(width: 28, height: 28)
-            Text(credit.name).font(MusicType.primary).foregroundStyle(.primary)
+            Text(credit.name).font(AppType.primary).foregroundStyle(.primary)
               .multilineTextAlignment(.leading)
-          }.frame(minHeight: MusicUI.target).contentShape(.rect)
+          }.frame(minHeight: AppSize.target).contentShape(.rect)
         }.buttonStyle(MusicButtonStyle()).accessibilityLabel(credit.name).accessibilityHint(
           "Opens artist")
         if credits.count > 1 {
@@ -159,8 +151,8 @@ struct CatalogAlbumView: View {
               }
             }
           } label: {
-            Text("+\(credits.count - 1)").font(MusicType.secondary).frame(
-              minWidth: 44, minHeight: 44)
+            Text("+\(credits.count - 1)").font(AppType.secondary).frame(
+              minWidth: AppSize.target, minHeight: AppSize.target)
           }.buttonStyle(MusicButtonStyle()).accessibilityLabel("More album artists")
         }
       } else {
@@ -169,7 +161,7 @@ struct CatalogAlbumView: View {
           find(content.album.artist, .artists)
         } label: {
           Label(content.album.artist, systemImage: "person.crop.circle")
-            .font(MusicType.primary).frame(minHeight: MusicUI.target)
+            .font(AppType.primary).frame(minHeight: AppSize.target)
         }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Find artist: " + content.album.artist)
       }
       Spacer(minLength: 0)
@@ -197,7 +189,7 @@ struct CatalogAlbumView: View {
 
 extension View {
   fileprivate func albumColumn() -> some View {
-    musicPagePadding().frame(maxWidth: 1000, alignment: .leading).frame(maxWidth: .infinity)
+    pagePadding().frame(maxWidth: 1000, alignment: .leading).frame(maxWidth: .infinity)
   }
 }
 
@@ -211,13 +203,13 @@ private struct AlbumDetailActions: View {
     let current = selection.map { store.selectionIsCurrent($0) } == true
     let requested = current && store.playbackRequested
     let preparing = store.isPreparingAlbum(content.album.id, origin: selection?.origin)
-    HStack(spacing: 4) {
+    HStack(spacing: AppSpacing.detail) {
       MusicFavoriteAction(content: content, identifier: "album-favorite")
       Button {
         guard library != nil, content.authorizedLibrary == library, let selection else { return }
         store.shuffleSelection(selection)
       } label: {
-        Image(systemName: "shuffle").frame(width: 44, height: 44)
+        Image(systemName: "shuffle").frame(width: AppSize.target, height: AppSize.target)
       }.disabled(selection == nil || content.loading).accessibilityLabel("Shuffle album")
         .accessibilityIdentifier("album-shuffle")
       Menu {
@@ -239,16 +231,16 @@ private struct AlbumDetailActions: View {
           store.enqueueSelection(selection, next: false)
         }
       } label: {
-        Image(systemName: "ellipsis").frame(width: 44, height: 44)
+        Image(systemName: "ellipsis").frame(width: AppSize.target, height: AppSize.target)
       }.disabled(selection == nil || content.loading).accessibilityLabel("Album actions")
         .accessibilityIdentifier("album-actions")
-      Spacer(minLength: 4)
+      Spacer(minLength: AppSpacing.detail)
       Button {
         guard library != nil, content.authorizedLibrary == library, let selection else { return }
         store.toggleSelection(selection)
       } label: {
         PlaybackActionLabel(playing: requested, preparing: preparing)
-          .background(MusicUI.tint, in: .capsule).foregroundStyle(MusicUI.onTint)
+          .background(AppColor.tint, in: .capsule).foregroundStyle(AppColor.onTint)
       }.disabled(selection == nil || content.loading).accessibilityLabel(
         requested ? "Pause album" : "Play album"
       )

@@ -100,6 +100,20 @@ final class JukeboxUITests: XCTestCase {
     return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)],
       timeout: timeout) == .completed
   }
+  @MainActor func edgeBack(
+    _ app: XCUIApplication, returningTo destination: XCUIElement,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.45))
+    start.press(
+      forDuration: 0.08,
+      thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
+      withVelocity: .fast, thenHoldForDuration: 0.08)
+    XCTAssertTrue(
+      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      "Back did not reach \(destination.identifier)", file: file, line: line)
+  }
+
   @MainActor func tapVisible(
     _ element: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, line: UInt = #line

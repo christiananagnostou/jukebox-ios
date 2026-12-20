@@ -12,9 +12,11 @@ struct MediaHome: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         if space.section != .photos, space.libraries.count > 1 {
-          MediaLibraryName(space: space, title: library.title).musicPagePadding()
+          MediaLibraryName(space: space, title: library.title).pagePadding()
         }
-        if space.section != .photos { MediaShortcuts(space: space, library: library) }
+        if space.section != .photos {
+          MediaShortcuts(space: space, library: library).padding(.bottom, AppSpacing.block)
+        }
         ForEach(space.homeShelves) { shelf in
           if let request = space.homeQuery(shelf),
             let feed = space.shelves[shelf]
@@ -29,7 +31,7 @@ struct MediaHome: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.top, 8)
+      .padding(.top, AppSpacing.detail)
     }
     .scrollEdgeEffectStyle(.soft, for: .vertical)
     .task { await space.loadPlaces(access) }
@@ -44,21 +46,28 @@ struct MediaHome: View {
 struct MediaShelfPlaceholder: View {
   let section: MediaSection
   let featured: Bool
+  private var title: String {
+    guard featured else { return "Recently added" }
+    return section == .movies ? "Recently added" : section == .books ? "From the stacks" : "Rediscover"
+  }
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("Recently added").font(.title3.bold()).frame(minHeight: 44)
-        .redacted(reason: .placeholder).musicPagePadding()
+    VStack(alignment: .leading, spacing: 0) {
+      ShelfTitle(title: title, showsChevron: false).redacted(reason: .placeholder).pagePadding()
       if featured && section == .photos {
-        MusicSkeleton(radius: 20).aspectRatio(1.55, contentMode: .fit).musicPagePadding()
+        Skeleton(radius: AppRadius.feature).aspectRatio(PhotoHighlights.aspect, contentMode: .fit)
+          .pagePadding()
       } else {
         if featured {
-          MusicSkeleton(radius: 18).frame(height: 194).musicPagePadding()
+          MediaHighlightPlaceholder().pagePadding()
         }
-        MediaCardPlaceholders(
-          width: section.shelfWidth(type), aspect: section.aspect,
-          radius: section == .photos ? 3 : 8, captions: section != .photos)
+        if !featured || section == .movies {
+          MediaCardPlaceholders(
+            width: section.shelfWidth(type), aspect: section.aspect,
+            radius: section.coverRadius(in: .grid), captions: section != .photos)
+            .padding(.top, featured ? AppSpacing.group : 0)
+        }
       }
     }.accessibilityElement(children: .ignore).accessibilityLabel("Loading \(section.rawValue)")
   }
@@ -71,19 +80,11 @@ struct MediaCardPlaceholders: View {
   var captions = true
 
   var body: some View {
-    ScrollView(.horizontal) {
-      HStack(alignment: .top, spacing: 12) {
-        ForEach(0..<3) { _ in
-          VStack(alignment: .leading, spacing: 7) {
-            MusicSkeleton(radius: radius).aspectRatio(aspect, contentMode: .fit)
-            if captions {
-              MediaCardCaption(title: "Sample title", subtitle: "Details")
-                .redacted(reason: .placeholder)
-            }
-          }.frame(width: width)
-        }
-      }.musicPagePadding()
-    }.scrollIndicators(.hidden).allowsHitTesting(false).accessibilityHidden(true)
+    CardShelf {
+      ForEach(0..<3) { _ in
+        MediaCardPlaceholder(aspect: aspect, radius: radius, captions: captions).frame(width: width)
+      }
+    }.allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 
@@ -116,16 +117,45 @@ private struct MediaHomeShelf: View {
     }
   }
 
+  @ViewBuilder private var heading: some View {
+    let label = ShelfTitle(title: title).accessibilityIdentifier("media-shelf-\(shelf)")
+    let seeAll = "See all \(title.lowercased())"
+    if shelf == .rediscover {
+      HStack(spacing: AppSpacing.compact) {
+        ShelfTitle(title: title, showsChevron: false)
+          .accessibilityIdentifier("media-shelf-\(shelf)")
+        Button {
+          Task { await feed.reload(request) }
+        } label: {
+          MusicUtilityLabel(
+            title: space.section == .books ? "Suggest another book" : "Shuffle photos",
+            symbol: "shuffle")
+        }.disabled(feed.phase == .opening).accessibilityIdentifier("media-reshuffle")
+      }
+    } else if !request.sources.isEmpty || space.section == .photos && shelf != .local {
+      NavigationLink(value: MediaGroup(title: title, request: allQuery)) { label }
+        .accessibilityLabel(seeAll).accessibilityIdentifier("media-all-\(shelf)")
+    } else if shelf != .local, shelf != .resume || space.places.isEmpty {
+      Button {
+        space.configure(allQuery, on: .library)
+        showLibrary()
+      } label: { label }
+      .accessibilityLabel(seeAll).accessibilityIdentifier("media-all-\(shelf)")
+    } else {
+      ShelfTitle(title: title, showsChevron: false).accessibilityIdentifier("media-shelf-\(shelf)")
+    }
+  }
+
   var body: some View {
     let rows = space.homeRows(shelf)
     let collage = space.section == .photos && shelf == .rediscover
     let featuredShelf = space.section == .movies ? shelf == .newest : shelf == .rediscover
     let waiting = (featuredShelf || shelf == .newest) && rows.isEmpty && feed.phase == .opening
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 0) {
       if case .failed(let message) = feed.phase {
         RetryNotice(message: "\(title) · \(message)") {
           Task { await feed.retry() }
-        }.musicPagePadding().padding(.bottom, 12)
+        }.pagePadding().padding(.bottom, AppSpacing.block)
       }
       if rows.isEmpty {
         if waiting {
@@ -139,58 +169,30 @@ private struct MediaHomeShelf: View {
             description: Text("Pull down to refresh."))
         }
       } else {
-        HStack {
-          Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("media-shelf-\(shelf)")
-          Spacer()
-          if shelf == .rediscover {
-            Button {
-              Task { await feed.reload(request) }
-            } label: {
-              MusicUtilityLabel(
-                title: space.section == .books ? "Suggest another book" : "Shuffle photos",
-                symbol: "shuffle")
-            }.disabled(feed.phase == .opening).accessibilityIdentifier("media-reshuffle")
-          } else if !request.sources.isEmpty || space.section == .photos && shelf != .local {
-            NavigationLink(value: MediaGroup(title: title, request: allQuery)) {
-              Text("See all").font(.subheadline.weight(.medium)).frame(minHeight: 44)
-            }
-          } else if shelf != .local, shelf != .resume || space.places.isEmpty {
-            Button {
-              space.configure(allQuery, on: .library)
-              showLibrary()
-            } label: {
-              Label("See all", systemImage: "chevron.right").labelStyle(.titleOnly)
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-            }.accessibilityLabel("See all \(title.lowercased())")
-              .accessibilityIdentifier("media-all-\(shelf)")
-          }
-        }.musicPagePadding()
+        heading.buttonStyle(.plain).pagePadding()
         if collage {
           PhotoHighlights(items: rows, space: space, feed: feed, artwork: artwork, open: open)
-            .musicPagePadding()
+            .pagePadding()
         } else if featuredShelf, let featured = rows.first {
           MediaItemButton(item: featured, space: space, source: feed, open: open) {
             MediaHighlight(item: featured, artwork: artwork)
-          }.musicPagePadding()
+          }.pagePadding()
         }
         let rest = rows.dropFirst(featuredShelf ? 1 : 0)
         if !collage && !rest.isEmpty {
-          ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 12) {
-              ForEach(rest) { item in
-                MediaItemButton(item: item, space: space, source: feed, open: open) {
-                  MediaTile(
-                    item: item, space: space, layout: .grid, artwork: artwork,
-                    position: space.localPosition(for: item))
-                }.frame(width: space.section.shelfWidth(type))
-              }
-            }.scrollTargetLayout().musicPagePadding()
-          }.scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
+          CardShelf(snapsToCards: true) {
+            ForEach(rest) { item in
+              MediaItemButton(item: item, space: space, source: feed, open: open) {
+                MediaTile(
+                  item: item, space: space, layout: .grid, artwork: artwork,
+                  position: space.localPosition(for: item))
+              }.frame(width: space.section.shelfWidth(type))
+            }
+          }.padding(.top, featuredShelf ? AppSpacing.group : 0)
         }
       }
     }
-    .padding(.bottom, waiting || !rows.isEmpty ? 20 : 0)
+    .padding(.bottom, waiting || !rows.isEmpty ? AppSpacing.block : 0)
     .revealAfterLoading(waiting: waiting, populated: !rows.isEmpty)
     .task(id: MediaLoad(request: request, refresh: feed.refreshToken)) {
       await feed.prepare(request)
@@ -198,35 +200,57 @@ private struct MediaHomeShelf: View {
   }
 }
 
-private struct MediaHighlight: View {
-  let item: LibraryMedia
-  let artwork: MediaArtwork
-  @State private var tone: ArtworkTone?
+private struct MediaHighlightLayout<Cover: View, Details: View>: View {
+  @ViewBuilder let cover: () -> Cover
+  @ViewBuilder let details: () -> Details
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     let vertical = type.isAccessibilitySize
-    let layout =
-      vertical
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-      : AnyLayout(HStackLayout(spacing: 16))
+    let layout = vertical
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.block))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.block))
     layout {
-      MediaCover(item: item, artwork: artwork, aspect: 0.69, radius: 10) { tone = $0 }
-        .frame(width: vertical ? 124 : 112)
-      VStack(alignment: .leading, spacing: 7) {
-        if let genre = item.genres.first {
-          Text(genre).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-        }
-        Text(item.title).font(.title2.bold()).lineLimit(3)
-        Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-        if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
-        if let overview = item.overview {
-          Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
-        }
-      }.frame(maxWidth: .infinity, alignment: .leading)
+      cover().frame(width: vertical ? 124 : 112)
+      VStack(alignment: .leading, spacing: AppSpacing.compact, content: details)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }.padding(AppSpacing.block)
+  }
+}
+
+private struct MediaHighlightPlaceholder: View {
+  var body: some View {
+    MediaHighlightLayout {
+      Skeleton(radius: 10).aspectRatio(MediaHighlight.aspect, contentMode: .fit)
+    } details: {
+      Text("Featured title").font(.title2.bold())
+      Text("Details").font(AppType.primary)
+    }.redacted(reason: .placeholder).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
+  }
+}
+
+private struct MediaHighlight: View {
+  let item: LibraryMedia
+  let artwork: MediaArtwork
+  @State private var tone: ArtworkTone?
+  static let aspect: CGFloat = 0.69
+
+  var body: some View {
+    MediaHighlightLayout {
+      MediaCover(item: item, artwork: artwork, aspect: Self.aspect, radius: 10) { tone = $0 }
+    } details: {
+      if let genre = item.genres.first {
+        Text(genre).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      }
+      Text(item.title).font(.title2.bold()).lineLimit(3)
+      Text(item.subtitle).font(AppType.primary).foregroundStyle(.secondary).lineLimit(2)
+      if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
+      if let overview = item.overview {
+        Text(overview).font(AppType.notice).foregroundStyle(.secondary).lineLimit(3)
+      }
     }
-    .padding(16).background {
-      ArtworkToneGradient(tone: tone).background(MusicUI.panel)
-    }.clipShape(.rect(cornerRadius: 18))
+    .background {
+      ArtworkToneGradient(tone: tone).background(AppColor.panel)
+    }.clipShape(.rect(cornerRadius: AppRadius.feature))
   }
 }

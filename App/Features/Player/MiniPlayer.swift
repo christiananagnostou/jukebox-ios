@@ -131,9 +131,9 @@ struct MiniPlayer: View {
       : store.phase.preparationMessage ?? artist
     return VStack(alignment: .leading, spacing: 2) {
       MusicOverflowText(text: title, context: .reading).textSwap(title)
-        .font(MusicType.primary.weight(.semibold)).accessibilityIdentifier("mini-title")
+        .font(AppType.primary.weight(.semibold)).accessibilityIdentifier("mini-title")
       MusicOverflowText(text: subtitle, context: .reading).textSwap(subtitle)
-        .font(MusicType.secondary).foregroundStyle(.secondary).lineLimit(1)
+        .font(AppType.secondary).foregroundStyle(.secondary).lineLimit(1)
         .accessibilityIdentifier("mini-artist")
     }
     .frame(maxWidth: .infinity, alignment: .leading)

@@ -118,7 +118,7 @@ struct GamesView: View {
     Group {
       switch model.phase {
       case .opening:
-        GameShelfPlaceholder()
+        GameShelfPlaceholder(page: page)
       case .empty, .disconnected:
         let disconnected = if case .disconnected = model.phase { true } else { false }
         ContentUnavailableView {
@@ -151,7 +151,7 @@ struct GamesView: View {
       }
     }
     .revealAfterLoading(waiting: opening, populated: ready)
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .navigationBarTitleDisplayMode(.inline)
     .alert(
       "Games",
@@ -191,12 +191,12 @@ struct GameSourceActions: View {
       } else {
         VStack {
           Button("Import catalog", systemImage: "square.and.arrow.down") { importing = true }
-            .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+            .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(AppColor.onTint)
           DisclosureGroup("Create a catalog") {
             Text(
               "On your computer, run the game catalog tool from the Jukebox repository. Transfer the JSON file to Files or iCloud Drive."
             )
-            .font(.footnote)
+            .font(AppType.notice)
             Text("python3 -m tools.game_catalog Games > games.json").font(.footnote.monospaced())
               .textSelection(.enabled)
           }

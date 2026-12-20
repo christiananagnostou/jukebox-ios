@@ -69,9 +69,9 @@ struct BookPages: View {
         case .all:
           grid(0..<count, focus: current)
         case .searching:
-          VStack(spacing: 12) {
-            MusicSkeleton(radius: 8).frame(width: 96, height: 135)
-            Text("Finding pages…").font(.subheadline).foregroundStyle(.secondary)
+          VStack(spacing: AppSpacing.group) {
+            Skeleton(radius: AppRadius.tile).frame(width: 96, height: 135)
+            Text("Finding pages…").font(AppType.primary).foregroundStyle(.secondary)
           }
         case .matches(let pages):
           if pages.isEmpty {
@@ -120,7 +120,7 @@ struct BookPages: View {
     ScrollViewReader { proxy in
       ScrollView {
         LazyVGrid(
-          columns: [.init(.adaptive(minimum: min(columnWidth, 170)), spacing: 16)], spacing: 20
+          columns: [.init(.adaptive(minimum: min(columnWidth, 170)), spacing: AppSpacing.block)], spacing: 20
         ) {
           ForEach(pages, id: \.self) { page in
             Button {
@@ -151,23 +151,23 @@ private struct PageThumbnail: View {
   @State private var image: CGImage?
 
   var body: some View {
-    VStack(spacing: 8) {
-      RoundedRectangle(cornerRadius: 6)
-        .fill(MusicUI.quiet)
+    VStack(spacing: AppSpacing.compact) {
+      RoundedRectangle(cornerRadius: AppRadius.artwork)
+        .fill(AppColor.quiet)
         .aspectRatio(0.708, contentMode: .fit)
         .overlay {
           if let image {
             Image(decorative: image, scale: 1).resizable().scaledToFit()
           }
         }
-        .clipShape(.rect(cornerRadius: 6))
+        .clipShape(.rect(cornerRadius: AppRadius.artwork))
         .overlay {
           if selected {
-            RoundedRectangle(cornerRadius: 9).strokeBorder(MusicUI.tint, lineWidth: 2.5).padding(-4)
+            RoundedRectangle(cornerRadius: 9).strokeBorder(AppColor.tint, lineWidth: 2.5).padding(-4)
           }
         }
       Text("\(page + 1)").font(.subheadline.monospacedDigit().weight(.medium))
-        .foregroundStyle(selected ? MusicUI.tint : Color.secondary)
+        .foregroundStyle(selected ? AppColor.tint : Color.secondary)
     }.contentShape(.rect)
       .task(id: page) {
         let value = await index.thumbnail(page)

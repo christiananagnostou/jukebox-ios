@@ -1,5 +1,16 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Quick Connect — approval at large text") {
+    QuickConnectApproval(
+      store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
+        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
+      account: Connection(server: try! ServerAddress("https://music.invalid/library"),
+        userID: "invented", username: "Demo listener")
+    ).environment(\.dynamicTypeSize, .accessibility2)
+  }
+#endif
+
 struct QuickConnectSignIn: View {
   let store: PlayerStore
   let server: ServerAddress
@@ -21,24 +32,24 @@ struct QuickConnectSignIn: View {
           "In a browser already signed in to this Jellyfin server, open **Settings → Quick Connect** and enter this code."
         )
         .foregroundStyle(.secondary)
-        VStack(spacing: 6) {
-          Text("Sign-in code").font(.subheadline).foregroundStyle(.secondary)
+        VStack(spacing: AppSpacing.compact) {
+          Text("Sign-in code").font(AppType.primary).foregroundStyle(.secondary)
           if case .waiting(let code) = phase {
             Text(verbatim: "\(code.digits.prefix(3)) \(code.digits.suffix(3))")
               .font(.largeTitle.weight(.semibold).monospacedDigit())
               .accessibilityLabel("Sign-in code")
               .accessibilityValue(code.digits.map(String.init).joined(separator: " "))
               .accessibilityIdentifier("quick-connect-code").privacySensitive()
-            Label("Waiting for approval", systemImage: "clock").font(.footnote)
+            Label("Waiting for approval", systemImage: "clock").font(AppType.notice)
               .foregroundStyle(.secondary)
           } else {
             Text("000 000").font(.largeTitle.weight(.semibold).monospacedDigit())
-              .hidden().overlay { MusicSkeleton(radius: 8) }.accessibilityHidden(true)
-            Text("Getting a sign-in code…").font(.footnote).foregroundStyle(.secondary)
+              .hidden().overlay { Skeleton(radius: AppRadius.tile) }.accessibilityHidden(true)
+            Text("Getting a sign-in code…").font(AppType.notice).foregroundStyle(.secondary)
           }
         }
-        .padding().frame(maxWidth: .infinity)
-        .background(MusicUI.panel, in: .rect(cornerRadius: 16))
+        .padding(AppSpacing.block).frame(maxWidth: .infinity)
+        .background(AppColor.panel, in: .rect(cornerRadius: 16))
         Text("Keep this screen open. Jukebox signs in automatically after approval.").signInHelp()
         DisclosureGroup("Approving from Jukebox?") {
           Text(
@@ -109,13 +120,13 @@ struct QuickConnectApproval: View {
           Text(
             "Approving signs that device in as **\(account.username)** on \(account.server.url.absoluteString)."
           )
-          .font(.footnote).accessibilityIdentifier("quick-connect-grant")
-          VStack(alignment: .leading, spacing: 6) {
+          .font(AppType.notice).accessibilityIdentifier("quick-connect-grant")
+          VStack(alignment: .leading, spacing: AppSpacing.compact) {
             Text("Code from the other device").font(.subheadline.weight(.semibold))
             let layout =
               typeSize.isAccessibilitySize
               ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-              : AnyLayout(HStackLayout(spacing: 8))
+              : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
             layout {
               TextField("Six-digit code", text: $input, prompt: Text("000 000"))
                 .keyboardType(.numberPad).textContentType(.oneTimeCode).focused($editing)
@@ -130,11 +141,11 @@ struct QuickConnectApproval: View {
                 phase = .submitting(code)
               } label: {
                 Text(submitting ? "Approving…" : "Approve")
-                  .font(.headline).padding(.horizontal, 6)
-                  .frame(minWidth: MusicUI.target, minHeight: SignInControl.height)
+                  .font(AppType.section).padding(.horizontal, 6)
+                  .frame(minWidth: AppSize.target, minHeight: SignInControl.height)
                   .contentShape(.rect)
               }
-              .buttonStyle(MusicButtonStyle()).foregroundStyle(MusicUI.tint)
+              .buttonStyle(MusicButtonStyle()).foregroundStyle(AppColor.tint)
               .disabled(submitting || QuickConnectCode(input) == nil)
               .accessibilityIdentifier("quick-connect-submit")
             }

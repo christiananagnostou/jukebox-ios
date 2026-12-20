@@ -384,6 +384,45 @@ struct CatalogPage: Sendable {
   let rawCount: Int
   var playedIDs: Set<String> = []
 }
+struct MusicGenrePage: Sendable {
+  let items: [HomeGenre]
+  let nextOffset: Int?
+}
+struct MusicGenreIndex {
+  enum Phase: Equatable {
+    case more(Int), loading(Int), failed(Int), complete
+  }
+
+  private(set) var items: [HomeGenre] = []
+  private(set) var phase = Phase.more(0)
+  private var seen = Set<String>()
+
+  mutating func begin(_ request: Phase) -> Int? {
+    guard phase == request else { return nil }
+    switch request {
+    case .more(let offset), .failed(let offset):
+      phase = .loading(offset)
+      return offset
+    case .loading, .complete: return nil
+    }
+  }
+
+  mutating func finish(_ result: MusicGenrePage?, offset: Int) {
+    guard phase == .loading(offset) else { return }
+    guard let result, result.nextOffset.map({ $0 > offset }) ?? true else {
+      phase = .failed(offset)
+      return
+    }
+    let fresh = result.items.filter { seen.insert($0.id).inserted }
+    guard !fresh.isEmpty || result.nextOffset == nil else {
+      phase = .failed(offset)
+      return
+    }
+    items += fresh
+    phase = result.nextOffset.map(Phase.more) ?? .complete
+  }
+}
+
 struct CatalogQuery: Equatable, Sendable {
   let library: String
   var category: MusicCategory = .albums
@@ -440,6 +479,7 @@ protocol MusicCatalogServing: Sendable {
   func musicLibraries(refresh: Bool) async throws -> [MusicLibrary]
   func catalogYears(library: String) async throws -> CatalogYearFacet
   func homeGenres(library: String) async throws -> [HomeGenre]
+  func libraryGenres(library: String, offset: Int) async throws -> MusicGenrePage
   func catalog(_ query: CatalogQuery) async throws -> [MusicItem]
   func catalogPage(_ query: CatalogQuery) async throws -> CatalogPage
   func albumTracks(library: String, album: String) async throws -> [MusicItem]
@@ -472,6 +512,9 @@ struct MusicAlbumPage: Sendable {
 extension MusicCatalogServing {
   func endSession() async throws {}
   func homeGenres(library: String) async throws -> [HomeGenre] { throw ClientError.unavailable }
+  func libraryGenres(library: String, offset: Int) async throws -> MusicGenrePage {
+    throw ClientError.unavailable
+  }
   func playlists(
     library: String, isCurrent: @escaping @MainActor @Sendable () -> Bool,
     onUpdate: PlaylistUpdate? = nil

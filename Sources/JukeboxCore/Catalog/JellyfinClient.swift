@@ -786,14 +786,18 @@ extension JellyfinClient: MusicCatalogServing {
     yearFacet = (library, generation, value)
     return value
   }
-  func homeGenres(library: String) async throws -> [HomeGenre] {
-    guard try await musicLibraries(refresh: false).contains(where: { $0.id == library })
+  private func readGenres(library: String, offset: Int, limit: Int, sort: String) async throws
+    -> MusicGenrePage
+  {
+    guard offset >= 0, offset <= Int(Int32.max) - limit,
+      try await musicLibraries(refresh: false).contains(where: { $0.id == library })
     else { throw ClientError.forbidden }
     let generation = musicRootRequest
     let query: [URLQueryItem] = [
       .init(name: "ParentId", value: library), .init(name: "UserId", value: connection.userID),
       .init(name: "IncludeItemTypes", value: "MusicAlbum"), .init(name: "Recursive", value: "true"),
-      .init(name: "Limit", value: "6"), .init(name: "SortBy", value: "Random"),
+      .init(name: "StartIndex", value: String(offset)),
+      .init(name: "Limit", value: String(limit)), .init(name: "SortBy", value: sort),
       .init(name: "EnableImages", value: "false"), .init(name: "EnableUserData", value: "false"),
       .init(name: "EnableTotalRecordCount", value: "false"),
     ]
@@ -801,11 +805,19 @@ extension JellyfinClient: MusicCatalogServing {
     try Task.checkCancellation()
     guard generation == musicRootRequest else { throw CancellationError() }
     let rows = try JSONDecoder().decode(CatalogWirePage<GenreRow>.self, from: data).items
-    guard rows.count <= 6 else { throw ClientError.invalidResponse }
+    guard rows.count <= limit else { throw ClientError.invalidResponse }
     var seen = Set<String>()
     let genres = rows.compactMap(\.genre).filter { seen.insert($0.id).inserted }
+    return MusicGenrePage(items: genres, nextOffset: rows.count == limit ? offset + limit : nil)
+  }
+  func libraryGenres(library: String, offset: Int) async throws -> MusicGenrePage {
+    try await readGenres(library: library, offset: offset, limit: 80, sort: "SortName")
+  }
+  func homeGenres(library: String) async throws -> [HomeGenre] {
+    let page = try await readGenres(library: library, offset: 0, limit: 6, sort: "Random")
+    let generation = musicRootRequest
     var result: [HomeGenre] = []
-    for var genre in genres {
+    for var genre in page.items {
       try Task.checkCancellation()
       guard generation == musicRootRequest else { throw CancellationError() }
       do {

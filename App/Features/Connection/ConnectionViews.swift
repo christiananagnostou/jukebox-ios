@@ -34,9 +34,9 @@ struct LoginScreen: View {
       SignInPage("Connect to Jellyfin") {
         Text("Your music and account live on your Jellyfin server. Enter its address to connect.")
           .foregroundStyle(.secondary)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.compact) {
           Text("Server address").font(.subheadline.weight(.semibold))
-          HStack(spacing: 4) {
+          HStack(spacing: AppSpacing.detail) {
             TextField("Server address", text: $address, prompt: Text("https://music.example.org"))
               .textContentType(.URL).keyboardType(.URL).autocorrectionDisabled()
               .textInputAutocapitalization(.never).focused($editingAddress)
@@ -53,10 +53,10 @@ struct LoginScreen: View {
             Text(problem).foregroundStyle(.secondary).accessibilityIdentifier(
               "sign-in-server-error")
           } else if server?.url.scheme == "http" {
-            Text("Enter your server’s HTTPS address.").font(.footnote).foregroundStyle(.secondary)
+            Text("Enter your server’s HTTPS address.").font(AppType.notice).foregroundStyle(.secondary)
               .accessibilityIdentifier("sign-in-insecure-address")
           } else if !address.isEmpty && server == nil && !editingAddress {
-            Text("Use the full HTTPS address, including any path before /web.").font(.footnote)
+            Text("Use the full HTTPS address, including any path before /web.").font(AppType.notice)
               .foregroundStyle(.secondary)
           }
         }
@@ -68,7 +68,7 @@ struct LoginScreen: View {
         }
         if !store.connections.isEmpty { savedAccounts }
         Button("Try invented music") { Task { await store.enterFixture(service: fixture) } }
-          .font(.subheadline).frame(minHeight: MusicUI.target)
+          .font(AppType.primary).frame(minHeight: AppSize.target)
           .disabled(store.busy || checking != nil || store.pendingSignOut != nil)
       }
       .onChange(of: address) {
@@ -122,8 +122,8 @@ struct LoginScreen: View {
   }
 
   private var savedAccounts: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text("Saved accounts").font(.headline)
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+      Text("Saved accounts").font(AppType.section)
       ForEach(store.connections) { connection in
         HStack {
           Button {
@@ -138,13 +138,13 @@ struct LoginScreen: View {
             Label {
               VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: connection.username)
-                Text(verbatim: connection.server.url.absoluteString).font(.footnote)
+                Text(verbatim: connection.server.url.absoluteString).font(AppType.notice)
                   .foregroundStyle(.secondary)
               }
             } icon: {
               Image(systemName: "person.crop.circle")
             }
-            .frame(maxWidth: .infinity, minHeight: MusicUI.target, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
             .contentShape(.rect)
           }
           .accessibilityLabel(Text(verbatim: connection.username))
@@ -153,7 +153,7 @@ struct LoginScreen: View {
             selectedConnection = connection
           } label: {
             Image(systemName: "info.circle").frame(
-              minWidth: MusicUI.target, minHeight: MusicUI.target)
+              minWidth: AppSize.target, minHeight: AppSize.target)
           }
           .accessibilityLabel("Connection details for \(connection.username)")
           .accessibilityValue(Text(verbatim: connection.server.url.absoluteString))
@@ -219,37 +219,37 @@ struct ConnectionDetails: View {
     NavigationStack {
       Form {
         Section {
-          HStack(spacing: 14) {
+          HStack(spacing: AppSpacing.group) {
             Text(String(connection.username.prefix(1)).uppercased())
-              .font(.title.weight(.medium)).foregroundStyle(MusicUI.tint)
-              .frame(width: 56, height: 56).background(MusicUI.tint.opacity(0.14), in: .circle)
+              .font(.title.weight(.medium)).foregroundStyle(AppColor.tint)
+              .frame(width: 56, height: 56).background(AppColor.tint.opacity(0.14), in: .circle)
               .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: AppSpacing.detail) {
               Text(verbatim: connection.username).font(.title3.bold())
                 .accessibilityIdentifier("connection-username")
               Text(isCurrent ? "Current account" : "Saved on this device")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(AppType.primary).foregroundStyle(.secondary)
             }
-          }.padding(.vertical, 6)
+          }
           if let library = selectedMusicLibrary {
             LabeledContent("Music library") { Text(verbatim: library.title) }
           }
         }
         Section {
           let info = serverInfo ?? connection.serverInfo
-          HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Label(info?.name ?? "Jellyfin", systemImage: "server.rack").font(.headline)
+          HStack(alignment: .firstTextBaseline, spacing: AppSpacing.group) {
+            Label(info?.name ?? "Jellyfin", systemImage: "server.rack").font(AppType.section)
             Spacer()
             if let info { Text(verbatim: info.version).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
           }
-          VStack(alignment: .leading, spacing: 10) {
+          VStack(alignment: .leading, spacing: AppSpacing.compact) {
             let secure = connection.server.url.scheme == "https"
             Label(secure ? "HTTPS" : "HTTP", systemImage: secure ? "lock.fill" : "exclamationmark.triangle")
-              .font(.caption.weight(.semibold)).foregroundStyle(secure ? MusicUI.tint : Color.orange)
+              .font(.caption.weight(.semibold)).foregroundStyle(secure ? AppColor.tint : Color.orange)
             Text(verbatim: connection.server.url.absoluteString).font(.subheadline.monospaced())
               .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
               .accessibilityIdentifier("connection-server-address")
-          }.padding(.vertical, 6)
+          }
           Button("Copy server address", systemImage: "doc.on.doc") {
             UIPasteboard.general.string = connection.server.url.absoluteString
           }
@@ -285,7 +285,7 @@ struct ConnectionDetails: View {
             }
             .accessibilityIdentifier("remove-saved-connection")
             if let actionError {
-              Text(actionError).font(.footnote).foregroundStyle(.secondary)
+              Text(actionError).font(AppType.notice).foregroundStyle(.secondary)
                 .accessibilityIdentifier("connection-action-error")
             }
           }.disabled(store.busy || store.pendingSignOut != nil)

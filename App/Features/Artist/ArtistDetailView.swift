@@ -15,11 +15,11 @@ struct ArtistAppearanceSection: View {
         && browser.appearancePage?.id == page?.id
     }
     if let page, !page.albums.isEmpty || page.offset > 0 || page.hasMore {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("Appears On").font(MusicType.section).accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: AppSpacing.group) {
+        ShelfTitle(title: "Appears On", showsChevron: false)
         ForEach(page.albums) { album in
           VStack(alignment: .leading, spacing: 0) {
-            Text(album.title).font(MusicType.primary.weight(.semibold)).accessibilityAddTraits(
+            Text(album.title).font(AppType.primary.weight(.semibold)).accessibilityAddTraits(
               .isHeader)
             ForEach(album.tracks) { track in
               CatalogSongRow(
@@ -43,12 +43,14 @@ struct ArtistAppearanceSection: View {
                 if current() { Task { await browser.loadAppearances(at: page.offset + 40) } }
               }
             }
-          }.font(MusicType.control).frame(minHeight: 44).disabled(browser.appearancesLoading)
+          }.font(AppType.control).frame(minHeight: AppSize.target).disabled(browser.appearancesLoading)
         }
-      }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 24)
+      }.frame(maxWidth: .infinity, alignment: .leading)
     }
     if browser.appearancesLoading {
-      MusicLoadingRows(label: "Loading appearances", count: 2).padding(.vertical, 12)
+      VStack(spacing: 0) {
+        ForEach(0..<2) { _ in AlbumTrackSkeleton() }
+      }.accessibilityElement(children: .ignore).accessibilityLabel("Loading appearances")
     } else if let offset = browser.appearanceFailure {
       RetryNotice(message: "Appearances couldn’t load.") {
         if current() { Task { await browser.loadAppearances(at: offset) } }
@@ -106,8 +108,8 @@ struct ArtistDetailView: View {
         }
       } else {
         switch page {
-        case .profile: MusicLoadingRows(label: "Loading artist", count: 5).musicPagePadding()
-        case .catalog: MusicLoadingRows(label: "Loading music", count: 5).musicPagePadding()
+        case .profile: MusicLoadingRows(label: "Loading artist", count: 5).pagePadding()
+        case .catalog: MusicLoadingRows(label: "Loading music", count: 5).pagePadding()
         }
       }
     }.task {
@@ -126,10 +128,10 @@ struct ArtistDetailView: View {
               })
           } else {
             switch model.artistMetadataState {
-            case .loading: MusicLoadingText(label: "Loading artist details")
+            case .loading: LoadingText(label: "Loading artist details")
             case .empty:
               Text("Jellyfin hasn’t supplied additional details for this artist.").font(
-                MusicType.notice
+                AppType.notice
               ).foregroundStyle(.secondary)
             case .unavailable, .available:
               RetryNotice(message: "Artist details couldn’t load.") {
@@ -169,12 +171,12 @@ private struct ArtistOverview: View {
             store: store, artist: model.artistMetadata, name: artist.title,
             origin: store.playbackOrigin(library: library), topInset: insets.top,
             readableHeight: height)
-          VStack(alignment: .leading, spacing: MusicUI.section) {
+          VStack(alignment: .leading, spacing: AppSpacing.block) {
             ArtistProfileActions(
               store: store, songs: songs, library: library, isCurrent: current, about: about)
-              .musicPagePadding()
+              .pagePadding()
             let highlights = songs?.highlights ?? []
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 0) {
               sectionHeading(
                 songs?.hasHistory == true ? "Your most played" : "Songs",
                 link: "All songs", category: .songs, current: current)
@@ -192,35 +194,37 @@ private struct ArtistOverview: View {
                   if current() { Task { await songs?.load() } }
                 }
               } else if songs == nil || songs?.loading == true {
-                MusicLoadingRows(label: "Loading artist songs", count: 5)
+                VStack(spacing: 0) {
+                  ForEach(0..<5) { index in ArtistHighlightRow(song: nil, rank: index + 1) }
+                }.accessibilityElement(children: .ignore).accessibilityLabel("Loading artist songs")
               } else {
-                Text("No songs in this library.").font(MusicType.primary).foregroundStyle(
+                Text("No songs in this library.").font(AppType.primary).foregroundStyle(
                   .secondary)
               }
             }.revealAfterLoading(
               waiting: highlights.isEmpty && (songs == nil || songs?.loading == true),
               populated: !highlights.isEmpty)
-              .musicPagePadding()
-            VStack(alignment: .leading, spacing: 9) {
+              .pagePadding()
+            VStack(alignment: .leading, spacing: 0) {
               sectionHeading("Discography", link: "All albums", category: .albums, current: current)
-                .musicPagePadding()
+                .pagePadding()
               if let error = model.window.error {
                 RetryNotice(message: error) { if current() { model.retryListing() } }
-                  .musicPagePadding()
+                  .pagePadding()
               } else if model.window.items.isEmpty && model.window.loading {
                 AlbumShelfSkeleton()
               } else if model.window.items.isEmpty {
-                Text("No albums in this view.").font(MusicType.primary).foregroundStyle(.secondary)
-                  .musicPagePadding()
+                Text("No albums in this view.").font(AppType.primary).foregroundStyle(.secondary)
+                  .pagePadding()
               }
               if !model.window.items.isEmpty {
-                MusicCardShelf {
+                CardShelf {
                   ForEach(model.window.items.prefix(3)) { album in
                     AlbumCard(
                       store: store, album: album, browser: model, artwork: artwork,
                       open: open, isCurrent: current,
                       subtitle: album.details?.releaseYear(for: "MusicAlbum").map(String.init)
-                    ).frame(width: AlbumCard.shelfWidth)
+                    ).frame(width: AppSize.musicShelfItem)
                   }
                 }.accessibilityIdentifier("artist-discography")
               }
@@ -228,9 +232,9 @@ private struct ArtistOverview: View {
               waiting: model.window.items.isEmpty && model.window.loading,
               populated: !model.window.items.isEmpty)
             ArtistAppearanceSection(store: store, browser: model, open: { open($0, nil) }, search: search)
-              .musicPagePadding()
+              .pagePadding()
           }.frame(maxWidth: 960).frame(maxWidth: .infinity)
-            .padding(.top, 10).padding(.bottom, insets.bottom + 20)
+            .padding(.top, AppSpacing.group).padding(.bottom, insets.bottom + AppSpacing.block)
         }
       }
       .browseScrollMargins(insets)
@@ -244,7 +248,7 @@ private struct ArtistOverview: View {
       }
       .accessibilityIdentifier("artist-scroll")
     }
-    .background(MusicUI.canvas).navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    .background(AppColor.canvas).navigationTitle("").navigationBarTitleDisplayMode(.inline)
     .task {
       if songs == nil { songs = model.songsForArtist(artist) }
       async let tracks: Void? = songs?.load()
@@ -262,12 +266,14 @@ private struct ArtistOverview: View {
     _ title: String, link: String, category: MusicCategory,
     current: @escaping () -> Bool
   ) -> some View {
-    HStack {
-      Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-      Spacer(minLength: 8)
-      Button(link) { if current() { browse(category) } }
-        .font(MusicType.control).foregroundStyle(.secondary).frame(minHeight: 44)
-        .accessibilityIdentifier(category == .songs ? "artist-all-songs" : "artist-all-albums")
+    HStack(spacing: AppSpacing.compact) {
+      ShelfTitle(title: title, showsChevron: false)
+      Button {
+        if current() { browse(category) }
+      } label: {
+        Text(link).font(AppType.control).foregroundStyle(.secondary)
+          .frame(minHeight: AppSize.target).contentShape(.rect)
+      }.accessibilityIdentifier(category == .songs ? "artist-all-songs" : "artist-all-albums")
     }
   }
 }

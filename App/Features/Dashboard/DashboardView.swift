@@ -1,5 +1,17 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Home — release at the end of a shelf") {
+    CardShelf {
+      ForEach(0..<2, id: \.self) { _ in
+        AlbumCardSkeleton().frame(width: AppSize.musicShelfItem)
+      }
+    }
+    .overlay(alignment: .trailing) { ShelfPullHint(state: .armed) }
+    .frame(maxHeight: .infinity).background(AppColor.canvas)
+  }
+#endif
+
 struct DashboardView: View {
   let store: PlayerStore
   let browser: MusicBrowser
@@ -9,7 +21,7 @@ struct DashboardView: View {
   let open: (MusicItem, Namespace.ID?) -> Void
   let openPlaylist: (MusicPlaylist) -> Void
   let openGenre: (HomeGenre) -> Void
-  let openFavorites: () -> Void
+  let openShelf: (HomeSection) -> Void
   let customize: () -> Void
   @State private var confirmDiscard = false
   @Namespace private var recentArtwork
@@ -22,17 +34,17 @@ struct DashboardView: View {
     let sections = browser.homeLayout.visible
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
-        VStack(alignment: .leading, spacing: 28) {
+        HomeShelfStack {
           if let message = browser.libraryError {
             RetryNotice(message: message) { Task { await browser.loadLibraries() } }
-              .musicPagePadding()
+              .pagePadding()
           } else if browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary {
-            LibraryStatus(browser: browser).musicPagePadding()
+            LibraryStatus(browser: browser).pagePadding()
           }
           if store.queueRestoreFailed && store.current == nil {
             VStack {
               Button("Retry loading saved queue") { store.retryQueueRestoration() }
-                .frame(minHeight: MusicUI.target)
+                .frame(minHeight: AppSize.target)
               if store.canDiscardUnreadableQueue {
                 Button("Discard saved queue", role: .destructive) { confirmDiscard = true }
                   .confirmationDialog(
@@ -44,7 +56,7 @@ struct DashboardView: View {
                     }
                   }
               }
-            }.musicPagePadding()
+            }.pagePadding()
           }
           if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
             ForEach(sections) { section in
@@ -59,8 +71,6 @@ struct DashboardView: View {
             }
           }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 12).padding(.bottom, 20)
       }
       .contentMargins(.top, insets.top)
       .contentMargins(.bottom, insets.bottom)
@@ -80,7 +90,7 @@ struct DashboardView: View {
         }
       }
     }
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .onDisappear { positions.permitsColdReveal = false }
     .onChange(of: sections) { positions.permitsColdReveal = false }
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)
@@ -92,19 +102,20 @@ struct DashboardView: View {
     let owner = browser.scope
     let library = browser.authorizedLibrary
     let state = presentation(section)
-    return VStack(alignment: .leading, spacing: 9) {
-      HomeShelfHeading(section: section, loading: state == .loading, enabled: library != nil) {
+    return VStack(alignment: .leading, spacing: 0) {
+      HomeShelfHeading(
+        section: section, loading: state == .loading, enabled: library != nil,
+        refresh: { if current() { refresh(section, scope: owner) } }
+      ) {
         guard current() else { return }
         positions.permitsColdReveal = false
-        if section == .favorites { openFavorites() } else { load(section, force: true) }
+        openShelf(section)
       }
       HomeShelfArrival(waiting: state == .loading, populated: state == .ready, positions: positions)
       {
-        HomeShelfSkeleton(
-          section: section,
-          recentCount: browser.recentPhase.placeholderCount ?? browser.recentAlbums.count)
+        HomeShelfSkeleton(section: section, recentCount: browser.recentPlaceholderCount)
       } contents: {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.compact) {
           switch section {
           case .recent: recentlyPlayed(current: current)
           case .playlists: playlists(current: current)
@@ -159,24 +170,20 @@ struct DashboardView: View {
     return state.loaded || state.error != nil ? .message : .loading
   }
 
-  private func load(_ section: HomeSection, force: Bool) {
-    switch section {
-    case .favorites: browser.loadShelf(.favorites, force: force)
-    case .discover: browser.loadShelf(.discover, force: force)
-    case .artists: browser.loadShelf(.artists, force: force)
-    case .genres: browser.loadGenres(force: force)
-    case .recent: Task { await store.loadRecentAlbums() }
-    case .playlists:
-      let owner = browser.scope
-      Task { await browser.loadPlaylistIndex(scope: owner, refresh: force) }
+  private func refresh(_ section: HomeSection, scope owner: UUID) {
+    positions.permitsColdReveal = false
+    Task {
+      guard isCurrent(), browser.scope == owner else { return }
+      if section == .recent { await store.loadRecentAlbums() }
+      else { _ = await browser.refreshHomeShelf(section, scope: owner) }
     }
   }
 
   @ViewBuilder private func recentlyPlayed(current: @escaping () -> Bool) -> some View {
     if case .failed = browser.recentPhase {
       RetryNotice(message: "Recently played couldn’t refresh. Try again.") {
-        if current() { load(.recent, force: true) }
-      }.musicPagePadding()
+        if current() { refresh(.recent, scope: browser.scope) }
+      }.pagePadding()
     }
     if !browser.recentAlbums.isEmpty {
       HomeRecentGrid {
@@ -192,7 +199,7 @@ struct DashboardView: View {
         }
       }.accessibilityIdentifier("recently-played")
     } else if browser.recentPhase == .ready {
-      note("Albums you play on this iPhone appear here.")
+      HomeShelfNote.recent
     }
   }
 
@@ -241,7 +248,7 @@ struct DashboardView: View {
       empty: "Your Jellyfin music playlists appear here.", current: current
     ) { playlist in
       HomeTile(
-        title: playlist.title, subtitle: playlist.countLabel,
+        title: playlist.title, subtitle: playlist.countLabel ?? "",
         actionLabel: "Open playlist " + playlist.title,
         action: { if current() { openPlaylist(playlist) } }
       ) {
@@ -272,13 +279,14 @@ struct DashboardView: View {
     section: HomeSection, items: [Item], error: String?, empty: String,
     current: @escaping () -> Bool, @ViewBuilder card: @escaping (Item) -> Card
   ) -> some View where Item.ID == String {
+    let owner = browser.scope
     if let error {
-      RetryNotice(message: error) { if current() { load(section, force: true) } }.musicPagePadding()
+      RetryNotice(message: error) { if current() { refresh(section, scope: owner) } }.pagePadding()
     }
     if !items.isEmpty {
-      MusicCardShelf {
+      CardShelf {
         ForEach(items) { item in
-          let tile = card(item).frame(width: section.cardWidth)
+          let tile = card(item).frame(width: AppSize.musicShelfItem, alignment: .leading)
           if section == .favorites, item.id == items.last?.id {
             tile.task(id: browser.nextFavoriteOffset) {
               if current(), !Task.isCancelled { browser.moreFavorites(after: item.id) }
@@ -288,17 +296,18 @@ struct DashboardView: View {
           }
         }
       }
+      .frame(maxWidth: .infinity)
+      .scrollBounceBehavior(.always, axes: .horizontal)
       .modifier(HomeScrollRestoration(
         positions: positions, section: section, isCurrent: current,
-        favoriteAddition: section == .favorites ? browser.favoriteAddition : nil))
+        favoriteAddition: section == .favorites ? browser.favoriteAddition : nil,
+        refresh: {
+          guard current() else { return false }
+          return await browser.refreshHomeShelf(section, scope: owner)
+        }))
       .accessibilityIdentifier("home-rail-" + section.rawValue)
     } else if error == nil {
-      note(empty)
+      HomeShelfNote(text: empty)
     }
-  }
-
-  private func note(_ text: String) -> some View {
-    Text(text).font(MusicType.notice).foregroundStyle(.secondary)
-      .fixedSize(horizontal: false, vertical: true).musicPagePadding()
   }
 }

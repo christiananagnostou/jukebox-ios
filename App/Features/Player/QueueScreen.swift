@@ -1,8 +1,17 @@
 import SwiftUI
 
+private extension View {
+  func queueListRow(inset: CGFloat) -> some View {
+    listRowInsets(EdgeInsets(top: 3, leading: inset, bottom: 3, trailing: inset))
+      .listRowBackground(Color.clear).listRowSeparator(.hidden)
+  }
+}
+
 struct QueueScreen: View {
   @Environment(\.playlistPicker) private var playlistPicker
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  private var rowInset: CGFloat { AppSpacing.pageInset(for: sizeClass) }
   let store: PlayerStore
   var standalone = false
   @State private var query = ""
@@ -57,7 +66,7 @@ struct QueueScreen: View {
             contents: contents, index: store.queueIndex,
             matches: search.text.isEmpty ? nil : rows?.count
           )
-          .listRowSeparator(.hidden).listRowBackground(Color.clear)
+          .queueListRow(inset: rowInset)
         }
         if let rows {
           if rows.isEmpty && !store.hasRemainingQueue {
@@ -76,8 +85,7 @@ struct QueueScreen: View {
               query = ""
               focusRequest += 1
             }
-            .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
-            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            .queueListRow(inset: rowInset - AppSpacing.compact)
           }
           .onDelete { offsets in
             store.remove(Set(offsets.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }))
@@ -94,7 +102,7 @@ struct QueueScreen: View {
       }
       .listStyle(.plain)
       .accessibilityIdentifier("queue-list")
-      .scrollContentBackground(.hidden).background(MusicUI.canvas)
+      .scrollContentBackground(.hidden).background(AppColor.canvas)
       .scrollDismissesKeyboard(.interactively)
       .scrollEdgeEffectStyle(.soft, for: .vertical)
       .navigationTitle("Queue")
@@ -133,7 +141,7 @@ struct QueueScreen: View {
     if store.nextRequiresRetry {
       Section {
         Text("The next track couldn’t prepare. Your current track can keep playing.")
-          .font(MusicType.notice).foregroundStyle(.secondary)
+          .font(AppType.notice).foregroundStyle(.secondary)
         Button("Retry next track") { store.retryNext() }
       }
     }
@@ -141,15 +149,7 @@ struct QueueScreen: View {
 
   private var loading: some View {
     ForEach(0..<3) { _ in
-      HStack(spacing: 12) {
-        MusicSkeleton(radius: 6).frame(width: 44, height: 44)
-        VStack(alignment: .leading, spacing: 6) {
-          MusicSkeleton().frame(height: 14).padding(.trailing, 40)
-          MusicSkeleton().frame(width: 92, height: 10)
-        }
-      }.frame(minHeight: 56)
-        .listRowSeparator(.hidden).listRowBackground(Color.clear)
-        .accessibilityHidden(true)
+      PlaylistSongSkeleton().queueListRow(inset: rowInset)
     }.accessibilityElement(children: .ignore).accessibilityLabel("Loading songs")
   }
 
@@ -211,7 +211,7 @@ private struct QueueSummary: View {
           .accessibilityValue(listeningTime(seconds) ?? "")
         }
       }
-    }.font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+    }.font(AppType.control).foregroundStyle(.secondary)
       .accessibilityElement(children: .combine).accessibilityIdentifier("queue-summary")
   }
 }
@@ -228,24 +228,24 @@ struct QueueSong: View {
       store.select(entry.id)
       onSelect?()
     } label: {
-      HStack(spacing: 12) {
+      HStack(spacing: AppSpacing.group) {
         CatalogCover(
           store: store, item: entry.track, origin: store.playbackOrigin(library: entry.libraryID)
         )
-        .frame(width: 44, height: 44)
+        .frame(width: AppSize.trackCover, height: AppSize.trackCover)
         .overlay {
           if current {
             Image(systemName: store.playbackRequested ? "waveform" : "pause.fill")
               .symbolSwap(store.playbackRequested)
               .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
-              .background(.black.opacity(0.52), in: .rect(cornerRadius: MusicUI.artworkRadius))
+              .background(.black.opacity(0.52), in: .rect(cornerRadius: AppRadius.artwork))
           }
         }.accessibilityHidden(true)
         if typeSize.isAccessibilitySize {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(entry.track.title).font(MusicType.primary).fixedSize(
+          VStack(alignment: .leading, spacing: AppSpacing.detail) {
+            Text(entry.track.title).font(AppType.primary).fixedSize(
               horizontal: false, vertical: true)
-            Text(entry.track.artist).font(MusicType.notice).foregroundStyle(.secondary)
+            Text(entry.track.artist).font(AppType.notice).foregroundStyle(.secondary)
             MusicDurationLabel(seconds: entry.track.duration)
           }.frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -255,8 +255,8 @@ struct QueueSong: View {
           MusicDurationLabel(seconds: entry.track.duration)
         }
       }
-      .padding(.vertical, 8).padding(.horizontal, 8)
-      .background(current ? MusicUI.tint.opacity(0.12) : .clear, in: .rect(cornerRadius: 13))
+      .padding(AppSpacing.compact)
+      .background(current ? AppColor.tint.opacity(0.12) : .clear, in: .rect(cornerRadius: 13))
       .contentShape(.rect)
     }
     .buttonStyle(MusicButtonStyle(radius: 13))
@@ -305,7 +305,7 @@ private struct DesktopQueue: View {
           if queue.hasMore {
             switch pages.phase {
             case .more:
-              MusicSkeleton(radius: 6).frame(height: 42)
+              Skeleton(radius: AppRadius.artwork).frame(height: 42)
                 .task(id: pages.entries.count) { await pages.load(queue, from: desktop) }
             case .failed:
               Button("Try loading more songs again") { pages.retry() }
@@ -316,15 +316,15 @@ private struct DesktopQueue: View {
       }
     }
     .scrollContentBackground(.hidden)
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
   }
 
   private func row(_ entry: DesktopPlayback.Entry) -> some View {
     HStack {
-      VStack(alignment: .leading, spacing: 4) {
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
         Text(verbatim: entry.title).font(.body.weight(.medium)).lineLimit(2)
         if let artist = entry.artist, !artist.isEmpty {
-          Text(verbatim: artist).font(.subheadline).foregroundStyle(.secondary)
+          Text(verbatim: artist).font(AppType.primary).foregroundStyle(.secondary)
         }
       }
       Spacer()
@@ -333,7 +333,7 @@ private struct DesktopQueue: View {
           .foregroundStyle(.secondary)
       }
     }
-    .frame(minHeight: 44).contentShape(.rect)
+    .frame(minHeight: AppSize.target).contentShape(.rect)
     .accessibilityElement(children: .combine)
   }
 }

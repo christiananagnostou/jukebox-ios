@@ -363,7 +363,6 @@ struct PlaybackClock: Sendable {
     }
   }
   private func reconnect(_ connection: Connection) async {
-    session = .reconnecting(connection)
     await activate(connection, restoringAtLaunch: true)
     await restoringQueue?.task?.value
   }
@@ -469,6 +468,15 @@ struct PlaybackClock: Sendable {
     var step = ConnectionStepError.Step.identity
     defer { if epoch == generation { busy = false } }
     do {
+      let opening: HomeOpening?
+      if restoringAtLaunch {
+        let home = await storage.homeOpening(account: connection.id)
+        guard generation == epoch else { return }
+        session = .reconnecting(connection, home)
+        opening = home
+      } else {
+        opening = nil
+      }
       try connection.server.requireCredentialTransport()
       step = .secureStorage
       guard let token = try await vault.read(account: connection.id) else {
@@ -522,9 +530,9 @@ struct PlaybackClock: Sendable {
         let saved = try await storage.restore(account: connection.id) ?? QueueState()
         restored = try await saved.restoredForPlayback(using: api)
       }
-      let preferences =
-        (try? await storage.catalogPreferences(account: connection.id))
-        ?? CatalogBrowsePreferences()
+      let home: HomeOpening
+      if let opening { home = opening }
+      else { home = await storage.homeOpening(account: connection.id) }
       try Task.checkCancellation()
       guard generation == epoch, playCommand == playCommandRevision, !playbackRequested,
         playID == intent, saveRevision == revision
@@ -545,7 +553,7 @@ struct PlaybackClock: Sendable {
       isFixture = false
       storageLease = lease
       installBrowser(
-        api, connection: connection, preferences: preferences, inventory: inventory,
+        api, connection: connection, home: home, inventory: inventory,
         restoringAtLaunch: restoringAtLaunch)
       if let restored {
         installRestoredQueue(restored)
@@ -695,13 +703,11 @@ struct PlaybackClock: Sendable {
       let inventory = try await storage.downloadInventory(account: connection.id)
       guard generation == epoch else { return }
       await restoreCatalogLayout()
-      let preferences =
-        (try? await storage.catalogPreferences(account: connection.id))
-        ?? CatalogBrowsePreferences()
+      let home = await storage.homeOpening(account: connection.id)
       let lease = await storage.lease(account: connection.id)
       guard generation == epoch else { return }
       storageLease = lease
-      installBrowser(service, connection: connection, preferences: preferences, inventory: inventory)
+      installBrowser(service, connection: connection, home: home, inventory: inventory)
       self.desktop = desktop
       installRestoredQueue(restored)
       busy = false
@@ -851,10 +857,11 @@ struct PlaybackClock: Sendable {
       catalogSnapshot: service is OfflineCatalog ? nil : catalogAccess(connection))
   }
   private func installBrowser(
-    _ service: any MusicCatalogServing, connection: Connection, preferences: CatalogBrowsePreferences,
+    _ service: any MusicCatalogServing, connection: Connection, home: HomeOpening,
     inventory: DownloadInventory?, restoringAtLaunch: Bool = false
   ) {
-    let model = makeBrowser(service, connection: connection, preferences: preferences)
+    let model = makeBrowser(service, connection: connection, preferences: home.preferences)
+    model.openingHome = home
     let generation = epoch
     if inventory == nil {
       error = "Downloads couldn’t open on this device. You can still stream music."

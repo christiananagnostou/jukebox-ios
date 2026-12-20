@@ -12,11 +12,11 @@ struct ReleaseYearControl: View {
   @State private var gate = CatalogSelectionFeedback()
 
   private var columns: [GridItem] {
-    [GridItem(.adaptive(minimum: min(145, column)), spacing: 7)]
+    [GridItem(.adaptive(minimum: min(145, column)), spacing: AppSpacing.compact)]
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: AppSpacing.group) {
       HStack {
         Text(selection.label).font(.headline.monospacedDigit()).textSwap(selection)
           .accessibilityIdentifier("browse-years-caption")
@@ -26,14 +26,14 @@ struct ReleaseYearControl: View {
             ReleaseYearEditor(
               selection: selection, bounds: bounds, isCurrent: isCurrent, accept: accept)
           } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: AppSpacing.detail) {
               Text("Custom range")
-              Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
-            }.font(MusicType.control).frame(minHeight: MusicUI.sheetTarget)
+              Image(systemName: "chevron.forward").font(AppType.secondary).accessibilityHidden(true)
+            }.font(AppType.control).frame(minHeight: AppSize.sheetTarget)
           }.accessibilityIdentifier("browse-years-from")
         }
       }
-      LazyVGrid(columns: columns, spacing: 7) {
+      LazyVGrid(columns: columns, spacing: AppSpacing.compact) {
         option("All", selected: selection.isAll, id: "all") { accept(.all) }
         ForEach(years.decades.reversed(), id: \.self) { decade in
           let start = decade.lowerBound / 10 * 10
@@ -45,8 +45,8 @@ struct ReleaseYearControl: View {
         }
       }
       if let start = selectedDecade {
-        Text("Year").font(MusicType.control).foregroundStyle(.secondary).padding(.top, 8)
-        LazyVGrid(columns: columns, spacing: 7) {
+        Text("Year").font(AppType.control).foregroundStyle(.secondary).padding(.top, AppSpacing.compact)
+        LazyVGrid(columns: columns, spacing: AppSpacing.compact) {
           ForEach(years.values.filter { $0 / 10 * 10 == start }, id: \.self) { year in
             option(
               String(year), selected: selection.lower == year && selection.upper == year,
@@ -74,9 +74,9 @@ struct ReleaseYearControl: View {
   {
     Button(action: action) {
       Text(title).font(.subheadline.weight(.medium).monospacedDigit())
-        .frame(maxWidth: .infinity, minHeight: MusicUI.sheetTarget)
-        .foregroundStyle(selected ? MusicUI.onTint : MusicUI.tint)
-        .background(selected ? MusicUI.tint : MusicUI.quiet, in: .rect(cornerRadius: 13))
+        .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget)
+        .foregroundStyle(selected ? AppColor.onTint : AppColor.tint)
+        .background(selected ? AppColor.tint : AppColor.quiet, in: .rect(cornerRadius: 13))
         .contentShape(.rect)
     }.buttonStyle(.plain)
       .accessibilityIdentifier("browse-years-" + id)

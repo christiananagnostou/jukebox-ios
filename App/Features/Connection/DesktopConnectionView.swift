@@ -31,12 +31,12 @@ struct DesktopConnectionView: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
+      VStack(alignment: .leading, spacing: AppSpacing.block) {
         header
         if let issue = inputError ?? desktop.message, invitation == nil { notice(issue) }
         switch desktop.phase {
         case .initial:
-          MusicSkeleton(radius: 16).frame(height: 112)
+          Skeleton(radius: 16).frame(height: 112)
         case .locked:
           retry { await desktop.restore(catalog: store.transferCatalog) }
         case .retired, .unpaired, .pairing:
@@ -45,13 +45,12 @@ struct DesktopConnectionView: View {
           outputs
         }
       }
-      .padding(.horizontal, 20)
-      .padding(.vertical, 24)
+      .pagePadding().padding(.vertical, AppSpacing.block)
       .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { height = $0 }
     }
     .scrollBounceBehavior(.basedOnSize)
-    .tint(MusicUI.tint)
-    .presentationBackground(MusicUI.canvas)
+    .tint(AppColor.tint)
+    .presentationBackground(AppColor.canvas)
     .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height), .large])
     .presentationDragIndicator(.visible)
     .onDisappear { desktop.clearActivity() }
@@ -80,7 +79,7 @@ struct DesktopConnectionView: View {
   }
 
   private var header: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: AppSpacing.compact) {
       Text(desktop.phase.showsDevices ? "Playback devices" : "Pair a Mac")
         .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
       Spacer(minLength: 0)
@@ -91,7 +90,7 @@ struct DesktopConnectionView: View {
           }
         } label: {
           Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .frame(width: MusicUI.target, height: MusicUI.target)
+            .frame(width: AppSize.target, height: AppSize.target)
             .contentShape(.circle)
         }
         .accessibilityLabel("Device options")
@@ -105,23 +104,23 @@ struct DesktopConnectionView: View {
   }
 
   private var start: some View {
-    VStack(spacing: 14) {
-      VStack(alignment: .leading, spacing: 4) {
+    VStack(spacing: AppSpacing.group) {
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
         Text("On your Mac, choose **Playback devices → Pair iPhone**.")
         if inputError == nil && desktop.message == nil {
           Text("Use the same Jellyfin account on both devices.")
         }
       }
-      .font(MusicType.primary).foregroundStyle(MusicUI.supporting)
+      .font(AppType.primary).foregroundStyle(AppColor.supporting)
       .frame(maxWidth: .infinity, alignment: .leading)
       primary("Scan QR code", symbol: "qrcode.viewfinder", action: scan)
         .accessibilityIdentifier("desktop-scan")
-      let pasteLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
-        : AnyLayout(HStackLayout(spacing: 10))
+      let pasteLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: AppSpacing.compact))
+        : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
       pasteLayout {
-        Text("Copied a pairing link?").font(MusicType.primary).foregroundStyle(.secondary)
+        Text("Copied a pairing link?").font(AppType.primary).foregroundStyle(.secondary)
         PasteButton(payloadType: String.self) { items in reviewLink(items.first ?? "") }
-          .labelStyle(.titleOnly).tint(MusicUI.tint).controlSize(.large)
+          .labelStyle(.titleOnly).tint(AppColor.tint).controlSize(.large)
           .accessibilityLabel("Paste pairing link")
           .accessibilityIdentifier("desktop-paste")
       }
@@ -156,16 +155,16 @@ struct DesktopConnectionView: View {
     let pairing = desktop.phase == .pairing
     let host = link.origin.host(percentEncoded: true) ?? link.origin.absoluteString
     let address = host + (link.origin.port.map { ":\($0)" } ?? "")
-    return VStack(spacing: 14) {
-      VStack(spacing: 6) {
+    return VStack(spacing: AppSpacing.group) {
+      VStack(spacing: AppSpacing.compact) {
         Image(systemName: "laptopcomputer").font(.largeTitle).accessibilityHidden(true)
-        Text(verbatim: address).font(.headline)
+        Text(verbatim: address).font(AppType.section)
           .fontWidth(typeSize.isAccessibilitySize ? .condensed : .standard)
           .environment(\.layoutDirection, .leftToRight)
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("desktop-host")
         Text("Check this address on your Mac. Both devices will see your queue and control Jellyfin playback.")
-          .font(MusicType.primary).foregroundStyle(MusicUI.supporting)
+          .font(AppType.primary).foregroundStyle(AppColor.supporting)
       }
       .multilineTextAlignment(.center)
       primary(pairing ? "Pairing…" : "Pair", symbol: "link") {
@@ -176,7 +175,7 @@ struct DesktopConnectionView: View {
       }
       .accessibilityIdentifier("desktop-pair")
       Button("Start over") { invitation = nil }
-        .font(MusicType.control).frame(minHeight: MusicUI.target)
+        .font(AppType.control).frame(minHeight: AppSize.target)
     }
     .disabled(pairing)
   }
@@ -187,30 +186,30 @@ struct DesktopConnectionView: View {
         Label(title, systemImage: symbol).fixedSize()
         Text(title).multilineTextAlignment(.center)
       }
-      .font(.headline).padding(.vertical, 3).frame(maxWidth: .infinity)
+      .font(AppType.section).padding(.vertical, 3).frame(maxWidth: .infinity)
     }
-    .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+    .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(AppColor.onTint)
   }
 
   private func retry(_ attempt: @escaping @MainActor () async -> Void) -> some View {
     Button("Try again", systemImage: "arrow.clockwise") { Task { await attempt() } }
-      .font(MusicType.control).frame(minHeight: MusicUI.target)
+      .font(AppType.control).frame(minHeight: AppSize.target)
   }
 
   private func notice(_ text: String) -> some View {
     Label {
-      Text(verbatim: text).font(MusicType.primary).fixedSize(horizontal: false, vertical: true)
+      Text(verbatim: text).font(AppType.primary).fixedSize(horizontal: false, vertical: true)
     } icon: {
       Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(14).background(MusicUI.panel, in: .rect(cornerRadius: 16))
+    .padding(AppSpacing.group).background(AppColor.panel, in: .rect(cornerRadius: 16))
     .accessibilityElement(children: .combine).accessibilityIdentifier("desktop-notice")
   }
 
   @ViewBuilder private var outputs: some View {
-    VStack(spacing: 4) {
+    VStack(spacing: AppSpacing.detail) {
       output(.phone, name: "This iPhone", symbol: "iphone")
       output(.desktop, name: desktop.deviceName ?? "Mac", symbol: "laptopcomputer")
     }
@@ -225,7 +224,7 @@ struct DesktopConnectionView: View {
         Task { await desktop.transfer(review.direction, player: store, accepting: review) }
       }
       Button("Cancel", role: .cancel) { desktop.clearActivity() }
-        .frame(maxWidth: .infinity, minHeight: MusicUI.target)
+        .frame(maxWidth: .infinity, minHeight: AppSize.target)
     case .failed(let reason):
       notice(reason)
     default: EmptyView()
@@ -256,7 +255,7 @@ struct DesktopConnectionView: View {
         if desktop.remote.output == device, desktop.pairing != nil { dismiss() }
       }
     } label: {
-      HStack(spacing: 14) {
+      HStack(spacing: AppSpacing.group) {
         Image(systemName: symbol).font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
           .frame(width: 32)
         Text(verbatim: name).font(.body.weight(selected ? .semibold : .regular))
@@ -266,10 +265,10 @@ struct DesktopConnectionView: View {
           MusicTransportSymbol(name: indicator.symbol, size: 19)
         }
       }
-      .padding(.horizontal, 14).padding(.vertical, 12)
+      .padding(AppSpacing.group)
       .frame(minHeight: 60)
-      .foregroundStyle(selected ? Color.primary : MusicUI.supporting)
-      .background(selected ? MusicUI.quiet : .clear, in: .rect(cornerRadius: 18))
+      .foregroundStyle(selected ? Color.primary : AppColor.supporting)
+      .background(selected ? AppColor.quiet : .clear, in: .rect(cornerRadius: AppRadius.feature))
       .contentShape(.rect)
     }
     .buttonStyle(MusicButtonStyle(radius: 18))

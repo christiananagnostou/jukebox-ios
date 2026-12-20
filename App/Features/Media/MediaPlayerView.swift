@@ -20,11 +20,11 @@ struct MediaDetail: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
+      VStack(alignment: .leading, spacing: AppSpacing.block) {
         let hero =
           size.isAccessibilitySize
-          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-          : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.group))
+          : AnyLayout(HStackLayout(alignment: .center, spacing: AppSpacing.block))
         hero {
           MediaCover(
             item: item, artwork: artwork, aspect: item.kind == .audioBook ? 1 : 2.0 / 3.0,
@@ -32,17 +32,17 @@ struct MediaDetail: View {
           ) { tone = $0 }
           .frame(width: size.isAccessibilitySize ? 108 : 128)
           .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
-          VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: AppSpacing.compact) {
             Text(item.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             if !item.subtitle.isEmpty {
-              Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary)
+              Text(item.subtitle).font(AppType.primary).foregroundStyle(.secondary)
             }
             if let rating = item.rating, rating > 0 {
               MediaRating(rating: rating)
             }
             if !item.genres.isEmpty {
               Text(item.genres.prefix(3).joined(separator: " · "))
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(AppType.primary).foregroundStyle(.secondary)
             }
           }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -53,25 +53,25 @@ struct MediaDetail: View {
         controls
         if film?.state == .failed {
           Text("The video couldn’t start. Check the connection to your server and try again.")
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(AppType.primary).foregroundStyle(.secondary)
         }
         if let space {
           let layout =
             size.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 16))
+            ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: AppSpacing.block))
           layout {
             MediaFavoriteButton(item: item, space: space, compact: true)
             if MediaMark.played.allows(item.kind) {
               MediaWatchedButton(item: item, space: space, compact: true)
             }
-          }.font(.subheadline.weight(.medium)).buttonStyle(.borderless)
+          }.font(AppType.control).buttonStyle(.borderless)
         }
         if let overview = item.overview, !overview.isEmpty {
           Text(overview).font(.body).lineSpacing(3).textSelection(.enabled)
         }
       }.padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity)
     }
-    .background { ArtworkToneGradient(tone: tone).background(MusicUI.canvas).ignoresSafeArea() }
+    .background { ArtworkToneGradient(tone: tone).background(AppColor.canvas).ignoresSafeArea() }
     .navigationBarTitleDisplayMode(.inline)
     .fullScreenCover(item: $selection) { start in
       ListeningView(item: item, artwork: artwork, store: store, start: start, finish: update)
@@ -121,10 +121,10 @@ struct MediaDetail: View {
   }
 
   private var controls: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: AppSpacing.compact) {
       if let film, film.state == .preparing {
         Label("Opening movie", systemImage: "play.fill")
-          .symbolEffect(.pulse, isActive: !reduced).font(.headline)
+          .symbolEffect(.pulse, isActive: !reduced).font(AppType.section)
         Spacer()
         Button("Cancel", systemImage: "xmark", action: closeFilm)
           .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
@@ -133,8 +133,8 @@ struct MediaDetail: View {
           play(point)
         } label: {
           Label(film?.state == .failed ? "Retry playback" : playTitle, systemImage: "play.fill")
-            .frame(maxWidth: .infinity).font(.headline)
-        }.buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(MusicUI.onTint)
+            .frame(maxWidth: .infinity).font(AppType.section)
+        }.buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(AppColor.onTint)
           .accessibilityIdentifier("media-play")
         if point.seconds > 0 {
           Button("Start over", systemImage: "arrow.counterclockwise") {
@@ -270,9 +270,9 @@ private struct ListeningView: View {
         Button("Close player", systemImage: "xmark") { dismiss() }
           .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
           .accessibilityIdentifier("media-close")
-        Text("Audiobook").font(.headline)
+        Text("Audiobook").font(AppType.section)
         Spacer()
-      }.padding(.horizontal, 16).padding(.vertical, 6)
+      }.padding(.horizontal, AppSpacing.block).padding(.vertical, 6)
       Group {
         switch session.state {
         case .preparing:

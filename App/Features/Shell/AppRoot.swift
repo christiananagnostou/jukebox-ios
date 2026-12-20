@@ -10,13 +10,24 @@ struct AppRoot: View {
   var body: some View {
     Group {
       switch store.session {
-      case .opening, .reconnecting:
-        OpeningLibrary()
+      case .opening:
+        AppColor.canvas.ignoresSafeArea()
+      case .reconnecting(_, let home):
+        switch home.preferences.mediaMode {
+        case .music:
+          OpeningLibrary(layout: home.preferences.home ?? HomeLayout(), recentCount: home.recentCount())
+        case .collection(let section):
+          MediaPlaceholders(section: section, page: .home, layout: .grid)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(AppColor.canvas)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Opening your library").accessibilityIdentifier("account-opening")
+        }
       case .ending:
         if store.busy {
-          Text("Signing out…").font(MusicType.notice).foregroundStyle(.secondary)
+          Text("Signing out…").font(AppType.notice).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MusicUI.canvas)
+            .background(AppColor.canvas)
         } else {
           ContentUnavailableView {
             Label("Finish signing out", systemImage: "person.crop.circle")
@@ -39,8 +50,8 @@ struct AppRoot: View {
       if let error = bannerError {
         HStack(alignment: .top) {
           Image(systemName: "exclamationmark.circle")
-          VStack(alignment: .leading, spacing: 4) {
-            Text(error).font(MusicType.notice)
+          VStack(alignment: .leading, spacing: AppSpacing.detail) {
+            Text(error).font(AppType.notice)
             if let failure = store.lastPlaybackFailure {
               HStack {
                 if store.current != nil { Button("Retry") { store.play() } }
@@ -48,21 +59,21 @@ struct AppRoot: View {
                   store: store, failureID: failure.id,
                   accessibilityID: "copy-playback-diagnostics"
                 )
-              }.font(MusicType.secondary).buttonStyle(MusicButtonStyle())
+              }.font(AppType.secondary).buttonStyle(MusicButtonStyle())
             }
           }
           Spacer(minLength: 0)
           Button("Dismiss", systemImage: "xmark") {
             if store.error == nil { store.downloads?.clearFailure() } else { store.dismissError() }
           }.labelStyle(.iconOnly)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: AppSize.target, minHeight: AppSize.target)
         }
-        .padding(.leading, 12).padding(.vertical, 8).background(
-          MusicUI.panel, in: .rect(cornerRadius: 8)
+        .padding(.leading, AppSpacing.group).padding(.vertical, AppSpacing.compact).background(
+          AppColor.panel, in: .rect(cornerRadius: AppRadius.tile)
         ).padding().accessibilityElement(children: .contain)
       }
     }
-    .tint(MusicUI.tint)
+    .tint(AppColor.tint)
     .buttonStyle(MusicButtonStyle())
   }
 }
@@ -105,20 +116,20 @@ private struct AccountRecoveryScreen: View {
   }
 
   private func accountLabel(_ account: Connection) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(verbatim: account.username).font(.headline)
-      Text(verbatim: account.server.url.absoluteString).font(.subheadline).foregroundStyle(
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+      Text(verbatim: account.username).font(AppType.section)
+      Text(verbatim: account.server.url.absoluteString).font(AppType.primary).foregroundStyle(
         .secondary)
     }.accessibilityElement(children: .combine).privacySensitive()
   }
 
   private func action(_ title: LocalizedStringKey) -> some View {
     Button(title) { Task { await store.retryAccountStartup() } }
-      .buttonStyle(.borderedProminent).foregroundStyle(MusicUI.onTint)
+      .buttonStyle(.borderedProminent).foregroundStyle(AppColor.onTint)
       .controlSize(.large).disabled(store.busy)
   }
 
   private var otherAccount: some View {
-    Button("Use another account") { store.addConnection() }.frame(minHeight: MusicUI.target)
+    Button("Use another account") { store.addConnection() }.frame(minHeight: AppSize.target)
   }
 }

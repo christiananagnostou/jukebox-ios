@@ -87,10 +87,11 @@ private actor LockedVault: TokenVault {
     guard case .opening = store.session else { return XCTFail("Expected startup") }
     let launch = Task { await store.bootstrap() }
     try await waitUntil { await wire.waiting }
-    guard case .reconnecting(let saved) = store.session else {
+    guard case .reconnecting(let saved, let home) = store.session else {
       return XCTFail("Expected reconnecting")
     }
     XCTAssertEqual(saved, connection)
+    XCTAssertEqual(home.recentCount(), 0)
     XCTAssertNil(store.browser)
     await store.bootstrap()
     await wire.release()
@@ -99,6 +100,32 @@ private actor LockedVault: TokenVault {
     XCTAssertEqual(active, connection)
     let paths = await wire.paths
     XCTAssertEqual(paths.count, 1)
+  }
+
+  func testOpeningReservesTheSavedRecentGridBeforeLibraryDiscovery() async throws {
+    let connection = try account
+    let wire = ScriptedHTTP([(200, ["Id": connection.userID])])
+    await wire.holdNext("Me")
+    let (store, _, storage) = try await savedStore(wire)
+    let lease = await storage.lease(account: connection.id)
+    for i in 0..<9 {
+      try await storage.acceptRecentAlbum(
+        account: connection.id, lease: lease, library: i < 2 ? "short" : "full", album: "id-\(i)")
+    }
+    let launch = Task { await store.bootstrap() }
+    try await waitUntil { await wire.waiting }
+    guard case .reconnecting(_, let home) = store.session else {
+      await wire.release()
+      return XCTFail("Missing loading layout")
+    }
+    XCTAssertEqual(home.recentCount(), 6)
+    XCTAssertEqual(home.recentCount(in: "short"), 2)
+    XCTAssertEqual(home.recentCount(in: "new"), 0)
+    await wire.release()
+    await launch.value
+    XCTAssertEqual(store.browser?.recentPlaceholderCount, 6)
+    let other = await storage.homeOpening(account: "different")
+    XCTAssertEqual(other.recentCount(), 0)
   }
 
   func testFirstLaunchAndExplicitSignOutShowSignIn() async throws {

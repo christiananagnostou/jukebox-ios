@@ -1,23 +1,28 @@
 import SwiftUI
 
 struct MusicListView: View {
+  enum CollectionItem {
+    case playlist(MusicPlaylist)
+    case genre(HomeGenre)
+  }
   let store: PlayerStore
   let browser: MusicBrowser
   let open: (MusicItem, Namespace.ID?) -> Void
   var artistTitle: String? = nil
   private var artist: Bool { artistTitle != nil }
   let libraryBounds: CGRect
-  var openPlaylist: ((MusicPlaylist, UUID) -> Void)? = nil
+  var openCollection: ((CollectionItem, UUID) -> Void)? = nil
   let search: (String, MusicCategory) -> Void
   @Namespace private var artwork
   @State private var sheet: MusicBrowseSheet?
   @Environment(\.layoutDirection) private var direction
-  private var showingPlaylists: Bool { browser.showingPlaylists }
+  @Environment(\.dynamicTypeSize) private var typeSize
+  private var showingCatalog: Bool { browser.libraryCollection == nil }
   @State private var createPlaylist = false
   @State private var createdPlaylist: MusicPlaylist?
   @State private var playlistPosition: MusicPlaylist.ID?
   private var supportsTimeline: Bool {
-    !artist && !showingPlaylists && (browser.category == .artists || browser.category == .albums)
+    !artist && showingCatalog && browser.category != .songs
   }
   private var showingTimeline: Bool { supportsTimeline && browser.libraryPresentation == .timeline }
 
@@ -25,15 +30,28 @@ struct MusicListView: View {
 
   var body: some View {
     BrowseScrollViewport(canvas: libraryBounds) { insets, _ in
-      if let openPlaylist, showingPlaylists {
+      if let collection = browser.libraryCollection, let openCollection,
+        browser.authorizedLibrary != nil
+      {
         let owner = browser.scope
-        PlaylistLibraryView(
-          store: store, browser: browser, scope: owner, position: $playlistPosition,
-          insets: insets
-        ) { playlist in
-          guard browser.scope == owner, browser.metadataIsCurrent else { return }
-          openPlaylist(playlist, owner)
-        }.id(owner).scrollEdgeEffectStyle(.soft, for: .vertical)
+        let show = { (item: CollectionItem) in
+          guard browser.scope == owner, browser.metadataIsCurrent,
+            browser.libraryCollection == collection else { return }
+          openCollection(item, owner)
+        }
+        switch collection {
+        case .playlists:
+          PlaylistLibraryView(
+            store: store, browser: browser, scope: owner, position: $playlistPosition,
+            insets: insets
+          ) { show(.playlist($0)) }.id(owner).scrollEdgeEffectStyle(.soft, for: .vertical)
+        case .recent:
+          recentAlbums(insets: insets, owner: owner)
+        case .genres:
+          LibraryGenreIndex(browser: browser, layout: store.catalogLayout, insets: insets) {
+            show(.genre($0))
+          }.id(owner)
+        }
       } else if showingTimeline, let library = browser.authorizedLibrary {
         let model = browser.activeTimeline
         LibraryTimelineView(
@@ -47,34 +65,26 @@ struct MusicListView: View {
     }
     .safeAreaBar(edge: .top, spacing: 0) {
       VStack(spacing: 0) {
-        LibraryBrowseControls(
-          category: browser.category, artist: artist, showingPlaylists: showingPlaylists
-        ) { category in
-          if artist, let category {
-            browser.selectCategory(category)
-          } else {
-            browser.selectLibraryCategory(category)
-          }
-        } utilities: {
-          if showingPlaylists {
+        LibraryBrowseControls(browser: browser, artist: artist) {
+          if browser.libraryCollection == .playlists {
             Button {
               createPlaylist = true
             } label: {
               MusicUtilityLabel(title: "New playlist", symbol: "plus")
             }
             .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-          } else if browser.authorizedLibrary != nil {
+          } else if showingCatalog, browser.authorizedLibrary != nil {
             favoriteButton
             if !showingTimeline || browser.category != .artists { filterButton }
           }
           LibraryLayoutMenu(store: store, browser: browser, supportsTimeline: supportsTimeline)
         }
-        if !showingPlaylists, browser.authorizedLibrary != nil {
+        if showingCatalog, browser.authorizedLibrary != nil {
           ActiveMusicFilters(browser: browser, timeline: showingTimeline, show: present)
         }
-      }.padding(.bottom, 8)
+      }.padding(.bottom, AppSpacing.compact)
     }
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .navigationTitle(artistTitle ?? "").navigationBarTitleDisplayMode(.inline)
     .task(id: artist && browser.category == .albums ? browser.scope : nil) {
       if artist, browser.category == .albums, browser.appearancePage == nil {
@@ -91,8 +101,8 @@ struct MusicListView: View {
     .sheet(
       isPresented: $createPlaylist,
       onDismiss: {
-        if let playlist = createdPlaylist, let openPlaylist {
-          openPlaylist(playlist, browser.scope)
+        if let playlist = createdPlaylist {
+          openCollection?(.playlist(playlist), browser.scope)
         }
         createdPlaylist = nil
       }
@@ -150,17 +160,19 @@ struct MusicListView: View {
     } footer: {
       VStack(alignment: .leading, spacing: 0) {
         if let error = browser.window.error {
-          RetryNotice(message: error) { browser.retryListing() }.padding(.vertical, 16)
+          RetryNotice(message: error) { browser.retryListing() }.padding(.vertical, AppSpacing.block)
         }
         if browser.window.loading || browser.loadingLibraries {
           VStack(spacing: 0) {
             if browser.window.items.isEmpty {
               MusicBrowseSkeleton(category: category, layout: layout)
             } else {
-              Color.clear.frame(height: MusicUI.target)
+              Color.clear.frame(height: AppSize.target)
             }
-          }.accessibilityElement(children: .ignore).accessibilityLabel("Updating music")
-            .accessibilityIdentifier("music-loading")
+          }
+          .contentShape(.accessibility, .rect)
+          .accessibilityElement(children: .ignore).accessibilityLabel("Updating music")
+          .accessibilityIdentifier("music-loading")
         } else if browser.window.needsExplicitContinuation {
           CatalogPageContinuation(
             browser: browser, scope: owner, category: category,
@@ -182,23 +194,15 @@ struct MusicListView: View {
           action: action, open: openItem, find: search)
         if layout == .grid { CatalogSongCard(song: song) } else { CatalogSongRow(song: song) }
       case .albums:
-        if layout == .grid {
-          AlbumCard(
-            store: store, album: item, browser: browser,
-            artwork: artwork, open: open, isCurrent: actionsAreCurrent)
-        } else {
-          CatalogAlbumRow(
-            store: store, album: item, browser: browser, artwork: artwork, action: action, open: open)
-        }
+        album(item, layout: layout, action: action)
       case .artists:
         let show = { if actionsAreCurrent() { openItem(item) } }
         let origin = store.playbackOrigin(library: browser.authorizedLibrary)
         if layout == .grid {
           Button(action: show) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: AppSpacing.compact) {
               CatalogCover(store: store, item: item, origin: origin)
-              MusicOverflowText(text: item.title, context: .artist(item.id))
-                .font(MusicType.primary.weight(.medium)).foregroundStyle(.primary)
+              CatalogArtistName(title: item.title, context: .artist(item.id))
             }.frame(maxWidth: .infinity, alignment: .leading)
           }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open artist " + item.title)
             .accessibilityIdentifier("artist-" + item.id)
@@ -209,6 +213,60 @@ struct MusicListView: View {
     }.revealAfterLoading(
       waiting: browser.window.items.isEmpty && (browser.window.loading || browser.loadingLibraries),
       populated: !browser.window.items.isEmpty)
+  }
+
+  @ViewBuilder private func album(_ item: MusicItem, layout: CatalogLayout, action: CatalogAction)
+    -> some View
+  {
+    if layout == .grid {
+      AlbumCard(
+        store: store, album: item, browser: browser,
+        artwork: artwork, open: open, isCurrent: action.isCurrent)
+    } else {
+      CatalogAlbumRow(
+        store: store, album: item, browser: browser, artwork: artwork, action: action, open: open)
+    }
+  }
+
+  private func recentAlbums(insets: EdgeInsets, owner: UUID) -> some View {
+    let layout = store.catalogLayout
+    let metrics = CatalogItemMetrics(category: .albums, typeSize: typeSize)
+    let column = layout == .list ? GridItem(.flexible())
+      : GridItem(.adaptive(minimum: metrics.minimumWidth), spacing: metrics.columnGap)
+    let entries = browser.recentHistory
+    let waiting = entries.isEmpty && browser.recentPhase.placeholderCount != nil
+    return ScrollView {
+      VStack(alignment: .leading, spacing: AppSpacing.group) {
+        if browser.recentPhase == .failed {
+          RetryNotice(message: "Recently played couldn’t refresh. Try again.") {
+            Task { await store.loadRecentAlbums() }
+          }
+        }
+        if waiting {
+          MusicBrowseSkeleton(category: .albums, layout: layout)
+            .accessibilityElement(children: .ignore).accessibilityLabel("Loading recent albums")
+        } else if entries.isEmpty && browser.recentPhase == .ready {
+          MusicEmptyState(
+            title: "No recent albums", systemImage: "clock",
+            message: "Albums you play on this iPhone appear here.")
+        } else {
+          LazyVGrid(columns: [column], alignment: .leading, spacing: layout == .list ? 0 : metrics.rowGap) {
+            ForEach(entries) { item in
+              album(item, layout: layout, action: CatalogAction(isCurrent: {
+                browser.scope == owner && browser.metadataIsCurrent && browser.libraryCollection == .recent
+              }))
+            }
+          }
+        }
+      }.pagePadding().padding(.vertical, AppSpacing.compact)
+    }
+    .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
+    .accessibilityIdentifier("library-recent-albums")
+    .revealAfterLoading(waiting: waiting, populated: !entries.isEmpty)
+    .task(id: owner) {
+      if browser.recentPhase.placeholderCount != nil { await store.loadRecentAlbums() }
+    }
+    .refreshable { await store.loadRecentAlbums() }
   }
 
   private func present(_ screen: MusicBrowseSheet.Screen) {
@@ -249,12 +307,63 @@ struct MusicListView: View {
         Button(options.years.isAll ? "Show all \(noun)" : "Show all years") {
           if options.years.isAll { browser.setFavoritesOnly(false) }
           else { browser.setReleaseYears(.all) }
-        }.frame(minHeight: MusicUI.target).accessibilityIdentifier("music-widen-results")
+        }.frame(minHeight: AppSize.target).accessibilityIdentifier("music-widen-results")
       }
     } else {
       MusicEmptyState(
         title: "No \(noun) yet", systemImage: "magnifyingglass",
         message: "Try another music library.")
     }
+  }
+}
+
+private struct LibraryGenreIndex: View {
+  let browser: MusicBrowser
+  let layout: CatalogLayout
+  let insets: EdgeInsets
+  let open: (HomeGenre) -> Void
+
+  var body: some View {
+    let owner = browser.scope
+    let index = browser.genreIndex
+    ScrollView {
+      VStack(spacing: AppSpacing.compact) {
+        if !index.items.isEmpty {
+          LibraryGenreGrid(layout: layout) {
+            ForEach(index.items) { genre in
+              Button { open(genre) } label: {
+                LibraryGenreLabel(title: genre.name)
+              }.buttonStyle(.plain).accessibilityLabel(genre.name)
+            }
+          }
+        }
+        switch index.phase {
+        case .loading:
+          LibraryGenreGrid(layout: layout) {
+            ForEach(0..<(index.items.isEmpty ? 12 : 2), id: \.self) { _ in
+              Skeleton(radius: AppRadius.panel).frame(height: AppSize.sheetTarget)
+            }
+          }
+          .accessibilityElement(children: .ignore).accessibilityLabel("Loading genres")
+        case .more(let offset):
+          Color.clear.frame(height: 1).accessibilityHidden(true)
+            .onScrollVisibilityChange { visible in
+              if visible { browser.loadGenreIndex(.more(offset), scope: owner) }
+            }
+        case .failed(let offset):
+          RetryNotice(message: "Genres couldn’t load.") {
+            browser.loadGenreIndex(.failed(offset), scope: owner)
+          }
+        case .complete:
+          if index.items.isEmpty {
+            MusicEmptyState(
+              title: "No genres", systemImage: "music.note",
+              message: "Albums with a genre appear here.")
+          }
+        }
+      }.pagePadding().padding(.vertical, AppSpacing.compact)
+    }
+    .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
+    .accessibilityIdentifier("library-genres")
   }
 }

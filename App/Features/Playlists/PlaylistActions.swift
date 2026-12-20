@@ -96,7 +96,7 @@ private struct PlaylistDestinationPicker: View {
             } label: {
               HStack {
                 PlaylistCover(store: store, playlist: list, library: browser.authorizedLibrary)
-                  .frame(width: 44, height: 44)
+                  .frame(width: AppSize.target, height: AppSize.target)
                 Text(list.title).foregroundStyle(.primary)
               }
             }.accessibilityIdentifier("playlist-destination-" + list.id)
@@ -169,7 +169,7 @@ struct PlaylistCreateForm: View {
       if let error {
         Text(error).foregroundStyle(.secondary).accessibilityIdentifier("playlist-create-error")
       }
-      if busy && source != nil { Text("Copying playlist…").font(MusicType.notice).foregroundStyle(.secondary) }
+      if busy && source != nil { Text("Copying playlist…").font(AppType.notice).foregroundStyle(.secondary) }
     }.navigationTitle(source == nil ? "New playlist" : "Make an editable copy")
       .navigationBarTitleDisplayMode(.inline)
       .navigationBarBackButtonHidden(busy || source != nil)

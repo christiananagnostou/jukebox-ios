@@ -143,14 +143,14 @@ struct PhotoImportSheet: View {
               if summary.copied > 0 {
                 Text(space.service is FixtureCatalog ? "Demo complete. Nothing was saved."
                   : "Refresh Photos after Jellyfin scans the folder.")
-                  .font(.footnote).foregroundStyle(.secondary)
+                  .font(AppType.notice).foregroundStyle(.secondary)
               }
             }
           }
         }
         if let warning {
           Label(warning, systemImage: "exclamationmark.triangle")
-            .font(.subheadline).accessibilityIdentifier("photo-import-error")
+            .font(AppType.primary).accessibilityIdentifier("photo-import-error")
         }
       }
       .navigationTitle(selected.isEmpty ? "Photos" : "\(selected.count) selected")
@@ -190,15 +190,15 @@ struct PhotoImportSheet: View {
   @ViewBuilder private var destinationRow: some View {
     switch destination {
     case .checking:
-      MusicSkeleton.status("Checking destination")
+      Skeleton.status("Checking destination")
     case .server(let inbox):
       Label {
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Upload to").font(.subheadline).foregroundStyle(.secondary)
-          Text(inbox.folder.name).font(.headline).accessibilityIdentifier("photo-destination")
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text("Upload to").font(AppType.primary).foregroundStyle(.secondary)
+          Text(inbox.folder.name).font(AppType.section).accessibilityIdentifier("photo-destination")
           if inbox.folder.id != inbox.folder.library.id {
             Text(space.folders?.path(to: inbox.folder) ?? inbox.folder.library.title)
-              .font(.footnote).foregroundStyle(.secondary)
+              .font(AppType.notice).foregroundStyle(.secondary)
           }
         }
       } icon: { Image(systemName: "folder") }
@@ -207,7 +207,7 @@ struct PhotoImportSheet: View {
       Button("Try again") { Task { await resolve() } }
     case .files(let chosen):
       Text("This server doesn’t offer direct uploads. You can save a copy with Files.")
-        .font(.subheadline).foregroundStyle(.secondary)
+        .font(AppType.primary).foregroundStyle(.secondary)
       Button { pickingFolder = true } label: {
         Label(chosen?.url.lastPathComponent ?? "Choose a folder in Files", systemImage: "folder")
       }.accessibilityIdentifier("photo-choose-folder")

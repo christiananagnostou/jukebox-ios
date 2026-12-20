@@ -59,7 +59,7 @@ struct MediaLibraryScreen: View {
         }
       }
     }
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .navigationBarTitleDisplayMode(.inline)
     .task { await space.open() }
     .onChange(of: space.selected) { route = nil }
@@ -108,11 +108,11 @@ private struct MediaGroupView<Detail: View>: View {
   var body: some View {
     ScrollView {
       if let folder = group.request.folder {
-        FolderLinks(space: space, artwork: artwork, parent: folder.id).musicPagePadding()
+        FolderLinks(space: space, artwork: artwork, parent: folder.id).pagePadding()
       }
       if let feed {
         if feed.phase == .opening && feed.items.isEmpty {
-          MediaPlaceholders(section: space.section, page: .library, layout: .grid)
+          MediaGridPlaceholder(section: space.section, layout: .grid)
         } else if feed.phase == .ready && feed.items.isEmpty && !hasChildren {
           ContentUnavailableView("No matches", systemImage: space.section.symbol)
         } else {
@@ -213,16 +213,16 @@ struct MediaLibraryName: View {
           }
         }
       } label: {
-        HStack(spacing: 6) {
+        HStack(spacing: AppSpacing.compact) {
           Text(current.title).lineLimit(1)
           Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(
             .secondary)
-        }.font(.headline).frame(minHeight: 44).contentShape(.rect)
+        }.font(AppType.section).frame(minHeight: AppSize.target).contentShape(.rect)
       }.foregroundStyle(.primary)
         .accessibilityLabel("Change library").accessibilityValue(current.title)
         .accessibilityIdentifier("media-library")
     } else {
-      Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+      Text(title).font(AppType.section).accessibilityAddTraits(.isHeader)
     }
   }
 }

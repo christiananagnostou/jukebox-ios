@@ -21,9 +21,9 @@ struct ArtistHero: View {
       Text(name).font(.system(size: titleSize, weight: .heavy))
         .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 14).musicPagePadding()
+        .padding(.vertical, AppSpacing.block).pagePadding()
         .background(solid || contrast == .increased ? Color.black : .clear)
-        .padding(.top, topInset + 16)
+        .padding(.top, topInset + AppSpacing.block)
         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("artist-heading")
     }.frame(maxWidth: .infinity, alignment: .bottomLeading)
       .background {
@@ -127,20 +127,20 @@ struct ArtistProfileActions: View {
       store.playbackSelection($0, library: library)
     }
     let playing = selection.map(store.selectionIsCurrent) == true && store.playbackRequested
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 8) {
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      HStack(spacing: AppSpacing.compact) {
         Button {
           if isCurrent() { about() }
         } label: {
-          Label("About", systemImage: "info.circle").font(MusicType.control)
-            .padding(.horizontal, 14).frame(minHeight: 44)
-            .overlay { Capsule().strokeBorder(MusicUI.border) }
+          Label("About", systemImage: "info.circle").font(AppType.control)
+            .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target)
+            .overlay { Capsule().strokeBorder(AppColor.border) }
         }.accessibilityLabel("Artist information").accessibilityIdentifier("artist-information")
-        Spacer(minLength: 4)
+        Spacer(minLength: AppSpacing.detail)
         Button {
           play(shuffled: true)
         } label: {
-          Image(systemName: "shuffle").font(.title3).frame(width: 44, height: 44)
+          Image(systemName: "shuffle").font(.title3).frame(width: AppSize.target, height: AppSize.target)
         }.accessibilityLabel("Shuffle artist").accessibilityIdentifier("artist-shuffle")
           .disabled(songs?.highlights.isEmpty != false || pending != nil)
         Button {
@@ -151,10 +151,10 @@ struct ArtistProfileActions: View {
           }
         } label: {
           ZStack {
-            Circle().fill(MusicUI.tint)
+            Circle().fill(AppColor.tint)
             let symbol = pending != nil ? "ellipsis" : playing ? "pause.fill" : "play.fill"
             Image(systemName: symbol).font(.title3.bold()).symbolSwap(symbol)
-              .foregroundStyle(MusicUI.onTint)
+              .foregroundStyle(AppColor.onTint)
           }.frame(width: 52, height: 52)
         }.accessibilityLabel(playing ? "Pause artist" : "Play artist").accessibilityIdentifier(
           "artist-play"
@@ -163,7 +163,7 @@ struct ArtistProfileActions: View {
       }.buttonStyle(MusicButtonStyle())
       if failed {
         Text("The artist’s songs couldn’t load. Tap Play or Shuffle to retry.").font(
-          MusicType.notice
+          AppType.notice
         ).foregroundStyle(.secondary)
       }
     }
@@ -195,25 +195,36 @@ struct ArtistProfileActions: View {
 }
 
 struct ArtistHighlightRow: View {
-  let song: CatalogSong
+  let song: CatalogSong?
   let rank: Int
 
   var body: some View {
-    let track = song.track
-    HStack(spacing: 6) {
-      Button {
-        song.play(at: rank - 1)
-      } label: {
-        HStack(spacing: 10) {
-          Text(String(rank)).font(MusicType.secondary.monospacedDigit())
-            .foregroundStyle(.secondary).frame(minWidth: 16)
-          song.cover.frame(width: 46, height: 46)
-          MusicIdentityLabel(title: track.title, subtitle: track.album, context: .track(track.id))
-          Spacer(minLength: 0)
-        }.frame(minHeight: 56).contentShape(.rect)
-      }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + track.title)
-        .accessibilityValue(track.album).accessibilityIdentifier("artist-highlight-" + track.id)
-      CatalogSongActions(song: song)
+    HStack(spacing: AppSpacing.group) {
+      if let song {
+        Button {
+          song.play(at: rank - 1)
+        } label: {
+          label
+        }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + song.track.title)
+          .accessibilityValue(song.track.album).accessibilityIdentifier("artist-highlight-" + song.track.id)
+        CatalogSongActions(song: song)
+      } else {
+        label.redacted(reason: .placeholder)
+        Color.clear.frame(width: AppSize.target, height: AppSize.target)
+      }
     }
+  }
+
+  private var label: some View {
+    HStack(spacing: AppSpacing.compact) {
+      Text(String(rank)).font(AppType.secondary.monospacedDigit())
+        .foregroundStyle(.secondary).frame(minWidth: 16)
+      Group {
+        if let song { song.cover } else { Skeleton(radius: AppRadius.artwork) }
+      }.frame(width: AppSize.target, height: AppSize.target)
+      MusicIdentityLabel(
+        title: song?.track.title ?? "Track title", subtitle: song?.track.album ?? "Album",
+        context: song.map { .track($0.track.id) } ?? .inactive)
+    }.frame(minHeight: MusicCategory.songs.listRowHeight).contentShape(.rect)
   }
 }

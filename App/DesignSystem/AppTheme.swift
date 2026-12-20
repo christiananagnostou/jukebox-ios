@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum MusicUI {
+enum AppColor {
   static let tint = Color("AccentColor")
   static let supporting = Color.primary.opacity(0.72)
   static let canvas = adaptive(0xFAFAFA, 0x121212)
@@ -22,14 +22,37 @@ enum MusicUI {
           blue: CGFloat(value & 255) / 255, alpha: 1)
       })
   }
-  static let artworkRadius: CGFloat = 6
-  static let target: CGFloat = 44
-  static let sheetTarget: CGFloat = 48
-  static let group: CGFloat = 12
-  static let section: CGFloat = 24
 }
 
-enum MusicType {
+enum AppRadius {
+  static let thumbnail: CGFloat = 3
+  static let artwork: CGFloat = 6
+  static let tile: CGFloat = 8
+  static let panel: CGFloat = 12
+  static let album: CGFloat = 14
+  static let feature: CGFloat = 18
+}
+
+enum AppSize {
+  static let musicShelfItem: CGFloat = 146
+  static let trackCover: CGFloat = 44
+  static let target: CGFloat = 44
+  static let sheetTarget: CGFloat = 48
+}
+
+enum AppSpacing {
+  static let detail: CGFloat = 4
+  static let compact: CGFloat = 8
+  static let group: CGFloat = 12
+  static let block: CGFloat = 16
+  static let section: CGFloat = 24
+
+  static func pageInset(for sizeClass: UserInterfaceSizeClass?) -> CGFloat {
+    sizeClass == .regular ? section : block
+  }
+}
+
+enum AppType {
   static let section = Font.headline.weight(.semibold)
   static let identity = Font.title3.weight(.semibold)
   static let primary = Font.subheadline

@@ -18,8 +18,8 @@ struct AudiobookPlayer: View {
           MediaCover(item: item, artwork: artwork, aspect: 1, radius: 14) { tone = $0 }
             .frame(maxWidth: wide ? 190 : 300)
             .shadow(color: .black.opacity(0.27), radius: 18, y: 10)
-          VStack(spacing: 24) {
-            VStack(spacing: 5) {
+          VStack(spacing: AppSpacing.section) {
+            VStack(spacing: AppSpacing.detail) {
               Text(item.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
               if !item.authors.isEmpty {
                 Text(item.authors.joined(separator: ", ")).foregroundStyle(.secondary)
@@ -28,7 +28,7 @@ struct AudiobookPlayer: View {
             ListeningControls(player: player, duration: item.duration)
           }
         }
-        .padding(24)
+        .padding(AppSpacing.section)
         .frame(maxWidth: wide ? 840 : 480)
         .frame(maxWidth: .infinity, minHeight: geometry.size.height)
       }
@@ -53,7 +53,7 @@ private struct ListeningControls: View {
   @State private var status: NSKeyValueObservation?
 
   var body: some View {
-    VStack(spacing: 18) {
+    VStack(spacing: AppSpacing.block) {
       VStack(spacing: 0) {
         if length > 0 {
           Slider(
@@ -75,18 +75,18 @@ private struct ListeningControls: View {
             .accessibilityIdentifier("book-elapsed")
           Spacer()
           if length > 0 { Text(listeningTime(length) ?? "") }
-        }.monospacedDigit().font(.footnote).foregroundStyle(.secondary)
+        }.monospacedDigit().font(AppType.notice).foregroundStyle(.secondary)
       }
       HStack(spacing: 25) {
         Button("Back 15 seconds", systemImage: "gobackward.15") { skip(-15) }
-          .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("book-back")
+          .frame(minWidth: AppSize.target, minHeight: AppSize.target).accessibilityIdentifier("book-back")
         Button(running ? "Pause" : "Play", systemImage: running ? "pause.fill" : "play.fill") {
           transport.toggle()
         }.symbolSwap(running)
           .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.extraLarge)
           .accessibilityIdentifier("book-toggle")
         Button("Forward 30 seconds", systemImage: "goforward.30") { skip(30) }
-          .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("book-forward")
+          .frame(minWidth: AppSize.target, minHeight: AppSize.target).accessibilityIdentifier("book-forward")
       }.labelStyle(.iconOnly).font(.title).foregroundStyle(.white)
       Menu {
         Picker("Playback speed", selection: $speed) {
@@ -98,7 +98,7 @@ private struct ListeningControls: View {
         Label("\(speed.formatted())×", systemImage: "speedometer").font(
           .subheadline.weight(.medium)
         )
-        .padding(.horizontal, 12).frame(minHeight: 44)
+        .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target)
       }
       .accessibilityLabel("Playback speed").accessibilityValue("\(speed.formatted()) times")
       .onChange(of: speed) { _, rate in

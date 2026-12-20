@@ -122,7 +122,7 @@
             Button("Font") { large.toggle() }
             Button("Direction") { rtl.toggle() }
             Button("Retire") { showText.toggle() }
-          }.font(MusicType.support).buttonStyle(.bordered)
+          }.font(AppType.support).buttonStyle(.bordered)
           Text("Actions: \(taps)").accessibilityIdentifier("text-action-count")
           ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -134,7 +134,7 @@
                       : "An unhurried crossing · Complete invented orchestral soundtrack",
                     context: .reading
                   )
-                  .font(large ? MusicType.identity : MusicType.primary)
+                  .font(large ? AppType.identity : AppType.primary)
                   .accessibilityIdentifier("text-motion-reading")
                   Button("More") { taps += 1 }.frame(width: 44, height: 44)
                     .accessibilityIdentifier("text-motion-action")
@@ -144,14 +144,14 @@
                 .mask { MusicTextFade() }.accessibilityElement(children: .ignore)
                 .accessibilityLabel("Trailing fade witness").accessibilityIdentifier(
                   "text-fade-witness")
-              MusicOverflowText(text: "Short", context: .reading).font(MusicType.primary)
+              MusicOverflowText(text: "Short", context: .reading).font(AppType.primary)
                 .frame(width: 210).accessibilityIdentifier("text-motion-short")
               MusicOverflowText(
                 text: "A quiet ordinary browse row with a long invented album title",
                 context: .browsing
-              ).font(MusicType.primary).frame(width: 210)
+              ).font(AppType.primary).frame(width: 210)
                 .accessibilityIdentifier("text-motion-browse")
-              MusicOverflowText(text: "", context: .reading).font(MusicType.primary)
+              MusicOverflowText(text: "", context: .reading).font(AppType.primary)
                 .frame(width: 210).accessibilityIdentifier("text-motion-empty")
               Color.clear.frame(height: 1000)
               Text("End of invented scroll").accessibilityIdentifier("text-scroll-end")
@@ -163,7 +163,7 @@
             .environment(\.scenePhase, inactive ? .inactive : .active)
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
             .environment(\.musicTextDiagnostics, true)
-        }.musicTextMotion(allowed: parentAllowed).background(MusicUI.canvas).navigationTitle(
+        }.musicTextMotion(allowed: parentAllowed).background(AppColor.canvas).navigationTitle(
           "Invented text motion")
       }
     }

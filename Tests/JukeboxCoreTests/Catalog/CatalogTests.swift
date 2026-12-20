@@ -256,6 +256,68 @@ private final class InvalidationCount: @unchecked Sendable {
   }
 }
 final class CatalogTests: XCTestCase {
+  func testShelfRefreshRequiresACommittedPullAndIgnoresMomentum() {
+    var state = ShelfPull.idle
+    state.drag(.threshold)
+    XCTAssertEqual(state, .idle)
+    for distance: CGFloat in [-100, 0, 13, 14, 55, .nan, .infinity] {
+      state.begin()
+      state.drag(.init(distance))
+      state.release()
+      XCTAssertEqual(state, .idle)
+    }
+    state.begin()
+    state.drag(.init(56))
+    XCTAssertEqual(state, .armed)
+    state.drag(.init(28))
+    state.release()
+    XCTAssertEqual(state, .idle)
+    state.begin()
+    state.drag(.threshold)
+    state.release()
+    XCTAssertEqual(state, .refreshing)
+    state.begin()
+    state.drag(.inside)
+    state.release()
+    XCTAssertEqual(state, .refreshing)
+  }
+
+  @MainActor func testOnlyTheRequestedHomeShelfRefreshesWithinItsScope() async throws {
+    let browser = MusicBrowser(service: PagedCatalog())
+    await browser.start()
+    let owner = browser.scope
+    let previous = browser.homeGenres
+    let refreshed = await browser.refreshHomeShelf(.artists, scope: owner)
+    XCTAssertTrue(refreshed)
+    XCTAssertEqual(browser.homeGenres.loaded, previous.loaded)
+    XCTAssertEqual(browser.shelves[.artists]?.loading, false)
+    browser.selectLibrary("live")
+    let stale = await browser.refreshHomeShelf(.artists, scope: owner)
+    XCTAssertFalse(stale)
+  }
+
+  func testGenreIndexOnlyAcceptsCurrentPageAndRetriesWithoutDuplicatingRows() {
+    var index = MusicGenreIndex()
+    let first = HomeGenre(id: "a", name: "Ambient")
+    let second = HomeGenre(id: "b", name: "Blues")
+    XCTAssertEqual(index.begin(.more(0)), 0)
+    XCTAssertNil(index.begin(.more(0)))
+    index.finish(MusicGenrePage(items: [first, first], nextOffset: 2), offset: 0)
+    XCTAssertEqual(index.items, [first])
+    XCTAssertNil(index.begin(.more(0)))
+    XCTAssertEqual(index.begin(.more(2)), 2)
+    index.finish(nil, offset: 0)
+    XCTAssertEqual(index.phase, .loading(2))
+    index.finish(nil, offset: 2)
+    XCTAssertEqual(index.phase, .failed(2))
+    XCTAssertNil(index.begin(.more(2)))
+    XCTAssertEqual(index.begin(.failed(2)), 2)
+    index.finish(MusicGenrePage(items: [first, second], nextOffset: nil), offset: 2)
+    XCTAssertEqual(index.items, [first, second])
+    XCTAssertEqual(index.phase, .complete)
+    XCTAssertNil(index.begin(.more(2)))
+  }
+
   func testHomeLayoutMigratesOrdersAndRoundTripsWithoutLosingLibraryFilters() throws {
     var preferences = CatalogBrowsePreferences()
     preferences.favoritesOnly = true
@@ -514,6 +576,32 @@ final class CatalogTests: XCTestCase {
     XCTAssertTrue(fields[4].contains(.init(name: "StartIndex", value: "40")))
   }
 
+  func testGenreLibraryPagesByRawRowsWithoutFetchingCovers() async throws {
+    var rows = (0..<79).map { ["Id": "g\($0)", "Type": "MusicGenre", "Name": "Genre \($0)"] }
+    rows.append(rows[0])
+    let http = CatalogHTTP([
+      (200, ["Items": [["Id": "music", "Type": "CollectionFolder", "CollectionType": "music", "Name": "Music"]]]),
+      (200, ["Items": rows]),
+      (200, ["Items": [["Id": "rock", "Type": "MusicGenre", "Name": "Rock"]]]),
+    ])
+    let api = try client(http)
+    let first = try await api.libraryGenres(library: "music", offset: 0)
+    XCTAssertEqual(first.items.count, 79)
+    XCTAssertEqual(first.nextOffset, 80)
+    let last = try await api.libraryGenres(library: "music", offset: XCTUnwrap(first.nextOffset))
+    XCTAssertEqual(last.items.map(\.id), ["rock"])
+    XCTAssertNil(last.nextOffset)
+    let requests = await http.requests
+    XCTAssertEqual(requests.map { $0.url?.lastPathComponent }, ["UserViews", "Genres", "Genres"])
+    for (request, start) in zip(requests.dropFirst(), ["0", "80"]) {
+      let url = try XCTUnwrap(request.url)
+      let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+      XCTAssertTrue(query.contains(.init(name: "StartIndex", value: start)))
+      XCTAssertTrue(query.contains(.init(name: "SortBy", value: "SortName")))
+      XCTAssertTrue(query.contains(.init(name: "ParentId", value: "music")))
+      XCTAssertTrue(query.contains(.init(name: "UserId", value: "listener")))
+    }
+  }
   @MainActor func testMenuSelectionCannotChangeLibraryAfterScopeRetires() async throws {
     let browser = MusicBrowser(service: PagedCatalog())
     await browser.start()
@@ -1586,6 +1674,7 @@ final class CatalogTests: XCTestCase {
     XCTAssertTrue(browser.recentAlbums.isEmpty)
     await load.value
     XCTAssertEqual(browser.recentAlbums.map(\.id), Array(ids.prefix(6)))
+    XCTAssertEqual(browser.recentHistory.map(\.id), ids)
     XCTAssertFalse(browser.recentAlbums.contains { $0.id == ids[6] })
     XCTAssertNil(browser.recentPhase.placeholderCount)
     XCTAssertEqual(browser.recentPhase, .ready)
@@ -3009,26 +3098,74 @@ extension CatalogTests {
     await browser.start()
     try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
     browser.libraryPresentation = .timeline
-    browser.selectLibraryCategory(.artists)
-    browser.selectLibraryCategory(nil)
-    XCTAssertTrue(browser.showingPlaylists)
-    browser.showLibraryFavorites()
+    browser.selectCategory(.artists)
+    browser.selectCollection(.playlists)
+    XCTAssertEqual(browser.libraryCollection, .playlists)
+    browser.showLibraryShelf(.favorites)
     try await waitForDetail { browser.resultsAreCurrent }
-    XCTAssertFalse(browser.showingPlaylists)
+    XCTAssertNil(browser.libraryCollection)
     XCTAssertEqual(browser.libraryPresentation, .catalog)
     XCTAssertEqual(browser.category, .albums)
     XCTAssertEqual(browser.options, CatalogBrowseOptions(sort: .year, favoritesOnly: true))
     XCTAssertTrue(browser.window.items.contains { $0.id == CatalogFixtures.album(1).id })
-    browser.selectLibraryCategory(.songs)
+    browser.selectCategory(.songs)
     try await waitForDetail { browser.resultsAreCurrent }
     XCTAssertTrue(browser.options.favoritesOnly)
     XCTAssertTrue(browser.window.items.allSatisfy { $0.favorite == true })
     browser.setFavoritesOnly(false)
     try await waitForDetail { browser.resultsAreCurrent }
     XCTAssertTrue(browser.window.items.contains { $0.favorite != true })
-    browser.selectLibraryCategory(.albums)
+    browser.selectCategory(.albums)
     XCTAssertFalse(browser.options.favoritesOnly)
     XCTAssertEqual(browser.options.sort, .year)
+  }
+
+  @MainActor func testHomeShortcutsClearStaleFiltersAndKeepLibraryScopesSeparate() async throws {
+    let browser = MusicBrowser(
+      service: FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav")),
+      preferences: CatalogBrowsePreferences(favoritesOnly: true, sorts: [.albums: .recentlyAdded]))
+    await browser.start()
+    let scope = browser.scope
+    let ids = (0..<25).reversed().map { CatalogFixtures.album($0).id }
+    await browser.loadRecentAlbums(ids, scope: scope)
+    browser.showLibraryShelf(.recent)
+    XCTAssertEqual(browser.libraryCollection, .recent)
+    XCTAssertEqual(browser.recentHistory.map(\.id), Array(ids.prefix(24)))
+    XCTAssertEqual(browser.recentAlbums.map(\.id), Array(ids.prefix(6)))
+    browser.showLibraryShelf(.genres)
+    XCTAssertEqual(browser.libraryCollection, .genres)
+    try await waitForDetail { browser.genreIndex.phase == .complete }
+    XCTAssertEqual(browser.genreIndex.items.map(\.id), ["fixture-instrumental"])
+    browser.showLibraryShelf(.artists)
+    try await waitForDetail { browser.resultsAreCurrent }
+    XCTAssertNil(browser.libraryCollection)
+    XCTAssertEqual(browser.category, .artists)
+    XCTAssertFalse(browser.options.favoritesOnly)
+    browser.showLibraryShelf(.playlists)
+    XCTAssertEqual(browser.libraryCollection, .playlists)
+    browser.selectCategory(.artists)
+    XCTAssertNil(browser.libraryCollection)
+    browser.selectCategory(.albums)
+    browser.setReleaseYears(try XCTUnwrap(CatalogYearRange(lower: 1995, upper: 1999)))
+    browser.setFavoritesOnly(true)
+    browser.libraryPresentation = .timeline
+    browser.showLibraryShelf(.discover)
+    try await waitForDetail { browser.resultsAreCurrent }
+    XCTAssertEqual(browser.category, .albums)
+    XCTAssertEqual(browser.libraryPresentation, .catalog)
+    XCTAssertEqual(browser.options, CatalogBrowseOptions(sort: .recentlyAdded))
+    browser.selectCollection(.playlists)
+    browser.showLibraryShelf(.genres)
+    XCTAssertEqual(browser.genreIndex.phase, .loading(0))
+    browser.selectLibrary("fixture-concerts")
+    XCTAssertTrue(browser.genreIndex.items.isEmpty)
+    XCTAssertEqual(browser.genreIndex.phase, .more(0))
+    XCTAssertNil(browser.libraryCollection)
+    XCTAssertTrue(browser.recentHistory.isEmpty)
+    do {
+      _ = try await browser.libraryGenres(offset: 0, scope: scope)
+      XCTFail("The retired genre index must not read a different library")
+    } catch is CancellationError {}
   }
 
   @MainActor func testFavoritesSavedWhileHiddenLoadWithExistingFavoritesWhenShown() async throws {

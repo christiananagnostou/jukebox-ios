@@ -21,32 +21,32 @@ struct MusicMetadataContent: View {
     return result
   }
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
+    VStack(alignment: .leading, spacing: AppSpacing.section) {
       if !fields.isEmpty {
         LazyVGrid(
           columns: Array(
             repeating: GridItem(.flexible(), alignment: .topLeading),
-            count: typeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 14
+            count: typeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: AppSpacing.group
         ) {
           ForEach(fields) { fact in
-            VStack(alignment: .leading, spacing: 3) {
-              Text(fact.title).font(MusicType.support).foregroundStyle(.secondary)
-              Text(fact.value).font(MusicType.primary).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: AppSpacing.detail) {
+              Text(fact.title).font(AppType.support).foregroundStyle(.secondary)
+              Text(fact.value).font(AppType.primary).textSelection(.enabled)
             }.frame(maxWidth: .infinity, alignment: .leading)
           }
         }
       }
       if let overview = details?.overview {
         let collapsible = overview.count > 240
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.compact) {
           sectionTitle("About")
-          Text(overview).font(MusicType.primary).lineSpacing(3)
+          Text(overview).font(AppType.primary).lineSpacing(3)
             .lineLimit(collapsible && !expandedAbout ? 5 : nil)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled).accessibilityIdentifier("music-overview")
           if collapsible {
             Button(expandedAbout ? "Show less" : "Read more") { expandedAbout.toggle() }
-              .font(MusicType.control).frame(minHeight: MusicUI.target)
+              .font(AppType.control).frame(minHeight: AppSize.target)
               .buttonStyle(MusicButtonStyle())
           }
         }
@@ -58,13 +58,13 @@ struct MusicMetadataContent: View {
         textSection(labels.count == 1 ? "Label" : "Labels", value: labels.joined(separator: ", "))
       }
       if let credits = details?.credits, !credits.isEmpty {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.compact) {
           sectionTitle("Credits")
           ForEach(uniqueCredits(credits), id: \.self) { credit in
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-              Text(credit.name).font(MusicType.primary).frame(
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.group) {
+              Text(credit.name).font(AppType.primary).frame(
                 maxWidth: .infinity, alignment: .leading)
-              Text(credit.role).font(MusicType.secondary).foregroundStyle(.secondary)
+              Text(credit.role).font(AppType.secondary).foregroundStyle(.secondary)
             }.textSelection(.enabled)
           }
         }
@@ -78,10 +78,10 @@ struct MusicMetadataContent: View {
               openURL(link.url)
             } label: {
               HStack {
-                Text(link.title).font(MusicType.primary)
+                Text(link.title).font(AppType.primary)
                 Spacer(minLength: 8)
-                Image(systemName: "arrow.up.right").font(MusicType.support)
-              }.frame(minHeight: MusicUI.target).contentShape(.rect)
+                Image(systemName: "arrow.up.right").font(AppType.support)
+              }.frame(minHeight: AppSize.target).contentShape(.rect)
             }.buttonStyle(MusicButtonStyle()).accessibilityHint("Opens a public website")
           }
         }
@@ -93,12 +93,12 @@ struct MusicMetadataContent: View {
     return credits.filter { seen.insert($0).inserted }
   }
   private func sectionTitle(_ title: String) -> some View {
-    Text(title).font(MusicType.control).foregroundStyle(.secondary)
+    Text(title).font(AppType.control).foregroundStyle(.secondary)
   }
   private func textSection(_ title: String, value: String) -> some View {
-    VStack(alignment: .leading, spacing: 5) {
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
       sectionTitle(title)
-      Text(value).font(MusicType.primary).textSelection(.enabled)
+      Text(value).font(AppType.primary).textSelection(.enabled)
     }
   }
 }
@@ -113,7 +113,7 @@ struct MusicDetailsDisclosure: View {
       DisclosureGroup {
         MusicMetadataContent(details: details, kind: kind, facts: facts, isCurrent: isCurrent)
       } label: {
-        Text(title).font(MusicType.control)
+        Text(title).font(AppType.control)
       }.disclosureGroupStyle(MusicDisclosureStyle())
     }
   }
@@ -125,13 +125,13 @@ struct MusicInformationSheet<Content: View>: View {
   var body: some View {
     NavigationStack {
       ScrollView {
-        VStack(alignment: .leading, spacing: MusicUI.section) { content }
-          .musicPagePadding().padding(.vertical, MusicUI.section).frame(
+        VStack(alignment: .leading, spacing: AppSpacing.section) { content }
+          .pagePadding().padding(.vertical, AppSpacing.section).frame(
             maxWidth: 700, alignment: .leading
           )
           .frame(maxWidth: .infinity)
       }
-      .background(MusicUI.canvas).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+      .background(AppColor.canvas).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           MusicSheetClose(
@@ -154,11 +154,11 @@ private struct MusicDisclosureStyle: DisclosureGroupStyle {
           configuration.label
           Spacer(minLength: 12)
           Image(systemName: configuration.isExpanded ? "chevron.up" : "chevron.down")
-            .font(MusicType.support).foregroundStyle(.secondary)
-        }.foregroundStyle(.primary).frame(minHeight: MusicUI.target).contentShape(.rect)
+            .font(AppType.support).foregroundStyle(.secondary)
+        }.foregroundStyle(.primary).frame(minHeight: AppSize.target).contentShape(.rect)
       }.buttonStyle(MusicButtonStyle()).accessibilityValue(
         configuration.isExpanded ? "Expanded" : "Collapsed")
-      if configuration.isExpanded { configuration.content.padding(.top, 4).padding(.bottom, 12) }
+      if configuration.isExpanded { configuration.content.padding(.top, AppSpacing.detail).padding(.bottom, AppSpacing.group) }
     }
   }
 }
@@ -184,7 +184,7 @@ struct MusicFavoriteAction: View {
       content.toggleFavorite()
     }.labelStyle(.iconOnly)
       .buttonStyle(MusicButtonStyle()).disabled(content.favoriteValue == nil)
-      .foregroundStyle(content.favoriteValue == true ? MusicUI.tint : .primary)
+      .foregroundStyle(content.favoriteValue == true ? AppColor.tint : .primary)
       .opacity(content.favoritePending ? 0.6 : 1)
       .accessibilityValue(
         content.favoritePending ? "Saving" : (content.favoriteValue == nil ? "Unavailable" : "")

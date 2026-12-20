@@ -13,7 +13,7 @@ import SwiftUI
             artwork: MediaArtwork(service: space.service), layout: $space.layout,
             anchor: $space.libraryAnchor, focused: $focused, open: { _ in })
         }
-      }.tint(MusicUI.tint)
+      }.tint(AppColor.tint)
     }
   }
 
@@ -89,7 +89,7 @@ struct MediaPagedGrid: View {
           }
         }
         if case .loadMore(let next) = action {
-          MusicSkeleton().frame(height: 56).task(id: next) { await browser.more() }
+          Skeleton().frame(height: 56).task(id: next) { await browser.more() }
         }
       }
     }
@@ -97,7 +97,7 @@ struct MediaPagedGrid: View {
   }
 
   private func retry(_ message: String) -> some View {
-    RetryNotice(message: message) { Task { await browser.retry() } }.musicPagePadding()
+    RetryNotice(message: message) { Task { await browser.retry() } }.pagePadding()
   }
 }
 
@@ -129,7 +129,7 @@ struct MediaResultsView: View {
   var body: some View {
     ScrollView {
       if photoLibrary && space.photoTab == .folders {
-        FolderLinks(space: space, artwork: artwork).musicPagePadding()
+        FolderLinks(space: space, artwork: artwork).pagePadding()
       } else if showingIndex {
         MediaIndexView(space: space, request: request, artwork: artwork, search: discovering) { query in
           focused.wrappedValue = false
@@ -137,7 +137,7 @@ struct MediaResultsView: View {
         }
       } else {
         if page == .search, section == .photos, !request.text.isEmpty {
-          FolderLinks(space: space, artwork: artwork, search: request.text).musicPagePadding()
+          FolderLinks(space: space, artwork: artwork, search: request.text).pagePadding()
         }
         results
       }
@@ -184,11 +184,11 @@ struct MediaResultsView: View {
         MediaSearchField(
           title: "Search \(section.rawValue.lowercased())", text: $space.searchText,
           focused: focused
-        ).musicPagePadding()
+        ).pagePadding().padding(.top, AppSpacing.detail)
       }
       if !discovering { controls }
       if !showingIndex && (request.hasFacetFilters || changedOrder) { filterBar }
-    }.padding(.bottom, 8)
+    }.padding(.bottom, AppSpacing.compact)
       .sheet(isPresented: $showingOptions) {
         MediaSortSheet(
           space: space, request: request, reset: request.filtered || changedOrder ? { reset() } : nil)
@@ -196,7 +196,7 @@ struct MediaResultsView: View {
   }
 
   private var controls: some View {
-    HStack(spacing: 7) {
+    HStack(spacing: AppSpacing.compact) {
       if photoLibrary {
         LibraryCategoryTabs(
           choices: PhotoTab.allCases, selection: space.photoTab, idPrefix: "photo-tab-",
@@ -207,10 +207,10 @@ struct MediaResultsView: View {
         if page == .library {
           MediaLibraryName(space: space, title: "Library")
         } else {
-          Text("Results").font(.headline)
+          Text("Results").font(AppType.section)
         }
         if !showingIndex, browser.query == request, let total = browser.total, total > 0 {
-          Text(total.formatted()).font(.subheadline).changingCount(total).foregroundStyle(.secondary)
+          Text(total.formatted()).font(AppType.primary).changingCount(total).foregroundStyle(.secondary)
             .lineLimit(1)
         }
         Spacer(minLength: 0)
@@ -230,7 +230,7 @@ struct MediaResultsView: View {
             layout: $layout, section: section, allowsIndex: page == .library && !photoLibrary)
         }
       }
-    }.padding(.horizontal, 12).padding(.vertical, 4)
+    }.pagePadding().padding(.top, AppSpacing.detail)
   }
 
   private var filterBar: some View {
@@ -252,7 +252,7 @@ struct MediaResultsView: View {
           showingOptions = true
         }
       }
-    }.musicPagePadding()
+    }.pagePadding()
   }
 
   private func chip(
@@ -269,7 +269,7 @@ struct MediaResultsView: View {
 
   @ViewBuilder private var results: some View {
     if waiting {
-      MediaPlaceholders(section: section, page: page, layout: layout)
+      MediaGridPlaceholder(section: section, layout: layout)
     } else if browser.items.isEmpty && browser.phase == .ready {
       if request.filtered {
         ContentUnavailableView {
@@ -279,8 +279,8 @@ struct MediaResultsView: View {
         }
       } else if page == .search {
         if section == .photos {
-          Text("No matching photos or videos").font(.subheadline).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity).padding(.vertical, 24)
+          Text("No matching photos or videos").font(AppType.primary).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity).padding(.vertical, AppSpacing.section)
         } else {
           ContentUnavailableView.search(text: request.text)
         }
@@ -289,7 +289,7 @@ struct MediaResultsView: View {
       }
     } else {
       MediaPagedGrid(space: space, browser: browser, layout: layout, artwork: artwork, open: open)
-        .padding(.bottom, 16)
+        .padding(.bottom, AppSpacing.block)
     }
   }
 

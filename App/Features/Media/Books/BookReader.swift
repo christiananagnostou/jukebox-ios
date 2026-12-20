@@ -59,10 +59,10 @@ struct BookReader: View {
     Group {
       switch state {
       case .loading:
-        VStack(alignment: .leading, spacing: 16) {
-          MusicSkeleton().frame(width: 146, height: 26).padding(.bottom)
+        VStack(alignment: .leading, spacing: AppSpacing.block) {
+          Skeleton().frame(width: 146, height: 26).padding(.bottom)
           ForEach(0..<9) { line in
-            MusicSkeleton().frame(height: 12).padding(.trailing, line == 8 ? 90 : 0)
+            Skeleton().frame(height: 12).padding(.trailing, line == 8 ? 90 : 0)
           }
           Spacer()
         }.padding(30).accessibilityElement(children: .ignore).accessibilityLabel("Opening book")
@@ -93,7 +93,7 @@ struct BookReader: View {
                   }
                   .accessibilityLabel("Page").accessibilityValue(String(displayedPage + 1))
                 }
-              }.font(.subheadline).padding(.horizontal, 18).frame(height: 46)
+              }.font(AppType.primary).padding(.horizontal, 18).frame(height: 46)
                 .glassEffect().padding(.horizontal, 20)
             }
             .onChange(of: page) { _, _ in savePage(deferred: scene == .active) }
@@ -127,12 +127,12 @@ struct BookReader: View {
             )
           } actions: {
             ShareLink(item: copy.url) { Label("Open in…", systemImage: "square.and.arrow.up") }
-              .buttonStyle(.glassProminent).foregroundStyle(MusicUI.onTint)
+              .buttonStyle(.glassProminent).foregroundStyle(AppColor.onTint)
           }
         }
       }
     }
-    .background(MusicUI.canvas)
+    .background(AppColor.canvas)
     .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
     .task(id: attempt) {

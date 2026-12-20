@@ -27,17 +27,21 @@ extension JukeboxUITests {
       XCTAssertTrue(first.waitForExistence(timeout: 10))
       capture("library-populated-" + name, app: app, screen: true)
       let button = first.frame
+      XCTAssertEqual(visibleContent.minY, button.minY, accuracy: 1)
       if large {
-        XCTAssertEqual(visibleContent.minY, button.minY, accuracy: 1)
-        let columns = max(1, ((visibleContent.width + 12) / (button.width + 12)).rounded())
-        let lastRow = ceil(9 / columns) - 1
-        let lastCoverBottom = button.minY + lastRow * (button.height + 18) + button.width
-        let captionHeight: CGFloat = 8 + 12
-        XCTAssertEqual(visibleContent.maxY, lastCoverBottom + captionHeight, accuracy: 1)
+        let columns = max(1, Int((visibleContent.width / max(1, button.width)).rounded()))
+        let next = app.buttons["artist-fixture-artist-\(columns)"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        let secondRow = next.frame
+        XCTAssertEqual(button.minX, secondRow.minX, accuracy: 1)
+        XCTAssertEqual(button.width, secondRow.width, accuracy: 1)
+        let rowStep = secondRow.minY - button.minY
+        XCTAssertGreaterThan(rowStep, button.height)
+        let lastRow = CGFloat((9 - 1) / columns)
+        let lastCardBottom = button.maxY + lastRow * rowStep
+        XCTAssertEqual(visibleContent.maxY, lastCardBottom, accuracy: 1)
       } else {
-        let halfCover: CGFloat = 20
-        XCTAssertEqual(visibleContent.minY, button.midY - halfCover, accuracy: 1)
-        XCTAssertEqual(visibleContent.maxY, button.midY + 5 * button.height + halfCover, accuracy: 1)
+        XCTAssertEqual(visibleContent.maxY, button.maxY + 5 * button.height, accuracy: 1)
       }
       app.terminate()
     }
@@ -52,7 +56,7 @@ extension JukeboxUITests {
       XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), title)
       button.tap()
     }
-    tap("Open The quiet hours")
+    openDownloadFixtureAlbum(in: app)
     tap("song-actions-fixture-track-0")
     tap("Download song")
     app.tabBars.buttons["Library"].tap()
@@ -222,9 +226,9 @@ extension JukeboxUITests {
     let app = launchFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     XCTAssertFalse(app.navigationBars.staticTexts["Dashboard"].exists)
-    let heading = app.staticTexts["Discover"]
+    let heading = app.buttons["home-heading-discover"]
     let defaultHeadingHeight = heading.frame.height
-    XCTAssertLessThanOrEqual(defaultHeadingHeight, 24)
+    XCTAssertEqual(defaultHeadingHeight, 44, accuracy: 1)
     let library = app.buttons["music-library-picker"]
     XCTAssertTrue(
       app.descendants(matching: .any).matching(identifier: "music-library-picker").firstMatch.exists
@@ -240,9 +244,9 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
-    XCTAssertTrue(app.staticTexts["Discover"].waitForExistence(timeout: 3))
+    XCTAssertTrue(heading.waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["home-heading-favorites"].waitForExistence(timeout: 3))
-    XCTAssertTrue(app.staticTexts["Discover"].isHittable)
+    XCTAssertTrue(heading.isHittable)
     XCTAssertFalse(app.staticTexts["Recently added"].exists)
     capture("home-live-root", app: app)
     openSearch(app)
@@ -285,7 +289,8 @@ extension JukeboxUITests {
     ]
     app.launch()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    XCTAssertGreaterThan(app.staticTexts["Discover"].frame.height, defaultHeadingHeight * 1.5)
+    XCTAssertGreaterThanOrEqual(heading.frame.height, defaultHeadingHeight)
+    XCTAssertLessThanOrEqual(heading.frame.maxY, app.scrollViews["home-rail-discover"].frame.minY)
     capture("home-accessibility-growth", app: app)
     app.tabBars.buttons["Library"].tap()
     let categoryStrip = app.descendants(matching: .any).matching(

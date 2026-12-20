@@ -28,68 +28,52 @@ struct GameShelf: View {
         && (format == nil || format == $0.format)
     }
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 16) {
+      LazyVStack(alignment: .leading, spacing: 0) {
         if page == .home {
-          VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(MusicUI.tint)
-            Text(directory.title).font(.title2.bold())
-            if directory.url == nil {
-              Text("^[\(directory.games.count) game](inflect: true) · Catalog only")
-                .font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier(
-                  "games-count")
-              Text("Play on a streaming host with Moonlight. Disc images stay on the server.")
-                .font(.footnote).foregroundStyle(.secondary)
-            } else {
-              Text(
-                "^[\(directory.folders.count) folder](inflect: true) · ^[\(directory.games.count) file](inflect: true)"
-              )
-              .font(.subheadline).foregroundStyle(.secondary)
-            }
-          }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-              LinearGradient(
-                colors: [MusicUI.tint.opacity(0.18), MusicUI.panel],
-                startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 18))
+          GameCollectionHeader(directory: directory)
         }
         if !folders.isEmpty {
-          Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 220 : 150))]) {
+          ShelfTitle(title: "Folders", showsChevron: false)
+          LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 220 : 150), spacing: AppSpacing.compact)],
+            spacing: AppSpacing.compact
+          ) {
             ForEach(folders, id: \.self) { folder in
               NavigationLink {
                 Subfolder(url: folder)
               } label: {
                 Label(folder.lastPathComponent, systemImage: "folder.fill")
-                  .font(.subheadline.weight(.medium)).lineLimit(2)
-                  .padding(.horizontal, 14).frame(
+                  .font(AppType.control).lineLimit(2)
+                  .padding(.horizontal, AppSpacing.group).frame(
                     maxWidth: .infinity, minHeight: 56, alignment: .leading
                   )
-                  .background(MusicUI.panel, in: .rect(cornerRadius: 12))
+                  .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
               }.buttonStyle(.plain).accessibilityLabel(folder.lastPathComponent)
             }
-          }
+          }.padding(.bottom, AppSpacing.block)
         }
         if includeFolders {
           if index == nil {
-            MusicSkeleton.status("Searching subfolders")
+            Skeleton.status("Searching subfolders").padding(.bottom, AppSpacing.group)
           }
           if index?.incomplete == true {
             Text("Some folders couldn’t be searched. Open a smaller folder to see more.")
-              .font(.subheadline).foregroundStyle(.secondary)
+              .font(AppType.primary).foregroundStyle(.secondary).padding(.bottom, AppSpacing.group)
           }
         }
         if layout == .index {
           formats
         } else if !files.isEmpty {
-          if page == .home { Text("Games").font(.headline).accessibilityAddTraits(.isHeader) }
+          if page == .home { ShelfTitle(title: "Games", showsChevron: false) }
           if layout == .grid {
             LazyVGrid(
-              columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 220 : 148))],
-              spacing: 14
+              columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 220 : 148), spacing: AppSpacing.group)],
+              spacing: AppSpacing.group
             ) {
               ForEach(files) { file in game(file) }
             }
           } else {
-            ForEach(files) { file in game(file) }
+            ForEach(files) { file in game(file).padding(.bottom, AppSpacing.group) }
           }
         } else if folders.isEmpty, !includeFolders || index != nil {
           if term.isEmpty {
@@ -100,7 +84,7 @@ struct GameShelf: View {
             ContentUnavailableView.search(text: term)
           }
         }
-      }.musicPagePadding().padding(.vertical, 10)
+      }.pagePadding().padding(.top, page == .home ? AppSpacing.detail : 0)
     }
     .safeAreaInset(edge: .top, spacing: 0) { controls }
     .scrollDismissesKeyboard(.interactively)
@@ -113,16 +97,16 @@ struct GameShelf: View {
 
   @ViewBuilder private var controls: some View {
     if page == .search {
-      VStack(spacing: 8) {
+      VStack(spacing: AppSpacing.compact) {
         MediaSearchField(title: "Search games", text: $model.term, focused: focused)
         if !directory.folders.isEmpty {
-          Toggle("Include subfolders", isOn: $model.searchAll).font(.subheadline)
+          Toggle("Include subfolders", isOn: $model.searchAll).font(AppType.primary)
         }
-      }.musicPagePadding().padding(.bottom, 8)
+      }.pagePadding().padding(.top, AppSpacing.detail).padding(.bottom, AppSpacing.compact)
     } else if page == .library {
       VStack(spacing: 0) {
-        HStack(spacing: 7) {
-          Text(nested ? "Games" : directory.title).font(.headline).lineLimit(1)
+        HStack(spacing: AppSpacing.compact) {
+          Text(nested ? "Games" : directory.title).font(AppType.section).lineLimit(1)
           Spacer(minLength: 0)
           LibraryControlGroup {
             if layout != .index, canFilter {
@@ -139,15 +123,15 @@ struct GameShelf: View {
                   if $0 == .index { model.format = nil }
                 }), section: .games)
           }
-        }.padding(.horizontal, 12).padding(.vertical, 4)
+        }.pagePadding().padding(.top, AppSpacing.detail)
         if let format = model.format {
           LibraryFilterBar(reset: clearFormat) {
             LibraryFilterChip(
               title: format, label: "Format", identifier: "games-format-filter",
               edit: { showingFormats = true }, remove: clearFormat)
-          }.musicPagePadding()
+          }.pagePadding()
         }
-      }.padding(.bottom, 8)
+      }.padding(.bottom, AppSpacing.compact)
         .sheet(isPresented: $showingFormats) { formatSheet }
     }
   }
@@ -185,21 +169,22 @@ struct GameShelf: View {
         model.format = format
         model.layout = .list
       } label: {
-        HStack {
+        HStack(spacing: AppSpacing.group) {
           Image(systemName: "opticaldisc").font(.title)
-          VStack(alignment: .leading) {
-            Text(format).font(.headline)
-            Text("^[\(files.count) file](inflect: true)").font(.caption).foregroundStyle(.secondary)
+          VStack(alignment: .leading, spacing: AppSpacing.detail) {
+            Text(format).font(AppType.section)
+            Text("^[\(files.count) file](inflect: true)").font(AppType.secondary).foregroundStyle(.secondary)
           }
           Spacer()
           let size = files.reduce(0.0) { $0 + Double($1.bytes ?? 0) }
           if size > 0, size < Double(Int64.max) {
             Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
-              .font(.subheadline)
+              .font(AppType.primary)
           }
           Image(systemName: "chevron.forward").foregroundStyle(.secondary)
-        }.padding().background(MusicUI.panel, in: .rect(cornerRadius: 14))
+        }.padding(AppSpacing.block).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.album))
       }.buttonStyle(.plain).accessibilityIdentifier("games-format-" + format)
+        .padding(.bottom, AppSpacing.group)
     }
   }
 
@@ -207,8 +192,8 @@ struct GameShelf: View {
     let grid = layout == .grid
     let stack =
       grid
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-      : AnyLayout(HStackLayout(spacing: 14))
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.compact))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.group))
     return Button {
       focused.wrappedValue = false
       selection = file
@@ -216,26 +201,54 @@ struct GameShelf: View {
       stack {
         if layout != .wall {
           Image(systemName: "opticaldisc").font(grid ? .largeTitle : .title2).foregroundStyle(
-            MusicUI.tint
+            AppColor.tint
           )
           .frame(width: 48, height: 48)
-          .background(MusicUI.quiet, in: .rect(cornerRadius: 12))
+          .background(AppColor.quiet, in: .rect(cornerRadius: AppRadius.panel))
         }
-        VStack(alignment: .leading, spacing: 4) {
-          Text(file.title).font(.headline).lineLimit(type.isAccessibilitySize ? nil : grid ? 3 : 2)
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text(file.title).font(AppType.section).lineLimit(type.isAccessibilitySize ? nil : grid ? 3 : 2)
           if layout != .wall {
-            Text(file.summary).font(.subheadline).foregroundStyle(.secondary)
+            Text(file.summary).font(AppType.primary).foregroundStyle(.secondary)
           }
           if includeFolders, let url = file.url, url.deletingLastPathComponent() != directory.url {
             Text(url.deletingLastPathComponent().lastPathComponent)
-              .font(.caption).foregroundStyle(.secondary)
+              .font(AppType.secondary).foregroundStyle(.secondary)
           }
         }.frame(maxWidth: .infinity, alignment: .leading)
         if !grid { Image(systemName: "ellipsis").foregroundStyle(.secondary) }
-      }.padding(grid ? 14 : 0).frame(minHeight: 44)
-        .background(grid ? MusicUI.panel : .clear, in: .rect(cornerRadius: 16))
+      }.padding(grid ? AppSpacing.group : 0).frame(minHeight: AppSize.target)
+        .background(grid ? AppColor.panel : .clear, in: .rect(cornerRadius: 16))
         .contentShape(.rect)
     }.buttonStyle(.plain).accessibilityHint("Show game details")
       .accessibilityIdentifier(file.url == nil ? "server-" + file.id : "game-file")
+  }
+}
+
+struct GameCollectionHeader: View {
+  let directory: GameDirectory
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(AppColor.tint)
+      Text(directory.title).font(.title2.bold())
+      if directory.url == nil {
+        Text("^[\(directory.games.count) game](inflect: true) · Catalog only")
+          .font(AppType.primary).foregroundStyle(.secondary).accessibilityIdentifier(
+            "games-count")
+        Text("Play on a streaming host with Moonlight. Disc images stay on the server.")
+          .font(AppType.notice).foregroundStyle(.secondary)
+      } else {
+        Text(
+          "^[\(directory.folders.count) folder](inflect: true) · ^[\(directory.games.count) file](inflect: true)"
+        )
+        .font(AppType.primary).foregroundStyle(.secondary)
+      }
+    }.padding(AppSpacing.block).frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        LinearGradient(
+          colors: [AppColor.tint.opacity(0.18), AppColor.panel],
+          startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: AppRadius.feature))
+      .padding(.bottom, AppSpacing.block)
   }
 }

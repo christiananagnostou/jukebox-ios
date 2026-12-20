@@ -27,6 +27,37 @@ extension JukeboxUITests {
     pull(app.buttons["playlist-actions"], name: "playlist-detail")
   }
 
+  @MainActor func testFavoriteAlbumAppearsFirstOnHomeAndCanBeRemovedThere() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let favorites = app.scrollViews["home-rail-favorites"]
+    let target = favorites.buttons["Open The quiet hours"]
+    let original = favorites.buttons["Open A field guide to distant weather"]
+    XCTAssertTrue(original.waitForExistence(timeout: 8))
+    let leading = original.frame.minX
+    XCTAssertFalse(target.exists)
+    app.tabBars.buttons["Library"].tap()
+    let album = app.collectionViews["music-collection"].buttons["Open The quiet hours"]
+    XCTAssertTrue(album.waitForExistence(timeout: 8))
+    album.tap()
+    let heart = app.buttons["album-favorite"]
+    XCTAssertTrue(heart.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+    XCTAssertEqual(heart.label, "Add to favorites")
+    heart.tap()
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.tabBars.buttons["Home"].tap()
+    XCTAssertTrue(target.waitForExistence(timeout: 8))
+    XCTAssertTrue(target.isHittable)
+    XCTAssertEqual(target.frame.minX, leading, accuracy: 2)
+    capture("home-album-favorited", app: app)
+    target.tap()
+    XCTAssertTrue(heart.wait(for: \.label, toEqual: "Remove from favorites", timeout: 6))
+    heart.tap()
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(original.waitForExistence(timeout: 8))
+    XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(original.frame.minX, leading, accuracy: 2)
+  }
+
   @MainActor func testAlbumArtworkReturnsToShelfGridAndList() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let title = "A field guide to distant weather"

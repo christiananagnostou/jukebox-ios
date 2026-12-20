@@ -1020,12 +1020,7 @@ struct PlaybackClock: Sendable {
         }
         if reason == .unauthorized { Task(operation: self.authorizationLogoutOperation()) }
       },
-      favoriteChanged: { [weak self] in
-        guard let self, self.current?.id == occurrence, self.acceptsLibraryOwner(owner) else {
-          return
-        }
-        self.browser?.favoriteChanged(library: library)
-      })
+      favorite: browser?.favorite(for: entry.track, library: library))
   }
   func playbackOrigin(library: String?) -> PlaybackOrigin? {
     guard let library, !library.isEmpty, let owner = libraryOwner(library: library),

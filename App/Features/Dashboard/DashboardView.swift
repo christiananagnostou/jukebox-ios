@@ -271,15 +271,26 @@ struct DashboardView: View {
   @ViewBuilder private func rail<Item: Identifiable, Card: View>(
     section: HomeSection, items: [Item], error: String?, empty: String,
     current: @escaping () -> Bool, @ViewBuilder card: @escaping (Item) -> Card
-  ) -> some View {
+  ) -> some View where Item.ID == String {
     if let error {
       RetryNotice(message: error) { if current() { load(section, force: true) } }.musicPagePadding()
     }
     if !items.isEmpty {
       MusicCardShelf {
-        ForEach(items) { item in card(item).frame(width: section.cardWidth) }
+        ForEach(items) { item in
+          let tile = card(item).frame(width: section.cardWidth)
+          if section == .favorites, item.id == items.last?.id {
+            tile.task(id: browser.nextFavoriteOffset) {
+              if current(), !Task.isCancelled { browser.moreFavorites(after: item.id) }
+            }
+          } else {
+            tile
+          }
+        }
       }
-      .modifier(HomeScrollRestoration(positions: positions, section: section, isCurrent: current))
+      .modifier(HomeScrollRestoration(
+        positions: positions, section: section, isCurrent: current,
+        favoriteAddition: section == .favorites ? browser.favoriteAddition : nil))
       .accessibilityIdentifier("home-rail-" + section.rawValue)
     } else if error == nil {
       note(empty)

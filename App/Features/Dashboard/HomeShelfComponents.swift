@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor final class HomeScrollPositions {
   var offsets: [HomeSection?: CGFloat] = [:]
   var permitsColdReveal = true
+  var lastFavoriteAddition: UUID?
   private var arrivalGroup: ContinuousClock.Instant?
   private var groupIndex = 0
 
@@ -22,12 +23,22 @@ struct HomeScrollRestoration: ViewModifier {
   let positions: HomeScrollPositions
   let section: HomeSection?
   let isCurrent: () -> Bool
+  var favoriteAddition: UUID?
   @State private var position = ScrollPosition()
 
   func body(content: Content) -> some View {
     content.scrollPosition($position)
+      .onChange(of: favoriteAddition, initial: true) {
+        if let favoriteAddition, positions.lastFavoriteAddition != favoriteAddition {
+          positions.lastFavoriteAddition = favoriteAddition
+          positions.offsets[.favorites] = 0
+          position.scrollTo(x: 0)
+        }
+      }
       .onAppear {
-        if let distance = positions.offsets[section], distance > 0 {
+        if let distance = positions.offsets[section], distance > 0,
+          favoriteAddition == nil || positions.lastFavoriteAddition == favoriteAddition
+        {
           if section == nil {
             position.scrollTo(y: distance)
           } else {

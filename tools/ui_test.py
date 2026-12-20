@@ -30,6 +30,7 @@ OPENING = (
     "testArtistPortraitGlassEdgesAndAlbumBack",
     "testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets",
     "testHomeOpensPlaylistArtistAndPagedGenreAlbums",
+    "testFavoriteAlbumAppearsFirstOnHomeAndCanBeRemovedThere",
 )
 BROWSE = (
     "testAlbumArtworkReturnsToShelfGridAndList",

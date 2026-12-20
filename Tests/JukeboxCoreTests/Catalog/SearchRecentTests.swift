@@ -9,6 +9,10 @@ private actor RecentCatalog: MusicCatalogServing {
   private var held: [MusicItem] = []
   private(set) var queries: [CatalogQuery] = []
   private(set) var artistIDs: [String] = []
+  private var artistError: (any Error)?
+  private var artistGate: ControlledSleep?
+  func failNextArtist(_ error: any Error) { artistError = error }
+  func holdArtists(_ gate: ControlledSleep) { artistGate = gate }
   var waiting: Bool { waiter != nil }
   func holdNextIDs() { hold = true }
   func release() {
@@ -33,6 +37,11 @@ private actor RecentCatalog: MusicCatalogServing {
   }
   func artistDetail(library: String, artist: MusicItem) async throws -> MusicItem {
     artistIDs.append(artist.id)
+    if let artistError {
+      self.artistError = nil
+      throw artistError
+    }
+    await artistGate?.hold()
     return try await fixture.artistDetail(library: library, artist: artist)
   }
   func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
@@ -286,6 +295,8 @@ private actor RecentArtistHTTP: HTTPTransport {
     let task = try XCTUnwrap(search.loadSearchRecents())
     await task.value
     XCTAssertFalse(search.searchRecentsLoading)
+    XCTAssertFalse(search.searchRecentsNeedRetry)
+    XCTAssertNil(search.loadSearchRecents(), "A deleted artist is not a temporary failure")
     XCTAssertEqual(search.searchRecents.map(\.id), ["artist-99"])
     XCTAssertEqual(search.searchRecents.first?.title, "Beyond first forty")
     XCTAssertEqual(search.searchRecents.first?.imageID, "artist-99")
@@ -302,6 +313,132 @@ private actor RecentArtistHTTP: HTTPTransport {
     XCTAssertEqual(ownReads, ["artist-99"])
     parent.retire()
   }
+  func testRecentArtistTimeoutRetriesOnlyTheFailedLookupAndPreservesOrder() async throws {
+    let api = RecentCatalog()
+    let parent = MusicBrowser(service: api)
+    await parent.start()
+    let artist = CatalogFixtures.artist(0)
+    let album = CatalogFixtures.album(0)
+    var reads = 0
+    parent.readSearchHistory = { library in
+      reads += 1
+      return [
+        RecentSearchIdentity(library: library, category: .artists, id: artist.id)!,
+        RecentSearchIdentity(library: library, category: .albums, id: album.id)!,
+      ]
+    }
+    let search = try XCTUnwrap(parent.searchBrowser())
+    await api.failNextArtist(URLError(.timedOut))
+    let first = try XCTUnwrap(search.loadSearchRecents())
+    await first.value
+    XCTAssertEqual(search.searchRecents.map(\.id), [album.id])
+    XCTAssertTrue(search.searchRecentsNeedRetry)
+    search.selectSearchCategory(.albums)
+    XCTAssertFalse(search.searchRecentsNeedRetry)
+    search.selectSearchCategory(.artists)
+    XCTAssertTrue(search.searchRecentsNeedRetry)
+    let retry = try XCTUnwrap(search.loadSearchRecents())
+    XCTAssertNil(search.loadSearchRecents())
+    XCTAssertTrue(search.searchRecentsNeedRetry, "The retry row stays in place during the request")
+    await retry.value
+    search.selectSearchCategory(nil)
+    XCTAssertEqual(search.searchRecents.map(\.id), [artist.id, album.id])
+    XCTAssertFalse(search.searchRecentsNeedRetry)
+    XCTAssertNil(search.loadSearchRecents())
+    let artistIDs = await api.artistIDs
+    let hydrated = await api.queries.filter { !$0.ids.isEmpty }
+    XCTAssertEqual(artistIDs, [artist.id, artist.id])
+    XCTAssertEqual(hydrated.map(\.ids), [[album.id]])
+    XCTAssertEqual(reads, 1)
+  }
+
+  func testChoosingAnotherRecentDuringRetryKeepsTheFailedArtistAvailable() async throws {
+    let api = RecentCatalog()
+    let parent = MusicBrowser(service: api)
+    await parent.start()
+    parent.readSearchHistory = { library in
+      [
+        RecentSearchIdentity(library: library, category: .artists, id: "fixture-artist-0")!,
+        RecentSearchIdentity(library: library, category: .albums, id: CatalogFixtures.album(0).id)!,
+      ]
+    }
+    let search = try XCTUnwrap(parent.searchBrowser())
+    await api.failNextArtist(ClientError.unavailable)
+    let first = try XCTUnwrap(search.loadSearchRecents())
+    await first.value
+    let album = try XCTUnwrap(search.searchRecents.first)
+    let pending = try XCTUnwrap(search.loadSearchRecents())
+    XCTAssertTrue(search.performSearchAction(
+      scope: search.scope, library: search.authorizedLibrary, query: "", item: album) {})
+    await pending.value
+    XCTAssertTrue(search.searchRecentsNeedRetry)
+    let retry = try XCTUnwrap(search.loadSearchRecents())
+    await retry.value
+    XCTAssertEqual(search.searchRecents.map(\.id), [album.id, "fixture-artist-0"])
+    XCTAssertFalse(search.searchRecentsNeedRetry)
+  }
+
+  func testRecentArtistRetryCannotPublishAfterAccountChange() async throws {
+    let (storage, _, driver) = memoryStoreContext()
+    let api = RecentCatalog()
+    let server = try ServerAddress("https://invented.invalid")
+    let firstAccount = Connection(server: server, userID: "first", username: "First")
+    let secondAccount = Connection(server: server, userID: "second", username: "Second")
+    let store = PlayerStore(
+      storage: storage, vault: ImmediateVault(), driver: driver, deviceID: "test",
+      factory: { _, _ in api })
+    await store.activate(firstAccount)
+    let parent = try XCTUnwrap(store.browser)
+    await parent.start()
+    parent.readSearchHistory = { library in
+      [RecentSearchIdentity(library: library, category: .artists, id: "fixture-artist-0")!]
+    }
+    let search = try XCTUnwrap(parent.searchBrowser())
+    await api.failNextArtist(ClientError.unavailable)
+    let first = try XCTUnwrap(search.loadSearchRecents())
+    await first.value
+    XCTAssertTrue(search.searchRecentsNeedRetry)
+    let gate = ControlledSleep()
+    addTeardownBlock { await gate.releaseAll() }
+    await api.holdArtists(gate)
+    let retry = try XCTUnwrap(search.loadSearchRecents())
+    try await settle { await gate.calls == 1 }
+    await store.activate(secondAccount)
+    await gate.release(1)
+    await retry.value
+    XCTAssertEqual(store.active?.id, secondAccount.id)
+    XCTAssertFalse(search.metadataIsCurrent)
+    XCTAssertFalse(search.searchRecentsNeedRetry)
+    XCTAssertTrue(search.searchRecents.isEmpty)
+    XCTAssertNil(search.loadSearchRecents())
+    let current = try XCTUnwrap(store.browser)
+    await current.start()
+    let fresh = try XCTUnwrap(current.searchBrowser())
+    let read = try XCTUnwrap(fresh.loadSearchRecents())
+    await read.value
+    XCTAssertTrue(fresh.searchRecents.isEmpty)
+    await store.logout()
+  }
+
+  func testExpiredRecentArtistAuthorizationRetiresTheAccountInsteadOfRetrying() async throws {
+    let api = RecentCatalog()
+    let parent = MusicBrowser(service: api)
+    await parent.start()
+    var rejection: ClientError?
+    parent.authorizationFailed = { rejection = $0 }
+    parent.readSearchHistory = { library in
+      [RecentSearchIdentity(library: library, category: .artists, id: "fixture-artist-0")!]
+    }
+    let search = try XCTUnwrap(parent.searchBrowser())
+    await api.failNextArtist(ClientError.unauthorized)
+    let task = try XCTUnwrap(search.loadSearchRecents())
+    await task.value
+    XCTAssertEqual(rejection, .unauthorized)
+    XCTAssertNil(parent.authorizedLibrary)
+    XCTAssertFalse(search.searchRecentsNeedRetry)
+    XCTAssertNil(search.loadSearchRecents())
+  }
+
   func testRecentsPublishInSavedOrderOnlyAfterTheSlowCategoryFinishes() async throws {
     let api = RecentCatalog()
     let parent = MusicBrowser(service: api)

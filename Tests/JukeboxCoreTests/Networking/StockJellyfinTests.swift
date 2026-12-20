@@ -79,6 +79,20 @@
       _ = try await libraryID(client)
     }
 
+    func testStockLRCWithBothOffsetSignsFollowsReturnedStarts() async throws {
+      let (client, _) = try await signedIn()
+      let library = try await libraryID(client)
+      let songs = try await client.catalog(CatalogQuery(library: library, category: .songs))
+      for title in ["First", "Second"] {
+        let track = try XCTUnwrap(songs.first { $0.title == title })
+        let sheet = try await client.lyrics(library: library, track: track, isCurrent: { true })
+        let lyrics = try XCTUnwrap(sheet)
+        XCTAssertEqual(lyrics.lines.map(\.seconds), [2, 4], title)
+        XCTAssertEqual(lyrics.activeLine(at: 4)?.text, "Second step", title)
+        XCTAssertEqual(lyrics.activeLine(at: 3.999)?.text, "First step", title)
+      }
+    }
+
     func testCopyPreservesRepeatsOrderAndPrivacy() async throws {
       let (client, _) = try await signedIn()
       let library = try await libraryID(client)

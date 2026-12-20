@@ -425,7 +425,7 @@ extension JukeboxUITests {
       app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       let headings = ["recent", "favorites", "playlists"].map { app.buttons["home-heading-" + $0] }
-      let before = try headings.map { try loadingFrame($0, timeout: 5) }
+      let before = try headings.map { try visibleFrame($0, timeout: 5) }
       XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
       capture(large ? "dashboard-loading-accessibility" : "dashboard-loading", app: app)
       XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))

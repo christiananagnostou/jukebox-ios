@@ -70,12 +70,14 @@ extension JukeboxUITests {
     tap("player-next")
     XCTAssertTrue(app.staticTexts["First light"].firstMatch.waitForExistence(timeout: 5))
     tap("player-toggle")
+    XCTAssertTrue(app.buttons["player-toggle"].firstMatch.wait(for: \.label, toEqual: "Play", timeout: 5))
     let slider = app.sliders["Playback position"]
     slider.adjust(toNormalizedSliderPosition: 0.5)
     let midpoint = NSPredicate(format: "label IN %@", ["0:08", "0:09", "0:10"])
-    XCTAssertEqual(
-      XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: midpoint, object: elapsed)], timeout: 5),
-      .completed)
+    XCTAssertTrue(
+      midpoint.evaluate(with: elapsed) || XCTWaiter.wait(
+        for: [XCTNSPredicateExpectation(predicate: midpoint, object: elapsed)], timeout: 5) == .completed,
+      "After seeking a paused download, the clock showed \(elapsed.label)")
     capture("downloads-now-playing", app: app, screen: true)
     app.terminate()
     app.launch()
@@ -222,7 +224,7 @@ extension JukeboxUITests {
     XCTAssertTrue(playlist.waitForExistence(timeout: 12))
     playlist.tap()
     let loading = app.descendants(matching: .any)["playlist-detail-loading"].firstMatch
-    let reserved = try loadingFrame(loading, timeout: 3)
+    let reserved = try visibleFrame(loading, timeout: 3)
     let menu = app.buttons["playlist-actions"]
     let menuFrame = menu.frame
     capture("playlist-songs-loading", app: app)

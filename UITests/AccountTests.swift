@@ -40,15 +40,15 @@ extension JukeboxUITests {
 
   @MainActor private func pairDesktop(in app: XCUIApplication) {
     openAccountAction("Playback devices", in: app)
-    let scan = app.buttons["desktop-scan"]
-    let connect = app.buttons["desktop-pair"]
+    let scan = app.buttons["desktop-scan"].firstMatch
+    let connect = app.buttons["desktop-pair"].firstMatch
     XCTAssertTrue(scan.waitForExistence(timeout: 6))
     XCTAssertFalse(connect.exists)
     XCTAssertFalse(app.secureTextFields["desktop-invitation"].exists)
     XCTAssertGreaterThanOrEqual(scan.frame.height, 44)
     capture("Pair a Mac — scan or paste", app: app)
     scan.tap()
-    let host = app.staticTexts["desktop-host"]
+    let host = app.staticTexts["desktop-host"].firstMatch
     XCTAssertTrue(host.waitForExistence(timeout: 6))
     XCTAssertEqual(host.label, "example.test:8443")
     XCTAssertFalse(app.keyboards.firstMatch.exists)
@@ -496,7 +496,7 @@ extension JukeboxUITests {
     app.launch()
     defer { app.terminate() }
     let opening = app.descendants(matching: .any).matching(identifier: "account-opening").firstMatch
-    let reserved = try loadingFrame(opening, timeout: 4)
+    let reserved = try visibleFrame(opening, timeout: 4)
     XCTAssertGreaterThan(reserved.height, app.frame.height * 0.70)
     capture("account-opening", app: app)
     XCTAssertFalse(app.textFields["sign-in-server"].exists)

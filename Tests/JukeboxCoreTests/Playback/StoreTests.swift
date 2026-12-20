@@ -2584,8 +2584,19 @@ extension StoreTests {
 
 extension StoreTests {
   func testAlbumQueueEditRejectsLateRetiredSuccessorNegotiation() async throws {
+    for oldFirst in [true, false] {
+      try await checkRetiredSuccessor(oldFirst: oldFirst)
+    }
+  }
+
+  private func checkRetiredSuccessor(oldFirst: Bool) async throws {
     let api = LookaheadCatalog()
     await api.block(2)
+    await api.block(3)
+    addTeardownBlock {
+      await api.release(2)
+      await api.release(3)
+    }
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     let selection = try await acceptedAlbumSelection(store)
@@ -2593,18 +2604,24 @@ extension StoreTests {
     try await wait { await api.requests.count == 2 }
     let incumbent = try XCTUnwrap(store.current?.id)
     let retiredFuture = store.queue.entries[1].id
+    let retired = store.deferredPlaybackSettlementForCheck()
     let added = try XCTUnwrap(
       store.playbackSelection([selection.items[2], selection.items[2]], library: "fixture-music"))
     store.enqueueSelection(added, next: true)
     let next = store.queue.entries[1].id
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
+    try await wait { await api.requests.count == 3 }
+    let replacement = store.deferredPlaybackSettlementForCheck()
+    for response in oldFirst ? [2, 3] : [3, 2] {
+      await api.release(response)
+      if response == 2 {
+        await retired()
+      } else {
+        await replacement()
+        XCTAssertTrue(driver.hasPrepared(next))
+      }
+      XCTAssertFalse(driver.prepared.contains(retiredFuture))
     }
-    await api.release(2)
-    try await Task.sleep(for: .milliseconds(20))
     XCTAssertEqual(driver.appended, [next])
-    XCTAssertFalse(driver.prepared.contains(retiredFuture))
     XCTAssertEqual(store.current?.id, incumbent)
     XCTAssertEqual(driver.starts, 1)
     driver.advance()

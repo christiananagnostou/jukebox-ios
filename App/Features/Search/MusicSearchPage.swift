@@ -3,28 +3,43 @@ import UIKit
 
 #if DEBUG
   #Preview("Music Search — North Window across categories") {
-    @Previewable @State var store = PlayerStore(
+    MusicSearchPreview(historyUnavailable: false)
+  }
+  #Preview("Music Search — recent artist unavailable") {
+    MusicSearchPreview(historyUnavailable: true)
+  }
+  struct MusicSearchPreview: View {
+    let historyUnavailable: Bool
+    @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
-    @Previewable @State var search: MusicBrowser?
-    @Previewable @FocusState var focused: Bool
-    @Previewable @State var positions = SearchResultPositions()
-    NavigationStack {
-      GeometryReader { canvas in
-        if let search {
-          MusicSearchPage(
-            store: store, model: search, open: { _, _, _ in }, focused: $focused,
-            canvas: canvas.frame(in: .global), positions: positions, isCurrent: { true })
+    @State private var search: MusicBrowser?
+    @FocusState private var focused: Bool
+    @State private var positions = SearchResultPositions()
+    var body: some View {
+      NavigationStack {
+        GeometryReader { canvas in
+          if let search {
+            MusicSearchPage(
+              store: store, model: search, open: { _, _, _ in }, focused: $focused,
+              canvas: canvas.frame(in: .global), positions: positions, isCurrent: { true })
+          }
+        }
+      }.tint(AppColor.tint).task {
+        await store.enterFixture(
+          service: FixtureCatalog(
+            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+            catalogFailure: historyUnavailable ? .unavailable : nil, singleLibrary: true))
+        await store.browser?.loadLibraries()
+        search = store.browser?.searchBrowser()
+        if historyUnavailable {
+          search?.readSearchHistory = { library in
+            [RecentSearchIdentity(library: library, category: .artists, id: "fixture-artist-0")!]
+          }
+        } else {
+          search?.updateSearchText("North Window")
         }
       }
-    }.tint(AppColor.tint).task {
-      await store.enterFixture(
-        service: FixtureCatalog(
-          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-          singleLibrary: true))
-      await store.browser?.loadLibraries()
-      search = store.browser?.searchBrowser()
-      search?.updateSearchText("North Window")
     }
   }
 #endif
@@ -190,7 +205,8 @@ struct MusicSearchPage: View {
     -> some View
   {
     let items = model.searchRecents
-    if !items.isEmpty {
+    let needsRetry = model.searchRecentsNeedRetry
+    if !items.isEmpty || needsRetry {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         ShelfTitle(title: "Recent searches", showsChevron: false)
           .accessibilityIdentifier("search-recents")
@@ -211,6 +227,11 @@ struct MusicSearchPage: View {
               .accessibilityLabel("Remove \(item.title) from recent searches")
               .accessibilityIdentifier("remove-search-recent-" + item.id)
           }.accessibilityElement(children: .contain)
+        }
+        if needsRetry {
+          RetryNotice(message: "Some recent searches couldn’t load.") {
+            if current() { model.loadSearchRecents() }
+          }.disabled(model.searchRecentsLoading)
         }
       }
     } else if model.searchRecentsLoading {

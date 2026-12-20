@@ -165,6 +165,10 @@ def smoke(args, work):
         "-threads", "1", str(album / "First.flac"),
     ], check=True)
     shutil.copyfile(FIXTURES / "bridge.mp3", album / "Second.mp3")
+    for name, offset in (("First", "+500"), ("Second", "-500")):
+        (album / f"{name}.lrc").write_text(
+            f"[offset:{offset}]\n[00:02.00]First step\n[00:04.00]Second step\n", encoding="utf-8"
+        )
     subprocess.run([
         str(args.ffmpeg), "-nostdin", "-loglevel", "error", "-filter_threads", "1",
         "-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono", "-t", "1200",

@@ -62,6 +62,23 @@ enum DesktopPlayback: Decodable, Equatable, Sendable {
     let current: Entry
     let upNext: [Entry]
     let hasMore: Bool
+
+    var queue: Queue {
+      Queue(id: .init(session: sessionId, revision: revision, current: current.id),
+        current: current, upNext: upNext, hasMore: hasMore)
+    }
+  }
+
+  struct Queue: Equatable, Identifiable, Sendable {
+    struct ID: Hashable, Sendable {
+      let session: String
+      let revision: Int
+      let current: String
+    }
+    let id: ID
+    let current: Entry
+    let upNext: [Entry]
+    let hasMore: Bool
   }
 
   struct Entry: Decodable, Equatable, Sendable, Identifiable {
@@ -118,7 +135,7 @@ enum DesktopPlayback: Decodable, Equatable, Sendable {
   }
 }
 
-struct DesktopPairing: Codable, Sendable {
+struct DesktopPairing: Codable, Equatable, Sendable {
   let origin: URL
   let deviceName: String
   let account: SharingAccount?

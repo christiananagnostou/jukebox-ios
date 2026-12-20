@@ -155,6 +155,7 @@ struct DesktopTransfer: Sendable {
 
   func commit(_ prepared: TransferReceipt, positionMs: Int?) async throws -> TransferReceipt {
     struct Commit: Encodable { let requestId: String; let positionMs: Int? }
+    try Task.checkCancellation()
     guard (request.direction == .toDesktop) == (positionMs != nil) else { throw ClientError.invalidResponse }
     let body = try JSONEncoder().encode(Commit(requestId: request.requestId, positionMs: positionMs))
     func check(_ data: Data) throws -> TransferReceipt {
@@ -170,6 +171,7 @@ struct DesktopTransfer: Sendable {
     } catch let error as TransferError { throw error }
     catch {}
     for attempt in 0..<3 {
+      try Task.checkCancellation()
       if attempt > 0 { try await Task.sleep(for: .milliseconds(250)) }
       do {
         let receipt = try check(await client.send("GET", "transfer/" + request.requestId, pairing: pairing))

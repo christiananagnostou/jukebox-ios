@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable final class DesktopPlayer {
   var output = PlaybackOutput.phone
   private(set) var current: QueueEntry?
-  private(set) var session: DesktopPlayback.Session?
+  private(set) var queue: DesktopPlayback.Queue?
   private(set) var playing = false
   private var sampledAt = ContinuousClock.now
   private var seconds = 0.0
@@ -26,11 +26,11 @@ import Observation
     playing = false
   }
 
-  func clear() {
+  func clear(output: PlaybackOutput = .phone) {
     artwork?.cancel()
     artwork = nil
-    output = .phone
-    session = nil
+    self.output = output
+    queue = nil
     current = nil
     playing = false
     seconds = 0
@@ -38,17 +38,18 @@ import Observation
 
   func accept(_ playback: DesktopPlayback, access: TransferAccess, catalog: any TransferCatalog) throws {
     guard case .active(let next) = playback else {
-      let selected = output
-      clear()
-      output = selected
+      clear(output: output)
       return
     }
     guard let song = access.song(next.current) else { throw TransferError.unavailable }
-    let changed = session?.sessionId != next.sessionId || session?.current != next.current
+    for entry in next.upNext {
+      if case .jellyfin = entry.source, access.song(entry) == nil { throw TransferError.account }
+    }
+    let changed = queue?.id.session != next.sessionId || queue?.current != next.current
     playing = next.status == .playing
     seconds = Double(next.positionMs) / 1000
     sampledAt = .now
-    session = next
+    queue = next.queue
     guard changed else { return }
     artwork?.cancel()
     let row = next.current
@@ -73,16 +74,16 @@ extension PlayerStore {
   var outputPosition: Double { macSelected ? desktop?.remote.position ?? 0 : playbackPosition }
   var outputDuration: Double? { macSelected ? desktop?.remote.duration : playbackDuration }
   var outputSeekLimit: Double { macSelected ? max(1, outputDuration ?? 0) : seekUpperBound }
-  var outputBusy: Bool { desktop?.move.busy == true || (macSelected && desktop?.commandBusy == true) }
+  var outputBusy: Bool { desktop?.busy == true }
   var outputName: String { desktop?.deviceName ?? "Mac" }
 
   func toggleOutput() {
-    if macSelected { desktop?.send(outputRequested ? .pause : .play, player: self) }
+    if macSelected { desktop?.send(.transport(outputRequested ? .pause : .play), player: self) }
     else { toggle() }
   }
 
   func advanceOutput(forward: Bool) {
-    if macSelected { desktop?.send(forward ? .next : .previous, player: self) }
+    if macSelected { desktop?.send(.transport(forward ? .next : .previous), player: self) }
     else if forward { next() }
     else { previous() }
   }
@@ -91,7 +92,7 @@ extension PlayerStore {
     guard outputEntry?.id == occurrence, position.isFinite else { return }
     if macSelected {
       guard position >= 0, position < Double(Int.max / 1000) else { return }
-      desktop?.send(.seek, player: self, positionMs: Int((min(position, outputSeekLimit) * 1000).rounded()))
+      desktop?.send(.seek(Int((min(position, outputSeekLimit) * 1000).rounded())), player: self)
     } else {
       seek(position, occurrence: occurrence)
     }

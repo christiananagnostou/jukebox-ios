@@ -121,6 +121,25 @@ final class APITests: XCTestCase, StoreTestSupport {
     }
   }
   @MainActor
+  func testResolvedRepeatsDoNotRequireSearchingUnrelatedLibraries() async throws {
+    let roots = ["first", "second", "third"].map {
+      ["CollectionType": "music", "Type": "CollectionFolder", "Id": $0, "Name": $0]
+    }
+    let http = ScriptedHTTP([
+      (200, ["Items": roots]),
+      (200, ["Items": [["Id": "a", "Name": "Same song", "Type": "Audio"]]]),
+      (403, [:])
+    ])
+    let client = try JellyfinClient(
+      connection: Connection(server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
+      token: "invented", deviceID: "test", transport: http)
+    let songs = try await client.resolveQueue(ids: ["a", "a"])
+    XCTAssertEqual(songs.map(\.libraryID), ["first", "first"])
+    XCTAssertNotEqual(songs.first?.id, songs.last?.id)
+    let paths = await http.paths
+    XCTAssertEqual(paths.filter { $0.hasSuffix("/Items") }.count, 1)
+  }
+  @MainActor
   func testPausedValidationRetainsAllRootGlobalPoolAndBatchBounds() async throws {
     let ids = (0..<205).map { "restore-\($0)" }
     let roots = HTTPReply(

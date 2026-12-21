@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 @MainActor @Observable final class ArtworkCache {
-  struct Key: Hashable {
+  struct Key: Hashable, Sendable {
     let library: String?
     let image: String
     let tag: String?
@@ -13,6 +13,17 @@ import Observation
     let tone: ArtworkTone?
   }
 
+  @MainActor final class Display {
+    fileprivate var artwork: Artwork?
+    var data: Data? { artwork?.data }
+  }
+
+  private struct Visible {
+    weak var display: Display?
+  }
+
+  @ObservationIgnored private var visible: [Key: Visible] = [:]
+  @ObservationIgnored private var nextSweep = 64
   @ObservationIgnored private var values: [Key: Artwork] = [:]
   @ObservationIgnored private var order: [Key] = []
   @ObservationIgnored private(set) var byteCount = 0
@@ -24,36 +35,61 @@ import Observation
     self.byteLimit = byteLimit
   }
 
-  private(set) subscript(key: Key) -> Artwork? {
-    get {
-      access(keyPath: \.[key])
-      return values[key]
+  func display(_ key: Key) -> Display {
+    if let existing = visible[key]?.display { return existing }
+    if visible.count >= nextSweep {
+      visible = visible.filter { $0.value.display != nil }
+      nextSweep = visible.count + 64
     }
-    set {
-      withMutation(keyPath: \.[key]) {
-        if let previous = values[key] {
-          byteCount -= previous.data.count
-          order.removeAll { $0 == key }
-        }
-        values[key] = newValue
-        if let newValue {
-          byteCount += newValue.data.count
-          order.append(key)
-        }
-      }
+    let display = Display()
+    display.artwork = values[key]
+    visible[key] = Visible(display: display)
+    return display
+  }
+
+  subscript(key: Key) -> Artwork? {
+    access(keyPath: \.[key])
+    return values[key] ?? visible[key]?.display?.artwork
+  }
+
+  func nowPlaying(_ key: Key) -> Data? {
+    guard let artwork = self[key] else { return nil }
+    if values[key] == nil { insert(artwork, for: key, keeping: key) }
+    return artwork.data
+  }
+
+  private func discard(_ key: Key) {
+    if let previous = values.removeValue(forKey: key) {
+      byteCount -= previous.data.count
+      order.removeAll { $0 == key }
     }
   }
 
   func insert(_ value: Artwork, for key: Key, keeping current: Key?) {
     guard value.data.count <= byteLimit, countLimit > 0 else { return }
-    self[key] = value
+    withMutation(keyPath: \.[key]) {
+      discard(key)
+      values[key] = value
+      visible[key]?.display?.artwork = value
+      byteCount += value.data.count
+      order.append(key)
+    }
     while order.count > countLimit || byteCount > byteLimit {
       guard let oldest = order.first(where: { $0 != current }) else { break }
-      self[oldest] = nil
+      if visible[oldest]?.display != nil {
+        discard(oldest)
+      } else {
+        withMutation(keyPath: \.[oldest]) { discard(oldest) }
+      }
     }
   }
 
   func removeAll(where shouldRemove: (Key) -> Bool = { _ in true }) {
-    for key in order where shouldRemove(key) { self[key] = nil }
+    for key in Set(order).union(visible.keys) where shouldRemove(key) {
+      withMutation(keyPath: \.[key]) {
+        discard(key)
+        visible.removeValue(forKey: key)?.display?.artwork = nil
+      }
+    }
   }
 }

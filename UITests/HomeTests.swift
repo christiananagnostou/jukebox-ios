@@ -143,6 +143,41 @@ extension JukeboxUITests {
   @MainActor func testHomeShelfRefreshAndLibraryShortcut() throws {
     let app = launchPlaybackFixture()
     let home = app.scrollViews["home-scroll"]
+    func pull(_ rail: XCUIElement, to x: CGFloat = 0.12) {
+      let start = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5))
+      start.press(
+        forDuration: 0.1, thenDragTo: rail.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)),
+        withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    func checkRefresh(_ rail: XCUIElement, card: XCUIElement, name: String) {
+      XCTAssertTrue(card.isHittable)
+      let position = card.frame
+      let height = rail.frame.height
+      pull(rail)
+      XCTAssertTrue(hasValue("Refreshed", in: rail))
+      XCTAssertEqual(card.frame.minY, position.minY, accuracy: 2)
+      XCTAssertEqual(card.frame.minX, position.minX, accuracy: 2)
+      XCTAssertEqual(rail.frame.height, height, accuracy: 1)
+      XCTAssertTrue(app.tabBars.buttons["Home"].isSelected)
+      capture("home-" + name + "-refreshed", app: app)
+    }
+
+    let favorites = home.scrollViews["home-rail-favorites"]
+    let first = favorites.buttons["Open A field guide to distant weather"]
+    XCTAssertTrue(first.waitForExistence(timeout: 8))
+    let end = favorites.frame.maxX - (first.frame.minX - favorites.frame.minX)
+    let last = favorites.buttons["home-song-fixture-album-17-track-0"]
+    for _ in 0..<5 {
+      if last.exists, abs(last.frame.maxX - end) < 2 { break }
+      pull(favorites)
+    }
+    XCTAssertEqual(last.frame.maxX, end, accuracy: 2)
+    checkRefresh(favorites, card: last, name: "favorites")
+    let lists = home.scrollViews["home-rail-playlists"]
+    let rotation = lists.buttons["Open playlist Morning rotation"]
+    revealInBrowse(rotation, app: app)
+    checkRefresh(lists, card: rotation, name: "playlists")
+
     let playlists = home.buttons["home-heading-playlists"]
     XCTAssertTrue(playlists.waitForExistence(timeout: 8))
     revealInBrowse(playlists, app: app)
@@ -164,21 +199,9 @@ extension JukeboxUITests {
     let rail = home.scrollViews["home-rail-genres"]
     let card = rail.buttons["Open genre Instrumental"]
     revealInBrowse(card, app: app)
-    let start = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5))
-    func pull(to x: CGFloat) {
-      start.press(
-        forDuration: 0.1, thenDragTo: rail.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)),
-        withVelocity: .slow, thenHoldForDuration: 0.2)
-    }
-    let position = card.frame
-    pull(to: 0.8)
+    pull(rail, to: 0.8)
     XCTAssertNotEqual(rail.value as? String, "Refreshed")
-    pull(to: 0.12)
-    XCTAssertTrue(hasValue("Refreshed", in: rail))
-    XCTAssertEqual(card.frame.minY, position.minY, accuracy: 2)
-    XCTAssertEqual(card.frame.minX, position.minX, accuracy: 2)
-    XCTAssertTrue(app.tabBars.buttons["Home"].isSelected)
-    capture("home-genres-refreshed", app: app)
+    checkRefresh(rail, card: card, name: "genres")
     let genres = home.buttons["home-heading-genres"]
     revealInBrowse(genres, app: app, up: false)
     genres.tap()

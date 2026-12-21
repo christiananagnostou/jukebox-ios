@@ -493,6 +493,8 @@ private struct AppPresentation: View {
       #if DEBUG
         if arguments.contains("--fixture") && arguments.contains("--listening-sample") {
           DiscoveryPreview(showTime: true)
+        } else if arguments.contains("--fixture") && arguments.contains("--cover-pressure") {
+          HomeShelfArtworkPreview(cachePressure: true)
         } else if arguments.contains("--fixture") && arguments.contains("--art-layout") {
           ArtworkSizingFixture()
         } else if arguments.contains("--fixture") && arguments.contains("--text-layout") {

@@ -485,7 +485,7 @@ extension FixtureCatalog: MusicCatalogServing {
       }
     }
     let start = min(query.offset, result.count)
-    return Array(result[start..<min(start + (query.shelf == nil ? 40 : FavoriteShelf.limit), result.count)])
+    return Array(result[start..<min(start + query.pageLimit, result.count)])
   }
   func artistDetail(library: String, artist: MusicItem) async throws -> MusicItem {
     if artist.id == CatalogFixtures.guest.id {

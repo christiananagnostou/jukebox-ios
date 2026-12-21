@@ -115,7 +115,7 @@ struct PlayerScreen: View {
                 if let details {
                   PlayerArtistShelf(store: store, presentation: details, open: related == nil ? nil : open)
                 }
-                if !store.macSelected { PlayerQueuePreview(store: store, isCurrent: current) }
+                PlayerQueuePreview(store: store, isCurrent: current)
               }.id(revision)
             }.padding(contentInset).frame(
               maxWidth: horizontal ? 900 : 540
@@ -354,12 +354,7 @@ private struct PlayerUtilities: View {
           .accessibilityIdentifier("player-lyrics")
         case .queue:
           NavigationLink(value: PlayerDestination.queue) {
-            if store.macSelected {
-              Label("Queue", systemImage: "list.bullet").font(AppType.control)
-                .frame(maxWidth: .infinity, minHeight: AppSize.target).contentShape(.rect)
-            } else {
-              PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
-            }
+            PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
           }
           .accessibilityIdentifier("player-queue")
         }
@@ -435,7 +430,6 @@ private struct PlayerQueuePreview: View {
   let store: PlayerStore
   let isCurrent: () -> Bool
   var body: some View {
-    let upcoming = Array(store.queueContents.entries.dropFirst(store.queueIndex + 1).prefix(2))
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       HStack {
         Text("Up next").font(AppType.section)
@@ -444,26 +438,40 @@ private struct PlayerQueuePreview: View {
           .font(AppType.control)
           .frame(minHeight: AppSize.target).accessibilityIdentifier("player-view-queue")
       }
-      if store.repeatMode == .one {
-        Text("Repeating this track").font(AppType.notice).foregroundStyle(.secondary)
-      } else if upcoming.isEmpty {
-        Text(store.repeatMode == .all ? "The queue repeats at the end" : "End of queue")
-          .font(AppType.notice).foregroundStyle(.secondary)
+      if store.macSelected, let desktop = store.desktop {
+        if let queue = desktop.remote.queue, !queue.upNext.isEmpty || queue.hasMore {
+          DesktopQueue(desktop: desktop, store: store, queue: queue, presentation: .preview)
+            .id(queue.id)
+        } else {
+          Text("End of queue").font(AppType.notice).foregroundStyle(.secondary)
+        }
       } else {
-        ForEach(upcoming) { entry in
-          QueueSong(store: store, entry: entry)
-            .disabled(!isCurrent())
-            .accessibilityIdentifier("player-up-next-" + entry.id.uuidString)
-        }
-      }
-      if store.nextRequiresRetry {
-        Button("Retry next track") {
-          guard isCurrent() else { return }
-          store.retryNext()
-        }
-        .font(AppType.control).frame(minHeight: AppSize.target)
+        phoneQueue
       }
     }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("player-queue-preview")
+  }
+
+  @ViewBuilder private var phoneQueue: some View {
+    let upcoming = store.queueContents.entries.dropFirst(store.queueIndex + 1).prefix(2)
+    if store.repeatMode == .one {
+      Text("Repeating this track").font(AppType.notice).foregroundStyle(.secondary)
+    } else if upcoming.isEmpty {
+      Text(store.repeatMode == .all ? "The queue repeats at the end" : "End of queue")
+        .font(AppType.notice).foregroundStyle(.secondary)
+    } else {
+      ForEach(upcoming) { entry in
+        QueueSong(store: store, entry: entry)
+          .disabled(!isCurrent())
+          .accessibilityIdentifier("player-up-next-" + entry.id.uuidString)
+      }
+    }
+    if store.nextRequiresRetry {
+      Button("Retry next track") {
+        guard isCurrent() else { return }
+        store.retryNext()
+      }
+      .font(AppType.control).frame(minHeight: AppSize.target)
+    }
   }
 }
 private struct PlayerMore: View {

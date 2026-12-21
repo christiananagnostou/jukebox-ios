@@ -443,6 +443,13 @@ struct CatalogQuery: Equatable, Sendable {
   var ids: [String] = []
   var includeDetails = false
   var options = CatalogBrowseOptions()
+  var favoriteRefreshCount = FavoriteShelf.limit
+
+  var pageLimit: Int {
+    guard let shelf else { return Self.batchSize }
+    guard shelf == .favorites else { return FavoriteShelf.limit }
+    return min(Self.windowSize, max(1, favoriteRefreshCount))
+  }
 }
 struct ArtistAppearancePage {
   struct Album: Identifiable {

@@ -91,6 +91,7 @@ struct HomeScrollRestoration: ViewModifier {
             pull.drag(distance(change.geometry))
             pull.release()
           }
+          if new == .idle { pull.settle() }
         }
         guard new == .idle, old != .tracking, isCurrent() else { return }
         let geometry = change.geometry
@@ -109,7 +110,7 @@ struct HomeScrollRestoration: ViewModifier {
       .sensoryFeedback(.selection, trigger: pull) { old, next in
         haptics && next == .armed && old != .armed
       }
-      .accessibilityValue(pull == .refreshed ? "Refreshed" : "")
+      .accessibilityValue(pullHint)
       .task(id: pull == .refreshing) {
         guard pull == .refreshing, let refresh else { return }
         let completed = await refresh()
@@ -118,6 +119,15 @@ struct HomeScrollRestoration: ViewModifier {
       }
       .onDisappear { pull = .idle }
   }
+
+  private var pullHint: LocalizedStringKey {
+    switch pull {
+    case .armed: "Release to refresh"
+    case .settling, .refreshing: "Refreshing"
+    case .refreshed: "Refreshed"
+    default: ""
+    }
+  }
 }
 
 struct ShelfPullHint: View {
@@ -125,19 +135,18 @@ struct ShelfPullHint: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    if state != .idle && state != .tracking {
-      let complete = state == .refreshed
-      Image(systemName: complete ? "checkmark" : "arrow.clockwise")
-        .font(.body.weight(.semibold))
-        .contentTransition(.identity)
-        .rotationEffect(.degrees(!reduceMotion && state == .pulling ? -75 : 0))
-        .frame(width: 34, height: 34)
-        .background(.regularMaterial, in: .circle)
-        .opacity(complete ? 0 : (state == .pulling ? 0.55 : 1))
-        .padding(.trailing, 10)
-        .animation(complete ? AppMotion.feedback.delay(0.55) : AppMotion.feedback, value: state)
-        .allowsHitTesting(false).accessibilityHidden(true)
-    }
+    let visible = state != .idle && state != .tracking
+    let complete = state == .refreshed
+    Image(systemName: complete ? "checkmark" : "arrow.clockwise")
+      .font(.body.weight(.semibold))
+      .contentTransition(.identity)
+      .rotationEffect(.degrees(!reduceMotion && state == .pulling ? -75 : 0))
+      .frame(width: 34, height: 34)
+      .background(.regularMaterial, in: .circle)
+      .opacity(visible && !complete ? (state == .pulling ? 0.55 : 1) : 0)
+      .padding(.trailing, AppSpacing.compact)
+      .animation(complete ? AppMotion.feedback.delay(0.55) : AppMotion.feedback, value: state)
+      .allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 
@@ -237,6 +246,7 @@ struct HomeShelfHeading: View {
   let section: HomeSection
   let loading: Bool
   let enabled: Bool
+  var refreshError: String?
   var refresh: (() -> Void)?
   let action: () -> Void
 
@@ -247,15 +257,24 @@ struct HomeShelfHeading: View {
   }
 
   var body: some View {
-    Button(action: action) {
-      ShelfTitle(title: section.title)
+    HStack(spacing: AppSpacing.compact) {
+      Button(action: action) {
+        ShelfTitle(title: section.title)
+      }
+      .buttonStyle(.plain).disabled(!enabled)
+      .contextMenu { refreshButton }
+      .accessibilityLabel(section == .favorites ? "View all favorites" : section.title)
+      .accessibilityIdentifier("home-heading-" + section.rawValue)
+      .accessibilityValue(loading ? "Loading" : "")
+      .accessibilityActions { refreshButton }
+      if let refreshError, let refresh, enabled {
+        Button(action: refresh) {
+          Label("Retry", systemImage: "arrow.clockwise")
+            .font(AppType.notice).frame(minWidth: AppSize.target, minHeight: AppSize.target)
+        }
+        .fixedSize().accessibilityHint(Text(refreshError))
+      }
     }
-    .buttonStyle(.plain).disabled(!enabled)
-    .contextMenu { refreshButton }
-    .accessibilityLabel(section == .favorites ? "View all favorites" : section.title)
-    .accessibilityIdentifier("home-heading-" + section.rawValue)
-    .accessibilityValue(loading ? "Loading" : "")
-    .accessibilityActions { refreshButton }
     .pagePadding()
   }
 }
@@ -366,6 +385,8 @@ struct HomeCollectionArt: View {
     let origin: PlaybackOrigin?
     let covers: [MusicItem]
   }
+  @State private var displayed: [ArtworkCache.Display] = []
+
   private struct Photos {
     var images: [Data] = []
     mutating func add(_ data: Data?) -> Bool {
@@ -389,14 +410,19 @@ struct HomeCollectionArt: View {
         data: images.indices.contains(index) ? images[index] : nil,
         demo: false, fallbackTitle: fallbackTitle)
     }.task(id: Request(origin: origin, covers: covers)) {
-      guard let origin else { return }
+      guard let origin else { displayed = []; return }
       var photos = Photos()
+      var loaded: [ArtworkCache.Display] = []
       for item in covers {
         guard !Task.isCancelled else { return }
-        await store.loadCover(item, origin: origin)
-        if photos.add(store.cover(item, origin: origin)) { return }
+        guard let cover = await store.displayCover(item, origin: origin) else { continue }
+        let count = photos.images.count
+        let full = photos.add(cover.data)
+        if count != photos.images.count { loaded.append(cover) }
+        if full { break }
       }
-    }
+      if !Task.isCancelled { displayed = loaded }
+    }.onDisappear { displayed = [] }
   }
 }
 

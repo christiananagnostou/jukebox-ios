@@ -160,7 +160,7 @@
         selected = [value]
       } else {
         let count = total(category) / (artist == nil ? 1 : 100)
-        let limit = query.shelf == nil ? 40 : 12
+        let limit = query.pageLimit
         let start = min(query.offset, count)
         selected = (start..<min(start + limit, count)).map { position in
           guard let artist else { return position }

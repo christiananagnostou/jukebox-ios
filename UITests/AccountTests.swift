@@ -123,7 +123,18 @@ extension JukeboxUITests {
     let repeated = app.buttons["desktop-next-1"]
     XCTAssertTrue(repeated.waitForExistence(timeout: 5))
     XCTAssertTrue(repeated.label.contains("First light"))
-    XCTAssertTrue(app.buttons["desktop-next-0"].label.contains("A place to return"))
+    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    let current = list.descendants(matching: .any).matching(identifier: "desktop-current").firstMatch
+    XCTAssertEqual(current.value as? String, "Paused")
+    XCTAssertTrue(current.label.contains("First light"))
+    let next = list.buttons["desktop-next-0"]
+    XCTAssertTrue(next.label.contains("A place to return"))
+    XCTAssertTrue(next.label.contains("Duration: 0:18"))
+    XCTAssertEqual(repeated.value as? String, "Queued")
+    XCTAssertGreaterThanOrEqual(repeated.frame.height, 44)
+    XCTAssertEqual(next.frame.minX, repeated.frame.minX, accuracy: 1)
+    XCTAssertEqual(next.frame.height, repeated.frame.height, accuracy: 1)
+    XCTAssertFalse(app.buttons["Save to playlist"].exists)
     let after = XCTAttachment(screenshot: app.screenshot())
     after.name = "Mac queue with repeated song"
     after.lifetime = .keepAlways

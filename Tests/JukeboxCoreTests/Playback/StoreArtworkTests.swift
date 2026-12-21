@@ -38,6 +38,120 @@ extension StoreTests {
     XCTAssertEqual(cache.byteCount, 0)
   }
 
+  func testVisibleArtworkSurvivesEvictionUntilLastViewLeavesAndRetiresOnLogout() async throws {
+    try await withCoverStore { store, api, _ in
+      let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
+      let target = CatalogFixtures.album(0)
+      let sameAlbum = CatalogFixtures.tracks(target)[0]
+      await api.respondWithArtwork(Data([7]))
+      var card = await store.displayCover(target, origin: origin)
+      var row = await store.displayCover(sameAlbum, origin: origin)
+      XCTAssertNotNil(card)
+      XCTAssertTrue(card === row)
+      let changes = Mutex(0)
+      _ = withObservationTracking { store.cover(target, origin: origin) } onChange: {
+        changes.withLock { $0 += 1 }
+      }
+      for index in 10..<110 { await store.loadCover(CatalogFixtures.album(index), origin: origin) }
+      XCTAssertEqual(changes.withLock { $0 }, 0)
+      card = nil
+      await store.loadCover(target, origin: origin)
+      let calls = await api.coverCalls
+      XCTAssertEqual(calls, 81)
+      XCTAssertEqual(store.cover(target, origin: origin), Data([7]))
+      row = nil
+      XCTAssertNil(store.cover(target, origin: origin))
+      card = await store.displayCover(target, origin: origin)
+      XCTAssertEqual(card?.data, Data([7]))
+      await store.logout()
+      XCTAssertNil(card?.data)
+      XCTAssertNil(store.cover(target, origin: origin))
+    }
+  }
+
+  func testArtworkSecondPassAndRelaunchAvoidNetworkAcrossMemoryEvictions() async throws {
+    let albums = (0..<100).map(CatalogFixtures.album).filter { $0.imageID != nil }
+    XCTAssertEqual(albums.count, 80)
+    let data = Data([4, 2])
+    for directory in [nil, temporaryFixtureURL()] {
+      let api = HeldCatalog()
+      await api.respondWithArtwork(data)
+      func player() async throws -> PlayerStore {
+        let storage = try directory.map { try LibraryStorage(directory: $0) } ?? LibraryStorage()
+        let store = PlayerStore(
+          storage: storage, vault: MemoryVault(), driver: DriverSpy(), deviceID: "test")
+        await store.enterFixture(service: api)
+        await store.browser?.loadLibraries()
+        return store
+      }
+      var store = try await player()
+      var requests: [Int] = []
+      for pass in 0..<3 {
+        if pass == 2 { store = try await player() }
+        let before = await api.coverCalls
+        for item in albums {
+          await store.loadCover(item)
+          XCTAssertEqual(store.cover(item), data)
+        }
+        requests.append(await api.coverCalls - before)
+      }
+      XCTAssertEqual(requests, directory == nil ? [80, 80, 80] : [80, 0, 0])
+      await store.logout()
+      store = try await player()
+      await store.loadCover(albums[0])
+      let afterSignOut = await api.coverCalls
+      XCTAssertEqual(afterSignOut, requests.reduce(0, +) + 1)
+    }
+  }
+
+  func testArtworkDiskCacheScopesTagsRootsAccountsAndRetiredWrites() async throws {
+    let (storage, _, _) = try diskStoreContext()
+    func access(_ account: String) async -> CatalogSnapshotAccess {
+      let id = storageKey([account])
+      return await CatalogSnapshotAccess(storage: storage, account: id, lease: storage.lease(account: id))
+    }
+    let a = await access("a")
+    let b = await access("b")
+    let key = ArtworkCache.Key(library: "music", image: "album", tag: "v1")
+    let data = Data([1, 2, 3])
+    try await storage.cacheArtwork(data, key: key, access: a)
+    for missing in [
+      ArtworkCache.Key(library: "music", image: "album", tag: "v2"),
+      .init(library: "other", image: "album", tag: "v1"),
+      .init(library: "music", image: "other", tag: "v1"),
+      .init(library: "music", image: "album", tag: nil),
+    ] {
+      let result = try await storage.cachedArtwork(missing, access: a)
+      XCTAssertNil(result)
+    }
+    let other = try await storage.cachedArtwork(key, access: b)
+    XCTAssertNil(other)
+    let fresh = await access("a")
+    try await storage.cacheArtwork(Data([9]), key: key, access: a)
+    let stale = try await storage.cachedArtwork(key, access: a)
+    XCTAssertNil(stale)
+    let valid = try await storage.cachedArtwork(key, access: fresh)
+    XCTAssertEqual(valid, data)
+    try await storage.retainCatalogLibraries(["other"], access: fresh)
+    let revoked = try await storage.cachedArtwork(key, access: fresh)
+    XCTAssertNil(revoked)
+  }
+
+  func testArtworkDiskLimitsSurviveReopeningAndPreserveRecentlyReadCovers() throws {
+    let directory = temporaryFixtureURL()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let files = (0..<4).map { directory.appendingPathComponent("\($0).cover") }
+    var cache = try ArtworkFolder(at: directory, byteLimit: 6, countLimit: 2)
+    for file in files.prefix(2) { try cache.store(Data([1, 2]), at: file) }
+    cache = try ArtworkFolder(at: directory, byteLimit: 6, countLimit: 2)
+    cache.touch(files[0])
+    try cache.store(Data([3, 4]), at: files[2])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: files[0].path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: files[1].path))
+    try cache.store(Data(repeating: 1, count: 5), at: files[3])
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["3.cover"])
+  }
+
   func testCatalogCoverRedrawsOnlyForItsOwnBytesAndSignOut() async throws {
     let api = HeldCatalog()
     await api.respondWithArtwork(Data([1]))

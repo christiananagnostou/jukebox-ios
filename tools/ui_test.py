@@ -43,6 +43,7 @@ BROWSE = (
     "testListeningDashboard",
     "testLibraryLoadingReservesSongRowsAndLargeArtistGrid",
     "testAlbumArtworkReturnsToShelfGridAndList",
+    "testVisibleHomeCoversStayLoadedUnderCachePressure",
     "testHomeAndPlaylistPullToRefresh",
     "testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely",
     "testReleaseYearsSharedRangeAllAndArtistExclusion",

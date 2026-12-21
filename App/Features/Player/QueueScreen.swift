@@ -1,6 +1,20 @@
 import SwiftUI
 
 private extension View {
+  func queueListStyle() -> some View {
+    listStyle(.plain)
+      .accessibilityIdentifier("queue-list")
+      .scrollContentBackground(.hidden).background(AppColor.canvas)
+      .scrollDismissesKeyboard(.interactively)
+      .scrollEdgeEffectStyle(.soft, for: .vertical)
+  }
+
+  func queueSummary(inset: CGFloat) -> some View {
+    font(AppType.control).foregroundStyle(.secondary)
+      .accessibilityElement(children: .combine).accessibilityIdentifier("queue-summary")
+      .queueListRow(inset: inset)
+  }
+
   func queueListRow(inset: CGFloat) -> some View {
     listRowInsets(EdgeInsets(top: 3, leading: inset, bottom: 3, trailing: inset))
       .listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -30,25 +44,26 @@ struct QueueScreen: View {
   }
 
   var body: some View {
-    if store.macSelected, let desktop = store.desktop {
-      Group {
+    Group {
+      if store.macSelected, let desktop = store.desktop {
         if let queue = desktop.remote.queue {
-          DesktopQueue(desktop: desktop, store: store, queue: queue).id(queue.id)
+          DesktopQueue(desktop: desktop, store: store, queue: queue, presentation: .list(inset: rowInset))
+            .id(queue.id)
         } else {
           ContentUnavailableView("Nothing queued", systemImage: "music.note")
         }
+      } else {
+        localQueue
       }
-      .navigationTitle("Queue")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        if standalone {
-          ToolbarItem(placement: .cancellationAction) {
-            MusicSheetClose(title: "Close queue", symbol: "xmark", identifier: "close-queue")
-          }
-        }
+    }
+    .navigationTitle("Queue")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if standalone {
+        ToolbarItem(placement: .cancellationAction) {
+          MusicSheetClose(title: "Close queue", symbol: "xmark", identifier: "close-queue")
+        }.sharedBackgroundVisibility(.hidden)
       }
-    } else {
-      localQueue
     }
   }
 
@@ -66,7 +81,7 @@ struct QueueScreen: View {
             contents: contents, index: store.queueIndex,
             matches: search.text.isEmpty ? nil : rows?.count
           )
-          .queueListRow(inset: rowInset)
+          .queueSummary(inset: rowInset)
         }
         if let rows {
           if rows.isEmpty && !store.hasRemainingQueue {
@@ -100,13 +115,7 @@ struct QueueScreen: View {
           loading
         }
       }
-      .listStyle(.plain)
-      .accessibilityIdentifier("queue-list")
-      .scrollContentBackground(.hidden).background(AppColor.canvas)
-      .scrollDismissesKeyboard(.interactively)
-      .scrollEdgeEffectStyle(.soft, for: .vertical)
-      .navigationTitle("Queue")
-      .navigationBarTitleDisplayMode(.inline)
+      .queueListStyle()
       .searchable(text: $query, isPresented: $searching, prompt: "Song, artist or album")
       .toolbar { controls(contents) }
       .task(id: search) {
@@ -154,11 +163,6 @@ struct QueueScreen: View {
   }
 
   @ToolbarContentBuilder private func controls(_ contents: QueueContents) -> some ToolbarContent {
-    if standalone {
-      ToolbarItem(placement: .cancellationAction) {
-        MusicSheetClose(title: "Close queue", symbol: "xmark", identifier: "close-queue")
-      }.sharedBackgroundVisibility(.hidden)
-    }
     if store.current != nil && (contents.entries.count > 8 || !query.isEmpty) {
       ToolbarItem(placement: .topBarTrailing) {
         Button("Go to current song", systemImage: "scope") {
@@ -211,8 +215,44 @@ private struct QueueSummary: View {
           .accessibilityValue(listeningTime(seconds) ?? "")
         }
       }
-    }.font(AppType.control).foregroundStyle(.secondary)
-      .accessibilityElement(children: .combine).accessibilityIdentifier("queue-summary")
+    }
+  }
+}
+
+private struct QueueSongLabel<Artwork: View>: View {
+  let title: String
+  let artist: String
+  let duration: Double
+  var currentPhase: PlayerPhase?
+  var context: MusicTextContext = .browsing
+  @ViewBuilder let artwork: () -> Artwork
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    HStack(spacing: AppSpacing.group) {
+      artwork().frame(width: AppSize.trackCover, height: AppSize.trackCover)
+        .overlay {
+          if let currentPhase {
+            Image(systemName: currentPhase.requestsPlayback ? "waveform" : "pause.fill")
+              .symbolSwap(currentPhase.requestsPlayback)
+              .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+              .background(.black.opacity(0.52), in: .rect(cornerRadius: AppRadius.artwork))
+          }
+        }.accessibilityHidden(true)
+      if typeSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text(title).font(AppType.primary).fixedSize(horizontal: false, vertical: true)
+          if !artist.isEmpty { Text(artist).font(AppType.notice).foregroundStyle(.secondary) }
+          MusicDurationLabel(seconds: duration)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        MusicIdentityLabel(title: title, subtitle: artist, current: currentPhase != nil, context: context)
+        MusicDurationLabel(seconds: duration)
+      }
+    }
+    .padding(AppSpacing.compact)
+    .background(currentPhase != nil ? AppColor.tint.opacity(0.12) : .clear, in: .rect(cornerRadius: AppRadius.panel))
+    .contentShape(.rect)
   }
 }
 
@@ -220,7 +260,6 @@ struct QueueSong: View {
   let store: PlayerStore
   let entry: QueueEntry
   var onSelect: (() -> Void)? = nil
-  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let current = entry.id == store.current?.id
@@ -228,38 +267,16 @@ struct QueueSong: View {
       store.select(entry.id)
       onSelect?()
     } label: {
-      HStack(spacing: AppSpacing.group) {
+      QueueSongLabel(
+        title: entry.track.title, artist: entry.track.artist, duration: entry.track.duration,
+        currentPhase: current ? store.phase : nil, context: .occurrence(entry.id)
+      ) {
         CatalogCover(
           store: store, item: entry.track, origin: store.playbackOrigin(library: entry.libraryID)
         )
-        .frame(width: AppSize.trackCover, height: AppSize.trackCover)
-        .overlay {
-          if current {
-            Image(systemName: store.playbackRequested ? "waveform" : "pause.fill")
-              .symbolSwap(store.playbackRequested)
-              .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
-              .background(.black.opacity(0.52), in: .rect(cornerRadius: AppRadius.artwork))
-          }
-        }.accessibilityHidden(true)
-        if typeSize.isAccessibilitySize {
-          VStack(alignment: .leading, spacing: AppSpacing.detail) {
-            Text(entry.track.title).font(AppType.primary).fixedSize(
-              horizontal: false, vertical: true)
-            Text(entry.track.artist).font(AppType.notice).foregroundStyle(.secondary)
-            MusicDurationLabel(seconds: entry.track.duration)
-          }.frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-          MusicIdentityLabel(
-            title: entry.track.title, subtitle: entry.track.artist,
-            current: current, context: .occurrence(entry.id))
-          MusicDurationLabel(seconds: entry.track.duration)
-        }
       }
-      .padding(AppSpacing.compact)
-      .background(current ? AppColor.tint.opacity(0.12) : .clear, in: .rect(cornerRadius: 13))
-      .contentShape(.rect)
     }
-    .buttonStyle(MusicButtonStyle(radius: 13))
+    .buttonStyle(MusicButtonStyle(radius: AppRadius.panel))
     .accessibilityValue(current ? store.phase.accessibilityDescription : "Queued")
     .contextMenu {
       if let origin = store.playbackOrigin(library: entry.libraryID) {
@@ -279,61 +296,142 @@ struct QueueSong: View {
   }
 }
 
-private struct DesktopQueue: View {
+@MainActor @Observable private final class QueueArtworkBatches {
+  private let size = 16
+  @ObservationIgnored private var rows = Set<Int>()
+  private var active = Set<Int>()
+
+  func setVisible(_ visible: Bool, at index: Int) {
+    if visible { rows.insert(index) } else { rows.remove(index) }
+    let batches = Set(rows.map { $0 / size })
+    if active != batches { active = batches }
+  }
+
+  func ids(in entries: [DesktopPlayback.Entry], access: TransferAccess?) -> Set<String> {
+    guard let access else { return [] }
+    return Set(active.flatMap { batch in
+      entries.dropFirst(batch * size).prefix(size).compactMap {
+        access.song($0).map { playlistTrackKey($0.itemId) }
+      }
+    })
+  }
+}
+
+struct DesktopQueue: View {
+  enum Presentation {
+    case list(inset: CGFloat), preview
+  }
   let desktop: LinkedDesktop
   let store: PlayerStore
   let queue: DesktopPlayback.Queue
+  let presentation: Presentation
   @State private var pages = DesktopQueuePages()
+  @State private var artwork = QueueArtworkBatches()
+  @State private var tracks: [String: VerifiedTrack] = [:]
+
+  private var isCurrent: Bool {
+    store.desktop === desktop && store.macSelected && desktop.remote.queue?.id == queue.id
+  }
+
+  private var entries: [DesktopPlayback.Entry] {
+    switch presentation {
+    case .preview: Array(queue.upNext.prefix(2))
+    case .list: pages.entries.isEmpty ? queue.upNext : pages.entries
+    }
+  }
 
   var body: some View {
-    List {
-      Section(desktop.remote.playing ? "Playing on \(store.outputName)" : "Paused on \(store.outputName)") {
-        row(queue.current).accessibilityIdentifier("desktop-current")
-      }
-      if !queue.upNext.isEmpty || queue.hasMore {
-        Section("Up next") {
-          let rows = pages.entries.isEmpty ? queue.upNext : pages.entries
+    let rows = entries
+    let ids = artwork.ids(in: rows, access: desktop.access)
+    Group {
+      switch presentation {
+      case .preview:
+        VStack(spacing: AppSpacing.compact) {
           ForEach(rows.enumerated(), id: \.element.id) { index, item in
-            Button {
-              guard desktop.remote.queue?.id == queue.id else { return }
-              desktop.send(.playEntry(item.id), player: store)
-            } label: { row(item) }
-              .buttonStyle(.plain)
-              .disabled(store.outputBusy || desktop.access?.song(item) == nil)
+            upcoming(item, index: index).accessibilityIdentifier("player-up-next-\(index)")
+          }
+        }
+      case .list(let inset):
+        List {
+          HStack {
+            Text(desktop.remote.playing ? "Playing on \(store.outputName)" : "Paused on \(store.outputName)")
+            Spacer()
+            if !rows.isEmpty && (!queue.hasMore || pages.phase == .complete) {
+              Text("\(rows.count) up next")
+            }
+          }.queueSummary(inset: inset)
+          let phase: PlayerPhase = desktop.remote.playing ? .playing : .paused
+          row(queue.current, currentPhase: phase)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(phase.accessibilityDescription)
+            .accessibilityIdentifier("desktop-current")
+            .queueListRow(inset: inset - AppSpacing.compact)
+          ForEach(rows.enumerated(), id: \.element.id) { index, item in
+            upcoming(item, index: index)
               .accessibilityIdentifier("desktop-next-\(index)")
+              .queueListRow(inset: inset - AppSpacing.compact)
           }
           if queue.hasMore {
             switch pages.phase {
             case .more:
-              Skeleton(radius: AppRadius.artwork).frame(height: 42)
+              PlaylistSongSkeleton().queueListRow(inset: inset)
                 .task(id: pages.entries.count) { await pages.load(queue, from: desktop) }
             case .failed:
               Button("Try loading more songs again") { pages.retry() }
+                .queueListRow(inset: inset)
             case .complete: EmptyView()
             }
           }
-        }
+        }.queueListStyle()
       }
-    }
-    .scrollContentBackground(.hidden)
-    .background(AppColor.canvas)
+    }.task(id: ids) { await resolveArtwork(ids) }
   }
 
-  private func row(_ entry: DesktopPlayback.Entry) -> some View {
-    HStack {
-      VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text(verbatim: entry.title).font(.body.weight(.medium)).lineLimit(2)
-        if let artist = entry.artist, !artist.isEmpty {
-          Text(verbatim: artist).font(AppType.primary).foregroundStyle(.secondary)
-        }
-      }
-      Spacer()
-      if let duration = entry.durationMs {
-        Text(musicTimeText(Double(duration) / 1000) ?? "").font(.caption.monospacedDigit())
-          .foregroundStyle(.secondary)
+  private func upcoming(_ item: DesktopPlayback.Entry, index: Int) -> some View {
+    Button {
+      guard isCurrent, desktop.access?.song(item) != nil else { return }
+      desktop.send(.playEntry(item.id), player: store)
+    } label: { row(item) }
+      .buttonStyle(MusicButtonStyle(radius: AppRadius.panel))
+      .disabled(store.outputBusy || desktop.access?.song(item) == nil)
+      .accessibilityValue("Queued")
+      .onAppear { artwork.setVisible(true, at: index) }
+      .onDisappear { artwork.setVisible(false, at: index) }
+  }
+
+  private func resolveArtwork(_ ids: Set<String>) async {
+    guard !Task.isCancelled, isCurrent else { return }
+    var known = tracks.filter { ids.contains($0.key) }
+    if let current = desktop.remote.current, let library = current.libraryID {
+      let key = playlistTrackKey(current.track.id)
+      if ids.contains(key) { known[key] = VerifiedTrack(track: current.track, library: library) }
+    }
+    tracks = known
+    let missing = ids.subtracting(known.keys)
+    guard !missing.isEmpty, let access = desktop.access,
+      let catalog = store.transferCatalog,
+      let resolved = try? await catalog.verifiedTracks(ids: missing.sorted()),
+      !Task.isCancelled, isCurrent,
+      desktop.access?.matches(server: access.serverId, user: access.userId) == true else { return }
+    for result in resolved where result.track.kind == "Audio" {
+      let key = playlistTrackKey(result.track.id)
+      if missing.contains(key) { known[key] = result }
+    }
+    tracks = known
+  }
+
+  private func row(_ entry: DesktopPlayback.Entry, currentPhase: PlayerPhase? = nil) -> some View {
+    QueueSongLabel(
+      title: entry.title, artist: entry.artist ?? "", duration: Double(entry.durationMs ?? 0) / 1000,
+      currentPhase: currentPhase
+    ) {
+      if currentPhase != nil, let current = desktop.remote.current {
+        CatalogCover(store: store, item: current.track, origin: store.playbackOrigin(library: current.libraryID))
+      } else if let song = desktop.access?.song(entry), let track = tracks[playlistTrackKey(song.itemId)] {
+        CatalogCover(store: store, item: track.track, origin: store.playbackOrigin(library: track.library))
+      } else {
+        CoverArt(data: nil, demo: false, fallbackTitle: entry.title)
       }
     }
-    .frame(minHeight: AppSize.target).contentShape(.rect)
-    .accessibilityElement(children: .combine)
   }
 }

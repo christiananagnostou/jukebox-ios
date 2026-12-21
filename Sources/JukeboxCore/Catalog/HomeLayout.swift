@@ -11,7 +11,7 @@ struct HomeOpening: Sendable {
 }
 
 enum ShelfPull: Equatable, Sendable {
-  case idle, tracking, pulling, armed, refreshing, refreshed
+  case idle, tracking, pulling, armed, settling, refreshing, refreshed
 
   enum Distance: Equatable, Sendable {
     case inside, beyond, threshold
@@ -24,7 +24,7 @@ enum ShelfPull: Equatable, Sendable {
   }
 
   mutating func begin() {
-    if self != .refreshing { self = .tracking }
+    if self != .settling && self != .refreshing { self = .tracking }
   }
 
   mutating func drag(_ distance: Distance) {
@@ -40,7 +40,15 @@ enum ShelfPull: Equatable, Sendable {
   }
 
   mutating func release() {
-    if self != .refreshing { self = self == .armed ? .refreshing : .idle }
+    switch self {
+    case .armed: self = .settling
+    case .tracking, .pulling: self = .idle
+    default: break
+    }
+  }
+
+  mutating func settle() {
+    if self == .settling { self = .refreshing }
   }
 }
 

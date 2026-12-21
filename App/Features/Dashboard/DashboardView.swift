@@ -1,14 +1,19 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Home — release at the end of a shelf") {
-    CardShelf {
-      ForEach(0..<2, id: \.self) { _ in
-        AlbumCardSkeleton().frame(width: AppSize.musicShelfItem)
+  #Preview("Home — pull beyond paged Favorites and short playlists") {
+    @Previewable @State var store = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @Previewable @State var fixture = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+      singleLibrary: true)
+    AppRoot(store: store, fixture: fixture).task {
+      for index in 0..<16 {
+        await fixture.favorites.set(CatalogFixtures.album(index).id, true)
       }
+      await store.enterFixture(service: fixture)
     }
-    .overlay(alignment: .trailing) { ShelfPullHint(state: .armed) }
-    .frame(maxHeight: .infinity).background(AppColor.canvas)
   }
 #endif
 
@@ -106,13 +111,14 @@ struct DashboardView: View {
     return VStack(alignment: .leading, spacing: 0) {
       HomeShelfHeading(
         section: section, loading: state == .loading, enabled: library != nil,
+        refreshError: state.refreshError,
         refresh: { if current() { refresh(section, scope: owner) } }
       ) {
         guard current() else { return }
         positions.permitsColdReveal = false
         openShelf(section)
       }
-      HomeShelfArrival(waiting: state == .loading, populated: state == .ready, positions: positions)
+      HomeShelfArrival(waiting: state == .loading, populated: state.populated, positions: positions)
       {
         HomeShelfSkeleton(section: section, recentCount: browser.recentPlaceholderCount)
       } contents: {
@@ -147,17 +153,28 @@ struct DashboardView: View {
     }
   }
 
-  private enum Presentation { case loading, ready, message }
+  private enum Presentation: Equatable {
+    case loading, ready(String?), message
+
+    var populated: Bool {
+      if case .ready = self { return true }
+      return false
+    }
+    var refreshError: String? {
+      if case .ready(let message) = self { return message }
+      return nil
+    }
+  }
 
   private func presentation(_ section: HomeSection) -> Presentation {
     guard browser.authorizedLibrary != nil else { return .loading }
     switch section {
     case .recent:
-      if !browser.recentAlbums.isEmpty { return .ready }
+      if !browser.recentAlbums.isEmpty { return .ready(nil) }
       return browser.recentPhase.placeholderCount == nil ? .message : .loading
     case .playlists:
       let index = browser.playlistIndex
-      if let items = index.items { return items.isEmpty ? .message : .ready }
+      if let items = index.items { return items.isEmpty ? .message : .ready(index.error) }
       return index.error == nil ? .loading : .message
     case .genres: return presentation(browser.homeGenres)
     case .artists: return presentation(browser.shelves[.artists] ?? HomeShelfState())
@@ -167,7 +184,7 @@ struct DashboardView: View {
   }
 
   private func presentation<Item>(_ state: HomeShelfState<Item>) -> Presentation {
-    if !state.items.isEmpty { return .ready }
+    if !state.items.isEmpty { return .ready(state.error) }
     return state.loaded || state.error != nil ? .message : .loading
   }
 
@@ -238,6 +255,7 @@ struct DashboardView: View {
               ArtworkPlayGlyph(onArtwork: true).allowsHitTesting(false)
             }
         }
+        .accessibilityIdentifier("home-song-" + item.id)
       }
     }
   }
@@ -281,10 +299,12 @@ struct DashboardView: View {
     current: @escaping () -> Bool, @ViewBuilder card: @escaping (Item) -> Card
   ) -> some View where Item.ID == String {
     let owner = browser.scope
-    if let error {
+    if let error, items.isEmpty {
       RetryNotice(message: error) { if current() { refresh(section, scope: owner) } }.pagePadding()
     }
     if !items.isEmpty || section == .discover {
+      let canPage = section == .favorites && error == nil && browser.shelves[.favorites]?.loading == false
+      let nextOffset = canPage ? browser.nextFavoriteOffset : nil
       CardShelf {
         if section == .discover {
           HomeTile(title: "For you", subtitle: "Mix & listening stats", actionLabel: "For you") {
@@ -296,14 +316,11 @@ struct DashboardView: View {
           .accessibilityIdentifier("music-discovery")
         }
         ForEach(items) { item in
-          let tile = card(item).frame(width: AppSize.musicShelfItem, alignment: .leading)
-          if section == .favorites, item.id == items.last?.id {
-            tile.task(id: browser.nextFavoriteOffset) {
-              if current(), !Task.isCancelled { browser.moreFavorites(after: item.id) }
+          let next = item.id == items.last?.id ? nextOffset : nil
+          card(item).frame(width: AppSize.musicShelfItem, alignment: .leading)
+            .onChange(of: next, initial: true) {
+              if next != nil, current() { browser.moreFavorites(after: item.id) }
             }
-          } else {
-            tile
-          }
         }
       }
       .frame(maxWidth: .infinity)

@@ -73,6 +73,7 @@ actor LibraryStorage {
   private var searchRevisions: [String: UInt64] = [:]
   private var devicePreferenceRevision: UInt64 = 0
   private var recentOrder: [String: [String: UInt64]] = [:]
+  private var artworkFolders: [URL: ArtworkFolder] = [:]
   private var memory: [URL: Data]?
   let directory: URL
   init(directory: URL) throws {
@@ -205,6 +206,7 @@ actor LibraryStorage {
   }
   func erase(account: String) throws {
     let catalogDirectory = try catalogDirectory(account)
+    artworkFolders = artworkFolders.filter { $0.key.deletingLastPathComponent().path != catalogDirectory.path }
     let queueURL = try path(account)
     queueVersions[account] = nil
     if let memory {
@@ -537,6 +539,35 @@ actor LibraryStorage {
     guard leases[access.account] == access.lease, musicIdentifier(library) else { return nil }
     return try catalogDirectory(access.account).appendingPathComponent(library + "." + suffix)
   }
+  private func artworkURL(_ key: ArtworkCache.Key, access: CatalogSnapshotAccess) throws -> URL? {
+    guard memory == nil, let library = key.library, let tag = key.tag, !tag.isEmpty,
+      !key.image.isEmpty, let folder = try catalogFile(access, library: library, suffix: "artwork")
+    else { return nil }
+    return folder.appendingPathComponent(storageKey([key.image, tag]) + ".cover")
+  }
+
+  func cachedArtwork(_ key: ArtworkCache.Key, access: CatalogSnapshotAccess) throws -> Data? {
+    try Task.checkCancellation()
+    guard let file = try artworkURL(key, access: access),
+      let data = try boundedData(file, maximum: 3_000_000) else { return nil }
+    let folder = file.deletingLastPathComponent()
+    if artworkFolders[folder] == nil { artworkFolders[folder] = try? ArtworkFolder(at: folder) }
+    artworkFolders[folder]?.touch(file)
+    return data
+  }
+
+  func cacheArtwork(_ data: Data, key: ArtworkCache.Key, access: CatalogSnapshotAccess) throws {
+    try Task.checkCancellation()
+    guard !data.isEmpty, data.count <= 3_000_000,
+      let file = try artworkURL(key, access: access) else { return }
+    let folder = file.deletingLastPathComponent()
+    if artworkFolders[folder] == nil {
+      try prepareCatalogFolder(for: file)
+      artworkFolders[folder] = try ArtworkFolder(at: folder)
+    }
+    try artworkFolders[folder]?.store(data, at: file)
+  }
+
   func listeningTime(
     _ access: CatalogSnapshotAccess, adding delta: [String: Double] = [:], now: Date
   ) throws -> ListeningDevice {
@@ -764,9 +795,10 @@ actor LibraryStorage {
         let destination = url.deletingPathExtension().appendingPathExtension("timeline")
         try? movePreviousTimelineSeed(from: url, to: destination)
       } else if !ids.contains(library),
-        ["plist", "timeline", Self.previousTimelineExtension].contains(suffix)
+        ["plist", "timeline", "artwork", Self.previousTimelineExtension].contains(suffix)
           || Self.listeningMonths.contains(suffix) || Self.timeMonths.contains(suffix)
       {
+        if suffix == "artwork" { artworkFolders = artworkFolders.filter { $0.key.path != url.path } }
         try removeCatalogFile(url)
       }
     }

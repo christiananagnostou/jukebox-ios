@@ -130,10 +130,14 @@ struct OpeningLibrary: View {
       ScrollView {
         HomeShelfStack {
           ForEach(layout.visible.prefix(4)) { section in
-            VStack(alignment: .leading, spacing: 0) {
-              HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
-                .redacted(reason: .placeholder)
-              HomeShelfSkeleton(section: section, recentCount: recentCount)
+            if section == .listening {
+              HomeListeningLabel().redacted(reason: .placeholder).pagePadding()
+            } else {
+              VStack(alignment: .leading, spacing: 0) {
+                HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
+                  .redacted(reason: .placeholder)
+                HomeShelfSkeleton(section: section, recentCount: recentCount)
+              }
             }
           }
         }

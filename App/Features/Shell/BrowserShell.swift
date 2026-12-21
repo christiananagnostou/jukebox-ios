@@ -1,10 +1,7 @@
 import SwiftUI
 
 enum ShellSheet: Hashable, Identifiable {
-  case details(Connection)
   case settings(Connection)
-  case quickConnect(Connection)
-  case desktop(Connection)
   case homeEditor(UUID)
 
   var id: Self { self }
@@ -24,7 +21,7 @@ private struct BrowseStep: Hashable {
 
 private enum BrowseRoute: Hashable {
   case downloads
-  case discovery(scope: UUID)
+  case discovery(scope: UUID, page: DiscoveryView.Page)
   case item(MusicItem)
   case scopedItem(CatalogResultRoute)
   case artistCatalog(CatalogResultRoute, MusicCategory)
@@ -155,7 +152,7 @@ struct BrowserShell: View {
                 musicPath = []
                 tab = .library
               },
-              openDiscovery: { append(.discovery(scope: owner)) },
+              openDiscovery: { append(.discovery(scope: owner, page: $0)) },
               customize: { shellSheet = .homeEditor(owner) }
             )
             .id(owner)
@@ -236,23 +233,16 @@ struct BrowserShell: View {
       switch sheet {
       case .homeEditor(let owner):
         if owner == browser.scope { HomeLayoutEditor(browser: browser, scope: owner) }
-      case .details(let account):
-        if store.active?.id == account.id
-          || store.connections.contains(where: { $0.id == account.id })
-        {
-          ConnectionDetails(store: store, connection: account)
-        }
       case .settings(let account):
         if store.active?.id == account.id {
-          @Bindable var profile = browser
-          AccountSettings(username: account.username, haptics: $profile.selectionHapticsEnabled)
-        }
-      case .quickConnect(let account):
-        if store.active?.id == account.id { QuickConnectApproval(store: store, account: account) }
-      case .desktop(let account):
-        if store.active?.id == account.id, let desktop = store.desktop {
-          DesktopConnectionView(desktop: desktop, store: store)
-            .environment(\.dynamicTypeSize, typeSize)
+          AccountSettings(store: store, browser: browser, account: account) {
+            guard store.active?.id == account.id, browser.authorizedLibrary != nil else { return }
+            shellSheet = nil
+            switchMedia(to: .music)
+            tab = .home
+            dashboardPath = [BrowseStep(route: .discovery(scope: browser.scope, page: .listening), artwork: nil)]
+          }
+          .environment(\.dynamicTypeSize, typeSize)
         }
       }
     }
@@ -488,7 +478,7 @@ struct BrowserShell: View {
         if let downloads = store.downloads {
           DownloadsView(store: store, downloads: downloads)
         }
-      case .discovery(let owner):
+      case .discovery(let owner, let page):
         if browser.scope == owner, browser.metadataIsCurrent {
           DiscoveryView(
             store: store, browser: browser, scope: owner,
@@ -496,7 +486,7 @@ struct BrowserShell: View {
               tab == selectedTab && activePath.wrappedValue.last == step
                 && browser.scope == owner && browser.metadataIsCurrent
             },
-            open: open, find: { find($0, $1, source: browser, owner: owner) })
+            open: open, find: { find($0, $1, source: browser, owner: owner) }, page: page)
             .id(route)
         }
       case .genre(let genre, let owner):

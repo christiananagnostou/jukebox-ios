@@ -4,6 +4,7 @@ struct ListeningExchange: Decodable, Sendable {
   let devices: [ListeningDevice]
   let rankingsEnabled: Bool?
   let rankingsShared: Bool?
+  let rankingsManagedByPhone: Bool?
 }
 
 struct RankingExchange: Codable, Equatable, Sendable {

@@ -62,7 +62,7 @@ struct LoginScreen: View {
         }
         DisclosureGroup("Where do I find this address?") {
           Text(
-            "In Jukebox on a signed-in device, open Accounts → Connection details. In a browser, use the HTTPS address before /web, including any path such as /jellyfin. If someone invited you, ask them for the address."
+            "In Jukebox on a signed-in device, tap your profile and choose Connection details in Settings. In a browser, use the HTTPS address before /web, including any path such as /jellyfin. If someone invited you, ask them for the address."
           )
           .signInHelp()
         }
@@ -160,37 +160,6 @@ struct LoginScreen: View {
         }
       }
     }.disabled(store.busy || checking != nil)
-  }
-}
-
-struct AccountSettings: View {
-  let username: String
-  @Binding var haptics: Bool
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    NavigationStack {
-      Form {
-        Section {
-          Toggle(isOn: $haptics) {
-            Label("Haptic feedback", systemImage: "hand.tap")
-          }.accessibilityIdentifier("account-haptics")
-        } header: {
-          Text(verbatim: username).textCase(nil).privacySensitive()
-        } footer: {
-          Text("Feel a light tap when you mark a favorite, change a filter or scrub through years.")
-        }
-      }
-      .modifier(MusicFormSurface())
-      .navigationTitle("Account settings").navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "account-settings-done")
-        }
-      }
-    }
-    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(280), .large])
-    .presentationDragIndicator(.visible)
   }
 }
 

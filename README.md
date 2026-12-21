@@ -16,16 +16,18 @@ For a separate copy of a song outside Jukebox, choose **… → Save audio to Fi
 
 ### Listening history
 
-Open **Music → Home → For you → Listening**. Tap the date for Week, Month or Year, and use the arrows to move through the calendar. Drag across the chart for a breakdown or tap Peak. The headline keeps the period total. Tap a device card to filter, then tap it again to show all devices. Open the recap for streaks and your busiest days.
+Open **Music → Home → Listening** for this week’s breakdown. Use **Customize Home** to move or hide the shortcut. Tap the period for Week, Month or Year, and use the arrows to move through the calendar. Drag across the chart for a breakdown or tap Peak. The headline keeps the period total. Tap a device card to filter, then tap it again to show all devices. Open the recap for streaks and your busiest days.
 
 Paired devices share daily Jellyfin time. Local files stay on Desktop. A play counts after 30 seconds or half of a shorter song. On iPhone, the rankings use the selected music library. New artists are those first heard in the available history. Back in rotation shows albums you played again after at least 30 days.
 
-To combine rankings, turn on sharing for the phone in **Settings → Playback devices** on Desktop. On iPhone tap the sync status beside the total and turn on **Share rankings**. Participating devices on the same account exchange up to 10,000 daily song records per device from the last 365 days. Each record contains a Jellyfin item ID, day, listening time and play count. Turning sharing off removes the phone’s shared records on the next successful connection. Daily totals continue to sync.
+When you pair, review **Include song history** on iPhone. Leave it on for combined rankings or turn it off for daily totals only. Change it later in **Settings → Playback devices** or tap the sync status beside your total. Existing pairings keep their choices. For an older pairing, you may also need to turn on **Share rankings** on Desktop.
+
+Participating devices on the same account exchange up to 10,000 daily song records per device from the last 365 days. Each record contains a Jellyfin item ID, day, listening time and play count. Turning sharing off removes the phone’s shared records on the next successful connection. Daily totals continue to sync.
 
 ### Listening on another device
 
 1. Sign in to the same Jellyfin account on both devices. In Jukebox on your Mac, open **Settings → Playback devices → Pair iPhone**.
-2. On iPhone, open **Profile → Playback devices → Scan QR code**. If you copied the invitation instead, tap **Paste**. Check that the address matches the one beside the code on your Mac, then tap **Pair**. The invitation lasts two minutes.
+2. On iPhone, tap your profile to open **Settings → Playback devices → Scan QR code**. If you copied the invitation instead, tap **Paste**. Check the address against the one beside the code on your Mac, review **Include song history** and tap **Pair**. The invitation lasts two minutes.
 3. Choose an output in **Now Playing → Playback devices** on either device. While the Mac is selected, the iPhone shows the Mac’s song, progress and queue. Choosing a song, skipping, pausing or seeking controls the Mac.
 
 Keep Jukebox open on your Mac and in the foreground on iPhone for remote control. Both devices need access to the Mac’s private HTTPS address and the same Jellyfin server. Pairing verifies your account through Jellyfin’s WebSocket endpoint. Each device keeps its own Jellyfin credentials. Use **Playback devices → … → Unpair Mac** on iPhone to disconnect.
@@ -64,11 +66,11 @@ You can also choose a folder in Files. For a network drive, open **Files → Bro
 2. Open `Jukebox.xcodeproj` and select the **Jukebox** scheme. For a physical device, select your development team and a bundle identifier you can sign.
 3. Run the app. Enter your Jellyfin server’s HTTPS address, including any base path, and tap the arrow beside it or press **Continue** on the keyboard. You can also choose **Try invented music** to explore the demo.
 
-Open **Accounts → Connection details** for the current username, server address, Jellyfin version when available, and selected Music library. Accounts with the same username show a server label to distinguish them. Tap a saved account to inspect it, then choose **Switch to this account** or **Remove from this iPhone** (or iPad). Removal clears that connection’s saved sign-in, queue and preferences on this device. The Jellyfin user and server library stay intact. On the Connect screen, the information button opens these details offline.
+Tap your profile to open **Settings**. Choose **Connection details** for the current username, server address, Jellyfin version when available, and selected Music library. Under **Switch account**, accounts with the same username show a server label to distinguish them. Tap a saved account to inspect it, then choose **Switch to this account** or **Remove from this iPhone** (or iPad). Removal clears that connection’s saved sign-in, queue and preferences on this device. The Jellyfin user and server library stay intact. On the Connect screen, the information button opens these details offline.
 
 For your first device, choose **Use username and password** and enter your Jellyfin credentials. Jukebox takes you directly to the password screen when the server has sign-in codes turned off.
 
-If you’re already signed in elsewhere, choose **Show a sign-in code** on the new device. On a signed-in Jellyfin browser, open **Settings → Quick Connect**. In a signed-in Jukebox app, open **Accounts → Quick Connect**. Enter the code there and tap the approval button. The new device signs in to the account shown.
+If you’re already signed in elsewhere, choose **Show a sign-in code** on the new device. On a signed-in Jellyfin browser, open **Settings → Quick Connect**. In a signed-in Jukebox app, open **Settings → Quick Connect**. Enter the code there and tap the approval button. The new device signs in to the account shown.
 
 Keep personal server addresses, signing settings and library data local. Use invented accounts and media in contributions and tests.
 
@@ -80,7 +82,7 @@ Home opens while Jellyfin checks the saved queue. Your saved song stays paused a
 
 In Library, tap the heart to show favorites. The three lines open **Sort & filter**. Tap a filter to change it, × to remove it, or the reset arrow to clear filters and restore the default order. Your layout stays in place. If only the heart is active, tap it again. Games offers format filtering when there are multiple formats.
 
-On Music’s Albums and Artists tabs, the **Library view** menu offers Grid, List and Timeline. **Accounts → Account settings → Haptic feedback** controls the app’s subtle taps for this account on this device. It starts on. System controls follow iOS settings.
+On Music’s Albums and Artists tabs, the **Library view** menu offers Grid, List and Timeline. **Settings → Haptic feedback** controls the app’s subtle taps for this account on this device. It starts on. System controls follow iOS settings.
 
 **Timeline** places every album on one horizontal release calendar. Drag across the overview to jump to a year with releases. Taller bars mean more albums. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Open **Timeline controls (…)** to jump between release years or zoom. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. In Albums, open **Release year** to choose a decade, a specific year or a custom range. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
 

@@ -475,6 +475,7 @@ extension JukeboxUITests {
     app.buttons["transport-copy"].tap()
     XCTAssertTrue(app.staticTexts["Copied numeric diagnostics."].waitForExistence(timeout: 3))
     app.buttons["Done"].tap()
+    closeSettings(in: app)
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
     accounts.tap()
@@ -484,6 +485,7 @@ extension JukeboxUITests {
     app.buttons["transport-clear"].tap()
     XCTAssertEqual(app.staticTexts["transport-state"].label, "State: idle")
     app.buttons["Done"].tap()
+    closeSettings(in: app)
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 3))
   }
 

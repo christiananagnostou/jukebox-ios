@@ -956,6 +956,7 @@ extension JukeboxUITests {
     app.buttons["Connection details"].tap()
     XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 3))
     app.buttons["Done"].tap()
+    closeSettings(in: app)
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
     XCTAssertEqual(toggle.label, "Play")
   }

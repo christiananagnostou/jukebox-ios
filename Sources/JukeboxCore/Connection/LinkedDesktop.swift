@@ -160,14 +160,14 @@ import Observation
     }
   }
 
-  func pair(_ invitation: DesktopInvitation, catalog: (any TransferCatalog)?) async {
+  func pair(_ invitation: DesktopInvitation, catalog: (any TransferCatalog)?, shareRankings: Bool = false) async {
     guard phase == .unpaired, !Task.isCancelled else { return }
     phase = .pairing
     message = nil
-    await launch { await self.exchange(invitation, catalog: catalog) }.value
+    await launch { await self.exchange(invitation, catalog: catalog, shareRankings: shareRankings) }.value
   }
 
-  private func exchange(_ invitation: DesktopInvitation, catalog: (any TransferCatalog)?) async {
+  private func exchange(_ invitation: DesktopInvitation, catalog: (any TransferCatalog)?, shareRankings: Bool) async {
     do {
       guard let catalog else { throw TransferError.account }
       let identity = try await catalog.transferIdentity()
@@ -176,13 +176,17 @@ import Observation
         try await client.challenge(invitation, account: identity, sessionId: id)
       }
       try Task.checkCancellation()
-      let saved = try await client.pair(invitation, account: identity, challenge: proof)
+      let saved = try await client.pair(invitation, account: identity, challenge: proof, shareRankings: shareRankings)
       do {
         try Task.checkCancellation()
+        await rankingSync.save(shareRankings, pairing: saved)
+        try Task.checkCancellation()
+        guard !rankingSync.storageError else { throw ClientError.secureStorage }
         let data = try JSONEncoder().encode(saved)
         try await vault.write(String(decoding: data, as: UTF8.self), account: key)
         try Task.checkCancellation()
       } catch {
+        rankingSync.clear()
         try? await client.unpair(saved)
         guard !Task.isCancelled else { return }
         phase = .unpaired
@@ -241,11 +245,12 @@ import Observation
 
   func shareRankings(_ enabled: Bool, player: PlayerStore) async {
     guard let pairing, player.desktop === self, !rankingSync.saving else { return }
-    listeningTask?.cancel()
-    listeningTask = nil
+    let previous = listeningTask
     sentListeningRevision = nil
     await rankingSync.save(enabled, pairing: pairing)
-    guard self.pairing == pairing, player.desktop === self else { return }
+    await previous?.value
+    guard self.pairing == pairing, player.desktop === self, !rankingSync.storageError,
+      rankingSync.enabled == enabled else { return }
     await syncListening(player, interval: .zero)?.value
   }
 

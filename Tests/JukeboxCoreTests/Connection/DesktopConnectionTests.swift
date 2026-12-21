@@ -111,6 +111,7 @@ import XCTest
       let secret = String(repeating: index == 0 ? "a" : "b", count: 64)
       XCTAssertTrue(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + secret)
       XCTAssertNil(request.value(forHTTPHeaderField: "X-Emby-Token"))
+      XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jukebox-Share-Rankings"), index == 0 ? "false" : nil)
       let url = try XCTUnwrap(request.url)
       XCTAssertTrue(url.absoluteString.hasPrefix("https://example.test/api/v1/"))
       XCTAssertNil(url.query)
@@ -300,10 +301,56 @@ import XCTest
 }
 
 extension DesktopConnectionTests {
-  func testRankingConsentIsPerGrantAndDisablingDropsAnInflightReply() async throws {
-    let paired = try reply("pairResponse")
+  func testPairingChoicePersistsPerGrantAndOnlySendsSongsWithConsent() async throws {
+    let header = "X-Jukebox-Share-Rankings"
+    for share in [true, false] {
+      let transport = try historyTransport(managed: true)
+      let vault = MemoryVault()
+      let link = LinkedDesktop(account: "first", vault: vault, transport: transport)
+      await link.restore()
+      let catalog = FixtureCatalog(source: temporaryFixtureURL())
+      await link.pair(try invitation, catalog: catalog, shareRankings: share)
+      XCTAssertEqual(link.rankingSync.enabled, share)
+      link.retire()
+      let restored = LinkedDesktop(account: "first", vault: vault, transport: transport)
+      let player = await phone(restored)
+      await player.browser?.loadLibraries()
+      await restored.restore(catalog: player.transferCatalog)
+      XCTAssertEqual(restored.pairing?.rankingsManagedByPhone, true)
+      XCTAssertEqual(restored.rankingSync.enabled, share)
+      await restored.syncListening(player)?.value
+      let requests = await transport.requests
+      XCTAssertEqual(requests.compactMap { $0.value(forHTTPHeaderField: header) }, [String(share)])
+      XCTAssertEqual(requests.compactMap { $0.url?.lastPathComponent }, share ? ["pair", "sync", "rankings"] : ["pair", "sync"])
+      XCTAssertEqual(restored.rankingSync.state.results != nil, share)
+    }
+  }
+
+  func testManagedPairDoesNotUploadToDesktopMissingThePermissionFlag() async throws {
+    let vault = MemoryVault()
+    let desktop = LinkedDesktop(account: "first", vault: vault, transport: try historyTransport(managed: true))
+    await desktop.restore()
+    let catalog = FixtureCatalog(source: temporaryFixtureURL())
+    await desktop.pair(try invitation, catalog: catalog, shareRankings: true)
+    desktop.retire()
+
+    let older = try historyTransport(managed: false)
+    let restored = LinkedDesktop(account: "first", vault: vault, transport: older)
+    let player = await phone(restored)
+    await player.browser?.loadLibraries()
+    await restored.restore(catalog: player.transferCatalog)
+    await restored.syncListening(player)?.value
+    let paths = await older.paths
+    XCTAssertEqual(paths, ["/api/v1/listening/sync"])
+    XCTAssertEqual(restored.rankingSync.state, .unsupported)
+  }
+
+  private func historyTransport(managed: Bool) throws -> ScriptedHTTP {
+    var fields = try XCTUnwrap(fixture()["pairResponse"] as? [String: Any])
+    if managed { fields["rankingsManagedByPhone"] = true }
+    let paired = try HTTPReply(data: JSONSerialization.data(withJSONObject: fields), status: 200)
     let id = String(repeating: "a", count: 32)
-    let transport = ScriptedHTTP { request in
+    return ScriptedHTTP { request in
       if request.httpMethod == "DELETE" { return HTTPReply(data: Data(), status: 204) }
       guard let body = request.httpBody,
         let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -317,11 +364,17 @@ extension DesktopConnectionTests {
         let devices: [[String: Any]] = enabled ? [["deviceId": id, "items": songs]] : []
         return response(["enabled": enabled, "devices": devices])
       }
-      return response(["devices": [
+      var report: [String: Any] = ["devices": [
         ["deviceId": id, "name": "Mac", "kind": "desktop", "days": []],
         ["deviceId": phone, "name": "iPhone", "kind": "phone", "days": []]],
-        "rankingsEnabled": true, "rankingsShared": false])
+        "rankingsEnabled": true, "rankingsShared": false]
+      if managed { report["rankingsManagedByPhone"] = true }
+      return response(report)
     }
+  }
+
+  func testRankingConsentIsPerGrantAndDisablingDropsAnInflightReply() async throws {
+    let transport = try historyTransport(managed: false)
     let vault = MemoryVault()
     let link = LinkedDesktop(account: "first", vault: vault, transport: transport)
     let player = await phone(link)
@@ -344,9 +397,14 @@ extension DesktopConnectionTests {
     await transport.holdNext("rankings")
     let pending = link.syncListening(player, interval: .zero)
     try await wait { await transport.waiting }
-    await link.shareRankings(false, player: player)
+    let disable = Task { await link.shareRankings(false, player: player) }
+    try await wait { !link.rankingSync.enabled }
+    XCTAssertNil(link.rankingSync.state.results)
+    let posted = await transport.paths.filter { $0.hasSuffix("/rankings") }
+    XCTAssertEqual(posted.count, 2, "Removal must wait for the older upload to finish")
     await transport.release()
     await pending?.value
+    await disable.value
     XCTAssertEqual(link.rankingSync.state, .off)
     XCTAssertFalse(link.rankingSync.enabled)
     let requests = await transport.requests.filter { $0.url?.lastPathComponent == "rankings" }
@@ -364,11 +422,25 @@ extension DesktopConnectionTests {
     XCTAssertFalse(link.rankingSync.enabled)
     XCTAssertTrue(link.rankingSync.needsRetry)
     XCTAssertNil(link.rankingSync.state.results)
-    await link.syncListening(player, interval: .zero)?.value
-    XCTAssertEqual(link.rankingSync.state, .off)
-    XCTAssertFalse(link.rankingSync.needsRetry)
-    await link.disconnect()
-    XCTAssertNil(link.lastListenedSync)
-    XCTAssertEqual(link.rankingSync.state, .waiting)
+    link.retire()
+    let retry = LinkedDesktop(account: "first", vault: vault, transport: transport)
+    let relaunched = await phone(retry)
+    await retry.restore(catalog: relaunched.transferCatalog)
+    XCTAssertEqual(retry.rankingSync.state, .removing)
+    let before = await transport.paths.count
+    await retry.syncListening(relaunched, interval: .zero)?.value
+    let retried = await transport.requests.dropFirst(before)
+    XCTAssertEqual(retried.map { $0.url?.lastPathComponent }, ["sync", "rankings"])
+    let retryBody = try XCTUnwrap(retried.last?.httpBody)
+    let removal = try XCTUnwrap(JSONSerialization.jsonObject(with: retryBody) as? [String: Any])
+    XCTAssertEqual(removal["enabled"] as? Bool, false)
+    XCTAssertEqual((removal["items"] as? [Any])?.count, 0)
+    XCTAssertEqual(retry.rankingSync.state, .off)
+    XCTAssertFalse(retry.rankingSync.needsRetry)
+    let cleared = await vault.read(account: RankingSync.vaultKey("first"))
+    XCTAssertNil(cleared)
+    await retry.disconnect()
+    XCTAssertNil(retry.lastListenedSync)
+    XCTAssertEqual(retry.rankingSync.state, .waiting)
   }
 }

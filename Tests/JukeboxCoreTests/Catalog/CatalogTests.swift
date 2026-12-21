@@ -341,14 +341,23 @@ final class CatalogTests: XCTestCase {
     var loaded = try decoder.decode(
       CatalogBrowsePreferences.self, from: JSONSerialization.data(withJSONObject: object))
     var layout = try XCTUnwrap(loaded.home)
-    XCTAssertEqual(layout.visible, [.genres, .artists, .recent, .favorites, .playlists])
-    layout.move(from: IndexSet([0, 2]), to: 5)
-    XCTAssertEqual(layout.order, [.artists, .favorites, .playlists, .genres, .recent, .discover])
+    XCTAssertEqual(layout.visible, [.genres, .artists, .recent, .listening, .favorites, .playlists])
+    layout.move(from: IndexSet([0, 2]), to: 6)
+    XCTAssertEqual(layout.order, [.artists, .listening, .favorites, .playlists, .genres, .recent, .discover])
     layout.setVisible(true, section: .discover)
     loaded.home = layout
     XCTAssertEqual(
       try decoder.decode(CatalogBrowsePreferences.self, from: JSONEncoder().encode(loaded)), loaded)
     XCTAssertEqual(loaded.options(for: .songs), old.options(for: .songs))
+  }
+
+  func testExistingHomeLayoutsGainListeningAfterRecentAndRespectLaterCustomizations() throws {
+    let old = Data(#"{"order":["playlists","recent","discover","artists","genres","favorites"],"hidden":["discover"]}"#.utf8)
+    var layout = try JSONDecoder().decode(HomeLayout.self, from: old)
+    XCTAssertEqual(layout.visible, [.playlists, .recent, .listening, .artists, .genres, .favorites])
+    layout.move(from: IndexSet(integer: 2), to: 0)
+    layout.setVisible(false, section: .listening)
+    XCTAssertEqual(try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout)), layout)
   }
 
   @MainActor func testHiddenHomeShelfStaysColdAndStaleEditorCannotReorderNextLibrary() async throws

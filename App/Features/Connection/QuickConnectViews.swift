@@ -53,7 +53,7 @@ struct QuickConnectSignIn: View {
         Text("Keep this screen open. Jukebox signs in automatically after approval.").signInHelp()
         DisclosureGroup("Approving from Jukebox?") {
           Text(
-            "On the signed-in device, open Accounts → Quick Connect and enter this code."
+            "On the signed-in device, tap your profile and choose Quick Connect in Settings. Enter this code there."
           )
           .signInHelp()
         }

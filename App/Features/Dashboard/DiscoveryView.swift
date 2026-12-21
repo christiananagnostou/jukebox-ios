@@ -1,6 +1,9 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Music Home — weekly listening") {
+    DiscoveryPreview(home: true).preferredColorScheme(.dark)
+  }
   #Preview("For you — daily mix and repeat plays") {
     DiscoveryPreview()
   }
@@ -9,7 +12,7 @@ import SwiftUI
       .environment(\.dynamicTypeSize, .accessibility1)
       .environment(\.layoutDirection, .rightToLeft)
   }
-  #Preview("Listening — Mac and iPhone this month") {
+  #Preview("Listening — Mac and iPhone this week") {
     DiscoveryPreview(showTime: true)
   }
   #Preview("Listening — paired, large type and RTL") {
@@ -27,6 +30,7 @@ import SwiftUI
   struct DiscoveryPreview: View {
     var showTime = false
     var paired = true
+    var home = false
     @State private var seeded = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
@@ -44,14 +48,22 @@ import SwiftUI
     }
 
     var body: some View {
-      NavigationStack {
+      ZStack {
+        AppColor.canvas.ignoresSafeArea()
         if seeded, let browser = store.browser {
-          DiscoveryView(
-            store: store, browser: browser, scope: browser.scope, isCurrent: { true },
-            open: { _, _ in }, find: { _, _ in }, page: showTime ? .listening : .music)
+          if home {
+            BrowserShell(store: store, browser: browser)
+          } else {
+            NavigationStack {
+              DiscoveryView(
+                store: store, browser: browser, scope: browser.scope, isCurrent: { true },
+                open: { _, _ in }, find: { _, _ in }, page: showTime ? .listening : .music)
+            }
+          }
         }
       }
       .task {
+        guard !seeded else { return }
         let desktop = LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture())
         await store.enterFixture(service: FixtureCatalog(
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
@@ -61,7 +73,7 @@ import SwiftUI
           await desktop.pair(invitation, catalog: store.transferCatalog)
         }
         await store.browser?.loadLibraries()
-        guard !seeded, let library = store.browser?.authorizedLibrary, let access = store.mediaStorage else { return }
+        guard let library = store.browser?.authorizedLibrary, let access = store.mediaStorage else { return }
         for index in (0..<21).reversed() {
           let song = CatalogFixtures.tracks(CatalogFixtures.album(index % 5))[index % 3]
           let play = ListeningHistory.Play(
@@ -123,9 +135,9 @@ struct DiscoveryView: View {
     var waiting: Bool { if case .loading = self { true } else { false } }
     var loaded: Bool { if case .ready = self { true } else { false } }
   }
-  enum Page { case music, listening }
+  enum Page: Hashable { case music, listening }
   @State private var content = Content.loading
-  @State var page = Page.music
+  var page = Page.music
   private struct RankingRequest: Equatable {
     let window: ListeningWindow
     let revision: UInt64
@@ -138,7 +150,7 @@ struct DiscoveryView: View {
   }
   @State private var metadata: [String: MusicItem] = [:]
   @State private var newArtistsOnly = false
-  @State private var window = ListeningWindow(.month)
+  @State private var window = ListeningWindow(.week)
   @State private var selectedDevice: String?
   @State private var rankingAttempt = 0
   @State private var rankings = Rankings.loading
@@ -149,37 +161,32 @@ struct DiscoveryView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    VStack(spacing: AppSpacing.block) {
-      Picker("For you", selection: $page) {
-        Text("Music").tag(Page.music)
-        Text("Listening").tag(Page.listening)
-      }.pickerStyle(.segmented).pagePadding()
-      BrowseScrollViewport { insets, _ in
-        ScrollView {
-          VStack(alignment: .leading, spacing: AppSpacing.section) {
-            switch page {
-            case .music:
-              Group {
-                switch content {
-                case .loading: DiscoveryLoading()
-                case .failed:
-                  RetryNotice(message: "Your mix couldn’t load.") { attempt += 1 }.pagePadding()
-                case .ready(let music): selections(music)
-                }
-              }.revealAfterLoading(waiting: content.waiting, populated: content.loaded)
-            case .listening:
-              ListeningDashboard(store: store, highlight: highlight, window: $window, selected: $selectedDevice)
-              if selectedPeer == nil || shared?.devices.contains(where: { $0.deviceId == selectedPeer?.id }) == true {
-                VStack(alignment: .leading, spacing: AppSpacing.block) { listeningHistory }
-                  .task(id: RankingRequest(window: window, revision: store.listeningRevision,
-                    device: selectedDevice, sharedRevision: store.desktop?.rankingSync.revision, attempt: rankingAttempt)
-                  ) { await loadRankings() }
+    BrowseScrollViewport { insets, _ in
+      ScrollView {
+        VStack(alignment: .leading, spacing: AppSpacing.section) {
+          switch page {
+          case .music:
+            Group {
+              switch content {
+              case .loading: DiscoveryLoading()
+              case .failed:
+                RetryNotice(message: "Your mix couldn’t load.") { attempt += 1 }.pagePadding()
+              case .ready(let music): selections(music)
               }
+            }.revealAfterLoading(waiting: content.waiting, populated: content.loaded)
+          case .listening:
+            ListeningDashboard(store: store, highlight: highlight, window: $window, selected: $selectedDevice)
+            if selectedPeer == nil || shared?.devices.contains(where: { $0.deviceId == selectedPeer?.id }) == true {
+              VStack(alignment: .leading, spacing: AppSpacing.block) { listeningHistory }
+                .task(id: RankingRequest(window: window, revision: store.listeningRevision,
+                  device: selectedDevice, sharedRevision: store.desktop?.rankingSync.revision, attempt: rankingAttempt)
+                ) { await loadRankings() }
             }
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.bottom, insets.bottom + AppSpacing.section)
-        }.id(page)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, AppSpacing.compact)
+        .padding(.bottom, insets.bottom + AppSpacing.section)
       }
     }
     .onChange(of: window) { rankings = .loading; newArtistsOnly = false }
@@ -187,9 +194,9 @@ struct DiscoveryView: View {
     .onChange(of: store.desktop?.rankingSync.revision) {
       if shared == nil { rankings = .loading; metadata = [:] }
     }
-    .navigationTitle("For you").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle(page == .music ? "For you" : "Listening").navigationBarTitleDisplayMode(.inline)
     .task(id: attempt) {
-      guard browser.scope == scope, let library = browser.authorizedLibrary else { return }
+      guard page == .music, browser.scope == scope, let library = browser.authorizedLibrary else { return }
       if case .ready = content { return }
       content = .loading
       let history = try? await store.listeningHistory(in: library)
@@ -298,8 +305,8 @@ struct DiscoveryView: View {
   }
 
   private var selectedPeer: ListeningDevice? {
-    guard let selectedDevice, case .available(let peers) = store.desktop?.listening else { return nil }
-    return peers.first { $0.id == selectedDevice }
+    guard let selectedDevice else { return nil }
+    return store.desktop?.listeningPeers.first { $0.id == selectedDevice }
   }
 
   private var shared: RankingExchange? { store.desktop?.rankingSync.state.results }
@@ -330,10 +337,6 @@ struct DiscoveryView: View {
       }
       try Task.checkCancellation()
       var known = metadata
-      if case .ready(let music) = content {
-        for item in music.tracks.values { known[playlistTrackKey(item.id)] = item }
-        for item in music.albums.values { known[playlistTrackKey(item.id)] = item }
-      }
       let requested = await ListeningHighlights.trackIDs(entries, window: period, known: known)
       if !requested.isEmpty {
         let tracks = try await browser.rankingMetadata(requested, category: .songs, scope: scope)

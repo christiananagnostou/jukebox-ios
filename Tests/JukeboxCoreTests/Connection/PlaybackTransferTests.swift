@@ -39,7 +39,7 @@ import XCTest
       let client = DesktopClient(transport: http)
       let pairing = try await client.pair(link, account: SharingAccount(
         serverId: String(repeating: "1", count: 32), userId: String(repeating: "2", count: 32)),
-        challenge: PairingProof(sessionId: "test", nonce: String(repeating: "d", count: 64)))
+        challenge: PairingProof(sessionId: "test", nonce: String(repeating: "d", count: 64)), shareRankings: false)
       let snapshot = try await client.snapshot(pairing)
       let access = try XCTUnwrap(snapshot.transfer)
       let fields = try XCTUnwrap(fixture["prepare"] as? [String: Any])

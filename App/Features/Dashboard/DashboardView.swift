@@ -27,7 +27,7 @@ struct DashboardView: View {
   let openPlaylist: (MusicPlaylist) -> Void
   let openGenre: (HomeGenre) -> Void
   let openShelf: (HomeSection) -> Void
-  let openDiscovery: () -> Void
+  let openDiscovery: (DiscoveryView.Page) -> Void
   let customize: () -> Void
   @State private var confirmDiscard = false
   @Namespace private var recentArtwork
@@ -66,7 +66,13 @@ struct DashboardView: View {
           }
           if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
             ForEach(sections) { section in
-              shelf(section, current: current)
+              if section == .listening {
+                HomeListening(store: store, ready: browser.authorizedLibrary != nil) {
+                  if current() { openDiscovery(.listening) }
+                }
+              } else {
+                shelf(section, current: current)
+              }
             }
             if sections.isEmpty && browser.authorizedLibrary != nil {
               ContentUnavailableView {
@@ -124,6 +130,7 @@ struct DashboardView: View {
       } contents: {
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           switch section {
+          case .listening: EmptyView()
           case .recent: recentlyPlayed(current: current)
           case .playlists: playlists(current: current)
           case .genres: genres(current: current)
@@ -169,6 +176,7 @@ struct DashboardView: View {
   private func presentation(_ section: HomeSection) -> Presentation {
     guard browser.authorizedLibrary != nil else { return .loading }
     switch section {
+    case .listening: return .message
     case .recent:
       if !browser.recentAlbums.isEmpty { return .ready(nil) }
       return browser.recentPhase.placeholderCount == nil ? .message : .loading
@@ -307,8 +315,8 @@ struct DashboardView: View {
       let nextOffset = canPage ? browser.nextFavoriteOffset : nil
       CardShelf {
         if section == .discover {
-          HomeTile(title: "For you", subtitle: "Mix & listening stats", actionLabel: "For you") {
-            if current() { openDiscovery() }
+          HomeTile(title: "For you", subtitle: "Daily mix & discovery", actionLabel: "For you") {
+            if current() { openDiscovery(.music) }
           } artwork: {
             MixArtwork()
           }

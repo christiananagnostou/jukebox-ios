@@ -22,7 +22,11 @@ import Observation
     }
   }
   var needsRetry: Bool { state == .removing || state == .unavailable }
-  private(set) var enabled = false
+  private enum Consent {
+    case off, sharing, pendingRemoval
+  }
+  private var consent = Consent.off
+  var enabled: Bool { consent == .sharing }
   private(set) var saving = false
   private(set) var storageError = false
   @ObservationIgnored private var acknowledged: ListeningItems?
@@ -40,14 +44,14 @@ import Observation
 
   func clear() {
     generation = UUID()
-    enabled = false
+    consent = .off
     saving = false
     storageError = false
     resetExchange()
   }
 
   func resetExchange() {
-    state = .waiting
+    state = consent == .pendingRemoval ? .removing : .waiting
     lastExchange = nil
   }
 
@@ -56,7 +60,12 @@ import Observation
     do {
       let saved = try await vault.read(account: key)
       guard ticket == generation, !Task.isCancelled else { return }
-      enabled = saved == pairing.rankingGrant
+      switch saved {
+      case pairing.rankingGrant: consent = .sharing
+      case pairing.pendingRankingRemoval: consent = .pendingRemoval
+      default: consent = .off
+      }
+      resetExchange()
       storageError = false
     } catch {
       if ticket == generation { storageError = true }
@@ -68,16 +77,21 @@ import Observation
   }
 
   func save(_ value: Bool, pairing: DesktopPairing) async {
+    generation = UUID()
     let ticket = generation
+    let next: Consent = value ? .sharing : (consent == .off ? .off : .pendingRemoval)
     saving = true
     resetExchange()
     do {
-      if value { try await vault.write(pairing.rankingGrant, account: key) }
-      else { try await vault.erase(account: key) }
+      switch next {
+      case .sharing: try await vault.write(pairing.rankingGrant, account: key)
+      case .pendingRemoval: try await vault.write(pairing.pendingRankingRemoval, account: key)
+      case .off: try await vault.erase(account: key)
+      }
       guard ticket == generation else { return }
-      enabled = value
+      consent = next
+      resetExchange()
       storageError = false
-      state = value ? .waiting : .removing
     } catch {
       guard ticket == generation else { return }
       storageError = true
@@ -89,8 +103,12 @@ import Observation
     pairing: DesktopPairing, client: DesktopClient) async {
     guard !storageError, !saving, !Task.isCancelled else { return }
     guard let granted = report.rankingsEnabled else { state = .unsupported; return }
-    if !enabled, report.rankingsShared != true && state != .removing {
+    if consent == .off, report.rankingsShared != true {
       state = .off
+      return
+    }
+    if enabled, pairing.rankingsManagedByPhone == true, !granted || report.rankingsManagedByPhone != true {
+      state = .unsupported
       return
     }
     if enabled && !granted {
@@ -107,12 +125,19 @@ import Observation
       let local = enabled ? try await player.listeningItems() : nil
       guard !Task.isCancelled, ticket == generation, player.desktop?.pairing == pairing else { return }
       let upload = await local?.changes(since: report.rankingsShared == true ? acknowledged : nil)
-      try Task.checkCancellation()
+      guard !Task.isCancelled, ticket == generation, player.desktop?.pairing == pairing else { return }
       let result = try await client.rankings(upload, phone: phone, peers: peers, pairing: pairing)
       guard !Task.isCancelled, ticket == generation, player.desktop?.pairing == pairing else { return }
-      if !enabled { state = .off }
-      else if !result.enabled { state = .needsDesktop }
-      else {
+      if !enabled {
+        if consent == .pendingRemoval {
+          try await vault.erase(account: key)
+          guard ticket == generation else { return }
+          consent = .off
+        }
+        state = .off
+      } else if !result.enabled {
+        state = pairing.rankingsManagedByPhone == true ? .unavailable : .needsDesktop
+      } else {
         acknowledged = local
         lastExchange = .now
         if state.results != result { state = .shared(result) }

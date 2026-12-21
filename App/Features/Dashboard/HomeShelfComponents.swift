@@ -214,6 +214,7 @@ struct HomeArtworkWash: View {
     for section in sections {
       let item: MusicItem?
       switch section {
+      case .listening: continue
       case .recent: item = browser.recentAlbums.first
       case .playlists: item = browser.playlistIndex.items?.first?.artworkItem
       case .genres: item = browser.homeGenres.items.first?.covers.first

@@ -492,7 +492,7 @@ private struct AppPresentation: View {
     Group {
       #if DEBUG
         if arguments.contains("--fixture") && arguments.contains("--listening-sample") {
-          DiscoveryPreview(showTime: true)
+          DiscoveryPreview(showTime: true, home: arguments.contains("--listening-home"))
         } else if arguments.contains("--fixture") && arguments.contains("--cover-pressure") {
           HomeShelfArtworkPreview(cachePressure: true)
         } else if arguments.contains("--fixture") && arguments.contains("--art-layout") {

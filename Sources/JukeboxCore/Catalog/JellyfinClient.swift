@@ -452,32 +452,18 @@ actor JellyfinClient {
     var result: [VerifiedTrack] = []
     var seen = Set<String>()
     guard !ids.isEmpty else { return [] }
-    let batchSize = 40
-    let windowSize = batchSize * 4
+    let windowSize = CatalogQuery.windowSize
     let roots = try await musicLibraries(refresh: false)
     let generation = musicRootRequest
     for root in roots {
       for start in stride(from: 0, to: ids.count, by: windowSize) {
         try Task.checkCancellation()
         let end = min(start + windowSize, ids.count)
-        let pages = try await withThrowingTaskGroup(of: (Int, [MusicItem]).self) { group in
-          for offset in stride(from: start, to: end, by: batchSize) {
-            let batch = Array(ids[offset..<min(offset + batchSize, end)])
-            group.addTask {
-              let query = CatalogQuery(library: root.id, category: .songs, ids: batch)
-              return (offset, try await self.catalog(query))
-            }
-          }
-          var pages: [(Int, [MusicItem])] = []
-          for try await page in group { pages.append(page) }
-          return pages.sorted { $0.0 < $1.0 }
-        }
+        let items = try await catalogWindow(ids[start..<end], library: root.id, category: .songs)
         try Task.checkCancellation()
         guard generation == musicRootRequest else { throw CancellationError() }
-        for (_, items) in pages {
-          for item in items where requested.contains(item.id) && seen.insert(item.id).inserted {
-            result.append(VerifiedTrack(track: item, library: root.id))
-          }
+        for item in items where requested.contains(item.id) && seen.insert(item.id).inserted {
+          result.append(VerifiedTrack(track: item, library: root.id))
         }
       }
       if seen.count == requested.count { break }
@@ -838,7 +824,7 @@ extension JellyfinClient: MusicCatalogServing {
     try await catalogPage(input).items
   }
   func catalogPage(_ input: CatalogQuery) async throws -> CatalogPage {
-    guard input.ids.count <= 40 else { throw ClientError.forbidden }
+    guard input.ids.count <= CatalogQuery.batchSize else { throw ClientError.forbidden }
     return try await readCatalogPage(input, limit: input.shelf == nil ? 40 : FavoriteShelf.limit)
   }
   private func readCatalogPage(_ input: CatalogQuery, limit: Int) async throws -> CatalogPage {

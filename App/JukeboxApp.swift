@@ -491,7 +491,9 @@ private struct AppPresentation: View {
   var body: some View {
     Group {
       #if DEBUG
-        if arguments.contains("--fixture") && arguments.contains("--art-layout") {
+        if arguments.contains("--fixture") && arguments.contains("--listening-sample") {
+          DiscoveryPreview(showTime: true)
+        } else if arguments.contains("--fixture") && arguments.contains("--art-layout") {
           ArtworkSizingFixture()
         } else if arguments.contains("--fixture") && arguments.contains("--text-layout") {
           MusicTextFixture()

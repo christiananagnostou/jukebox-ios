@@ -140,6 +140,7 @@ struct DesktopPairing: Codable, Equatable, Sendable {
   let deviceName: String
   let account: SharingAccount?
   fileprivate let token: String
+  var rankingGrant: String { storageKey(["listening-rankings", token, origin.absoluteString]) }
 
   func validate() throws {
     guard DesktopInvitation.validate(origin.absoluteString) == origin,
@@ -150,6 +151,7 @@ struct DesktopPairing: Codable, Equatable, Sendable {
 }
 
 struct DesktopClient: Sendable {
+  static let rankingLimit = 2 * 1024 * 1024
   let transport: any HTTPTransport
 
   func challenge(_ invitation: DesktopInvitation, account: SharingAccount, sessionId: String) async throws {
@@ -212,12 +214,12 @@ struct DesktopClient: Sendable {
     request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
     if let body {
-      guard body.count <= 524_288 else { throw TransferError.unavailable }
+      guard body.count <= (path == "listening/rankings" ? Self.rankingLimit : 524_288) else { throw TransferError.unavailable }
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = body
     }
     let result = try await transport.send(request)
-    if path.hasPrefix("transfer/") || path.hasPrefix("playback/") || path == "listening/sync" {
+    if path.hasPrefix("transfer/") || path.hasPrefix("playback/") || path.hasPrefix("listening/") {
       switch result.status {
       case 401: throw TransferError.revoked
       case 403: throw TransferError.permission
@@ -228,7 +230,11 @@ struct DesktopClient: Sendable {
     }
     if (path == "pair/challenge" || path == "pair") && result.status == 403 { throw TransferError.account }
     guard result.status != 401 else { throw ClientError.unauthorized }
-    let limit = ["playback/queue", "playback/presence", "listening/sync"].contains(path) ? 524_288 : 65_536
+    let limit = switch path {
+    case "listening/rankings": Self.rankingLimit
+    case "playback/queue", "playback/presence", "listening/sync": 524_288
+    default: 65_536
+    }
     guard result.status == (method == "DELETE" || path == "pair/challenge" ? 204 : 200), result.data.count <= limit
     else { throw ClientError.invalidResponse }
     return result.data

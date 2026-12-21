@@ -429,6 +429,8 @@ struct MusicGenreIndex {
 }
 
 struct CatalogQuery: Equatable, Sendable {
+  static let batchSize = 40
+  static let windowSize = batchSize * 4
   let library: String
   var category: MusicCategory = .albums
   var offset = 0
@@ -515,6 +517,26 @@ struct MusicAlbumPage: Sendable {
   let tracks: [MusicItem]
 }
 extension MusicCatalogServing {
+  func catalogWindow(_ ids: ArraySlice<String>, library: String, category: MusicCategory) async throws -> [MusicItem] {
+    guard !ids.isEmpty, ids.count <= CatalogQuery.windowSize else { throw ClientError.forbidden }
+    let size = CatalogQuery.batchSize
+    if ids.count <= size {
+      return try await catalog(CatalogQuery(library: library, category: category, ids: Array(ids)))
+    }
+    return try await withThrowingTaskGroup(of: (Int, [MusicItem]).self) { group in
+      for offset in stride(from: ids.startIndex, to: ids.endIndex, by: size) {
+        let batch = Array(ids[offset..<min(offset + size, ids.endIndex)])
+        group.addTask {
+          let query = CatalogQuery(library: library, category: category, ids: batch)
+          return (offset, try await self.catalog(query))
+        }
+      }
+      var pages: [(Int, [MusicItem])] = []
+      for try await page in group { pages.append(page) }
+      return pages.sorted { $0.0 < $1.0 }.flatMap { $0.1 }
+    }
+  }
+
   func endSession() async throws {}
   func homeGenres(library: String) async throws -> [HomeGenre] { throw ClientError.unavailable }
   func libraryGenres(library: String, offset: Int) async throws -> MusicGenrePage {

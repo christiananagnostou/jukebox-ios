@@ -190,6 +190,22 @@ import XCTest
     XCTAssertEqual(queries.compactMap { $0["Ids"] }, ["juniper,canal"])
   }
 
+  func testRankingsFetchAcrossWindowsAndRejectRetiredLibrary() async throws {
+    let browser = MusicBrowser(service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))
+    defer { browser.retire() }
+    await browser.start()
+    let scope = browser.scope
+    let ids = (0..<60).flatMap { CatalogFixtures.tracks(CatalogFixtures.album($0)).map(\.id) }
+    XCTAssertGreaterThan(ids.count, CatalogQuery.windowSize)
+    let tracks = try await browser.rankingMetadata(ids + ["unavailable"], category: .songs, scope: scope)
+    XCTAssertEqual(Set(tracks.keys), Set(ids))
+    browser.selectLibrary("fixture-concerts")
+    do {
+      _ = try await browser.rankingMetadata(ids, category: .songs, scope: scope)
+      XCTFail("A retired library must not publish rankings")
+    } catch is CancellationError {}
+  }
+
   func testFixtureRequiresVerifiedArtistAndStaysInsideSelectedLibrary() async throws {
     let browser = MusicBrowser(service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))
     defer { browser.retire() }

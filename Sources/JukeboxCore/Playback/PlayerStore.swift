@@ -679,6 +679,7 @@ struct PlaybackClock: Sendable {
   private func eraseCredentials(for account: String) async throws {
     try await vault.erase(account: account)
     try await vault.erase(account: LinkedDesktop.vaultKey(account))
+    try await vault.erase(account: RankingSync.vaultKey(account))
   }
   func removeSavedConnection(_ connection: Connection) async throws {
     guard !busy, !removingSavedConnection, pendingSignOut == nil, active?.id != connection.id,
@@ -2333,7 +2334,7 @@ struct PlaybackClock: Sendable {
     guard advance > 0, advance.isFinite, let entry = current, entry.track.kind == "Audio",
       let library = entry.libraryID, let access = mediaStorage else { return }
     let now = clock.now()
-    listeningMeter.advance(advance, at: now, access: access)
+    listeningMeter.advance(advance, at: now, access: access, item: (library, entry.track.id))
     guard case .counting = listeningProgress,
       let start = listeningProgress.advance(by: advance, duration: playbackDuration),
       let owner = libraryOwner(library: library) else { return }
@@ -2351,6 +2352,21 @@ struct PlaybackClock: Sendable {
       } catch { return }
     }
   }
+  func listeningItems(in library: String? = nil) async throws -> ListeningItems {
+    guard let access = mediaStorage, let browser else { throw CancellationError() }
+    let roots = library.map { [$0] } ?? browser.libraries.map(\.id)
+    let owners = roots.compactMap { libraryOwner(library: $0) }
+    guard !roots.isEmpty, roots.count == owners.count else { throw CancellationError() }
+    await listeningWrite?.value
+    let now = clock.now()
+    _ = try await listeningMeter.snapshot(at: now, access: access)
+    let items = try await storage.listeningItems(
+      libraries: roots, sharing: library == nil, access: access, now: now)
+    guard !Task.isCancelled, storageLease == access.lease, owners.allSatisfy({ acceptsLibraryOwner($0) })
+    else { throw CancellationError() }
+    return items
+  }
+
   func listeningHistory(in library: String) async throws -> ListeningHistory {
     guard let owner = libraryOwner(library: library), let access = mediaStorage
     else { throw CancellationError() }

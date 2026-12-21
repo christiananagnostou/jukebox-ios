@@ -295,6 +295,17 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["player-queue"].isHittable)
     capture("decoded-wide-player", app: app)
   }
+  @MainActor func testVisibleHomeCoversStayLoadedUnderCachePressure() {
+    let app = launchFixture("--cover-pressure", "--appearance-dark")
+    let available = app.staticTexts["5 of 5 covers available"]
+    XCTAssertTrue(available.waitForExistence(timeout: 8))
+    capture("covers-initial", app: app)
+    app.buttons["Load 80 more covers"].tap()
+    XCTAssertTrue(app.buttons["Cache filled"].waitForExistence(timeout: 12))
+    capture("covers-after-pressure", app: app)
+    XCTAssertTrue(available.exists)
+  }
+
   @MainActor func testDecodedArtworkPlaceholderLoadedFailureGeometry() throws {
     let app = launchFixture("--art-layout")
     let load = app.buttons["Load artwork"]

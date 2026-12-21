@@ -133,11 +133,13 @@ struct CatalogCover: View {
     return result
   }
   private struct Input: Equatable {
-    let item: MusicItem
+    let image: String?
+    let tag: String?
     let origin: PlaybackOrigin?
   }
+  @State private var displayed: ArtworkCache.Display?
   var body: some View {
-    let input = Input(item: item, origin: origin)
+    let input = Input(image: item.imageID, tag: item.imageTag, origin: origin)
     let data = origin.flatMap { store.cover(item, origin: $0) }
     Group {
       if item.kind == "MusicArtist" {
@@ -162,9 +164,11 @@ struct CatalogCover: View {
           }
       }
     }.task(id: input) {
-      guard let origin = input.origin else { return }
-      await store.loadCover(input.item, origin: origin)
-    }
+      displayed = nil
+      guard let origin, !Task.isCancelled else { return }
+      let cover = await store.displayCover(item, origin: origin)
+      if !Task.isCancelled { displayed = cover }
+    }.onDisappear { displayed = nil }
   }
 }
 struct LibraryStatus: View {

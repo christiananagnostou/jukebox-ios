@@ -201,7 +201,7 @@ private actor PagedCatalog: MusicCatalogServing {
       query.options == CatalogBrowseOptions()
       ? "" : query.options.sort.rawValue + (query.options.favoritesOnly ? "favorite" : "")
     let prefix = query.library + query.search + query.category.rawValue + optionLabel
-    return (query.offset..<min(100_000, query.offset + (query.shelf == nil ? 40 : 12))).map {
+    return (query.offset..<min(100_000, query.offset + query.pageLimit)).map {
       MusicItem(
         id: "\(prefix)-\($0)",
         title: query.category == exactCategory && $0 == 0 ? query.search : "\(query.search) \($0)",
@@ -275,10 +275,17 @@ final class CatalogTests: XCTestCase {
     state.begin()
     state.drag(.threshold)
     state.release()
+    XCTAssertEqual(state, .settling)
+    state.drag(.inside)
+    state.begin()
+    state.release()
+    XCTAssertEqual(state, .settling, "Stopping the bounce cannot drop an accepted pull")
+    state.settle()
     XCTAssertEqual(state, .refreshing)
     state.begin()
     state.drag(.inside)
     state.release()
+    state.settle()
     XCTAssertEqual(state, .refreshing)
   }
 
@@ -1719,6 +1726,44 @@ final class CatalogTests: XCTestCase {
         server: ServerAddress("https://fixture.test/base"), userID: "listener", username: "Invented"
       ), token: "invented-token", deviceID: "test", transport: http)
   }
+  func testArtworkRetriesALostConnectionOnceAndStopsOnMissingOrCancelled() async throws {
+    actor Transport: HTTPTransport {
+      let retry = AsyncStream<Void>.makeStream()
+      private(set) var attempts = 0
+      func send(_ request: URLRequest) throws -> HTTPReply {
+        attempts += 1
+        switch attempts {
+        case 1: throw URLError(.networkConnectionLost)
+        case 4:
+          retry.continuation.finish()
+          throw URLError(.timedOut)
+        case 2: return HTTPReply(data: Data([7]), status: 200)
+        default: return HTTPReply(data: Data(), status: 404)
+        }
+      }
+    }
+    let http = Transport()
+    let api = try client(http)
+    let item = CatalogFixtures.album(0)
+    let recovered = try await api.artwork(item: item)
+    XCTAssertEqual(recovered, Data([7]))
+    do {
+      _ = try await api.artwork(item: item)
+      XCTFail("A missing image must fail immediately")
+    } catch ClientError.forbidden {}
+    let attempts = await http.attempts
+    XCTAssertEqual(attempts, 3)
+    let request = Task { try await api.artwork(item: item) }
+    for await _ in http.retry.stream {}
+    request.cancel()
+    do {
+      _ = try await request.value
+      XCTFail("Cancelled artwork should stop")
+    } catch is CancellationError {}
+    let total = await http.attempts
+    XCTAssertEqual(total, 4)
+  }
+
   func testArtistDirectoryMergesRootedAlbumAndTrackCreditsAcrossPagesAndSearch() async throws {
     let http = CatalogHTTP { request in
       let url = request.url!
@@ -3180,6 +3225,64 @@ extension CatalogTests {
     XCTAssertTrue(items.contains { $0.id == CatalogFixtures.album(1).id })
   }
 
+  @MainActor func testWarmFavoritesRefreshKeepsCardsAndCursorThroughFailureAndRetry() async throws {
+    let service = PagedCatalog()
+    let browser = MusicBrowser(service: service)
+    defer { browser.retire() }
+    await browser.start()
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    browser.moreFavorites(after: try XCTUnwrap(browser.shelves[.favorites]?.items.last?.id))
+    try await waitForDetail { browser.nextFavoriteOffset == 24 }
+    let before = try XCTUnwrap(browser.shelves[.favorites]?.items.map(\.id))
+
+    await service.holdSort(.title)
+    addTeardownBlock { await service.releaseSort() }
+    let owner = browser.scope
+    let refresh = Task { await browser.refreshHomeShelf(.favorites, scope: owner) }
+    try await waitForDetail { await service.heldOptionCount() > 0 }
+    XCTAssertEqual(browser.shelves[.favorites]?.items.map(\.id), before)
+    await service.fail(.unavailable)
+    await service.releaseSort()
+    let accepted = await refresh.value
+    XCTAssertFalse(accepted)
+    XCTAssertEqual(browser.nextFavoriteOffset, 24)
+    XCTAssertEqual(browser.shelves[.favorites]?.items.map(\.id), before)
+
+    await service.fail(nil)
+    let retried = await browser.refreshHomeShelf(.favorites, scope: owner)
+    XCTAssertTrue(retried)
+    XCTAssertEqual(browser.shelves[.favorites]?.items.map(\.id), before)
+    browser.moreFavorites(after: try XCTUnwrap(before.last))
+    try await waitForDetail { browser.nextFavoriteOffset == 36 }
+    let queries = await service.queries.filter { $0.shelf == .favorites }
+    XCTAssertEqual(queries.map(\.offset), [0, 12, 0, 0, 24])
+    XCTAssertEqual(queries.map(\.pageLimit), [12, 12, 24, 24, 12])
+  }
+
+  @MainActor func testLargeFavoritesRefreshBatchesOnlyTheLoadedSpan() async throws {
+    let ids = (0..<168).map { "album-\($0)" }
+    let rows = ids.map { ["Id": $0, "Type": "MusicAlbum"] }
+    let http = CatalogHTTP([
+      (200, ["Items": [["Id": "music", "Type": "CollectionFolder", "CollectionType": "music", "Name": "Music"]]]),
+      (200, ["Items": Array(rows.prefix(160))]),
+      (200, ["Items": Array(rows.suffix(8))]),
+    ])
+    let page = try await FavoriteShelf(nil).musicPage(
+      CatalogQuery(library: "music", shelf: .favorites), from: client(http),
+      previous: [], nextOffset: ids.count)
+    XCTAssertEqual(page.items.map(\.id), ids)
+    XCTAssertEqual(page.next, 168)
+    let requests = await http.requests.dropFirst()
+    XCTAssertEqual(requests.count, 2)
+    for (request, (start, count)) in zip(requests, [(0, 160), (160, 8)]) {
+      let url = try XCTUnwrap(request.url)
+      let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+      XCTAssertTrue(query.contains(.init(name: "StartIndex", value: String(start))))
+      XCTAssertTrue(query.contains(.init(name: "Limit", value: String(count))))
+      XCTAssertTrue(query.contains(.init(name: "Filters", value: "IsFavorite")))
+    }
+  }
+
   @MainActor func testRemovingEntireFirstFavoritesPageRevealsRemainingItems() async throws {
     let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
     for index in 0..<16 { await service.favorites.set(CatalogFixtures.album(index).id, true) }
@@ -3241,6 +3344,10 @@ extension CatalogTests {
     XCTAssertTrue(server.contains { !ids.contains($0.id) })
     XCTAssertEqual(Set(all), Set(ids + server.map(\.id)))
     XCTAssertEqual(Set(all).count, all.count)
+    XCTAssertNil(restored.nextFavoriteOffset)
+    let refreshed = await restored.refreshHomeShelf(.favorites, scope: restored.scope)
+    XCTAssertTrue(refreshed)
+    XCTAssertEqual(restored.shelves[.favorites]?.items.map(\.id), all)
     XCTAssertNil(restored.nextFavoriteOffset)
     await service.favorites.set(album.id, false)
     restored.loadShelf(.favorites, force: true)

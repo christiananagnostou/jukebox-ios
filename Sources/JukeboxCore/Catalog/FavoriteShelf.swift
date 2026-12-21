@@ -33,6 +33,34 @@ struct FavoriteOrder: Codable, Sendable {
     }
   }
 
+  func musicPage(
+    _ query: CatalogQuery, from service: any MusicCatalogServing, previous: [MusicItem],
+    nextOffset: Int?
+  ) async throws -> (items: [MusicItem], next: Int?) {
+    let refresh = query.offset == 0
+    let end = refresh ? max(Self.limit, nextOffset ?? previous.count + 1) : query.offset
+    var request = query
+    var items = refresh ? [] : previous
+    var seen = Set(items.map(\.id))
+    var more: Bool
+    repeat {
+      try Task.checkCancellation()
+      if refresh { request.favoriteRefreshCount = end - request.offset }
+      let page = try await service.catalogPage(request)
+      items += page.items.filter { seen.insert($0.id).inserted }
+      more = page.rawCount == request.pageLimit && items.count > request.offset
+      request.offset += page.rawCount
+    } while more && request.offset < end
+    if refresh {
+      items = try await ordered(items, libraries: [query.library], hasMore: more) { _, ids in
+        var lookup = query
+        lookup.ids = ids
+        return try await service.catalog(lookup)
+      }
+    }
+    return (items, more ? request.offset : nil)
+  }
+
   func ordered<Item: Identifiable>(
     _ page: [Item], libraries: Set<String>, hasMore: Bool,
     lookup: (String, [String]) async throws -> [Item]

@@ -1046,6 +1046,7 @@ import Observation
     value.loading = true
     value.error = nil
     shelves[shelf] = value
+    let favoriteOffset = nextFavoriteOffset
     dashboardTasks[shelf] = Task { [weak self, favoriteShelf] in
       var state = value
       var next: Int?
@@ -1053,21 +1054,8 @@ import Observation
       do {
         let query = CatalogQuery(library: library, category: shelf.category, offset: offset, shelf: shelf)
         if shelf == .favorites {
-          let page = try await service.catalogPage(query)
-          let full = page.rawCount == FavoriteShelf.limit
-          if offset == 0 {
-            state.items = try await favoriteShelf.ordered(
-              page.items, libraries: [library], hasMore: full
-            ) { _, ids in
-              var lookup = query
-              lookup.ids = ids
-              return try await service.catalog(lookup)
-            }
-          } else {
-            var seen = Set(state.items.map(\.id))
-            state.items += page.items.filter { seen.insert($0.id).inserted }
-          }
-          if full, state.items.count > offset { next = offset + page.rawCount }
+          (state.items, next) = try await favoriteShelf.musicPage(
+            query, from: service, previous: value.items, nextOffset: favoriteOffset)
         } else {
           state.items = try await service.catalog(query)
         }
@@ -1081,7 +1069,7 @@ import Observation
       else { return }
       self.dashboardTasks[shelf] = nil
       if let failure, self.rejectAuthorization(failure) { return }
-      if shelf == .favorites { self.nextFavoriteOffset = next }
+      if shelf == .favorites, failure == nil { self.nextFavoriteOffset = next }
       state.loading = false
       state.error = failure != nil ? "Couldn’t refresh this shelf." : nil
       self.shelves[shelf] = state

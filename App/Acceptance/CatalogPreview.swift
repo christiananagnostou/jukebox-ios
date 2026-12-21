@@ -173,6 +173,8 @@
     }
   }
   struct HomeShelfArtworkPreview: View {
+    var cachePressure = false
+    @State private var filled = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
@@ -205,6 +207,20 @@
               }
             }.pagePadding()
           }.scrollIndicators(.hidden)
+          if cachePressure, let origin {
+            let visible = [0, 1, 2, 3, 7].filter {
+              store.cover(CatalogFixtures.album($0), origin: origin) != nil
+            }
+            Text("\(visible.count) of 5 covers available")
+            Button(filled ? "Cache filled" : "Load 80 more covers") {
+              Task {
+                for index in 10..<110 {
+                  await store.loadCover(CatalogFixtures.album(index), origin: origin)
+                }
+                filled = true
+              }
+            }.disabled(filled || visible.count != 5)
+          }
         }
       }.background(AppColor.canvas).task {
         await store.enterFixture(
@@ -216,6 +232,9 @@
     }
   }
   #Preview("Home — recent titles and playlist covers") { HomeShelfArtworkPreview() }
+  #Preview("Home — visible covers under cache pressure") {
+    HomeShelfArtworkPreview(cachePressure: true)
+  }
   private struct MusicComponentGallery: View {
     private let details = MusicDetails(
       year: 2014, genres: ["Instrumental"],
@@ -339,7 +358,7 @@
   private struct QueuePreview: View {
     private let storage: LibraryStorage
     enum Screen {
-      case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer
+      case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
       case pairMac, reviewMac, pairingEnded, library, discovery
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
@@ -415,7 +434,7 @@
       }
       .task {
         try? await FixtureCatalog.savePausedAlbum(in: storage)
-        let desktop = screen.showsDevices || screen == .connectedPlayer
+        let desktop = screen.showsDevices || screen == .connectedPlayer || screen == .connectedQueue
           ? LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture()) : nil
         await store.enterFixture(service: FixtureCatalog(
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
@@ -656,6 +675,14 @@
   }
   #Preview("Now Playing — on a Mac") {
     QueuePreview(.connectedPlayer).preferredColorScheme(.dark)
+  }
+  #Preview("Queue — repeated song on Mac") {
+    QueuePreview(.connectedQueue).preferredColorScheme(.dark)
+  }
+  #Preview("Queue — Mac, large text and RTL") {
+    QueuePreview(.connectedQueue)
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
   }
   #Preview("Playback devices — Mac selected") {
     QueuePreview(.devices).preferredColorScheme(.dark)

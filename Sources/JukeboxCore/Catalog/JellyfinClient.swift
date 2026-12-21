@@ -543,9 +543,14 @@ actor JellyfinClient {
   }
   func artwork(item: MusicItem) async throws -> Data? {
     guard let id = item.imageID, item.imageTag != nil else { return nil }
-    return try await request(
-      "Items/\(id)/Images/Primary",
-      query: [.init(name: "maxWidth", value: "600"), .init(name: "tag", value: item.imageTag)])
+    let path = "Items/\(id)/Images/Primary"
+    let query = [URLQueryItem(name: "maxWidth", value: "600"), .init(name: "tag", value: item.imageTag)]
+    do {
+      return try await request(path, query: query)
+    } catch let error as URLError where [.timedOut, .networkConnectionLost].contains(error.code) {
+      try await Task.sleep(for: .milliseconds(300))
+      return try await request(path, query: query)
+    }
   }
 }
 
@@ -825,7 +830,7 @@ extension JellyfinClient: MusicCatalogServing {
   }
   func catalogPage(_ input: CatalogQuery) async throws -> CatalogPage {
     guard input.ids.count <= CatalogQuery.batchSize else { throw ClientError.forbidden }
-    return try await readCatalogPage(input, limit: input.shelf == nil ? 40 : FavoriteShelf.limit)
+    return try await readCatalogPage(input, limit: input.pageLimit)
   }
   private func readCatalogPage(_ input: CatalogQuery, limit: Int) async throws -> CatalogPage {
     guard input.offset >= 0, input.search.count <= 128,

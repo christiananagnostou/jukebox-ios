@@ -87,10 +87,10 @@ private struct ArtistPortrait: View {
       }
       if loaded?.0 == key { return }
       loaded = nil
-      await store.loadCover(item, origin: key.origin)
-      guard !Task.isCancelled, let data = store.cover(item, origin: key.origin) else { return }
+      guard let cover = await store.displayCover(item, origin: key.origin),
+        let data = cover.data else { return }
       let image = await Task.detached(priority: .utility) { Self.decode(data) }.value
-      if !Task.isCancelled, let image, store.cover(item, origin: key.origin) != nil {
+      if !Task.isCancelled, let image, cover.data != nil {
         loaded = (key, image)
       }
     }

@@ -217,7 +217,7 @@ struct DesktopClient: Sendable {
       request.httpBody = body
     }
     let result = try await transport.send(request)
-    if path.hasPrefix("transfer/") || path.hasPrefix("playback/") {
+    if path.hasPrefix("transfer/") || path.hasPrefix("playback/") || path == "listening/sync" {
       switch result.status {
       case 401: throw TransferError.revoked
       case 403: throw TransferError.permission
@@ -228,7 +228,7 @@ struct DesktopClient: Sendable {
     }
     if (path == "pair/challenge" || path == "pair") && result.status == 403 { throw TransferError.account }
     guard result.status != 401 else { throw ClientError.unauthorized }
-    let limit = path == "playback/queue" || path == "playback/presence" ? 524_288 : 65_536
+    let limit = ["playback/queue", "playback/presence", "listening/sync"].contains(path) ? 524_288 : 65_536
     guard result.status == (method == "DELETE" || path == "pair/challenge" ? 204 : 200), result.data.count <= limit
     else { throw ClientError.invalidResponse }
     return result.data

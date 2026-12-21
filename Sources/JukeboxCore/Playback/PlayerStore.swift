@@ -202,6 +202,7 @@ struct PlaybackClock: Sendable {
   @ObservationIgnored private var recentLoadID = UUID()
   @ObservationIgnored private var recentRevision: UInt64 = 0
   @ObservationIgnored private var listeningProgress = ListeningProgress.counting(seconds: 0, start: .new)
+  @ObservationIgnored private var listeningMeter = ListeningMeter()
   private(set) var listeningRevision: UInt64 = 0
   @ObservationIgnored private var listeningWrite: Task<Void, Never>?
   private var lastSavedSecond = -1
@@ -309,6 +310,8 @@ struct PlaybackClock: Sendable {
     recentOccurrence = nil
     recentRevision = 0
     recentLoadID = UUID()
+    flushListening()
+    listeningMeter = ListeningMeter()
     listeningWrite?.cancel()
     listeningWrite = nil
     browser?.retire()
@@ -1668,6 +1671,7 @@ struct PlaybackClock: Sendable {
     }
   }
   func saveNow() async throws {
+    flushListening()
     guard let active, let lease = storageLease else { return }
     saveRevision += 1
     guard restoringQueue?.reading != true else { return }
@@ -2315,14 +2319,25 @@ struct PlaybackClock: Sendable {
     }
     persist()
   }
+  var listeningTimeRevision: UInt64 { listeningMeter.revision }
+  func flushListening() {
+    if let access = mediaStorage { listeningMeter.flush(at: clock.now(), access: access) }
+  }
+  func listeningTime() async throws -> ListeningDevice {
+    guard let access = mediaStorage else { throw CancellationError() }
+    let snapshot = try await listeningMeter.snapshot(at: clock.now(), access: access)
+    guard !Task.isCancelled, storageLease == access.lease else { throw CancellationError() }
+    return snapshot
+  }
   private func countListening(advance: Double) {
+    guard advance > 0, advance.isFinite, let entry = current, entry.track.kind == "Audio",
+      let library = entry.libraryID, let access = mediaStorage else { return }
+    let now = clock.now()
+    listeningMeter.advance(advance, at: now, access: access)
     guard case .counting = listeningProgress,
       let start = listeningProgress.advance(by: advance, duration: playbackDuration),
-      let entry = current, entry.track.kind == "Audio", let library = entry.libraryID,
-      let owner = libraryOwner(library: library), let access = mediaStorage
-    else { return }
-    let play = ListeningHistory.Play(
-      song: entry.track.id, album: entry.track.albumID, date: clock.now())
+      let owner = libraryOwner(library: library) else { return }
+    let play = ListeningHistory.Play(song: entry.track.id, album: entry.track.albumID, date: now)
     let previous = listeningWrite
     listeningWrite = Task { [weak self, occurrence = entry.id] in
       await previous?.value
@@ -2470,6 +2485,7 @@ struct PlaybackClock: Sendable {
       id: attempt, occurrence: entry.id, diagnostic: log, phase: .loading(task))
   }
   func persist() {
+    if !playing { flushListening() }
     guard let active, let lease = storageLease, restoringQueue?.reading != true else { return }
     saveRevision += 1
     let snapshot = queueCheckpoint

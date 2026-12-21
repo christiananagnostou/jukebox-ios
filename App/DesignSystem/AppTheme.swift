@@ -7,6 +7,8 @@ enum AppColor {
   static let onTint = canvas
   static let panel = adaptive(0xEFEFEF, 0x222222)
   static let border = adaptive(0xD8D8D8, 0x383838)
+  static let desktopTime = adaptive(0x688BBF, 0xA8C1EB)
+  static let phoneTime = adaptive(0x7657AF, 0x907CCE)
   static let quiet = adaptive(0xE8E8E8, 0x292929)
   static let placeholder = LinearGradient(
     colors: [quiet.mix(with: tint, by: 0.30), quiet.mix(with: tint, by: 0.03)],

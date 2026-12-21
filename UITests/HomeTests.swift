@@ -18,8 +18,8 @@ extension JukeboxUITests {
     capture("page-discovery", app: app)
     app.segmentedControls.buttons["Listening"].tap()
     XCTAssertTrue(app.staticTexts["On this iPhone"].waitForExistence(timeout: 5))
-    app.segmentedControls.buttons["7 days"].tap()
-    XCTAssertTrue(app.segmentedControls.buttons["7 days"].isSelected)
+    app.segmentedControls.buttons["Week"].tap()
+    XCTAssertTrue(app.segmentedControls.buttons["Week"].isSelected)
     capture("page-listening", app: app)
     app.segmentedControls.buttons["Music"].tap()
     app.buttons["daily-tracks"].tap()
@@ -33,6 +33,17 @@ extension JukeboxUITests {
     XCTAssertTrue(current.waitForExistence(timeout: 6))
     XCTAssertEqual(current.label, title)
     capture("page-daily-playing", app: app)
+    app.buttons["daily-tracks"].tap()
+    app.swipeUp()
+    app.swipeUp()
+    let captions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'album-caption-'"))
+    let last = try XCTUnwrap(captions.allElementsBoundByIndex.filter {
+      $0.frame.minX > 0 && $0.frame.minX < app.frame.midX
+    }.max { $0.frame.maxY < $1.frame.maxY })
+    let player = app.buttons["Open now playing"]
+    XCTAssertGreaterThanOrEqual(player.frame.minY - last.frame.maxY, 8)
+    XCTAssertTrue(last.isHittable)
+    capture("page-daily-end", app: app)
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(entry.waitForExistence(timeout: 6))
     capture("page-discovery-return", app: app)

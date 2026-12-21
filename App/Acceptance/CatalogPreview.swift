@@ -49,6 +49,11 @@
       }
       let result: [String: Any]
       let body = try call.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+      if operation == "sync", let id = body?["deviceId"] as? String {
+        let phone = ListeningDevice(deviceId: id, name: "iPhone", kind: .phone, days: [])
+        let data = try JSONEncoder().encode(["devices": [DiscoveryPreview.mac, phone]])
+        return HTTPReply(data: data, status: 200)
+      }
       if operation == "command" {
         switch body?["action"] as? String {
         case "pause": paused = true
@@ -327,7 +332,7 @@
     private let storage: LibraryStorage
     enum Screen {
       case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer
-      case pairMac, reviewMac, pairingEnded
+      case pairMac, reviewMac, pairingEnded, library, discovery
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
     }
@@ -360,6 +365,25 @@
           PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDock: dock).tint(AppColor.tint)
+        } else if screen == .library || screen == .discovery,
+          let browser = store.browser, browser.authorizedLibrary != nil {
+          GeometryReader { canvas in
+            TabView {
+              Tab("Music", systemImage: screen == .library ? "folder" : "house") {
+                NavigationStack {
+                  if screen == .library {
+                    MusicListView(
+                      store: store, browser: browser, open: { _, _ in }, libraryBounds: canvas.frame(in: .global),
+                      openCollection: { _, _ in }, search: { _, _ in })
+                  } else {
+                    DiscoveryView(store: store, browser: browser, scope: browser.scope,
+                      isCurrent: { true }, open: { _, _ in }, find: { _, _ in })
+                      .defaultScrollAnchor(.bottom, for: .initialOffset)
+                  }
+                }
+              }
+            }.modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
+          }.tint(AppColor.tint)
         } else if screen == .artist, let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
             NavigationStack {
@@ -400,7 +424,9 @@
           await desktop.refresh(player: store)
         }
         if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
-        if screen == .artist { await store.browser?.loadLibraries() }
+        if screen == .artist || screen == .library || screen == .discovery {
+          await store.browser?.loadLibraries()
+        }
         if screen == .modes {
           if !store.shuffleEnabled { store.toggleShuffle() }
           store.setRepeatMode(.one)
@@ -409,6 +435,12 @@
     }
   }
 
+  #Preview("For you — last shelf with mini player") {
+    QueuePreview(.discovery).preferredColorScheme(.dark)
+  }
+  #Preview("Library — category taps and horizontal scroll") {
+    QueuePreview(.library).preferredColorScheme(.dark)
+  }
   #Preview("Artist discography — North Window with a paused song") {
     QueuePreview(.artist).preferredColorScheme(.dark)
   }

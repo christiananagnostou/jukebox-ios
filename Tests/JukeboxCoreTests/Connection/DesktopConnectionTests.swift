@@ -191,6 +191,75 @@ import XCTest
     guard case .waiting = link.feed else { return XCTFail() }
   }
 
+  func testListeningSyncSendsOnlyLocalDurationsAndDropsLateReportsOnDisconnect() async throws {
+    let pairing = try reply("pairResponse")
+    let mac = ListeningDevice(deviceId: String(repeating: "a", count: 32), name: "Mac", kind: .desktop,
+      days: [.init(date: ListeningDay.key(.now), listenedMs: 125_000)])
+    let transport = ScriptedHTTP { request in
+      if request.httpMethod == "DELETE" { return HTTPReply(data: Data(), status: 204) }
+      guard let body = request.httpBody, let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+        let id = object["deviceId"] as? String else { return pairing }
+      let local = ListeningDevice(deviceId: id, name: "iPhone", kind: .phone, days: [])
+      return HTTPReply(data: try! JSONEncoder().encode(["devices": [mac, local]]), status: 200)
+    }
+    let link = LinkedDesktop(account: "first", vault: MemoryVault(), transport: transport)
+    let player = await phone(link)
+    await link.restore()
+    XCTAssertNil(link.syncListening(player))
+    await link.pair(try invitation, catalog: player.transferCatalog)
+    await link.syncListening(player)?.value
+    XCTAssertEqual(link.listening, .available([mac]))
+    XCTAssertNil(link.syncListening(player))
+    let requests = await transport.requests
+    let request = try XCTUnwrap(requests.last)
+    XCTAssertEqual(request.url?.path, "/api/v1/listening/sync")
+    let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+    XCTAssertEqual(Set(body.keys), ["serverId", "userId", "days", "deviceId"])
+    XCTAssertEqual(body["serverId"] as? String, "invented-server")
+    XCTAssertEqual(body["userId"] as? String, "invented-listener")
+    XCTAssertEqual((body["days"] as? [Any])?.count, 0)
+    XCTAssertEqual((body["deviceId"] as? String)?.count, 32)
+    await transport.holdNext("sync")
+    let pending = link.syncListening(player, interval: .zero)
+    try await wait { await transport.waiting }
+    XCTAssertEqual(link.syncListening(player), pending)
+    await link.disconnect()
+    await transport.release()
+    await pending?.value
+    XCTAssertEqual(link.listening, .waiting)
+    XCTAssertEqual(link.phase, .unpaired)
+    XCTAssertNil(link.syncListening(player))
+  }
+
+  func testMalformedListeningRepliesAreRejectedWithoutAffectingPlayback() async throws {
+    let phone = ListeningDevice(deviceId: String(repeating: "b", count: 32), name: "Phone", kind: .phone, days: [])
+    let day = ListeningDay(date: "2026-02-25", listenedMs: 1)
+    func mac(_ days: [ListeningDay]) -> ListeningDevice {
+      .init(deviceId: String(repeating: "a", count: 32), name: "Studio", kind: .desktop, days: days)
+    }
+    let invalid = [
+      [mac([day])], [mac([day]), phone, phone], [mac([day, day]), phone],
+      [mac([.init(date: "2026-02-30", listenedMs: 1)]), phone],
+      [mac([.init(date: day.date, listenedMs: -1)]), phone],
+      [mac([.init(date: day.date, listenedMs: 90_000_001)]), phone],
+    ]
+    let responses = try invalid.map { HTTPReply(data: try JSONEncoder().encode(["devices": $0]), status: 200) }
+    let transport = try ScriptedHTTP(replies: [reply("pairResponse")] + responses + [reply("stopped")])
+    let link = LinkedDesktop(account: "first", vault: MemoryVault(), transport: transport)
+    let player = await self.phone(link)
+    await link.restore()
+    await link.pair(try invitation, catalog: player.transferCatalog)
+    let pairing = try XCTUnwrap(link.pairing)
+    for _ in invalid {
+      do {
+        _ = try await link.client.listening(phone, pairing: pairing)
+        XCTFail("Invalid device totals were accepted")
+      } catch ClientError.invalidResponse {}
+    }
+    _ = try await link.client.snapshot(pairing)
+    XCTAssertEqual(link.pairing, pairing)
+  }
+
   func testInvalidEntryIDsOverlongQueuesAndNegativePositionsAreRejected() throws {
     let sample = try XCTUnwrap(fixture()["playback"] as? [String: Any])
     let entry = try XCTUnwrap(sample["current"] as? [String: Any])

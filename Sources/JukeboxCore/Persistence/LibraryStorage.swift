@@ -537,6 +537,21 @@ actor LibraryStorage {
     guard leases[access.account] == access.lease, musicIdentifier(library) else { return nil }
     return try catalogDirectory(access.account).appendingPathComponent(library + "." + suffix)
   }
+  func listeningTime(
+    _ access: CatalogSnapshotAccess, adding delta: [String: Double] = [:], now: Date
+  ) throws -> ListeningDevice {
+    guard leases[access.account] == access.lease else { throw CancellationError() }
+    let url = try catalogDirectory(access.account).appendingPathComponent("listening-time")
+    let saved = try boundedData(url, maximum: 32_768)
+    var ledger = try saved.map { try PropertyListDecoder().decode(ListeningLedger.self, from: $0) }
+      ?? ListeningLedger()
+    let snapshot = ledger.update(delta, now: now)
+    if saved == nil || !delta.isEmpty {
+      try prepareCatalogFolder(for: url)
+      try writeData(PropertyListEncoder().encode(ledger), to: url)
+    }
+    return snapshot
+  }
   private static let listeningMonths = (0..<13).map { "listens-\($0)" }
   private func listeningMonth(_ date: Date) -> Int {
     let calendar = Calendar(identifier: .gregorian)

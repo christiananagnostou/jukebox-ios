@@ -9,26 +9,47 @@ import SwiftUI
       .environment(\.dynamicTypeSize, .accessibility1)
       .environment(\.layoutDirection, .rightToLeft)
   }
+  #Preview("Listening — Mac and iPhone this month") {
+    DiscoveryPreview(showTime: true)
+  }
   #Preview("For you — cold library") {
     DiscoveryLoading()
   }
   struct DiscoveryPreview: View {
+    var showTime = false
     @State private var seeded = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
       driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    nonisolated static func sampleDays(_ base: Int) -> [String: Double] {
+      Dictionary(uniqueKeysWithValues: (0..<30).map { index in
+        let date = ListeningDay.calendar.date(byAdding: .day, value: -index, to: .now) ?? .now
+        return (ListeningDay.key(date), Double(base * ((index * base) % 11 + 1)))
+      })
+    }
+
+    nonisolated static var mac: ListeningDevice {
+      ListeningDevice(deviceId: String(repeating: "a", count: 32), name: "Mac", kind: .desktop,
+        days: sampleDays(258).map { .init(date: $0.key, listenedMs: Int($0.value * 1000)) })
+    }
+
     var body: some View {
       NavigationStack {
         if seeded, let browser = store.browser {
           DiscoveryView(
             store: store, browser: browser, scope: browser.scope, isCurrent: { true },
-            open: { _, _ in }, find: { _, _ in })
+            open: { _, _ in }, find: { _, _ in }, page: showTime ? .listening : .music)
         }
       }
       .task {
+        let desktop = LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture())
         await store.enterFixture(service: FixtureCatalog(
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-          singleLibrary: true))
+          singleLibrary: true), desktop: desktop)
+        if let invitation = DesktopInvitation(DesktopFixture.invitation) {
+          await desktop.restore()
+          await desktop.pair(invitation, catalog: store.transferCatalog)
+        }
         await store.browser?.loadLibraries()
         guard !seeded, let library = store.browser?.authorizedLibrary, let access = store.mediaStorage else { return }
         for index in (0..<21).reversed() {
@@ -38,6 +59,7 @@ import SwiftUI
           try? await access.storage.recordListening(
             play, occurrence: UUID(), start: .new, in: library, access: access)
         }
+        _ = try? await access.storage.listeningTime(access, adding: Self.sampleDays(125), now: .now)
         seeded = true
       }
     }
@@ -87,14 +109,25 @@ struct DiscoveryView: View {
   let open: (MusicItem, Namespace.ID?) -> Void
   let find: (String, MusicCategory) -> Void
   private enum Content {
-    case loading, ready(MusicDiscovery, revision: UInt64), failed
+    case loading, ready(MusicDiscovery), failed
     var waiting: Bool { if case .loading = self { true } else { false } }
     var loaded: Bool { if case .ready = self { true } else { false } }
   }
-  private enum Page { case music, listening }
+  enum Page { case music, listening }
   @State private var content = Content.loading
-  @State private var page = Page.music
-  @State private var period = ListeningPeriod.month
+  @State var page = Page.music
+  private struct RankingRequest: Equatable {
+    let window: ListeningWindow
+    let revision: UInt64
+    let attempt: Int
+  }
+  private enum Rankings {
+    case loading, ready(ListeningSummary, [String: MusicItem]), failed
+  }
+  @State private var window = ListeningWindow(.month)
+  @State private var selectedDevice: String?
+  @State private var rankingAttempt = 0
+  @State private var rankings = Rankings.loading
   @State private var expanded = false
   @State private var attempt = 0
   @Namespace private var artwork
@@ -107,46 +140,45 @@ struct DiscoveryView: View {
         Text("Music").tag(Page.music)
         Text("Listening").tag(Page.listening)
       }.pickerStyle(.segmented).pagePadding()
-      ScrollView {
-        VStack(alignment: .leading, spacing: AppSpacing.section) {
-          switch content {
-          case .loading: DiscoveryLoading()
-          case .failed:
-            RetryNotice(message: "Your mix couldn’t load.") { attempt += 1 }.pagePadding()
-          case .ready(let music, let revision):
+      BrowseScrollViewport { insets, _ in
+        ScrollView {
+          VStack(alignment: .leading, spacing: AppSpacing.section) {
             switch page {
-            case .music: selections(music)
+            case .music:
+              Group {
+                switch content {
+                case .loading: DiscoveryLoading()
+                case .failed:
+                  RetryNotice(message: "Your mix couldn’t load.") { attempt += 1 }.pagePadding()
+                case .ready(let music): selections(music)
+                }
+              }.revealAfterLoading(waiting: content.waiting, populated: content.loaded)
             case .listening:
-              listening(music).task(id: store.listeningRevision) {
-                let current = store.listeningRevision
-                guard current != revision, let library = browser.authorizedLibrary,
-                  let history = try? await store.listeningHistory(in: library),
-                  let periods = try? await history.summaries(),
-                  !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library)
-                else { return }
-                var updated = music
-                updated.periods = periods
-                content = .ready(updated, revision: current)
+              ListeningDashboard(store: store, window: $window, selected: $selectedDevice)
+              if showsLocalHistory {
+                VStack(alignment: .leading, spacing: AppSpacing.block) { localHistory }
+                  .task(id: RankingRequest(
+                    window: window, revision: store.listeningRevision, attempt: rankingAttempt)
+                  ) { await loadRankings() }
               }
             }
           }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, AppSpacing.section)
-        .revealAfterLoading(waiting: content.waiting, populated: content.loaded)
-      }.id(page)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.bottom, insets.bottom + AppSpacing.section)
+        }.id(page)
+      }
     }
+    .onChange(of: window) { rankings = .loading }
     .navigationTitle("For you").navigationBarTitleDisplayMode(.inline)
     .task(id: attempt) {
       guard browser.scope == scope, let library = browser.authorizedLibrary else { return }
       if case .ready = content { return }
       content = .loading
-      let revision = store.listeningRevision
       let history = try? await store.listeningHistory(in: library)
       guard !Task.isCancelled else { return }
       do {
         let result = try await browser.discovery(scope: scope, history: history)
-        if !Task.isCancelled { content = .ready(result, revision: revision) }
+        if !Task.isCancelled { content = .ready(result) }
       } catch {
         if !Task.isCancelled, browser.scope == scope { content = .failed }
       }
@@ -247,19 +279,50 @@ struct DiscoveryView: View {
     value == 1 ? "1 play" : "\(value.formatted()) plays"
   }
 
-  @ViewBuilder private func listening(_ music: MusicDiscovery) -> some View {
-    if let summary = music.periods[period] {
+  private var showsLocalHistory: Bool {
+    guard let selectedDevice, case .available(let peers) = store.desktop?.listening else { return true }
+    return !peers.contains { $0.id == selectedDevice }
+  }
+
+  private func loadRankings() async {
+    guard let library = browser.authorizedLibrary else { return }
+    let period = window
+    do {
+      let history = try await store.listeningHistory(in: library)
+      let summary = await history.summary(in: period)
+      guard !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library) else { return }
+      var known: [String: MusicItem] = [:]
+      if case .ready(let music) = content { known = music.tracks.merging(music.albums) { song, _ in song } }
+      rankings = .ready(summary, known)
+      let items = await browser.rankedItems(summary, excluding: Set(known.keys), scope: scope)
+      guard !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library) else { return }
+      if !items.isEmpty {
+        for item in items { known[item.id] = item }
+        rankings = .ready(summary, known)
+      }
+    } catch {
+      if !Task.isCancelled { rankings = .failed }
+    }
+  }
+
+  @ViewBuilder private var localHistory: some View {
+    switch rankings {
+    case .loading: Skeleton(radius: AppRadius.feature).frame(height: AppSize.musicShelfItem).pagePadding()
+    case .failed:
+      RetryNotice(message: "Listening history couldn’t load.") { rankingAttempt += 1 }.pagePadding()
+    case .ready(let summary, let known):
       VStack(alignment: .leading, spacing: AppSpacing.block) {
-        Picker("Listening period", selection: $period) {
-          ForEach(ListeningPeriod.allCases, id: \.self) { value in
-            Text("\(value.days) days").tag(value)
-          }
-        }.pickerStyle(.segmented)
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          Text("On this iPhone").font(AppType.control).foregroundStyle(.secondary)
-          Text(playCount(summary.plays)).font(.largeTitle.bold()).monospacedDigit()
+          HStack {
+            Text("On this iPhone")
+            if browser.libraries.count > 1, let library = browser.libraries.first(where: { $0.id == browser.authorizedLibrary }) {
+              Spacer()
+              Text(library.title).lineLimit(1)
+            }
+          }.font(AppType.control).foregroundStyle(.secondary)
+          Text(playCount(summary.plays)).font(.title2.bold()).monospacedDigit()
           if summary.plays == 0 {
-            Text("Play a song to start your listening history.").font(AppType.primary)
+            Text("No plays in this period.").font(AppType.primary)
           } else {
             let songs = summary.songCount == 1 ? "1 song" : "\(summary.songCount.formatted()) songs"
             let albums = summary.albumCount == 1 ? "1 album" : "\(summary.albumCount.formatted()) albums"
@@ -274,7 +337,7 @@ struct DiscoveryView: View {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(AppSpacing.block)
           .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
         let top = summary.topSongs
-        let items = top.compactMap { music.tracks[$0.id] }
+        let items = top.compactMap { known[$0.id] }
         if !items.isEmpty {
           VStack(alignment: .leading, spacing: 0) {
             ShelfTitle(title: "Top songs", showsChevron: false)
@@ -283,10 +346,8 @@ struct DiscoveryView: View {
         }
       }.pagePadding()
       let albums = summary.topAlbums
-      albumShelf("Top albums", albums.compactMap { music.albums[$0.id] },
+      albumShelf("Top albums", albums.compactMap { known[$0.id] },
         counts: Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0.plays) }))
-    } else {
-      RetryNotice(message: "Listening history couldn’t load.") { content = .loading; attempt += 1 }.pagePadding()
     }
   }
 }

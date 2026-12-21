@@ -13,7 +13,7 @@
       guard query.isEmpty || (url.path == "/api/v1/playback/queue" && query.wholeMatch(
         of: /\?offset=[0-9]+&limit=99&revision=[0-9]+/) != nil),
         url.absoluteString == "https://example.test" + url.path + query,
-        ["/api/v1/pair", "/api/v1/pair/challenge", "/api/v1/playback", "/api/v1/playback/queue",
+        ["/api/v1/listening/sync", "/api/v1/pair", "/api/v1/pair/challenge", "/api/v1/playback", "/api/v1/playback/queue",
           "/api/v1/playback/presence", "/api/v1/playback/command", "/api/v1/transfer/prepare", "/api/v1/transfer/commit"]
           .contains(url.path) || (url.path == "/api/v1/transfer/" + url.lastPathComponent
             && UUID(uuidString: url.lastPathComponent) != nil) else { throw ClientError.invalidServer }
@@ -75,6 +75,34 @@
       let snapshot = try await client.snapshot(pairing)
       XCTAssertNotNil(snapshot.output)
       try await client.unpair(pairing)
+    }
+
+    func testLiveListeningTimeIsScopedAndIdempotent() async throws {
+      let (client, pairing) = try await connect()
+      let date = ListeningDay.key(.now)
+      let id = playlistTrackKey(UUID().uuidString)
+      func phone(_ time: Int) -> ListeningDevice {
+        .init(deviceId: id, name: "This iPhone", kind: .phone, days: [.init(date: date, listenedMs: time)])
+      }
+      for value in [61_000, 61_000, 30_000, 85_000] {
+        let devices = try await client.listening(phone(value), pairing: pairing)
+        XCTAssertEqual(devices.count, 2)
+        XCTAssertEqual(devices.first(where: { $0.kind == .desktop })?.days,
+          [ListeningDay(date: date, listenedMs: 125_000)])
+        XCTAssertEqual(devices.first(where: { $0.id == id })?.days, phone(max(value, 61_000)).days)
+      }
+      let wrong = ["serverId": String(repeating: "1", count: 32),
+        "userId": String(repeating: "3", count: 32), "deviceId": id, "days": []] as [String: Any]
+      do {
+        _ = try await client.send("POST", "listening/sync", pairing: pairing,
+          body: JSONSerialization.data(withJSONObject: wrong))
+        XCTFail("Another account must never receive listening time")
+      } catch TransferError.permission {}
+      try await client.unpair(pairing)
+      do {
+        _ = try await client.listening(phone(90_000), pairing: pairing)
+        XCTFail("Listening time remained visible after unpairing")
+      } catch TransferError.revoked {}
     }
 
     func testLiveTransfersPreserveRepeatedEntriesAndPauseClock() async throws {

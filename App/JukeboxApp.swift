@@ -235,7 +235,17 @@ import SwiftUI
       singleLibrary: fixtureMode && args.contains("--single-library"),
       longAlbum: fixtureMode && args.contains("--long-album"),
       readOnlyMix: fixtureMode && args.contains("--read-only-mix"))
-    fixture = catalogFixture
+    #if DEBUG
+      if case .interactive = transport, args.contains("--hold-library") {
+        var held = catalogFixture
+        held.listingGate = .init()
+        fixture = held
+      } else {
+        fixture = catalogFixture
+      }
+    #else
+      fixture = catalogFixture
+    #endif
     profiling =
       startup.3
       ? profileID.map {
@@ -276,7 +286,10 @@ import SwiftUI
   @ViewBuilder private var presentation: some View {
     let screen = AppPresentation(store: store, fixture: fixture, arguments: arguments)
     #if DEBUG
-      if let disconnectOnTap {
+      if let gate = fixture.listingGate {
+        screen.contentShape(Rectangle()).simultaneousGesture(
+          TapGesture(count: 2).onEnded { gate.release() })
+      } else if let disconnectOnTap {
         screen.contentShape(Rectangle()).simultaneousGesture(
           TapGesture().onEnded { _ in disconnectOnTap.finish() })
       } else {
@@ -445,6 +458,7 @@ import SwiftUI
         #if DEBUG
           if phase == .active { _ = TransportCapture.shared.currentState() }
         #endif
+        if phase != .active { store.flushListening() }
         store.persist()
       }
       #if DEBUG || CATALOG_SCALE_FIXTURE

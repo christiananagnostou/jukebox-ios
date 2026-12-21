@@ -1574,6 +1574,24 @@ import Observation
     else { return nil }
     return scopedBrowser(artist: artist.id, category: category)
   }
+  func rankedItems(_ summary: ListeningSummary, excluding known: Set<String>, scope owner: UUID) async -> [MusicItem] {
+    guard let service, let library = authorizedLibrary else { return [] }
+    var result: [MusicItem] = []
+    for category in [MusicCategory.songs, .albums] {
+      let ranks = category == .songs ? summary.topSongs : summary.topAlbums
+      let ids = ranks.map(\.id).filter { !known.contains($0) }
+      guard !ids.isEmpty else { continue }
+      guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) else { return [] }
+      do {
+        let items = try await service.catalog(CatalogQuery(library: library, category: category, ids: ids))
+        guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) else { return [] }
+        result += items.filter { ids.contains($0.id) && $0.kind == (category == .songs ? "Audio" : "MusicAlbum") }
+      } catch {
+        if !Task.isCancelled, metadataIsCurrent(scope: owner, library: library), rejectAuthorization(error) { return [] }
+      }
+    }
+    return result
+  }
   func discovery(scope owner: UUID, history: ListeningHistory?) async throws -> MusicDiscovery {
     guard let service = service as? any DiscoveryServing, let library = authorizedLibrary,
       metadataIsCurrent(scope: owner, library: library) else { throw CancellationError() }

@@ -1,6 +1,17 @@
 import Foundation
 
 struct FixtureCatalog {
+  #if DEBUG
+    struct ListingGate: Sendable {
+      private let signal = AsyncStream<Void>.makeStream()
+      func release() { signal.continuation.finish() }
+      func wait() async throws {
+        for await _ in signal.stream {}
+        try Task.checkCancellation()
+      }
+    }
+    var listingGate: ListingGate?
+  #endif
   actor ItemFlags {
     var values: [String: Bool] = [:]
     func set(_ id: String, _ value: Bool) { values[id] = value }
@@ -352,6 +363,11 @@ extension FixtureCatalog: MusicCatalogServing {
     guard availableLibraryIDs.contains(query.library), query.offset >= 0 else {
       throw ClientError.forbidden
     }
+    #if DEBUG
+      if query.ids.isEmpty, query.shelf == nil, query.category == .songs || query.category == .artists {
+        try await listingGate?.wait()
+      }
+    #endif
     try await Task.sleep(for: catalogDelay)
     var result: [MusicItem]
     switch query.category {

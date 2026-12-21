@@ -1574,20 +1574,27 @@ import Observation
     else { return nil }
     return scopedBrowser(artist: artist.id, category: category)
   }
-  func rankedItems(_ summary: ListeningSummary, excluding known: Set<String>, scope owner: UUID) async -> [MusicItem] {
-    guard let service, let library = authorizedLibrary else { return [] }
-    var result: [MusicItem] = []
-    for category in [MusicCategory.songs, .albums] {
-      let ranks = category == .songs ? summary.topSongs : summary.topAlbums
-      let ids = ranks.map(\.id).filter { !known.contains($0) }
-      guard !ids.isEmpty else { continue }
-      guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) else { return [] }
+  func rankingMetadata(_ ids: [String], category: MusicCategory, scope owner: UUID)
+    async throws -> [String: MusicItem]
+  {
+    guard let service, let library = authorizedLibrary else { throw CancellationError() }
+    var result: [String: MusicItem] = [:]
+    let size = CatalogQuery.windowSize
+    for start in stride(from: 0, to: ids.count, by: size) {
+      guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) else { throw CancellationError() }
+      let window = ids[start..<min(start + size, ids.count)]
       do {
-        let items = try await service.catalog(CatalogQuery(library: library, category: category, ids: ids))
-        guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) else { return [] }
-        result += items.filter { ids.contains($0.id) && $0.kind == (category == .songs ? "Audio" : "MusicAlbum") }
+        let items = try await service.catalogWindow(window, library: library, category: category)
+        guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) else { throw CancellationError() }
+        let expected = Set(window)
+        for item in items where item.kind == category.itemType {
+          let key = playlistTrackKey(item.id)
+          if expected.contains(key) { result[key] = item }
+        }
       } catch {
-        if !Task.isCancelled, metadataIsCurrent(scope: owner, library: library), rejectAuthorization(error) { return [] }
+        guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library) else { throw CancellationError() }
+        if rejectAuthorization(error) || result.isEmpty { throw error }
+        break
       }
     }
     return result

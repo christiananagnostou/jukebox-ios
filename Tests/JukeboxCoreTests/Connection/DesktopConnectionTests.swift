@@ -298,3 +298,77 @@ import XCTest
     XCTAssertNil(saved)
   }
 }
+
+extension DesktopConnectionTests {
+  func testRankingConsentIsPerGrantAndDisablingDropsAnInflightReply() async throws {
+    let paired = try reply("pairResponse")
+    let id = String(repeating: "a", count: 32)
+    let transport = ScriptedHTTP { request in
+      if request.httpMethod == "DELETE" { return HTTPReply(data: Data(), status: 204) }
+      guard let body = request.httpBody,
+        let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+        let phone = object["deviceId"] as? String else { return paired }
+      func response(_ json: [String: Any]) -> HTTPReply {
+        HTTPReply(data: try! JSONSerialization.data(withJSONObject: json), status: 200)
+      }
+      if request.url?.lastPathComponent == "rankings" {
+        let enabled = object["enabled"] as? Bool == true
+        let songs: [[String: Any]] = [["itemId": id, "date": "2026-12-08", "listenedMs": 125_000, "plays": 1]]
+        let devices: [[String: Any]] = enabled ? [["deviceId": id, "items": songs]] : []
+        return response(["enabled": enabled, "devices": devices])
+      }
+      return response(["devices": [
+        ["deviceId": id, "name": "Mac", "kind": "desktop", "days": []],
+        ["deviceId": phone, "name": "iPhone", "kind": "phone", "days": []]],
+        "rankingsEnabled": true, "rankingsShared": false])
+    }
+    let vault = MemoryVault()
+    let link = LinkedDesktop(account: "first", vault: vault, transport: transport)
+    let player = await phone(link)
+    await player.browser?.loadLibraries()
+    await link.restore()
+    await link.pair(try invitation, catalog: player.transferCatalog)
+    await link.syncListening(player)?.value
+    XCTAssertEqual(link.rankingSync.state, .off)
+    let paths = await transport.paths
+    XCTAssertFalse(paths.contains("/api/v1/listening/rankings"))
+    await link.shareRankings(true, player: player)
+    XCTAssertTrue(link.rankingSync.enabled)
+    XCTAssertEqual(link.rankingSync.state.results?.devices.first?.items.first?.listenedMs, 125_000)
+    let restored = LinkedDesktop(account: "first", vault: vault, transport: transport)
+    await restored.restore(catalog: player.transferCatalog)
+    XCTAssertTrue(restored.rankingSync.enabled)
+    let other = RankingSync(vault: vault, account: "another")
+    await other.restore(try XCTUnwrap(link.pairing))
+    XCTAssertFalse(other.enabled)
+    await transport.holdNext("rankings")
+    let pending = link.syncListening(player, interval: .zero)
+    try await wait { await transport.waiting }
+    await link.shareRankings(false, player: player)
+    await transport.release()
+    await pending?.value
+    XCTAssertEqual(link.rankingSync.state, .off)
+    XCTAssertFalse(link.rankingSync.enabled)
+    let requests = await transport.requests.filter { $0.url?.lastPathComponent == "rankings" }
+    let body = try XCTUnwrap(requests.last?.httpBody)
+    let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    XCTAssertEqual(json["enabled"] as? Bool, false)
+    XCTAssertEqual((json["items"] as? [Any])?.count, 0)
+    XCTAssertEqual(Set(json.keys), ["serverId", "userId", "deviceId", "enabled", "items", "partial"])
+    await link.shareRankings(true, player: player)
+    await transport.holdNext("rankings")
+    let purge = Task { await link.shareRankings(false, player: player) }
+    try await wait { await transport.waiting }
+    await transport.release(error: URLError(.timedOut))
+    await purge.value
+    XCTAssertFalse(link.rankingSync.enabled)
+    XCTAssertTrue(link.rankingSync.needsRetry)
+    XCTAssertNil(link.rankingSync.state.results)
+    await link.syncListening(player, interval: .zero)?.value
+    XCTAssertEqual(link.rankingSync.state, .off)
+    XCTAssertFalse(link.rankingSync.needsRetry)
+    await link.disconnect()
+    XCTAssertNil(link.lastListenedSync)
+    XCTAssertEqual(link.rankingSync.state, .waiting)
+  }
+}

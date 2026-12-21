@@ -5,7 +5,7 @@
 
   private struct SyntheticLoopback: HTTPTransport {
     let port: UInt16
-    let live = LiveHTTP(maximumBytes: 65_536, resourceTimeout: 5)
+    let live = LiveHTTP(maximumBytes: DesktopClient.rankingLimit, resourceTimeout: 5)
 
     func send(_ request: URLRequest) async throws -> HTTPReply {
       guard port >= 1024, let url = request.url else { throw ClientError.invalidServer }
@@ -13,7 +13,7 @@
       guard query.isEmpty || (url.path == "/api/v1/playback/queue" && query.wholeMatch(
         of: /\?offset=[0-9]+&limit=99&revision=[0-9]+/) != nil),
         url.absoluteString == "https://example.test" + url.path + query,
-        ["/api/v1/listening/sync", "/api/v1/pair", "/api/v1/pair/challenge", "/api/v1/playback", "/api/v1/playback/queue",
+        ["/api/v1/listening/rankings", "/api/v1/listening/sync", "/api/v1/pair", "/api/v1/pair/challenge", "/api/v1/playback", "/api/v1/playback/queue",
           "/api/v1/playback/presence", "/api/v1/playback/command", "/api/v1/transfer/prepare", "/api/v1/transfer/commit"]
           .contains(url.path) || (url.path == "/api/v1/transfer/" + url.lastPathComponent
             && UUID(uuidString: url.lastPathComponent) != nil) else { throw ClientError.invalidServer }
@@ -85,12 +85,36 @@
         .init(deviceId: id, name: "This iPhone", kind: .phone, days: [.init(date: date, listenedMs: time)])
       }
       for value in [61_000, 61_000, 30_000, 85_000] {
-        let devices = try await client.listening(phone(value), pairing: pairing)
+        let devices = try await client.listening(phone(value), pairing: pairing).devices
         XCTAssertEqual(devices.count, 2)
         XCTAssertEqual(devices.first(where: { $0.kind == .desktop })?.days,
           [ListeningDay(date: date, listenedMs: 125_000)])
         XCTAssertEqual(devices.first(where: { $0.id == id })?.days, phone(max(value, 61_000)).days)
       }
+      let totals = try await client.listening(phone(85_000), pairing: pairing)
+      XCTAssertEqual(totals.rankingsEnabled, true)
+      let peers = Set(totals.devices.map(\.id)).subtracting([id])
+      let local = ListeningItem(date: date, itemId: String(repeating: "a", count: 32), listenedMs: 85_000, plays: 2)
+      let history = ListeningItems(items: [local])
+      let noChanges = await history.changes(since: history)
+      for upload in [history, history, noChanges] {
+        let shared = try await client.rankings(upload, phone: phone(85_000), peers: peers, pairing: pairing)
+        XCTAssertTrue(shared.enabled)
+        let device = try XCTUnwrap(shared.devices.first)
+        XCTAssertEqual(shared.devices.count, 1)
+        XCTAssertEqual(device.items.count, 2)
+        XCTAssertEqual(device.items.first { $0.itemId == local.itemId }?.plays, 1)
+        XCTAssertEqual(device.items.reduce(0) { $0 + $1.listenedMs }, 125_000)
+      }
+      let active = try await client.listening(phone(85_000), pairing: pairing)
+      XCTAssertEqual(active.rankingsShared, true)
+      let removed = try await client.rankings(nil, phone: phone(85_000), peers: peers, pairing: pairing)
+      XCTAssertFalse(removed.enabled)
+      XCTAssertTrue(removed.devices.isEmpty)
+      let cleared = try await client.listening(phone(85_000), pairing: pairing)
+      XCTAssertEqual(cleared.rankingsEnabled, true)
+      XCTAssertEqual(cleared.rankingsShared, false)
+      XCTAssertEqual(cleared.devices.flatMap(\.days).reduce(0) { $0 + $1.listenedMs }, 210_000)
       let wrong = ["serverId": String(repeating: "1", count: 32),
         "userId": String(repeating: "3", count: 32), "deviceId": id, "days": []] as [String: Any]
       do {

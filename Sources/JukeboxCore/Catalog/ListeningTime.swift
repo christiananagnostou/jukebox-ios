@@ -11,6 +11,14 @@ struct ListeningDay: Codable, Sendable, Equatable {
     return calendar
   }
 
+  static func parse(_ value: String, in calendar: Calendar = calendar) -> Date? {
+    guard value.utf8.count == 10, let year = Int(value.prefix(4)), (1...9999).contains(year),
+      let month = Int(value.dropFirst(5).prefix(2)), let day = Int(value.suffix(2)),
+      let date = calendar.date(from: DateComponents(year: year, month: month, day: day)),
+      key(date, in: calendar) == value else { return nil }
+    return date
+  }
+
   static func key(_ date: Date, in calendar: Calendar = calendar) -> String {
     let parts = calendar.dateComponents([.year, .month, .day], from: date)
     return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
@@ -51,11 +59,13 @@ struct ListeningLedger: Codable, Sendable {
 @MainActor final class ListeningMeter {
   private(set) var revision: UInt64 = 0
   private var pending: [String: Double] = [:]
+  private var songs: [ListeningSlice: [String: Double]] = [:]
   private var unflushed = 0.0
   private var write: Task<Void, Never>?
   private var day: (range: DateInterval, key: String)?
 
-  func advance(_ seconds: Double, at now: Date, access: CatalogSnapshotAccess) {
+  func advance(_ seconds: Double, at now: Date, access: CatalogSnapshotAccess,
+    item: (library: String, id: String)? = nil) {
     guard seconds > 0, seconds <= 10 else { return }
     let start = now.addingTimeInterval(-seconds)
     if day.map({ start >= $0.range.start && start < $0.range.end }) != true {
@@ -66,14 +76,20 @@ struct ListeningLedger: Codable, Sendable {
     guard let day else { return }
     revision &+= 1
     pending[day.key, default: 0] += seconds
+    if let item {
+      let slice = ListeningSlice(day: day.key, library: item.library)
+      songs[slice, default: [:]][item.id, default: 0] += seconds
+    }
     unflushed += seconds
     if unflushed >= 30 { flush(at: now, access: access) }
   }
 
   func flush(at now: Date, access: CatalogSnapshotAccess) {
-    guard !pending.isEmpty else { return }
+    guard !pending.isEmpty || !songs.isEmpty else { return }
     let previous = write
     let delta = pending
+    let slices = songs
+    songs = [:]
     pending = [:]
     unflushed = 0
     write = Task {
@@ -82,6 +98,13 @@ struct ListeningLedger: Codable, Sendable {
         _ = try await access.storage.listeningTime(access, adding: delta, now: now)
       } catch {
         pending.merge(delta, uniquingKeysWith: +)
+      }
+      for (slice, additions) in slices {
+        do {
+          try await access.storage.addItemTime(additions, for: slice, now: now, access: access)
+        } catch {
+          songs[slice, default: [:]].merge(additions, uniquingKeysWith: +)
+        }
       }
     }
   }

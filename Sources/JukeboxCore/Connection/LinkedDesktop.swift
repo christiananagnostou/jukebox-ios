@@ -42,6 +42,8 @@ import Observation
   }
 
   private(set) var listening = Listening.waiting
+  private(set) var lastListenedSync: Date?
+  let rankingSync: RankingSync
   @ObservationIgnored private var listeningTask: Task<Void, Never>?
   @ObservationIgnored private var sentListeningRevision: UInt64?
   @ObservationIgnored private var lastSync: ContinuousClock.Instant?
@@ -81,7 +83,8 @@ import Observation
   init(account: String, vault: any TokenVault, transport: (any HTTPTransport)? = nil) {
     key = Self.vaultKey(account)
     self.vault = vault
-    client = DesktopClient(transport: transport ?? LiveHTTP(maximumBytes: 524_288))
+    rankingSync = RankingSync(vault: vault, account: account)
+    client = DesktopClient(transport: transport ?? LiveHTTP(maximumBytes: DesktopClient.rankingLimit))
   }
 
   @discardableResult
@@ -105,6 +108,8 @@ import Observation
     work?.cancel()
     work = nil
     phase = next
+    rankingSync.clear()
+    lastListenedSync = nil
     resetListening()
     remote.clear()
     acknowledgments.removeAll()
@@ -136,12 +141,15 @@ import Observation
         try Task.checkCancellation()
         if identity == nil || identity == account {
           feed = identity == nil ? .offline : .waiting
+          await rankingSync.restore(saved)
+          try Task.checkCancellation()
           phase = .paired(saved)
           message = nil
           return
         }
       }
       try await vault.erase(account: key)
+      await rankingSync.forget()
       try Task.checkCancellation()
       phase = .unpaired
       message = "Pair this account again in Playback devices."
@@ -201,10 +209,13 @@ import Observation
     } catch {
       guard phase != .retired else { return }
       feed = .offline
+      await rankingSync.restore(pairing)
+      guard phase != .retired else { return }
       phase = .paired(pairing)
       message = "Couldn’t remove the saved pairing. Unlock this device and try again."
       return
     }
+    await rankingSync.forget()
     guard phase != .retired else { return }
     if revoked {
       message = TransferError.revoked.localizedDescription
@@ -220,7 +231,7 @@ import Observation
     if phase == .initial { return await restore(catalog: player.transferCatalog) }
     while pairing != nil && !Task.isCancelled {
       await refresh(player: player)
-      if sentListeningRevision != player.listeningTimeRevision {
+      if sentListeningRevision != player.listeningTimeRevision || rankingSync.needsRetry {
         syncListening(player, interval: .seconds(60))
       }
       do { try await Task.sleep(for: .seconds(feed == .offline ? 12 : 2)) }
@@ -228,7 +239,18 @@ import Observation
     }
   }
 
+  func shareRankings(_ enabled: Bool, player: PlayerStore) async {
+    guard let pairing, player.desktop === self, !rankingSync.saving else { return }
+    listeningTask?.cancel()
+    listeningTask = nil
+    sentListeningRevision = nil
+    await rankingSync.save(enabled, pairing: pairing)
+    guard self.pairing == pairing, player.desktop === self else { return }
+    await syncListening(player, interval: .zero)?.value
+  }
+
   private func resetListening() {
+    rankingSync.resetExchange()
     listeningTask?.cancel()
     listeningTask = nil
     listening = .waiting
@@ -239,7 +261,7 @@ import Observation
   @discardableResult
   func syncListening(_ player: PlayerStore, interval: Duration = .seconds(10)) -> Task<Void, Never>? {
     guard let pairing, pairing.account != nil, player.desktop === self, !Task.isCancelled,
-      feed != .offline else { return nil }
+      feed != .offline, !rankingSync.saving else { return nil }
     if let listeningTask { return listeningTask }
     if let lastSync, lastSync.duration(to: .now) < interval { return nil }
     lastSync = .now
@@ -249,13 +271,17 @@ import Observation
         let revision = player.listeningTimeRevision
         let phone = try await player.listeningTime()
         try Task.checkCancellation()
-        let devices = try await client.listening(phone, pairing: pairing)
+        let exchange = try await client.listening(phone, pairing: pairing)
         guard !Task.isCancelled, player.desktop === self, self.pairing == pairing else { return }
         sentListeningRevision = revision
-        let peers = devices.filter { $0.id != phone.id }
+        lastListenedSync = .now
+        let peers = exchange.devices.filter { $0.id != phone.id }
         if listening != .available(peers) { listening = .available(peers) }
+        await rankingSync.exchange(exchange, phone: phone, player: player, pairing: pairing, client: client)
       } catch {
         guard !Task.isCancelled, player.desktop === self, self.pairing == pairing else { return }
+        sentListeningRevision = nil
+        rankingSync.resetExchange()
         listening = .unavailable
       }
     }

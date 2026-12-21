@@ -8,12 +8,16 @@ struct ListeningWindow: Equatable, Sendable {
   let canGoBack: Bool
   let canGoForward: Bool
   let firstAvailable: Date
-  private let availableDays: ClosedRange<String>
+  let availableDays: ClosedRange<String>
+  let calendar: Calendar
+  let elapsed: Range<Int>
+  let days: Range<String>
   private let keys: [String]
   private let comparison: Range<String>?
 
   init(_ period: ListeningPeriod, offset: Int = 0, now: Date = .now, calendar: Calendar = ListeningDay.calendar) {
     self.period = period
+    self.calendar = calendar
     self.offset = offset
     let earliest = ListeningPeriod.year.start(at: now, calendar: calendar)
     availableDays = ListeningDay.key(earliest, in: calendar)...ListeningDay.key(now, in: calendar)
@@ -37,6 +41,10 @@ struct ListeningWindow: Equatable, Sendable {
     let count = calendar.dateComponents([stride], from: start, to: end).value(for: stride) ?? 0
     buckets = (0..<max(0, count)).compactMap { calendar.date(byAdding: stride, value: $0, to: start) }
     keys = (buckets + [end]).map { ListeningDay.key($0, in: calendar) }
+    days = ListeningDay.key(start, in: calendar)..<ListeningDay.key(end, in: calendar)
+    let lower = buckets.lastIndex(where: { $0 <= earliest }) ?? 0
+    let upper = buckets.firstIndex(where: { $0 > now }) ?? buckets.count
+    elapsed = lower..<max(lower, upper)
     let previous = shifted(start, by: -1)
     if previous >= earliest {
       let through = calendar.date(byAdding: .day, value: 1, to: shifted(now, by: -1)) ?? start
@@ -46,6 +54,8 @@ struct ListeningWindow: Equatable, Sendable {
       comparison = nil
     }
   }
+
+  func contains(_ key: String) -> Bool { availableDays.contains(key) && days.contains(key) }
 
   mutating func refreshDay() {
     if ListeningDay.key(.now) != availableDays.upperBound { self = moving(0) }

@@ -51,7 +51,10 @@ struct ListeningHistory: Codable, Sendable {
 
   static let monthLimit = 4_096
   static let monthByteLimit = 1_536 * 1_024
-  private var plays: [Play]
+  private(set) var plays: [Play]
+  var elapsed: [String: [String: Double]] = [:]
+  private enum CodingKeys: CodingKey { case plays, lastOccurrence, truncatedThrough }
+  var isPartial: Bool { truncatedThrough != nil }
   private(set) var lastOccurrence: UUID?
   private var truncatedThrough: Date?
 
@@ -89,10 +92,6 @@ struct ListeningHistory: Codable, Sendable {
     -> ListeningSummary
   {
     summary(start: period.start(at: now, calendar: calendar), calendar: calendar) { $0 <= now }
-  }
-
-  func summary(in window: ListeningWindow) async -> ListeningSummary {
-    summary(start: window.firstAvailable, calendar: ListeningDay.calendar) { $0 < window.interval.end }
   }
 
   private func summary(start: Date, calendar: Calendar, includes: (Date) -> Bool) -> ListeningSummary {

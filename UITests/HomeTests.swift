@@ -18,8 +18,9 @@ extension JukeboxUITests {
     capture("page-discovery", app: app)
     app.segmentedControls.buttons["Listening"].tap()
     XCTAssertTrue(app.staticTexts["On this iPhone"].waitForExistence(timeout: 5))
-    app.segmentedControls.buttons["Week"].tap()
-    XCTAssertTrue(app.segmentedControls.buttons["Week"].isSelected)
+    app.buttons["listening-period"].tap()
+    app.buttons["Week"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Previous week"].waitForExistence(timeout: 5))
     capture("page-listening", app: app)
     app.segmentedControls.buttons["Music"].tap()
     app.buttons["daily-tracks"].tap()
@@ -503,5 +504,81 @@ extension JukeboxUITests {
       capture(large ? "dashboard-ready-accessibility" : "dashboard-ready", app: app)
       app.terminate()
     }
+  }
+}
+
+extension JukeboxUITests {
+  @MainActor func testListeningDashboard() throws {
+    let app = launchFixture("--listening-sample", "--appearance-dark")
+    let mac = app.buttons["Mac"].firstMatch
+    XCTAssertTrue(mac.waitForExistence(timeout: 10))
+    let headline = app.staticTexts["listening-total"].firstMatch
+    let total = headline.label
+    XCTAssertFalse(total.isEmpty)
+    capture("listening-month", app: app)
+    app.buttons["listening-peak"].tap()
+    XCTAssertTrue(app.staticTexts["listening-bucket"].firstMatch.waitForExistence(timeout: 4))
+    XCTAssertEqual(headline.label, total)
+    capture("listening-day", app: app)
+    app.buttons["listening-overview"].tap()
+    mac.tap()
+    XCTAssertTrue(mac.isSelected)
+    XCTAssertFalse(app.staticTexts["On this iPhone"].exists)
+    XCTAssertTrue(app.staticTexts["Top days"].firstMatch.waitForExistence(timeout: 4))
+    capture("listening-mac", app: app)
+    mac.tap()
+    XCTAssertFalse(mac.isSelected)
+    XCTAssertEqual(headline.label, total)
+    app.buttons["listening-recap"].tap()
+    let close = app.buttons["listening-recap-close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 5))
+    capture("listening-recap", app: app)
+    close.tap()
+    app.buttons["listening-sync"].tap()
+    let sharing = app.switches["listening-share"].firstMatch
+    XCTAssertTrue(sharing.waitForExistence(timeout: 4))
+    XCTAssertEqual(sharing.value as? String, "0")
+    capture("listening-sync", app: app)
+    app.buttons["listening-sync-close"].tap()
+    app.buttons["listening-period"].tap()
+    app.buttons["Year"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Previous year"].waitForExistence(timeout: 4))
+    capture("listening-year", app: app)
+  }
+
+  @MainActor func testListeningScrub() {
+    let app = launchFixture("--listening-sample", "--appearance-dark")
+    XCTAssertTrue(app.buttons["Mac"].firstMatch.waitForExistence(timeout: 10))
+    app.buttons["listening-period"].tap()
+    app.buttons["Week"].firstMatch.tap()
+    let previous = app.buttons["Previous week"]
+    XCTAssertTrue(previous.waitForExistence(timeout: 5))
+    previous.tap()
+    let peak = app.buttons["listening-peak"]
+    XCTAssertTrue(peak.waitForExistence(timeout: 5))
+    let headline = app.staticTexts["listening-total"].firstMatch
+    let total = headline.label
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    let y = peak.frame.minY - 80
+    let start = origin.withOffset(CGVector(dx: app.frame.width * 0.14, dy: y))
+    let end = origin.withOffset(CGVector(dx: app.frame.width * 0.65, dy: y))
+    start.press(forDuration: 0.15, thenDragTo: end)
+    let day = app.staticTexts["listening-bucket"].firstMatch
+    XCTAssertTrue(day.waitForExistence(timeout: 5))
+    XCTAssertEqual(headline.label, total)
+    capture("listening-scrub", app: app)
+    let value = day.label
+    end.press(forDuration: 0.15, thenDragTo: start)
+    XCTAssertNotEqual(day.label, value)
+    XCTAssertEqual(headline.label, total)
+  }
+
+  @MainActor func testListeningLargeText() {
+    let app = launchFixture("--listening-sample", "--appearance-light", "--large-text")
+    XCTAssertTrue(app.buttons["listening-period"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["listening-sync"].waitForExistence(timeout: 10))
+    capture("listening-large", app: app)
+    app.swipeUp()
+    capture("listening-large-cards", app: app)
   }
 }

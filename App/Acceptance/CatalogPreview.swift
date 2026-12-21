@@ -51,8 +51,16 @@
       let body = try call.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
       if operation == "sync", let id = body?["deviceId"] as? String {
         let phone = ListeningDevice(deviceId: id, name: "iPhone", kind: .phone, days: [])
-        let data = try JSONEncoder().encode(["devices": [DiscoveryPreview.mac, phone]])
+        let devices = try JSONEncoder().encode([DiscoveryPreview.mac, phone])
+        let data = try JSONSerialization.data(withJSONObject: [
+          "devices": try JSONSerialization.jsonObject(with: devices), "rankingsEnabled": true, "rankingsShared": false])
         return HTTPReply(data: data, status: 200)
+      }
+      if operation == "rankings" {
+        let enabled = body?["enabled"] as? Bool == true
+        let peer = RankingExchange.Device(deviceId: DiscoveryPreview.mac.id, items: [])
+        let reply = RankingExchange(enabled: enabled, devices: enabled ? [peer] : [], partial: nil)
+        return HTTPReply(data: try JSONEncoder().encode(reply), status: 200)
       }
       if operation == "command" {
         switch body?["action"] as? String {

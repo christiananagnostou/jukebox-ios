@@ -14,6 +14,14 @@ Downloads use your Jellyfin download permission and the original audio, up to 51
 
 For a separate copy of a song outside Jukebox, choose **… → Save audio to Files** in Now Playing.
 
+### Listening history
+
+Open **Music → Home → For you → Listening**. Tap the date for Week, Month or Year, and use the arrows to move through the calendar. Drag across the chart for a breakdown or tap Peak. The headline keeps the period total. Tap a device card to filter, then tap it again to show all devices. Open the recap for streaks and your busiest days.
+
+Paired devices share daily Jellyfin time. Local files stay on Desktop. A play counts after 30 seconds or half of a shorter song. On iPhone, the rankings use the selected music library. New artists are those first heard in the available history. Back in rotation shows albums you played again after at least 30 days.
+
+To combine rankings, turn on sharing for the phone in **Settings → Playback devices** on Desktop. On iPhone tap the sync status beside the total and turn on **Share rankings**. Participating devices on the same account exchange up to 10,000 daily song records per device from the last 365 days. Each record contains a Jellyfin item ID, day, listening time and play count. Turning sharing off removes the phone’s shared records on the next successful connection. Daily totals continue to sync.
+
 ### Listening on another device
 
 1. Sign in to the same Jellyfin account on both devices. In Jukebox on your Mac, open **Settings → Playback devices → Pair iPhone**.

@@ -40,6 +40,7 @@ OPENING = (
 )
 BROWSE = (
     "testForYouMixAndListeningStayInHome",
+    "testListeningDashboard",
     "testLibraryLoadingReservesSongRowsAndLargeArtistGrid",
     "testAlbumArtworkReturnsToShelfGridAndList",
     "testHomeAndPlaylistPullToRefresh",

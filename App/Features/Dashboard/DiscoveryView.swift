@@ -12,11 +12,21 @@ import SwiftUI
   #Preview("Listening — Mac and iPhone this month") {
     DiscoveryPreview(showTime: true)
   }
+  #Preview("Listening — paired, large type and RTL") {
+    DiscoveryPreview(showTime: true)
+      .environment(\.dynamicTypeSize, .accessibility1)
+      .environment(\.layoutDirection, .rightToLeft)
+      .preferredColorScheme(.light)
+  }
+  #Preview("Listening — local history only") {
+    DiscoveryPreview(showTime: true, paired: false)
+  }
   #Preview("For you — cold library") {
     DiscoveryLoading()
   }
   struct DiscoveryPreview: View {
     var showTime = false
+    var paired = true
     @State private var seeded = false
     @State private var store = PlayerStore(
       storage: LibraryStorage(), vault: MemoryVault(),
@@ -46,7 +56,7 @@ import SwiftUI
         await store.enterFixture(service: FixtureCatalog(
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
           singleLibrary: true), desktop: desktop)
-        if let invitation = DesktopInvitation(DesktopFixture.invitation) {
+        if paired, let invitation = DesktopInvitation(DesktopFixture.invitation) {
           await desktop.restore()
           await desktop.pair(invitation, catalog: store.transferCatalog)
         }
@@ -119,11 +129,15 @@ struct DiscoveryView: View {
   private struct RankingRequest: Equatable {
     let window: ListeningWindow
     let revision: UInt64
+    let device: String?
+    let sharedRevision: Int?
     let attempt: Int
   }
   private enum Rankings {
-    case loading, ready(ListeningSummary, [String: MusicItem]), failed
+    case loading, ready(ListeningHighlights, [String: MusicItem]), failed
   }
+  @State private var metadata: [String: MusicItem] = [:]
+  @State private var newArtistsOnly = false
   @State private var window = ListeningWindow(.month)
   @State private var selectedDevice: String?
   @State private var rankingAttempt = 0
@@ -154,11 +168,11 @@ struct DiscoveryView: View {
                 }
               }.revealAfterLoading(waiting: content.waiting, populated: content.loaded)
             case .listening:
-              ListeningDashboard(store: store, window: $window, selected: $selectedDevice)
-              if showsLocalHistory {
-                VStack(alignment: .leading, spacing: AppSpacing.block) { localHistory }
-                  .task(id: RankingRequest(
-                    window: window, revision: store.listeningRevision, attempt: rankingAttempt)
+              ListeningDashboard(store: store, highlight: highlight, window: $window, selected: $selectedDevice)
+              if selectedPeer == nil || shared?.devices.contains(where: { $0.deviceId == selectedPeer?.id }) == true {
+                VStack(alignment: .leading, spacing: AppSpacing.block) { listeningHistory }
+                  .task(id: RankingRequest(window: window, revision: store.listeningRevision,
+                    device: selectedDevice, sharedRevision: store.desktop?.rankingSync.revision, attempt: rankingAttempt)
                   ) { await loadRankings() }
               }
             }
@@ -168,7 +182,11 @@ struct DiscoveryView: View {
         }.id(page)
       }
     }
-    .onChange(of: window) { rankings = .loading }
+    .onChange(of: window) { rankings = .loading; newArtistsOnly = false }
+    .onChange(of: selectedDevice) { rankings = .loading; newArtistsOnly = false }
+    .onChange(of: store.desktop?.rankingSync.revision) {
+      if shared == nil { rankings = .loading; metadata = [:] }
+    }
     .navigationTitle("For you").navigationBarTitleDisplayMode(.inline)
     .task(id: attempt) {
       guard browser.scope == scope, let library = browser.authorizedLibrary else { return }
@@ -250,7 +268,7 @@ struct DiscoveryView: View {
         song: CatalogSong(
           store: store, track: track, selection: selection, action: .init(isCurrent: isCurrent),
           open: { open($0, nil) }, find: find),
-        queueIndex: index, subtitle: counts[track.id].map { playCount($0) + " · " + track.artist } ?? track.artist)
+        queueIndex: index, subtitle: counts[playlistTrackKey(track.id)].map { playCount($0) + " · " + track.artist } ?? track.artist)
     }
   }
 
@@ -267,7 +285,7 @@ struct DiscoveryView: View {
           ForEach(albums) { album in
             AlbumCard(
               store: store, album: album, browser: browser, artwork: artwork,
-              open: open, isCurrent: isCurrent, subtitle: counts[album.id].map(playCount))
+              open: open, isCurrent: isCurrent, subtitle: counts[playlistTrackKey(album.id)].map(playCount))
               .frame(width: AppSize.musicShelfItem)
           }
         }
@@ -279,75 +297,138 @@ struct DiscoveryView: View {
     value == 1 ? "1 play" : "\(value.formatted()) plays"
   }
 
-  private var showsLocalHistory: Bool {
-    guard let selectedDevice, case .available(let peers) = store.desktop?.listening else { return true }
-    return !peers.contains { $0.id == selectedDevice }
+  private var selectedPeer: ListeningDevice? {
+    guard let selectedDevice, case .available(let peers) = store.desktop?.listening else { return nil }
+    return peers.first { $0.id == selectedDevice }
+  }
+
+  private var shared: RankingExchange? { store.desktop?.rankingSync.state.results }
+
+  private var highlight: ListeningHighlight? {
+    guard case .ready(let summary, let known) = rankings,
+      let favorite = summary.songs.first, let song = known[favorite.id] else { return nil }
+    return ListeningHighlight(scope: historyTitle, song: song.title, artist: song.artist, count: playCount(favorite.plays))
+  }
+
+  private var historyTitle: String {
+    if let selectedPeer { return "On " + selectedPeer.name }
+    return selectedDevice == nil && shared?.devices.isEmpty == false ? "All devices" : "On this iPhone"
   }
 
   private func loadRankings() async {
     guard let library = browser.authorizedLibrary else { return }
     let period = window
+    let exchange = shared
+    let device = selectedDevice
     do {
-      let history = try await store.listeningHistory(in: library)
-      let summary = await history.summary(in: period)
-      guard !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library) else { return }
-      var known: [String: MusicItem] = [:]
-      if case .ready(let music) = content { known = music.tracks.merging(music.albums) { song, _ in song } }
-      rankings = .ready(summary, known)
-      let items = await browser.rankedItems(summary, excluding: Set(known.keys), scope: scope)
-      guard !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library) else { return }
-      if !items.isEmpty {
-        for item in items { known[item.id] = item }
-        rankings = .ready(summary, known)
+      var entries = selectedPeer == nil ? try await store.listeningItems(in: library) : ListeningItems()
+      if let exchange {
+        for remote in exchange.devices where device == nil || device == remote.deviceId {
+          entries.items.append(contentsOf: remote.items)
+          entries.partial = entries.partial || exchange.partial == true
+        }
       }
+      try Task.checkCancellation()
+      var known = metadata
+      if case .ready(let music) = content {
+        for item in music.tracks.values { known[playlistTrackKey(item.id)] = item }
+        for item in music.albums.values { known[playlistTrackKey(item.id)] = item }
+      }
+      let requested = await ListeningHighlights.trackIDs(entries, window: period, known: known)
+      if !requested.isEmpty {
+        let tracks = try await browser.rankingMetadata(requested, category: .songs, scope: scope)
+        known.merge(tracks) { _, new in new }
+      }
+      let summary = await ListeningHighlights.build(window: period, items: entries, tracks: known)
+      guard !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library) else { return }
+      let wanted = Set((summary.albums + summary.rediscovered.prefix(6)).map(\.id)).subtracting(known.keys)
+      if !wanted.isEmpty {
+        let albums = try? await browser.rankingMetadata(wanted.sorted(), category: .albums, scope: scope)
+        known.merge(albums ?? [:]) { _, new in new }
+      }
+      guard !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library) else { return }
+      metadata = known
+      rankings = .ready(summary, known)
     } catch {
       if !Task.isCancelled { rankings = .failed }
     }
   }
 
-  @ViewBuilder private var localHistory: some View {
+  @ViewBuilder private var listeningHistory: some View {
     switch rankings {
     case .loading: Skeleton(radius: AppRadius.feature).frame(height: AppSize.musicShelfItem).pagePadding()
     case .failed:
       RetryNotice(message: "Listening history couldn’t load.") { rankingAttempt += 1 }.pagePadding()
     case .ready(let summary, let known):
-      VStack(alignment: .leading, spacing: AppSpacing.block) {
-        VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          HStack {
-            Text("On this iPhone")
-            if browser.libraries.count > 1, let library = browser.libraries.first(where: { $0.id == browser.authorizedLibrary }) {
-              Spacer()
-              Text(library.title).lineLimit(1)
-            }
-          }.font(AppType.control).foregroundStyle(.secondary)
-          Text(playCount(summary.plays)).font(.title2.bold()).monospacedDigit()
-          if summary.plays == 0 {
-            Text("No plays in this period.").font(AppType.primary)
-          } else {
-            let songs = summary.songCount == 1 ? "1 song" : "\(summary.songCount.formatted()) songs"
-            let albums = summary.albumCount == 1 ? "1 album" : "\(summary.albumCount.formatted()) albums"
-            let days = summary.activeDays == 1 ? "1 active day" : "\(summary.activeDays.formatted()) active days"
-            Text([songs, albums, days].joined(separator: " · ")).font(AppType.primary)
-          }
-          Text("A play counts after 30 seconds or half of a shorter song.")
-            .font(AppType.notice).foregroundStyle(.secondary)
-          if summary.isPartial {
-            Text("Some older plays aren’t included.").font(AppType.notice)
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(AppSpacing.block)
-          .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
-        let top = summary.topSongs
-        let items = top.compactMap { known[$0.id] }
-        if !items.isEmpty {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        Divider()
+        let layout = typeSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
+          : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: AppSpacing.compact))
+        layout {
+          Text(historyTitle).font(AppType.identity).frame(maxWidth: .infinity, alignment: .leading)
+          let albums = summary.albumCount == 1 ? "1 album" : "\(summary.albumCount.formatted()) albums"
+          Text(playCount(summary.plays) + " · " + albums).font(AppType.notice).foregroundStyle(.secondary)
+        }.padding(.top, AppSpacing.compact)
+        if browser.libraries.count > 1, let library = browser.libraries.first(where: { $0.id == browser.authorizedLibrary }) {
+          Text(library.title).font(AppType.notice).foregroundStyle(.secondary)
+        }
+        if summary.partial {
+          Text("Some plays are outside this library or unavailable.").font(AppType.notice).foregroundStyle(.secondary)
+        }
+        if summary.plays == 0 {
+          Text("No plays in this period.").font(AppType.primary).foregroundStyle(.secondary)
+        } else {
+          let top = summary.songs
           VStack(alignment: .leading, spacing: 0) {
             ShelfTitle(title: "Top songs", showsChevron: false)
-            songs(items, counts: Dictionary(uniqueKeysWithValues: top.map { ($0.id, $0.plays) }))
+            songs(top.compactMap { known[$0.id] }, counts: Dictionary(uniqueKeysWithValues: top.map { ($0.id, $0.plays) }))
           }
         }
       }.pagePadding()
-      let albums = summary.topAlbums
+      let albums = summary.albums
       albumShelf("Top albums", albums.compactMap { known[$0.id] },
         counts: Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0.plays) }))
+      if !summary.artists.isEmpty { artists(summary) }
+      if !summary.rediscovered.isEmpty {
+        let found = summary.rediscovered.prefix(6)
+        albumShelf("Back in rotation", found.compactMap { known[$0.id] },
+          caption: "You returned after 30 days or more.",
+          counts: Dictionary(uniqueKeysWithValues: found.map { ($0.id, $0.plays) }))
+      }
+    }
+  }
+
+  private func artists(_ summary: ListeningHighlights) -> some View {
+    let fresh = newArtistsOnly && !summary.discovered.isEmpty
+    return VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      HStack {
+        ShelfTitle(title: fresh ? "New artists" : "Top artists", showsChevron: false)
+        if !summary.discovered.isEmpty {
+          Button {
+            newArtistsOnly.toggle()
+          } label: {
+            Text(fresh ? "Show top" : "\(summary.discovered.count) new")
+              .font(AppType.control).frame(minHeight: AppSize.target)
+          }.buttonStyle(.plain).accessibilityIdentifier("listening-artists")
+        }
+      }.pagePadding()
+      if fresh {
+        Text("First heard this \(window.period.title.lowercased()) in the last 365 days of history.")
+          .font(AppType.notice).foregroundStyle(.secondary).pagePadding()
+      }
+      CardShelf {
+        ForEach(fresh ? summary.discovered : summary.artists) { rank in
+          if let credit = summary.credits[rank.id] {
+            HomeTile(title: credit.name, subtitle: playCount(rank.plays), actionLabel: "Open " + credit.name,
+              action: { if isCurrent() { open(credit.item, nil) } }
+            ) {
+              CatalogCover(store: store, item: credit.item, origin: store.playbackOrigin(library: browser.authorizedLibrary))
+                .clipShape(.circle)
+            }.frame(width: AppSize.musicShelfItem)
+          }
+        }
+      }
     }
   }
 }

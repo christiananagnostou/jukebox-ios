@@ -1,0 +1,124 @@
+import XCTest
+
+@testable import JukeboxCore
+
+@MainActor final class ListeningRecapTests: XCTestCase {
+  func testWindowIncludesSilentDaysExcludesFutureAndFindsStreaksAcrossDevices() throws {
+    let now = try XCTUnwrap(ListeningDay.parse("2026-12-05"))
+    let month = ListeningWindow(.month, now: now)
+    let mac = ListeningDevice(deviceId: "a", name: "Mac", kind: .desktop, days: [
+      .init(date: "2026-11-01", listenedMs: 300_000), .init(date: "2026-12-02", listenedMs: 150_000),
+      .init(date: "2026-12-03", listenedMs: 120_000), .init(date: "2026-12-06", listenedMs: 900_000)])
+    let phone = ListeningDevice(deviceId: "b", name: "Phone", kind: .phone, days: [
+      .init(date: "2026-12-03", listenedMs: 90_000), .init(date: "2026-12-04", listenedMs: 60_000)])
+    let devices = ListeningSeries.devices(phone: phone, peers: [mac, phone], window: month)
+    let all = ListeningOverview(devices, selecting: nil, window: month)
+    XCTAssertEqual(all.total, 420_000)
+    XCTAssertEqual(all.previous, 300_000)
+    XCTAssertEqual(all.average, 84_000)
+    XCTAssertEqual(all.activeDays, 3)
+    XCTAssertEqual(all.longestStreak, 3)
+    XCTAssertEqual(all.endingStreak, 3)
+    XCTAssertEqual(all.peak, 2)
+    XCTAssertEqual(all.topDays.map(\.id), ["2026-12-03", "2026-12-02", "2026-12-04"])
+    XCTAssertEqual(all.record?.id, "2026-11-01")
+    XCTAssertGreaterThanOrEqual(all.scale, 210_000)
+    let desktop = ListeningOverview(devices, selecting: mac.id, window: month)
+    XCTAssertEqual(desktop.endingStreak, 0)
+    XCTAssertEqual(desktop.total, 270_000)
+    XCTAssertEqual(desktop.peak, 1)
+    let empty = ListeningOverview([], selecting: nil, window: month)
+    XCTAssertNil(empty.peak)
+    XCTAssertEqual(empty.average, 0)
+    XCTAssertEqual(empty.endingStreak, 0)
+    XCTAssertTrue(empty.topDays.isEmpty)
+    let year = ListeningWindow(.year, now: now)
+    XCTAssertEqual(ListeningOverview([year.series(phone)], selecting: nil, window: year).average, 12_500)
+  }
+
+  func testMergedRankingsUseQualifiedPlaysWithTimeTiebreakAndThirtyDayReturns() throws {
+    let now = try XCTUnwrap(ListeningDay.parse("2026-04-16"))
+    let a = CatalogFixtures.tracks(CatalogFixtures.album(0))[0]
+    let b = CatalogFixtures.tracks(CatalogFixtures.album(1))[0]
+    let c = CatalogFixtures.tracks(CatalogFixtures.album(2))[0]
+    let tracks = [a.id: a, b.id: b, c.id: c]
+    let items = ListeningItems(items: [
+      .init(date: "2026-03-03", itemId: a.id, listenedMs: 200, plays: 1),
+      .init(date: "2026-03-04", itemId: c.id, listenedMs: 0, plays: 1),
+      .init(date: "2026-04-02", itemId: a.id, listenedMs: 90_000, plays: 1),
+      .init(date: "2026-04-02", itemId: a.id, listenedMs: 60_000, plays: 1),
+      .init(date: "2026-04-02", itemId: b.id, listenedMs: 70_000, plays: 2),
+      .init(date: "2026-04-02", itemId: c.id, listenedMs: 60_000, plays: 1),
+      .init(date: "2026-04-10", itemId: c.id, listenedMs: 4_000, plays: 0),
+      .init(date: "2026-04-17", itemId: c.id, listenedMs: 90_000, plays: 7),
+    ])
+    let results = ListeningHighlights(window: .init(.month, now: now), items: items, tracks: tracks)
+    XCTAssertEqual(results.songs.map(\.id), [a.id, b.id, c.id])
+    XCTAssertEqual(results.plays, 5)
+    XCTAssertEqual(results.artists.count, 3)
+    XCTAssertEqual(results.discovered.map(\.id), [try XCTUnwrap(b.artistCredits?.first?.id)])
+    XCTAssertEqual(results.rediscovered.map(\.id), [try XCTUnwrap(a.albumID)])
+    XCTAssertEqual(results.rediscovered.first?.plays, 2)
+    XCTAssertFalse(results.partial)
+    let resultsWithGaps = ListeningHighlights(window: .init(.month, now: now), items: items, tracks: [b.id: b])
+    XCTAssertTrue(resultsWithGaps.partial)
+    XCTAssertEqual(resultsWithGaps.plays, 2)
+  }
+
+  func testLegacyPlaysAndDailyTimeMergeAndOnlyCanonicalIDsLeaveThePhone() throws {
+    let now = try XCTUnwrap(ListeningDay.parse("2026-12-19"))
+    let id = UUID().uuidString
+    var history = ListeningHistory(plays: [
+      .init(song: id, album: "album", date: now), .init(song: "named-file", album: nil, date: now)])
+    history.elapsed = ["2026-12-19": [playlistTrackKey(id): 61.25], "2026-12-18": [id: 0.5],
+      "2026-12-20": [id: 9], "2021-12-19": [id: 1]]
+    let report = ListeningItems.combining([history], forSharing: true, now: now)
+    XCTAssertEqual(report.items, [
+      .init(date: "2026-12-19", itemId: playlistTrackKey(id), listenedMs: 61_250, plays: 1),
+      .init(date: "2026-12-18", itemId: playlistTrackKey(id), listenedMs: 500, plays: 0)])
+    XCTAssertEqual(ListeningItems.combining([history], forSharing: false, now: now).items.count, 3)
+  }
+
+  func testBoundedExportPreservesTheNewestTenThousandDistinctSongs() async throws {
+    let now = try XCTUnwrap(ListeningDay.parse("2026-12-19"))
+    let tracks = (1...10_001).map { value in
+      ListeningHistory.Play(song: String(format: "%032x", value), album: nil,
+        date: value == 1 ? now.addingTimeInterval(-86_400) : now)
+    }
+    let rows = ListeningItems.combining([ListeningHistory(plays: tracks)], forSharing: true, now: now)
+    XCTAssertTrue(rows.partial)
+    XCTAssertEqual(rows.items.count, 10_000)
+    XCTAssertEqual(rows.items.first?.itemId, tracks[1].song)
+    XCTAssertEqual(rows.items.last?.itemId, tracks.last?.song)
+    let fullSize = try JSONEncoder().encode(rows.items).count
+    XCTAssertLessThan(fullSize, DesktopClient.rankingLimit)
+    let first = await rows.changes(since: nil)
+    XCTAssertEqual(first, rows)
+    let idle = await rows.changes(since: rows)
+    XCTAssertTrue(idle.items.isEmpty)
+    XCTAssertTrue(idle.partial)
+    var next = rows
+    next.items[100].listenedMs += 12_345
+    let changed = await next.changes(since: rows)
+    XCTAssertEqual(changed.items, [next.items[100]])
+    XCTAssertTrue(changed.partial)
+    let changedSize = try JSONEncoder().encode(changed.items).count
+    XCTAssertLessThan(changedSize * 9_000, fullSize)
+  }
+
+  func testRejectsUnannouncedDeviceDuplicateAndInvalidDailyRows() throws {
+    let id = String(repeating: "a", count: 32)
+    let valid = ListeningItem(date: "2026-12-20", itemId: id, listenedMs: 0, plays: 1)
+    let device = RankingExchange.Device(deviceId: id, items: [valid])
+    let report = RankingExchange(enabled: true, devices: [device], partial: nil)
+    try report.validate(for: [id])
+    XCTAssertThrowsError(try report.validate(for: ["different"]))
+    for invalid in [[valid, valid], [.init(date: "2026-02-29", itemId: id, listenedMs: 1, plays: 0)],
+                    [.init(date: valid.date, itemId: id, listenedMs: -1, plays: 0)],
+                    [.init(date: valid.date, itemId: id, listenedMs: 0, plays: 0)],
+                    [.init(date: valid.date, itemId: "secret", listenedMs: 10, plays: 1)]] {
+      let rows = RankingExchange.Device(deviceId: id, items: invalid)
+      XCTAssertThrowsError(try RankingExchange(enabled: true, devices: [rows], partial: nil).validate(for: [id]))
+    }
+  }
+}

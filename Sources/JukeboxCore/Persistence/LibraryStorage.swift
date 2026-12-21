@@ -558,6 +558,47 @@ actor LibraryStorage {
     let year = calendar.component(.year, from: date)
     return (year * 12 + calendar.component(.month, from: date)) % Self.listeningMonths.count
   }
+  private static let timeMonths = (0..<13).map { "item-time-\($0)" }
+  private func itemTime(_ url: URL) throws -> [String: [String: Double]] {
+    guard let data = try boundedData(url, maximum: ListeningHistory.monthByteLimit) else { return [:] }
+    return try PropertyListDecoder().decode([String: [String: Double]].self, from: data)
+  }
+
+  func addItemTime(_ additions: [String: Double], for slice: ListeningSlice, now: Date,
+    access: CatalogSnapshotAccess) throws {
+    guard let date = ListeningDay.parse(slice.day),
+      date >= ListeningPeriod.year.start(at: now, calendar: ListeningDay.calendar),
+      let url = try catalogFile(access, library: slice.library, suffix: Self.timeMonths[listeningMonth(date)])
+    else { return }
+    let first = ListeningDay.key(ListeningPeriod.year.start(at: now, calendar: ListeningDay.calendar))
+    var month = try itemTime(url).filter { $0.key >= first }
+    for (id, seconds) in additions where JellyfinID.valid(id) && seconds.isFinite && seconds > 0 {
+      month[slice.day, default: [:]][id, default: 0] += seconds
+    }
+    var data = try PropertyListEncoder().encode(month)
+    while data.count > ListeningHistory.monthByteLimit, let oldest = month.keys.min() {
+      month.removeValue(forKey: oldest)
+      data = try PropertyListEncoder().encode(month)
+    }
+    try prepareCatalogFolder(for: url)
+    try writeData(data, to: url)
+  }
+
+  func listeningItems(libraries: [String], sharing: Bool, access: CatalogSnapshotAccess, now: Date)
+    throws -> ListeningItems
+  {
+    let histories = try libraries.map { library in
+      var history = try listeningHistory(in: library, access: access, now: now)
+      for suffix in Self.timeMonths {
+        try Task.checkCancellation()
+        guard let url = try catalogFile(access, library: library, suffix: suffix) else { throw CancellationError() }
+        history.elapsed.merge(try itemTime(url)) { first, _ in first }
+      }
+      return history
+    }
+    return ListeningItems.combining(histories, forSharing: sharing, now: now)
+  }
+
   private func readListeningMonth(_ url: URL, now: Date) throws -> ListeningHistory {
     try Task.checkCancellation()
     guard let data = try boundedData(url, maximum: ListeningHistory.monthByteLimit) else {
@@ -724,7 +765,7 @@ actor LibraryStorage {
         try? movePreviousTimelineSeed(from: url, to: destination)
       } else if !ids.contains(library),
         ["plist", "timeline", Self.previousTimelineExtension].contains(suffix)
-          || Self.listeningMonths.contains(suffix)
+          || Self.listeningMonths.contains(suffix) || Self.timeMonths.contains(suffix)
       {
         try removeCatalogFile(url)
       }

@@ -505,7 +505,7 @@ extension JukeboxUITests {
   @MainActor func testDashboardLoadingCardGeometry() throws {
     let app = makeApp()
     for large in [false, true] {
-      app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
+      app.launchArguments = heldHomeArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       let headings = ["recent", "favorites", "playlists"].map { app.buttons["home-heading-" + $0] }
       let before = try headings.map { try visibleFrame($0, timeout: 5) }
@@ -513,6 +513,9 @@ extension JukeboxUITests {
       let placeholder = try visibleFrame(listening, timeout: 5)
       XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
       capture(large ? "dashboard-loading-accessibility" : "dashboard-loading", app: app)
+      let favoritesHeading = before[1]
+      app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: favoritesHeading.midX, dy: favoritesHeading.maxY + 24)).doubleTap()
       XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
       for (heading, reserved) in zip(headings + [listening], before + [placeholder]) {
         let loaded = heading.frame

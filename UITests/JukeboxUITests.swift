@@ -288,8 +288,8 @@ final class JukeboxUITests: XCTestCase {
     loading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).doubleTap()
   }
 
-  var slowCatalogArguments: [String] {
-    ["--fixture", "--muted", transportArgument, "--slow-catalog"]
+  var heldHomeArguments: [String] {
+    ["--fixture", "--muted", transportArgument, "--hold-home"]
   }
 
   var songPlayButton: NSPredicate {

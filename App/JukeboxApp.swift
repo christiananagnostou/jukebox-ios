@@ -229,16 +229,14 @@ import SwiftUI
       delay: args.contains("--slow-fixture") ? .seconds(1) : .zero,
       catalogFailure: args.contains("--fixture") && args.contains("--catalog-error")
         ? .unavailable : nil,
-      catalogDelay: args.contains("--fixture") && args.contains("--slow-catalog")
-        ? .seconds(5) : nil,
       catalogSongLimit: fixtureMode && args.contains("--window-fixture") ? 160 : nil,
       singleLibrary: fixtureMode && args.contains("--single-library"),
       longAlbum: fixtureMode && args.contains("--long-album"),
       readOnlyMix: fixtureMode && args.contains("--read-only-mix"))
     #if DEBUG
-      if case .interactive = transport, args.contains("--hold-library") {
+      if case .interactive = transport, args.contains("--hold-library") || args.contains("--hold-home") {
         var held = catalogFixture
-        held.listingGate = .init()
+        held.listingGate = .init(args.contains("--hold-home") ? .home : .library)
         fixture = held
       } else {
         fixture = catalogFixture

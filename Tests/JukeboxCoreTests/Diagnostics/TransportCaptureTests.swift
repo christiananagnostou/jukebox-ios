@@ -355,8 +355,8 @@ final class TransportControlEntryTests: XCTestCase {
     #if DEBUG
       for variant in [
         slow, TransportControlLaunch(arguments: arguments + ["--long-album"]),
-        TransportControlLaunch(arguments: arguments + ["--slow-catalog"]),
-        TransportControlLaunch(arguments: arguments + ["--slow-catalog", "--large-text", "--appearance-dark"]),
+        TransportControlLaunch(arguments: arguments + ["--hold-home"]),
+        TransportControlLaunch(arguments: arguments + ["--hold-home", "--large-text", "--appearance-dark"]),
         TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-light"]),
         TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-dark"]),
         TransportControlLaunch(arguments: arguments + ["--quick-connect-fixture"]),
@@ -413,8 +413,8 @@ final class TransportControlEntryTests: XCTestCase {
       arguments + ["--transport-ui=" + id],
       arguments + ["--slow-fixture", "--slow-fixture"],
       arguments + ["--hold-library", "--saved-account-fixture"],
-      arguments + ["--slow-catalog", "--saved-account-fixture"],
-      arguments + ["--slow-catalog", "--quick-connect-fixture"],
+      arguments + ["--hold-home", "--saved-account-fixture"],
+      arguments + ["--hold-home", "--quick-connect-fixture"],
       arguments + ["--long-album", "--long-album"],
       arguments + ["--transport-cleanup=" + id],
       arguments + ["--transport-check=" + id],

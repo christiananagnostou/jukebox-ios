@@ -2,14 +2,6 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  private var heldLibraryArguments: [String] {
-    ["--fixture", "--muted", transportArgument, "--hold-library"]
-  }
-
-  @MainActor private func releaseListing(_ loading: XCUIElement) {
-    loading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).doubleTap()
-  }
-
   @MainActor func testLibraryLoadingReservesSongRowsAndLargeArtistGrid() throws {
     let app = makeApp()
     defer { app.terminate() }

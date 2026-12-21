@@ -321,6 +321,9 @@ extension FixtureCatalog: MusicCatalogServing {
     isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> [MusicItem] {
     guard availableLibraryIDs.contains(library) else { throw ClientError.forbidden }
+    #if DEBUG
+      try await listingGate?.wait()
+    #endif
     let ordered = try await savedLists.list(playlistID).tracks
     let allowed = try await catalog(
       CatalogQuery(library: library, category: .songs, ids: Array(Set(ordered.map(\.id)))))

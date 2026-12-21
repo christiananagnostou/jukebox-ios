@@ -2,13 +2,21 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  private var heldLibraryArguments: [String] {
+    ["--fixture", "--muted", transportArgument, "--hold-library"]
+  }
+
+  @MainActor private func releaseListing(_ loading: XCUIElement) {
+    loading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).doubleTap()
+  }
+
   @MainActor func testLibraryLoadingReservesSongRowsAndLargeArtistGrid() throws {
     let app = makeApp()
     defer { app.terminate() }
     let library = app.tabBars.buttons["Library"]
     let loading = app.descendants(matching: .any).matching(identifier: "music-loading").firstMatch
     for large in [false, true] {
-      app.launchArguments = slowCatalogArguments + (large ? ["--large-text", "--appearance-dark"] : [])
+      app.launchArguments = heldLibraryArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       XCTAssertTrue(library.waitForExistence(timeout: 8))
       library.tap()
@@ -23,6 +31,7 @@ extension JukeboxUITests {
       category.tap()
       let visibleContent = try visibleFrame(loading, timeout: 4)
       capture("library-loading-" + name, app: app, screen: true)
+      releaseListing(loading)
       let first = app.buttons[large ? "artist-fixture-artist-0" : "song-fixture-track-0"]
       XCTAssertTrue(first.waitForExistence(timeout: 10))
       capture("library-populated-" + name, app: app, screen: true)
@@ -458,17 +467,17 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(app.buttons["Open The quiet hours"].frame.height, 44)
     capture("music-browse-dark-large", app: app, screen: true)
     app.terminate()
-    app.launchArguments = slowCatalogArguments
+    app.launchArguments = heldLibraryArguments
     app.launch()
     XCTAssertTrue(music.waitForExistence(timeout: 8))
     music.tap()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     app.buttons["music-category-Artists"].tap()
-    XCTAssertTrue(
-      app.descendants(matching: .any).matching(identifier: "music-loading").firstMatch
-        .waitForExistence(timeout: 3))
+    let loading = app.descendants(matching: .any).matching(identifier: "music-loading").firstMatch
+    XCTAssertTrue(loading.waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["Loading artists…"].exists)
     capture("music-browse-reserved-skeleton", app: app, screen: true)
+    releaseListing(loading)
     XCTAssertTrue(app.buttons["artist-fixture-artist-0"].waitForExistence(timeout: 8))
     app.terminate()
     app.launchArguments = ["--fixture", "--muted", "--catalog-error"]

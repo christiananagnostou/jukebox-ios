@@ -7,7 +7,7 @@ extension JukeboxUITests {
     let shelf = app.scrollViews["home-rail-discover"]
     let album = shelf.buttons["Open The quiet hours"].firstMatch
     XCTAssertTrue(album.waitForExistence(timeout: 8))
-    XCTAssertTrue(album.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    revealInBrowse(album, app: app)
     album.tap()
   }
 

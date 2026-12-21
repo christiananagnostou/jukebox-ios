@@ -37,6 +37,14 @@ import Observation
     }
   }
 
+  enum Listening: Equatable {
+    case waiting, available([ListeningDevice]), unavailable
+  }
+
+  private(set) var listening = Listening.waiting
+  @ObservationIgnored private var listeningTask: Task<Void, Never>?
+  @ObservationIgnored private var sentListeningRevision: UInt64?
+  @ObservationIgnored private var lastSync: ContinuousClock.Instant?
   private let vault: any TokenVault
   private let key: String
   let client: DesktopClient
@@ -97,6 +105,7 @@ import Observation
     work?.cancel()
     work = nil
     phase = next
+    resetListening()
     remote.clear()
     acknowledgments.removeAll()
     feed = .waiting
@@ -211,9 +220,47 @@ import Observation
     if phase == .initial { return await restore(catalog: player.transferCatalog) }
     while pairing != nil && !Task.isCancelled {
       await refresh(player: player)
+      if sentListeningRevision != player.listeningTimeRevision {
+        syncListening(player, interval: .seconds(60))
+      }
       do { try await Task.sleep(for: .seconds(feed == .offline ? 12 : 2)) }
       catch { return }
     }
+  }
+
+  private func resetListening() {
+    listeningTask?.cancel()
+    listeningTask = nil
+    listening = .waiting
+    lastSync = nil
+    sentListeningRevision = nil
+  }
+
+  @discardableResult
+  func syncListening(_ player: PlayerStore, interval: Duration = .seconds(10)) -> Task<Void, Never>? {
+    guard let pairing, pairing.account != nil, player.desktop === self, !Task.isCancelled,
+      feed != .offline else { return nil }
+    if let listeningTask { return listeningTask }
+    if let lastSync, lastSync.duration(to: .now) < interval { return nil }
+    lastSync = .now
+    let task = Task {
+      defer { if !Task.isCancelled { listeningTask = nil } }
+      do {
+        let revision = player.listeningTimeRevision
+        let phone = try await player.listeningTime()
+        try Task.checkCancellation()
+        let devices = try await client.listening(phone, pairing: pairing)
+        guard !Task.isCancelled, player.desktop === self, self.pairing == pairing else { return }
+        sentListeningRevision = revision
+        let peers = devices.filter { $0.id != phone.id }
+        if listening != .available(peers) { listening = .available(peers) }
+      } catch {
+        guard !Task.isCancelled, player.desktop === self, self.pairing == pairing else { return }
+        listening = .unavailable
+      }
+    }
+    listeningTask = task
+    return task
   }
 
   func refresh(player: PlayerStore) async {
@@ -263,6 +310,7 @@ import Observation
     }
     if case .limited = activity { activity = .idle }
     feed = .offline
+    resetListening()
     message = (error as? TransferError)?.localizedDescription
     if error as? TransferError == .account || error as? TransferError == .permission {
       remote.clear()

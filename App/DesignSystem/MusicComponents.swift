@@ -122,13 +122,14 @@ struct BrowseControlGlass: ViewModifier {
 }
 
 struct BrowseScrollViewport<Content: View>: View {
-  let canvas: CGRect
+  var canvas: CGRect?
   @ViewBuilder let content: (EdgeInsets, CGFloat) -> Content
   @Environment(\.miniPlayerTop) private var miniPlayerTop
 
   var body: some View {
     GeometryReader { viewport in
       let readable = viewport.frame(in: .global)
+      let canvas = canvas ?? readable
       let bottom = min(readable.maxY, miniPlayerTop ?? readable.maxY)
       let insets = EdgeInsets(
         top: max(0, readable.minY - canvas.minY), leading: 0,

@@ -268,8 +268,11 @@ extension JukeboxUITests {
     let songs = app.buttons["music-category-Songs"]
     XCTAssertTrue(albums.isSelected)
     XCTAssertGreaterThanOrEqual(songs.frame.height, 44)
+    let before = songs.frame
+    let fullyVisible = before.maxX < app.buttons["music-favorites"].frame.minX
     songs.tap()
     XCTAssertTrue(songs.isSelected)
+    if fullyVisible { XCTAssertEqual(songs.frame.midX, before.midX, accuracy: 1) }
     XCTAssertFalse(albums.isSelected)
     XCTAssertTrue(app.buttons["Play First light"].firstMatch.waitForExistence(timeout: 5))
     albums.tap()

@@ -136,6 +136,8 @@ import XCTest
     driver.onEvent?(.state(first, .playing))
     driver.onEvent?(.position(UUID(), 17))
     driver.onEvent?(.position(first, 17))
+    let initialTime = try await store.listeningTime()
+    XCTAssertEqual(initialTime.days.reduce(0) { $0 + $1.listenedMs }, 7_000)
     let skipped = try await store.listeningHistory(in: library)
     XCTAssertEqual(skipped.summary(for: .week).plays, 0)
     XCTAssertEqual(store.listeningRevision, 0)
@@ -156,6 +158,8 @@ import XCTest
     driver.finishCurrent()
     try await wait { store.playing && driver.current == second }
     driver.onEvent?(.position(second, 9))
+    let time = try await store.listeningTime()
+    XCTAssertEqual(time.days.reduce(0) { $0 + $1.listenedMs }, 27_000)
     let repeats = try await store.listeningHistory(in: library)
     XCTAssertEqual(repeats.summary(for: .week).topSongs.map(\.plays), [3])
     XCTAssertEqual(repeats.summary(for: .week).topAlbums.map(\.id), [album.id])
@@ -188,6 +192,8 @@ import XCTest
     next.play()
     try await wait { next.playing }
     resumedDriver.onEvent?(.position(occurrence, 18))
+    let time = try await next.listeningTime()
+    XCTAssertEqual(time.days.reduce(0) { $0 + $1.listenedMs }, 18_000)
     let resumed = try await next.listeningHistory(in: library)
     XCTAssertEqual(resumed.summary(for: .week).plays, 1)
     await next.logout()

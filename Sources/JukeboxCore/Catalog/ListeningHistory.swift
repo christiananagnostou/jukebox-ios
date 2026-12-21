@@ -88,7 +88,14 @@ struct ListeningHistory: Codable, Sendable {
   func summary(for period: ListeningPeriod, now: Date = .now, calendar: Calendar = .current)
     -> ListeningSummary
   {
-    let start = period.start(at: now, calendar: calendar)
+    summary(start: period.start(at: now, calendar: calendar), calendar: calendar) { $0 <= now }
+  }
+
+  func summary(in window: ListeningWindow) async -> ListeningSummary {
+    summary(start: window.firstAvailable, calendar: ListeningDay.calendar) { $0 < window.interval.end }
+  }
+
+  private func summary(start: Date, calendar: Calendar, includes: (Date) -> Bool) -> ListeningSummary {
     var songs: [String: ListeningRank] = [:]
     var albums: [String: ListeningRank] = [:]
     var dates = Set<Date>()
@@ -99,7 +106,7 @@ struct ListeningHistory: Codable, Sendable {
       entry.lastPlayed = max(entry.lastPlayed, date)
       ranks[id] = entry
     }
-    for play in plays where play.date >= start && play.date <= now {
+    for play in plays where play.date >= start && includes(play.date) {
       count += 1
       dates.insert(calendar.startOfDay(for: play.date))
       countPlay(play.song, at: play.date, in: &songs)

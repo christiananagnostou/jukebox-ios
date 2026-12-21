@@ -445,6 +445,7 @@ import SwiftUI
         #if DEBUG
           if phase == .active { _ = TransportCapture.shared.currentState() }
         #endif
+        if phase != .active { store.flushListening() }
         store.persist()
       }
       #if DEBUG || CATALOG_SCALE_FIXTURE

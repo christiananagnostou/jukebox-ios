@@ -35,24 +35,42 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
   let select: (Choice) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Namespace private var indicator
+  @State private var fullyVisible = Set<Choice>()
+  @State private var activation = false
   @ScaledMetric(relativeTo: .subheadline) private var tabSize = 14.0
 
   var body: some View {
     ViewThatFits(in: .horizontal) {
       tabs.fixedSize(horizontal: true, vertical: false)
       ScrollViewReader { proxy in
-        ScrollView(.horizontal) { tabs }
+        ScrollView(.horizontal) { tabs.scrollTargetLayout() }
           .scrollIndicators(.hidden)
-          .onChange(of: selection, initial: true) { _, choice in
-            proxy.scrollTo(choice, anchor: .center)
+          .contentShape(.rect)
+          .onScrollTargetVisibilityChange(idType: Choice.self, threshold: 0.99) {
+            fullyVisible = Set($0)
+          }
+          .mask {
+            HStack(spacing: 0) {
+              LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: AppSpacing.compact)
+              Color.black
+              LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: AppSpacing.compact)
+            }
+          }
+          .onChange(of: selection, initial: true) { prior, choice in
+            withAnimation(reduceMotion || prior == choice ? nil : AppMotion.feedback) {
+              proxy.scrollTo(choice, anchor: fullyVisible.contains(choice) ? nil : .center)
+            }
           }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .selectionHaptic(trigger: activation)
   }
 
   private var tabs: some View {
-    HStack(spacing: AppSpacing.detail) {
+    HStack(spacing: 0) {
       ForEach(choices, id: \.self) { choice in tab(choice) }
     }
     .animation(reduceMotion ? nil : AppMotion.feedback, value: selection)
@@ -62,24 +80,37 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
     let title = self.title(choice)
     let selected = choice == selection
     return Button {
-      if !selected { select(choice) }
+      guard !selected else { return }
+      activation.toggle()
+      select(choice)
     } label: {
       Text(title)
-        .font(.system(size: tabSize, weight: selected ? .semibold : .medium))
+        .font(.system(size: tabSize, weight: .semibold))
         .foregroundStyle(selected ? .primary : .secondary)
         .fixedSize()
-        .padding(.horizontal, 2).padding(.vertical, 7)
+        .padding(AppSpacing.compact)
         .frame(minWidth: AppSize.target, minHeight: AppSize.target)
         .overlay(alignment: .bottom) {
           if selected {
-            Capsule().frame(height: 2).padding(.horizontal, AppSpacing.detail).padding(.bottom, 3)
+            Capsule().frame(height: 2).padding(.horizontal, AppSpacing.compact).padding(.bottom, AppSpacing.detail)
               .matchedGeometryEffect(id: "selected", in: indicator)
           }
         }
         .contentShape(.rect)
-    }.buttonStyle(MusicButtonStyle(radius: 12))
+    }.buttonStyle(CategoryPress())
       .accessibilityAddTraits(selected ? [.isSelected] : [])
       .accessibilityIdentifier(idPrefix + title).id(choice)
+  }
+}
+
+private struct CategoryPress: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(Color.primary.opacity(configuration.isPressed ? 0.08 : 0), in: .capsule)
+      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+      .animation(reduceMotion ? nil : AppMotion.feedback, value: configuration.isPressed)
   }
 }
 

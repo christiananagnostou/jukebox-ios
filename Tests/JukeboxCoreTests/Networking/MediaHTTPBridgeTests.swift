@@ -514,7 +514,7 @@ private final class BridgeHeldSocket: Sendable {
     var result = Result()
     var wire = Data()
     var fd: Int32 = -1
-    let deadline = ProcessInfo.processInfo.systemUptime + 5
+    var deadline = ProcessInfo.processInfo.systemUptime + 5
     defer {
       state.withLock { if $0.socket == fd { $0.socket = -1 } }
       if fd >= 0 { _ = Darwin.close(fd) }
@@ -587,21 +587,20 @@ private final class BridgeHeldSocket: Sendable {
         }
       }
       var bytes = [UInt8](repeating: 0, count: 16_384)
-      var heldOnce = false
       while true {
         try ready(Int16(POLLIN))
         let count = bytes.withUnsafeMutableBytes { Darwin.recv(fd, $0.baseAddress, $0.count, 0) }
         if count > 0 {
-          wire.append(contentsOf: bytes.prefix(count))
+          wire.append(bytes, count: count)
           guard wire.count <= 8 * 1024 * 1024 + 16_384 else {
             throw URLError(.dataLengthExceedsMaximum)
           }
-          if let header = wire.range(of: Data("\r\n\r\n".utf8)),
+          if result.prefixAt == nil, let header = wire.range(of: Data("\r\n\r\n".utf8)),
             wire.count - header.upperBound >= 65_536
           {
-            if result.prefixAt == nil { result.prefixAt = ProcessInfo.processInfo.systemUptime }
-            if holding && !heldOnce {
-              heldOnce = true
+            let prefixAt = ProcessInfo.processInfo.systemUptime
+            result.prefixAt = prefixAt
+            if holding {
               state.withLock { $0.held = true }
               while !state.withLock({ $0.released }) {
                 guard !state.withLock({ $0.cancelled }) else { throw CancellationError() }
@@ -610,6 +609,7 @@ private final class BridgeHeldSocket: Sendable {
                 }
                 Thread.sleep(forTimeInterval: 0.005)
               }
+              deadline += ProcessInfo.processInfo.systemUptime - prefixAt
             }
           }
         } else if count == 0 {
@@ -1924,11 +1924,10 @@ private final class BridgeHeldSocket: Sendable {
             to: CMTime(seconds: 3, preferredTimescale: 600),
             toleranceBefore: .zero, toleranceAfter: .zero
           ) { [weak player, weak item] completed in
+            let clock = item?.currentTime().seconds ?? .nan
             Task { @MainActor in
               let stillCurrent = item != nil && player?.currentItem === item
-              events.seeks[index] = (
-                completed && stillCurrent, item?.currentTime().seconds ?? .nan
-              )
+              events.seeks[index] = (completed && stillCurrent, clock)
             }
           }
         }

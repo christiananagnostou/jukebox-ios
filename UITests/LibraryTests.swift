@@ -309,14 +309,14 @@ extension JukeboxUITests {
     capture("music-categories-accessibility", app: app)
   }
 
-  @MainActor private func openUnfilteredSearch(_ app: XCUIApplication) {
-    openSearch(app)
+  @MainActor private func openUnfilteredSearch(_ app: XCUIApplication) async throws {
+    try await tapSettledField(showSearchField(app), in: app, verticalOffset: 0)
     let allResults = app.buttons["search-filter-All"]
     XCTAssertTrue(allResults.waitForExistence(timeout: 5))
     XCTAssertTrue(allResults.isSelected)
   }
 
-  @MainActor func testMusicBrowseLayoutsSortFilterAndRetention() throws {
+  @MainActor func testMusicBrowseLayoutsSortFilterAndRetention() async throws {
     continueAfterFailure = false
     let app = launchFixture()
     loadPausedFixtureAlbum(app)
@@ -417,7 +417,7 @@ extension JukeboxUITests {
     heart.tap()
     XCTAssertTrue(app.buttons["song-fixture-album-1-track-0"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["song-fixture-track-0"].exists)
-    openUnfilteredSearch(app)
+    try await openUnfilteredSearch(app)
     dismissSearchKeyboard(app)
     music.tap()
     XCTAssertTrue(app.buttons["music-category-Songs"].isSelected)
@@ -478,7 +478,7 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(app.buttons["Retry"].firstMatch.frame.height, 44)
     capture("music-browse-retry", app: app, screen: true)
   }
-  @MainActor func testReleaseYearsSharedRangeAllAndArtistExclusion() throws {
+  @MainActor func testReleaseYearsSharedRangeAllAndArtistExclusion() async throws {
     continueAfterFailure = false
     let app = launchFixture()
     let music = app.tabBars.buttons["Library"]
@@ -574,7 +574,7 @@ extension JukeboxUITests {
     XCTAssertTrue(all.isSelected)
     app.buttons["close-browse-sheet"].tap()
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
-    openUnfilteredSearch(app)
+    try await openUnfilteredSearch(app)
     XCTAssertTrue(app.staticTexts["Search your music"].exists)
     dismissSearchKeyboard(app)
     app.terminate()

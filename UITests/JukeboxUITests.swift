@@ -191,11 +191,14 @@ final class JukeboxUITests: XCTestCase {
     XCTFail("The text field did not settle inside the app window")
   }
 
-  @MainActor func openSearch(_ app: XCUIApplication) {
+  @MainActor func showSearchField(_ app: XCUIApplication) -> XCUIElement {
     app.tabBars.buttons["Search"].tap()
     let field = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 3))
-    field.tap()
+    return field
+  }
+  @MainActor func openSearch(_ app: XCUIApplication) {
+    showSearchField(app).tap()
   }
   @MainActor func currentPlayerTitle(_ app: XCUIApplication) -> String {
     let link = app.buttons["player-open-album"]

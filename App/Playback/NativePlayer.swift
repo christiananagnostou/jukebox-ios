@@ -485,7 +485,7 @@ import UIKit
     return PreparedEntry(
       entry: ready.entry,
       source: MediaSource(
-        url: path, quality: source.quality, timeOrigin: source.timeOrigin),
+        url: path, quality: source.quality, timeOrigin: source.timeOrigin, serverDuration: duration),
       authority: ready.authority, artwork: ready.artwork, diagnostic: ready.diagnostic)
   }
   func append(

@@ -598,10 +598,9 @@ enum JellyfinPlaybackSource {
       else { throw PlaybackProblem.noSource }
       url = try connection.server.acceptMediaPath(path)
       let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-      guard
-        items.contains(where: {
-          $0.name.lowercased() == "audiobitrate" && $0.value == String(quality.bitrate)
-        })
+      let bitrates = items.filter { $0.name.lowercased() == "audiobitrate" }
+      guard bitrates.count == 1, bitrates[0].value == String(quality.bitrate),
+        items.allSatisfy({ $0.name.lowercased() != "static" || $0.value?.lowercased() == "false" || $0.value == "0" })
       else { throw ClientError.invalidResponse }
     } else {
       guard let sourceID = source["Id"] as? String else { throw ClientError.invalidResponse }

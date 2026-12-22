@@ -116,4 +116,15 @@ import XCTest
     XCTAssertEqual(final["PlaySessionId"] as? String, "replacement")
     XCTAssertEqual(final["PositionTicks"] as? Int, 802_500_000)
   }
+
+  func testTranscodeReportCannotOutrunTheSourceAfterASeek() throws {
+    let url = try XCTUnwrap(URL(string: "https://example.invalid/audio"))
+    let source = MediaSource(url: url, quality: .high, serverTimeSeek: true, timeOrigin: 240, serverDuration: 304.33)
+    var report = PlaybackReport(item: "song", occurrence: UUID(), position: 241, source: source)
+    XCTAssertEqual(report.ticks, 2_410_000_000)
+    report.position = 405.5
+    XCTAssertEqual(report.ticks, 3_043_300_000)
+    report.bind(MediaSource(url: url, quality: .original))
+    XCTAssertEqual(report.ticks, 4_055_000_000)
+  }
 }

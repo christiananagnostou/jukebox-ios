@@ -58,6 +58,8 @@ private final class BridgeFixtureState: @unchecked Sendable {
     var status = 200
     var authorization: String?
     var secondBody: Data?
+    var failureAfter = 65_536
+    var failureCode: URLError.Code = .networkConnectionLost
   }
   private let lock = NSLock()
   private var value: Value?
@@ -94,7 +96,7 @@ private final class BridgeFixtureState: @unchecked Sendable {
     defer { lock.unlock() }
     requests += 1
     var selected = url.flatMap { valuesByURL[$0] } ?? value!
-    if let body = selected.secondBody, requestsByURL[selected.url, default: 0] == 1 {
+    if let body = selected.secondBody, failureReleased {
       selected = Value(url: selected.url, data: body, mime: selected.mime, ranged: selected.ranged)
     }
     if url != selected.url { unexpected += 1 }
@@ -234,11 +236,11 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
     let payload = request.httpMethod == "HEAD" ? Data() : data
     DispatchQueue.global().async {
       if value.mode == .prefixFailure {
-        self.client?.urlProtocol(self, didLoad: Data(payload.prefix(65_536)))
+        self.client?.urlProtocol(self, didLoad: Data(payload.prefix(value.failureAfter)))
         let fail: @Sendable () -> Void = { [self] in
           guard !cancelled else { return }
           Self.state.cancel(hold)
-          client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+          client?.urlProtocol(self, didFailWithError: URLError(value.failureCode))
         }
         if Self.state.releasedFailure(hold.owner) {
           fail()
@@ -750,8 +752,8 @@ private final class BridgeHeldSocket: Sendable {
     configuration.timeoutIntervalForResource = 3
     return URLSession(configuration: configuration)
   }
-  private func wait(_ condition: () async -> Bool) async throws {
-    for _ in 0..<100 {
+  private func wait(attempts: Int = 100, _ condition: () async -> Bool) async throws {
+    for _ in 0..<attempts {
       if await condition() { return }
       try await Task.sleep(for: .milliseconds(10))
     }
@@ -1291,6 +1293,21 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertTrue(head.isEmpty)
     XCTAssertEqual(info.expectedContentLength, Int64(data.count))
   }
+  func testIgnoredResumeAndSuffixRangesCannotPublishTheOpeningOfTheSong() throws {
+    let url = URL(string: "https://fixture.invalid/audio")!
+    for length in [nil, "7296000"] {
+      var fields = ["Content-Type": "audio/mpeg"]
+      fields["Content-Length"] = length
+      let full = try XCTUnwrap(
+        HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: fields))
+      for range in ["bytes=5760000-", "bytes=128-255", "bytes=-1024"] {
+        let request = MediaBridgeRequest(method: "GET", path: "/m/unused", range: range)
+        XCTAssertThrowsError(try MediaBridgeResponse(full, request: request), range) { error in
+          XCTAssertEqual((error as? MediaBridgeResponse.Rejection)?.reason, .contentRange)
+        }
+      }
+    }
+  }
   func testUnknownRevokedCapabilityAndStoppedBridgePerformNoUpstreamRequest() async throws {
     let source = try fixture("mp3", ranged: true)
     let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
@@ -1661,14 +1678,9 @@ private final class BridgeHeldSocket: Sendable {
   }
 
   func testBufferedProgressiveStreamSurvivesThirteenSecondUpstreamIdle() async throws {
-    let path = try XCTUnwrap(
-      Bundle.module.url(forResource: "bridge", withExtension: "mp3", subdirectory: "Fixtures"))
-    let original = try Data(contentsOf: path)
-    XCTAssertEqual(Data(original.prefix(3)), Data("ID3".utf8))
-    let tagBytes = original[6..<10].reduce(0) { ($0 << 7) | Int($1 & 127) } + 10
+    let (original, tagBytes) = try progressiveMP3()
     let frameBytes = 288
-    XCTAssertEqual(Data(original[(tagBytes + 13)..<(tagBytes + 17)]), Data("Info".utf8))
-    let frames = Data(original.dropFirst(tagBytes + frameBytes))
+    let frames = Data(original.dropFirst(tagBytes))
     XCTAssertEqual(frames.count, 336 * frameBytes)
     for index in stride(from: 0, to: frames.count, by: frameBytes) {
       XCTAssertEqual(Data(frames[index..<(index + 3)]), Data([0xff, 0xf3, 0xa4]))
@@ -2046,32 +2058,156 @@ private final class BridgeHeldSocket: Sendable {
         forResource: "bridge", withExtension: "mp3",
         subdirectory: "Fixtures"))
     let data = try Data(contentsOf: fixture)
+    try await verifyRecovery(data, failureAfter: 65_536, range: nil)
+  }
+
+  private func progressiveMP3() throws -> (data: Data, tagBytes: Int) {
+    let path = try XCTUnwrap(
+      Bundle.module.url(forResource: "bridge", withExtension: "mp3", subdirectory: "Fixtures"))
+    let original = try Data(contentsOf: path)
+    XCTAssertEqual(Data(original.prefix(3)), Data("ID3".utf8))
+    let tagBytes = original[6..<10].reduce(0) { ($0 << 7) | Int($1 & 127) } + 10
+    XCTAssertEqual(Data(original[(tagBytes + 13)..<(tagBytes + 17)]), Data("Info".utf8))
+    return (Data(original.prefix(tagBytes)) + original.dropFirst(tagBytes + 288), tagBytes)
+  }
+  func testProgressiveReplayVerifiesEverySplitOfTheOpeningTag() throws {
+    let (data, tagBytes) = try progressiveMP3()
+    let cut = tagBytes + 224 * 288
+    let replay = data.prefix(cut) + data
+    for split in 1..<10 {
+      var stream = ProgressiveMP3()
+      let head = try stream.consume(replay.prefix(cut + split), final: false)
+      let tail = try stream.consume(replay.dropFirst(cut + split), final: true)
+      XCTAssertEqual(head + tail, data, "Tag split after byte \(split)")
+      XCTAssertTrue(stream.resumed)
+    }
+    var altered = replay
+    altered[2 * cut - 1] ^= 1
+    var stream = ProgressiveMP3()
+    XCTAssertThrowsError(try stream.consume(altered, final: true)) {
+      XCTAssertEqual(($0 as? MediaBridgeResponse.Rejection)?.reason, .changedPrefix)
+    }
+  }
+  func testRepeatingTheSameMusicWithoutANewTagPreservesEveryFrame() throws {
+    let (data, tagBytes) = try progressiveMP3()
+    let repeated = data + data.dropFirst(tagBytes)
+    var stream = ProgressiveMP3()
+    XCTAssertEqual(try stream.consume(repeated, final: true), repeated)
+    XCTAssertFalse(stream.resumed)
+  }
+
+  func testASecondRestartOrAnIncompleteReplayFailsClosed() throws {
+    let (data, tagBytes) = try progressiveMP3()
+    let cut = tagBytes + 10 * 288
+    var stream = ProgressiveMP3()
+    let head = try stream.consume(data.prefix(cut), final: false)
+    XCTAssertTrue(stream.retry())
+    XCTAssertFalse(stream.retry())
+    XCTAssertThrowsError(try stream.consume(data.prefix(head.count - 1), final: true))
+    var repeated = ProgressiveMP3()
+    XCTAssertThrowsError(try repeated.consume(data.prefix(cut) + data.prefix(2 * cut) + data, final: true))
+  }
+
+  private let progressiveURL = URL(string: "http://fixture.invalid/Audio/transcode/stream")!
+
+  func testNativeHighStreamConnectionLossEndsOnce() async throws {
+    let encoded = try progressiveMP3().data
+    try await verifyNativeStream(.init(
+      url: progressiveURL, data: encoded, mime: "audio/mpeg", ranged: false, mode: .prefixFailure,
+      secondBody: encoded, failureAfter: 65_538, failureCode: .timedOut))
+  }
+  func testNativeHighStreamRepeatedOpeningEndsOnce() async throws {
+    let (data, tagBytes) = try progressiveMP3()
+    let replay = data.prefix(tagBytes + 224 * 288) + data
+    try await verifyNativeStream(.init(url: progressiveURL, data: replay, mime: "audio/mpeg", ranged: false))
+  }
+  private func verifyNativeStream(_ input: BridgeFixtureState.Value) async throws {
+    let state = BridgeFixtureProtocol.state
+    state.reset(input)
+    let owner = state.owner
+    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
+    try await bridge.start()
+    let url = try bridge.register(
+      MediaSource(url: input.url, quality: .high, serverTimeSeek: true, serverDuration: 8))
+    let item = AVPlayerItem(url: url)
+    let player = AVPlayer(playerItem: item)
+    player.isMuted = true
+    let ends = Mutex(0)
+    let observer = NotificationCenter.default.addObserver(
+      forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+    ) { _ in ends.withLock { $0 += 1 } }
+    defer {
+      player.pause()
+      player.replaceCurrentItem(with: nil)
+      NotificationCenter.default.removeObserver(observer)
+      state.releaseHeldCompletion(owner)
+      bridge.stop()
+    }
+    player.play()
+    try await wait(attempts: 400) {
+      (input.mode != .prefixFailure || state.hasHeldCompletion(owner))
+        && player.currentTime().seconds > 0.5
+    }
+    var previous = player.currentTime().seconds
+    state.releaseHeldCompletion(owner)
+    var largestRewind = 0.0
+    for _ in 0..<360 {
+      if item.status == .failed || ends.withLock({ $0 > 0 }) { break }
+      try await Task.sleep(for: .milliseconds(50))
+      let position = player.currentTime().seconds
+      largestRewind = max(largestRewind, previous - position)
+      previous = position
+    }
+    XCTAssertEqual(ends.withLock { $0 }, 1, "Requests: \(state.count), status: \(item.status.rawValue)")
+    XCTAssertLessThanOrEqual(largestRewind, 0.1)
+    XCTAssertEqual(player.currentTime().seconds, 8, accuracy: 0.2)
+  }
+  private func highStream() -> Data {
+    let bytesPerSecond = StreamQuality.high.bitrate / 8
+    let frameBytes = 576
+    var data = Data(count: 304 * bytesPerSecond / frameBytes * frameBytes)
+    for offset in stride(from: 0, to: data.count, by: frameBytes) {
+      data.replaceSubrange(offset..<(offset + 4), with: [0xff, 0xfb, 0xb4, 0xc0])
+      data[offset + frameBytes - 1] = UInt8(truncatingIfNeeded: offset / frameBytes)
+    }
+    return data
+  }
+  func testHighQualityProbeResumesAtFourMinutesWithoutReplayingTheOpening() async throws {
+    let cut = 240 * StreamQuality.high.bitrate / 8
+    XCTAssertGreaterThan(cut, 4 * 1024 * 1024)
+    try await verifyRecovery(highStream(), failureAfter: cut, range: "bytes=0-1")
+  }
+
+  private func verifyRecovery(_ data: Data, failureAfter: Int, range: String?) async throws {
+    let probe = range == "bytes=0-1" ? 2 : 0
+    let committed = probe + (failureAfter - probe) / 16_384 * 16_384
     for mismatch in [false, true] {
-      let upstream = URL(string: "http://fixture.invalid/Audio/transcode/stream")!
       var second = data
-      if mismatch { second[65_535] ^= 1 }
+      if mismatch { second[committed - 1] ^= 1 }
       BridgeFixtureProtocol.state.reset(
         .init(
-          url: upstream, data: data, mime: "audio/mpeg",
-          ranged: false, mode: .prefixFailure, secondBody: second))
+          url: progressiveURL, data: data, mime: "audio/mpeg",
+          ranged: false, mode: .prefixFailure, secondBody: second, failureAfter: failureAfter))
       let owner = BridgeFixtureProtocol.state.owner
       let recorder = DiagnosticRecorder()
       let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
       let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
       try await bridge.start()
       let url = try bridge.register(
-        MediaSource(url: upstream, quality: .high, serverTimeSeek: true),
+        MediaSource(url: progressiveURL, quality: .high, serverTimeSeek: true),
         diagnostic: context)
       let consumer = URLSession(configuration: .ephemeral)
-      let request = Task { try await consumer.data(from: url).0 }
+      var download = URLRequest(url: url)
+      download.setValue(range, forHTTPHeaderField: "Range")
+      let request = Task { try await consumer.data(for: download).0 }
       defer {
         request.cancel()
         consumer.invalidateAndCancel()
         bridge.stop()
       }
-      try await wait {
+      try await wait(attempts: 1500) {
         BridgeFixtureProtocol.state.hasHeldCompletion(owner)
-          && bridge.evidence(for: url, at: 0).last?.delivered == 65_536
+          && bridge.evidence(for: url, at: 0).last?.delivered == Int64(committed)
       }
       BridgeFixtureProtocol.state.releaseHeldCompletion(owner)
       let result = await request.result
@@ -2083,7 +2219,11 @@ private final class BridgeHeldSocket: Sendable {
         XCTAssertEqual(evidence.state, .failed)
         XCTAssertEqual(evidence.rejection, .changedPrefix)
         XCTAssertEqual(evidence.recovery, .verifying)
-        XCTAssertEqual(evidence.delivered, 65_536)
+        XCTAssertEqual(evidence.delivered, Int64(committed))
+        let (body, reply) = try await consumer.data(from: url)
+        XCTAssertEqual((reply as? HTTPURLResponse)?.statusCode, 410)
+        XCTAssertTrue(body.isEmpty)
+        XCTAssertEqual(BridgeFixtureProtocol.state.count, 2, "A failed stream must not restart from zero")
       } else {
         XCTAssertEqual(try result.get(), data)
         XCTAssertEqual(evidence.state, .completed)

@@ -15,6 +15,7 @@ struct PlaybackReport: Sendable {
   var failed = false
   private(set) var session = UUID().uuidString.replacingOccurrences(of: "-", with: "")
   private(set) var sourceID: String?
+  private var duration: Double?
   private(set) var method = "DirectPlay"
 
   init(item: String, occurrence: UUID, position: Double, source: MediaSource?) {
@@ -26,6 +27,7 @@ struct PlaybackReport: Sendable {
 
   mutating func bind(_ source: MediaSource?) {
     guard let source else { return }
+    duration = source.serverDuration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     let query = URLComponents(url: source.url, resolvingAgainstBaseURL: false)?.queryItems ?? []
     func field(_ key: String) -> String? {
       query.first { $0.name.lowercased() == key }?.value
@@ -40,7 +42,7 @@ struct PlaybackReport: Sendable {
     guard position.isFinite, position > 0,
       position < Double(Int64.max / 10_000_000)
     else { return 0 }
-    return Int64((position * 10_000_000).rounded())
+    return Int64((min(position, duration ?? position) * 10_000_000).rounded())
   }
 }
 

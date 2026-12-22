@@ -165,7 +165,8 @@ struct PlaybackClock: Sendable {
   private var diagnosticOwner: DiagnosticOwner {
     DiagnosticOwner(account: epoch, library: browser?.diagnosticScope)
   }
-  private func clearPlaybackFailure() {
+  private func clearPlaybackDiagnostics() {
+    diagnostics.clearPlaybackTrace()
     lastPlaybackFailure = nil
     failureDiagnosticOwner = nil
   }
@@ -186,6 +187,21 @@ struct PlaybackClock: Sendable {
       let failure = lastPlaybackFailure, failure.id == id
     else { return nil }
     return failure.report(appVersion: appVersion)
+  }
+  func playbackReport(for account: String, build: Int) -> String? {
+    guard active?.id == account else { return nil }
+    var lines = ["Jukebox playback • build \(build)"]
+    if let entry = current, nativeDiagnosticOwner == diagnosticOwner {
+      lines.append("state=\(phase.rawValue) accepted_s=\(PlaybackEvidence.number(queue.position))"
+        + " displayed_s=\(PlaybackEvidence.number(playbackPosition))"
+        + " duration_s=\(PlaybackEvidence.number(playbackDuration))")
+      if var snapshot = driver.playbackSnapshot(for: entry.id) {
+        snapshot.acceptedClock = queue.position
+        lines.append(snapshot.fields)
+      }
+    }
+    lines += diagnostics.playbackTrace()
+    return lines.count > 1 ? lines.joined(separator: "\n") : nil
   }
   @ObservationIgnored private var epoch = UUID()
   @ObservationIgnored private var playID = UUID()
@@ -298,7 +314,7 @@ struct PlaybackClock: Sendable {
     repeatMode = .off
     shuffleEnabled = false
     canonicalQueueOrder = []
-    clearPlaybackFailure()
+    clearPlaybackDiagnostics()
     nativeDiagnosticOwner = nil
     #if DEBUG
       TransportCapture.shared.clear(retire: true)
@@ -967,7 +983,7 @@ struct PlaybackClock: Sendable {
     }
     model.libraryRetired = { [weak self] in
       guard let self, self.epoch == generation, let browser = self.browser else { return }
-      self.clearPlaybackFailure()
+      self.clearPlaybackDiagnostics()
       let authorized = Set(browser.libraries.map(\.id))
       self.libraryOwners = self.libraryOwners.filter { authorized.contains($0.key) }
       self.retireCovers(except: authorized)
@@ -2286,6 +2302,7 @@ struct PlaybackClock: Sendable {
       playID = UUID()
       preparation.cancel()
       retireSuccessor(.sourceRetired)
+      pendingIntent = nil
       seekPresentation = nil
       phase = .failed
       playbackReports?.stop(current?.id, failed: true)
@@ -2301,6 +2318,7 @@ struct PlaybackClock: Sendable {
     }
   }
   private func finishCurrent() {
+    pendingIntent = nil
     listeningProgress = .counting(seconds: 0, start: .new)
     playbackReports?.stop(current?.id, at: playbackDuration)
     let listening = playbackIntentID
@@ -2335,7 +2353,6 @@ struct PlaybackClock: Sendable {
       error = "The next track couldn’t load. Tap Play to retry."
     case .play(let index):
       queue.index = index
-      pendingIntent = nil
       startPlayback(position: 0, continuingIntent: listening)
     }
     persist()

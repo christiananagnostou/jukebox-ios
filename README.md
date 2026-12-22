@@ -94,6 +94,8 @@ In Now Playing, open **Queue** to find songs by title, artist or album. Selectin
 
 When a song has lyrics, tap **Lyrics** in Now Playing. Timed lyrics follow the music. Tap a line to seek, scroll to read ahead, or tap **Follow** to return to the current line. Untimed lyrics remain selectable text.
 
+If a song unexpectedly repeats or stalls, open **Settings → Connection details → Copy playback report**. The report includes the local player clock, buffering state and up to 24 recent events. It excludes song names, server addresses and account details. The copy expires after ten minutes on this device. Nothing is sent automatically.
+
 ## Playlists
 
 Jukebox uses your signed-in account’s playlist permissions. It can create private playlists, edit songs and their order, change covers, and manage sharing on playlists you own. A shared editor can make the changes Jellyfin permits.

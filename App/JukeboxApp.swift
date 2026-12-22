@@ -214,10 +214,8 @@ import SwiftUI
     let model = PlayerStore(
       storage: storage, vault: vault, driver: native, deviceID: deviceID, diagnostics: diagnostics,
       authenticationTransport: accountFixture ?? LiveHTTP(),
-      prepareCover: { bytes in
-        await Task.detached(priority: .utility) { MusicCoverThumbnail.make(bytes) }.value
-      },
-      artworkTone: { await CoverArt.tone(from: $0) },
+      prepareCover: { await MusicCoverThumbnail.prepare($0) },
+      artworkTone: { await ArtworkTone.extract(from: $0) },
       factory: {
         try JellyfinClient(
           connection: $0, token: $1, deviceID: deviceID, transport: accountFixture ?? LiveHTTP())

@@ -11,6 +11,7 @@ import time
 from uuid import UUID, uuid4
 
 from tools.project import ROOT, check_build
+from tools.session_check import run_session_check
 
 
 HEADER_MENUS = "testRootHeaderNativeEdgesAndMenus"
@@ -20,6 +21,7 @@ ACCOUNT_HAPTICS = "testAccountHapticsDefaultOnAndPersistAcrossTabs"
 MEDIA_FILTERS = "testMediaFiltersAndSortResetWithoutChangingLayout"
 ACCOUNTS = (
     ACCOUNT_HAPTICS,
+    "testPlaybackReportWithAPausedQueue",
     "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
     "testQuickConnectSignInCancellationAndDeviceApproval",
     "testPasswordSignInWithKeyboardNextAndGo",
@@ -311,6 +313,9 @@ def main():
         build(derived, args.jobs)
         prepare_simulator(udid, True)
         args.xctestrun, = (derived / "Build/Products").glob("*.xctestrun")
+        if "playback" in args.checks:
+            app = args.xctestrun.parent / "Debug-iphonesimulator/Jukebox.app"
+            run_session_check(udid, app, disposable=args.prepare_ci_simulator)
     elif args.wait_for_boot or args.prepare_ci_simulator:
         prepare_simulator(udid, args.prepare_ci_simulator)
     if args.xctestrun:

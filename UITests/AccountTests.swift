@@ -757,6 +757,22 @@ extension JukeboxUITests {
     XCTAssertFalse(app.textFields["Username"].exists)
     XCTAssertFalse(app.buttons["sign-in-continue"].isEnabled)
   }
+  @MainActor func testPlaybackReportWithAPausedQueue() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--appearance-dark")
+    defer { app.terminate() }
+    loadPausedFixtureAlbum(app)
+    openAccountAction("Connection details", in: app)
+    XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 6))
+    app.swipeUp()
+    let copy = app.buttons["copy-playback-report"]
+    XCTAssertTrue(copy.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
+    capture("playback-report", app: app)
+    copy.tap()
+    XCTAssertTrue(app.staticTexts["Copied for 10 minutes on this device."].waitForExistence(timeout: 4))
+  }
+
   @MainActor func testActiveConnectionDetailsAtLargeText() throws {
     let app = launchFixture("--large-text")
     let accounts = app.buttons["Accounts"]

@@ -61,21 +61,23 @@ import Observation
   private func discard(_ key: Key) {
     if let previous = values.removeValue(forKey: key) {
       byteCount -= previous.data.count
-      order.removeAll { $0 == key }
     }
   }
 
   func insert(_ value: Artwork, for key: Key, keeping current: Key?) {
     guard value.data.count <= byteLimit, countLimit > 0 else { return }
     withMutation(keyPath: \.[key]) {
-      discard(key)
-      values[key] = value
+      if let previous = values.updateValue(value, forKey: key) {
+        byteCount -= previous.data.count
+        order.removeAll { $0 == key }
+      }
       visible[key]?.display?.artwork = value
       byteCount += value.data.count
       order.append(key)
     }
     while order.count > countLimit || byteCount > byteLimit {
-      guard let oldest = order.first(where: { $0 != current }) else { break }
+      guard let index = order.firstIndex(where: { $0 != current }) else { break }
+      let oldest = order.remove(at: index)
       if visible[oldest]?.display != nil {
         discard(oldest)
       } else {
@@ -85,7 +87,9 @@ import Observation
   }
 
   func removeAll(where shouldRemove: (Key) -> Bool = { _ in true }) {
-    for key in Set(order).union(visible.keys) where shouldRemove(key) {
+    let retired = Set(order).union(visible.keys).filter(shouldRemove)
+    order.removeAll(where: retired.contains)
+    for key in retired {
       withMutation(keyPath: \.[key]) {
         discard(key)
         visible.removeValue(forKey: key)?.display?.artwork = nil

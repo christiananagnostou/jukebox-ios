@@ -10,6 +10,8 @@ final class DiagnosticSession: @unchecked Sendable {
   private let lock = NSLock()
   private var sequence: UInt64 = 0
   private var action: UInt64 = 0
+  private var retiredThrough: UInt64 = 0
+  private var recentPlayback: [DiagnosticRecord] = []
   private let enabled: Bool
   private let launch: UUID
   private let start: TimeInterval
@@ -45,6 +47,30 @@ final class DiagnosticSession: @unchecked Sendable {
     return context
   }
   fileprivate func now() -> Time { clock() }
+  func clearPlaybackTrace() {
+    lock.withLock {
+      retiredThrough = action
+      recentPlayback.removeAll()
+    }
+  }
+  func playbackTrace() -> [String] {
+    let events = lock.withLock { recentPlayback }
+    guard let start = events.first?.elapsedMS else { return [] }
+    return events.map { event in
+      let offset = event.elapsedMS - min(start, event.elapsedMS)
+      let command = event.actionKind?.rawValue ?? "unknown"
+      var facts = event.facts
+      let audio = facts.playback
+      facts.playback = nil
+      var row = "+\(offset)ms \(command) \(event.role.rawValue) \(event.quality.rawValue) \(facts.fields)"
+      if let audio {
+        row += " source_ordinal=\(audio.sourceOrdinal)"
+        if let origin = audio.origin { row += " origin_s=\(PlaybackEvidence.number(origin))" }
+        if let target = audio.target { row += " target_s=\(PlaybackEvidence.number(target))" }
+      }
+      return row
+    }
+  }
   fileprivate func record(
     category: DiagnosticCategory, action: UInt64? = nil, kind: DiagnosticAction? = nil,
     quality: DiagnosticQuality = .unknown, role: DiagnosticRole = .unknown,
@@ -54,12 +80,17 @@ final class DiagnosticSession: @unchecked Sendable {
     lock.withLock {
       sequence += 1
       let time = clock()
-      return DiagnosticRecord(
+      let record = DiagnosticRecord(
         launch: launch, sequence: sequence, utc: time.utc,
         elapsedMS: Self.milliseconds(time.uptime - start), category: category, action: action,
         actionKind: kind, quality: quality, role: role, scope: scope,
         facts: facts, dropped: dropped,
         build: build)
+      if let action, action > retiredThrough, category != .lifecycle {
+        if recentPlayback.count == 24 { recentPlayback.removeFirst() }
+        recentPlayback.append(record)
+      }
+      return record
     }
   }
   fileprivate func deliver(_ record: DiagnosticRecord) { sink(record) }

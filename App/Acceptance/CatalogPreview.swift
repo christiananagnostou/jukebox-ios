@@ -363,7 +363,7 @@
     private let storage: LibraryStorage
     enum Screen {
       case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
-      case pairMac, reviewMac, pairingEnded, library, discovery, settings
+      case pairMac, reviewMac, pairingEnded, library, discovery, settings, playbackReport
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
     }
@@ -394,6 +394,8 @@
             }
         } else if screen == .settings, let browser = store.browser, let account = store.active {
           AccountSettings(store: store, browser: browser, account: account, openListening: {})
+        } else if screen == .playbackReport, let account = store.active {
+          ConnectionDetails(store: store, connection: account)
         } else if screen == .connectedPlayer {
           PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
@@ -698,6 +700,9 @@
   }
   #Preview("Settings — paired account") {
     QueuePreview(.settings).preferredColorScheme(.dark)
+  }
+  #Preview("Connection details — playback report with a paused queue") {
+    QueuePreview(.playbackReport).preferredColorScheme(.dark)
   }
   #Preview("Settings — large text and RTL") {
     QueuePreview(.settings).environment(\.dynamicTypeSize, .accessibility2)

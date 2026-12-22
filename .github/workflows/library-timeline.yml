@@ -11,6 +11,7 @@ on:
       - 'tools/project.py'
       - 'tools/ui_ci.py'
       - 'tools/ui_test.py'
+      - 'tools/session_check.py'
       - 'tools/prepare.py'
       - 'UITests/**'
       - 'Jukebox.xcodeproj/**'

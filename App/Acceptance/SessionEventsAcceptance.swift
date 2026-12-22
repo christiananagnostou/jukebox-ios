@@ -6,6 +6,18 @@
   import UIKit
 
   extension DevelopmentAcceptance {
+    static func pendingSeek(
+      _ target: Double, store: PlayerStore,
+      before: NativePlayer.QueueReadout, after: NativePlayer.QueueReadout
+    ) -> Bool {
+      guard let id = store.current?.id, before.occurrence == id, after.occurrence == id,
+        !before.seeking, after.seeking, store.playbackPosition == target
+      else { return false }
+      let accepted = store.queue.position
+      return accepted != target && accepted >= before.absoluteSeconds - 0.001
+        && accepted <= after.absoluteSeconds + 0.001
+    }
+
     static func runSessionEvents(
       store: PlayerStore, native: NativePlayer, runID: UUID,
       publish: (([String: Any]) -> Void)? = nil
@@ -26,11 +38,18 @@
         }
         throw CheckFailure(step: "session-" + stage.rawValue + "-timeout")
       }
+      func resetMediaServices() {
+        NotificationCenter.default.post(
+          name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+      }
       do {
         let browser = try await readyBrowser(store: store)
         guard let origin = store.playbackOrigin(library: browser.authorizedLibrary),
           native.queueReadout.queued.isEmpty
         else { throw CheckFailure(step: "route-cold-owner-setup") }
+        resetMediaServices()
+        guard native.observeCurrent(), store.phase == .paused, native.queueReadout.queued.isEmpty
+        else { throw CheckFailure(step: "idle-reset-blocked-playback") }
         store.playAlbum(.fixtureAlbum, origin: origin)
         guard store.isPreparingAlbum(MusicItem.fixtureAlbum.id, origin: origin) else {
           throw CheckFailure(step: "route-cold-detail-not-pending")
@@ -116,14 +135,20 @@
           native.itemObservationInstallations == enqueueObservers
         else { throw CheckFailure(step: "future-queue-edit-interrupted-current-or-successor") }
         report["future_queue_edits_preserve_native_items_and_clock"] = true
-        let acceptedBeforeSeek = store.queue.position
+        let beforeSeek = native.queueReadout
         store.seek(4)
+        let afterSeek = native.queueReadout
         report["seek_entry_model_clock"] = store.queue.position
+        report["seek_entry_native_before"] =
+          beforeSeek.absoluteSeconds.isFinite ? beforeSeek.absoluteSeconds : -1
+        report["seek_entry_native_after"] =
+          afterSeek.absoluteSeconds.isFinite ? afterSeek.absoluteSeconds : -1
         report["seek_entry_projection_clock"] = native.lastNowPlayingProjection?.clock ?? -1
         report["seek_entry_projection_rate"] = native.lastNowPlayingProjection?.rate ?? -1
-        guard let pending = native.lastNowPlayingProjection,
-          pending.rate == 0, abs(pending.clock - 4) < 0.001,
-          abs(store.queue.position - acceptedBeforeSeek) < 0.05
+        guard store.current?.id == enqueueOccurrence,
+          pendingSeek(4, store: store, before: beforeSeek, after: afterSeek),
+          let pending = native.lastNowPlayingProjection,
+          pending.rate == 0, abs(pending.clock - 4) < 0.001
         else { throw CheckFailure(step: "seek-entry-anchor-is-not-pending-intent") }
         try await wait(.firstSeek) { !native.queueReadout.seeking && store.queue.position >= 3.95 }
         report["pending_seek_projection_keeps_accepted_model_clock"] = true
@@ -173,6 +198,12 @@
           throw CheckFailure(step: "same-item-reinstalled-observers")
         }
         let publications = native.nowPlayingPublications
+        guard let account = store.active?.id, native.playbackSnapshot(for: second) == nil,
+          let snapshot = store.playbackReport(for: account, build: 0),
+          snapshot.contains("item_is_current=true"),
+          snapshot.contains("accepted_s=\(PlaybackEvidence.number(store.queue.position))"),
+          !snapshot.contains("accepted_s=unavailable"), !snapshot.contains(first.uuidString)
+        else { throw CheckFailure(step: "local-report-mixed-playback-owners") }
         try await Task.sleep(for: .milliseconds(700))
         guard native.nowPlayingPublications == publications else {
           throw CheckFailure(step: "paused-tick-republishes-metadata")
@@ -191,8 +222,10 @@
         report["album_enqueue_preserves_current_native_source_and_pause"] = true
         let pausedPosition = store.queue.position
         let oldGraph = native.nativePlayerIdentity
-        NotificationCenter.default.post(
-          name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        store.seek(8)
+        guard native.queueReadout.seeking, store.playbackPosition == 8
+        else { throw CheckFailure(step: "paused-reset-seek-not-pending") }
+        resetMediaServices()
         try await Task.sleep(for: .milliseconds(300))
         guard store.phase == .paused, !store.playbackRequested, store.current?.id == first,
           abs(store.queue.position - pausedPosition) < 0.05,
@@ -201,13 +234,23 @@
           throw CheckFailure(step: "paused-reset-lost-clock-or-autoresumed")
         }
         report["paused_reset_preserves_accepted_clock_and_requires_play"] = true
+        guard abs(store.playbackPosition - pausedPosition) < 0.05, native.observeCurrent()
+        else { throw CheckFailure(step: "paused-reset-retained-seek-or-blocked-controls") }
+        store.quality(.high)
+        guard store.streamQuality == .high, store.phase == .paused
+        else { throw CheckFailure(step: "paused-reset-rejected-quality") }
+        store.quality(.original)
+        store.seek(1)
+        guard store.queue.position == 1, store.phase == .paused, native.queueReadout.queued.isEmpty
+        else { throw CheckFailure(step: "paused-reset-rejected-new-seek") }
+        store.seek(pausedPosition)
+        report["paused_reset_cancels_pending_seek_and_keeps_controls"] = true
         store.play()
         try await wait(.pausedResetRetry) {
           store.playing && store.queue.position > pausedPosition + 0.1
         }
         let acceptedPosition = store.queue.position
-        NotificationCenter.default.post(
-          name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        resetMediaServices()
         try await Task.sleep(for: .milliseconds(300))
         guard store.phase == .failed, !store.playbackRequested, store.current?.id == first,
           abs(store.queue.position - acceptedPosition) < 0.05

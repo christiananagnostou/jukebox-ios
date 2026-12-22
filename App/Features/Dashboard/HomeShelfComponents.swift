@@ -214,7 +214,7 @@ struct HomeArtworkWash: View {
     for section in sections {
       let item: MusicItem?
       switch section {
-      case .listening, .forYou, .standalone: continue
+      case .listening, .forYou, .gems, .rediscover, .standalone: continue
       case .recent: item = browser.recentAlbums.first
       case .playlists: item = browser.playlistIndex.items?.first?.artworkItem
       case .genres: item = browser.homeGenres.items.first?.covers.first
@@ -487,6 +487,18 @@ struct HomeLayoutEditor: View {
 }
 
 #if DEBUG
+  #Preview("Customize Home — album pair without Hidden gems") {
+    @Previewable @State var browser = MusicBrowser(
+      service: FixtureCatalog(source: URL(fileURLWithPath: "/invented"), singleLibrary: true))
+    HomeLayoutEditor(browser: browser, scope: browser.scope)
+      .task {
+        await browser.start()
+        var layout = HomeLayout()
+        layout.setVisible(false, section: .gems)
+        browser.setHomeLayout(layout, scope: browser.scope)
+      }
+  }
+
   #Preview("Customize Home — large text and RTL") {
     @Previewable @State var browser = MusicBrowser(
       service: FixtureCatalog(

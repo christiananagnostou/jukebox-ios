@@ -215,6 +215,13 @@ extension JukeboxUITests {
     openSettings(in: app)
     XCTAssertTrue(setting.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("0", in: setting))
+    app.buttons["settings-customize-home"].tap()
+    let gems = app.buttons["Hide Hidden gems"]
+    XCTAssertTrue(gems.waitForExistence(timeout: 5))
+    gems.tap()
+    XCTAssertTrue(app.buttons["Show Hidden gems"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Hide For You"].exists)
+    capture("home-editor-via-settings", app: app)
   }
 
   @MainActor func testAccountMenuReopensConnectionDetailsAcrossTabs() throws {

@@ -70,13 +70,15 @@ enum RecentAlbumPhase: Equatable, Sendable {
 }
 
 enum HomeSection: String, CaseIterable, Identifiable, Sendable {
-  case recent, forYou, favorites, playlists, standalone, discover, artists, genres, listening
+  case recent, forYou, gems, rediscover, favorites, playlists, standalone, discover, artists, genres, listening
   var id: Self { self }
   var catalogShelf: CatalogShelf? { CatalogShelf.allCases.first { $0.section == self } }
   var title: String {
     switch self {
     case .recent: "Recently played"
     case .forYou: "For You"
+    case .gems: "Hidden gems"
+    case .rediscover: "Rediscover"
     case .standalone: "Songs on their own"
     case .listening: "Listening"
     case .favorites: "Favorites"
@@ -119,7 +121,9 @@ struct HomeLayout: Equatable, Codable, Sendable {
       order = sections
       for section in HomeSection.allCases where !seen.contains(section) {
         switch section {
-        case .forYou: order.insert(section, at: (order.firstIndex(of: .recent) ?? -1) + 1)
+        case .forYou, .gems, .rediscover:
+          let previous: HomeSection = section == .forYou ? .recent : section == .gems ? .forYou : .gems
+          order.insert(section, at: (order.firstIndex(of: previous) ?? -1) + 1)
         case .standalone: order.insert(section, at: order.firstIndex(of: .listening) ?? order.count)
         default: order.append(section)
         }
@@ -129,7 +133,7 @@ struct HomeLayout: Equatable, Codable, Sendable {
       (try values.decodeIfPresent([String].self, forKey: .hidden) ?? [])
         .compactMap(HomeSection.init(rawValue:)))
     if !seen.contains(.forYou), hidden.contains(.discover) {
-      hidden.formUnion([.forYou, .standalone])
+      hidden.formUnion([.forYou, .gems, .rediscover, .standalone])
     }
   }
   func encode(to encoder: any Encoder) throws {

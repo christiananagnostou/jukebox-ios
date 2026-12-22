@@ -58,7 +58,7 @@ struct DiscoverySource: ViewModifier {
 
   private var request: DiscoveryFeed.Request? {
     guard phase == .active, browser.mediaMode == .music, let library = browser.authorizedLibrary,
-      !browser.homeLayout.hidden.isSuperset(of: [.forYou, .standalone]) else { return nil }
+      browser.homeLayout.firstDiscovery != nil else { return nil }
     let peers = Set(store.desktop?.rankingSync.state.results?.devices.map(\.deviceId) ?? [])
     return DiscoveryFeed.Request(
       owner: ObjectIdentifier(feed), scope: browser.scope, library: library, peers: peers,

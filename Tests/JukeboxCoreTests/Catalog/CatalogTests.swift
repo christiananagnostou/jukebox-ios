@@ -342,9 +342,10 @@ final class CatalogTests: XCTestCase {
       CatalogBrowsePreferences.self, from: JSONSerialization.data(withJSONObject: object))
     var layout = try XCTUnwrap(loaded.home)
     XCTAssertEqual(layout.visible, [.genres, .artists, .recent, .favorites, .playlists, .listening])
-    layout.move(from: IndexSet([0, 2]), to: 6)
+    layout.move(from: IndexSet([0, 2]), to: 8)
     XCTAssertEqual(layout.order, [
-      .artists, .forYou, .favorites, .playlists, .genres, .recent, .standalone, .discover, .listening,
+      .artists, .forYou, .gems, .rediscover, .favorites, .playlists, .genres, .recent, .standalone,
+      .discover, .listening,
     ])
     layout.setVisible(true, section: .discover)
     loaded.home = layout
@@ -377,6 +378,18 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(Set(layout.order), Set(HomeSection.allCases))
     XCTAssertEqual(layout.order.count, HomeSection.allCases.count)
     XCTAssertEqual(try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout)), layout)
+  }
+
+  func testDiscoveryRowsCanBeHiddenOrMovedWithoutHidingThePair() throws {
+    var layout = HomeLayout()
+    layout.setVisible(false, section: .gems)
+    let index = try XCTUnwrap(layout.order.firstIndex(of: .rediscover))
+    layout.move(from: IndexSet(integer: index), to: 0)
+    let saved = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout))
+    XCTAssertEqual(saved, layout)
+    XCTAssertEqual(saved.visible.first, .rediscover)
+    XCTAssertTrue(saved.visible.contains(.forYou))
+    XCTAssertFalse(saved.visible.contains(.gems))
   }
 
   func testFavoritesVaryDailyWithoutMovingNewSavesOrReshufflingOnPagination() {

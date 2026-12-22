@@ -7,7 +7,7 @@ struct AccountSettings: View {
   let openListening: () -> Void
 
   private enum Destination: Identifiable, Hashable {
-    case details(Connection), quickConnect, devices
+    case details(Connection), quickConnect, devices, home(UUID)
     var id: Self { self }
   }
 
@@ -40,6 +40,10 @@ struct AccountSettings: View {
           }
         }
         Section {
+          if browser.mediaMode == .music, browser.authorizedLibrary != nil {
+            row("Customize Home", symbol: "slider.horizontal.3", target: .home(browser.scope))
+              .accessibilityIdentifier("settings-customize-home")
+          }
           Toggle(isOn: $browser.selectionHapticsEnabled) {
             Label("Haptic feedback", systemImage: "hand.tap")
           }.frame(minHeight: AppSize.target).listRowInsets(insets)
@@ -79,6 +83,11 @@ struct AccountSettings: View {
     .sheet(item: $destination) { page in
       if current {
         switch page {
+        case .home(let scope):
+          if browser.scope == scope {
+            HomeLayoutEditor(browser: browser, scope: scope)
+              .environment(\.dynamicTypeSize, type)
+          }
         case .details(let saved):
           if saved.id == account.id || store.connections.contains(where: { $0.id == saved.id }) {
             ConnectionDetails(store: store, connection: saved)

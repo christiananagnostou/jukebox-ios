@@ -66,14 +66,16 @@ struct DashboardView: View {
             }.pagePadding()
           }
           if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
+            let parts = discoverySections(current: current)
             ForEach(sections) { section in
-              switch section {
-              case .forYou, .standalone: recommendations(section, current: current)
-              case .listening:
+              if let anchor = section.discoveryAnchor {
+                recommendations(anchor, parts: parts)
+              } else if section == .listening {
                 HomeListening(store: store, ready: browser.authorizedLibrary != nil) {
                   if current() { openDiscovery(.listening) }
                 }
-              default: shelf(section, current: current)
+              } else {
+                shelf(section, current: current)
               }
             }
             if sections.isEmpty && browser.authorizedLibrary != nil {
@@ -111,33 +113,31 @@ struct DashboardView: View {
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)
   }
 
-  @ViewBuilder private func recommendations(_ section: HomeSection, current: @escaping () -> Bool) -> some View {
-    switch feed.content {
-    case .loading:
-      if section == .forYou { DiscoveryLoading(home: true) }
-      else { DiscoveryShelfSkeleton(anchor: .standalone) }
-    case .failed:
-      if section == .forYou || browser.homeLayout.hidden.contains(.forYou) {
-        RetryNotice(message: "Recommendations couldn’t load.") { feed.reload() }.pagePadding()
+  private func discoverySections(current: @escaping () -> Bool) -> DiscoverySections? {
+    guard case .ready(let music) = feed.content, browser.homeLayout.firstDiscovery != nil else { return nil }
+    return DiscoverySections(
+      store: store, browser: browser, picks: feed.picks,
+      recommendations: music.recommendations, isCurrent: current, open: open,
+      show: { anchor in
+        if current() { openDiscovery(.music(anchor)) }
+      })
+  }
+
+  @ViewBuilder private func recommendations(_ anchor: DiscoveryAnchor, parts: DiscoverySections?) -> some View {
+    if let parts {
+      switch anchor {
+      case .top:
+        parts.hero
+        NextAlbumCard(store: store, browser: browser, recommendations: parts.recommendations,
+          isCurrent: parts.isCurrent, open: open)
+      case .gems: parts.gems
+      case .rediscover: parts.rediscover
+      case .standalone: parts.standalone
       }
-    case .ready(let music):
-      let parts = DiscoverySections(
-        store: store, browser: browser, picks: feed.picks,
-        recommendations: music.recommendations, isCurrent: current, open: open,
-        show: { anchor in
-          if current() { openDiscovery(.music(anchor)) }
-        })
-      if section == .forYou {
-        VStack(alignment: .leading, spacing: AppSpacing.block) {
-          parts.hero
-          NextAlbumCard(store: store, browser: browser, recommendations: music.recommendations,
-            isCurrent: current, open: open)
-          parts.gems
-          parts.rediscover
-        }
-      } else {
-        parts.standalone
-      }
+    } else if case .loading = feed.content {
+      DiscoveryLoading(home: anchor)
+    } else if anchor == browser.homeLayout.firstDiscovery {
+      RetryNotice(message: "Recommendations couldn’t load.") { feed.reload() }.pagePadding()
     }
   }
 
@@ -163,7 +163,7 @@ struct DashboardView: View {
       } contents: {
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           switch section {
-          case .listening, .forYou, .standalone: EmptyView()
+          case .listening, .forYou, .gems, .rediscover, .standalone: EmptyView()
           case .recent: recentlyPlayed(current: current)
           case .playlists: playlists(current: current)
           case .genres: genres(current: current)
@@ -209,7 +209,7 @@ struct DashboardView: View {
   private func presentation(_ section: HomeSection) -> Presentation {
     guard browser.authorizedLibrary != nil else { return .loading }
     switch section {
-    case .listening, .forYou, .standalone: return .message
+    case .listening, .forYou, .gems, .rediscover, .standalone: return .message
     case .recent:
       if !browser.recentAlbums.isEmpty { return .ready(nil) }
       return browser.recentPhase.placeholderCount == nil ? .message : .loading

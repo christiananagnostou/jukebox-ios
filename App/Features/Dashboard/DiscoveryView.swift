@@ -121,12 +121,16 @@ struct MixArtwork: View {
 }
 
 struct DiscoveryLoading: View {
-  var home = false
+  var home: DiscoveryAnchor?
   var body: some View {
-    VStack(alignment: .leading, spacing: home ? AppSpacing.block : AppSpacing.section) {
-      DiscoveryHeroSkeleton(home: home)
-      DiscoveryShelfSkeleton(anchor: .gems, home: home)
-      if home { DiscoveryShelfSkeleton(anchor: .rediscover) }
+    VStack(alignment: .leading, spacing: AppSpacing.section) {
+      if let home {
+        if home == .top { DiscoveryHeroSkeleton(home: true) }
+        else { DiscoveryShelfSkeleton(anchor: home, home: true) }
+      } else {
+        DiscoveryHeroSkeleton(home: false)
+        DiscoveryShelfSkeleton(anchor: .gems, home: false)
+      }
     }.accessibilityElement(children: .ignore).accessibilityLabel("Loading recommendations")
   }
 }

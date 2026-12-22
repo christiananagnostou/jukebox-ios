@@ -130,10 +130,8 @@ struct OpeningLibrary: View {
       ScrollView {
         HomeShelfStack {
           ForEach(layout.visible.prefix(4)) { section in
-            if section == .forYou {
-              DiscoveryLoading(home: true)
-            } else if section == .standalone {
-              DiscoveryShelfSkeleton(anchor: .standalone)
+            if let anchor = section.discoveryAnchor {
+              DiscoveryLoading(home: anchor)
             } else if section == .listening {
               HomeListeningLabel().redacted(reason: .placeholder).pagePadding()
             } else {

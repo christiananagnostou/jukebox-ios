@@ -611,7 +611,7 @@ import Observation
   func showLibraryShelf(_ shelf: HomeSection) {
     guard self === preferenceRoot, metadataIsCurrent, authorizedLibrary != nil else { return }
     switch shelf {
-    case .listening, .forYou, .standalone: return
+    case .listening, .forYou, .gems, .rediscover, .standalone: return
     case .recent: selectCollection(.recent)
     case .playlists: selectCollection(.playlists)
     case .genres: selectCollection(.genres)
@@ -1007,7 +1007,7 @@ import Observation
       let ticket = dashboardRequests[shelf]
       await dashboardTasks[shelf]?.value
       success = ticket == dashboardRequests[shelf] && shelves[shelf]?.loaded == true && shelves[shelf]?.error == nil
-    case .recent, .listening, .forYou, .standalone: return false
+    case .recent, .listening, .forYou, .gems, .rediscover, .standalone: return false
     }
     return success && owner == scope && metadataIsCurrent && !Task.isCancelled
   }

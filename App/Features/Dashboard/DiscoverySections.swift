@@ -14,15 +14,31 @@ import SwiftUI
   }
 #endif
 
+extension HomeSection {
+  var discoveryAnchor: DiscoveryAnchor? {
+    switch self {
+    case .forYou: .top
+    case .gems: .gems
+    case .rediscover: .rediscover
+    case .standalone: .standalone
+    default: nil
+    }
+  }
+}
+
+extension HomeLayout {
+  var firstDiscovery: DiscoveryAnchor? { visible.lazy.compactMap(\.discoveryAnchor).first }
+}
+
 enum DiscoveryAnchor: String, Hashable {
   case top, gems, rediscover, standalone
 
   fileprivate var title: String {
     switch self {
-    case .top: "For You"
-    case .gems: "Hidden gems"
-    case .rediscover: "Rediscover"
-    case .standalone: "Songs on their own"
+    case .top: HomeSection.forYou.title
+    case .gems: HomeSection.gems.title
+    case .rediscover: HomeSection.rediscover.title
+    case .standalone: HomeSection.standalone.title
     }
   }
 

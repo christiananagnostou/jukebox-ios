@@ -273,6 +273,8 @@ enum CatalogFixtures {
   private static func trackCount(onAlbum index: Int, longAlbum: Bool) -> Int {
     switch index {
     case 3 where longAlbum: 18
+    case 115, 117: 7
+    case 116: 6
     case 121, 123: 1
     case 122: 2
     default: 4

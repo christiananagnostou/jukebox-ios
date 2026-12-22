@@ -60,6 +60,7 @@ private struct ItemDTO: Decodable {
     case indexNumber = "IndexNumber"
     case imageTags = "ImageTags"
     case albumID = "AlbumId"
+    case childCount = "ChildCount"
     case albumPrimaryImageTag = "AlbumPrimaryImageTag"
     case albumArtists = "AlbumArtists"
     case artistItems = "ArtistItems"
@@ -2117,6 +2118,7 @@ extension JellyfinClient: DiscoveryServing {
     struct Row: Decodable {
       let dto: ItemDTO
       let history: History?
+      let children: Int?
       struct History: Decodable {
         let PlayCount: Int?
         let LastPlayedDate: String?
@@ -2125,6 +2127,7 @@ extension JellyfinClient: DiscoveryServing {
         dto = try ItemDTO(from: decoder)
         let container = try decoder.container(keyedBy: ItemDTO.CodingKeys.self)
         history = try? container.decode(History.self, forKey: .userData)
+        children = try? container.decode(Int.self, forKey: .childCount)
       }
       var song: DiscoverySong? {
         guard dto.kind == "Audio", JellyfinID.valid(dto.id),
@@ -2132,6 +2135,35 @@ extension JellyfinClient: DiscoveryServing {
         let date = mediaDate(history?.LastPlayedDate)
         return DiscoverySong(item: dto.item, plays: max(0, history?.PlayCount ?? 0), lastPlayed: date)
       }
+    }
+  }
+
+  func discoveryAlbums(
+    library: String, ids: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [DiscoveryAlbum] {
+    guard !ids.isEmpty, ids.count <= CatalogQuery.batchSize, ids.allSatisfy(JellyfinID.valid),
+      try await loadMusicLibraries(refresh: false, isCurrent: isCurrent)
+        .contains(where: { $0.id == library })
+    else { throw ClientError.forbidden }
+    let fields: [URLQueryItem] = [
+      .init(name: "ParentId", value: library), .init(name: "UserId", value: connection.userID),
+      .init(name: "Recursive", value: "true"), .init(name: "IncludeItemTypes", value: "MusicAlbum"),
+      .init(name: "Fields", value: "Artists,AlbumArtist,Genres,ChildCount"),
+      .init(name: "Ids", value: ids.joined(separator: ",")), .init(name: "Limit", value: String(ids.count)),
+      .init(name: "EnableUserData", value: "true"), .init(name: "EnableTotalRecordCount", value: "false"),
+    ]
+    let data = try await discoveryData(
+      "Items", query: fields, library: library, generation: musicRootRequest,
+      allowMissing: false, isCurrent: isCurrent)
+    let rows = try JSONDecoder().decode(DiscoveryPage.self, from: data).Items
+    guard rows.count <= CatalogQuery.batchSize else { throw ClientError.invalidResponse }
+    let wanted = Set(ids)
+    return rows.compactMap { row in
+      guard row.dto.kind == "MusicAlbum", wanted.contains(row.dto.id) else { return nil }
+      var album = row.dto.item
+      album.trackCount = row.children.flatMap { $0 > 0 ? $0 : nil }
+      return DiscoveryAlbum(item: album, plays: max(0, row.history?.PlayCount ?? 0),
+        lastPlayed: mediaDate(row.history?.LastPlayedDate))
     }
   }
 

@@ -249,7 +249,7 @@ enum CatalogFixtures {
         ][index % 6],
         overview:
           "An invented album used to verify library details, compact summaries and accessible disclosure."
-      ))
+      ), trackCount: trackCount(onAlbum: index, longAlbum: longAlbum))
   }
   private static func releaseYear(_ index: Int, broadYears: Bool) -> Int? {
     switch index {
@@ -271,10 +271,20 @@ enum CatalogFixtures {
     return value
   }
   private static func trackCount(onAlbum index: Int, longAlbum: Bool) -> Int {
-    longAlbum && index == 3 ? 18 : 4
+    switch index {
+    case 3 where longAlbum: 18
+    case 121, 123: 1
+    case 122: 2
+    default: 4
+    }
   }
   static func tracks(_ album: MusicItem, longAlbum: Bool = false) -> [MusicItem] {
-    let titles = ["First light", "A place to return", "Slow current", "Still here"]
+    let titles = switch album.id {
+    case "fixture-album-121": ["West of here"]
+    case "fixture-album-122": ["Afternoon train", "Halfway home"]
+    case "fixture-album-123": ["June in the garden"]
+    default: ["First light", "A place to return", "Slow current", "Still here"]
+    }
     return (0..<trackCount(onAlbum: albumIndex(album.id) ?? 0, longAlbum: longAlbum)).map { index in
       MusicItem(
         id: album.id == "fixture-album" ? "fixture-track-\(index)" : "\(album.id)-track-\(index)",
@@ -595,7 +605,7 @@ extension FixtureCatalog: DiscoveryServing {
   func discoverySongs(
     library: String, day: Int, isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> [DiscoverySong] {
-    let examples = (0..<10).flatMap { CatalogFixtures.tracks(album($0)) }
+    let examples = (Array(0..<9) + [121, 122, 123]).flatMap { CatalogFixtures.tracks(album($0)) }
     let songs = try await catalog(CatalogQuery(library: library, category: .songs, ids: examples.map(\.id)))
     return songs.map { track in
       let index = track.albumID.flatMap(CatalogFixtures.albumIndex) ?? 0

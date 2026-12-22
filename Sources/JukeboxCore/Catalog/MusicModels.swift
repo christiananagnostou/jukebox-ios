@@ -240,6 +240,7 @@ struct MusicItem: Identifiable, Codable, Hashable, Sendable {
   var details: MusicDetails? = nil
   var favorite: Bool? = nil
   var hasLyrics: Bool? = nil
+  var trackCount: Int? = nil
   func inheritingArtwork(from album: MusicItem) -> MusicItem {
     return MusicItem(
       id: id, title: title, artist: artist, album: self.album, duration: duration,

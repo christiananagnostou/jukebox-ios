@@ -1,0 +1,159 @@
+import XCTest
+
+@testable import JukeboxCore
+
+@MainActor final class AlbumRecommendationTests: XCTestCase {
+  private var calendar: Calendar {
+    var value = Calendar(identifier: .gregorian)
+    value.timeZone = TimeZone(secondsFromGMT: 0)!
+    return value
+  }
+
+  private func picks(_ indices: [Int], at now: Date = .now) -> AlbumRecommendations {
+    let albums = indices.map { CatalogFixtures.album($0) }
+    return AlbumRecommendations(
+      entries: albums.map { DiscoveryAlbum(item: $0) }, songs: [], recent: [],
+      lastPlayed: [:], now: now, calendar: calendar)
+  }
+
+  func testInventedCatalogHasTwoPairsForEveryTopicAndAllThreeShortReleasesEvenWithHistory() async throws {
+    let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
+    let day = try XCTUnwrap(mediaDate("2026-12-22T00:00:00Z"))
+    let expected = Set((121...123).map { CatalogFixtures.album($0).id })
+    let top = (20..<36).map { CatalogFixtures.tracks(CatalogFixtures.album($0))[0] }
+    let history = ListeningHistory(plays: top.map { .init(song: $0.id, album: $0.albumID, date: day) })
+    for hour in [6, 13, 18, 23, 26] {
+      let now = day.addingTimeInterval(Double(hour * 3600))
+      let result = try await MusicDiscovery.load(
+        from: service, library: "fixture-music", history: history, recentAlbums: [],
+        home: [CatalogFixtures.album(40)], now: now, calendar: calendar, isCurrent: { true })
+      let recommendations = result.recommendations
+      XCTAssertEqual(Set(recommendations.standalone.compactMap(\.albumID)), expected)
+      XCTAssertTrue(recommendations.standalone.allSatisfy { recommendations.fullAlbum(for: $0) != nil })
+      XCTAssertEqual(result.periods[.month]?.plays, top.count)
+      for topic in DiscoveryTopic.allCases {
+        let pair = try XCTUnwrap(recommendations.feature(topic))
+        let next = try XCTUnwrap(recommendations.feature(topic, turn: 1))
+        XCTAssertTrue(recommendations.canShuffle(topic))
+        XCTAssertEqual(Set((pair.albums + next.albums).map(\.id)).count, 4)
+      }
+    }
+    let scoped = try await MusicDiscovery.load(from: service, library: "fixture-concerts", history: history,
+      recentAlbums: [], home: [CatalogFixtures.album(0)], now: day, calendar: calendar, isCurrent: { true })
+    XCTAssertNil(scoped.albums[CatalogFixtures.album(0).id])
+    XCTAssertEqual(Set(scoped.recommendations.standalone.compactMap(\.albumID)), [CatalogFixtures.album(123).id])
+  }
+
+  func testCalendarCutoversRotateMidnightEvenBeforeMorning() throws {
+    let day = try XCTUnwrap(mediaDate("2026-12-10T00:00:00Z"))
+    let boundaries = [(0, "Night", 5), (5, "Morning", 12), (12, "Afternoon", 17),
+      (17, "Evening", 22), (22, "Night", 24)]
+    for (hour, label, next) in boundaries {
+      let now = day.addingTimeInterval(Double(hour * 3600))
+      XCTAssertEqual(AlbumRecommendations.daypart(at: now, calendar: calendar), label)
+      XCTAssertEqual(AlbumRecommendations.nextChange(after: now, calendar: calendar),
+        day.addingTimeInterval(Double(next * 3600)))
+    }
+    let ids = Array(0..<14)
+    let first = picks(ids, at: day)
+    let next = picks(ids, at: day.addingTimeInterval(86400))
+    XCTAssertNotEqual(first.gems.first?.id, next.gems.first?.id)
+  }
+
+  func testPairsSurviveUnorderedResponsesAndNewPairReplacesBothAlbums() throws {
+    let now = Date.now
+    let ids = Array(0..<20)
+    let first = picks(ids, at: now)
+    let again = picks(ids.reversed(), at: now)
+    for topic in DiscoveryTopic.allCases {
+      let albums = try XCTUnwrap(first.feature(topic)?.albums)
+      let shuffled = try XCTUnwrap(first.feature(topic, turn: 1)?.albums)
+      XCTAssertEqual(albums, again.feature(topic)?.albums)
+      XCTAssertTrue(first.canShuffle(topic))
+      XCTAssertEqual(Set((albums + shuffled).map(\.id)).count, 4)
+      if topic == .artist {
+        let credit = try XCTUnwrap(first.feature(topic)?.artist)
+        XCTAssertEqual(credit.kind, "MusicArtist")
+        XCTAssertTrue(albums.allSatisfy { $0.albumArtistIDs?.contains(credit.id) == true })
+        XCTAssertNotEqual(credit.id, first.feature(topic, turn: 1)?.artist?.id)
+      }
+    }
+    XCTAssertNil(picks([1, 1, 121]).feature(.time))
+    XCTAssertNil(picks([0, 1, 2]).feature(.artist))
+    XCTAssertFalse(picks([0, 1, 2]).canShuffle(.time))
+    XCTAssertNil(AlbumRecommendations.empty.feature(.time))
+  }
+
+  func testStandaloneIncludesKnownFragmentsAndOrphansButNeverTreatsASampleAsTheTotal() {
+    let record = CatalogFixtures.album(1)
+    var unknown = CatalogFixtures.album(2)
+    unknown.trackCount = nil
+    let fragment = CatalogFixtures.album(121)
+    let partial = CatalogFixtures.album(122)
+    let orphan = MusicItem.fixtureTracks[0]
+    let tracks = [CatalogFixtures.tracks(record)[0], CatalogFixtures.tracks(unknown)[0], orphan]
+      + CatalogFixtures.tracks(fragment) + CatalogFixtures.tracks(partial)
+    let recs = AlbumRecommendations(
+      entries: [record, unknown, fragment, partial].map { DiscoveryAlbum(item: $0) },
+      songs: tracks.map { DiscoverySong(item: $0) }, recent: [], lastPlayed: [:])
+    XCTAssertEqual(Set(recs.standalone.map(\.id)), Set(tracks.dropFirst(2).map(\.id)))
+    XCTAssertNil(recs.feature(.time))
+    XCTAssertEqual(recs.trackCount(for: tracks[3]), 1)
+    XCTAssertEqual(recs.trackCount(for: tracks[4]), 2)
+    XCTAssertEqual(recs.fullAlbum(for: tracks[3])?.id, record.id)
+  }
+
+  func testOnlyCompleteOrderedAlbumDetailsCanBePlayedAsPairs() {
+    let album = CatalogFixtures.album(0)
+    let tracks = CatalogFixtures.tracks(album)
+    XCTAssertTrue(AlbumRecommendations.canPlayAlbum(album, tracks: tracks))
+    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.prefix(3))))
+    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.reversed())))
+    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: [tracks[0], tracks[1], tracks[2], tracks[0]]))
+    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: CatalogFixtures.tracks(CatalogFixtures.album(1))))
+    var unknown = album
+    unknown.trackCount = nil
+    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(unknown, tracks: [tracks[0], tracks[2], tracks[3]]))
+    let single = CatalogFixtures.album(121)
+    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(single, tracks: CatalogFixtures.tracks(single)))
+  }
+
+  func testHistoryShapesFavoritesGemsAndRelatedWithoutMixingArtists() throws {
+    let old = Date.now.addingTimeInterval(-60 * 86400)
+    let albums = (0..<8).map { CatalogFixtures.album($0) }
+    let recs = AlbumRecommendations(
+      entries: albums.enumerated().map { DiscoveryAlbum(item: $1, plays: $0 < 2 ? 4 - $0 : 0) },
+      songs: [], recent: [albums[1].id], lastPlayed: [albums[0].id: old, albums[1].id: old])
+    XCTAssertEqual(recs.anchor, albums[0])
+    XCTAssertEqual(recs.rediscover, [albums[0]])
+    XCTAssertEqual(recs.lastPlayed(for: albums[0]), old)
+    XCTAssertEqual(Set(recs.gems.map(\.id)), Set(albums.dropFirst(2).map(\.id)))
+    let track = try XCTUnwrap(CatalogFixtures.tracks(albums[0]).first)
+    let next = recs.next(after: track)
+    XCTAssertEqual(next.sameArtist, [albums[6]])
+    XCTAssertEqual(next.related.first, albums[2])
+    XCTAssertEqual(recs.similar, next.related)
+    XCTAssertTrue(next.related.allSatisfy { $0.artist != albums[0].artist })
+  }
+
+  func testPeerPlaysRequireConsentExcludeFutureDaysAndDoNotDuplicateServerHistory() throws {
+    let now = try XCTUnwrap(mediaDate("2026-12-21T14:30:00Z"))
+    let id = String(repeating: "a", count: 32)
+    let history = ListeningHistory(plays: [.init(song: id.uppercased(), album: nil, date: now)])
+    let peer = RankingExchange.Device(deviceId: "peer", items: [
+      ListeningItem(date: "2026-12-19", itemId: id, listenedMs: 0, plays: 2),
+      ListeningItem(date: "2026-12-22", itemId: id, listenedMs: 0, plays: 3),
+      ListeningItem(date: "2023-08-10", itemId: id, listenedMs: 0, plays: 4),
+    ])
+    for enabled in [true, false] {
+      let shared = RankingExchange(enabled: enabled, devices: [peer], partial: nil)
+      let ranks = try MusicDiscovery.listeningRanks(history: history, shared: shared, now: now, calendar: calendar)
+      XCTAssertEqual(ranks[id]?.plays, enabled ? 3 : 1)
+      let song = MusicItem(id: id, title: "Song", artist: "Artist", album: "", duration: 240,
+        number: 1, kind: "Audio", imageID: nil, imageTag: nil)
+      let ranked = MusicDiscovery.rankedSongs([DiscoverySong(item: song, plays: 2)], local: Array(ranks.values))
+      XCTAssertEqual(ranked.first?.plays, enabled ? 3 : 2)
+      XCTAssertEqual(ranked.first?.lastPlayed, now)
+    }
+  }
+}

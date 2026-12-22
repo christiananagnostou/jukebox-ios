@@ -17,6 +17,15 @@ struct FavoriteOrder: Codable, Sendable {
 
 @MainActor final class FavoriteShelf {
   nonisolated static let limit = 12
+  nonisolated static func featured<Item>(_ items: [Item], day: Int) -> [Item] {
+    let count = min(limit, items.count)
+    guard count > 2 else { return items }
+    let start = 1 + max(0, day) % (count - 1)
+    var result = items
+    result.replaceSubrange(1..<count, with: items[start..<count] + items[1..<start])
+    return result
+  }
+
   private let access: CatalogSnapshotAccess?
   private var local = FavoriteOrder()
   private var write: Task<Void, Never>?

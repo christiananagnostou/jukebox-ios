@@ -70,12 +70,14 @@ enum RecentAlbumPhase: Equatable, Sendable {
 }
 
 enum HomeSection: String, CaseIterable, Identifiable, Sendable {
-  case recent, listening, favorites, playlists, discover, artists, genres
+  case recent, forYou, favorites, playlists, standalone, discover, artists, genres, listening
   var id: Self { self }
   var catalogShelf: CatalogShelf? { CatalogShelf.allCases.first { $0.section == self } }
   var title: String {
     switch self {
     case .recent: "Recently played"
+    case .forYou: "For You"
+    case .standalone: "Songs on their own"
     case .listening: "Listening"
     case .favorites: "Favorites"
     case .playlists: "Your playlists"
@@ -109,14 +111,26 @@ struct HomeLayout: Equatable, Codable, Sendable {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     let saved = try values.decodeIfPresent([String].self, forKey: .order) ?? []
     var seen = Set<HomeSection>()
-    var sections = saved.compactMap(HomeSection.init(rawValue:))
-    if !sections.contains(.listening), let recent = sections.firstIndex(of: .recent) {
-      sections.insert(.listening, at: recent + 1)
+    let sections = saved.compactMap(HomeSection.init(rawValue:)).filter { seen.insert($0).inserted }
+    let legacy: [HomeSection] = [.recent, .listening, .favorites, .playlists, .discover, .artists, .genres]
+    if sections.isEmpty || sections == legacy || sections == legacy.filter({ $0 != .listening }) {
+      order = HomeSection.allCases
+    } else {
+      order = sections
+      for section in HomeSection.allCases where !seen.contains(section) {
+        switch section {
+        case .forYou: order.insert(section, at: (order.firstIndex(of: .recent) ?? -1) + 1)
+        case .standalone: order.insert(section, at: order.firstIndex(of: .listening) ?? order.count)
+        default: order.append(section)
+        }
+      }
     }
-    order = (sections + HomeSection.allCases).filter { seen.insert($0).inserted }
     hidden = Set(
       (try values.decodeIfPresent([String].self, forKey: .hidden) ?? [])
         .compactMap(HomeSection.init(rawValue:)))
+    if !seen.contains(.forYou), hidden.contains(.discover) {
+      hidden.formUnion([.forYou, .standalone])
+    }
   }
   func encode(to encoder: any Encoder) throws {
     var values = encoder.container(keyedBy: CodingKeys.self)

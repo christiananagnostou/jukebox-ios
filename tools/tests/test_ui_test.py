@@ -1,7 +1,6 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
 from unittest.mock import call, patch
 from uuid import uuid4
 
@@ -70,24 +69,23 @@ class NativeWorkflowTests(unittest.TestCase):
 
 
 class SimulatorTests(unittest.TestCase):
-    def test_ci_overlaps_boot_and_compilation_and_runs_only_after_both_pass(self):
+    def test_ci_boots_after_build_and_runs_only_after_both_pass(self):
         name = SUITES["opening"][0]
         result = {"nodeType": "Test Case", "name": name, "result": "Passed"}
         for error in (None, RuntimeError("boot failed")):
-            started, built = Event(), Event()
+            order = []
 
             def boot(udid, keyboard):
-                started.set()
-                self.assertTrue(built.wait(3))
+                self.assertEqual(order, ["build"])
+                order.append("boot")
                 if error:
                     raise error
 
             def compile_targets(derived, jobs):
-                self.assertTrue(started.wait(3))
                 product = derived / "Build/Products/check.xctestrun"
                 product.parent.mkdir(parents=True)
                 product.touch()
-                built.set()
+                order.append("build")
 
             with TemporaryDirectory() as root, patch("sys.argv", [
                 "ui_test", name, "--prepare-ci-simulator", "--derived-data", root
@@ -101,6 +99,7 @@ class SimulatorTests(unittest.TestCase):
                     launch.assert_not_called()
                 else:
                     main()
+                    self.assertEqual(order, ["build", "boot"])
                     launch.assert_called_once()
                     self.assertEqual(launch.call_args.args[0][:3], [
                         "test-without-building", "-xctestrun", str(Path(root).resolve() / "Build/Products/check.xctestrun")

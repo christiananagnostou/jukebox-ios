@@ -1,6 +1,5 @@
 import argparse
 from collections import Counter, deque
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -309,10 +308,8 @@ def main():
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
     if args.prepare_ci_simulator and not args.xctestrun:
-        with ThreadPoolExecutor(max_workers=1) as worker:
-            ready = worker.submit(prepare_simulator, udid, True)
-            build(derived, args.jobs)
-            ready.result()
+        build(derived, args.jobs)
+        prepare_simulator(udid, True)
         args.xctestrun, = (derived / "Build/Products").glob("*.xctestrun")
     elif args.wait_for_boot or args.prepare_ci_simulator:
         prepare_simulator(udid, args.prepare_ci_simulator)

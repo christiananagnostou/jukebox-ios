@@ -22,7 +22,6 @@ def run_session_check(simulator, app, *, disposable=False):
         raise ValueError("Expected Jukebox for iOS Simulator")
     start = time.monotonic()
     run_id = str(uuid4()).upper()
-    simctl("install", udid, app)
     container = Path(simctl("get_app_container", udid, BUNDLE, "data"))
     if not container.is_absolute():
         raise RuntimeError("Missing Jukebox simulator data container")

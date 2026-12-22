@@ -95,6 +95,8 @@ class SimulatorTests(unittest.TestCase):
                     patch("tools.ui_test.build", side_effect=compile_targets), \
                     patch("tools.ui_test.prepare_simulator", side_effect=boot), patch("tools.ui_test.xcode") as launch, \
                     patch("tools.ui_test.run_session_check") as session:
+                launch.side_effect = lambda *_: order.append("xctest")
+                session.side_effect = lambda *_, **kwargs: order.append("audio")
                 if error:
                     with self.assertRaisesRegex(RuntimeError, "boot failed"):
                         main()
@@ -102,7 +104,7 @@ class SimulatorTests(unittest.TestCase):
                     session.assert_not_called()
                 else:
                     main()
-                    self.assertEqual(order, ["build", "boot"])
+                    self.assertEqual(order, ["build", "boot", "xctest", "audio"])
                     session.assert_called_once_with(
                         "phone", Path(root).resolve() / "Build/Products/Debug-iphonesimulator/Jukebox.app",
                         disposable=True)

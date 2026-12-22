@@ -84,7 +84,8 @@ extension JukeboxUITests {
     XCTAssertTrue(viewArtist.waitForExistence(timeout: 4))
     viewArtist.tap()
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
-    app.navigationBars.buttons["Back"].firstMatch.tap()
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["For You"].waitForExistence(timeout: 5))
     XCTAssertTrue(artist.waitForExistence(timeout: 4))
     XCTAssertTrue(artist.isSelected)
     let focus = app.buttons["discovery-topic-focus"]

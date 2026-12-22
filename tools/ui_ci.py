@@ -30,6 +30,8 @@ def changes(base):
 
 
 def groups(payload):
+    if "schedule" in payload:
+        return ["settings-listening", "library-controls"]
     pr = payload.get("pull_request")
     if not pr:
         check = payload.get("inputs", {}).get("check", "").strip()
@@ -55,15 +57,11 @@ def groups(payload):
 
 
 def plan(checks):
-    if len(checks) == 1:
-        return checks[0], []
-    return "", checks
+    return checks or ["build"]
 
 
 if __name__ == "__main__":
-    checks = groups(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
-    print("Simulator selection:", ", ".join(checks) or "compile both targets only")
-    inline, matrix = plan(checks)
+    checks = plan(groups(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())))
+    print("Simulator selection:", ", ".join(checks))
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-        print(f"inline={inline}", file=output)
-        print(f"groups={json.dumps(matrix)}", file=output)
+        print(f"checks={json.dumps(checks)}", file=output)

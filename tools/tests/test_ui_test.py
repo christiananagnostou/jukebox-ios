@@ -1,4 +1,7 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import call, patch
 from uuid import uuid4
 
@@ -29,14 +32,19 @@ class NativeWorkflowTests(unittest.TestCase):
             "launch": ["App/Features/Dashboard/Home.swift", "UITests/HomeTests.swift"],
         }.items():
             with self.subTest(suite=suite), patch("tools.ui_ci.changes", return_value=paths + ["README.md"]):
-                self.assertEqual(plan(groups(self.ready)), (suite, []))
+                self.assertEqual(plan(groups(self.ready)), [suite])
                 self.assertTrue(set(selected_tests([suite])).issubset(selected_tests(CI_SUITES)))
         self.assertIn("testPasswordSignInWithKeyboardNextAndGo", selected_tests(["accounts"]))
         self.assertIn("testPairMacRecoversFromRevocationAtLargeType", selected_tests(["accounts"]))
         self.assertIn("testPlayHereMovesTheSameSongInBothDirections", selected_tests(["accounts"]))
         with patch("tools.ui_ci.changes", return_value=["UITests/AccountTests.swift", "UITests/MediaTests.swift"]):
-            self.assertEqual(plan(groups(self.ready)), ("", list(CI_SUITES)))
-        self.assertEqual(plan([]), ("", []))
+            self.assertEqual(plan(groups(self.ready)), list(CI_SUITES))
+        self.assertEqual(plan([]), ["build"])
+
+    def test_weekly_checks_extend_the_pr_suites_with_invented_data(self):
+        extra = selected_tests(groups({"schedule": "23 9 * * 2"}))
+        self.assertGreaterEqual(len(set(extra) - set(selected_tests(CI_SUITES))), 7)
+        self.assertFalse(set(extra) & SPECIAL)
 
     def test_draft_and_tooling_only_build_both_targets_and_manual_runs_validate_names(self):
         self.assertEqual(groups({"pull_request": {"draft": True}}), [])
@@ -62,6 +70,42 @@ class NativeWorkflowTests(unittest.TestCase):
 
 
 class SimulatorTests(unittest.TestCase):
+    def test_ci_overlaps_boot_and_compilation_and_runs_only_after_both_pass(self):
+        name = SUITES["opening"][0]
+        result = {"nodeType": "Test Case", "name": name, "result": "Passed"}
+        for error in (None, RuntimeError("boot failed")):
+            started, built = Event(), Event()
+
+            def boot(udid, keyboard):
+                started.set()
+                self.assertTrue(built.wait(3))
+                if error:
+                    raise error
+
+            def compile_targets(derived, jobs):
+                self.assertTrue(started.wait(3))
+                product = derived / "Build/Products/check.xctestrun"
+                product.parent.mkdir(parents=True)
+                product.touch()
+                built.set()
+
+            with TemporaryDirectory() as root, patch("sys.argv", [
+                "ui_test", name, "--prepare-ci-simulator", "--derived-data", root
+            ]), patch("tools.ui_test.output", side_effect=[{"devices": {}}, result]), \
+                    patch("tools.ui_test.destination", return_value="phone"), patch("builtins.print"), \
+                    patch("tools.ui_test.build", side_effect=compile_targets), \
+                    patch("tools.ui_test.prepare_simulator", side_effect=boot), patch("tools.ui_test.xcode") as launch:
+                if error:
+                    with self.assertRaisesRegex(RuntimeError, "boot failed"):
+                        main()
+                    launch.assert_not_called()
+                else:
+                    main()
+                    launch.assert_called_once()
+                    self.assertEqual(launch.call_args.args[0][:3], [
+                        "test-without-building", "-xctestrun", str(Path(root).resolve() / "Build/Products/check.xctestrun")
+                    ])
+
     def test_only_ci_acknowledges_the_keyboard_tutorial_on_the_selected_simulator(self):
         name = "testQuickConnectSignInCancellationAndDeviceApproval"
         udid = str(uuid4())

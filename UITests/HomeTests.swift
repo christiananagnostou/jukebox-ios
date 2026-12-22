@@ -9,9 +9,10 @@ extension JukeboxUITests {
     let listening = home.buttons["home-listening"]
     XCTAssertTrue(listening.waitForExistence(timeout: 5))
     XCTAssertTrue(listening.isHittable)
-    XCTAssertGreaterThanOrEqual(listening.frame.height, 44)
-    XCTAssertGreaterThan(listening.frame.minY, home.buttons["home-heading-recent"].frame.maxY)
-    XCTAssertLessThan(listening.frame.maxY, home.buttons["home-heading-favorites"].frame.minY)
+    let listeningFrame = listening.frame
+    XCTAssertGreaterThanOrEqual(listeningFrame.height, 44)
+    XCTAssertGreaterThan(listeningFrame.minY, home.buttons["home-heading-recent"].frame.maxY)
+    XCTAssertLessThan(listeningFrame.maxY, home.buttons["home-heading-favorites"].frame.minY)
     capture("home-listening", app: app)
     listening.tap()
     XCTAssertTrue(app.buttons["Previous week"].waitForExistence(timeout: 5))
@@ -46,12 +47,13 @@ extension JukeboxUITests {
     app.swipeUp()
     app.swipeUp()
     let captions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'album-caption-'"))
-    let last = try XCTUnwrap(captions.allElementsBoundByIndex.filter {
-      $0.frame.minX > 0 && $0.frame.minX < app.frame.midX
-    }.max { $0.frame.maxY < $1.frame.maxY })
+    let middle = app.frame.midX
+    let leading = captions.allElementsBoundByIndex.map { (button: $0, bounds: $0.frame) }
+      .filter { $0.bounds.minX > 0 && $0.bounds.minX < middle }
+    let last = try XCTUnwrap(leading.max { $0.bounds.maxY < $1.bounds.maxY })
     let player = app.buttons["Open now playing"]
-    XCTAssertGreaterThanOrEqual(player.frame.minY - last.frame.maxY, 8)
-    XCTAssertTrue(last.isHittable)
+    XCTAssertGreaterThanOrEqual(player.frame.minY - last.bounds.maxY, 8)
+    XCTAssertTrue(last.button.isHittable)
     capture("page-daily-end", app: app)
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(entry.waitForExistence(timeout: 6))
@@ -121,9 +123,9 @@ extension JukeboxUITests {
     let shortcut = app.buttons["home-heading-favorites"]
     XCTAssertTrue(shortcut.waitForExistence(timeout: 8))
     XCTAssertEqual(shortcut.label, "View all favorites")
-    XCTAssertGreaterThanOrEqual(shortcut.frame.height, 44)
-    XCTAssertGreaterThan(shortcut.frame.width, app.frame.width * 0.8)
-    let leading = shortcut.frame.minY
+    let before = shortcut.frame
+    XCTAssertGreaterThanOrEqual(before.height, 44)
+    XCTAssertGreaterThan(before.width, app.frame.width * 0.8)
     shortcut.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
 
     let collection = app.collectionViews["music-collection"]
@@ -145,7 +147,7 @@ extension JukeboxUITests {
     XCTAssertFalse(heart.isSelected)
     app.tabBars.buttons["Home"].tap()
     XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
-    XCTAssertEqual(shortcut.frame.minY, leading, accuracy: 2)
+    XCTAssertEqual(shortcut.frame.minY, before.minY, accuracy: 2)
   }
 
   @MainActor func testHomeShelfRefreshAndLibraryShortcut() throws {

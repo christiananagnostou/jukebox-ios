@@ -10,16 +10,25 @@ import time
 from tools.project import ROOT
 
 
+CLOCK_TESTS = {
+    "testMixedOriginalFormatsAdvanceSeekAndEndOnceInOrder": "formats",
+    "testBufferedProgressiveStreamSurvivesThirteenSecondUpstreamIdle": "buffer",
+    "testNativeHighStreamRepeatedOpeningEndsOnce": "buffer",
+    "testNativeQueueEditKeepsThePlayingAndNextItemsThroughNaturalHandoff": "queue",
+    "testLengthlessProgressiveMP3StartsBeforeEOFAndEndsNaturally": "queue",
+    "testNativeHighStreamConnectionLossEndsOnce": "queue",
+    "testDownstreamBackpressureDoesNotConsumeInputIdleDeadline": "buffer",
+    "testBulkBodyPrefixWaitsForCompletionAndPreservesExactBytes": "queue",
+    "testHighQualityProbeResumesAtFourMinutesWithoutReplayingTheOpening": "queue",
+    "testRetirementCancelsHeldResponseWithoutLatePublication": "buffer",
+    "testRangedNativeWAVMP3FLACAdvanceAndSeek": "queue",
+}
+
+
 def batches(names):
-    clocks = {
-        "testMixedOriginalFormatsAdvanceSeekAndEndOnceInOrder": "formats",
-        "testBufferedProgressiveStreamSurvivesThirteenSecondUpstreamIdle": "buffer",
-        "testNativeQueueEditKeepsThePlayingAndNextItemsThroughNaturalHandoff": "queue",
-        "testLengthlessProgressiveMP3StartsBeforeEOFAndEndsNaturally": "queue",
-    }
     groups = {}
     for name in names:
-        group = clocks.get(name.split("/")[-1], "core")
+        group = CLOCK_TESTS.get(name.split("/")[-1], "core")
         groups.setdefault(group, []).append(name)
     return groups
 
@@ -66,11 +75,14 @@ def core_bundle(directory):
 def main():
     parser = argparse.ArgumentParser(description="Run the full macOS Core suite or matching XCTest names")
     parser.add_argument("match", nargs="*", help="Test class or method substring")
+    parser.add_argument("--quick", action="store_true", help="Local iteration without the long playback and network clocks")
     parser.add_argument("--jobs", type=int, default=3, help="Maximum concurrent compiler jobs or XCTest processes")
     parser.add_argument("--scratch-path", type=Path, default=ROOT / ".build/core")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("Expected positive --jobs")
+    if args.quick and args.match:
+        parser.error("Use --quick or explicit test names")
     start = time.monotonic()
     directory = args.scratch_path.resolve()
     names = subprocess.check_output([
@@ -84,6 +96,15 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     groups = batches(tests)
+    if args.quick:
+        if "core" not in groups:
+            parser.error("No quick tests discovered")
+        tests = groups["core"]
+        print(f"Deferring {len(names) - len(tests)} clock tests. Omit --quick for full verification.")
+        for group, cases in groups.items():
+            if group != "core":
+                print("  " + ", ".join(name.split("/")[-1] for name in cases))
+        groups = {"core": tests}
     print(f"Running {len(tests)}/{len(names)} tests in {len(groups)} processes", flush=True)
     with ThreadPoolExecutor(max_workers=min(args.jobs, len(groups))) as workers:
         jobs = [workers.submit(run, bundle, group, cases) for group, cases in groups.items()]

@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.core import batches, core_bundle, main, select, verify
+from tools.core import CLOCK_TESTS, batches, core_bundle, main, select, verify
 
 
 class CoreRunnerTests(unittest.TestCase):
@@ -26,6 +26,20 @@ class CoreRunnerTests(unittest.TestCase):
             self.assertEqual(command[command.index("--jobs") + 1], "1")
             workers.assert_called_once_with(max_workers=1)
             self.assertEqual(workers.return_value.__enter__.return_value.submit.call_count, 2)
+
+    def test_quick_is_explicit_and_every_clock_still_runs_once_by_default(self):
+        names = [self.one, *(f"JukeboxCoreTests.Audio/{case}" for case in CLOCK_TESTS)]
+        for flags, expected in (([], names), (["--quick"], [self.one])):
+            with patch("sys.argv", ["core", *flags]), patch("builtins.print"), \
+                    patch("tools.core.core_bundle"), patch("tools.core.run") as execute, \
+                    patch("subprocess.check_output", return_value="\n".join(names)):
+                main()
+                self.assertCountEqual(expected, [name for job in execute.call_args_list for name in job.args[2]])
+
+    def test_quick_cannot_silently_drop_an_explicit_test(self):
+        with patch("sys.argv", ["core", "--quick", "StoreTests"]), patch("sys.stderr"), \
+                self.assertRaises(SystemExit):
+            main()
 
     def test_unknown_focused_filters_and_invalid_discovery_fail_closed(self):
         for cases in ([], [self.one, self.one], [self.one, "NewTest/testOne"], [""]):

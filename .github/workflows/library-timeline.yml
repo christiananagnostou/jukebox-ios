@@ -15,6 +15,8 @@ on:
       - 'UITests/**'
       - 'Jukebox.xcodeproj/**'
       - '.github/workflows/library-timeline.yml'
+  schedule:
+    - cron: '23 9 * * 2'
   workflow_dispatch:
     inputs:
       check:
@@ -30,63 +32,37 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: xcode-27
-    timeout-minutes: 35
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
     outputs:
-      groups: ${{ steps.plan.outputs.groups }}
+      checks: ${{ steps.plan.outputs.checks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Select checks for this revision
-        id: plan
+      - id: plan
         run: python3 -B -m tools.ui_ci
-      - name: Build the simulator apps once
-        run: |
-          python3 -B -m tools.ui_test --build-only --derived-data "$RUNNER_TEMP/Jukebox"
-      - name: Run a focused check on this Mac
-        if: steps.plan.outputs.inline != ''
-        env:
-          SUITE: ${{ steps.plan.outputs.inline }}
-        run: |
-          python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --xctestrun "$RUNNER_TEMP"/Jukebox/Build/Products/*.xctestrun
-      - name: Package the build for simulator checks
-        if: steps.plan.outputs.groups != '[]'
-        run: |
-          cd "$RUNNER_TEMP/Jukebox/Build/Products"
-          tar -cf "$RUNNER_TEMP/NativeTests.tar" *.xctestrun Debug-iphonesimulator/*.app
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.plan.outputs.groups != '[]'
-        with:
-          name: iphone-tests
-          path: ${{ runner.temp }}/NativeTests.tar
-          if-no-files-found: error
-          retention-days: 3
-          overwrite: true
 
   simulator:
-    needs: build
-    if: needs.build.outputs.groups != '[]'
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.build.outputs.groups) }}
+        suite: ${{ fromJSON(needs.plan.outputs.checks) }}
     runs-on: xcode-27
-    timeout-minutes: 28
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: iphone-tests
-          path: ${{ runner.temp }}
       - name: Verify ${{ matrix.suite }}
         env:
           SUITE: ${{ matrix.suite }}
         run: |
-          mkdir "$RUNNER_TEMP/Products"
-          tar -xf "$RUNNER_TEMP/NativeTests.tar" -C "$RUNNER_TEMP/Products"
-          python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --xctestrun "$RUNNER_TEMP"/Products/*.xctestrun
+          if [[ "$SUITE" == build ]]; then
+            python3 -B -m tools.ui_test --build-only --derived-data "$RUNNER_TEMP/Jukebox"
+          else
+            python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --derived-data "$RUNNER_TEMP/Jukebox"
+          fi

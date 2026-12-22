@@ -1,5 +1,6 @@
 import argparse
 from collections import Counter, deque
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -250,6 +251,24 @@ def build_settings(derived, jobs):
     return settings
 
 
+def prepare_simulator(udid, keyboard):
+    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
+    if keyboard:
+        subprocess.run([
+            "xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.keyboard.preferences",
+            "DidShowContinuousPathIntroduction", "-bool", "true",
+        ], check=True, timeout=300)
+
+
+def build(derived, jobs):
+    start = time.monotonic()
+    subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
+    xcode(["build-for-testing", *build_settings(derived, jobs), "-destination", "generic/platform=iOS Simulator",
+           f"ARCHS={platform.machine()}"])
+    check_build(derived)
+    print(f"Both simulator targets built and checked in {time.monotonic() - start:.1f}s.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
     parser.add_argument("checks", nargs="*", help="Suite (" + ", ".join(SUITES) + ") or fixture case")
@@ -283,27 +302,26 @@ def main():
         parser.error(str(error))
     derived = args.derived_data.resolve()
     derived.mkdir(exist_ok=True, parents=True)
+    if args.build_only:
+        build(derived, args.jobs)
+        return
+    start = time.monotonic()
+    devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
+    udid = destination(devices, args.simulator)
+    if args.prepare_ci_simulator and not args.xctestrun:
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            ready = worker.submit(prepare_simulator, udid, True)
+            build(derived, args.jobs)
+            ready.result()
+        args.xctestrun, = (derived / "Build/Products").glob("*.xctestrun")
+    elif args.wait_for_boot or args.prepare_ci_simulator:
+        prepare_simulator(udid, args.prepare_ci_simulator)
     if args.xctestrun:
         command = ["test-without-building", "-xctestrun", str(args.xctestrun.resolve(strict=True))]
     else:
         subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
-        settings = build_settings(derived, args.jobs)
-        if args.build_only:
-            xcode(["build-for-testing", *settings, "-destination", "generic/platform=iOS Simulator",
-                   f"ARCHS={platform.machine()}"])
-            check_build(derived)
-            return
-        command = ["test", *settings]
-    devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
-    udid = destination(devices, args.simulator)
-    start = time.monotonic()
-    if args.wait_for_boot or args.prepare_ci_simulator:
-        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
-    if args.prepare_ci_simulator:
-        subprocess.run([
-            "xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.keyboard.preferences",
-            "DidShowContinuousPathIntroduction", "-bool", "true",
-        ], check=True, timeout=300)
+        command = ["test", *build_settings(derived, args.jobs)]
+    print(f"Ready for XCTest after {time.monotonic() - start:.1f}s.", flush=True)
     options = [
         "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
         "-collect-test-diagnostics", "never",

@@ -27,7 +27,8 @@ class NativeWorkflowTests(unittest.TestCase):
             "accounts": ["App/Acceptance/QuickConnectFixtureHTTP.swift", "UITests/AccountTests.swift"],
             "catalog": ["App/Features/Library/Timeline.swift", "UITests/LibraryTests.swift"],
             "media": ["Sources/JukeboxCore/Media/Book.swift", "UITests/MediaTests.swift"],
-            "playback": ["App/Features/Player/Player.swift", "UITests/QueueAndLyricsTests.swift"],
+            "playback": ["App/Features/Player/Player.swift", "UITests/QueueAndLyricsTests.swift",
+                         "tools/session_check.py"],
             "launch": ["App/Features/Dashboard/Home.swift", "UITests/HomeTests.swift"],
         }.items():
             with self.subTest(suite=suite), patch("tools.ui_ci.changes", return_value=paths + ["README.md"]):
@@ -70,8 +71,8 @@ class NativeWorkflowTests(unittest.TestCase):
 
 class SimulatorTests(unittest.TestCase):
     def test_ci_boots_after_build_and_runs_only_after_both_pass(self):
-        name = SUITES["opening"][0]
-        result = {"nodeType": "Test Case", "name": name, "result": "Passed"}
+        result = [{"nodeType": "Test Case", "name": name, "result": "Passed"}
+                  for name in CI_SUITES["playback"]]
         for error in (None, RuntimeError("boot failed")):
             order = []
 
@@ -88,18 +89,25 @@ class SimulatorTests(unittest.TestCase):
                 order.append("build")
 
             with TemporaryDirectory() as root, patch("sys.argv", [
-                "ui_test", name, "--prepare-ci-simulator", "--derived-data", root
+                "ui_test", "playback", "--prepare-ci-simulator", "--derived-data", root
             ]), patch("tools.ui_test.output", side_effect=[{"devices": {}}, result]), \
                     patch("tools.ui_test.destination", return_value="phone"), patch("builtins.print"), \
                     patch("tools.ui_test.build", side_effect=compile_targets), \
-                    patch("tools.ui_test.prepare_simulator", side_effect=boot), patch("tools.ui_test.xcode") as launch:
+                    patch("tools.ui_test.prepare_simulator", side_effect=boot), patch("tools.ui_test.xcode") as launch, \
+                    patch("tools.ui_test.run_session_check") as session:
+                launch.side_effect = lambda *_: order.append("xctest")
+                session.side_effect = lambda *_, **kwargs: order.append("audio")
                 if error:
                     with self.assertRaisesRegex(RuntimeError, "boot failed"):
                         main()
                     launch.assert_not_called()
+                    session.assert_not_called()
                 else:
                     main()
-                    self.assertEqual(order, ["build", "boot"])
+                    self.assertEqual(order, ["build", "boot", "xctest", "audio"])
+                    session.assert_called_once_with(
+                        "phone", Path(root).resolve() / "Build/Products/Debug-iphonesimulator/Jukebox.app",
+                        disposable=True)
                     launch.assert_called_once()
                     self.assertEqual(launch.call_args.args[0][:3], [
                         "test-without-building", "-xctestrun", str(Path(root).resolve() / "Build/Products/check.xctestrun")

@@ -286,6 +286,7 @@ import UIKit
   private func mediaServicesReset() {
     let occurrence = currentOccurrence
     let requested = intent
+    let interruptedSeek = seeking ? seekRequest : nil
     let log =
       player.currentItem.flatMap { entries[ObjectIdentifier($0)]?.diagnostic }
       ?? preparationDiagnostic
@@ -298,14 +299,12 @@ import UIKit
       detail = captureFailure(detail, item: player.currentItem ?? retainedFailureItem, log: log)
     }
     retireSource(replacingGraph: true)
-    if let occurrence {
+    guard let occurrence else { return }
+    if requested {
       transport = .failed
-      if requested {
-        onEvent?(
-          .failureDetails(
-            occurrence,
-            detail))
-      }
+      onEvent?(.failureDetails(occurrence, detail))
+    } else if let interruptedSeek {
+      onEvent?(.seekCancelled(occurrence, request: interruptedSeek))
     }
   }
   private var currentOccurrence: UUID? {
@@ -971,6 +970,17 @@ import UIKit
     captured.nativeDiagnostic = emission?.record
     emission?.publish()
     return captured
+  }
+  func playbackSnapshot(for occurrence: UUID) -> PlaybackEvidence? {
+    guard let item = player.currentItem else { return nil }
+    let key = ObjectIdentifier(item)
+    guard entries[key]?.entry.id == occurrence else { return nil }
+    let now = ProcessInfo.processInfo.systemUptime
+    let transfers = bridgeURLs[key].flatMap { url in
+      mediaBridge?.withEvidence(for: url, at: now) { $0 }
+    }
+    let snapshot = playbackEvidence(item: item, transfers: transfers ?? [], at: now)
+    return player.currentItem === item ? snapshot : nil
   }
   private func playbackEvidence(
     item: AVPlayerItem?, transfers: [PlaybackTransferEvidence], at now: Double

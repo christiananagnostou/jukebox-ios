@@ -4,7 +4,9 @@ struct ArtworkFolder {
   private let byteLimit: Int
   private let countLimit: Int
   private let directory: URL
-  private var files: [(name: String, size: Int)] = []
+  private var files: [String: (size: Int, older: String?, newer: String?)] = [:]
+  private var oldest: String?
+  private var newest: String?
   private var bytes = 0
 
   init(at directory: URL, byteLimit: Int = 32_000_000, countLimit: Int = 512) throws {
@@ -20,43 +22,50 @@ struct ArtworkFolder {
     for (url, values) in saved.sorted(by: {
       ($0.1.contentModificationDate ?? .distantPast) < ($1.1.contentModificationDate ?? .distantPast)
     }) where values.isRegularFile == true {
-      record(url, size: values.fileSize ?? 0)
+      record(url.lastPathComponent, size: values.fileSize ?? 0)
     }
   }
 
   mutating func touch(_ url: URL) {
     let name = url.lastPathComponent
-    guard let index = files.firstIndex(where: { $0.name == name }) else { return }
-    let file = files.remove(at: index)
-    files.append(file)
+    guard name != newest, let size = unlink(name) else { return }
+    record(name, size: size)
   }
 
   mutating func store(_ data: Data, at url: URL) throws {
     guard !data.isEmpty, data.count <= byteLimit, countLimit > 0 else { return }
-    let name = url.lastPathComponent
-    if let index = files.firstIndex(where: { $0.name == name }) {
-      try discard(index)
-    }
-    while files.count >= countLimit || bytes + data.count > byteLimit {
-      try discard(0)
-    }
     try Task.checkCancellation()
+    let name = url.lastPathComponent
+    let previousSize = files[name]?.size
+    let countBudget = countLimit - (previousSize == nil ? 1 : 0)
+    while files.count > countBudget || bytes - (previousSize ?? 0) > byteLimit - data.count {
+      guard let victim = oldest == name ? files[name]?.newer : oldest else { break }
+      do { try FileManager.default.removeItem(at: directory.appendingPathComponent(victim)) }
+      catch CocoaError.fileNoSuchFile {}
+      _ = unlink(victim)
+      try Task.checkCancellation()
+    }
     #if os(iOS)
       try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     #else
       try data.write(to: url, options: .atomic)
     #endif
-    record(url, size: data.count)
+    if previousSize != nil { _ = unlink(name) }
+    record(name, size: data.count)
   }
 
-  private mutating func record(_ url: URL, size: Int) {
-    files.append((url.lastPathComponent, size))
+  private mutating func record(_ name: String, size: Int) {
+    if let newest { files[newest]?.newer = name } else { oldest = name }
+    files[name] = (size, newest, nil)
+    newest = name
     bytes += size
   }
 
-  private mutating func discard(_ index: Int) throws {
-    do { try FileManager.default.removeItem(at: directory.appendingPathComponent(files[index].name)) }
-    catch CocoaError.fileNoSuchFile {}
-    bytes -= files.remove(at: index).size
+  private mutating func unlink(_ name: String) -> Int? {
+    guard let file = files.removeValue(forKey: name) else { return nil }
+    if let older = file.older { files[older]?.newer = file.newer } else { oldest = file.newer }
+    if let newer = file.newer { files[newer]?.older = file.older } else { newest = file.older }
+    bytes -= file.size
+    return file.size
   }
 }

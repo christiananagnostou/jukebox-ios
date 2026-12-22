@@ -11,7 +11,8 @@ FOCUSED = {
                  "UITests/AccountTests.swift", "Sources/JukeboxCore/Connection/"),
     "media": ("App/Features/Media/", "UITests/MediaTests.swift", "Sources/JukeboxCore/Media/"),
     "catalog": ("App/Features/Library/", "UITests/LibraryTests.swift", "UITests/TimelineTests.swift"),
-    "playback": ("App/Features/Player/", "UITests/PlayerTests.swift", "UITests/QueueAndLyricsTests.swift"),
+    "playback": ("App/Features/Player/", "UITests/PlayerTests.swift", "UITests/QueueAndLyricsTests.swift",
+                 "tools/session_check.py"),
     "launch": ("App/Features/Dashboard/", "UITests/HomeTests.swift"),
 }
 

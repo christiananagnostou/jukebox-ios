@@ -1,7 +1,5 @@
 import Foundation
-import ImageIO
 import Observation
-import UniformTypeIdentifiers
 
 struct MusicCredit: Identifiable, Codable, Hashable, Sendable {
   let id: String
@@ -225,51 +223,6 @@ struct MusicLyrics: Equatable, Sendable {
       && zip(times, times.dropFirst()).allSatisfy { pair in pair.0 <= pair.1 }
     return Self(lines: lines, synchronized: synchronized)
   }
-}
-enum MusicCoverThumbnail {
-  nonisolated static func make(_ data: Data) -> Data? {
-    guard data.count <= 3_000_000,
-      let source = CGImageSourceCreateWithData(
-        data as CFData,
-        [kCGImageSourceShouldCache: false] as CFDictionary),
-      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-      let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
-      let height = properties[kCGImagePropertyPixelHeight] as? NSNumber,
-      width.doubleValue > 0, height.doubleValue > 0,
-      width.doubleValue * height.doubleValue <= 100_000_000
-    else { return nil }
-    let type = CGImageSourceGetType(source) as String?
-    if [UTType.jpeg.identifier, UTType.png.identifier].contains(type ?? ""),
-      CGImageSourceGetCount(source) == 1, max(width.doubleValue, height.doubleValue) <= 600,
-      CGImageSourceGetStatus(source) == .statusComplete
-    {
-      return data
-    }
-    guard
-      let image = CGImageSourceCreateThumbnailAtIndex(
-        source, 0,
-        [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceCreateThumbnailWithTransform: true,
-          kCGImageSourceShouldCacheImmediately: true,
-          kCGImageSourceThumbnailMaxPixelSize: 600,
-        ] as CFDictionary)
-    else { return nil }
-    let output = NSMutableData()
-    guard
-      let destination = CGImageDestinationCreateWithData(
-        output, UTType.png.identifier as CFString, 1, nil)
-    else { return nil }
-    CGImageDestinationAddImage(destination, image, nil)
-    guard CGImageDestinationFinalize(destination) else { return nil }
-    return output as Data
-  }
-}
-
-struct ArtworkTone: Equatable, Sendable {
-  let red: Double
-  let green: Double
-  let blue: Double
 }
 struct MusicItem: Identifiable, Codable, Hashable, Sendable {
   let id: String

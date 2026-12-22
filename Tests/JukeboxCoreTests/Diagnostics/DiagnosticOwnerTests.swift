@@ -4,6 +4,58 @@ import XCTest
 @testable import JukeboxCore
 
 @MainActor final class DiagnosticOwnerTests: XCTestCase, StoreTestSupport {
+  func testReportKeepsOnlyRecentEventsAndFencesRetiredRequests() throws {
+    let log = DiagnosticSession()
+    let old = try XCTUnwrap(log.begin(.selection))
+    for status in 400...440 {
+      old.event(.playback, .init(.bridge, .failed, http: status))
+    }
+    let rows = log.playbackTrace()
+    XCTAssertEqual(rows.count, 24)
+    XCTAssertTrue(rows.first?.hasPrefix("+0ms ") == true)
+    XCTAssertTrue(rows.first?.contains("http=417") == true)
+    XCTAssertTrue(rows.last?.contains("http=440") == true)
+    log.clearPlaybackTrace()
+    old.event(.playback, .init(.native, .failed))
+    XCTAssertTrue(log.playbackTrace().isEmpty)
+    let retry = try XCTUnwrap(log.begin(.retry))
+    XCTAssertEqual(log.playbackTrace().count, 1)
+    XCTAssertFalse(log.playbackTrace()[0].contains("launch="))
+    var source = DiagnosticFacts(.source, .started, source: .httpBridge)
+    source.playback = PlaybackEvidence(sourceOrdinal: 3, target: 240, origin: 239)
+    retry.event(.playback, source)
+    let row = try XCTUnwrap(log.playbackTrace().last)
+    XCTAssertTrue(row.contains("source_ordinal=3"))
+    XCTAssertTrue(row.contains("target_s=240.000"))
+    XCTAssertTrue(row.contains("origin_s=239.000"))
+    XCTAssertFalse(row.contains("unavailable"))
+    retry.retire(.userPause)
+  }
+
+  func testManualPlaybackReportDoesNotNeedAFailureOrExposeAccountAndMusic() async throws {
+    let (storage, vault, driver) = memoryStoreContext()
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver,
+      deviceID: "private-installation", diagnostics: DiagnosticSession())
+    await store.enterFixture(service: ControlledCatalog())
+    let account = try XCTUnwrap(store.active)
+    let selection = try await acceptedAlbumSelection(store)
+    store.playSelection(selection)
+    try await wait { store.playing }
+    let id = try XCTUnwrap(store.current?.id)
+    driver.onEvent?(.position(id, 240))
+    driver.onEvent?(.sourceDuration(id, 304))
+    let report = try XCTUnwrap(store.playbackReport(for: account.id, build: 143))
+    XCTAssertTrue(report.contains("accepted_s=240.000"))
+    XCTAssertTrue(report.contains("duration_s=304.000"))
+    for secret in ["private-installation", "https://", id.uuidString, account.username,
+      account.userID, selection.items[0].id, "launch=", "utc="] {
+      XCTAssertFalse(report.contains(secret))
+    }
+    XCTAssertNil(store.playbackReport(for: "different-account", build: 143))
+    await store.logout()
+    XCTAssertNil(store.playbackReport(for: account.id, build: 143))
+  }
+
   func testFailureCopyKeepsNativeEvidenceAfterContextRetirementAndAddsAcceptedClock() async throws {
     let recorder = DiagnosticRecorder()
     let context = try XCTUnwrap(

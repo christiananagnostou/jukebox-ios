@@ -1,4 +1,3 @@
-import ImageIO
 import SwiftUI
 import UIKit
 
@@ -112,53 +111,6 @@ struct CoverArt: View {
     #else
       false
     #endif
-  }
-}
-
-extension CoverArt {
-  nonisolated static func tone(from data: Data) async -> ArtworkTone? {
-    await Task.detached(priority: .utility) {
-      guard !Task.isCancelled,
-        let source = CGImageSourceCreateWithData(
-          data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-        let image = CGImageSourceCreateThumbnailAtIndex(
-          source, 0,
-          [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 16,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-          ] as CFDictionary)
-      else { return nil }
-      return tone(of: image)
-    }.value
-  }
-
-  nonisolated static func tone(of image: CGImage) -> ArtworkTone? {
-    var pixels = [UInt8](repeating: 0, count: 16 * 16 * 4)
-    let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
-      guard
-        let context = CGContext(
-          data: bytes.baseAddress, width: 16, height: 16,
-          bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-      else { return false }
-      context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
-      return true
-    }
-    guard drawn, !Task.isCancelled else { return nil }
-    var red = 0.0
-    var green = 0.0
-    var blue = 0.0
-    var count = 0.0
-    for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] > 32 {
-      red += Double(pixels[index])
-      green += Double(pixels[index + 1])
-      blue += Double(pixels[index + 2])
-      count += 255
-    }
-    guard count > 0 else { return nil }
-    return ArtworkTone(red: red / count, green: green / count, blue: blue / count)
   }
 }
 

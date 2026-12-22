@@ -11,6 +11,7 @@ import time
 from uuid import UUID, uuid4
 
 from tools.project import ROOT, check_build
+from tools.session_check import run_session_check
 
 
 HEADER_MENUS = "testRootHeaderNativeEdgesAndMenus"
@@ -20,6 +21,7 @@ ACCOUNT_HAPTICS = "testAccountHapticsDefaultOnAndPersistAcrossTabs"
 MEDIA_FILTERS = "testMediaFiltersAndSortResetWithoutChangingLayout"
 ACCOUNTS = (
     ACCOUNT_HAPTICS,
+    "testPlaybackReportWithAPausedQueue",
     "testReturningAccountShowsOpeningThenRetriesOfflineWithoutSignIn",
     "testQuickConnectSignInCancellationAndDeviceApproval",
     "testPasswordSignInWithKeyboardNextAndGo",
@@ -307,6 +309,7 @@ def main():
     start = time.monotonic()
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
+    audio_check = args.prepare_ci_simulator and not args.xctestrun and "playback" in args.checks
     if args.prepare_ci_simulator and not args.xctestrun:
         build(derived, args.jobs)
         prepare_simulator(udid, True)
@@ -330,6 +333,9 @@ def main():
         result = xcode([*command, *options], derived)
         verify(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)), tests)
         command[0] = "test-without-building"
+    if audio_check:
+        app = args.xctestrun.parent / "Debug-iphonesimulator/Jukebox.app"
+        run_session_check(udid, app, disposable=args.prepare_ci_simulator)
     print(f"All {len(tests) * args.repeat} simulator checks passed in {time.monotonic() - start:.1f}s.")
 
 

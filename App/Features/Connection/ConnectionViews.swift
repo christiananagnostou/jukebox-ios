@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 private enum SignInDestination: Hashable {
   case methods(ServerAddress)
@@ -170,6 +171,7 @@ struct ConnectionDetails: View {
   @State private var serverInfo: JellyfinServerInfo?
   @State private var confirmingRemoval = false
   @State private var actionError: String?
+  @State private var reportNotice: String?
   private var isCurrent: Bool { store.active?.id == connection.id }
   private var removeTitle: LocalizedStringKey {
     UIDevice.current.userInterfaceIdiom == .pad
@@ -276,13 +278,33 @@ struct ConnectionDetails: View {
             Text(verbatim: connection.userID).font(.footnote.monospaced()).textSelection(.enabled)
           }
         }
-        if store.active?.id == connection.id, let failure = store.lastPlaybackFailure {
-          Section("Latest playback failure") {
-            Text(failure.detail.step.rawValue)
-            PlaybackFailureCopyButton(
-              store: store, failureID: failure.id,
-              accessibilityID: "copy-latest-playback-diagnostics"
-            )
+        if isCurrent {
+          Section {
+            Button("Copy playback report", systemImage: "doc.on.doc") {
+              let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+              guard let report = store.playbackReport(for: connection.id, build: Int(build ?? "") ?? 0)
+              else {
+                reportNotice = "Play a song on this device first."
+                return
+              }
+              UIPasteboard.general.setItems(
+                [[UTType.utf8PlainText.identifier: report]],
+                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+              reportNotice = "Copied for 10 minutes on this device."
+            }.accessibilityIdentifier("copy-playback-report")
+          } header: {
+            Text("Playback")
+          } footer: {
+            Text(reportNotice ?? "Recent timing and errors, without song names or account details.")
+          }
+          if let failure = store.lastPlaybackFailure {
+            Section("Latest playback failure") {
+              Text(failure.detail.step.rawValue)
+              PlaybackFailureCopyButton(
+                store: store, failureID: failure.id,
+                accessibilityID: "copy-latest-playback-diagnostics"
+              )
+            }
           }
         }
         #if DEBUG

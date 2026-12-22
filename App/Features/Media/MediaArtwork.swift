@@ -164,7 +164,7 @@ struct MediaCover: View {
         if let result = try? await artwork.image(for: item), !Task.isCancelled {
           image = result
           if let onTone, let source = result.cgImage {
-            let tone = await Task.detached(priority: .utility) { CoverArt.tone(of: source) }.value
+            let tone = await ArtworkTone.extract(from: source)
             if !Task.isCancelled { onTone(tone) }
           }
         }

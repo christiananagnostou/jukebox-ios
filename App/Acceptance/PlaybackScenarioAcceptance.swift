@@ -300,11 +300,15 @@
       guard abs(projected - native.queueReadout.absoluteSeconds) < 0.35 else {
         throw CheckFailure(step: "retry-lock-clock-projection-drift")
       }
-      let acceptedBeforeSeek = store.queue.position
+      let beforeSeek = native.queueReadout
       store.seek(50)
+      guard store.current?.id == occurrence,
+        pendingSeek(50, store: store, before: beforeSeek, after: native.queueReadout)
+      else { throw CheckFailure(step: "retry-seek-lost-accepted-clock") }
+      let accepted = store.queue.position
       store.seek(20)
       let pendingInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo
-      guard store.playbackPosition == 20, store.queue.position == acceptedBeforeSeek,
+      guard native.queueReadout.seeking, store.playbackPosition == 20, store.queue.position == accepted,
         (pendingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? NSNumber)?.doubleValue == 20,
         (pendingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.doubleValue == 0
       else { throw CheckFailure(step: "pending-seek-app-and-os-clock-disagree") }

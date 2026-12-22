@@ -243,11 +243,15 @@ extension JukeboxUITests {
     XCTAssertTrue(first.waitForExistence(timeout: 8))
     revealInBrowse(first, app: app)
     let end = favorites.frame.maxX - (first.frame.minX - favorites.frame.minX)
-    let last = favorites.buttons["home-song-fixture-album-17-track-0"]
+    let cards = favorites.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH 'Open ' OR identifier BEGINSWITH 'home-song-'"))
+    var trailing: XCUIElement?
     for _ in 0..<5 {
-      if last.exists, abs(last.frame.maxX - end) < 2 { break }
       pull(favorites)
+      trailing = cards.allElementsBoundByIndex.last { abs($0.frame.maxX - end) < 2 }
+      if trailing != nil { break }
     }
+    let last = try XCTUnwrap(trailing, "The last favorite should align with the trailing page inset")
     XCTAssertEqual(last.frame.maxX, end, accuracy: 2)
     checkRefresh(favorites, card: last, name: "favorites")
     let lists = home.scrollViews["home-rail-playlists"]

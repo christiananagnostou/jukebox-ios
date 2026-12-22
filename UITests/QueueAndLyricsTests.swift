@@ -44,10 +44,12 @@ extension JukeboxUITests {
     XCTAssertTrue(current.label.contains("Duration: 0:18"))
     capture("queue", app: app)
   }
-  @MainActor func testQueueSearchShowsOneMatchAndReturnsToCurrentSong() throws {
+  @MainActor func testQueueSearchShowsOneMatchAndReturnsToCurrentSong() async throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
-    openSearch(app)
-    app.textFields["global-search-field"].typeText("After the last train\n")
+    XCTAssertTrue(app.scrollViews["home-scroll"].waitForExistence(timeout: 8))
+    let field = showSearchField(app)
+    try await tapSettledField(field, in: app, verticalOffset: 0)
+    field.typeText("After the last train\n")
     app.buttons["search-filter-Albums"].tap()
     let album = app.buttons["Open After the last train"].firstMatch
     XCTAssertTrue(album.waitForExistence(timeout: 8))

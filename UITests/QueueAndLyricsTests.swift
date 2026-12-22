@@ -73,19 +73,22 @@ extension JukeboxUITests {
     capture("queue-search", app: app)
     XCTAssertTrue(slow.isEnabled)
     XCTAssertTrue(slow.isHittable)
-    let playing = app.buttons.matching(
-      NSPredicate(format: "label CONTAINS %@ AND value == %@", "Slow current", "Playing")
-    ).firstMatch
+    func row(_ title: String, state: String) -> XCUIElement {
+      app.buttons.matching(
+        NSPredicate(format: "label CONTAINS %@ AND value == %@", title, state)
+      ).firstMatch
+    }
     slow.tap()
+    let playing = row("Slow current", state: "Playing")
     XCTAssertTrue(playing.waitForExistence(timeout: 5), "The selected queue result must start playing")
-    XCTAssertTrue(first.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+    let queued = row("First light", state: "Queued")
+    XCTAssertTrue(queued.waitForExistence(timeout: 5))
     let jump = app.buttons["queue-current"]
     XCTAssertTrue(jump.waitForExistence(timeout: 3))
-    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
     capture("queue-after-search", app: app)
     jump.tap()
-    XCTAssertTrue(first.waitForExistence(timeout: 4))
-    XCTAssertEqual(first.value as? String, "Queued")
+    XCTAssertTrue(queued.waitForExistence(timeout: 4))
   }
 
   @MainActor func testLyricsFollowAndBrowseIndependently() throws {

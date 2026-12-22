@@ -223,8 +223,7 @@ extension JukeboxUITests {
     actions.tap()
     app.buttons["Play next"].tap()
     let undo = app.buttons["queue-undo"]
-    XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 3))
-    let undoFrame = undo.frame
+    let undoFrame = try visibleFrame(undo, timeout: 3)
     XCTAssertLessThanOrEqual(undoFrame.maxY, playerTop)
     XCTAssertGreaterThanOrEqual(undoFrame.height, 44)
     capture("queue-undo", app: app, screen: true)
@@ -248,6 +247,10 @@ extension JukeboxUITests {
       if !saving { XCTAssertFalse(confirmed.exists) }
       XCTAssertFalse(undo.exists)
     }
+    openPlayerQueue(app)
+    let summary = app.descendants(matching: .any).matching(identifier: "queue-summary").firstMatch
+    XCTAssertTrue(summary.waitForExistence(timeout: 5))
+    XCTAssertTrue(summary.label.contains("Song 1 of 4"), "Undo must restore the original four tracks")
   }
 
   @MainActor func testPlayerControlMotionPerformance() {

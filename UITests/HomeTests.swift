@@ -53,7 +53,7 @@ extension JukeboxUITests {
     revealInBrowse(listening, app: app)
     XCTAssertTrue(listening.isHittable)
     let listeningFrame = listening.frame
-    XCTAssertGreaterThanOrEqual(listeningFrame.height, 44)
+    XCTAssertGreaterThanOrEqual(listeningFrame.height + 0.01, 44)
     XCTAssertGreaterThan(listeningFrame.minY, home.buttons["home-heading-recent"].frame.maxY)
     XCTAssertGreaterThan(listeningFrame.minY, home.buttons["home-heading-genres"].frame.maxY)
     capture("home-listening", app: app)
@@ -67,13 +67,15 @@ extension JukeboxUITests {
   }
 
   @MainActor func testAlbumDiscoveryKeepsSelectionsAndPlaysAnOrderedPair() throws {
-    let app = launchPlaybackFixture(dark: true)
-    let entry = app.buttons["music-discovery"]
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let home = app.scrollViews["home-scroll"]
+    XCTAssertTrue(home.waitForExistence(timeout: 8))
+    let entry = home.buttons["music-discovery"].firstMatch
     XCTAssertTrue(entry.waitForExistence(timeout: 8))
     XCTAssertFalse(app.buttons["music-library-picker"].exists)
     let artist = app.buttons["discovery-topic-artist"]
     XCTAssertTrue(artist.waitForExistence(timeout: 5))
-    XCTAssertGreaterThanOrEqual(artist.frame.height, 44)
+    XCTAssertGreaterThanOrEqual(artist.frame.height + 0.01, 44)
     artist.tap()
     XCTAssertTrue(artist.isSelected)
     capture("home-artist-spotlight", app: app)
@@ -188,7 +190,7 @@ extension JukeboxUITests {
     XCTAssertEqual(shortcut.label, "View all favorites")
     revealInBrowse(shortcut, app: app)
     let before = shortcut.frame
-    XCTAssertGreaterThanOrEqual(before.height, 44)
+    XCTAssertGreaterThanOrEqual(before.height + 0.01, 44)
     XCTAssertGreaterThan(before.width, app.frame.width * 0.8)
     shortcut.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
 

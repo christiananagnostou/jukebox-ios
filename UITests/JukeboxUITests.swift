@@ -315,6 +315,7 @@ final class JukeboxUITests: XCTestCase {
     -> XCUIApplication
   {
     continueAfterFailure = false
+    XCTAssert(dark == nil || (longAlbum && !slow), "A fixed appearance requires the standard long-album fixture.")
     let app = makeApp()
     app.launchArguments = ["--fixture", "--muted", transportArgument]
     if slow { app.launchArguments.append("--slow-fixture") }

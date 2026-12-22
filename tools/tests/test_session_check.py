@@ -49,7 +49,6 @@ class SessionCheckTests(unittest.TestCase):
             run_session_check(self.udid, self.app, disposable=True)
             wait.assert_called_once()
         self.assertEqual(self.simctl.call_args_list, [
-            call("install", self.udid, self.app),
             call("get_app_container", self.udid, BUNDLE, "data"),
             call("launch", "--terminate-running-process", self.udid, BUNDLE,
                  "--fixture", "--muted", f"--session-check={self.run_id}"),

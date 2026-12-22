@@ -1738,8 +1738,20 @@ private final class BridgeHeldSocket: Sendable {
       player.replaceCurrentItem(with: nil)
       NotificationCenter.default.removeObserver(observer)
     }
-    let start = ContinuousClock.now
+    let launch = ContinuousClock.now
     player.play()
+    let deadline = launch.advanced(by: .seconds(6))
+    while item.status != .failed, ContinuousClock.now < deadline {
+      if player.currentTime().seconds > 0 { break }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    let start = ContinuousClock.now
+    let origin = player.currentTime().seconds
+    guard origin.isFinite, origin > 0, start < deadline else {
+      return XCTFail("Playback must start within 6s, before the upstream resumes, bridge=\(bridged)")
+    }
+    print("GAP-START bridge=\(bridged) startup=\(start - launch) clock=\(origin)")
+    var previous = origin
     for second in [1, 12, 15, 24, 30] {
       try await Task.sleep(until: start.advanced(by: .seconds(second)), clock: .continuous)
       let clock = player.currentTime().seconds
@@ -1751,9 +1763,11 @@ private final class BridgeHeldSocket: Sendable {
           + " stalls=\(item.accessLog()?.events.last?.numberOfStalls ?? 0)"
           + " native=\((item.error as NSError?)?.code ?? 0)")
       XCTAssertNotEqual(item.status, .failed, "bridge=\(bridged)")
+      XCTAssertGreaterThan(clock, previous, "No progress or clock rewind at \(second)s, bridge=\(bridged)")
+      previous = clock
     }
     XCTAssertGreaterThan(
-      player.currentTime().seconds, 27, "Buffered source must survive a 13s pause, bridge=\(bridged)")
+      previous - origin, 27, "Buffered source must survive a 13s pause, bridge=\(bridged)")
     XCTAssertEqual(ends.withLock { $0 }, 0, "A 48s track cannot finish in 30s, bridge=\(bridged)")
   }
 

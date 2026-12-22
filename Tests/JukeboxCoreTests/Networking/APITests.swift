@@ -1295,6 +1295,8 @@ final class APITests: XCTestCase, StoreTestSupport {
     }
     for path in [
       "/base/audio/song/stream.mp3?AudioBitRate=128000",
+      "/base/audio/song/stream.mp3?AudioBitRate=192000&Static=true",
+      "/base/audio/song/stream.mp3?AudioBitRate=192000&audiobitrate=128000",
       "https://other.test/base/audio/song/stream.mp3?AudioBitRate=192000",
     ] {
       XCTAssertThrowsError(

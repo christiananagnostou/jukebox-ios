@@ -66,7 +66,7 @@ import XCTest
     let now = Date.now
     let meter = ListeningMeter()
     for seconds in [0, -5, Double.infinity, .nan, 10.01, 0.125, 10, 10, 10, 0.125] {
-      meter.advance(seconds, at: now, access: first)
+      _ = meter.advance(from: 0, to: seconds, at: now, access: first)
     }
     let phone = try await meter.snapshot(at: now, access: first)
     XCTAssertEqual(phone.days.reduce(0) { $0 + $1.listenedMs }, 30_250)

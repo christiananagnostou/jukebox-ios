@@ -64,16 +64,20 @@ struct ListeningLedger: Codable, Sendable {
   private var write: Task<Void, Never>?
   private var day: (range: DateInterval, key: String)?
 
-  func advance(_ seconds: Double, at now: Date, access: CatalogSnapshotAccess,
-    item: (library: String, id: String)? = nil) {
-    guard seconds > 0, seconds <= 10 else { return }
-    let start = now.addingTimeInterval(-seconds)
+  func advance(from prior: Double, to position: Double, duration: Double? = nil,
+    at now: Date, access: CatalogSnapshotAccess, item: (library: String, id: String)? = nil
+  ) -> Double? {
+    let delta = position - prior
+    guard delta > 0, delta <= 10 else { return nil }
+    let seconds = min(position, duration ?? position) - prior
+    guard seconds > 0 else { return nil }
+    let start = now.addingTimeInterval(-delta)
     if day.map({ start >= $0.range.start && start < $0.range.end }) != true {
       let calendar = ListeningDay.calendar
-      guard let range = calendar.dateInterval(of: .day, for: start) else { return }
+      guard let range = calendar.dateInterval(of: .day, for: start) else { return nil }
       day = (range, ListeningDay.key(start, in: calendar))
     }
-    guard let day else { return }
+    guard let day else { return nil }
     revision &+= 1
     pending[day.key, default: 0] += seconds
     if let item {
@@ -82,6 +86,7 @@ struct ListeningLedger: Codable, Sendable {
     }
     unflushed += seconds
     if unflushed >= 30 { flush(at: now, access: access) }
+    return seconds
   }
 
   func flush(at now: Date, access: CatalogSnapshotAccess) {

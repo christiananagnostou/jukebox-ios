@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Network
 import Security
@@ -97,6 +96,10 @@ struct MediaBridgeResponse: Sendable {
       noBody = true
       return
     }
+    if content == .audio, status == 200, request.method == "GET", let range = request.range,
+      (try? MediaBridgeRange(range).start) != 0 {
+      throw Rejection(status: status, reason: .contentRange)
+    }
     let encoding = response.value(forHTTPHeaderField: "Content-Encoding")?.lowercased()
     guard encoding == nil || encoding == "identity" else {
       throw Rejection(status: status, reason: .contentEncoding)
@@ -170,19 +173,15 @@ struct MediaBridgeResponse: Sendable {
 private struct MediaBridgeBody {
   struct ReadFailure: Error { let cause: URLError }
   static let bulkFrameBytes = 16_384
-  static let maximumReplayBytes: Int64 = 4 * 1024 * 1024
   var received: Int64 = 0
   var delivered: Int64 = 0
-  var prefix: SHA256?
+  var progressive: ProgressiveMP3?
 
   mutating func forward(
-    _ bytes: URLSession.AsyncBytes, plan: MediaBridgeResponse, replaying: Bool,
+    _ bytes: URLSession.AsyncBytes, plan: MediaBridgeResponse,
     deadline: MediaBridgeReadDeadline,
     deliver: (Data, Bool) async throws -> Void, note: (Int64, Int64, Bool) -> Void
   ) async throws {
-    let offset = replaying ? delivered : 0
-    let expected = replaying ? prefix?.finalize() : nil
-    var verification = SHA256()
     var iterator = bytes.makeAsyncIterator()
     var chunk = Data()
     var frameBytes = plan.ignoresTwoByteProbe ? 2 : Self.bulkFrameBytes
@@ -202,35 +201,21 @@ private struct MediaBridgeBody {
         chunk.append(byte)
         if chunk.count < frameBytes { continue }
       } else {
-        guard received >= offset, plan.bodyLength == nil || received == plan.bodyLength else {
+        guard plan.bodyLength == nil || received == plan.bodyLength else {
           throw ClientError.invalidResponse
         }
       }
       try Task.checkCancellation()
-      if !chunk.isEmpty {
-        if received <= offset {
-          verification.update(data: chunk)
-          if received == offset {
-            guard verification.finalize() == expected else {
-              throw MediaBridgeResponse.Rejection(status: plan.status, reason: .changedPrefix)
-            }
-            note(received, delivered, true)
-          }
-        } else {
-          note(received, delivered, false)
-          try await deliver(plan.frame(chunk), plan.bodyLength == received)
-          delivered = received
-          if !replaying && delivered <= Self.maximumReplayBytes {
-            prefix?.update(data: chunk)
-          } else {
-            prefix = nil
-          }
-          note(received, delivered, false)
-        }
-        chunk.removeAll(keepingCapacity: true)
-        frameBytes = Self.bulkFrameBytes
+      let accepted = try progressive?.consume(chunk, final: byte == nil) ?? chunk
+      note(received, delivered, progressive?.resumed == true)
+      if !accepted.isEmpty {
+        try await deliver(plan.frame(accepted), plan.bodyLength == received)
+        delivered += Int64(accepted.count)
+        note(received, delivered, false)
       }
       if byte == nil { return }
+      chunk.removeAll(keepingCapacity: true)
+      frameBytes = Self.bulkFrameBytes - (progressive?.buffered ?? 0)
     }
   }
 }
@@ -375,6 +360,7 @@ actor MediaHTTPBridge {
     let content: MediaBridgeResponse.Content
     let progressiveTranscode: Bool
     let diagnostic: DiagnosticContext?
+    var streamOwner: UUID?
     var requestOrdinal = 0
     var transfers: [UUID: Transfer] = [:]
   }
@@ -642,6 +628,14 @@ actor MediaHTTPBridge {
       job.deadline = nil
       job.header = Data()
       job.token = request.token
+      if source.streamOwner != nil, request.method == "GET" {
+        job.task = Task { [weak self] in
+          let gone = Data("HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+          try? await self?.send(gone, id: id, isFinal: true)
+          await self?.close(id)
+        }
+        return
+      }
       if let playlist = source.playlist, request.resource == "index.m3u8" {
         job.task = Task { [weak self] in
           await self?.serveManifest(playlist.manifest, id: id, head: request.method == "HEAD")
@@ -754,12 +748,18 @@ actor MediaHTTPBridge {
                 id, context: source.diagnostic, status: plan.status, bytes: 0,
                 error: PlaybackProblem.httpStatus(plan.status))
             }
-            try await deliver(plan.header, plan.noBody || plan.bodyLength == 0)
-            if source.progressiveTranscode, plan.lengthlessMP3, !plan.noBody,
-              request.range == nil || request.range == "bytes=0-"
-            {
-              body.prefix = SHA256()
+            if source.progressiveTranscode, !plan.noBody {
+              let authorized = self?.catalog.withLock { state in
+                guard let stream = state.sources[token], stream.streamOwner == nil else { return false }
+                if plan.lengthlessMP3, !plan.ignoresTwoByteProbe {
+                  state.sources[token]?.streamOwner = id
+                }
+                return true
+              }
+              guard authorized == true else { throw CancellationError() }
+              if plan.lengthlessMP3 { body.progressive = ProgressiveMP3() }
             }
+            try await deliver(plan.header, plan.noBody || plan.bodyLength == 0)
           } else {
             guard plan.status == 200 else { throw PlaybackProblem.httpStatus(plan.status) }
             guard plan.lengthlessMP3 else { throw ClientError.invalidResponse }
@@ -767,7 +767,7 @@ actor MediaHTTPBridge {
           if !plan.noBody {
             do {
               try await body.forward(
-                bytes, plan: plan, replaying: attempt == 1, deadline: read, deliver: deliver
+                bytes, plan: plan, deadline: read, deliver: deliver
               ) {
                 [weak self] received, delivered, verified in
                 self?.updateTransfer(id, token: token) {
@@ -778,8 +778,10 @@ actor MediaHTTPBridge {
                 }
               }
             } catch let failure as MediaBridgeBody.ReadFailure {
-              guard !read.finish(), attempt == 0, failure.cause.code == .networkConnectionLost,
-                body.prefix != nil, body.delivered > 0
+              let expired = read.finish()
+              guard attempt == 0, !Task.isCancelled,
+                expired || [.networkConnectionLost, .timedOut].contains(failure.cause.code),
+                body.progressive?.retry() == true
               else { throw failure.cause }
               transportRequest.setValue(nil, forHTTPHeaderField: "Range")
               self?.updateTransfer(id, token: token) { $0.evidence.recovery = .verifying }
@@ -798,12 +800,21 @@ actor MediaHTTPBridge {
         await self?.close(id)
       } catch {
         let error: any Error = deadline?.timedOut == true ? URLError(.timedOut) : error
+        let cancelled = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+        if body.progressive != nil {
+          self?.catalog.withLock { state in
+            if body.delivered == 0, state.sources[token]?.streamOwner == id {
+              state.sources[token]?.streamOwner = nil
+            } else if !cancelled, body.delivered > 2, state.sources[token]?.streamOwner == nil {
+              state.sources[token]?.streamOwner = id
+            }
+          }
+        }
         self?.updateTransfer(id, token: token) {
           if let status { $0.evidence.status = status }
           $0.evidence.received = body.received
           $0.evidence.delivered = body.delivered
-          $0.evidence.state = Task.isCancelled || error is CancellationError
-            || (error as? URLError)?.code == .cancelled ? .cancelled : .failed
+          $0.evidence.state = cancelled ? .cancelled : .failed
         }
         await self?.recordFailure(
           id, context: source.diagnostic, status: status, bytes: Int(clamping: body.received),

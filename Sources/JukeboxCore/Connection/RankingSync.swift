@@ -21,7 +21,10 @@ import Observation
       if oldValue.results != state.results { revision &+= 1 }
     }
   }
-  var needsRetry: Bool { state == .removing || state == .unavailable }
+  func needsRetry(for revision: UInt64) -> Bool {
+    if let acknowledged { return acknowledged.revision != revision }
+    return state == .removing || state == .unavailable
+  }
   private enum Consent {
     case off, sharing, pendingRemoval
   }
@@ -29,8 +32,9 @@ import Observation
   var enabled: Bool { consent == .sharing }
   private(set) var saving = false
   private(set) var storageError = false
-  @ObservationIgnored private var acknowledged: ListeningItems?
-  @ObservationIgnored private var lastExchange: ContinuousClock.Instant?
+  @ObservationIgnored private var acknowledged: (
+    items: ListeningItems, revision: UInt64, time: ContinuousClock.Instant
+  )?
   @ObservationIgnored private var generation = UUID()
 
   nonisolated static func vaultKey(_ account: String) -> String {
@@ -52,7 +56,6 @@ import Observation
 
   func resetExchange() {
     state = consent == .pendingRemoval ? .removing : .waiting
-    lastExchange = nil
   }
 
   func restore(_ pairing: DesktopPairing) async {
@@ -100,7 +103,7 @@ import Observation
   }
 
   func exchange(_ report: ListeningExchange, phone: ListeningDevice, player: PlayerStore,
-    pairing: DesktopPairing, client: DesktopClient) async {
+    pairing: DesktopPairing, client: DesktopClient, clock: () -> ContinuousClock.Instant) async {
     guard !storageError, !saving, !Task.isCancelled else { return }
     guard let granted = report.rankingsEnabled else { state = .unsupported; return }
     if consent == .off, report.rankingsShared != true {
@@ -116,15 +119,16 @@ import Observation
       return
     }
     let peers = Set(report.devices.map(\.id)).subtracting([phone.id])
-    if let lastExchange, let prior = state.results, report.rankingsShared == true,
-      Set(prior.devices.map(\.deviceId)) == peers, lastExchange.duration(to: .now) < .seconds(60) {
+    if let acknowledged, let prior = state.results, report.rankingsShared == true,
+      Set(prior.devices.map(\.deviceId)) == peers, acknowledged.time.duration(to: clock()) < .seconds(60) {
       return
     }
     let ticket = generation
     do {
+      let listeningRevision = player.listeningTimeRevision
       let local = enabled ? try await player.listeningItems() : nil
       guard !Task.isCancelled, ticket == generation, player.desktop?.pairing == pairing else { return }
-      let upload = await local?.changes(since: report.rankingsShared == true ? acknowledged : nil)
+      let upload = await local?.changes(since: report.rankingsShared == true ? acknowledged?.items : nil)
       guard !Task.isCancelled, ticket == generation, player.desktop?.pairing == pairing else { return }
       let result = try await client.rankings(upload, phone: phone, peers: peers, pairing: pairing)
       guard !Task.isCancelled, ticket == generation, player.desktop?.pairing == pairing else { return }
@@ -138,8 +142,7 @@ import Observation
       } else if !result.enabled {
         state = pairing.rankingsManagedByPhone == true ? .unavailable : .needsDesktop
       } else {
-        acknowledged = local
-        lastExchange = .now
+        acknowledged = local.map { ($0, listeningRevision, clock()) }
         if state.results != result { state = .shared(result) }
       }
     } catch {

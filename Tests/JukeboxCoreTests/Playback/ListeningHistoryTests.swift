@@ -173,6 +173,47 @@ import XCTest
     await store.logout()
   }
 
+  func testTimeAndRankingsCreditOnlyContinuousProgressWithinTheSource() async throws {
+    for native in [false, true] {
+      let (store, driver) = memoryPlayer()
+      await store.enterFixture(service: ControlledCatalog())
+      let selection = try await acceptedAlbumSelection(store)
+      store.playSelection(selection)
+      try await wait { store.playing }
+      let id = try XCTUnwrap(store.current?.id)
+      driver.onEvent?(.sourceDuration(id, native ? 320 : 304))
+      if native { driver.onEvent?(.timeline(id, duration: 304, seekableEnd: 304)) }
+      for position in [274, 284, 294, 303.75] { driver.onEvent?(.position(id, position)) }
+      let before = try await store.listeningItems(in: selection.origin.library)
+      XCTAssertEqual(before.items.reduce(0) { $0 + $1.listenedMs }, 29_750)
+      XCTAssertEqual(before.items.reduce(0) { $0 + $1.plays }, 0)
+      driver.onEvent?(.position(id, 307))
+      driver.onEvent?(.position(id, 309))
+      let time = try await store.listeningTime()
+      let after = try await store.listeningItems(in: selection.origin.library)
+      XCTAssertEqual(time.days.reduce(0) { $0 + $1.listenedMs }, 30_000)
+      XCTAssertEqual(after.items.reduce(0) { $0 + $1.listenedMs }, 30_000)
+      XCTAssertEqual(after.items.reduce(0) { $0 + $1.plays }, 1)
+      XCTAssertEqual(store.queue.position, 309)
+      XCTAssertEqual(store.current?.id, id)
+      await store.logout()
+    }
+  }
+
+  func testLibraryEstimateDoesNotLimitMeasuredListeningTime() async throws {
+    let (store, driver) = memoryPlayer()
+    await store.enterFixture(service: ControlledCatalog())
+    store.playSelection(try await acceptedAlbumSelection(store))
+    try await wait { store.playing }
+    let entry = try XCTUnwrap(store.current)
+    XCTAssertEqual(entry.track.duration, 18)
+    driver.onEvent?(.position(entry.id, 10))
+    driver.onEvent?(.position(entry.id, 20))
+    let time = try await store.listeningTime()
+    XCTAssertEqual(time.days.reduce(0) { $0 + $1.listenedMs }, 20_000)
+    await store.logout()
+  }
+
   func testRelaunchCannotCountAPreviouslyEarnedOccurrenceTwice() async throws {
     let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")

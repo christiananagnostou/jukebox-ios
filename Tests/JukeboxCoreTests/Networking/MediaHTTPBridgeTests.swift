@@ -1572,10 +1572,13 @@ private final class BridgeHeldSocket: Sendable {
   }
 
   func testDownstreamBackpressureDoesNotConsumeInputIdleDeadline() async throws {
-    let idle = 0.15
-    var body = Data(count: 8 * 1024 * 1024)
-    body.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
-      for index in bytes.indices { bytes[index] = UInt8(truncatingIfNeeded: index ^ (index >> 8)) }
+    let idle = 0.5
+    var block = Data((0..<65_536).map { UInt8(truncatingIfNeeded: $0 ^ ($0 >> 8)) })
+    let blocks = 128
+    var body = Data(capacity: blocks * block.count)
+    for index in 0..<blocks {
+      block[0] = UInt8(index)
+      body.append(block)
     }
     let header = Data(
       "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"

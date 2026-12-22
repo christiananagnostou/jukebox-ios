@@ -47,6 +47,7 @@ import Observation
   @ObservationIgnored private var listeningTask: Task<Void, Never>?
   @ObservationIgnored private var sentListeningRevision: UInt64?
   @ObservationIgnored private var lastSync: ContinuousClock.Instant?
+  private let listeningClock: () -> ContinuousClock.Instant
   private let vault: any TokenVault
   private let key: String
   let client: DesktopClient
@@ -80,9 +81,11 @@ import Observation
     storageKey(["jukebox-desktop-v1", account])
   }
 
-  init(account: String, vault: any TokenVault, transport: (any HTTPTransport)? = nil) {
+  init(account: String, vault: any TokenVault, transport: (any HTTPTransport)? = nil,
+    listeningClock: @escaping () -> ContinuousClock.Instant = { .now }) {
     key = Self.vaultKey(account)
     self.vault = vault
+    self.listeningClock = listeningClock
     rankingSync = RankingSync(vault: vault, account: account)
     client = DesktopClient(transport: transport ?? LiveHTTP(maximumBytes: DesktopClient.rankingLimit))
   }
@@ -235,9 +238,7 @@ import Observation
     if phase == .initial { return await restore(catalog: player.transferCatalog) }
     while pairing != nil && !Task.isCancelled {
       await refresh(player: player)
-      if sentListeningRevision != player.listeningTimeRevision || rankingSync.needsRetry {
-        syncListening(player, interval: .seconds(60))
-      }
+      syncPendingListening(player)
       do { try await Task.sleep(for: .seconds(feed == .offline ? 12 : 2)) }
       catch { return }
     }
@@ -264,12 +265,20 @@ import Observation
   }
 
   @discardableResult
+  func syncPendingListening(_ player: PlayerStore) -> Task<Void, Never>? {
+    let revision = player.listeningTimeRevision
+    guard sentListeningRevision != revision || rankingSync.needsRetry(for: revision) else { return nil }
+    return syncListening(player, interval: .seconds(60))
+  }
+
+  @discardableResult
   func syncListening(_ player: PlayerStore, interval: Duration = .seconds(10)) -> Task<Void, Never>? {
     guard let pairing, pairing.account != nil, player.desktop === self, !Task.isCancelled,
       feed != .offline, !rankingSync.saving else { return nil }
     if let listeningTask { return listeningTask }
-    if let lastSync, lastSync.duration(to: .now) < interval { return nil }
-    lastSync = .now
+    let now = listeningClock()
+    if let lastSync, lastSync.duration(to: now) < interval { return nil }
+    lastSync = now
     let task = Task {
       defer { if !Task.isCancelled { listeningTask = nil } }
       do {
@@ -282,7 +291,8 @@ import Observation
         lastListenedSync = .now
         let peers = exchange.devices.filter { $0.id != phone.id }
         if listening != .available(peers) { listening = .available(peers) }
-        await rankingSync.exchange(exchange, phone: phone, player: player, pairing: pairing, client: client)
+        await rankingSync.exchange(
+          exchange, phone: phone, player: player, pairing: pairing, client: client, clock: listeningClock)
       } catch {
         guard !Task.isCancelled, player.desktop === self, self.pairing == pairing else { return }
         sentListeningRevision = nil

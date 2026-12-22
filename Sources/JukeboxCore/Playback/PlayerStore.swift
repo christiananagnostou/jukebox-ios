@@ -2235,7 +2235,7 @@ struct PlaybackClock: Sendable {
       if case .seekCompleted = event {
         playbackReports?.observe(id, at: queue.position, seek: true)
       } else if playing {
-        if seekPresentation == nil { countListening(advance: queue.position - prior) }
+        if seekPresentation == nil { countListening(from: prior) }
         playbackReports?.observe(id, at: queue.position)
       }
       if pendingIntent?.target.id == id { pendingIntent = nil }
@@ -2350,12 +2350,14 @@ struct PlaybackClock: Sendable {
     guard !Task.isCancelled, storageLease == access.lease else { throw CancellationError() }
     return snapshot
   }
-  private func countListening(advance: Double) {
-    guard advance > 0, advance.isFinite, let entry = current, entry.track.kind == "Audio",
+  private func countListening(from prior: Double) {
+    guard let entry = current, entry.track.kind == "Audio",
       let library = entry.libraryID, let access = mediaStorage else { return }
     let now = clock.now()
-    listeningMeter.advance(advance, at: now, access: access, item: (library, entry.track.id))
-    guard case .counting = listeningProgress,
+    guard let advance = listeningMeter.advance(
+      from: prior, to: queue.position, duration: nativeDuration ?? sourceDuration,
+      at: now, access: access, item: (library, entry.track.id)),
+      case .counting = listeningProgress,
       let start = listeningProgress.advance(by: advance, duration: playbackDuration),
       let owner = libraryOwner(library: library) else { return }
     let play = ListeningHistory.Play(song: entry.track.id, album: entry.track.albumID, date: now)

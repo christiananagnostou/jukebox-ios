@@ -345,7 +345,49 @@ extension DesktopConnectionTests {
     XCTAssertEqual(restored.rankingSync.state, .unsupported)
   }
 
-  private func historyTransport(managed: Bool) throws -> ScriptedHTTP {
+  func testPausedListeningRetriesOnlyTheLastThrottledRankingRevision() async throws {
+    let start = ContinuousClock.now
+    var now = start
+    let transport = try historyTransport(managed: true, shared: true)
+    let link = LinkedDesktop(
+      account: "first", vault: MemoryVault(), transport: transport, listeningClock: { now })
+    let noon = ListeningDay.calendar.startOfDay(for: .now).addingTimeInterval(43_200)
+    let (player, driver) = memoryPlayer(clock: PlaybackClock(now: { noon }))
+    await player.enterFixture(service: ControlledCatalog(), desktop: link)
+    await player.browser?.loadLibraries()
+    await link.restore()
+    await link.pair(try invitation, catalog: FixtureCatalog(source: temporaryFixtureURL()), shareRankings: true)
+    await link.syncPendingListening(player)?.value
+    let track = MusicItem(id: String(repeating: "c", count: 32), title: "Dusk", artist: "North Window",
+      album: "Sunset", duration: 18, number: 1, kind: "Audio", imageID: nil, imageTag: nil)
+    player.playItems([track], library: "fixture-music")
+    try await wait { player.playing }
+    driver.onEvent?(.position(try XCTUnwrap(player.current?.id), 9))
+    player.pause()
+    now = start + .seconds(15)
+    await link.syncListening(player)?.value
+    let paths = await transport.requests.compactMap { $0.url?.lastPathComponent }
+    XCTAssertEqual(paths, ["pair", "sync", "rankings", "sync"])
+    now = start + .seconds(74)
+    XCTAssertNil(link.syncPendingListening(player))
+    now = start + .seconds(75)
+    await link.syncPendingListening(player)?.value
+    let sent = await transport.requests.filter { $0.url?.lastPathComponent == "rankings" }
+    XCTAssertEqual(sent.count, 2)
+    let body = try XCTUnwrap(sent.last?.httpBody)
+    let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    let items = try XCTUnwrap(object["items"] as? [[String: Any]])
+    XCTAssertEqual(items.first?["itemId"] as? String, track.id)
+    XCTAssertEqual(items.first?["listenedMs"] as? Int, 9_000)
+    XCTAssertEqual(items.first?["plays"] as? Int, 1)
+    now = start + .seconds(135)
+    XCTAssertNil(link.syncPendingListening(player))
+    await link.shareRankings(false, player: player)
+    now = start + .seconds(195)
+    XCTAssertNil(link.syncPendingListening(player))
+  }
+
+  private func historyTransport(managed: Bool, shared: Bool = false) throws -> ScriptedHTTP {
     var fields = try XCTUnwrap(fixture()["pairResponse"] as? [String: Any])
     if managed { fields["rankingsManagedByPhone"] = true }
     let paired = try HTTPReply(data: JSONSerialization.data(withJSONObject: fields), status: 200)
@@ -367,7 +409,7 @@ extension DesktopConnectionTests {
       var report: [String: Any] = ["devices": [
         ["deviceId": id, "name": "Mac", "kind": "desktop", "days": []],
         ["deviceId": phone, "name": "iPhone", "kind": "phone", "days": []]],
-        "rankingsEnabled": true, "rankingsShared": false]
+        "rankingsEnabled": true, "rankingsShared": shared]
       if managed { report["rankingsManagedByPhone"] = true }
       return response(report)
     }
@@ -420,7 +462,7 @@ extension DesktopConnectionTests {
     await transport.release(error: URLError(.timedOut))
     await purge.value
     XCTAssertFalse(link.rankingSync.enabled)
-    XCTAssertTrue(link.rankingSync.needsRetry)
+    XCTAssertTrue(link.rankingSync.needsRetry(for: player.listeningTimeRevision))
     XCTAssertNil(link.rankingSync.state.results)
     link.retire()
     let retry = LinkedDesktop(account: "first", vault: vault, transport: transport)
@@ -436,7 +478,7 @@ extension DesktopConnectionTests {
     XCTAssertEqual(removal["enabled"] as? Bool, false)
     XCTAssertEqual((removal["items"] as? [Any])?.count, 0)
     XCTAssertEqual(retry.rankingSync.state, .off)
-    XCTAssertFalse(retry.rankingSync.needsRetry)
+    XCTAssertFalse(retry.rankingSync.needsRetry(for: relaunched.listeningTimeRevision))
     let cleared = await vault.read(account: RankingSync.vaultKey("first"))
     XCTAssertNil(cleared)
     await retry.disconnect()

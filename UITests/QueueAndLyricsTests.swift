@@ -21,6 +21,7 @@ extension JukeboxUITests {
     playAlbum.tap()
     let mini = app.buttons["Open now playing"]
     XCTAssertTrue(mini.waitForExistence(timeout: 8))
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
     XCTAssertGreaterThanOrEqual(app.buttons["mini-toggle"].frame.height, 44)
     capture("mini-player-ready", app: app)
     mini.tap()
@@ -30,12 +31,14 @@ extension JukeboxUITests {
     capture("player-playing", app: app)
     pause.tap()
     XCTAssertEqual(pause.label, "Play")
+    let title = app.buttons["player-open-album"].label
+    let paused = try XCTUnwrap(["First light", "A place to return", "Slow current", "Still here"]
+      .first { title == "Open album for " + $0 })
     capture("player-paused", app: app)
     app.buttons["player-queue"].tap()
     XCTAssertTrue(app.staticTexts["A place to return"].waitForExistence(timeout: 5))
-    let current = app.buttons.matching(
-      NSPredicate(format: "label CONTAINS %@", "First light")
-    ).firstMatch
+    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    let current = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", paused)).firstMatch
     XCTAssertEqual(current.value as? String, "Paused")
     XCTAssertGreaterThanOrEqual(current.frame.height, 44)
     XCTAssertTrue(current.label.contains("Duration: 0:18"))

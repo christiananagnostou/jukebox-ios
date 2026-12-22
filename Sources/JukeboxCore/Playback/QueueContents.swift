@@ -7,7 +7,7 @@ struct QueueContents: Sendable {
   let duration: Double?
   private let account: UUID?
   private let tracks: [String: Int]
-  private let playlistID: String?
+  let playlistID: String?
 
   init(_ queue: QueueState = QueueState(), account: UUID? = nil) {
     id = queue.membershipRevision

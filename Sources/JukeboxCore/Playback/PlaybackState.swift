@@ -18,10 +18,12 @@ enum PlaybackPreparation {
     let origin: PlaybackOrigin
     let albumID: String
     let diagnostic: DiagnosticContext?
+    var pair: AlbumPair? = nil
   }
 
   case idle
   case album(AlbumRequest, Task<Void, Never>)
+  case introduction(Task<Void, Never>)
   case source(Task<Void, Never>, deadline: Task<Void, Never>)
   case nativeStart(Task<Void, Never>)
 
@@ -31,7 +33,7 @@ enum PlaybackPreparation {
   var task: Task<Void, Never>? {
     switch self {
     case .idle: nil
-    case .album(_, let task), .source(let task, _), .nativeStart(let task): task
+    case .album(_, let task), .source(let task, _), .nativeStart(let task), .introduction(let task): task
     }
   }
   mutating func handOffToNative() -> Bool {

@@ -186,7 +186,6 @@ extension JukeboxUITests {
     let tabs = app.tabBars.firstMatch
     XCTAssertTrue(tabs.buttons["Home"].waitForExistence(timeout: 8))
     let media = app.buttons["media-picker"]
-    let library = app.buttons["music-library-picker"]
     let account = app.buttons["Accounts"]
     let customize = app.buttons["home-customize"]
     for destination in ["Home", "Search", "Library"] {
@@ -208,19 +207,17 @@ extension JukeboxUITests {
         return (frame, hittable)
       }
       let picker = checkedControl(media)
-      let source = checkedControl(library)
       let profile = checkedControl(account)
       XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
-      XCTAssertEqual(app.buttons.matching(identifier: "music-library-picker").count, 1)
+      XCTAssertEqual(app.buttons.matching(identifier: "music-library-picker").count, 0)
       XCTAssertLessThanOrEqual(picker.frame.minX - window.minX, 24)
       XCTAssertLessThanOrEqual(window.maxX - profile.frame.maxX, 24)
-      XCTAssertLessThan(picker.frame.maxX, source.frame.minX)
-      XCTAssertLessThanOrEqual(source.frame.maxX, profile.frame.minX + 2)
-      XCTAssertEqual(source.frame.midY, profile.frame.midY, accuracy: 2)
+      XCTAssertLessThanOrEqual(picker.frame.maxX, profile.frame.minX + 2)
+      XCTAssertEqual(picker.frame.midY, profile.frame.midY, accuracy: 2)
       if destination == "Home" {
         XCTAssertTrue(customize.isHittable)
         let frame = customize.frame
-        XCTAssertLessThanOrEqual(frame.maxX, source.frame.minX + 2)
+        XCTAssertLessThanOrEqual(frame.maxX, profile.frame.minX + 2)
         XCTAssertEqual(frame.midY, profile.frame.midY, accuracy: 2)
       } else {
         XCTAssertFalse(customize.exists)
@@ -228,9 +225,8 @@ extension JukeboxUITests {
       let bounds: [String: Any] = [
         "destination": destination, "appWidth": window.width,
         "mediaX": picker.frame.minX, "mediaWidth": picker.frame.width,
-        "libraryX": source.frame.minX, "libraryWidth": source.frame.width,
         "accountX": profile.frame.minX, "accountWidth": profile.frame.width,
-        "mediaHittable": picker.hittable, "libraryHittable": source.hittable,
+        "mediaHittable": picker.hittable,
         "accountHittable": profile.hittable,
       ]
       let data = try JSONSerialization.data(withJSONObject: bounds, options: [.sortedKeys])
@@ -245,7 +241,7 @@ extension JukeboxUITests {
       XCTAssertFalse(app.buttons["Search music"].exists)
       selectedMusic.tap()
       XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
-      library.tap()
+      openMusicLibraries(app)
       let selectedLibrary = app.buttons["Music"]
       XCTAssertTrue(selectedLibrary.waitForExistence(timeout: 3))
       XCTAssertTrue(selectedLibrary.isSelected)
@@ -262,7 +258,7 @@ extension JukeboxUITests {
         let field = app.textFields["global-search-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         let query = "header-fixture-no-match"
-        let root = library.value as? String
+        let root = media.value as? String
         field.tap()
         field.typeText(query)
         let empty = app.staticTexts["No matches"]
@@ -271,17 +267,17 @@ extension JukeboxUITests {
         XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
         selectedMusic.tap()
         XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
-        library.tap()
+        openMusicLibraries(app)
         XCTAssertTrue(selectedLibrary.waitForExistence(timeout: 3))
         selectedLibrary.tap()
         XCTAssertTrue(selectedLibrary.waitForNonExistence(timeout: 3))
         XCTAssertEqual(field.value as? String, query)
-        XCTAssertEqual(library.value as? String, root)
+        XCTAssertEqual(media.value as? String, root)
         if !searchKeyboard(app).exists { field.tap() }
         tapVisibleSearchGap(app, anchor: empty)
         assertSearchKeyboardDismissed(app)
         XCTAssertEqual(field.value as? String, query)
-        XCTAssertEqual(library.value as? String, root)
+        XCTAssertEqual(media.value as? String, root)
       }
     }
   }

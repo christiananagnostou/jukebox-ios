@@ -214,7 +214,7 @@ struct HomeArtworkWash: View {
     for section in sections {
       let item: MusicItem?
       switch section {
-      case .listening: continue
+      case .listening, .forYou, .standalone: continue
       case .recent: item = browser.recentAlbums.first
       case .playlists: item = browser.playlistIndex.items?.first?.artworkItem
       case .genres: item = browser.homeGenres.items.first?.covers.first
@@ -260,11 +260,12 @@ struct HomeShelfHeading: View {
   var body: some View {
     HStack(spacing: AppSpacing.compact) {
       Button(action: action) {
-        ShelfTitle(title: section.title)
+        ShelfTitle(title: section.title, destination: "Library")
       }
       .buttonStyle(.plain).disabled(!enabled)
       .contextMenu { refreshButton }
       .accessibilityLabel(section == .favorites ? "View all favorites" : section.title)
+      .accessibilityHint("Opens Library")
       .accessibilityIdentifier("home-heading-" + section.rawValue)
       .accessibilityValue(loading ? "Loading" : "")
       .accessibilityActions { refreshButton }

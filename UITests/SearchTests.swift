@@ -409,8 +409,8 @@ extension JukeboxUITests {
     XCTAssertFalse(app.textFields["global-search-field"].exists)
     let search = app.textFields["global-search-field"].firstMatch
     XCTAssertEqual(
-      app.descendants(matching: .any).matching(identifier: "music-library-picker").count, 1)
-    let library = app.buttons["music-library-picker"]
+      app.descendants(matching: .any).matching(identifier: "media-picker").count, 1)
+    let library = app.buttons["media-picker"]
     XCTAssertGreaterThanOrEqual(library.frame.height, 44)
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(library.value as? String == "Live recordings")
@@ -532,10 +532,9 @@ extension JukeboxUITests {
     tabs.buttons["Search"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     let media = app.buttons["media-picker"]
-    let library = app.buttons["music-library-picker"]
     let account = app.buttons["Accounts"]
-    let headerLibrary = try XCTUnwrap(library.value as? String)
-    let headerControls = [media, library, account]
+    let headerLibrary = try XCTUnwrap(media.value as? String)
+    let headerControls = [media, account]
     for control in headerControls {
       XCTAssertTrue(control.isHittable, "The existing controls remain exposed, not in overflow")
       XCTAssertGreaterThanOrEqual(control.frame.width + 1e-6, 44)
@@ -549,17 +548,17 @@ extension JukeboxUITests {
       withAttributes: [.font: UIFont.systemFont(ofSize: titleFont.pointSize, weight: .semibold)]
     ).width
     XCTAssertGreaterThanOrEqual(media.frame.width + 1e-6, titleWidth + 6)
-    XCTAssertEqual(library.frame.midY, account.frame.midY, accuracy: 2)
-    XCTAssertLessThanOrEqual(library.frame.maxX, account.frame.minX + 2)
+    XCTAssertEqual(media.frame.midY, account.frame.midY, accuracy: 2)
+    XCTAssertLessThanOrEqual(media.frame.maxX, account.frame.minX + 2)
     XCTAssertLessThanOrEqual(
       media.frame.minX - app.frame.minX, 24, "The media title stays at the leading edge")
     XCTAssertLessThanOrEqual(
-      app.frame.maxX - account.frame.maxX, 24, "Library/account stay at the trailing edge")
+      app.frame.maxX - account.frame.maxX, 24, "Settings stays at the trailing edge")
     let headerFrames = headerControls.map(\.frame)
     let gapTop = try XCTUnwrap(headerFrames.map(\.minY).max())
     let gapBottom = try XCTUnwrap(headerFrames.map(\.maxY).min())
     let headerGap = CGRect(
-      x: media.frame.maxX, y: gapTop, width: library.frame.minX - media.frame.maxX,
+      x: media.frame.maxX, y: gapTop, width: account.frame.minX - media.frame.maxX,
       height: gapBottom - gapTop)
     let headerPoint = try XCTUnwrap(
       headerGap.minX.isFinite && headerGap.minY.isFinite && headerGap.width.isFinite
@@ -575,7 +574,7 @@ extension JukeboxUITests {
     ).tap()
     assertSearchKeyboardDismissed(app)
     XCTAssertEqual(field.value as? String, "North Window")
-    XCTAssertEqual(library.value as? String, headerLibrary)
+    XCTAssertEqual(media.value as? String, headerLibrary)
     XCTAssertTrue(tabs.buttons["Search"].isHittable)
     tabs.buttons["Search"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
@@ -628,7 +627,7 @@ extension JukeboxUITests {
     field.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     let menu = app.buttons["Actions for First light"].firstMatch
-    let menuSearchLibrary = try XCTUnwrap(app.buttons["music-library-picker"].value as? String)
+    let menuSearchLibrary = try XCTUnwrap(app.buttons["media-picker"].value as? String)
     menu.tap()
     XCTAssertTrue(
       app.buttons["Go to album"].waitForExistence(timeout: 3), "The first tap opens the menu")
@@ -639,7 +638,7 @@ extension JukeboxUITests {
     XCTAssertTrue(field.isHittable)
     XCTAssertEqual(field.value as? String, "First light")
     XCTAssertTrue(app.buttons["search-filter-Songs"].isSelected)
-    XCTAssertEqual(app.buttons["music-library-picker"].value as? String, menuSearchLibrary)
+    XCTAssertEqual(app.buttons["media-picker"].value as? String, menuSearchLibrary)
     assertSearchKeyboardDismissed(app)
     clear.tap()
     app.buttons["search-filter-All"].tap()
@@ -772,7 +771,7 @@ extension JukeboxUITests {
     assertSearchKeyboardDismissed(app)
     XCTAssertEqual(field.value as? String, "Marchand")
     XCTAssertTrue(app.buttons["search-filter-Songs"].isSelected)
-    XCTAssertTrue(app.buttons["music-library-picker"].value as? String == "Live recordings")
+    XCTAssertTrue(app.buttons["media-picker"].value as? String == "Live recordings")
     let retained = collection.buttons[anchor]
     XCTAssertTrue(retained.waitForExistence(timeout: 3))
     XCTAssertTrue(retained.isHittable)
@@ -802,7 +801,7 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertEqual(field.value as? String, "Marchand")
     XCTAssertTrue(app.buttons["search-filter-Songs"].isSelected)
-    XCTAssertTrue(app.buttons["music-library-picker"].value as? String == "Live recordings")
+    XCTAssertTrue(app.buttons["media-picker"].value as? String == "Live recordings")
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
     assertSearchKeyboardDismissed(app)
     capture("search-center-tab-after-back", app: app, screen: true)
@@ -872,7 +871,7 @@ extension JukeboxUITests {
     let aOnly = "Open A field guide to distant weather"
     XCTAssertFalse(app.buttons[aOnly].exists, "This album must be absent from accepted root B")
     selectMusicLibrary("Music", in: app)
-    XCTAssertTrue(app.buttons["music-library-picker"].value as? String == "Music")
+    XCTAssertTrue(app.buttons["media-picker"].value as? String == "Music")
     let openAlbum = app.buttons[aOnly].firstMatch
     XCTAssertTrue(openAlbum.waitForExistence(timeout: 6))
     capture("search-artist-child-root-a", app: app, screen: true)
@@ -900,7 +899,7 @@ extension JukeboxUITests {
     capture("search-center-empty-tabs", app: app, screen: true)
     app.tabBars.buttons["Home"].tap()
     XCTAssertTrue(
-      app.buttons["music-library-picker"].value as? String == "Music",
+      app.buttons["media-picker"].value as? String == "Music",
       "Back preserves the independent main root")
   }
   @MainActor func testSearchDarkLargeFocusAndOrigin() throws {

@@ -22,6 +22,7 @@ struct DashboardView: View {
   let browser: MusicBrowser
   let canvas: CGRect
   let positions: HomeScrollPositions
+  let feed: DiscoveryFeed
   let isCurrent: () -> Bool
   let open: (MusicItem, Namespace.ID?) -> Void
   let openPlaylist: (MusicPlaylist) -> Void
@@ -66,12 +67,13 @@ struct DashboardView: View {
           }
           if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
             ForEach(sections) { section in
-              if section == .listening {
+              switch section {
+              case .forYou, .standalone: recommendations(section, current: current)
+              case .listening:
                 HomeListening(store: store, ready: browser.authorizedLibrary != nil) {
                   if current() { openDiscovery(.listening) }
                 }
-              } else {
-                shelf(section, current: current)
+              default: shelf(section, current: current)
               }
             }
             if sections.isEmpty && browser.authorizedLibrary != nil {
@@ -96,6 +98,7 @@ struct DashboardView: View {
         guard current() else { return }
         positions.permitsColdReveal = false
         browser.loadDashboard(force: true)
+        feed.reload()
         if sections.contains(.recent) { await store.loadRecentAlbums() }
         if sections.contains(.playlists), current() {
           await browser.loadPlaylistIndex(scope: owner, refresh: true)
@@ -106,6 +109,36 @@ struct DashboardView: View {
     .onDisappear { positions.permitsColdReveal = false }
     .onChange(of: sections) { positions.permitsColdReveal = false }
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+  }
+
+  @ViewBuilder private func recommendations(_ section: HomeSection, current: @escaping () -> Bool) -> some View {
+    switch feed.content {
+    case .loading:
+      if section == .forYou { DiscoveryLoading(home: true) }
+      else { DiscoveryShelfSkeleton(anchor: .standalone) }
+    case .failed:
+      if section == .forYou || browser.homeLayout.hidden.contains(.forYou) {
+        RetryNotice(message: "Recommendations couldn’t load.") { feed.reload() }.pagePadding()
+      }
+    case .ready(let music):
+      let parts = DiscoverySections(
+        store: store, browser: browser, picks: feed.picks,
+        recommendations: music.recommendations, isCurrent: current, open: open,
+        show: { anchor in
+          if current() { openDiscovery(.music(anchor)) }
+        })
+      if section == .forYou {
+        VStack(alignment: .leading, spacing: AppSpacing.block) {
+          parts.hero
+          NextAlbumCard(store: store, browser: browser, recommendations: music.recommendations,
+            isCurrent: current, open: open)
+          parts.gems
+          parts.rediscover
+        }
+      } else {
+        parts.standalone
+      }
+    }
   }
 
   private var origin: PlaybackOrigin? { store.playbackOrigin(library: browser.authorizedLibrary) }
@@ -130,7 +163,7 @@ struct DashboardView: View {
       } contents: {
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           switch section {
-          case .listening: EmptyView()
+          case .listening, .forYou, .standalone: EmptyView()
           case .recent: recentlyPlayed(current: current)
           case .playlists: playlists(current: current)
           case .genres: genres(current: current)
@@ -176,7 +209,7 @@ struct DashboardView: View {
   private func presentation(_ section: HomeSection) -> Presentation {
     guard browser.authorizedLibrary != nil else { return .loading }
     switch section {
-    case .listening: return .message
+    case .listening, .forYou, .standalone: return .message
     case .recent:
       if !browser.recentAlbums.isEmpty { return .ready(nil) }
       return browser.recentPhase.placeholderCount == nil ? .message : .loading
@@ -231,8 +264,9 @@ struct DashboardView: View {
 
   private func media(_ shelf: CatalogShelf, current: @escaping () -> Bool) -> some View {
     let state = browser.shelves[shelf] ?? HomeShelfState()
+    let items = shelf == .favorites ? FavoriteShelf.featured(state.items, day: feed.day) : state.items
     return rail(
-      section: shelf.section, items: state.items, error: state.error,
+      section: shelf.section, items: items, error: state.error,
       empty: shelf == .favorites
         ? "Songs and albums you favorite in Jellyfin appear here."
         : "There’s no music in this shelf yet.",
@@ -310,24 +344,17 @@ struct DashboardView: View {
     if let error, items.isEmpty {
       RetryNotice(message: error) { if current() { refresh(section, scope: owner) } }.pagePadding()
     }
-    if !items.isEmpty || section == .discover {
+    if !items.isEmpty {
       let canPage = section == .favorites && error == nil && browser.shelves[.favorites]?.loading == false
       let nextOffset = canPage ? browser.nextFavoriteOffset : nil
       CardShelf {
-        if section == .discover {
-          HomeTile(title: "For you", subtitle: "Daily mix & discovery", actionLabel: "For you") {
-            if current() { openDiscovery(.music) }
-          } artwork: {
-            MixArtwork()
-          }
-          .frame(width: AppSize.musicShelfItem, alignment: .leading)
-          .accessibilityIdentifier("music-discovery")
-        }
         ForEach(items) { item in
           let next = item.id == items.last?.id ? nextOffset : nil
           card(item).frame(width: AppSize.musicShelfItem, alignment: .leading)
             .onChange(of: next, initial: true) {
-              if next != nil, current() { browser.moreFavorites(after: item.id) }
+              if next != nil, current(), let tail = browser.shelves[.favorites]?.items.last {
+                browser.moreFavorites(after: tail.id)
+              }
             }
         }
       }

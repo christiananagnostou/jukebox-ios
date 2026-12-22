@@ -360,6 +360,7 @@
       .environment(\.layoutDirection, .rightToLeft)
   }
   private struct QueuePreview: View {
+    @State private var feed = DiscoveryFeed()
     private let storage: LibraryStorage
     enum Screen {
       case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
@@ -412,7 +413,8 @@
                       openCollection: { _, _ in }, search: { _, _ in })
                   } else {
                     DiscoveryView(store: store, browser: browser, scope: browser.scope,
-                      isCurrent: { true }, open: { _, _ in }, find: { _, _ in })
+                      isCurrent: { true }, open: { _, _ in }, find: { _, _ in }, feed: feed)
+                      .modifier(DiscoverySource(feed: feed, store: store, browser: browser))
                       .defaultScrollAnchor(.bottom, for: .initialOffset)
                   }
                 }

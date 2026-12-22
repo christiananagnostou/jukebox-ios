@@ -139,9 +139,8 @@ extension JukeboxUITests {
     XCTAssertLessThan(tabs.buttons["Home"].frame.midX, tabs.buttons["Search"].frame.midX)
     XCTAssertLessThan(tabs.buttons["Search"].frame.midX, tabs.buttons["Library"].frame.midX)
     let media = app.buttons["media-picker"]
-    let library = app.buttons["music-library-picker"]
     let account = app.buttons["Accounts"]
-    for control in [media, library, account] {
+    for control in [media, account] {
       XCTAssertTrue(control.isHittable)
       XCTAssertGreaterThanOrEqual(control.frame.height + 1e-9, 44)
     }
@@ -156,18 +155,14 @@ extension JukeboxUITests {
       "The selector must fit the rendered Music label and spacing, not just its AX value")
     capture("library-hub-visible-title", app: app)
     XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
-    XCTAssertEqual(app.buttons.matching(identifier: "music-library-picker").count, 1)
-    XCTAssertEqual(library.frame.midY, account.frame.midY, accuracy: 2)
-    XCTAssertLessThanOrEqual(library.frame.maxX, account.frame.minX + 2)
+    XCTAssertEqual(app.buttons.matching(identifier: "music-library-picker").count, 0)
+    XCTAssertEqual(media.frame.midY, account.frame.midY, accuracy: 2)
+    XCTAssertLessThanOrEqual(media.frame.maxX, account.frame.minX + 2)
     XCTAssertLessThanOrEqual(
       media.frame.minX - app.frame.minX, 24, "The media title stays at the leading edge")
     XCTAssertLessThanOrEqual(
-      app.frame.maxX - account.frame.maxX, 24, "Library/account stay at the trailing edge")
-    XCTAssertEqual(
-      app.buttons.matching(
-        NSPredicate(
-          format: "label == %@ AND identifier != %@", "Music library", "music-library-picker")
-      ).count, 0)
+      app.frame.maxX - account.frame.maxX, 24, "Settings stays at the trailing edge")
+    XCTAssertFalse(app.buttons["Music library"].exists)
     media.tap()
     let selectedMusic = app.buttons["Music"]
     XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
@@ -178,7 +173,7 @@ extension JukeboxUITests {
     }
     selectedMusic.tap()
     XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
-    library.tap()
+    openMusicLibraries(app)
     XCTAssertTrue(app.buttons["Music"].waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["Music"].isSelected)
     XCTAssertFalse(app.buttons["Done"].exists)
@@ -198,7 +193,7 @@ extension JukeboxUITests {
     let field = app.textFields["global-search-field"].firstMatch
     field.typeText("Mira Sol")
     XCTAssertFalse(app.buttons["search-done"].exists)
-    let searchLibraryBeforeMenu = try XCTUnwrap(library.value as? String)
+    let searchLibraryBeforeMenu = try XCTUnwrap(media.value as? String)
     media.tap()
     XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
     XCTAssertTrue(selectedMusic.isSelected)
@@ -208,16 +203,16 @@ extension JukeboxUITests {
     XCTAssertTrue(field.waitForExistence(timeout: 3))
     XCTAssertTrue(field.isHittable)
     XCTAssertEqual(field.value as? String, "Mira Sol")
-    XCTAssertEqual(library.value as? String, searchLibraryBeforeMenu)
+    XCTAssertEqual(media.value as? String, searchLibraryBeforeMenu)
     selectMusicLibrary("Music", in: app)
     XCTAssertEqual(field.value as? String, "Mira Sol")
     dismissSearchKeyboard(app)
     XCTAssertTrue(tabs.buttons["Library"].isHittable)
     tabs.buttons["Library"].tap()
     XCTAssertTrue(tabs.buttons["Library"].isSelected)
-    XCTAssertEqual(library.value as? String, "Live recordings")
+    XCTAssertEqual(media.value as? String, "Live recordings")
     tabs.buttons["Search"].tap()
-    XCTAssertEqual(library.value as? String, "Music")
+    XCTAssertEqual(media.value as? String, "Music")
     XCTAssertEqual(field.value as? String, "Mira Sol")
     assertSearchKeyboardDismissed(app)
     capture("library-hub-header-menus", app: app)
@@ -229,9 +224,9 @@ extension JukeboxUITests {
     let heading = app.buttons["home-heading-discover"]
     let defaultHeadingHeight = heading.frame.height
     XCTAssertEqual(defaultHeadingHeight, 44, accuracy: 1)
-    let library = app.buttons["music-library-picker"]
+    let library = app.buttons["media-picker"]
     XCTAssertTrue(
-      app.descendants(matching: .any).matching(identifier: "music-library-picker").firstMatch.exists
+      app.descendants(matching: .any).matching(identifier: "media-picker").firstMatch.exists
     )
     XCTAssertTrue(library.value as? String == "Music")
     XCTAssertGreaterThanOrEqual(library.frame.height, 44)
@@ -284,7 +279,11 @@ extension JukeboxUITests {
     app.launchArguments = ["--fixture", "--muted", "--single-library"]
     app.launch()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    XCTAssertTrue(app.buttons["music-library-picker"].exists)
+    XCTAssertFalse(app.buttons["music-library-picker"].exists)
+    library.tap()
+    XCTAssertTrue(app.buttons["Movies"].waitForExistence(timeout: 3))
+    XCTAssertFalse(app.buttons["Music library"].exists)
+    app.buttons["Music"].tap()
     capture("home-single-root", app: app)
     app.terminate()
     app.launchArguments = [
@@ -423,7 +422,7 @@ extension JukeboxUITests {
     music.tap()
     XCTAssertTrue(app.buttons["music-category-Songs"].isSelected)
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "Grid")
-    XCTAssertEqual(app.buttons["music-library-picker"].value as? String, "Music")
+    XCTAssertEqual(app.buttons["media-picker"].value as? String, "Music")
     XCTAssertEqual(app.staticTexts["mini-title"].label, playing)
     XCTAssertEqual(mini.label, "Play")
     app.terminate()
@@ -439,7 +438,7 @@ extension JukeboxUITests {
     heart.tap()
     XCTAssertFalse(heart.isSelected)
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["music-library-picker"].exists)
+    XCTAssertTrue(app.buttons["media-picker"].exists)
     let categoryStrip = app.descendants(matching: .any).matching(identifier: "music-category-tabs")
       .firstMatch
     XCTAssertTrue(categoryStrip.isHittable)

@@ -216,11 +216,19 @@ final class JukeboxUITests: XCTestCase {
     app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
     app.buttons["close-player"].tap()
   }
-  @MainActor func selectMusicLibrary(_ title: String, in app: XCUIApplication) {
-    let picker = app.buttons["music-library-picker"]
+  @MainActor func openMusicLibraries(_ app: XCUIApplication) {
+    let picker = app.buttons["media-picker"]
     XCTAssertTrue(picker.waitForExistence(timeout: 3))
     XCTAssertGreaterThanOrEqual(picker.frame.height, 44)
     picker.tap()
+    let sources = app.buttons["Music library"]
+    XCTAssertTrue(sources.waitForExistence(timeout: 3))
+    sources.tap()
+    XCTAssertTrue(app.buttons["Live recordings"].waitForExistence(timeout: 3))
+  }
+
+  @MainActor func selectMusicLibrary(_ title: String, in app: XCUIApplication) {
+    openMusicLibraries(app)
     let option = app.buttons[title]
     XCTAssertTrue(option.waitForExistence(timeout: 3))
     option.tap()

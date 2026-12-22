@@ -1,0 +1,333 @@
+import SwiftUI
+
+#if DEBUG
+  #Preview("Album discovery — Music Home") {
+    DiscoveryPreview(home: true).preferredColorScheme(.dark)
+  }
+  #Preview("Album discovery — For You, narrow") {
+    DiscoveryPreview().frame(maxWidth: 320)
+  }
+  #Preview("Album discovery — For You, large RTL") {
+    DiscoveryPreview()
+      .environment(\.dynamicTypeSize, .accessibility1)
+      .environment(\.layoutDirection, .rightToLeft)
+  }
+#endif
+
+enum DiscoveryAnchor: String, Hashable {
+  case top, gems, rediscover, standalone
+
+  fileprivate var title: String {
+    switch self {
+    case .top: "For You"
+    case .gems: "Hidden gems"
+    case .rediscover: "Rediscover"
+    case .standalone: "Songs on their own"
+    }
+  }
+
+  fileprivate var detail: String {
+    switch self {
+    case .top: ""
+    case .gems: "Records you’ve barely played."
+    case .rediscover: "Records you haven’t heard in at least a month."
+    case .standalone: "Individual songs and tracks from partial albums."
+    }
+  }
+}
+
+@MainActor @Observable final class DiscoveryPicks {
+  var topic = DiscoveryTopic.time
+  private(set) var turns: [DiscoveryTopic: Int] = [:]
+
+  func shuffle(_ topic: DiscoveryTopic) {
+    turns[topic, default: 0] += 1
+  }
+
+  func feature(in recommendations: AlbumRecommendations, for topic: DiscoveryTopic) -> AlbumFeature? {
+    recommendations.feature(topic, turn: turns[topic, default: 0])
+  }
+}
+
+@MainActor struct DiscoverySections {
+  let store: PlayerStore
+  let browser: MusicBrowser
+  let picks: DiscoveryPicks
+  let recommendations: AlbumRecommendations
+  let isCurrent: () -> Bool
+  let open: (MusicItem, Namespace.ID?) -> Void
+  let show: ((DiscoveryAnchor) -> Void)?
+  let origin: PlaybackOrigin?
+  private let gemAlbums: [MusicItem]
+  private let pastAlbums: [MusicItem]
+  private let relatedAlbums: [MusicItem]
+
+  init(
+    store: PlayerStore, browser: MusicBrowser, picks: DiscoveryPicks,
+    recommendations: AlbumRecommendations, isCurrent: @escaping () -> Bool,
+    open: @escaping (MusicItem, Namespace.ID?) -> Void, show: ((DiscoveryAnchor) -> Void)? = nil
+  ) {
+    self.store = store
+    self.browser = browser
+    self.picks = picks
+    self.recommendations = recommendations
+    self.isCurrent = isCurrent
+    self.open = open
+    self.show = show
+    let origin = store.playbackOrigin(library: browser.authorizedLibrary)
+    self.origin = origin
+    let feature = picks.feature(in: recommendations, for: picks.topic) ?? recommendations.feature(.time)
+    var used = Set((feature?.albums ?? []).map(\.id))
+    if let current = store.outputEntry?.track.albumID { used.insert(current) }
+    if let next = store.albumBoundary(origin: origin, recommendations: recommendations)?.queued {
+      used.insert(next.id)
+    }
+    gemAlbums = Self.records(recommendations.gems, count: show == nil ? 6 : 3, avoiding: used)
+    pastAlbums = Self.records(recommendations.rediscover, count: show == nil ? 2 : 1, avoiding: used)
+    used.formUnion(gemAlbums.map(\.id))
+    used.formUnion(pastAlbums.map(\.id))
+    relatedAlbums = show == nil ? Self.records(recommendations.similar, count: 3, avoiding: used) : []
+  }
+
+  private static func records(_ source: [MusicItem], count: Int, avoiding used: Set<String>) -> [MusicItem] {
+    var fresh: [MusicItem] = []
+    var fallback: [MusicItem] = []
+    for album in source {
+      if used.contains(album.id) { fallback.append(album) }
+      else { fresh.append(album) }
+      if fresh.count == count { return fresh }
+    }
+    return fresh + fallback.prefix(count - fresh.count)
+  }
+
+  var hero: some View {
+    DiscoveryHero(discovery: self).pagePadding().id(DiscoveryAnchor.top)
+  }
+
+  @ViewBuilder var similar: some View {
+    if let anchor = recommendations.anchor, !relatedAlbums.isEmpty {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        VStack(alignment: .leading, spacing: 0) {
+          ShelfTitle(title: "More like " + anchor.title, showsChevron: false)
+          Text("Other artists in your library.").font(AppType.notice).foregroundStyle(.secondary)
+        }
+        DiscoveryCovers(discovery: self, albums: relatedAlbums)
+      }.pagePadding()
+    }
+  }
+
+  @ViewBuilder var gems: some View {
+    if !gemAlbums.isEmpty {
+      shelf(.gems) {
+        DiscoveryCovers(discovery: self, albums: gemAlbums)
+      }
+    }
+  }
+
+  @ViewBuilder var rediscover: some View {
+    if !pastAlbums.isEmpty {
+      shelf(.rediscover) {
+        ForEach(pastAlbums) { album in
+          DiscoveryRecord(discovery: self, album: album)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder var standalone: some View {
+    if !recommendations.standalone.isEmpty {
+      let songs = recommendations.standalone.prefix(show == nil ? 8 : 3)
+      shelf(.standalone) {
+        VStack(spacing: 0) {
+          ForEach(songs) { track in
+            DiscoveryTrack(discovery: self, track: track)
+          }
+        }
+        if show == nil, let record = songs.lazy.compactMap({ recommendations.fullAlbum(for: $0) }).first {
+          Text("A full album by " + record.artist)
+            .font(AppType.control).padding(.top, AppSpacing.compact)
+          DiscoveryRecord(discovery: self, album: record, related: true)
+            .accessibilityIdentifier("standalone-album-" + record.id)
+        }
+      }
+    }
+  }
+
+  private func shelf(_ anchor: DiscoveryAnchor, @ViewBuilder content: () -> some View) -> some View {
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      DiscoveryHeading(anchor: anchor, home: show != nil) {
+        if isCurrent() { show?(anchor) }
+      }
+      content()
+    }
+    .pagePadding().id(anchor)
+  }
+}
+
+private struct DiscoveryHeading: View {
+  let anchor: DiscoveryAnchor
+  let home: Bool
+  var open: (() -> Void)?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      let label = ShelfTitle(title: anchor.title, showsChevron: home, destination: "For You")
+      if home, let open {
+        Button(action: open) { label }
+          .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
+          .accessibilityIdentifier("home-" + anchor.rawValue)
+      } else {
+        label
+      }
+      if !home || anchor == .standalone {
+        Text(anchor.detail).font(AppType.notice).foregroundStyle(.secondary)
+      }
+    }
+  }
+}
+
+struct DiscoveryShelfSkeleton: View {
+  let anchor: DiscoveryAnchor
+  var home = true
+  var body: some View {
+    if anchor == .top {
+      DiscoveryHeroSkeleton(home: home)
+    } else {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        DiscoveryHeading(anchor: anchor, home: home)
+        switch anchor {
+        case .gems:
+          DiscoveryGrid(total: 3) {
+            ForEach(0..<3) { _ in AlbumCardSkeleton() }
+          }
+        case .rediscover:
+          Skeleton(radius: AppRadius.panel).frame(height: AppSize.trackCover + AppSpacing.block + 2 * AppSpacing.group)
+        case .standalone:
+          CatalogLoadingRows(rows: 3, spacing: 0)
+        case .top:
+          EmptyView()
+        }
+      }
+      .pagePadding().allowsHitTesting(false)
+      .accessibilityElement(children: .ignore).accessibilityLabel("Loading " + anchor.title)
+    }
+  }
+}
+
+struct DiscoveryGrid<Content: View>: View {
+  let total: Int
+  @ViewBuilder let content: () -> Content
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let count = type.isAccessibilitySize ? 1 : min(total, type >= .xxLarge ? 2 : 3)
+    let column = GridItem(.flexible(), spacing: AppSpacing.group, alignment: .topLeading)
+    LazyVGrid(columns: Array(repeating: column, count: max(1, count)), spacing: AppSpacing.block, content: content)
+  }
+}
+
+struct DiscoveryCovers: View {
+  let discovery: DiscoverySections
+  let albums: [MusicItem]
+  var featured = false
+  @Namespace private var artwork
+
+  var body: some View {
+    DiscoveryGrid(total: albums.count) {
+      ForEach(albums) { album in
+        HomeTile(
+          title: album.title, subtitle: featured ? discoveryCaption(album) : album.artist,
+          actionLabel: "Explore album " + album.title,
+          action: { if discovery.isCurrent() { discovery.open(album, artwork) } }
+        ) {
+          CatalogCover(store: discovery.store, item: album, origin: discovery.origin, cornerRadius: AppRadius.tile)
+            .matchedTransitionSource(id: album.id, in: artwork) {
+              $0.clipShape(.rect(cornerRadius: AppRadius.tile))
+            }
+        }
+        .accessibilityIdentifier((featured ? "featured-album-" : "recommended-album-") + album.id)
+      }
+    }
+  }
+}
+
+func discoveryCaption(_ album: MusicItem) -> String {
+  guard album.duration >= 60, let minutes = Int(exactly: (album.duration / 60).rounded())
+  else { return album.artist }
+  return [album.artist, "\(minutes) min"].filter { !$0.isEmpty }.joined(separator: " · ")
+}
+
+private struct DiscoveryRecord: View {
+  let discovery: DiscoverySections
+  let album: MusicItem
+  var related = false
+  @Namespace private var artwork
+
+  var body: some View {
+    let date = related ? nil : discovery.recommendations.lastPlayed(for: album)
+    Button {
+      if discovery.isCurrent() { discovery.open(album, artwork) }
+    } label: {
+      HStack(spacing: AppSpacing.group) {
+        CatalogCover(store: discovery.store, item: album, origin: discovery.origin, cornerRadius: AppRadius.tile)
+          .frame(width: AppSize.trackCover + AppSpacing.block)
+          .matchedTransitionSource(id: album.id, in: artwork)
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          MusicIdentityLabel(title: album.title, subtitle: related ? discoveryCaption(album) : album.artist,
+            context: .album(album.id))
+          if let date {
+            Text("Last played \(date.formatted(.dateTime.day().month().year()))")
+              .font(AppType.secondary).foregroundStyle(.secondary)
+          }
+        }
+        Image(systemName: "chevron.forward").font(AppType.secondary.weight(.semibold))
+          .foregroundStyle(.secondary)
+      }
+      .padding(AppSpacing.group)
+      .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+    }
+    .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
+    .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
+  }
+}
+
+private struct DiscoveryTrack: View {
+  let discovery: DiscoverySections
+  let track: MusicItem
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let selection = discovery.store.playbackSelection([track], library: discovery.browser.authorizedLibrary)
+    let album = discovery.recommendations.album(for: track)
+    HStack(spacing: AppSpacing.group) {
+      let identity = HStack(spacing: AppSpacing.group) {
+        CatalogCover(store: discovery.store, item: track, origin: selection?.origin)
+          .catalogRowArtwork(.songs)
+        MusicIdentityLabel(title: track.title, subtitle: subtitle, context: .track(track.id))
+      }
+      .frame(minHeight: CatalogItemMetrics(category: .songs, typeSize: typeSize).rowHeight).contentShape(.rect)
+      if let album {
+        Button { if discovery.isCurrent() { discovery.open(album, nil) } } label: { identity }
+          .buttonStyle(MusicButtonStyle())
+          .accessibilityLabel(track.title + " by " + track.artist)
+          .accessibilityHint("Open " + album.title)
+      } else {
+        identity
+      }
+      Button {
+        if discovery.isCurrent(), let selection { discovery.store.playSelection(selection) }
+      } label: {
+        MusicTransportSymbol(name: "play.fill", size: AppSpacing.block)
+          .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
+      }
+      .buttonStyle(.plain).disabled(selection == nil).accessibilityLabel("Play " + track.title)
+      .accessibilityIdentifier("standalone-play-" + track.id)
+    }
+  }
+
+  private var subtitle: String {
+    guard let count = discovery.recommendations.trackCount(for: track), count > 0 else { return track.artist }
+    let amount = count == 1 ? "1 song in your library" : "\(count) songs in your library"
+    return [track.artist, amount].filter { !$0.isEmpty }.joined(separator: " · ")
+  }
+}

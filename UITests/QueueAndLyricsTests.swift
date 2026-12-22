@@ -147,7 +147,7 @@ extension JukeboxUITests {
     if mini.label == "Pause" { mini.tap() }
     app.tabBars.buttons["Library"].tap()
     selectMusicLibrary("Live recordings", in: app)
-    XCTAssertEqual(app.buttons["music-library-picker"].value as? String, "Live recordings")
+    XCTAssertEqual(app.buttons["media-picker"].value as? String, "Live recordings")
     app.buttons["Open now playing"].tap()
     let scroll = app.scrollViews["player-scroll"]
     let lyrics = app.buttons["player-lyrics"]
@@ -235,9 +235,9 @@ extension JukeboxUITests {
     XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.staticTexts["album-heading"].label, title)
     app.navigationBars.buttons["BackButton"].tap()
-    XCTAssertTrue(app.buttons["music-library-picker"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["media-picker"].waitForExistence(timeout: 4))
     XCTAssertEqual(
-      app.buttons["music-library-picker"].value as? String, "Music", "Open uses the queue root")
+      app.buttons["media-picker"].value as? String, "Music", "Open uses the queue root")
     XCTAssertEqual(mini.label, "Play")
     app.buttons["Open now playing"].tap()
     let playAlbum = app.buttons.matching(

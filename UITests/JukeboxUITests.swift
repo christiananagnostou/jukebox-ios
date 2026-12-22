@@ -201,8 +201,9 @@ final class JukeboxUITests: XCTestCase {
     let link = app.buttons["player-open-album"]
     XCTAssertTrue(link.waitForExistence(timeout: 4))
     let prefix = "Open album for "
-    XCTAssertTrue(link.label.hasPrefix(prefix))
-    return String(link.label.dropFirst(prefix.count))
+    let label = link.label
+    XCTAssertTrue(label.hasPrefix(prefix))
+    return String(label.dropFirst(prefix.count))
   }
 
   @MainActor func openPlayerQueue(_ app: XCUIApplication) {
@@ -230,11 +231,13 @@ final class JukeboxUITests: XCTestCase {
   ) throws {
     let media = app.buttons["media-picker"]
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let window = app.frame
+    let header = controls.frame
     func color(_ y: CGFloat) throws -> [Int] {
-      try screenColor(image, screen: app.frame, y: y)
+      try screenColor(image, screen: window, y: y)
     }
-    let canvas = try color(max(viewport.frame.minY, controls.frame.maxY) + 18)
-    for sample in [try color(media.frame.midY), try color(controls.frame.midY)] {
+    let canvas = try color(max(viewport.frame.minY, header.maxY) + 18)
+    for sample in [try color(media.frame.midY), try color(header.midY)] {
       for channel in 0..<3 {
         XCTAssertLessThanOrEqual(
           abs(sample[channel] - canvas[channel]), 3,
@@ -332,13 +335,15 @@ final class JukeboxUITests: XCTestCase {
     let top = app.navigationBars.firstMatch.frame.maxY
     let mini = app.buttons["Open now playing"]
     let bottom = mini.exists ? mini.frame.minY : app.tabBars.firstMatch.frame.minY
+    lazy var step: CGFloat = (up ? -1 : 1) * min(240, app.frame.height * 0.28)
     for _ in 0..<12 {
-      if element.exists, !element.frame.isEmpty, element.frame.midY > top + 4,
-        element.frame.midY < bottom - 4, element.isHittable
-      {
-        return
+      if element.exists {
+        let frame = element.frame
+        if !frame.isEmpty, frame.midY > top + 4, frame.midY < bottom - 4, element.isHittable {
+          return
+        }
       }
-      dragBrowsePage(app, points: (up ? -1 : 1) * min(240, app.frame.height * 0.28))
+      dragBrowsePage(app, points: step)
     }
     XCTFail("Scroll view did not reveal " + element.description)
   }

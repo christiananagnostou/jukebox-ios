@@ -564,11 +564,12 @@ extension JukeboxUITests {
     app.buttons["music-sort-filter"].tap()
     showYearChoices(app)
     XCTAssertEqual(caption.label, "1998")
-    XCTAssertTrue(sheet.frame.contains(all.frame))
+    let allFrame = all.frame
+    XCTAssertTrue(sheet.frame.contains(allFrame))
     XCTAssertFalse(all.isSelected)
-    let latest = app.buttons["browse-years-decade-2020"]
-    XCTAssertGreaterThan(all.frame.midX, latest.frame.midX)
-    XCTAssertGreaterThanOrEqual(latest.frame.height, 44)
+    let latest = app.buttons["browse-years-decade-2020"].frame
+    XCTAssertGreaterThan(allFrame.midX, latest.midX)
+    XCTAssertGreaterThanOrEqual(latest.height, 44)
     capture("music-release-years-dark-large-rtl", app: app, screen: true)
     all.tap()
     XCTAssertTrue(all.isSelected)

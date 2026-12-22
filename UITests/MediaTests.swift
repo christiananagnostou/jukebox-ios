@@ -116,9 +116,10 @@ extension JukeboxUITests {
       XCTAssertEqual(home.frame.midX, tabX, accuracy: 1)
       for button in [expand, toggle] {
         XCTAssertTrue(button.isHittable)
-        XCTAssertTrue(compact.contains(button.frame))
-        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
-        XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+        let frame = button.frame
+        XCTAssertTrue(compact.contains(frame))
+        XCTAssertGreaterThanOrEqual(frame.height, 44)
+        XCTAssertGreaterThanOrEqual(frame.width, 44)
       }
       capture(left ? "mini-left" : "mini-right", app: app)
       if left {
@@ -228,9 +229,11 @@ extension JukeboxUITests {
     let account = app.buttons["Accounts"]
     XCTAssertTrue(action.isHittable, file: file, line: line)
     XCTAssertTrue(account.isHittable, file: file, line: line)
-    XCTAssertLessThanOrEqual(action.frame.maxX, account.frame.minX + 2, file: file, line: line)
-    XCTAssertEqual(action.frame.midY, account.frame.midY, accuracy: 2, file: file, line: line)
-    XCTAssertLessThanOrEqual(app.frame.maxX - account.frame.maxX, 24, file: file, line: line)
+    let button = action.frame
+    let profile = account.frame
+    XCTAssertLessThanOrEqual(button.maxX, profile.minX + 2, file: file, line: line)
+    XCTAssertEqual(button.midY, profile.midY, accuracy: 2, file: file, line: line)
+    XCTAssertLessThanOrEqual(app.frame.maxX - profile.maxX, 24, file: file, line: line)
   }
 
   @MainActor func testPhotoPagingAndGamesFolderChoice() throws {
@@ -587,9 +590,11 @@ extension JukeboxUITests {
     let reset = app.buttons["library-reset"]
     let excluded = app.buttons["media-item-tide"]
     XCTAssertTrue(excluded.waitForExistence(timeout: 5))
-    XCTAssertEqual(favorite.frame.midY, options.frame.midY, accuracy: 2)
-    XCTAssertEqual(options.frame.midY, layout.frame.midY, accuracy: 2)
-    XCTAssertGreaterThanOrEqual(favorite.frame.width, 44)
+    let favoriteFrame = favorite.frame
+    let optionsFrame = options.frame
+    XCTAssertEqual(favoriteFrame.midY, optionsFrame.midY, accuracy: 2)
+    XCTAssertEqual(optionsFrame.midY, layout.frame.midY, accuracy: 2)
+    XCTAssertGreaterThanOrEqual(favoriteFrame.width, 44)
     XCTAssertFalse(reset.exists)
     favorite.tap()
     XCTAssertTrue(favorite.isSelected)

@@ -64,6 +64,7 @@ extension JukeboxUITests {
     let shot = app.screenshot()
     let bitmap = try XCTUnwrap(shot.image.cgImage)
     let scale = CGFloat(bitmap.width) / app.frame.width
+    let edge = fade.frame
     func brightness(_ point: CGPoint) throws -> Int {
       let crop = try XCTUnwrap(
         bitmap.cropping(
@@ -79,8 +80,8 @@ extension JukeboxUITests {
       return Int(rgba[0]) + Int(rgba[1]) + Int(rgba[2])
     }
     XCTAssertLessThan(
-      try brightness(CGPoint(x: fade.frame.minX + 1, y: fade.frame.midY)),
-      try brightness(CGPoint(x: fade.frame.maxX - 1, y: fade.frame.midY)) - 300,
+      try brightness(CGPoint(x: edge.minX + 1, y: edge.midY)),
+      try brightness(CGPoint(x: edge.maxX - 1, y: edge.midY)) - 300,
       "RTL must fade at trailing/left, retaining the leading/right edge")
     capture("overflow-text-rtl-renamed-resized", app: app)
     action.tap()
@@ -194,35 +195,43 @@ extension JukeboxUITests {
       XCTAssertTrue(tab.isHittable)
       tab.tap()
       XCTAssertTrue(tab.isSelected)
-      for control in [media, library, account] {
+      let window = app.frame
+      func checkedControl(_ control: XCUIElement) -> (frame: CGRect, hittable: Bool) {
         XCTAssertTrue(control.waitForExistence(timeout: 3))
-        XCTAssertTrue(control.isHittable)
-        XCTAssertGreaterThanOrEqual(control.frame.height + 1e-6, 44)
-        XCTAssertGreaterThanOrEqual(control.frame.width + 1e-6, 44)
-        XCTAssertGreaterThanOrEqual(control.frame.minX, app.frame.minX)
-        XCTAssertLessThanOrEqual(control.frame.maxX, app.frame.maxX)
+        let hittable = control.isHittable
+        let frame = control.frame
+        XCTAssertTrue(hittable)
+        XCTAssertGreaterThanOrEqual(frame.height + 1e-6, 44)
+        XCTAssertGreaterThanOrEqual(frame.width + 1e-6, 44)
+        XCTAssertGreaterThanOrEqual(frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(frame.maxX, window.maxX)
+        return (frame, hittable)
       }
+      let picker = checkedControl(media)
+      let source = checkedControl(library)
+      let profile = checkedControl(account)
       XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
       XCTAssertEqual(app.buttons.matching(identifier: "music-library-picker").count, 1)
-      XCTAssertLessThanOrEqual(media.frame.minX - app.frame.minX, 24)
-      XCTAssertLessThanOrEqual(app.frame.maxX - account.frame.maxX, 24)
-      XCTAssertLessThan(media.frame.maxX, library.frame.minX)
-      XCTAssertLessThanOrEqual(library.frame.maxX, account.frame.minX + 2)
-      XCTAssertEqual(library.frame.midY, account.frame.midY, accuracy: 2)
+      XCTAssertLessThanOrEqual(picker.frame.minX - window.minX, 24)
+      XCTAssertLessThanOrEqual(window.maxX - profile.frame.maxX, 24)
+      XCTAssertLessThan(picker.frame.maxX, source.frame.minX)
+      XCTAssertLessThanOrEqual(source.frame.maxX, profile.frame.minX + 2)
+      XCTAssertEqual(source.frame.midY, profile.frame.midY, accuracy: 2)
       if destination == "Home" {
         XCTAssertTrue(customize.isHittable)
-        XCTAssertLessThanOrEqual(customize.frame.maxX, library.frame.minX + 2)
-        XCTAssertEqual(customize.frame.midY, account.frame.midY, accuracy: 2)
+        let frame = customize.frame
+        XCTAssertLessThanOrEqual(frame.maxX, source.frame.minX + 2)
+        XCTAssertEqual(frame.midY, profile.frame.midY, accuracy: 2)
       } else {
         XCTAssertFalse(customize.exists)
       }
       let bounds: [String: Any] = [
-        "destination": destination, "appWidth": app.frame.width,
-        "mediaX": media.frame.minX, "mediaWidth": media.frame.width,
-        "libraryX": library.frame.minX, "libraryWidth": library.frame.width,
-        "accountX": account.frame.minX, "accountWidth": account.frame.width,
-        "mediaHittable": media.isHittable, "libraryHittable": library.isHittable,
-        "accountHittable": account.isHittable,
+        "destination": destination, "appWidth": window.width,
+        "mediaX": picker.frame.minX, "mediaWidth": picker.frame.width,
+        "libraryX": source.frame.minX, "libraryWidth": source.frame.width,
+        "accountX": profile.frame.minX, "accountWidth": profile.frame.width,
+        "mediaHittable": picker.hittable, "libraryHittable": source.hittable,
+        "accountHittable": profile.hittable,
       ]
       let data = try JSONSerialization.data(withJSONObject: bounds, options: [.sortedKeys])
       let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")

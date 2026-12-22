@@ -70,12 +70,13 @@ enum RecentAlbumPhase: Equatable, Sendable {
 }
 
 enum HomeSection: String, CaseIterable, Identifiable, Sendable {
-  case recent, favorites, playlists, discover, artists, genres
+  case recent, listening, favorites, playlists, discover, artists, genres
   var id: Self { self }
   var catalogShelf: CatalogShelf? { CatalogShelf.allCases.first { $0.section == self } }
   var title: String {
     switch self {
     case .recent: "Recently played"
+    case .listening: "Listening"
     case .favorites: "Favorites"
     case .playlists: "Your playlists"
     case .discover: "Discover"
@@ -108,8 +109,11 @@ struct HomeLayout: Equatable, Codable, Sendable {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     let saved = try values.decodeIfPresent([String].self, forKey: .order) ?? []
     var seen = Set<HomeSection>()
-    order = (saved.compactMap(HomeSection.init(rawValue:)) + HomeSection.allCases)
-      .filter { seen.insert($0).inserted }
+    var sections = saved.compactMap(HomeSection.init(rawValue:))
+    if !sections.contains(.listening), let recent = sections.firstIndex(of: .recent) {
+      sections.insert(.listening, at: recent + 1)
+    }
+    order = (sections + HomeSection.allCases).filter { seen.insert($0).inserted }
     hidden = Set(
       (try values.decodeIfPresent([String].self, forKey: .hidden) ?? [])
         .compactMap(HomeSection.init(rawValue:)))

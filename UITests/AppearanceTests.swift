@@ -246,7 +246,7 @@ extension JukeboxUITests {
       let details = app.buttons["Connection details"]
       XCTAssertTrue(details.waitForExistence(timeout: 3))
       XCTAssertTrue(details.isHittable)
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.82)).tap()
+      closeSettings(in: app)
       XCTAssertTrue(details.waitForNonExistence(timeout: 3))
       XCTAssertTrue(tabs.buttons[destination].isSelected)
       if destination == "Search" {

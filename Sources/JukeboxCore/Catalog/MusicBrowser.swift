@@ -610,8 +610,8 @@ import Observation
 
   func showLibraryShelf(_ shelf: HomeSection) {
     guard self === preferenceRoot, metadataIsCurrent, authorizedLibrary != nil else { return }
-    libraryPresentation = .catalog
     switch shelf {
+    case .listening: return
     case .recent: selectCollection(.recent)
     case .playlists: selectCollection(.playlists)
     case .genres: selectCollection(.genres)
@@ -622,6 +622,7 @@ import Observation
       let songsOnly = !items.isEmpty && items.allSatisfy { $0.kind == "Audio" }
       showCatalog(songsOnly ? .songs : .albums, favoritesOnly: true)
     }
+    libraryPresentation = .catalog
   }
 
   func setFavoritesOnly(_ enabled: Bool) {
@@ -1006,7 +1007,7 @@ import Observation
       let ticket = dashboardRequests[shelf]
       await dashboardTasks[shelf]?.value
       success = ticket == dashboardRequests[shelf] && shelves[shelf]?.loaded == true && shelves[shelf]?.error == nil
-    case .recent: return false
+    case .recent, .listening: return false
     }
     return success && owner == scope && metadataIsCurrent && !Task.isCancelled
   }

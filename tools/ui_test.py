@@ -25,6 +25,7 @@ ACCOUNTS = (
     "testPasswordSignInWithKeyboardNextAndGo",
     "testPairMacRecoversFromRevocationAtLargeType",
     "testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate",
+    "testTotalsOnlyPairingAndListeningUseOneSetting",
     "testPlayHereMovesTheSameSongInBothDirections",
 )
 OPENING = (
@@ -41,6 +42,7 @@ OPENING = (
 BROWSE = (
     "testForYouMixAndListeningStayInHome",
     "testListeningDashboard",
+    "testListeningHomeSummaryMatchesTheWeekAcrossDevices",
     "testLibraryLoadingReservesSongRowsAndLargeArtistGrid",
     "testAlbumArtworkReturnsToShelfGridAndList",
     "testVisibleHomeCoversStayLoadedUnderCachePressure",
@@ -99,6 +101,13 @@ CI_SUITES = {
 SUITES = {
     **CI_SUITES,
     "accounts": ACCOUNTS,
+    "settings-listening": (
+        "testAccountMenuReopensConnectionDetailsAcrossTabs",
+        "testActiveConnectionDetailsAtLargeText",
+        "testInspectCancelAndRemoveOneOfThreeSameNameConnections",
+        "testListeningLargeText",
+        "testListeningScrub",
+    ),
     "library-controls": (
         ACCOUNT_HAPTICS,
         MEDIA_FILTERS,

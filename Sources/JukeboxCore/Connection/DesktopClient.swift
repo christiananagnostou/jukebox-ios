@@ -140,7 +140,9 @@ struct DesktopPairing: Codable, Equatable, Sendable {
   let deviceName: String
   let account: SharingAccount?
   fileprivate let token: String
+  let rankingsManagedByPhone: Bool?
   var rankingGrant: String { storageKey(["listening-rankings", token, origin.absoluteString]) }
+  var pendingRankingRemoval: String { "remove-" + rankingGrant }
 
   func validate() throws {
     guard DesktopInvitation.validate(origin.absoluteString) == origin,
@@ -161,7 +163,8 @@ struct DesktopClient: Sendable {
       body: JSONEncoder().encode(fields))
   }
 
-  func pair(_ invitation: DesktopInvitation, account: SharingAccount, challenge: PairingProof) async throws -> DesktopPairing {
+  func pair(_ invitation: DesktopInvitation, account: SharingAccount, challenge: PairingProof,
+    shareRankings: Bool) async throws -> DesktopPairing {
     struct Request: Encodable {
       let deviceName = "iPhone"
       let controls = true
@@ -170,7 +173,11 @@ struct DesktopClient: Sendable {
       let sessionId: String
       let proof: String
     }
-    struct Response: Decodable { let token: String; let deviceName: String }
+    struct Response: Decodable {
+      let token: String
+      let deviceName: String
+      let rankingsManagedByPhone: Bool?
+    }
     guard JellyfinID.valid(account.serverId), JellyfinID.valid(account.userId) else { throw TransferError.account }
     guard JellyfinID.valid(challenge.sessionId), DesktopInvitation.validSecret(challenge.nonce) else {
       throw TransferError.account
@@ -178,10 +185,11 @@ struct DesktopClient: Sendable {
     let payload = Request(serverId: playlistTrackKey(account.serverId), userId: playlistTrackKey(account.userId),
       sessionId: challenge.sessionId, proof: invitation.proof(nonce: challenge.nonce))
     let data = try await send("POST", "pair", origin: invitation.origin, secret: invitation.code,
-      body: JSONEncoder().encode(payload))
+      body: JSONEncoder().encode(payload), shareRankings: shareRankings)
     let response = try JSONDecoder().decode(Response.self, from: data)
     let pairing = DesktopPairing(
-      origin: invitation.origin, deviceName: response.deviceName, account: account, token: response.token)
+      origin: invitation.origin, deviceName: response.deviceName, account: account, token: response.token,
+      rankingsManagedByPhone: response.rankingsManagedByPhone)
     try pairing.validate()
     return pairing
   }
@@ -202,7 +210,7 @@ struct DesktopClient: Sendable {
   }
 
   private func send(_ method: String, _ path: String, origin: URL, secret: String, body: Data?,
-    query: [URLQueryItem] = []) async throws -> Data {
+    shareRankings: Bool? = nil, query: [URLQueryItem] = []) async throws -> Data {
     let url = origin.appending(path: "api/v1/" + path)
     var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query))
     request.httpMethod = method
@@ -213,6 +221,9 @@ struct DesktopClient: Sendable {
     }
     request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    if let shareRankings, method == "POST", path == "pair" {
+      request.setValue(String(shareRankings), forHTTPHeaderField: "X-Jukebox-Share-Rankings")
+    }
     if let body {
       guard body.count <= (path == "listening/rankings" ? Self.rankingLimit : 524_288) else { throw TransferError.unavailable }
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")

@@ -23,6 +23,7 @@ struct ListeningSyncControl: View {
       HStack(spacing: AppSpacing.detail) {
         Image(systemName: desktop.feed == .offline ? "wifi.slash" : "arrow.triangle.2.circlepath")
         Text(status)
+        Image(systemName: "chevron.forward").accessibilityHidden(true)
       }.font(AppType.secondary).foregroundStyle(AppColor.supporting)
         .frame(minHeight: AppSize.target).contentShape(.rect)
     }
@@ -31,43 +32,7 @@ struct ListeningSyncControl: View {
     .accessibilityValue(status)
     .accessibilityIdentifier("listening-sync")
     .sheet(isPresented: $showing) {
-      MusicInformationSheet(title: "Listening sync", closeID: "listening-sync-close") {
-        VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          Text(desktop.deviceName ?? "Desktop").font(AppType.identity)
-          if let date = desktop.lastListenedSync {
-            Text("Last synced \(date.formatted(date: .abbreviated, time: .shortened))")
-              .font(AppType.primary).foregroundStyle(AppColor.supporting)
-          }
-          Text("Paired devices share daily Jellyfin time. Local files stay on your computer.")
-            .font(AppType.primary)
-        }
-        Divider()
-        let sync = desktop.rankingSync
-        VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          Toggle(isOn: Binding(
-            get: { sync.enabled },
-            set: { enabled in Task { await desktop.shareRankings(enabled, player: store) } })) {
-              Text("Share rankings").font(AppType.section).foregroundStyle(.primary)
-            }
-            .accessibilityIdentifier("listening-share")
-            .disabled(sync.saving || (sync.state == .unsupported && !sync.enabled))
-          Text("Enable on both devices to share up to 365 days of Jellyfin song IDs, plays and listening time with participating devices on your account.")
-          Text("Turning this off clears shared songs from your computer at the next sync.")
-          if sync.storageError {
-            Text("Couldn’t save the sharing setting. Unlock your iPhone and try again.").foregroundStyle(.primary)
-          } else {
-            switch sync.state {
-            case .unsupported: Text("Update Jukebox on your computer for shared rankings.")
-            case .needsDesktop: Text("On your computer, enable ranking sharing in Playback devices.")
-            case .removing: Text("Waiting for your computer to remove shared rankings.")
-            case .unavailable: Text("Rankings couldn’t sync. Showing local history.")
-            case .waiting, .off, .shared: EmptyView()
-            }
-          }
-        }.font(AppType.primary).foregroundStyle(AppColor.supporting)
-        Text("A play counts after 30 seconds or half of a shorter song. Listening time also includes shorter plays.")
-          .font(AppType.notice).foregroundStyle(AppColor.supporting)
-      }.modifier(LibrarySheetPresentation())
+      DesktopConnectionView(desktop: desktop, store: store, context: .listening)
     }
   }
 }
@@ -123,6 +88,8 @@ struct ListeningRecap: View {
               .font(AppType.control).foregroundStyle(AppColor.supporting)
             Text(listeningDuration(overview.total)).font(.largeTitle.bold()).monospacedDigit()
             Text("You listened on \(overview.activeDays) \(overview.activeDays == 1 ? "day" : "days").")
+            Text("A play counts after 30 seconds or half of a shorter song. Listening time includes shorter plays.")
+              .font(AppType.notice).foregroundStyle(AppColor.supporting)
           }
           if let highlight {
             VStack(alignment: .leading, spacing: AppSpacing.detail) {

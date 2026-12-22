@@ -17,6 +17,7 @@
     private var generation = 1
     private var request: [String: Any]?
     private var revokeOnce: Bool
+    private var rankingsShared = false
 
     init(revokeOnce: Bool = false) { self.revokeOnce = revokeOnce }
 
@@ -31,8 +32,9 @@
       }
       switch request.httpMethod {
       case "POST":
-        let data = try JSONEncoder().encode([
-          "token": String(repeating: "b", count: 64), "deviceName": "Studio"])
+        rankingsShared = false
+        let data = try JSONSerialization.data(withJSONObject: [
+          "token": String(repeating: "b", count: 64), "deviceName": "Studio", "rankingsManagedByPhone": true])
         return HTTPReply(data: data, status: 200)
       case "DELETE": return HTTPReply(data: Data(), status: 204)
       default: throw ClientError.invalidResponse
@@ -53,11 +55,13 @@
         let phone = ListeningDevice(deviceId: id, name: "iPhone", kind: .phone, days: [])
         let devices = try JSONEncoder().encode([DiscoveryPreview.mac, phone])
         let data = try JSONSerialization.data(withJSONObject: [
-          "devices": try JSONSerialization.jsonObject(with: devices), "rankingsEnabled": true, "rankingsShared": false])
+          "devices": try JSONSerialization.jsonObject(with: devices), "rankingsEnabled": true,
+          "rankingsManagedByPhone": true, "rankingsShared": rankingsShared])
         return HTTPReply(data: data, status: 200)
       }
       if operation == "rankings" {
         let enabled = body?["enabled"] as? Bool == true
+        rankingsShared = enabled
         let peer = RankingExchange.Device(deviceId: DiscoveryPreview.mac.id, items: [])
         let reply = RankingExchange(enabled: enabled, devices: enabled ? [peer] : [], partial: nil)
         return HTTPReply(data: try JSONEncoder().encode(reply), status: 200)
@@ -359,7 +363,7 @@
     private let storage: LibraryStorage
     enum Screen {
       case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
-      case pairMac, reviewMac, pairingEnded, library, discovery
+      case pairMac, reviewMac, pairingEnded, library, discovery, settings
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
     }
@@ -388,6 +392,8 @@
                 invitation: screen == .reviewMac ? DesktopInvitation(DesktopFixture.invitation) : nil)
                 .environment(\.dynamicTypeSize, typeSize)
             }
+        } else if screen == .settings, let browser = store.browser, let account = store.active {
+          AccountSettings(store: store, browser: browser, account: account, openListening: {})
         } else if screen == .connectedPlayer {
           PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
@@ -434,7 +440,7 @@
       }
       .task {
         try? await FixtureCatalog.savePausedAlbum(in: storage)
-        let desktop = screen.showsDevices || screen == .connectedPlayer || screen == .connectedQueue
+        let desktop = screen.showsDevices || screen == .settings || screen == .connectedPlayer || screen == .connectedQueue
           ? LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture()) : nil
         await store.enterFixture(service: FixtureCatalog(
           source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
@@ -667,7 +673,7 @@
   #Preview("Pair a Mac — scan or paste") {
     QueuePreview(.pairMac)
   }
-  #Preview("Pair a Mac — confirm address") {
+  #Preview("Pair a Mac — confirm address and song history") {
     QueuePreview(.reviewMac).preferredColorScheme(.dark)
   }
   #Preview("Pair a Mac — disconnected") {
@@ -690,9 +696,12 @@
   #Preview("Playback devices — large text") {
     QueuePreview(.devices).environment(\.dynamicTypeSize, .accessibility2)
   }
-  #Preview("Account settings — haptic feedback") {
-    @Previewable @State var enabled = true
-    AccountSettings(username: "Demo listener", haptics: $enabled)
+  #Preview("Settings — paired account") {
+    QueuePreview(.settings).preferredColorScheme(.dark)
+  }
+  #Preview("Settings — large text and RTL") {
+    QueuePreview(.settings).environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
   }
   #Preview("Connection — saved server") {
     ConnectionDetails(

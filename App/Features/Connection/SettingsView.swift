@@ -1,0 +1,153 @@
+import SwiftUI
+
+struct AccountSettings: View {
+  let store: PlayerStore
+  @Bindable var browser: MusicBrowser
+  let account: Connection
+  let openListening: () -> Void
+
+  private enum Destination: Identifiable, Hashable {
+    case details(Connection), quickConnect, devices
+    var id: Self { self }
+  }
+
+  @State private var destination: Destination?
+  @State private var confirmingSignOut = false
+  @Environment(\.dynamicTypeSize) private var type
+
+  private let insets = EdgeInsets(top: AppSpacing.detail, leading: AppSpacing.block,
+    bottom: AppSpacing.detail, trailing: AppSpacing.block)
+  private var current: Bool { store.active?.id == account.id && store.browser === browser }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section("Account") {
+          switcher
+          row("Connection details", symbol: "network", target: .details(account))
+          if store.canApproveQuickConnect {
+            row("Quick Connect", symbol: "number.square", target: .quickConnect)
+          }
+        }
+        if let desktop = store.desktop {
+          Section {
+            row("Playback devices", symbol: "laptopcomputer.and.iphone",
+              detail: desktop.deviceName, target: .devices)
+          } header: {
+            Text("Playback")
+          } footer: {
+            Text("Pair a computer or manage what syncs.")
+          }
+        }
+        Section {
+          Toggle(isOn: $browser.selectionHapticsEnabled) {
+            Label("Haptic feedback", systemImage: "hand.tap")
+          }.frame(minHeight: AppSize.target).listRowInsets(insets)
+            .accessibilityIdentifier("account-haptics")
+        } header: {
+          Text("Preferences")
+        } footer: {
+          Text("Feel a light tap when you mark a favorite, change a filter or scrub through years.")
+        }
+        Section {
+          Button(role: .destructive) {
+            if store.downloads?.collections.isEmpty == false { confirmingSignOut = true }
+            else { signOut() }
+          } label: {
+            Label("Sign out", systemImage: "arrow.right.circle").foregroundStyle(.red)
+              .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
+          }
+          .listRowInsets(insets)
+          .confirmationDialog(
+            "Sign out and remove downloads?", isPresented: $confirmingSignOut, titleVisibility: .visible
+          ) {
+            Button("Sign out and remove downloads", role: .destructive) { signOut() }
+          } message: {
+            Text("This account’s downloaded music will be removed from this device. Your Jellyfin library stays intact.")
+          }
+        }
+      }
+      .modifier(MusicFormSurface())
+      .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          MusicSheetClose(title: "Close settings", symbol: "xmark", identifier: "account-settings-done")
+        }
+      }
+    }
+    .presentationDragIndicator(.visible)
+    .sheet(item: $destination) { page in
+      if current {
+        switch page {
+        case .details(let saved):
+          if saved.id == account.id || store.connections.contains(where: { $0.id == saved.id }) {
+            ConnectionDetails(store: store, connection: saved)
+          }
+        case .quickConnect:
+          QuickConnectApproval(store: store, account: account)
+        case .devices:
+          if let desktop = store.desktop {
+            DesktopConnectionView(desktop: desktop, store: store,
+              context: .settings(browser.authorizedLibrary == nil ? nil : openListening))
+              .environment(\.dynamicTypeSize, type)
+          }
+        }
+      }
+    }
+  }
+
+  private func signOut() {
+    Task { if current { await store.logout() } }
+  }
+
+  private var switcher: some View {
+    Menu {
+      ForEach(store.connections) { saved in
+        Button {
+          if current { destination = .details(saved) }
+        } label: {
+          Label(saved.username, systemImage: saved.id == account.id ? "checkmark" : "person")
+          if let detail = saved.menuDetail(in: store.connections) { Text(verbatim: detail) }
+        }.accessibilityIdentifier("saved-connection-" + saved.id)
+      }
+      Button("Add account", systemImage: "person.badge.plus") {
+        if current { store.addConnection() }
+      }
+    } label: {
+      label(account.username, symbol: "person.crop.circle", detail: "Switch account", indicator: "chevron.up.chevron.down")
+    }
+    .menuStyle(.button).listRowInsets(insets)
+    .privacySensitive()
+    .accessibilityLabel("Switch account").accessibilityValue(account.username)
+    .accessibilityIdentifier("switch-account")
+  }
+
+  private func row(_ title: String, symbol: String, detail: String? = nil, target: Destination) -> some View {
+    Button {
+      if current { destination = target }
+    } label: {
+      label(title, symbol: symbol, detail: detail, indicator: "chevron.forward")
+    }
+    .listRowInsets(insets)
+    .accessibilityLabel(Text(title))
+    .accessibilityValue(Text(detail ?? ""))
+  }
+
+  private func label(_ title: String, symbol: String, detail: String?, indicator: String) -> some View {
+    HStack(spacing: AppSpacing.compact) {
+      let layout = type.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
+        : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+      layout {
+        Label(title, systemImage: symbol).foregroundStyle(.primary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        if let detail { Text(verbatim: detail).font(AppType.notice).foregroundStyle(.secondary) }
+      }
+      Image(systemName: indicator).font(AppType.secondary.weight(.semibold))
+        .foregroundStyle(.secondary).accessibilityHidden(true)
+    }
+    .frame(minHeight: AppSize.target)
+    .multilineTextAlignment(.leading)
+    .contentShape(.rect)
+  }
+}

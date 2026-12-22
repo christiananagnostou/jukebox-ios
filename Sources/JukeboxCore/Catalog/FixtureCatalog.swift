@@ -3,10 +3,22 @@ import Foundation
 struct FixtureCatalog {
   #if DEBUG
     struct ListingGate: Sendable {
-      private let signal = AsyncStream<Void>.makeStream()
-      func release() { signal.continuation.finish() }
-      func wait() async throws {
-        for await _ in signal.stream {}
+      enum Screen: Sendable { case home, library }
+      private let screen: Screen
+      private let signal: AsyncStream<Void>.Continuation
+      private let completion: Task<Void, Never>
+
+      init(_ screen: Screen) {
+        self.screen = screen
+        let (events, signal) = AsyncStream<Void>.makeStream()
+        self.signal = signal
+        completion = Task { for await _ in events {} }
+      }
+
+      func release() { signal.finish() }
+      func wait(for screen: Screen) async throws {
+        guard self.screen == screen else { return }
+        await completion.value
         try Task.checkCancellation()
       }
     }
@@ -312,6 +324,9 @@ extension FixtureCatalog: MusicCatalogServing {
   {
     if let catalogFailure { throw catalogFailure }
     guard availableLibraryIDs.contains(library) else { throw ClientError.forbidden }
+    #if DEBUG
+      try await listingGate?.wait(for: .home)
+    #endif
     try await Task.sleep(for: catalogDelay)
     guard await isCurrent() else { throw CancellationError() }
     return await savedLists.index()
@@ -321,6 +336,9 @@ extension FixtureCatalog: MusicCatalogServing {
     isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> [MusicItem] {
     guard availableLibraryIDs.contains(library) else { throw ClientError.forbidden }
+    #if DEBUG
+      try await listingGate?.wait(for: .library)
+    #endif
     let ordered = try await savedLists.list(playlistID).tracks
     let allowed = try await catalog(
       CatalogQuery(library: library, category: .songs, ids: Array(Set(ordered.map(\.id)))))
@@ -364,8 +382,10 @@ extension FixtureCatalog: MusicCatalogServing {
       throw ClientError.forbidden
     }
     #if DEBUG
-      if query.ids.isEmpty, query.shelf == nil, query.category == .songs || query.category == .artists {
-        try await listingGate?.wait()
+      if query.shelf != nil {
+        try await listingGate?.wait(for: .home)
+      } else if query.ids.isEmpty, query.category == .songs || query.category == .artists {
+        try await listingGate?.wait(for: .library)
       }
     #endif
     try await Task.sleep(for: catalogDelay)

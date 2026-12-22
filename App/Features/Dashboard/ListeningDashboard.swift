@@ -37,6 +37,13 @@ extension ListeningWindow {
   }
 }
 
+extension LinkedDesktop {
+  var listeningPeers: [ListeningDevice] {
+    guard pairing != nil, case .available(let devices) = listening else { return [] }
+    return devices
+  }
+}
+
 struct ListeningDashboard: View {
   let store: PlayerStore
   let highlight: ListeningHighlight?
@@ -73,7 +80,7 @@ struct ListeningDashboard: View {
           }
         } label: {
           HStack(spacing: AppSpacing.compact) {
-            Text(window.title).font(AppType.identity)
+            Text(window.period == .week && !window.canGoForward ? "This week" : window.title).font(AppType.identity)
             Image(systemName: "chevron.down").font(AppType.secondary.weight(.semibold))
               .foregroundStyle(.secondary)
           }.frame(minHeight: AppSize.target).contentShape(.rect)
@@ -91,7 +98,7 @@ struct ListeningDashboard: View {
         RetryNotice(message: "Listening time couldn’t load.") { retry += 1 }
       case .loaded(let phone):
         let desktop = store.desktop
-        let peers = peers(desktop)
+        let peers = desktop?.listeningPeers ?? []
         let devices = ListeningSeries.devices(phone: phone, peers: peers, window: window)
         let overview = ListeningOverview(devices, selecting: selected, window: window)
         ListeningChart(store: store, window: window, devices: devices, overview: overview, selected: $selected)
@@ -126,11 +133,6 @@ struct ListeningDashboard: View {
         do { try await Task.sleep(for: .seconds(15)) } catch { return }
       } while !Task.isCancelled
     }
-  }
-
-  private func peers(_ desktop: LinkedDesktop?) -> [ListeningDevice] {
-    guard let desktop, desktop.pairing != nil, case .available(let devices) = desktop.listening else { return [] }
-    return devices
   }
 
   private func load() async {

@@ -205,7 +205,7 @@ class SimulatorTests(unittest.TestCase):
         self.assertIn("testOverflowTextMotionLifecycleAndStableActions", local)
 
     def test_focused_fixtures_do_not_admit_special_device_checks(self):
-        extra = "testHomeReordersHidesAndRestoresSixSections"
+        extra = "testHomeReordersHidesAndRestoresSections"
         self.assertEqual(selected_tests([extra]), [extra])
         for name in SPECIAL:
             with self.assertRaises(ValueError):

@@ -365,7 +365,6 @@ struct MusicHeaderActions: ToolbarContent {
   let context: AnyHashable
   let isCurrent: () -> Bool
   @Binding var shellSheet: ShellSheet?
-  @State private var confirmingSignOut = false
   var backgroundVisibility: Visibility = .hidden
   private var identity: MusicHeaderIdentity {
     MusicHeaderIdentity(
@@ -382,71 +381,13 @@ struct MusicHeaderActions: ToolbarContent {
       }.sharedBackgroundVisibility(backgroundVisibility)
     }
     ToolbarItem(placement: .topBarTrailing) {
-      Menu {
-        Button("Connection details", systemImage: "network") {
-          if current(), let account = store.active { shellSheet = .details(account) }
-        }
-        if store.desktop != nil {
-          Button("Playback devices", systemImage: "laptopcomputer.and.iphone") {
-            if current(), let account = store.active { shellSheet = .desktop(account) }
-          }
-        }
-        if store.canApproveQuickConnect {
-          Button("Quick Connect", systemImage: "number.square") {
-            if current(), let account = store.active { shellSheet = .quickConnect(account) }
-          }
-        }
-        Button("Account settings", systemImage: "gearshape") {
-          if current(), let account = store.active { shellSheet = .settings(account) }
-        }
-        Section {
-          ForEach(store.connections) { account in
-            Button {
-              if current() { shellSheet = .details(account) }
-            } label: {
-              Label(
-                account.username, systemImage: account.id == owner.account ? "checkmark" : "person")
-              if let detail = account.menuDetail(in: store.connections) {
-                Text(verbatim: detail)
-              }
-            }
-            .accessibilityIdentifier("saved-connection-" + account.id)
-          }
-          Button("Add account", systemImage: "person.badge.plus") {
-            if current() { store.addConnection() }
-          }
-        }
-        Button(role: .destructive) {
-          guard current() else { return }
-          if store.downloads?.collections.isEmpty == false {
-            confirmingSignOut = true
-          } else {
-            Task { if current() { await store.logout() } }
-          }
-        } label: {
-          Label {
-            Text("Sign out")
-          } icon: {
-            if let symbol = UIImage(systemName: "arrow.right.circle") {
-              Image(uiImage: symbol.withTintColor(.systemRed, renderingMode: .alwaysOriginal))
-                .renderingMode(.original)
-            }
-          }
-        }
+      Button {
+        if current(), let account = store.active { shellSheet = .settings(account) }
       } label: {
-        MusicUtilityLabel(title: "Accounts", symbol: "person.crop.circle")
+        MusicUtilityLabel(title: "Settings", symbol: "person.crop.circle")
       }
-      .menuStyle(.button).buttonStyle(MusicButtonStyle())
-      .accessibilityLabel("Accounts").accessibilityIdentifier("Accounts")
-      .confirmationDialog(
-        "Sign out and remove downloads?", isPresented: $confirmingSignOut, titleVisibility: .visible
-      ) {
-        Button("Sign out and remove downloads", role: .destructive) {
-          Task { if current() { await store.logout() } }
-        }
-      } message: {
-        Text("This account’s downloaded music will be removed from this device. Your Jellyfin library stays intact.")
-      }
+      .buttonStyle(MusicButtonStyle())
+      .accessibilityLabel("Settings").accessibilityIdentifier("Accounts")
     }.sharedBackgroundVisibility(backgroundVisibility)
   }
 }

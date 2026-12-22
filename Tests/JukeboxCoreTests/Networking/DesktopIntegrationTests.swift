@@ -31,7 +31,7 @@
       var invitation: String
     }
 
-    private func connect(stock: JellyfinClient? = nil) async throws -> (DesktopClient, DesktopPairing) {
+    private func connect(stock: JellyfinClient? = nil, shareRankings: Bool = false) async throws -> (DesktopClient, DesktopPairing) {
       let path = try XCTUnwrap(ProcessInfo.processInfo.environment["JUKEBOX_COMPANION_HANDSHAKE"])
       let data = try Data(contentsOf: URL(filePath: path))
       let handshake = try JSONDecoder().decode(Handshake.self, from: data)
@@ -52,7 +52,7 @@
         let nonce = try String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         proof = PairingProof(sessionId: id, nonce: nonce)
       }
-      return (client, try await client.pair(invitation, account: identity, challenge: proof))
+      return (client, try await client.pair(invitation, account: identity, challenge: proof, shareRankings: shareRankings))
     }
 
     func testPairingThroughStockServerAndDesktop() async throws {
@@ -77,8 +77,26 @@
       try await client.unpair(pairing)
     }
 
+    func testLiveTotalsOnlyCanLaterEnableHistoryOnPhone() async throws {
+      let (client, pairing) = try await connect(shareRankings: false)
+      XCTAssertEqual(pairing.rankingsManagedByPhone, true)
+      let phone = ListeningDevice(deviceId: playlistTrackKey(UUID().uuidString), name: "iPhone", kind: .phone,
+        days: [.init(date: ListeningDay.key(.now), listenedMs: 85_000)])
+      let report = try await client.listening(phone, pairing: pairing)
+      XCTAssertEqual(report.rankingsManagedByPhone, true)
+      XCTAssertEqual(report.rankingsShared, false)
+      XCTAssertEqual(report.devices.flatMap(\.days).reduce(0) { $0 + $1.listenedMs }, 210_000)
+      let peers = Set(report.devices.map(\.id)).subtracting([phone.id])
+      let shared = try await client.rankings(ListeningItems(), phone: phone, peers: peers, pairing: pairing)
+      XCTAssertTrue(shared.enabled)
+      let later = try await client.listening(phone, pairing: pairing)
+      XCTAssertEqual(later.rankingsShared, true)
+      try await client.unpair(pairing)
+    }
+
     func testLiveListeningTimeIsScopedAndIdempotent() async throws {
-      let (client, pairing) = try await connect()
+      let (client, pairing) = try await connect(shareRankings: true)
+      XCTAssertEqual(pairing.rankingsManagedByPhone, true)
       let date = ListeningDay.key(.now)
       let id = playlistTrackKey(UUID().uuidString)
       func phone(_ time: Int) -> ListeningDevice {
@@ -93,6 +111,8 @@
       }
       let totals = try await client.listening(phone(85_000), pairing: pairing)
       XCTAssertEqual(totals.rankingsEnabled, true)
+      XCTAssertEqual(totals.rankingsManagedByPhone, true)
+      XCTAssertEqual(totals.rankingsShared, false)
       let peers = Set(totals.devices.map(\.id)).subtracting([id])
       let local = ListeningItem(date: date, itemId: String(repeating: "a", count: 32), listenedMs: 85_000, plays: 2)
       let history = ListeningItems(items: [local])

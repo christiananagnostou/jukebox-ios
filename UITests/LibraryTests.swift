@@ -2,14 +2,6 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  private var heldLibraryArguments: [String] {
-    ["--fixture", "--muted", transportArgument, "--hold-library"]
-  }
-
-  @MainActor private func releaseListing(_ loading: XCUIElement) {
-    loading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).doubleTap()
-  }
-
   @MainActor func testLibraryLoadingReservesSongRowsAndLargeArtistGrid() throws {
     let app = makeApp()
     defer { app.terminate() }
@@ -195,8 +187,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Play album"].exists, "Outside dismissal does not activate a card")
     account.tap()
     XCTAssertTrue(app.buttons["Connection details"].waitForExistence(timeout: 3))
-    XCTAssertFalse(app.buttons["Done"].exists)
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.82)).tap()
+    closeSettings(in: app)
     XCTAssertTrue(app.buttons["Connection details"].waitForNonExistence(timeout: 3))
     tabs.buttons["Library"].tap()
     XCTAssertTrue(app.buttons["music-category-Albums"].isSelected)

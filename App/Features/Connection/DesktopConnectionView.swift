@@ -13,17 +13,24 @@ struct DesktopMonitor: View {
 }
 
 struct DesktopConnectionView: View {
+  enum Context {
+    case player, listening, settings((() -> Void)?)
+  }
+
+  let context: Context
   let desktop: LinkedDesktop
   let store: PlayerStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var invitation: DesktopInvitation?
   @State private var scanner = false
+  @State private var includeHistory = true
   @State private var inputError: String?
   @State private var confirmDisconnect = false
   @State private var height: CGFloat = 260
 
-  init(desktop: LinkedDesktop, store: PlayerStore, invitation: DesktopInvitation? = nil) {
+  init(desktop: LinkedDesktop, store: PlayerStore, context: Context = .player, invitation: DesktopInvitation? = nil) {
+    self.context = context
     self.desktop = desktop
     self.store = store
     _invitation = State(initialValue: invitation)
@@ -43,11 +50,28 @@ struct DesktopConnectionView: View {
           if let invitation { review(invitation) } else { start }
         case .paired, .removing:
           outputs
+          switch context {
+          case .player: EmptyView()
+          case .listening, .settings:
+            ListeningPreferences(store: store, desktop: desktop)
+            if case .settings(let open?) = context {
+              Button(action: open) {
+                HStack {
+                  Label("View listening", systemImage: "chart.bar.fill").font(AppType.control)
+                  Spacer()
+                  Image(systemName: "chevron.forward").font(AppType.secondary).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, AppSpacing.block).frame(minHeight: AppSize.sheetTarget)
+                .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+              }.buttonStyle(.plain).accessibilityIdentifier("view-listening")
+            }
+          }
         }
       }
       .pagePadding().padding(.vertical, AppSpacing.block)
       .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { height = $0 }
     }
+    .id(desktop.phase.showsDevices)
     .scrollBounceBehavior(.basedOnSize)
     .tint(AppColor.tint)
     .presentationBackground(AppColor.canvas)
@@ -167,9 +191,15 @@ struct DesktopConnectionView: View {
           .font(AppType.primary).foregroundStyle(AppColor.supporting)
       }
       .multilineTextAlignment(.center)
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        Text("Daily listening totals sync automatically.").font(AppType.primary)
+        SongHistoryChoice(enabled: $includeHistory)
+      }
+      .padding(AppSpacing.group)
+      .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
       primary(pairing ? "Pairing…" : "Pair", symbol: "link") {
-        Task {
-          await desktop.pair(link, catalog: store.transferCatalog)
+        Task { [includeHistory] in
+          await desktop.pair(link, catalog: store.transferCatalog, shareRankings: includeHistory)
           invitation = nil
         }
       }

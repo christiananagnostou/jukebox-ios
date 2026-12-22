@@ -280,8 +280,16 @@ final class JukeboxUITests: XCTestCase {
     return app
   }
 
-  var slowCatalogArguments: [String] {
-    ["--fixture", "--muted", transportArgument, "--slow-catalog"]
+  var heldLibraryArguments: [String] {
+    ["--fixture", "--muted", transportArgument, "--hold-library"]
+  }
+
+  @MainActor func releaseListing(_ loading: XCUIElement) {
+    loading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).doubleTap()
+  }
+
+  var heldHomeArguments: [String] {
+    ["--fixture", "--muted", transportArgument, "--hold-home"]
   }
 
   var songPlayButton: NSPredicate {

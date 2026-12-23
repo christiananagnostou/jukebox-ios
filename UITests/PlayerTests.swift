@@ -207,14 +207,15 @@ extension JukeboxUITests {
     toggle.tap()
     let playerTop = toggle.frame.minY
     let actions = app.buttons["album-actions"]
+    let window = app.frame
+    let corner = app.coordinate(withNormalizedOffset: .zero)
     actions.tap()
     app.buttons["Play next"].tap()
     let undo = app.buttons["queue-undo"]
     let undoFrame = try visibleFrame(undo, timeout: 3)
     XCTAssertLessThanOrEqual(undoFrame.maxY, playerTop)
     XCTAssertGreaterThanOrEqual(undoFrame.height, 44)
-    capture("queue-undo", app: app, screen: true)
-    undo.tap()
+    corner.withOffset(CGVector(dx: undoFrame.midX - window.minX, dy: undoFrame.midY - window.minY)).tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))
     XCTAssertEqual(toggle.label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
@@ -566,16 +567,17 @@ extension JukeboxUITests {
     XCTAssertEqual(before.width, app.frame.width, accuracy: 2)
     let bar = app.navigationBars["Now playing"]
     XCTAssertTrue(bar.exists)
-    let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+    let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.23, dy: 0.4))
     let end = start.withOffset(CGVector(dx: 0, dy: min(24, bar.frame.height / 2)))
     start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
     let settled = NSPredicate { _, _ in
-      scroll.exists && queue.isHittable && abs(scroll.frame.minY - before.minY) <= 2
+      scroll.exists && abs(scroll.frame.minY - before.minY) <= 2
         && abs(scroll.frame.height - before.height) <= 2
     }
     XCTAssertEqual(
       XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 3),
       .completed, "An interrupted downward drag returns to the same resting sheet")
+    XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 3))
     print("PLAYER_SHEET_AFTER app=\(app.frame) scroll=\(scroll.frame)")
     let shelf = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")

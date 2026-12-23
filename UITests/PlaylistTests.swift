@@ -79,6 +79,7 @@ extension JukeboxUITests {
         for: [XCTNSPredicateExpectation(predicate: midpoint, object: elapsed)], timeout: 5) == .completed,
       "After seeking a paused download, the clock showed \(elapsed.label)")
     capture("downloads-now-playing", app: app, screen: true)
+    XCUIDevice.shared.press(.home)
     app.terminate()
     app.launch()
     tap("Open now playing")

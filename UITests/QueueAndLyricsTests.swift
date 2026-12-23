@@ -59,16 +59,26 @@ extension JukeboxUITests {
     XCTAssertTrue(current.label.contains("Duration: 0:18"))
     capture("queue", app: app)
     app.navigationBars["Queue"].buttons.firstMatch.tap()
+    let cover = app.buttons["player-cover"]
+    XCTAssertTrue(cover.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    cover.tap()
+    XCTAssertTrue(app.scrollViews["player-scroll"].waitForExistence(timeout: 4))
     let mode = app.buttons["player-timeline-mode"]
     XCTAssertTrue(mode.wait(for: \.isHittable, toEqual: true, timeout: 5))
     mode.tap()
     let albumPosition = app.sliders["Album position"]
-    XCTAssertTrue(albumPosition.waitForExistence(timeout: 4))
-    albumPosition.adjust(toNormalizedSliderPosition: 0.6)
+    XCTAssertTrue(albumPosition.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    let fraction = albumPosition.normalizedSliderPosition
+    XCTAssertTrue((0...1).contains(fraction))
+    let thumb = albumPosition.coordinate(withNormalizedOffset: CGVector(dx: 0.05 + fraction * 0.9, dy: 0.5))
+    thumb.press(
+      forDuration: 0.15, thenDragTo: albumPosition.coordinate(withNormalizedOffset: CGVector(dx: 0.59, dy: 0.5)),
+      withVelocity: .slow, thenHoldForDuration: 0.1)
     let titleLink = app.buttons["player-open-album"]
-    XCTAssertTrue(titleLink.wait(for: \.label, toEqual: "Open album for Slow current", timeout: 5))
+    XCTAssertTrue(
+      titleLink.wait(for: \.label, toEqual: "Open album for Slow current", timeout: 5),
+      "After scrubbing from \(fraction): \(titleLink.label), \(String(describing: albumPosition.value))")
     XCTAssertEqual(pause.label, "Play")
-    app.buttons["player-cover"].tap()
     XCTAssertTrue(albumPosition.isHittable)
     XCTAssertEqual(pause.frame, transport)
     capture("player-album-timeline", app: app)
@@ -98,16 +108,18 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
     app.buttons["album-play"].tap()
     let toggle = app.buttons["mini-toggle"]
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    if toggle.label == "Pause" { toggle.tap() }
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    toggle.tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
     app.buttons["Open now playing"].tap()
     let queue = app.buttons["player-queue"]
-    XCTAssertTrue(queue.waitForExistence(timeout: 5))
+    XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 5))
     queue.tap()
     let find = app.buttons["queue-search"]
-    XCTAssertTrue(find.waitForExistence(timeout: 5))
+    XCTAssertTrue(find.wait(for: \.isHittable, toEqual: true, timeout: 5))
     find.tap()
     let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
     let first = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "First light")).firstMatch
     XCTAssertTrue(first.waitForExistence(timeout: 5))
     capture("queue-long", app: app)

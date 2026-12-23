@@ -366,7 +366,9 @@ extension JukeboxUITests {
     XCTAssertLessThan(back.frame.midX, screen.midX)
     back.tap()
     XCTAssertTrue(app.navigationBars["Coast"].waitForExistence(timeout: 4))
-    XCTAssertTrue(mini.waitForExistence(timeout: 4))
+    XCTAssertTrue(back.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(mini.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertTrue(photo.isHittable)
     edgeBack(app, returningTo: coast)
     edgeBack(app, returningTo: trips)
     let scans = app.buttons["media-folder-scans"]

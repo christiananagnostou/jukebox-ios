@@ -24,6 +24,12 @@ extension JukeboxUITests {
     title.tap()
     let devices = app.buttons["player-devices"]
     XCTAssertTrue(devices.waitForExistence(timeout: 4))
+    let toggle = app.buttons["player-toggle"]
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    toggle.tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+    XCTAssertTrue(hasValue("This iPhone", in: devices))
+    XCTAssertEqual(currentPlayerTitle(app), "First light")
     devices.tap()
     let mac = app.buttons["output-desktop"]
     XCTAssertTrue(mac.waitForExistence(timeout: 4))
@@ -31,12 +37,16 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["output-phone"].isSelected)
     mac.tap()
     XCTAssertTrue(mac.waitForNonExistence(timeout: 10))
-    XCTAssertTrue(app.navigationBars["On Studio"].waitForExistence(timeout: 5))
-    XCTAssertEqual(app.buttons["player-toggle"].label, "Pause")
+    XCTAssertTrue(hasValue("Studio", in: devices))
+    XCTAssertEqual(toggle.label, "Play")
+    toggle.tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     let destination = XCTAttachment(screenshot: app.screenshot())
     destination.name = "Now Playing — on a Mac"
     destination.lifetime = .keepAlways
     add(destination)
+    app.buttons["close-player"].tap()
+    XCTAssertTrue(app.staticTexts["mini-title"].wait(for: \.label, toEqual: "First light", timeout: 5))
   }
 
   @MainActor private func pairDesktop(in app: XCUIApplication, history: Bool = true) {

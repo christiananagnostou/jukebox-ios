@@ -122,7 +122,7 @@ struct QuickConnectApproval: View {
         )
         .font(AppType.notice).accessibilityIdentifier("quick-connect-grant")
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          Text("Code from the other device").font(.subheadline.weight(.semibold))
+          Text("Code from the other device").font(AppType.control)
           let layout =
             typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))

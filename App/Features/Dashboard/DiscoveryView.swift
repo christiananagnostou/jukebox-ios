@@ -256,7 +256,7 @@ struct DiscoveryView: View {
           HStack(spacing: AppSpacing.detail) {
             Text(tracks.count == 1 ? "1 song" : "\(tracks.count) songs")
             Image(systemName: expanded ? "chevron.up" : "chevron.down")
-              .font(.caption.weight(.semibold))
+              .font(AppType.secondary.weight(.semibold))
           }.font(AppType.control).frame(minHeight: AppSize.target).contentShape(.rect)
         }
         .buttonStyle(.plain)

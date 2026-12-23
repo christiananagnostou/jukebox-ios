@@ -209,28 +209,37 @@ final class JukeboxUITests: XCTestCase {
     return String(label.dropFirst(prefix.count))
   }
 
-  @MainActor func openPlayerQueue(_ app: XCUIApplication) {
+  @MainActor func openPlayerQueue(_ app: XCUIApplication) -> XCUIElement {
     app.buttons["Open now playing"].tap()
-    openFullQueue(app)
+    return openFullQueue(app)
   }
 
-  @MainActor func openFullQueue(_ app: XCUIApplication) {
+  @MainActor func openFullQueue(_ app: XCUIApplication) -> XCUIElement {
     let queue = app.buttons["player-queue"]
     XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertGreaterThanOrEqual(queue.frame.height + 1e-9, 44)
     queue.tap()
-    showQueueHistory(app)
+    return showQueueHistory(app)
   }
 
-  @MainActor func showQueueHistory(_ app: XCUIApplication) {
+  @MainActor func showQueueHistory(_ app: XCUIApplication) -> XCUIElement {
     let history = app.buttons["queue-history"]
     XCTAssertTrue(history.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(history.isSelected)
     history.tap()
+    XCTAssertTrue(history.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["player-queue"].isSelected)
+    XCTAssertFalse(app.navigationBars["Queue"].exists)
+    return list
   }
 
   @MainActor func closePlayerQueue(_ app: XCUIApplication) {
-    app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
-    app.buttons["close-player"].tap()
+    let close = app.buttons["close-player"]
+    XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertGreaterThanOrEqual(close.frame.height + 1e-9, 44)
+    close.tap()
   }
   @MainActor func openMusicLibraries(_ app: XCUIApplication) {
     let picker = app.buttons["media-picker"]

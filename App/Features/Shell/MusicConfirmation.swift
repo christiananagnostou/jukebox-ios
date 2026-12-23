@@ -25,14 +25,14 @@ struct MusicConfirmation: View {
       if let notice {
         HStack(spacing: AppSpacing.compact) {
           Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
-          Text(notice.title).font(AppType.control)
+          Text(notice.title).font(AppType.primary)
             .fixedSize(horizontal: false, vertical: true).textSwap(notice.title)
           if case .queue(let addition) = notice, addition.canUndo {
             Button {
               guard self.notice == notice else { return }
               store.undoAddition(addition)
             } label: {
-              Text("Undo").font(.subheadline.bold())
+              Text("Undo").font(AppType.control)
                 .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
             }
             .buttonStyle(.plain).accessibilityIdentifier("queue-undo")

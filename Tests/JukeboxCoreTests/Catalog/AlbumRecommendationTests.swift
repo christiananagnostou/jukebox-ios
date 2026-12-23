@@ -141,19 +141,23 @@ import XCTest
     XCTAssertEqual(recs.fullAlbum(for: tracks[3])?.id, record.id)
   }
 
-  func testOnlyCompleteOrderedAlbumDetailsCanBePlayedAsPairs() {
+  func testAlbumPairsAndContinuationBothRequireOrderedTracksAndMatchingCounts() {
     let album = CatalogFixtures.album(0)
     let tracks = CatalogFixtures.tracks(album)
-    XCTAssertTrue(AlbumRecommendations.canPlayAlbum(album, tracks: tracks))
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.prefix(3))))
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.reversed())))
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: [tracks[0], tracks[1], tracks[2], tracks[0]]))
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: CatalogFixtures.tracks(CatalogFixtures.album(1))))
+    let repeated = [tracks[0], tracks[1], tracks[2], tracks[0]]
+    let wrongAlbum = CatalogFixtures.tracks(CatalogFixtures.album(1))
+    let single = CatalogFixtures.album(121)
+    for order in [AlbumRecommendations.TrackOrder.consecutive, .ascending] {
+      XCTAssertTrue(AlbumRecommendations.canPlayAlbum(album, tracks: tracks, order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.prefix(3)), order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.reversed()), order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: repeated, order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: wrongAlbum, order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(single, tracks: CatalogFixtures.tracks(single), order: order))
+    }
     var unknown = album
     unknown.trackCount = nil
     XCTAssertFalse(AlbumRecommendations.canPlayAlbum(unknown, tracks: [tracks[0], tracks[2], tracks[3]]))
-    let single = CatalogFixtures.album(121)
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(single, tracks: CatalogFixtures.tracks(single)))
   }
 
   func testHistoryShapesFavoritesGemsAndRelatedWithoutMixingArtists() throws {

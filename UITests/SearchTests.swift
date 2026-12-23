@@ -813,9 +813,9 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["player-toggle"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.buttons["player-open-album"].label, "Open album for " + current)
     app.buttons["close-player"].tap()
-    openPlayerQueue(app)
-    XCTAssertTrue(
-      app.navigationBars["Queue"].buttons.element(boundBy: 0).waitForExistence(timeout: 3))
+    let queue = openPlayerQueue(app)
+    XCTAssertTrue(queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", current))
+      .firstMatch.waitForExistence(timeout: 3))
     closePlayerQueue(app)
     XCTAssertTrue(searchTab.isSelected)
     XCTAssertEqual(field.value as? String, "Marchand")
@@ -939,13 +939,11 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
     XCTAssertEqual(toggle.label, "Play")
-    openPlayerQueue(app)
-    XCTAssertTrue(
-      app.navigationBars["Queue"].buttons.element(boundBy: 0).waitForExistence(timeout: 3))
-    let currentRow = app.buttons.matching(
+    let queue = openPlayerQueue(app)
+    let currentRow = queue.buttons.matching(
       NSPredicate(format: "value == %@", "Paused")
     ).firstMatch
-    XCTAssertTrue(currentRow.exists)
+    XCTAssertTrue(currentRow.waitForExistence(timeout: 3))
     closePlayerQueue(app)
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
     XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 3))

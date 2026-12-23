@@ -43,8 +43,7 @@ struct ArtistAppearanceSection: View {
         ShelfTitle(title: "Appears On", showsChevron: false)
         ForEach(page.albums) { album in
           VStack(alignment: .leading, spacing: 0) {
-            Text(album.title).font(AppType.primary.weight(.semibold)).accessibilityAddTraits(
-              .isHeader)
+            Text(album.title).font(AppType.section).accessibilityAddTraits(.isHeader)
             ForEach(album.tracks) { track in
               CatalogSongRow(
                 song: CatalogSong(

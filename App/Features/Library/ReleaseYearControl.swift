@@ -18,7 +18,7 @@ struct ReleaseYearControl: View {
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.group) {
       HStack {
-        Text(selection.label).font(.headline.monospacedDigit()).textSwap(selection)
+        Text(selection.label).font(AppType.section.monospacedDigit()).textSwap(selection)
           .accessibilityIdentifier("browse-years-caption")
         Spacer()
         if let bounds = years.bounds {
@@ -112,12 +112,12 @@ private struct ReleaseYearEditor: View {
     Form {
       Section {
         LabeledContent("From") {
-          TextField("Year", text: $draft.from).focused($focused, equals: .from)
+          TextField("Year", text: $draft.from).font(AppType.body).focused($focused, equals: .from)
             .multilineTextAlignment(.trailing).accessibilityLabel("From release year")
             .accessibilityIdentifier("year-editor-from")
         }
         LabeledContent("To") {
-          TextField("Year", text: $draft.to).focused($focused, equals: .to)
+          TextField("Year", text: $draft.to).font(AppType.body).focused($focused, equals: .to)
             .multilineTextAlignment(.trailing).accessibilityLabel("To release year")
             .accessibilityIdentifier("year-editor-to")
         }

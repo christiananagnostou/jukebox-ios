@@ -140,7 +140,7 @@ struct ShelfPullHint: View {
     let visible = state != .idle && state != .tracking
     let complete = state == .refreshed
     Image(systemName: complete ? "checkmark" : "arrow.clockwise")
-      .font(.body.weight(.semibold))
+      .font(AppType.section)
       .contentTransition(.identity)
       .rotationEffect(.degrees(!reduceMotion && state == .pulling ? -75 : 0))
       .frame(width: 34, height: 34)
@@ -439,30 +439,34 @@ struct HomeLayoutEditor: View {
       Section {
         ForEach(layout.order) { section in
           let visible = !layout.hidden.contains(section)
-          HStack {
-            Text(section.title).font(AppType.primary)
-            Spacer()
+          HStack(spacing: AppSpacing.detail) {
             Button {
               change { $0.setVisible(!visible, section: section) }
             } label: {
-              Image(systemName: visible ? "eye" : "eye.slash").frame(width: AppSize.target, height: AppSize.target)
+              Image(systemName: visible ? "eye" : "eye.slash")
+                .foregroundStyle(visible ? AppColor.tint : .secondary)
+                .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
             }.buttonStyle(.borderless).accessibilityLabel(
               (visible ? "Hide " : "Show ") + section.title)
-            Menu {
+            ReorderMenu {
               Button("Move earlier", systemImage: "arrow.up") { move(section, by: -1) }
                 .disabled(section == layout.order.first)
               Button("Move later", systemImage: "arrow.down") { move(section, by: 1) }
                 .disabled(section == layout.order.last)
             } label: {
-              Image(systemName: "ellipsis.circle").frame(width: AppSize.target, height: AppSize.target)
+              Text(section.title).font(AppType.primary)
+                .foregroundStyle(visible ? Color.primary : .secondary)
             }.accessibilityLabel("Move " + section.title)
-          }.accessibilityIdentifier("edit-home-" + section.rawValue)
+          }
+          .listRowInsets(EdgeInsets(top: 0, leading: AppSpacing.detail, bottom: 0, trailing: AppSpacing.block))
+          .accessibilityIdentifier("edit-home-" + section.rawValue)
         }
         .onMove { source, destination in change { $0.move(from: source, to: destination) } }
       }
       Button("Restore default layout") { browser.setHomeLayout(HomeLayout(), scope: scope) }
         .disabled(layout == HomeLayout())
     }
+    .modifier(MusicFormSurface())
     .environment(\.editMode, .constant(.active))
     .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline)
   }

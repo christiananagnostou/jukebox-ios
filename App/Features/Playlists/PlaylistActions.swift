@@ -156,7 +156,7 @@ struct PlaylistCreateForm: View {
   var body: some View {
     Form {
       Section {
-        TextField("Playlist name", text: $name).accessibilityIdentifier("playlist-name")
+        TextField("Playlist name", text: $name).font(AppType.body).accessibilityIdentifier("playlist-name")
       } footer: {
         if source != nil {
           Text(

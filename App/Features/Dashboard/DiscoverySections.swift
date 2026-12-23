@@ -113,8 +113,11 @@ enum DiscoveryAnchor: String, Hashable {
 
   @ViewBuilder var hero: some View {
     DiscoveryHero(discovery: self).pagePadding().id(DiscoveryAnchor.top)
-    NextAlbumCard(store: store, browser: browser, recommendations: recommendations,
-      isCurrent: isCurrent, open: open)
+    let origin = store.playbackOrigin(library: browser.authorizedLibrary)
+    if let boundary = store.albumBoundary(origin: origin, recommendations: recommendations) {
+      NextAlbumCard(store: store, boundary: boundary, recommendations: recommendations,
+        isCurrent: isCurrent, open: open)
+    }
   }
 
   @ViewBuilder var similar: some View {

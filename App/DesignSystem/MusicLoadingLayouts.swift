@@ -33,7 +33,7 @@ struct RecentAlbumTileLabel<Artwork: View>: View {
       if placeholder {
         Skeleton().frame(maxWidth: 72).frame(height: 10)
       } else {
-        Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
+        Text(title).font(AppType.notice).foregroundStyle(.primary)
           .lineLimit(1)
       }
       Spacer(minLength: 0)

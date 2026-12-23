@@ -161,8 +161,7 @@ extension JukeboxUITests {
     XCTAssertEqual(toggle.label, "Play")
     XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
     capture(large ? "presence-large-current" : "presence-current", app: app, screen: true)
-    openPlayerQueue(app)
-    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    let list = openPlayerQueue(app)
     let current = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Song 000000"))
       .firstMatch
     XCTAssertTrue(current.waitForExistence(timeout: 3))
@@ -171,7 +170,7 @@ extension JukeboxUITests {
     let delete = app.buttons["Delete"]
     XCTAssertTrue(delete.waitForExistence(timeout: 3))
     delete.tap()
-    XCTAssertTrue(app.staticTexts["The queue is open"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["Nothing queued"].waitForExistence(timeout: 3))
     XCTAssertFalse(current.exists)
     closePlayerQueue(app)
     XCTAssertTrue(mini.waitForNonExistence(timeout: 3))
@@ -235,8 +234,8 @@ extension JukeboxUITests {
       if !saving { XCTAssertFalse(confirmed.exists) }
       XCTAssertFalse(undo.exists)
     }
-    openPlayerQueue(app)
-    let summary = app.descendants(matching: .any).matching(identifier: "queue-summary").firstMatch
+    let queue = openPlayerQueue(app)
+    let summary = queue.descendants(matching: .any).matching(identifier: "queue-summary").firstMatch
     XCTAssertTrue(summary.waitForExistence(timeout: 5))
     XCTAssertTrue(summary.label.contains("Song 1 of 4"), "Undo must restore the original four tracks")
   }
@@ -320,35 +319,33 @@ extension JukeboxUITests {
     XCTAssertTrue(
       app.frame.contains(queueAction.frame), "Queue must be inside the presented player")
     queueAction.tap()
-    showQueueHistory(app)
-    let queueList = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
-    let copies = queueList.buttons.matching(
-      NSPredicate(format: "label CONTAINS %@", "A place to return")
-    )
-    XCTAssertTrue(copies.firstMatch.waitForExistence(timeout: 5))
-    XCTAssertEqual(copies.count, 2)
-    XCTAssertFalse(app.buttons["close-queue"].exists, "Pushed Queue uses native Back")
-    app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
-    XCTAssertTrue(close.waitForExistence(timeout: 3))
+    let queueList = showQueueHistory(app)
+    let repeated = NSPredicate(format: "label CONTAINS %@", "A place to return")
+    XCTAssertTrue(queueList.buttons.matching(repeated).element(boundBy: 1).waitForExistence(timeout: 5))
+    XCTAssertEqual(queueList.buttons.matching(repeated).count, 2)
+    XCTAssertFalse(app.buttons["close-queue"].exists)
+    let history = app.buttons["queue-history"]
+    history.tap()
+    XCTAssertTrue(history.wait(for: \.isSelected, toEqual: false, timeout: 3))
+    let upcoming = app.descendants(matching: .any).matching(identifier: "queue-upcoming").firstMatch
+    XCTAssertTrue(upcoming.waitForExistence(timeout: 3))
     XCTAssertEqual(albumLink.label, "Open album for " + title)
     XCTAssertEqual(toggle.label, "Play")
-    close.tap()
+    closePlayerQueue(app)
     XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 3))
-    openPlayerQueue(app)
-    let queueClose = app.navigationBars["Queue"].buttons.element(boundBy: 0)
-    XCTAssertTrue(queueClose.waitForExistence(timeout: 3))
-    XCTAssertTrue(queueClose.isHittable)
-    XCTAssertGreaterThanOrEqual(queueClose.frame.height, 44)
-    copies.firstMatch.swipeLeft()
+    let reopened = openPlayerQueue(app)
+    let copies = reopened.buttons.matching(repeated)
+    let duplicate = copies.element(boundBy: 1)
+    XCTAssertTrue(duplicate.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    duplicate.swipeLeft()
     let delete = app.buttons["Delete"]
     XCTAssertTrue(delete.waitForExistence(timeout: 3))
     delete.tap()
     XCTAssertTrue(delete.waitForNonExistence(timeout: 4))
     XCTAssertEqual(copies.count, 1, "Deleting one occurrence must preserve the other")
     XCTAssertTrue(
-      app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists)
-    queueClose.tap()
-    app.buttons["close-player"].tap()
+      reopened.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists)
+    closePlayerQueue(app)
     XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     app.buttons["Open now playing"].tap()
@@ -572,7 +569,8 @@ extension JukeboxUITests {
       .completed, "An interrupted downward drag returns to the same resting sheet")
     XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 3))
     print("PLAYER_SHEET_AFTER app=\(app.frame) stage=\(stage.frame)")
-    XCTAssertFalse(app.scrollViews["player-scroll"].exists)
+    XCTAssertTrue(app.scrollViews["player-scroll"].exists)
+    XCTAssertTrue(app.frame.contains(queue.frame))
     let art = stage.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
     art.press(forDuration: 0.08, thenDragTo: art.withOffset(CGVector(dx: 0, dy: 460)), withVelocity: .fast,
       thenHoldForDuration: 0)

@@ -48,7 +48,7 @@ struct LiveLyric: View {
       Button(action: open) {
         HStack(spacing: AppSpacing.compact) {
           Image(systemName: "quote.bubble").imageScale(.small)
-          Text(line.text).font(.title3.weight(.semibold)).lineLimit(2)
+          Text(line.text).font(AppType.identity).lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentTransition(.opacity)
           Image(systemName: "chevron.forward").font(AppType.secondary.weight(.semibold))
@@ -86,36 +86,26 @@ struct PlayerPanelPicker: View {
   @Binding var selection: PlayerPanel
   let appearance: PlayerAppearance
   let hasLyrics: Bool
-  @Namespace private var tab
   @State private var activation = false
-  @Environment(\.accessibilityReduceMotion) private var reduced
-  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
+    let panels = hasLyrics ? PlayerPanel.allCases : [.cover, .queue]
     HStack(spacing: 0) {
-      ForEach(hasLyrics ? PlayerPanel.allCases : [.cover, .queue]) { panel in
+      ForEach(panels) { panel in
         let active = selection == panel
         Button {
           guard !active else { return }
           activation.toggle()
           selection = panel
         } label: {
-          HStack(spacing: AppSpacing.detail) {
-            Image(systemName: panel.symbol)
-              .font(panel == .cover ? .title3.weight(.semibold) : .subheadline.weight(.medium))
-            if panel != .cover && !type.isAccessibilitySize {
-              Text(panel.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+          Image(systemName: panel.symbol)
+            .font(AppType.section)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .foregroundStyle(active ? Color.primary : .secondary)
+            .frame(width: 72, height: AppSize.target)
+            .overlay(alignment: .bottom) {
+              SelectionMark(active: active).frame(width: AppSpacing.block)
             }
-          }
-          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-          .foregroundStyle(active ? Color.primary : AppColor.supporting)
-          .frame(maxWidth: .infinity, minHeight: AppSize.target)
-          .background {
-            if active {
-              Capsule().fill(.primary.opacity(0.14))
-                .matchedGeometryEffect(id: "choice", in: tab)
-            }
-          }.contentShape(.rect)
         }
         .accessibilityLabel(panel.title)
         .accessibilityValue(panel == .cover ? appearance.title : "")
@@ -124,10 +114,6 @@ struct PlayerPanelPicker: View {
       }
     }
     .buttonStyle(SelectionButtonStyle())
-    .padding(AppSpacing.detail).frame(maxWidth: 332)
-    .background(.primary.opacity(0.06), in: .capsule)
-    .overlay { Capsule().strokeBorder(.primary.opacity(0.09)) }
-    .animation(reduced ? nil : AppMotion.selection, value: selection)
     .selectionHaptic(trigger: activation)
     .accessibilityElement(children: .contain).accessibilityIdentifier("player-utilities")
   }

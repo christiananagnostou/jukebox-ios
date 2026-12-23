@@ -1,6 +1,8 @@
 import Foundation
 
-enum AlbumPairState { case ready, loading, playing, paused }
+enum AlbumPairState: Hashable {
+  case ready, loading, playing, paused, failed(album: String)
+}
 
 struct AlbumPair: Equatable {
   let origin: PlaybackOrigin
@@ -35,10 +37,11 @@ struct MacAlbumQueue {
 }
 
 extension AlbumContent {
-  func containsFullRecord(_ requested: MusicItem) -> Bool {
-    error == nil && album.id == requested.id
-      && (requested.trackCount ?? tracks.count) == tracks.count
-      && AlbumRecommendations.canPlayAlbum(album, tracks: tracks)
+  func canQueue(_ requested: MusicItem, order: AlbumRecommendations.TrackOrder) -> Bool {
+    guard error == nil, album.id == requested.id,
+      (requested.trackCount ?? tracks.count) == tracks.count else { return false }
+    let counted = requested.trackCount != nil || album.trackCount != nil
+    return AlbumRecommendations.canPlayAlbum(album, tracks: tracks, order: counted ? order : .consecutive)
   }
 }
 

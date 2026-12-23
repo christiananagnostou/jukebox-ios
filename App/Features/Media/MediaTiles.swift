@@ -71,7 +71,7 @@ struct MediaRating: View {
 
   var body: some View {
     Label(rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
-      .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      .font(AppType.secondary).foregroundStyle(.secondary)
       .accessibilityLabel("Rating \(rating.formatted()) out of 10")
   }
 }
@@ -86,7 +86,7 @@ struct MediaCardCaption: View {
       Text(title).font(AppType.control).truncationMode(.tail)
       HStack(spacing: AppSpacing.compact) {
         if let page {
-          Text("Page \(page)").fontWeight(.medium).foregroundStyle(AppColor.tint).layoutPriority(1)
+          Text("Page \(page)").foregroundStyle(AppColor.tint).layoutPriority(1)
         } else if let rating, rating > 0 {
           MediaRating(rating: rating).layoutPriority(1)
         }

@@ -363,7 +363,7 @@
     @State private var feed = DiscoveryFeed()
     private let storage: LibraryStorage
     enum Screen {
-      case queue, upcoming, lyrics, player, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
+      case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
       case pairMac, reviewMac, pairingEnded, library, discovery, settings, playbackReport
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
@@ -397,7 +397,9 @@
           AccountSettings(store: store, browser: browser, account: account, openListening: {})
         } else if screen == .playbackReport, let account = store.active {
           NavigationStack { ConnectionDetails(store: store, connection: account) }
-        } else if screen == .connectedPlayer {
+        } else if screen == .connectedQueue || (screen == .queue && store.browser?.authorizedLibrary != nil) {
+          PlayerScreen(store: store, related: { _, _ in }, panel: .queue)
+        } else if screen == .connectedPlayer || screen == .player || screen == .modes {
           PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDock: dock).tint(AppColor.tint)
@@ -437,13 +439,7 @@
             if screen == .lyrics, let entry = store.current {
               PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
                 .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
-            } else if screen == .upcoming {
-              PlayerQueuePanel(store: store, recommendations: .empty)
-                .navigationDestination(for: PlayerQueuePanel.Destination.self) { destination in
-                  QueueScreen(store: store, search: destination == .search)
-                }
-            } else if screen == .player || screen == .modes { PlayerScreen(store: store) }
-            else { QueueScreen(store: store, standalone: true) }
+            }
           }
         }
       }
@@ -466,7 +462,7 @@
           await desktop.refresh(player: store)
         }
         if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
-        if screen == .artist || screen == .library || screen == .discovery {
+        if [.artist, .library, .discovery, .queue, .player, .modes].contains(screen) {
           await store.browser?.loadLibraries()
         }
         if screen == .modes {
@@ -533,10 +529,9 @@
   #Preview("Now playing — shuffle and repeat one") {
     QueuePreview(.modes).preferredColorScheme(.dark)
   }
-  #Preview("Up next — swipe to remove in dark mode") {
-    QueuePreview(.upcoming).tint(AppColor.tint).preferredColorScheme(.dark)
+  #Preview("Now playing — queue, thumbnail and favorite") {
+    QueuePreview(.queue).tint(AppColor.tint).preferredColorScheme(.dark)
   }
-  #Preview("Queue — second occurrence, paused") { QueuePreview() }
   #Preview("Queue — large type") {
     QueuePreview().environment(\.dynamicTypeSize, .accessibility2)
   }

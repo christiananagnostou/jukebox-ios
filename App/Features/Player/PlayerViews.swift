@@ -49,6 +49,7 @@ struct PlayerScreen: View {
   let store: PlayerStore
   var discovery: DiscoveryFeed?
   var related: ((MusicItem, PlaybackOrigin) -> Void)?
+  @State var panel = PlayerPanel.cover
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage(PlayerAppearance.storageKey) private var appearance: PlayerAppearance = .sleeve
@@ -71,7 +72,7 @@ struct PlayerScreen: View {
           PlayerStage(
             store: store, entry: entry, revision: store.outputRevision,
             origin: store.playbackOrigin(library: entry.libraryID), presentation: details,
-            appearance: appearance, recommendations: recommendations, related: related)
+            appearance: appearance, recommendations: recommendations, related: related, panel: $panel)
         } else {
           MusicEmptyState(
             title: "Nothing queued", systemImage: "music.note",
@@ -80,9 +81,6 @@ struct PlayerScreen: View {
         }
       }
       .navigationTitle("Now playing").navigationBarTitleDisplayMode(.inline)
-      .navigationDestination(for: PlayerQueuePanel.Destination.self) { destination in
-        QueueScreen(store: store, search: destination == .search)
-      }
       .toolbarBackground(.hidden, for: .navigationBar)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -99,7 +97,7 @@ struct PlayerScreen: View {
                 Text(store.macSelected ? store.outputName : "This iPhone").lineLimit(1)
                 Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
               }
-              .font(.subheadline.weight(.semibold))
+              .font(AppType.control)
               .frame(minHeight: AppSize.target).contentShape(.rect)
             }
             .buttonStyle(.plain).accessibilityLabel("Playback devices")
@@ -168,7 +166,7 @@ struct PlayerRoute: View {
         Image(systemName: "airplayaudio")
       } else {
         Image(systemName: "airplayaudio")
-        Text(destination ?? "This iPhone").font(.subheadline.weight(.semibold)).lineLimit(1)
+        Text(destination ?? "This iPhone").font(AppType.control).lineLimit(1)
       }
     }
     .padding(.horizontal, fullWidth ? AppSpacing.block : AppSpacing.compact)
@@ -205,7 +203,9 @@ private struct PlayerStage: View {
   let related: ((MusicItem, PlaybackOrigin) -> Void)?
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.layoutDirection) private var direction
-  @State private var panel = PlayerPanel.cover
+  @Binding var panel: PlayerPanel
+  @FocusState private var searchFocus: Bool
+  @State private var position = ScrollPosition()
 
   private var track: MusicItem { presentation?.content.album ?? entry.track }
 
@@ -234,7 +234,60 @@ private struct PlayerStage: View {
     }
   }
 
+  private func nextAlbum(_ boundary: AlbumBoundary?) -> NextAlbumCard? {
+    guard let boundary, !store.isOffline, let browser = store.browser else { return nil }
+    let scope = browser.scope
+    return NextAlbumCard(
+      store: store, boundary: boundary, recommendations: recommendations,
+      isCurrent: {
+        current() && store.browser === browser && browser.metadataIsCurrent(scope: scope, library: boundary.origin.library)
+      },
+      open: { item, _ in related?(item, boundary.origin) })
+  }
+
   var body: some View {
+    let boundary = store.albumBoundary(origin: origin, recommendations: recommendations)
+    let album = nextAlbum(boundary)
+    ScrollView {
+      VStack(spacing: 0) {
+        controls(album, boundary: boundary).containerRelativeFrame(.vertical)
+        if let presentation, !store.isOffline, !searchFocus {
+          let suggestion = album != nil && boundary?.queued == nil
+          if suggestion || !presentation.content.relatedAlbums.isEmpty {
+            VStack(spacing: AppSpacing.section) {
+              if suggestion { album }
+              PlayerArtistShelf(store: store, presentation: presentation, related: related)
+                .padding(.horizontal, AppSpacing.section)
+            }
+            .frame(maxWidth: 960)
+            .padding(.top, AppSize.target)
+            .padding(.bottom, AppSpacing.section)
+          }
+        }
+      }
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .scrollIndicators(.hidden)
+    .scrollPosition($position)
+    .accessibilityIdentifier("player-scroll")
+    .onChange(of: panel) { position.scrollTo(edge: .top) }
+    .onChange(of: searchFocus) {
+      if searchFocus { position.scrollTo(edge: .top) }
+    }
+    .onChange(of: canReadLyrics) {
+      if !canReadLyrics && panel == .lyrics { panel = .cover }
+    }
+    .task(id: lyricRequest) {
+      guard let request = lyricRequest, request == store.outputRevision else { return }
+      await presentation?.content.loadLyrics()
+    }
+    .task(id: presentation?.content.loading == false ? presentation?.revision : nil) {
+      guard let presentation, !presentation.content.loading, !store.isOffline, presentation.isCurrent(store) else { return }
+      await presentation.content.loadRelatedAlbums()
+    }
+  }
+
+  private func controls(_ album: NextAlbumCard?, boundary: AlbumBoundary?) -> some View {
     GeometryReader { bounds in
       let wide = bounds.size.width > 540 && (bounds.size.height < 430 || !typeSize.isAccessibilitySize)
       let compact = wide && bounds.size.height < 430
@@ -250,8 +303,7 @@ private struct PlayerStage: View {
           case .lyrics:
             PlayerLyricsPanel(store: store, presentation: presentation)
           case .queue:
-            PlayerQueuePanel(store: store, recommendations: recommendations, related: related,
-              presentation: presentation)
+            PlayerQueuePanel(store: store, nextAlbum: album, searchFocus: $searchFocus)
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -259,7 +311,7 @@ private struct PlayerStage: View {
         .accessibilityIdentifier("player-stage")
         VStack(spacing: compact ? 0 : AppSpacing.compact) {
           if wide { identity(compact: compact || panel != .cover) }
-          PlayerProgress(store: store, occurrence: entry.id, recommendations: recommendations, isCurrent: current)
+          PlayerProgress(store: store, occurrence: entry.id, boundary: boundary, isCurrent: current)
           PlayerTransport(store: store, isCurrent: current)
           if store.macSelected {
             if store.desktop?.access == nil {
@@ -269,12 +321,16 @@ private struct PlayerStage: View {
             PlayerFailureNotice(store: store, isCurrent: current)
           }
           PlayerPanelPicker(selection: $panel, appearance: appearance, hasLyrics: canReadLyrics)
-            .padding(.top, compact ? 0 : AppSpacing.compact)
+            .padding(.top, compact ? AppSpacing.compact : AppSpacing.block)
         }
         .padding(.horizontal, wide ? AppSpacing.group : AppSpacing.section)
         .padding(.bottom, compact ? 0 : AppSpacing.compact)
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
+        .frame(height: searchFocus && !wide ? 0 : nil)
+        .clipped()
+        .accessibilityHidden(searchFocus && !wide)
+        .allowsHitTesting(!searchFocus || wide)
       }
       .frame(maxWidth: wide ? 960 : 540)
       .frame(maxWidth: .infinity)
@@ -296,13 +352,6 @@ private struct PlayerStage: View {
         }
       }
     }
-    .onChange(of: canReadLyrics) {
-      if !canReadLyrics && panel == .lyrics { panel = .cover }
-    }
-    .task(id: lyricRequest) {
-      guard let request = lyricRequest, request == store.outputRevision else { return }
-      await presentation?.content.loadLyrics()
-    }
   }
 
   private var artworkSlot: some View {
@@ -310,7 +359,7 @@ private struct PlayerStage: View {
       .anchorPreference(key: JacketSlot.self, value: .bounds) { $0 }
       .contentShape(.rect)
       .onTapGesture {
-        if panel == .cover { openRelated?(track) } else { panel = .cover }
+        openRelated?(track)
       }
       .simultaneousGesture(
         DragGesture(minimumDistance: 24).onEnded { drag in
@@ -327,7 +376,14 @@ private struct PlayerStage: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: AppSpacing.group) {
         if panel != .cover {
-          artworkSlot.frame(width: AppSize.sheetTarget, height: AppSize.sheetTarget)
+          Button { panel = .cover } label: {
+            Color.clear.frame(width: 56, height: 56)
+              .anchorPreference(key: JacketSlot.self, value: .bounds) { $0 }
+              .contentShape(.rect)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Show now playing")
+          .accessibilityIdentifier("player-thumbnail")
         }
         PlayerIdentity(
           track: track, related: openRelated, compact: compact)
@@ -487,7 +543,7 @@ struct PlayerArtistShelf: View {
                 Text(album.title).font(AppType.secondary.weight(.medium)).lineLimit(2)
                   .frame(maxWidth: .infinity, alignment: .leading)
                 if let year = album.details?.releaseYear(for: "MusicAlbum") {
-                  Text(String(year)).font(AppType.support).foregroundStyle(.secondary)
+                  Text(String(year)).font(AppType.secondary).foregroundStyle(.secondary)
                 }
               }.frame(width: 120).accessibilityElement(children: .contain)
             }
@@ -653,18 +709,13 @@ private struct PlayerIdentity: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let related {
-        Button { related(track) } label: { title }
+        Button { related(track) } label: { albumLink }
           .accessibilityLabel((track.albumID == nil ? "Find album for " : "Open album for ") + track.title)
           .accessibilityIdentifier("player-open-album")
       } else {
-        title
+        albumLink
       }
-      if compact {
-        Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: "  ·  "))
-          .font(AppType.secondary).lineLimit(1).foregroundStyle(AppColor.supporting)
-      } else {
-        artistLinks
-      }
+      if !compact { artistLinks }
     }
     .buttonStyle(.plain)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -716,13 +767,25 @@ private struct PlayerIdentity: View {
     }
   }
 
-  private var title: some View {
-    Text(track.title).textSwap(track.title).font(compact ? .headline : .title.weight(.bold))
-      .lineLimit(compact ? 1 : 2)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .bottomLeading)
-      .contentShape(.rect).accessibilityAddTraits(.isHeader)
-      .accessibilityIdentifier("player-title")
+  private var albumLink: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(track.title).textSwap(track.title).font(compact ? AppType.section : .title.weight(.bold))
+        .lineLimit(compact ? 1 : 2)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("player-title")
+      if compact {
+        if !track.artist.isEmpty {
+          Text(track.artist).font(AppType.notice).lineLimit(1).foregroundStyle(AppColor.supporting)
+        }
+        if !track.album.isEmpty {
+          Text(track.album).font(AppType.secondary).lineLimit(1).foregroundStyle(.secondary)
+            .accessibilityIdentifier("player-album-context")
+        }
+      }
+    }
+    .multilineTextAlignment(.leading)
+    .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: compact ? .leading : .bottomLeading)
+    .contentShape(.rect)
   }
 
   private func artistName(_ name: String) -> some View {

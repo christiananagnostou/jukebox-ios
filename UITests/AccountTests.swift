@@ -172,18 +172,19 @@ extension JukeboxUITests {
     XCTAssertTrue(queue.isHittable)
     XCTAssertLessThanOrEqual(queue.frame.maxY, app.frame.maxY)
     queue.tap()
-    let repeated = app.buttons["desktop-next-1"]
+    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    let repeated = list.buttons["desktop-next-1"]
     XCTAssertTrue(repeated.waitForExistence(timeout: 5))
     XCTAssertTrue(repeated.label.contains("First light"))
-    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
-    let current = list.descendants(matching: .any).matching(identifier: "desktop-current").firstMatch
-    XCTAssertFalse(current.exists)
-    showQueueHistory(app)
-    XCTAssertTrue(current.waitForExistence(timeout: 5))
-    XCTAssertEqual(current.value as? String, "Paused")
+    XCTAssertEqual(list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "First light")).count, 1)
+    let link = app.buttons["player-open-album"]
+    let current = link.exists ? link : app.staticTexts["player-title"]
     XCTAssertTrue(current.label.contains("First light"))
-    app.navigationBars["Queue"].buttons.firstMatch.tap()
-    XCTAssertTrue(app.buttons["player-cover"].waitForExistence(timeout: 5))
+    XCTAssertEqual(toggle.label, "Play")
+    XCTAssertTrue(queue.isSelected)
+    XCTAssertFalse(app.buttons["queue-history"].exists)
+    XCTAssertFalse(app.buttons["queue-search"].exists)
+    XCTAssertTrue(app.buttons["player-cover"].isHittable)
     let next = list.buttons["desktop-next-0"]
     XCTAssertTrue(next.label.contains("A place to return"))
     XCTAssertTrue(next.label.contains("Duration: 0:18"))

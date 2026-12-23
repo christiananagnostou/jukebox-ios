@@ -141,23 +141,29 @@ struct AlbumRecommendations: Sendable {
     return Self.next(after: album, in: candidates)
   }
 
-  static func canPlayAlbum(_ album: MusicItem, tracks: [MusicItem]) -> Bool {
+  enum TrackOrder { case consecutive, ascending }
+
+  static func canPlayAlbum(
+    _ album: MusicItem, tracks: [MusicItem], order: TrackOrder = .consecutive
+  ) -> Bool {
     guard album.kind == "MusicAlbum", JellyfinID.valid(album.id), tracks.count >= 3,
       (album.trackCount ?? tracks.count) == tracks.count,
       Set(tracks.map { playlistTrackKey($0.id) }).count == tracks.count,
       tracks.allSatisfy({ $0.kind == "Audio" && JellyfinID.valid($0.id) && ($0.albumID ?? album.id) == album.id })
     else { return false }
     var disc = 1
-    var index = 1
+    var index = 0
     for track in tracks {
       let current = max(1, track.details?.disc ?? 1)
       if current != disc {
-        guard current == disc + 1, index > 1 else { return false }
+        guard current > disc, order == .ascending || (current == disc + 1 && index > 0) else { return false }
         disc = current
-        index = 1
+        index = 0
       }
-      guard track.number == 0 || track.number == index else { return false }
-      index += 1
+      guard index < Int.max else { return false }
+      let number = track.number == 0 ? index + 1 : track.number
+      guard number > index, order == .ascending || number == index + 1 else { return false }
+      index = number
     }
     return true
   }

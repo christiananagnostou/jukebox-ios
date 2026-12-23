@@ -216,7 +216,7 @@ private struct TimelineAlbumTile: View {
             }
           }
         if caption > 0 {
-          Text(album.title).font(.caption.weight(selected ? .semibold : .regular))
+          Text(album.title).font(AppType.secondary.weight(selected ? .semibold : .regular))
             .lineLimit(2).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)

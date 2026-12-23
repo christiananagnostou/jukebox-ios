@@ -78,6 +78,7 @@ private struct AlbumTrackLabel: View {
   let track: MusicItem?
   var subtitle: String?
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .caption) private var numberWidth: CGFloat = 24
 
   var body: some View {
     let number = track?.number ?? 1
@@ -86,8 +87,8 @@ private struct AlbumTrackLabel: View {
       .accessibilityIdentifier("album-track-duration-" + id)
     HStack(spacing: AppSpacing.group) {
       Text(number > 0 ? String(number) : "—")
-        .font(AppType.support.monospacedDigit()).foregroundStyle(.secondary)
-        .frame(width: 24).accessibilityIdentifier("album-track-number-" + id)
+        .font(AppType.secondary.monospacedDigit()).foregroundStyle(.secondary)
+        .frame(width: numberWidth).accessibilityIdentifier("album-track-number-" + id)
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         MusicIdentityLabel(
           title: track?.title ?? "Track title", subtitle: subtitle ?? track?.artist ?? "Artist",

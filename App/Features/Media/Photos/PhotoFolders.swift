@@ -121,7 +121,7 @@ struct FolderLinks: View {
       HStack(spacing: AppSpacing.group) {
         PhotoFolderCover(folder: folder, artwork: artwork).frame(width: 54)
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          Text(folder.name).font(.body.weight(.medium)).lineLimit(2)
+          Text(folder.name).font(AppType.section).lineLimit(2)
           let count = tree.children(of: folder.id).count
           if path, folder.id != folder.library.id {
             Text(tree.path(to: folder)).font(AppType.secondary).foregroundStyle(.secondary)

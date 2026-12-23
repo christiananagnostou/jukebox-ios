@@ -187,12 +187,12 @@ actor HeldCatalog: OriginalSongDownloading {
   private var detailWaiters: [Int: (MusicAlbumPage, CheckedContinuation<MusicAlbumPage, Error>)] =
     [:]
   func holdDetails() { detailsHeld = true }
-  func releaseDetail(_ call: Int, error: ClientError? = nil) {
+  func releaseDetail(_ call: Int, error: ClientError? = nil, page replacement: MusicAlbumPage? = nil) {
     guard let (page, continuation) = detailWaiters.removeValue(forKey: call) else { return }
     if let error {
       continuation.resume(throwing: error)
     } else {
-      continuation.resume(returning: page)
+      continuation.resume(returning: replacement ?? page)
     }
   }
   func releaseAllDetails() {

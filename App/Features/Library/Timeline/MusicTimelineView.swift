@@ -186,7 +186,7 @@ struct MusicTimelineView: View {
       control("Previous album page", "chevron.backward", "page-previous") {
         command = .init(.page(page - 1))
       }.disabled(page == 0)
-      Text("\(page + 1)/\(total)").font(.caption.monospacedDigit()).fixedSize()
+      Text("\(page + 1)/\(total)").font(AppType.secondary.monospacedDigit()).fixedSize()
         .accessibilityLabel("Album page \(page + 1) of \(total)").accessibilityIdentifier(
           "timeline-page")
       control("Next album page", "chevron.forward", "page-next") {
@@ -269,7 +269,7 @@ struct MusicTimelineMark: View {
         }
         if focused || spacing >= 50 || decade || period == .undated {
           let labelWidth = max(10, spacing >= 50 ? spacing - 3 : spacing * 4)
-          Text(period.title).font(.caption.weight(focused || decade ? .bold : .regular))
+          Text(period.title).font(AppType.secondary.weight(focused || decade ? .semibold : .regular))
             .monospacedDigit()
             .foregroundStyle(
               focused
@@ -338,7 +338,7 @@ private struct TimelineOverview: View {
         Text(timeline.populated.first?.title ?? "")
         Spacer()
         Text(timeline.initial?.title ?? "")
-      }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+      }.font(AppType.secondary.monospacedDigit()).foregroundStyle(.secondary)
     }
     .environment(\.layoutDirection, .leftToRight)
     .accessibilityElement(children: .ignore)

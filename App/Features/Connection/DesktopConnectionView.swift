@@ -134,7 +134,7 @@ struct DesktopConnectionView: View {
 
   private var heading: some View {
     Text(desktop.phase.showsDevices ? "Playback devices" : "Pair a Mac")
-      .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+      .font(AppType.identity).accessibilityAddTraits(.isHeader)
   }
 
   private var deviceOptions: some View {
@@ -160,7 +160,7 @@ struct DesktopConnectionView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .glassEffect(.regular.interactive(), in: .circle)
     }
-    .font(.body.weight(.semibold))
+    .font(AppType.section)
   }
 
   private var start: some View {
@@ -324,7 +324,7 @@ struct DesktopConnectionView: View {
       HStack(spacing: AppSpacing.group) {
         Image(systemName: symbol).font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
           .frame(width: 32)
-        Text(verbatim: name).font(.body.weight(selected ? .semibold : .regular))
+        Text(verbatim: name).font(selected ? AppType.section : AppType.body)
           .multilineTextAlignment(.leading)
         Spacer(minLength: 0)
         if let indicator {

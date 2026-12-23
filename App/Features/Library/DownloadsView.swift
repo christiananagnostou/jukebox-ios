@@ -242,7 +242,7 @@ struct DownloadsView: View {
         .frame(width: 52, height: 52)
       }
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text(group.title).font(.body.weight(.medium)).lineLimit(2)
+        Text(group.title).font(AppType.section).lineLimit(2)
         DownloadStatus(
           activity: downloads.activity[group.id], saved: downloads.completed[group.id, default: 0],
           total: group.tracks.count, subtitle: subtitle(group), detailed: true

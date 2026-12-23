@@ -1,68 +1,121 @@
 import SwiftUI
 
 struct PlayerQueuePanel: View {
-  enum Destination: Hashable { case history, search }
   let store: PlayerStore
-  let recommendations: AlbumRecommendations
-  var related: ((MusicItem, PlaybackOrigin) -> Void)?
-  var presentation: PlayerPresentation?
+  let nextAlbum: NextAlbumCard?
+  let searchFocus: FocusState<Bool>.Binding
+  @Environment(\.playlistPicker) private var playlistPicker
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var undo: PlayerStore.UpcomingUndo?
   @State private var expanded = false
+  @State private var showHistory = false
+  @State private var searching = false
+  @State private var query = ""
+  @State private var focusRequest = 0
+  @State private var editMode = EditMode.inactive
 
   var body: some View {
     VStack(spacing: 0) {
       header
       if store.macSelected {
         if let desktop = store.desktop, let queue = desktop.remote.queue {
-          DesktopQueue(desktop: desktop, store: store, queue: queue, inset: AppSpacing.compact, inline: true)
-            .id(queue.id)
+          DesktopQueue(desktop: desktop, store: store, queue: queue).id(queue.id)
         } else {
           ContentUnavailableView("Nothing queued", systemImage: "music.note")
+        }
+      } else if showHistory || searching {
+        QueueHistoryList(store: store, query: query, focusRequest: focusRequest) {
+          guard searching else { return }
+          showHistory = true
+          closeSearch()
+          focusRequest += 1
         }
       } else {
         upcoming
       }
     }
+    .environment(\.editMode, $editMode)
     .padding(.horizontal, AppSpacing.section)
-    .task(id: presentation?.content.loading == false ? presentation?.revision : nil) {
-      guard let presentation, !presentation.content.loading, !store.isOffline, presentation.isCurrent(store) else { return }
-      await presentation.content.loadRelatedAlbums()
-    }
     .onChange(of: store.outputRevision) {
       undo = nil
       expanded = false
     }
+    .onChange(of: store.macSelected) {
+      closeSearch()
+      showHistory = false
+      editMode = .inactive
+    }
+  }
+
+  private func closeSearch() {
+    searchFocus.wrappedValue = false
+    searching = false
+    query = ""
   }
 
   private var header: some View {
     HStack(spacing: 0) {
-      Text("Up next").font(AppType.identity).accessibilityAddTraits(.isHeader)
-      Spacer(minLength: AppSpacing.detail)
-      if let undo, store.canUndoUpcoming(undo) {
-        Button {
-          store.undoUpcoming(undo)
-        } label: {
-          symbol("arrow.uturn.backward.circle.fill")
+      if searching, !store.macSelected {
+        MediaSearchField(title: "Song, artist or album", identifier: "queue-search-field",
+          text: $query, focused: searchFocus)
+          .onAppear { searchFocus.wrappedValue = true }
+        Button(action: closeSearch) { symbol("xmark") }
+          .accessibilityLabel("Close search")
+          .accessibilityIdentifier("queue-search-close")
+      } else {
+        ViewThatFits(in: .horizontal) {
+          Text(showHistory ? "All songs" : "Up next").fixedSize()
+          Text("Queue")
         }
-        .accessibilityLabel("Undo queue edit")
-        .accessibilityIdentifier("queue-edit-undo")
-        .disabled(store.outputBusy)
-      }
-      NavigationLink(value: Destination.history) {
-        symbol(store.macSelected ? "arrow.up.left.and.arrow.down.right" : "clock.arrow.circlepath")
-      }
-      .accessibilityLabel(store.macSelected ? "Full queue" : "Full queue and earlier songs")
-      .accessibilityIdentifier("queue-history")
-      if !store.macSelected {
-        NavigationLink(value: Destination.search) {
-          symbol("magnifyingglass")
-        }
-        .accessibilityLabel("Search queue")
-        .accessibilityIdentifier("queue-search")
+        .font(AppType.identity).lineLimit(1).accessibilityAddTraits(.isHeader)
+        Spacer(minLength: AppSpacing.detail)
+        if !store.macSelected { controls }
       }
     }
     .buttonStyle(.plain)
+    .frame(minHeight: AppSize.target)
+  }
+
+  @ViewBuilder private var controls: some View {
+    if showHistory {
+      let contents = store.queueContents
+      if editMode.isEditing {
+        EditButton().buttonStyle(SongOrderButtonStyle())
+      } else {
+        if contents.entries.count > 8 {
+          Button { focusRequest += 1 } label: { symbol("scope") }
+            .accessibilityLabel("Go to current song").accessibilityIdentifier("queue-current")
+        }
+        if !store.hasRemainingQueue, !contents.entries.isEmpty {
+          Menu {
+            Button("Edit queue", systemImage: "pencil") { editMode = .active }
+            if !store.isOffline, let library = contents.library {
+              Button("Save to playlist", systemImage: "music.note.list") {
+                guard !store.macSelected, contents.id == store.queueContents.id else { return }
+                playlistPicker?.present(contents.entries.map(\.track),
+                  from: store.playbackOrigin(library: library), store: store)
+              }
+            }
+          } label: { symbol("ellipsis") }
+            .accessibilityLabel("Queue options")
+        }
+      }
+    } else if let undo, store.canUndoUpcoming(undo) {
+      Button { store.undoUpcoming(undo) } label: { symbol("arrow.uturn.backward.circle.fill") }
+        .accessibilityLabel("Undo queue edit").accessibilityIdentifier("queue-edit-undo")
+        .disabled(store.outputBusy)
+    }
+    if !editMode.isEditing {
+      Button { showHistory.toggle() } label: {
+        symbol(showHistory ? "clock.fill" : "clock.arrow.circlepath")
+      }
+      .accessibilityLabel(showHistory ? "Show up next" : "Show earlier songs")
+      .accessibilityIdentifier("queue-history")
+      .accessibilityAddTraits(showHistory ? .isSelected : [])
+      .selectionHaptic(trigger: showHistory)
+      Button { searching = true } label: { symbol("magnifyingglass") }
+        .accessibilityLabel("Search queue").accessibilityIdentifier("queue-search")
+    }
   }
 
   private func symbol(_ name: String) -> some View {
@@ -72,15 +125,16 @@ struct PlayerQueuePanel: View {
   private var upcoming: some View {
     let contents = store.queueContents
     let revision = store.outputRevision
-    let browser = store.isOffline ? nil : store.browser
-    let origin = store.playbackOrigin(library: browser?.authorizedLibrary)
-    let boundary = store.albumBoundary(origin: origin, recommendations: recommendations)
+    let card = nextAlbum.flatMap {
+      $0.boundary.membership == contents.id && $0.boundary.range.contains(store.queueIndex) ? $0 : nil
+    }
+    let boundary = card?.boundary
     let start = min(store.queueIndex + 1, contents.entries.count)
     let end = boundary?.range.upperBound ?? contents.entries.count
     let upcoming = contents.entries[start..<end]
     return List {
       Group {
-        QueueRestorationRows(store: store, inset: 0)
+        QueueRestorationRows(store: store)
         if store.repeatMode == .one {
           Text("Repeating this track").font(AppType.notice).foregroundStyle(.secondary)
         }
@@ -94,32 +148,17 @@ struct PlayerQueuePanel: View {
             ? "End of queue" : "Last song on this album")
             .font(AppType.notice).foregroundStyle(.secondary)
         }
-        if let boundary, let browser {
-          let scope = browser.scope
-          NextAlbumCard(
-            store: store, browser: browser, recommendations: recommendations,
-            isCurrent: {
-              store.browser === browser && browser.metadataIsCurrent(scope: scope, library: boundary.origin.library)
-                && !store.macSelected && store.outputRevision == revision
-            },
-            open: { item, _ in related?(item, boundary.origin) },
-            queue: .init(boundary: boundary, expanded: $expanded))
-            .padding(.vertical, AppSpacing.compact)
-          if let queued = boundary.queued {
-            let tail = contents.entries[end...]
-            let later = tail.firstIndex { $0.track.albumID != queued.id } ?? tail.endIndex
-            if expanded {
-              tracks(tail[..<later], membership: contents.id, revision: revision)
-            }
-            if later < tail.endIndex {
-              Text("Later").font(AppType.secondary.weight(.semibold)).foregroundStyle(.secondary)
-              tracks(tail[later...], membership: contents.id, revision: revision, showArtists: true)
-            }
+        if let card, let queued = card.boundary.queued {
+          card.inQueue($expanded).padding(.vertical, AppSpacing.compact)
+          let tail = contents.entries[end...]
+          let later = tail.firstIndex { $0.track.albumID != queued.id } ?? tail.endIndex
+          if expanded {
+            tracks(tail[..<later], membership: contents.id, revision: revision)
           }
-        }
-        if let presentation, !store.isOffline {
-          PlayerArtistShelf(store: store, presentation: presentation, related: related)
-            .padding(.vertical, AppSpacing.compact)
+          if later < tail.endIndex {
+            Text("Later").font(AppType.secondary.weight(.semibold)).foregroundStyle(.secondary)
+            tracks(tail[later...], membership: contents.id, revision: revision, showArtists: true)
+          }
         }
       }
       .listRowInsets(EdgeInsets())

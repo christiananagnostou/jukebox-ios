@@ -232,7 +232,7 @@ struct GameCollectionHeader: View {
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(AppColor.tint)
-      Text(directory.title).font(.title2.bold())
+      Text(directory.title).font(AppType.identity)
       if directory.url == nil {
         Text("^[\(directory.games.count) game](inflect: true) · Catalog only")
           .font(AppType.primary).foregroundStyle(.secondary).accessibilityIdentifier(

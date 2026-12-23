@@ -36,7 +36,7 @@ struct LoginScreen: View {
         Text("Your music and account live on your Jellyfin server. Enter its address to connect.")
           .foregroundStyle(.secondary)
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          Text("Server address").font(.subheadline.weight(.semibold))
+          Text("Server address").font(AppType.control)
           HStack(spacing: AppSpacing.detail) {
             TextField("Server address", text: $address, prompt: Text("https://music.example.org"))
               .textContentType(.URL).keyboardType(.URL).autocorrectionDisabled()
@@ -174,6 +174,8 @@ struct ConnectionDetails: View {
   @State private var confirmingRemoval = false
   @State private var actionError: String?
   @State private var reportNotice: String?
+  private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+  private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
   private var isCurrent: Bool { store.active?.id == connection.id }
   private var removeTitle: LocalizedStringKey {
     UIDevice.current.userInterfaceIdiom == .pad
@@ -191,42 +193,32 @@ struct ConnectionDetails: View {
   var body: some View {
     Form {
       Section {
-        HStack(spacing: AppSpacing.group) {
-          Text(String(connection.username.prefix(1)).uppercased())
-            .font(.title.weight(.medium)).foregroundStyle(AppColor.tint)
-            .frame(width: 56, height: 56).background(AppColor.tint.opacity(0.14), in: .circle)
-            .accessibilityHidden(true)
-          VStack(alignment: .leading, spacing: AppSpacing.detail) {
-            Text(verbatim: connection.username).font(.title3.bold())
-              .accessibilityIdentifier("connection-username")
-            Text(isCurrent ? "Current account" : "Saved on this device")
-              .font(AppType.primary).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text(verbatim: connection.username).font(AppType.identity)
+            .accessibilityIdentifier("connection-username")
+          Text(isCurrent ? "Current account" : "Saved on this device")
+            .font(AppType.notice).foregroundStyle(.secondary)
+        }
+        if let info = serverInfo ?? connection.serverInfo {
+          LabeledContent(info.name ?? "Jellyfin") {
+            Text(verbatim: info.version).monospacedDigit()
           }
+        }
+        HStack(spacing: AppSpacing.compact) {
+          Text(verbatim: connection.server.url.absoluteString)
+            .environment(\.layoutDirection, .leftToRight)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("connection-server-address")
+          Spacer(minLength: 0)
+          Button {
+            UIPasteboard.general.string = connection.server.url.absoluteString
+          } label: {
+            MusicUtilityLabel(title: "Copy server address", symbol: "doc.on.doc")
+          }.buttonStyle(.borderless)
         }
         if let library = selectedMusicLibrary {
           LabeledContent("Music library") { Text(verbatim: library.title) }
         }
-      }
-      Section {
-        let info = serverInfo ?? connection.serverInfo
-        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.group) {
-          Label(info?.name ?? "Jellyfin", systemImage: "server.rack").font(AppType.section)
-          Spacer()
-          if let info { Text(verbatim: info.version).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
-        }
-        VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          let secure = connection.server.url.scheme == "https"
-          Label(secure ? "HTTPS" : "HTTP", systemImage: secure ? "lock.fill" : "exclamationmark.triangle")
-            .font(.caption.weight(.semibold)).foregroundStyle(secure ? AppColor.tint : Color.orange)
-          Text(verbatim: connection.server.url.absoluteString).font(.subheadline.monospaced())
-            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("connection-server-address")
-        }
-        Button("Copy server address", systemImage: "doc.on.doc") {
-          UIPasteboard.general.string = connection.server.url.absoluteString
-        }
-      } header: {
-        Text("Server")
       } footer: {
         if !connection.server.supportsCredentials {
           Text("This saved address uses HTTP. Use your server’s HTTPS address to sign in.")
@@ -263,27 +255,18 @@ struct ConnectionDetails: View {
         }.disabled(store.busy || store.pendingSignOut != nil)
       }
       Section("About") {
-        LabeledContent("Jukebox version") {
-          Text(
-            verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
-              as? String ?? "—")
-        }
-        LabeledContent("Build") {
-          Text(
-            verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-              ?? "—"
-          )
-          .accessibilityIdentifier("app-build-marker")
+        LabeledContent("Jukebox") {
+          Text(verbatim: "\(version) (\(build))").monospacedDigit()
+            .accessibilityIdentifier("app-build-marker")
         }
         DisclosureGroup("Jellyfin user ID") {
-          Text(verbatim: connection.userID).font(.footnote.monospaced()).textSelection(.enabled)
+          Text(verbatim: connection.userID).font(AppType.notice.monospaced()).textSelection(.enabled)
         }
       }
       if isCurrent {
         Section {
           Button("Copy playback report", systemImage: "doc.on.doc") {
-            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-            guard let report = store.playbackReport(for: connection.id, build: Int(build ?? "") ?? 0)
+            guard let report = store.playbackReport(for: connection.id, build: Int(build) ?? 0)
             else {
               reportNotice = "Play a song on this device first."
               return
@@ -309,7 +292,7 @@ struct ConnectionDetails: View {
         }
       }
       #if DEBUG
-        if store.active?.id == connection.id {
+        if isCurrent {
           Section {
             Text("State: " + captureState.rawValue).accessibilityIdentifier("transport-state")
             Button("Start capture") {

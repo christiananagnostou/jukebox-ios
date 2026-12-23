@@ -442,9 +442,7 @@ extension JukeboxUITests {
     app.buttons["Play next"].tap()
     XCTAssertEqual(app.staticTexts["mini-title"].label, title)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play", "Enqueue preserves explicit pause")
-    openPlayerQueue(app)
-    let queue = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
-    XCTAssertTrue(queue.waitForExistence(timeout: 3))
+    let queue = openPlayerQueue(app)
     for track in ["First light", "A place to return", "Slow current", "Still here"] {
       XCTAssertGreaterThanOrEqual(
         queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", track)).count, 2)

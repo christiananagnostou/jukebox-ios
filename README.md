@@ -92,7 +92,9 @@ Shuffle spaces songs by the same lead artist apart when the selection allows it.
 
 In Now Playing, swipe down on the artwork to close the player. Choose **… → Player appearance** to switch between Sleeve and Immersive. Tap **Quality** for streaming options and the original file’s bitrate when available.
 
-Open **Queue** to see what plays next and related albums by the artist. Tap the compact artwork to return to Now Playing. Use the magnifying glass to find songs by title, artist or album. Selecting a result returns you to its position in the queue. The crosshair returns to the current song. Touch and hold an entry to move it next or remove it. Each repeat has its own position. Editing the queue leaves the source playlist unchanged.
+Open **Queue** to see what plays next. Tap the clock to include earlier songs. Use the magnifying glass to search by title, artist or album. Selecting a result returns you to its position in the queue. The crosshair returns to the current song. Touch and hold an entry to move it next or remove it. Each repeat has its own position. Editing the queue leaves the source playlist unchanged. Tap the small cover to return to Now Playing.
+
+Scroll below the playback controls to explore related albums or choose what plays next. Once you add an album, it appears in the queue. Tap its chevron to see the tracks.
 
 When a song has lyrics, tap **Lyrics** in Now Playing. Timed lyrics follow the music. Tap a line to seek, scroll to read ahead, or tap **Follow** to return to the current line. Untimed lyrics remain selectable text.
 

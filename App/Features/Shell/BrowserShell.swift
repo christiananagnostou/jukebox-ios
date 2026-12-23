@@ -262,13 +262,6 @@ struct BrowserShell: View {
       .playlistActions(store: store)
       .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
     }
-    .sheet(isPresented: $store.showQueue) {
-      NavigationStack { QueueScreen(store: store, standalone: true) }
-        .overlay(alignment: .bottom) { MusicConfirmation(store: store) }
-        .playlistActions(store: store)
-        .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
-        .presentationDragIndicator(.visible)
-    }
     .alert(
       "Music couldn’t open",
       isPresented: Binding(get: { relatedError != nil }, set: { if !$0 { relatedError = nil } })
@@ -399,7 +392,7 @@ struct BrowserShell: View {
       }
     }
     .overlay(alignment: .bottom) {
-      if mode == .music, page == tab, !store.showPlayer, !store.showQueue {
+      if mode == .music, page == tab, !store.showPlayer {
         MusicConfirmation(store: store)
       }
     }

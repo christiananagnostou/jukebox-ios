@@ -75,6 +75,23 @@ extension JukeboxUITests {
     let row = app.buttons["queue-upcoming-1"]
     XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(pause.frame, transport)
+    let thumbnail = app.buttons["player-thumbnail"]
+    func headerFrame(_ control: XCUIElement) throws -> CGRect {
+      XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 4))
+      let snapshot = try control.snapshot()
+      XCTAssertFalse(snapshot.label.isEmpty)
+      XCTAssertGreaterThanOrEqual(snapshot.frame.width + 1e-9, 44)
+      XCTAssertGreaterThanOrEqual(snapshot.frame.height + 1e-9, 44)
+      return snapshot.frame
+    }
+    let artwork = try headerFrame(thumbnail)
+    let identity = try headerFrame(app.buttons["player-open-album"])
+    let favorite = try headerFrame(app.buttons["player-favorite"])
+    XCTAssertEqual(app.buttons["player-open-album"].label, title)
+    XCTAssertEqual(artwork.midY, identity.midY, accuracy: 1)
+    XCTAssertEqual(favorite.midY, identity.midY, accuracy: 1)
+    XCTAssertLessThanOrEqual(artwork.maxX, identity.minX)
+    XCTAssertLessThanOrEqual(identity.maxX, favorite.minX)
     capture("queue-inline", app: app)
     app.buttons["queue-options-1"].tap()
     app.buttons["Remove from queue"].tap()
@@ -85,28 +102,39 @@ extension JukeboxUITests {
     XCTAssertTrue(undo.waitForNonExistence(timeout: 4))
     XCTAssertTrue(row.label.contains("A place to return"))
     XCTAssertEqual(pause.label, "Play")
-    showQueueHistory(app)
-    XCTAssertTrue(app.staticTexts["A place to return"].waitForExistence(timeout: 5))
-    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    let list = showQueueHistory(app)
+    XCTAssertTrue(list.staticTexts["A place to return"].waitForExistence(timeout: 5))
+    XCTAssertEqual(pause.frame, transport)
     let current = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", paused)).firstMatch
     XCTAssertEqual(current.value as? String, "Paused")
     XCTAssertGreaterThanOrEqual(current.frame.height, 44)
     XCTAssertTrue(current.label.contains("Duration: 0:18"))
     capture("queue", app: app)
-    app.navigationBars["Queue"].buttons.firstMatch.tap()
+    thumbnail.tap()
     let cover = app.buttons["player-cover"]
+    XCTAssertTrue(cover.wait(for: \.isSelected, toEqual: true, timeout: 5))
     XCTAssertTrue(cover.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    cover.tap()
     XCTAssertTrue(app.otherElements["player-stage"].waitForExistence(timeout: 4))
     let mode = app.buttons["player-timeline-mode"]
     XCTAssertTrue(mode.wait(for: \.isHittable, toEqual: true, timeout: 5))
     mode.tap()
     let albumPosition = app.sliders["Album position"]
     XCTAssertTrue(albumPosition.wait(for: \.isHittable, toEqual: true, timeout: 4))
-    albumPosition.adjust(toNormalizedSliderPosition: 0.5)
-    XCTAssertEqual(albumPosition.normalizedSliderPosition, 0.5, accuracy: 0.04)
+    func dragAlbumThumb(to target: CGFloat) {
+      let frame = albumPosition.frame
+      let native = UISlider(frame: frame)
+      let track = native.trackRect(forBounds: native.bounds)
+      func thumb(_ fraction: CGFloat) -> XCUICoordinate {
+        let center = native.thumbRect(forBounds: native.bounds, trackRect: track, value: Float(fraction)).midX
+        return albumPosition.coordinate(withNormalizedOffset: CGVector(dx: center / frame.width, dy: 0.5))
+      }
+      let start = thumb(albumPosition.normalizedSliderPosition)
+      start.press(forDuration: 0.12, thenDragTo: thumb(target), withVelocity: .slow, thenHoldForDuration: 0.25)
+      XCTAssertEqual(albumPosition.normalizedSliderPosition, target, accuracy: 0.01)
+    }
+    dragAlbumThumb(to: 0.5)
     capture("player-album-boundary", app: app)
-    albumPosition.adjust(toNormalizedSliderPosition: 0.6)
+    dragAlbumThumb(to: 0.6)
     XCTAssertTrue(
       mode.wait(for: \.label, toEqual: "Album · 4 tracks", timeout: 3),
       "Slider did not exit the drag preview. \(mode.label), \(String(describing: albumPosition.value))")
@@ -117,7 +145,6 @@ extension JukeboxUITests {
     XCTAssertEqual(pause.label, "Play")
     XCTAssertTrue(albumPosition.isHittable)
     XCTAssertEqual(pause.frame, transport)
-    XCTAssertEqual(albumPosition.normalizedSliderPosition, 0.6, accuracy: 0.05)
     let elapsed = app.staticTexts["player-elapsed"]
     let albumSecond = try XCTUnwrap(Int(elapsed.label.dropFirst(2)))
     capture("player-album-timeline", app: app)
@@ -156,15 +183,26 @@ extension JukeboxUITests {
     let find = app.buttons["queue-search"]
     XCTAssertTrue(find.wait(for: \.isHittable, toEqual: true, timeout: 5))
     find.tap()
+    let search = app.textFields["queue-search-field"]
+    XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertFalse(app.navigationBars["Queue"].exists)
+    let cancel = app.buttons["queue-search-close"]
+    XCTAssertTrue(cancel.isHittable)
+    cancel.tap()
+    XCTAssertTrue(search.waitForNonExistence(timeout: 4))
+    assertSearchKeyboardDismissed(app)
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+    XCTAssertTrue(queue.isSelected)
+    XCTAssertTrue(find.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    find.tap()
     let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
     XCTAssertTrue(list.waitForExistence(timeout: 5))
     let first = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "First light")).firstMatch
     XCTAssertTrue(first.waitForExistence(timeout: 5))
     capture("queue-long", app: app)
-    let search = app.searchFields.firstMatch
-    if !search.waitForExistence(timeout: 1) || !search.isHittable { list.swipeDown() }
-    XCTAssertTrue(search.waitForExistence(timeout: 3))
-    search.tap()
+    XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
     search.typeText("Slow current")
     let slow = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Slow current")).firstMatch
     XCTAssertTrue(first.waitForNonExistence(timeout: 3))
@@ -173,20 +211,29 @@ extension JukeboxUITests {
     XCTAssertTrue(slow.isEnabled)
     XCTAssertTrue(slow.isHittable)
     func row(_ title: String, state: String) -> XCUIElement {
-      app.buttons.matching(
+      list.buttons.matching(
         NSPredicate(format: "label CONTAINS %@ AND value == %@", title, state)
       ).firstMatch
     }
     slow.tap()
     let playing = row("Slow current", state: "Playing")
     XCTAssertTrue(playing.waitForExistence(timeout: 5), "The selected queue result must start playing")
-    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(search.waitForNonExistence(timeout: 4))
+    assertSearchKeyboardDismissed(app)
+    let pause = app.buttons["player-toggle"]
+    XCTAssertTrue(pause.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    pause.tap()
+    XCTAssertTrue(pause.wait(for: \.label, toEqual: "Play", timeout: 4))
+    let selected = row("Slow current", state: "Paused")
+    XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4))
     let queued = row("First light", state: "Queued")
     XCTAssertTrue(queued.waitForExistence(timeout: 5))
     let jump = app.buttons["queue-current"]
     XCTAssertTrue(jump.waitForExistence(timeout: 3))
     capture("queue-after-search", app: app)
+    list.swipeUp()
     jump.tap()
+    XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4))
     XCTAssertTrue(queued.waitForExistence(timeout: 4))
   }
 
@@ -256,7 +303,7 @@ extension JukeboxUITests {
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")
     ).firstMatch
     let shelfHeading = app.staticTexts["player-artist-shelf-heading"]
-    XCTAssertFalse(shelfHeading.exists)
+    if shelfHeading.exists { XCTAssertGreaterThanOrEqual(shelfHeading.frame.minY, utilities.frame.maxY) }
     XCTAssertTrue(app.buttons["player-queue"].isHittable)
     XCTAssertLessThanOrEqual(utilities.frame.maxY, app.frame.maxY)
     XCTAssertEqual(stage.frame.minX, app.frame.minX, accuracy: 2)
@@ -310,7 +357,9 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["queue-history"].waitForExistence(timeout: 3))
     let openAlbum = firstShelfAlbum
     let list = app.descendants(matching: .any).matching(identifier: "queue-upcoming").firstMatch
-    revealArtistShelf(openAlbum, in: list)
+    XCTAssertFalse(list.staticTexts["player-artist-shelf-heading"].exists)
+    revealArtistShelf(openAlbum, from: utilities)
+    XCTAssertGreaterThanOrEqual(shelfHeading.frame.minY, utilities.frame.maxY)
     XCTAssertTrue(openAlbum.waitForExistence(timeout: 3))
     XCTAssertTrue(shelfHeading.isHittable)
     XCTAssertTrue(openAlbum.isHittable)
@@ -333,10 +382,10 @@ extension JukeboxUITests {
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-play-")
     ).firstMatch
     XCTAssertTrue(app.buttons["player-queue"].waitForExistence(timeout: 3))
-    XCTAssertFalse(shelfHeading.exists)
+    if shelfHeading.exists { XCTAssertGreaterThanOrEqual(shelfHeading.frame.minY, utilities.frame.maxY) }
     XCTAssertEqual(stage.frame.height, openingHeight, accuracy: 2)
     queue.tap()
-    revealArtistShelf(playAlbum, in: list)
+    revealArtistShelf(playAlbum, from: utilities)
     XCTAssertTrue(playAlbum.waitForExistence(timeout: 3))
     XCTAssertTrue(playAlbum.isHittable)
     let playedTitle = String(playAlbum.label.dropFirst("Play ".count))
@@ -369,11 +418,9 @@ extension JukeboxUITests {
     XCTAssertTrue(mini.exists)
   }
 
-  @MainActor private func revealArtistShelf(_ target: XCUIElement, in list: XCUIElement) {
-    XCTAssertTrue(list.waitForExistence(timeout: 5))
-    for _ in 0..<4 {
-      if target.exists && target.isHittable { return }
-      list.swipeUp()
-    }
+  @MainActor private func revealArtistShelf(_ target: XCUIElement, from controls: XCUIElement) {
+    XCTAssertTrue(controls.waitForExistence(timeout: 5))
+    XCTAssertTrue(target.waitForExistence(timeout: 5))
+    controls.swipeUp()
   }
 }

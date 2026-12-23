@@ -29,53 +29,61 @@ import SwiftUI
 
 struct NextAlbumCard: View {
   let store: PlayerStore
-  let browser: MusicBrowser
-  let recommendations: AlbumRecommendations
+  let boundary: AlbumBoundary
+  private let choices: NextAlbumChoices
   let isCurrent: () -> Bool
   let open: (MusicItem, Namespace.ID?) -> Void
 
-  struct InQueue {
-    let boundary: AlbumBoundary
-    @Binding var expanded: Bool
-  }
-  var queue: InQueue?
+  private var expanded: Binding<Bool>?
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var presented: AlbumBoundary?
   @State private var destination: MusicItem?
 
-  var body: some View {
-    let origin = store.playbackOrigin(library: browser.authorizedLibrary)
-    if let boundary = queue?.boundary ?? store.albumBoundary(origin: origin, recommendations: recommendations) {
-      let choices = choices(for: boundary)
-      if choices.hasOptions {
-        Group {
-          if let queue {
-            queueCard(queue)
-          } else {
-            shelf(boundary, choices: choices)
-          }
-        }
-        .sheet(item: $presented, onDismiss: {
-          defer { destination = nil }
-          if let destination, isCurrent() { open(destination, nil) }
-        }) { snapshot in
-          NextAlbumSheet(
-            choices: choices, cover: { artwork($0, origin: snapshot.origin) },
-            open: { selection in
-              destination = selection
-              presented = nil
-            },
-            apply: { album, announce in
-              guard isCurrent() else { throw AlbumContinuationError.queueChanged }
-              try await store.setNextAlbum(album, at: snapshot, announce: announce)
-            })
-        }
-        .onChange(of: boundary.id) { presented = nil }
-      }
-    }
+  init?(
+    store: PlayerStore, boundary: AlbumBoundary, recommendations: AlbumRecommendations,
+    isCurrent: @escaping () -> Bool, open: @escaping (MusicItem, Namespace.ID?) -> Void
+  ) {
+    self.store = store
+    self.boundary = boundary
+    self.isCurrent = isCurrent
+    self.open = open
+    choices = NextAlbumChoices(boundary, recommendations: recommendations)
+    guard choices.hasOptions else { return nil }
   }
 
-  private func shelf(_ boundary: AlbumBoundary, choices: NextAlbumChoices) -> some View {
+  var body: some View {
+    Group {
+      if let expanded, let album = boundary.queued {
+        queueCard(album, expanded: expanded)
+      } else {
+        shelf(choices)
+      }
+    }
+    .sheet(item: $presented, onDismiss: {
+      defer { destination = nil }
+      if let destination, isCurrent() { open(destination, nil) }
+    }) { snapshot in
+      NextAlbumSheet(
+        choices: choices, cover: { artwork($0, origin: snapshot.origin) },
+        open: { selection in
+          destination = selection
+          presented = nil
+        },
+        apply: { album, announce in
+          guard isCurrent() else { throw AlbumContinuationError.queueChanged }
+          try await store.setNextAlbum(album, at: snapshot, announce: announce)
+        })
+    }
+    .onChange(of: boundary.id) { presented = nil }
+  }
+
+  func inQueue(_ binding: Binding<Bool>) -> Self {
+    var card = self
+    card.expanded = binding
+    return card
+  }
+
+  private func shelf(_ choices: NextAlbumChoices) -> some View {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       ShelfTitle(title: "Next album", showsChevron: false)
       Button {
@@ -105,48 +113,40 @@ struct NextAlbumCard: View {
     .pagePadding()
   }
 
-  private func queueCard(_ queue: InQueue) -> some View {
-    let next = queue.boundary.queued
-    return HStack(spacing: 0) {
+  private func queueCard(_ album: MusicItem, expanded: Binding<Bool>) -> some View {
+    HStack(spacing: 0) {
       Button {
-        if isCurrent() { presented = queue.boundary }
+        if isCurrent() { presented = boundary }
       } label: {
         HStack(spacing: AppSpacing.group) {
-          if let album = next {
-            artwork(album, origin: queue.boundary.origin).frame(width: AppSize.trackCover)
-            VStack(alignment: .leading, spacing: 2) {
-              Text("Next album").font(AppType.support.bold()).foregroundStyle(.secondary)
-              MusicIdentityLabel(title: album.title, subtitle: discoveryCaption(album), context: .album(album.id))
-            }
-          } else {
-            Image(systemName: "plus").frame(width: AppSize.target)
-            MusicIdentityLabel(title: "Choose next album", subtitle: "Stop after this album")
-            Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+          artwork(album, origin: boundary.origin).frame(width: AppSize.trackCover)
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Next album").font(AppType.secondary.bold()).foregroundStyle(.secondary)
+            MusicIdentityLabel(title: album.title, subtitle: discoveryCaption(album), context: .album(album.id))
           }
         }.frame(minHeight: AppSize.target).contentShape(.rect)
       }
       .accessibilityIdentifier("next-album")
-      if next != nil {
-        Button { queue.expanded.toggle() } label: {
-          Image(systemName: queue.expanded ? "chevron.up" : "chevron.down")
-            .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
-        }
-        .accessibilityLabel(queue.expanded ? "Collapse next album" : "Show next album tracks")
-        .accessibilityIdentifier("queue-expand-album")
+      Button { expanded.wrappedValue.toggle() } label: {
+        Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down")
+          .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
       }
+      .accessibilityLabel(expanded.wrappedValue ? "Collapse next album" : "Show next album tracks")
+      .accessibilityIdentifier("queue-expand-album")
     }
     .buttonStyle(.plain)
     .padding(.vertical, AppSpacing.compact)
     .padding(.leading, AppSpacing.group)
-    .padding(.trailing, next == nil ? AppSpacing.group : 0)
     .background(.primary.opacity(0.08), in: .rect(cornerRadius: AppRadius.album))
   }
 
   private func artwork(_ album: MusicItem, origin: PlaybackOrigin) -> some View {
     CatalogCover(store: store, item: album, origin: origin, cornerRadius: AppRadius.tile)
   }
+}
 
-  private func choices(for boundary: AlbumBoundary) -> NextAlbumChoices {
+private extension NextAlbumChoices {
+  init(_ boundary: AlbumBoundary, recommendations: AlbumRecommendations) {
     let options = recommendations.next(after: boundary.album)
     var same = options.sameArtist.first
     var related = options.related
@@ -157,7 +157,7 @@ struct NextAlbumCard: View {
         related.insert(queued, at: 0)
       }
     }
-    return NextAlbumChoices(
+    self.init(
       title: boundary.album.title, same: same, related: related, queued: boundary.queued,
       fixed: boundary.fixed, stopped: boundary.decision != nil && boundary.queued == nil,
       introduce: boundary.decision?.introduce == true)

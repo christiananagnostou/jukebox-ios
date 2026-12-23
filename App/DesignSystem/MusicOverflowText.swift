@@ -80,7 +80,7 @@ struct MusicOverflowText: View {
   private var moving: Bool {
     guard appeared, visible, width > 0, distance > 1, measured.width.isFinite else { return false }
     guard !inPlayer, let store else { return true }
-    return !store.showPlayer && !store.showQueue
+    return !store.showPlayer
   }
   private var label: some View {
     Text(text.isEmpty ? " " : text).lineLimit(1, reservesSpace: true)

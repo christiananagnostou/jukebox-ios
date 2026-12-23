@@ -259,17 +259,20 @@ extension JukeboxUITests {
     capture("account-haptics", app: app)
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
     let bounds = setting.frame
-    let right = bounds.maxX - app.frame.minX
     let screen = app.frame
-    func brightness(_ offsets: ClosedRange<Int>) throws -> Int {
-      let values = try offsets.map {
-        try screenColor(image, screen: screen, xOffset: right - CGFloat($0), y: bounds.midY)[1]
-      }
+    let rowEdge = bounds.maxX - screen.minX
+    func brightness(_ inset: Int) throws -> Int {
+      try screenColor(image, screen: screen, xOffset: rowEdge - CGFloat(inset), y: bounds.midY)[1]
+    }
+    let thumbEdge = try XCTUnwrap(
+      (1...32).first { try brightness($0) > 230 }, "Missing white switch thumb at the end of \(bounds)")
+    func median(_ offsets: ClosedRange<Int>) throws -> Int {
+      let values = try offsets.map { try brightness(thumbEdge + $0) }
       return values.sorted()[values.count / 2]
     }
-    let thumb = try brightness(15...25)
-    let track = try brightness(44...56)
-    XCTAssertGreaterThan(thumb - track, 65, "The white switch thumb must stand out against its track")
+    let thumb = try median(15...25)
+    let track = try median(44...56)
+    XCTAssertGreaterThan(thumb - track, 65, "Switch thumb \(thumb) must stand out against track \(track)")
     setting.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertTrue(hasValue("0", in: setting))
     done.tap()

@@ -241,7 +241,7 @@ extension JukeboxUITests {
 
   @MainActor func testAccountHapticsDefaultOnAndPersistAcrossTabs() throws {
     continueAfterFailure = false
-    let app = launchFixture(transportArgument, "--appearance-dark")
+    let app = launchFixture("--appearance-dark")
     defer { app.terminate() }
     let setting = app.switches["account-haptics"].firstMatch
     openSettings(in: app)
@@ -254,8 +254,8 @@ extension JukeboxUITests {
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
     let bounds = setting.frame
     let right = bounds.maxX - app.frame.minX
-    let thumb = try screenColor(image, screen: app.frame, xOffset: right - 15, y: bounds.midY)
-    let track = try screenColor(image, screen: app.frame, xOffset: right - 44, y: bounds.midY)
+    let thumb = try screenColor(image, screen: app.frame, xOffset: right - 22, y: bounds.midY)
+    let track = try screenColor(image, screen: app.frame, xOffset: right - 53, y: bounds.midY)
     XCTAssertGreaterThan(thumb[1] - track[1], 65, "The white switch thumb must stand out against its track")
     setting.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertTrue(hasValue("0", in: setting))

@@ -37,9 +37,51 @@ struct DesktopConnectionView: View {
   }
 
   var body: some View {
+    Group {
+      if case .settings = context {
+        content
+          .background(AppColor.canvas)
+          .navigationTitle("Playback devices").navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+            if desktop.phase.showsDevices {
+              ToolbarItem(placement: .topBarTrailing) { deviceOptions }
+            }
+          }
+          .navigationDestination(isPresented: $scanner) { scannerView }
+      } else {
+        content
+          .presentationBackground(AppColor.canvas)
+          .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height), .large])
+          .presentationDragIndicator(.visible)
+          .sheet(isPresented: $scanner) {
+            NavigationStack {
+              scannerView.toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                  Button("Cancel", systemImage: "xmark") { scanner = false }.labelStyle(.iconOnly)
+                }
+              }
+            }
+          }
+      }
+    }
+    .tint(AppColor.tint)
+    .onDisappear { desktop.clearActivity() }
+    .alert("Unpair this Mac?", isPresented: $confirmDisconnect) {
+      Button("Unpair", role: .destructive) { Task { await desktop.disconnect() } }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("The two devices will stop sharing playback controls. You can pair them again anytime.")
+    }
+  }
+
+  private var content: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: AppSpacing.block) {
-        header
+        if case .settings = context {
+          if !desktop.phase.showsDevices { heading }
+        } else {
+          header
+        }
         if let issue = inputError ?? desktop.message, invitation == nil { notice(issue) }
         switch desktop.phase {
         case .initial:
@@ -68,66 +110,52 @@ struct DesktopConnectionView: View {
           }
         }
         if case .player = context, !store.macSelected, invitation == nil {
-          HStack {
-            Text("AirPlay").font(AppType.control)
-            Spacer()
-            PlayerRoute()
-          }.padding(.leading, AppSpacing.block).padding(.trailing, AppSpacing.compact)
-            .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+          PlayerRoute(fullWidth: true)
         }
       }
       .pagePadding().padding(.vertical, AppSpacing.block)
-      .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { height = $0 }
+      .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
+        if case .settings = context { return }
+        height = $0
+      }
     }
     .id(desktop.phase.showsDevices)
     .scrollBounceBehavior(.basedOnSize)
-    .tint(AppColor.tint)
-    .presentationBackground(AppColor.canvas)
-    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height), .large])
-    .presentationDragIndicator(.visible)
-    .onDisappear { desktop.clearActivity() }
-    .sheet(isPresented: $scanner) {
-      NavigationStack {
-        PairingScanner { result in
-          scanner = false
-          if let result { reviewLink(result) }
-          else { inputError = "Camera unavailable. Paste a pairing link instead." }
-        }
-        .navigationTitle("Scan QR code")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel", systemImage: "xmark") { scanner = false }.labelStyle(.iconOnly)
-          }
-        }
+  }
+
+  private var scannerView: some View {
+    PairingScanner { result in
+      scanner = false
+      if let result { reviewLink(result) }
+      else { inputError = "Camera unavailable. Paste a pairing link instead." }
+    }
+    .navigationTitle("Scan QR code").navigationBarTitleDisplayMode(.inline)
+  }
+
+  private var heading: some View {
+    Text(desktop.phase.showsDevices ? "Playback devices" : "Pair a Mac")
+      .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+  }
+
+  private var deviceOptions: some View {
+    Menu {
+      Button("Unpair Mac", systemImage: "link.badge.minus", role: .destructive) {
+        confirmDisconnect = true
       }
+    } label: {
+      Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(width: AppSize.target, height: AppSize.target)
+        .contentShape(.circle)
     }
-    .alert("Unpair this Mac?", isPresented: $confirmDisconnect) {
-      Button("Unpair", role: .destructive) { Task { await desktop.disconnect() } }
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text("The two devices will stop sharing playback controls. You can pair them again anytime.")
-    }
+    .accessibilityLabel("Device options")
+    .disabled(!desktop.canSelect)
   }
 
   private var header: some View {
     HStack(spacing: AppSpacing.compact) {
-      Text(desktop.phase.showsDevices ? "Playback devices" : "Pair a Mac")
-        .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+      heading
       Spacer(minLength: 0)
-      if desktop.phase.showsDevices {
-        Menu {
-          Button("Unpair Mac", systemImage: "link.badge.minus", role: .destructive) {
-            confirmDisconnect = true
-          }
-        } label: {
-          Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .frame(width: AppSize.target, height: AppSize.target)
-            .contentShape(.circle)
-        }
-        .accessibilityLabel("Device options")
-        .disabled(!desktop.canSelect)
-      }
+      if desktop.phase.showsDevices { deviceOptions }
       MusicSheetClose(title: "Done", symbol: "xmark", identifier: "close-devices")
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .glassEffect(.regular.interactive(), in: .circle)

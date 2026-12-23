@@ -31,12 +31,11 @@ import Observation
   private(set) var lyricsLoading = false
   private(set) var lyricsError: String?
   var lyricsAvailable: Bool { isCurrent() && lyricAvailability == true }
+  var offersLyrics: Bool { isCurrent() && (lyricAvailability == true || lyricsLoading || lyricsError != nil) }
   var lyrics: MusicLyrics? { isCurrent() ? acceptedLyrics : nil }
   private var acceptedRelatedAlbums: [MusicItem] = []
   private var acceptedRelatedArtist: MusicCredit?
   private var relatedRequest = UUID()
-  private var relatedLoading = false
-  private var relatedLoaded = false
   var relatedAlbums: [MusicItem] { isCurrent() ? acceptedRelatedAlbums : [] }
   var relatedArtist: MusicCredit? { isCurrent() ? acceptedRelatedArtist : nil }
   func loadLyrics() async {
@@ -65,7 +64,7 @@ import Observation
     }
   }
   func loadRelatedAlbums() async {
-    guard !Task.isCancelled, isCurrent(), !relatedLoading, !relatedLoaded,
+    guard !Task.isCancelled, isCurrent(), acceptedRelatedArtist == nil,
       let artist = album.artistCredits?.first(where: {
         !$0.id.isEmpty && $0.id.count <= 128
           && $0.id.allSatisfy {
@@ -75,8 +74,6 @@ import Observation
     else { return }
     let token = UUID()
     relatedRequest = token
-    relatedLoading = true
-    defer { if relatedRequest == token { relatedLoading = false } }
     do {
       let items = try await service.catalog(
         CatalogQuery(library: library, category: .albums, artist: artist.id))
@@ -89,7 +86,6 @@ import Observation
             && seen.insert($0.id).inserted
         }.prefix(8))
       acceptedRelatedArtist = artist
-      relatedLoaded = true
     } catch {
       guard isCurrent(), relatedRequest == token, !Task.isCancelled else { return }
       if error as? ClientError == .unauthorized { rejected(.unauthorized) }
@@ -172,8 +168,6 @@ import Observation
     relatedRequest = UUID()
     acceptedRelatedAlbums = []
     acceptedRelatedArtist = nil
-    relatedLoading = false
-    relatedLoaded = false
     portraitRequest = UUID()
     portraitLoading = false
     acceptedArtistPortrait = nil

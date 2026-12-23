@@ -5,9 +5,10 @@ struct SongHistoryChoice: View {
 
   var body: some View {
     Toggle("Include song history", isOn: $enabled)
+      .tint(AppColor.switchOn)
       .font(AppType.control).frame(minHeight: AppSize.target)
       .accessibilityIdentifier("listening-share")
-    Text("For combined rankings, share up to a year of Jellyfin song IDs, dates, plays and listening time. Local files stay on your computer.")
+    Text("Share up to a year of Jellyfin song IDs, dates, plays and listening time for rankings. Local files stay on your computer.")
       .font(AppType.notice).foregroundStyle(AppColor.supporting)
       .fixedSize(horizontal: false, vertical: true)
   }

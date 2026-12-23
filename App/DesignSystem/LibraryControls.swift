@@ -59,8 +59,9 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
             }
           }
           .onChange(of: selection, initial: true) { prior, choice in
-            withAnimation(reduceMotion || prior == choice ? nil : AppMotion.feedback) {
-              proxy.scrollTo(choice, anchor: fullyVisible.contains(choice) ? nil : .center)
+            guard !fullyVisible.contains(choice) else { return }
+            withAnimation(reduceMotion || prior == choice ? nil : AppMotion.selection) {
+              proxy.scrollTo(choice, anchor: .center)
             }
           }
       }
@@ -73,7 +74,7 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
     HStack(spacing: 0) {
       ForEach(choices, id: \.self) { choice in tab(choice) }
     }
-    .animation(reduceMotion ? nil : AppMotion.feedback, value: selection)
+    .animation(reduceMotion ? nil : AppMotion.selection, value: selection)
   }
 
   private func tab(_ choice: Choice) -> some View {
@@ -96,21 +97,9 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
               .matchedGeometryEffect(id: "selected", in: indicator)
           }
         }
-        .contentShape(.rect)
-    }.buttonStyle(CategoryPress())
+    }.buttonStyle(SelectionButtonStyle())
       .accessibilityAddTraits(selected ? [.isSelected] : [])
       .accessibilityIdentifier(idPrefix + title).id(choice)
-  }
-}
-
-private struct CategoryPress: ButtonStyle {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .background(Color.primary.opacity(configuration.isPressed ? 0.08 : 0), in: .capsule)
-      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-      .animation(reduceMotion ? nil : AppMotion.feedback, value: configuration.isPressed)
   }
 }
 

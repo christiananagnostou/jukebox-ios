@@ -339,6 +339,7 @@ private struct NextAlbumSheet<Record: View>: View {
         Text("Say the title and artist once, between albums.").font(AppType.secondary).foregroundStyle(.secondary)
       }
     }
+    .tint(AppColor.switchOn)
     .accessibilityIdentifier("next-album-introduction")
     if introduce {
       Text("“\(AlbumContinuation.announcement(album))”").font(AppType.notice).foregroundStyle(.secondary)

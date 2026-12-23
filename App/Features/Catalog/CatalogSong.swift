@@ -108,6 +108,29 @@ struct AlbumTrackSkeleton: View {
   }
 }
 
+struct SongArtistMenu: View {
+  let artists: [MusicCredit]
+  let visit: (MusicItem) -> Void
+
+  var body: some View {
+    if artists.count > 1 {
+      Menu("Artists", systemImage: "person.2") { actions }
+    } else {
+      actions
+    }
+  }
+
+  var actions: some View {
+    ForEach(artists) { credit in
+      Button {
+        visit(credit.item)
+      } label: {
+        Label { Text(credit.name).lineLimit(1) } icon: { Image(systemName: "person") }
+      }
+    }
+  }
+}
+
 struct CatalogSongActions: View {
   @Environment(\.playlistPicker) private var playlistPicker
   let song: CatalogSong
@@ -150,11 +173,10 @@ struct CatalogSongActions: View {
           perform { song.find(track.album, .albums) }
         }
       }
-      ForEach(track.artistCredits ?? []) { credit in
-        Button("Artist: \(credit.name)") { perform { song.open(credit.item) } }
-      }
-      if track.artistCredits?.isEmpty != false {
-        Button("Find artist") { perform { song.find(track.artist, .artists) } }
+      if let artists = track.artistCredits, !artists.isEmpty {
+        SongArtistMenu(artists: artists) { artist in perform { song.open(artist) } }
+      } else {
+        Button("Find artist", systemImage: "person") { perform { song.find(track.artist, .artists) } }
       }
     } label: {
       Image(systemName: "ellipsis").frame(width: AppSize.target, height: AppSize.target)

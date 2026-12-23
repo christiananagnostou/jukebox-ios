@@ -76,6 +76,7 @@ PLAYER = (
     "testAlbumDownloadsWhileAppIsInBackground",
     "testPlayerSheetWidthAndInterruptedDrag",
     "testAlbumPlayerQueue",
+    "testQueueSwipeRemovalContrastAndUndo",
     "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",
     "testPlayerSheetReturnQualityAndQueueActions",
     "testLyricsFollowAndBrowseIndependently",

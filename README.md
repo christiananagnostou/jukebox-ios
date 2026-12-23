@@ -6,13 +6,13 @@ Use the menu in the upper left of **Home**, **Search** or **Library** to switch 
 
 Tap the mini player or swipe up for Now Playing. Swipe to either side to keep just the artwork and Play/Pause. Tap the artwork or swipe inward to expand it. Swipe down to pause and hide the player. **Show player** in the media menu brings it back. A long press also opens player controls.
 
-Choose **… → Download song**, **Download album** or **Download playlist**. In Music, open **Library → Downloads** (the down arrow) to see progress, pause, resume or listen. Jukebox uses the saved audio first, even when you have a connection. When your server is unreachable at launch, Downloads opens for your saved account. Tap **Reconnect** when your server is back.
+Choose **… → Download for offline**, **Download album** or **Download playlist**. In Music, open **Library → Downloads** (the down arrow) to see progress, pause, resume or listen. Jukebox uses the saved audio first, even when you have a connection. When your server is unreachable at launch, Downloads opens for your saved account. Tap **Reconnect** when your server is back.
 
 You can lock your phone or switch apps while music downloads. iOS schedules background transfers and may delay them to save power or wait for a connection. Force-quitting Jukebox cancels iOS transfers. Reopen the app to continue and check **Library → Downloads** for any songs that need **Resume**. Manually paused downloads stay paused.
 
 Downloads use your Jellyfin download permission and the original audio, up to 512 MB per song, in formats your device can play. A playlist keeps the order and repeats it had when you downloaded it. Swipe left to remove a download. Shared songs stay until their last download is removed. Signing out or removing a connection clears its downloads from this device.
 
-For a separate copy of a song outside Jukebox, choose **… → Save audio to Files** in Now Playing.
+For a separate copy of a song outside Jukebox, choose **… → Export to Files** in Now Playing.
 
 ### Listening history
 
@@ -90,7 +90,9 @@ On Music’s Albums and Artists tabs, the **Library view** menu offers Grid, Lis
 
 Shuffle spaces songs by the same lead artist apart when the selection allows it. Within a single artist, it separates repeated songs. Your listening history and current song stay put. Switch Shuffle off to put the remaining songs back in order.
 
-In Now Playing, open **Queue** to find songs by title, artist or album. Selecting a result returns you to its position in the queue. The crosshair returns to the current song. Touch and hold an entry to move it next or remove it. Each repeat has its own position. Editing the queue leaves the source playlist unchanged.
+In Now Playing, swipe down on the artwork to close the player. Choose **… → Player appearance** to switch between Sleeve and Immersive. Tap **Quality** for streaming options and the original file’s bitrate when available.
+
+Open **Queue** to see what plays next and related albums by the artist. Tap the compact artwork to return to Now Playing. Use the magnifying glass to find songs by title, artist or album. Selecting a result returns you to its position in the queue. The crosshair returns to the current song. Touch and hold an entry to move it next or remove it. Each repeat has its own position. Editing the queue leaves the source playlist unchanged.
 
 When a song has lyrics, tap **Lyrics** in Now Playing. Timed lyrics follow the music. Tap a line to seek, scroll to read ahead, or tap **Follow** to return to the current line. Untimed lyrics remain selectable text.
 

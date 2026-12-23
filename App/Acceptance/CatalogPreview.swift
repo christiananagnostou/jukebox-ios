@@ -363,7 +363,7 @@
     @State private var feed = DiscoveryFeed()
     private let storage: LibraryStorage
     enum Screen {
-      case queue, lyrics, player, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
+      case queue, upcoming, lyrics, player, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
       case pairMac, reviewMac, pairingEnded, library, discovery, settings, playbackReport
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
@@ -396,7 +396,7 @@
         } else if screen == .settings, let browser = store.browser, let account = store.active {
           AccountSettings(store: store, browser: browser, account: account, openListening: {})
         } else if screen == .playbackReport, let account = store.active {
-          ConnectionDetails(store: store, connection: account)
+          NavigationStack { ConnectionDetails(store: store, connection: account) }
         } else if screen == .connectedPlayer {
           PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
@@ -437,6 +437,11 @@
             if screen == .lyrics, let entry = store.current {
               PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
                 .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
+            } else if screen == .upcoming {
+              PlayerQueuePanel(store: store, recommendations: .empty)
+                .navigationDestination(for: PlayerQueuePanel.Destination.self) { destination in
+                  QueueScreen(store: store, search: destination == .search)
+                }
             } else if screen == .player || screen == .modes { PlayerScreen(store: store) }
             else { QueueScreen(store: store, standalone: true) }
           }
@@ -517,12 +522,19 @@
   #Preview("Now playing — Immersive, synced verse") {
     PlayerPreview(.immersive).preferredColorScheme(.dark)
   }
+  #Preview("Now playing — Immersive, short screen") {
+    PlayerPreview(.immersive).preferredColorScheme(.dark)
+      .frame(width: 375, height: 635)
+  }
   #Preview("Now playing — Immersive, large type and RTL") {
     PlayerPreview(.immersive).environment(\.dynamicTypeSize, .accessibility2)
       .environment(\.layoutDirection, .rightToLeft)
   }
   #Preview("Now playing — shuffle and repeat one") {
     QueuePreview(.modes).preferredColorScheme(.dark)
+  }
+  #Preview("Up next — swipe to remove in dark mode") {
+    QueuePreview(.upcoming).tint(AppColor.tint).preferredColorScheme(.dark)
   }
   #Preview("Queue — second occurrence, paused") { QueuePreview() }
   #Preview("Queue — large type") {
@@ -726,6 +738,9 @@
   #Preview("Settings — paired account") {
     QueuePreview(.settings).preferredColorScheme(.dark)
   }
+  #Preview("Settings — paired account, light") {
+    QueuePreview(.settings).preferredColorScheme(.light)
+  }
   #Preview("Connection details — playback report with a paused queue") {
     QueuePreview(.playbackReport).preferredColorScheme(.dark)
   }
@@ -734,11 +749,13 @@
       .environment(\.layoutDirection, .rightToLeft)
   }
   #Preview("Connection — saved server") {
-    ConnectionDetails(
-      store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
-        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
-      connection: Connection(server: try! ServerAddress("https://music.invalid/library"),
-        userID: "invented", username: "Demo listener"))
+    SettingsDetailSheet {
+      ConnectionDetails(
+        store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
+          driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
+        connection: Connection(server: try! ServerAddress("https://music.invalid/library"),
+          userID: "invented", username: "Demo listener"))
+    }
   }
   #Preview("Games — choose a folder") { CollectionPreview(section: .games) }
   #Preview("Media chooser — signed in") {

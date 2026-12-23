@@ -325,11 +325,15 @@ extension JukeboxUITests {
     openSearch(app)
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     let songs = app.buttons["search-filter-Songs"]
+    let target = try visibleFrame(songs, timeout: 4)
+    XCTAssertGreaterThanOrEqual(app.buttons["search-filter-All"].frame.width, 44)
     songs.tap()
     XCTAssertTrue(songs.wait(for: \.isSelected, toEqual: true, timeout: 4))
     XCTAssertTrue(
       app.keyboards.firstMatch.waitForNonExistence(timeout: 8),
       "Selecting Songs left the search keyboard open")
+    XCTAssertEqual(songs.frame.width, target.width, accuracy: 0.5)
+    XCTAssertEqual(songs.frame.midX, target.midX, accuracy: 0.5)
     let search = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(search.waitForExistence(timeout: 3))
     tapVisible(search, in: app)
@@ -954,7 +958,7 @@ extension JukeboxUITests {
     accounts.tap()
     app.buttons["Connection details"].tap()
     XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 3))
-    app.buttons["Done"].tap()
+    returnToSettings(in: app)
     closeSettings(in: app)
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
     XCTAssertEqual(toggle.label, "Play")

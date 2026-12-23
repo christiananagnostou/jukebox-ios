@@ -72,7 +72,7 @@ private struct PlayerSlider: View {
           }), in: 0...limit, onEditingChanged: editingChanged
       )
       .overlay {
-        if let timeline { albumDividers(timeline, position: value) }
+        if let timeline { albumDividers(timeline) }
       }
       .disabled(store.outputBusy)
       .tint(AppColor.tint)
@@ -105,20 +105,19 @@ private struct PlayerSlider: View {
     }
   }
 
-  private func albumDividers(_ album: AlbumTimeline, position: Double) -> some View {
+  private func albumDividers(_ album: AlbumTimeline) -> some View {
     Canvas { context, size in
       let scale = size.width / album.duration
-      let thumb = position * scale
       var last = 0.0
       var cuts = Path()
       for time in album.ticks {
         let x = time * scale
-        guard x - last > 6, size.width - x > 6, abs(x - thumb) > AppSize.target / 2 else { continue }
+        guard x - last > 6, size.width - x > 6 else { continue }
         let center = direction == .leftToRight ? x : size.width - x
-        cuts.addRect(CGRect(x: center - 1.5, y: 0, width: 3, height: size.height))
+        cuts.addRect(CGRect(x: center - 1, y: 0, width: 2, height: size.height))
         last = x
       }
-      context.fill(cuts, with: .color(AppColor.canvas))
+      context.fill(cuts, with: .color(.gray))
     }
     .frame(height: 6).allowsHitTesting(false).accessibilityHidden(true)
   }

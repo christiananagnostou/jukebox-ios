@@ -5,6 +5,7 @@ struct PlayerQueuePanel: View {
   let store: PlayerStore
   let recommendations: AlbumRecommendations
   var related: ((MusicItem, PlaybackOrigin) -> Void)?
+  var presentation: PlayerPresentation?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var undo: PlayerStore.UpcomingUndo?
   @State private var expanded = false
@@ -24,6 +25,10 @@ struct PlayerQueuePanel: View {
       }
     }
     .padding(.horizontal, AppSpacing.section)
+    .task(id: presentation?.content.loading == false ? presentation?.revision : nil) {
+      guard let presentation, !presentation.content.loading, !store.isOffline, presentation.isCurrent(store) else { return }
+      await presentation.content.loadRelatedAlbums()
+    }
     .onChange(of: store.outputRevision) {
       undo = nil
       expanded = false
@@ -111,6 +116,10 @@ struct PlayerQueuePanel: View {
               tracks(tail[later...], membership: contents.id, revision: revision, showArtists: true)
             }
           }
+        }
+        if let presentation, !store.isOffline {
+          PlayerArtistShelf(store: store, presentation: presentation, related: related)
+            .padding(.vertical, AppSpacing.compact)
         }
       }
       .listRowInsets(EdgeInsets())
@@ -228,6 +237,7 @@ private struct UpcomingTrack: View {
     .swipeActions {
       if editable {
         Button("Remove", systemImage: "minus.circle", role: .destructive) { edit(.remove) }
+          .removalSwipeStyle()
       }
     }
     .overlay(alignment: .bottom) {

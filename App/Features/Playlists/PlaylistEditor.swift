@@ -389,6 +389,7 @@ private struct PlaylistAccessView: View {
             "Public playlist",
             isOn: Binding(get: { sharing.isPublic }, set: { change(.visibility($0)) })
           )
+          .tint(AppColor.switchOn)
           .accessibilityIdentifier("playlist-public")
         } footer: {
           Text("Public playlists are visible to everyone on this Jellyfin server.")

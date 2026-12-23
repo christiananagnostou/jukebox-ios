@@ -26,7 +26,7 @@ extension JukeboxUITests {
     capture("album-download", app: app, screen: true)
     tap("Download album")
     tap("song-actions-fixture-track-0")
-    tap("Download song")
+    tap("Download for offline")
     app.tabBars.buttons["Library"].tap()
     tap("music-category-Playlists")
     let playlist = app.descendants(matching: .any)["playlist-fixture-playlist-morning"].firstMatch

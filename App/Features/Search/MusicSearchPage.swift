@@ -276,7 +276,7 @@ struct MusicSearchPage: View {
       model.selectSearchCategory(category)
     } label: {
       MusicChoiceLabel(title: title, selected: selected)
-    }.buttonStyle(MusicButtonStyle(radius: 8))
+    }.buttonStyle(SelectionButtonStyle())
       .accessibilityAddTraits(selected ? [.isSelected] : [])
       .accessibilityIdentifier("search-filter-" + title)
   }

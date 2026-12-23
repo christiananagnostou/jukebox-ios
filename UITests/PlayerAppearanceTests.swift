@@ -21,7 +21,7 @@ extension JukeboxUITests {
     choice.tap()
     XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 3))
     capture("player-appearance-settings", app: app)
-    app.buttons["close-player-appearance"].tap()
+    returnToSettings(in: app)
     XCTAssertTrue(hasValue(other, in: row))
     closeSettings(in: app)
 
@@ -60,5 +60,13 @@ extension JukeboxUITests {
     XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
     XCTAssertEqual(elapsed.label, "0:07")
     capture("player-" + initial.lowercased(), app: app)
+    for style in [other, initial] {
+      app.buttons["player-more"].tap()
+      app.buttons["Player appearance"].tap()
+      app.buttons[style].tap()
+      XCTAssertTrue(hasValue(style, in: cover))
+      XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+      XCTAssertEqual(elapsed.label, "0:07")
+    }
   }
 }

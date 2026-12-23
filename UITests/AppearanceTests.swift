@@ -171,7 +171,7 @@ extension JukeboxUITests {
       app.buttons["Connection details"].tap()
       XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 5))
       capture("connection-shared-surface", app: app)
-      app.buttons["Done"].tap()
+      returnToSettings(in: app)
       app.terminate()
       app.launchArguments = ["--connect"]
       app.launch()

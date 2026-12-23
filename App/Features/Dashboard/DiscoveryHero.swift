@@ -49,16 +49,16 @@ struct DiscoveryHero: View {
               Button {
                 guard topic != active, discovery.isCurrent() else { return }
                 touched.toggle()
-                withAnimation(reduced ? nil : AppMotion.reveal) { selection.wrappedValue = topic }
+                withAnimation(reduced ? nil : AppMotion.selection) { selection.wrappedValue = topic }
               } label: {
                 Text(recommendations.label(for: topic))
                   .font(AppType.notice.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.9)
                   .foregroundStyle(topic == active ? Color.primary : AppColor.supporting)
                   .frame(maxWidth: .infinity, minHeight: AppSize.target - AppSpacing.group)
                   .background(topic == active ? AppColor.panel : Color.clear, in: .capsule)
-                  .frame(minHeight: AppSize.target).contentShape(.rect)
+                  .frame(minHeight: AppSize.target)
               }
-              .buttonStyle(.plain).accessibilityAddTraits(topic == active ? .isSelected : [])
+              .buttonStyle(SelectionButtonStyle()).accessibilityAddTraits(topic == active ? .isSelected : [])
               .accessibilityIdentifier("discovery-topic-" + topic.rawValue)
             }
           }
@@ -122,6 +122,19 @@ private struct BannerIntro<Artwork: View>: View {
   }
 }
 
+private struct FeatureHeading: View {
+  let feature: AlbumFeature?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+      Text(feature?.artist == nil ? "Double feature" : "Artist spotlight")
+        .textCase(.uppercase).font(AppType.secondary.bold()).foregroundStyle(AppColor.supporting)
+      Text(feature?.title ?? "After sunset").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+    }
+    .redacted(reason: feature == nil ? .placeholder : [])
+  }
+}
+
 private struct DiscoveryFeatureCard: View {
   let discovery: DiscoverySections
   let topic: DiscoveryTopic
@@ -130,8 +143,6 @@ private struct DiscoveryFeatureCard: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceTransparency) private var opaque
-  @State private var explaining = false
-  @State private var devices = false
 
   var body: some View {
     Group {
@@ -146,36 +157,6 @@ private struct DiscoveryFeatureCard: View {
     .environment(\.colorScheme, .dark)
     .background { colors }
     .clipShape(.rect(cornerRadius: AppRadius.feature))
-    .sheet(isPresented: $explaining) {
-      MusicInformationSheet(title: "Why these picks?", closeID: "discovery-why-close") {
-        Text(feature.reason)
-        if discovery.recommendations.canShuffle(topic) {
-          Text("New picks won’t change what’s playing or replace your queue.")
-            .font(AppType.primary).foregroundStyle(.secondary)
-        }
-        if let desktop = discovery.store.desktop {
-          Button {
-            if discovery.isCurrent() { devices = true }
-          } label: {
-            HStack(spacing: AppSpacing.group) {
-              Image(systemName: "laptopcomputer.and.iphone")
-              VStack(alignment: .leading, spacing: AppSpacing.detail) {
-                Text("Playback devices").font(AppType.control)
-                Text("Synced plays can help pick music from this library.")
-                  .font(AppType.notice).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-              }
-              Spacer(minLength: 0)
-              Image(systemName: "chevron.forward").font(AppType.secondary)
-            }
-            .padding(AppSpacing.group).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
-          }
-          .buttonStyle(.plain).accessibilityIdentifier("discovery-devices")
-          .sheet(isPresented: $devices) {
-            DesktopConnectionView(desktop: desktop, store: discovery.store, context: .listening)
-          }
-        }
-      }.presentationDetents([.medium, .large])
-    }
   }
 
   private var colors: some View {
@@ -216,21 +197,7 @@ private struct DiscoveryFeatureCard: View {
 
   private var detail: some View {
     VStack(alignment: .leading, spacing: AppSpacing.group) {
-      HStack(spacing: AppSpacing.compact) {
-        VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          Text(feature.artist == nil ? "Double feature" : "Artist spotlight")
-            .textCase(.uppercase).font(AppType.secondary.bold()).foregroundStyle(AppColor.supporting)
-          Text(feature.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-        }
-        Spacer(minLength: 0)
-        Button { explaining = true } label: {
-          Image(systemName: "info.circle").font(.title3)
-            .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
-        }
-        .buttonStyle(.plain).accessibilityLabel("Why these picks?")
-        .accessibilityIdentifier("discovery-why")
-      }
-      Text(feature.subtitle).font(AppType.primary).foregroundStyle(AppColor.supporting)
+      FeatureHeading(feature: feature)
       DiscoveryCovers(discovery: discovery, albums: feature.albums, featured: true)
       ViewThatFits(in: .horizontal) {
         HStack(spacing: AppSpacing.compact) { controls }.fixedSize(horizontal: true, vertical: false)
@@ -252,6 +219,7 @@ private struct DiscoveryFeatureCard: View {
           .overlay { Capsule().strokeBorder(.white.opacity(0.28)) }
       }
       .buttonStyle(.plain)
+      .accessibilityHint("Shows two different albums without changing playback.")
       .accessibilityIdentifier(feature.artist == nil ? "discovery-new-pair" : "discovery-next-artist")
     }
   }
@@ -354,7 +322,7 @@ struct DiscoveryHeroSkeleton: View {
         .padding(AppSpacing.block).hidden().overlay { Skeleton(radius: AppRadius.feature) }
       } else {
         VStack(alignment: .leading, spacing: AppSpacing.group) {
-          LoadingText(label: "Loading recommendations", lines: 4)
+          FeatureHeading(feature: nil)
           DiscoveryGrid(total: 2) {
             AlbumCardSkeleton()
             AlbumCardSkeleton()

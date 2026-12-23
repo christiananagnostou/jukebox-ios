@@ -270,13 +270,16 @@ struct MusicSearchSurface: ViewModifier {
 struct MusicChoiceLabel: View {
   let title: String
   let selected: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduced
+
   var body: some View {
-    Text(title).font(AppType.control).fontWeight(selected ? .semibold : .regular)
+    Text(title).font(AppType.control)
       .foregroundStyle(selected ? .primary : .secondary)
       .fixedSize(horizontal: true, vertical: false)
       .padding(.horizontal, AppSpacing.group).padding(.vertical, 6)
       .background(selected ? AppColor.quiet : .clear, in: .capsule)
-      .frame(minHeight: AppSize.target).contentShape(.rect)
+      .frame(minWidth: AppSize.target, minHeight: AppSize.target)
+      .animation(reduced ? nil : AppMotion.selection, value: selected)
   }
 }
 

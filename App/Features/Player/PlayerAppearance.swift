@@ -42,32 +42,21 @@ struct PlayerAppearanceChoices: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    NavigationStack {
-      ScrollView {
-        let layout = type.isAccessibilitySize
-          ? AnyLayout(VStackLayout(spacing: AppSpacing.block))
-          : AnyLayout(HStackLayout(alignment: .top, spacing: AppSpacing.block))
-        layout {
-          ForEach(PlayerAppearance.allCases) { style in
-            choice(style)
-          }
-        }
-        .selectionHaptic(trigger: selection)
-        .frame(maxWidth: 400).padding(AppSpacing.block).frame(maxWidth: .infinity)
-      }
-      .scrollBounceBehavior(.basedOnSize)
-      .background(AppColor.canvas)
-      .navigationTitle("Player appearance").navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          MusicSheetClose(title: "Close player appearance", symbol: "xmark",
-            identifier: "close-player-appearance")
+    ScrollView {
+      let layout = type.isAccessibilitySize
+        ? AnyLayout(VStackLayout(spacing: AppSpacing.block))
+        : AnyLayout(HStackLayout(alignment: .top, spacing: AppSpacing.block))
+      layout {
+        ForEach(PlayerAppearance.allCases) { style in
+          choice(style)
         }
       }
+      .selectionHaptic(trigger: selection)
+      .frame(maxWidth: 400).padding(AppSpacing.block).frame(maxWidth: .infinity)
     }
-    .tint(AppColor.tint)
-    .presentationDetents(type.isAccessibilitySize ? [.large] : [.medium, .large])
-    .presentationDragIndicator(.visible)
+    .scrollBounceBehavior(.basedOnSize)
+    .background(AppColor.canvas)
+    .navigationTitle("Player appearance").navigationBarTitleDisplayMode(.inline)
   }
 
   private func choice(_ style: PlayerAppearance) -> some View {
@@ -129,11 +118,12 @@ struct PlayerAppearanceChoices: View {
 #if DEBUG
   #Preview("Player appearance — Sleeve") {
     @Previewable @State var selection = PlayerAppearance.sleeve
-    PlayerAppearanceChoices(selection: $selection, artwork: nil).preferredColorScheme(.dark)
+    NavigationStack { PlayerAppearanceChoices(selection: $selection, artwork: nil) }
+      .preferredColorScheme(.dark)
   }
   #Preview("Player appearance — Immersive, large text and RTL") {
     @Previewable @State var selection = PlayerAppearance.immersive
-    PlayerAppearanceChoices(selection: $selection, artwork: nil)
+    NavigationStack { PlayerAppearanceChoices(selection: $selection, artwork: nil) }
       .environment(\.dynamicTypeSize, .accessibility2)
       .environment(\.layoutDirection, .rightToLeft)
   }

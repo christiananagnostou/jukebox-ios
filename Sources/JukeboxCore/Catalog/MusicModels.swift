@@ -72,6 +72,7 @@ struct MusicDetails: Codable, Hashable, Sendable {
   var labels: [String] = []
   var credits: [MusicRoleCredit] = []
   var links: [MusicProviderLink] = []
+  var sourceBitRate: Int?
   static func plain(_ value: String, limit: Int) -> String {
     String(value.prefix(limit * 2))
       .replacingOccurrences(of: "<[^>]*>", with: " ", options: .regularExpression)
@@ -112,7 +113,7 @@ struct MusicDetails: Codable, Hashable, Sendable {
     var destinations = Set<URL>()
     self.links = Array(links.prefix(24).filter { destinations.insert($0.url).inserted }.prefix(8))
   }
-  enum CodingKeys: String, CodingKey { case year, genres, overview, disc, labels, credits, links }
+  enum CodingKeys: String, CodingKey { case year, genres, overview, disc, labels, credits, links, sourceBitRate }
   init(from decoder: any Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     self.init(
@@ -125,6 +126,7 @@ struct MusicDetails: Codable, Hashable, Sendable {
       links: ((try? c.decodeIfPresent([MusicProviderLink].self, forKey: .links)) ?? []).compactMap {
         MusicProviderLink(url: $0.url)
       })
+    sourceBitRate = MusicTechnicalInfo(bitRate: try? c.decode(Int.self, forKey: .sourceBitRate)).bitRate
   }
 }
 struct MusicTechnicalInfo: Hashable, Sendable {

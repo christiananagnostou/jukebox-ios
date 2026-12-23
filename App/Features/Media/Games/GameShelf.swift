@@ -100,7 +100,8 @@ struct GameShelf: View {
       VStack(spacing: AppSpacing.compact) {
         MediaSearchField(title: "Search games", text: $model.term, focused: focused)
         if !directory.folders.isEmpty {
-          Toggle("Include subfolders", isOn: $model.searchAll).font(AppType.primary)
+          Toggle("Include subfolders", isOn: $model.searchAll)
+            .tint(AppColor.switchOn).font(AppType.primary)
         }
       }.pagePadding().padding(.top, AppSpacing.detail).padding(.bottom, AppSpacing.compact)
     } else if page == .library {

@@ -59,7 +59,7 @@ extension JukeboxUITests {
     }
     openDownloadFixtureAlbum(in: app)
     tap("song-actions-fixture-track-0")
-    tap("Download song")
+    tap("Download for offline")
     app.tabBars.buttons["Library"].tap()
     tap("music-downloads")
     let row = app.buttons["download-group-fixture-track-0"]

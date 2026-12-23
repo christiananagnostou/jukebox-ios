@@ -237,7 +237,9 @@ struct BrowserShell: View {
     .sheet(item: $shellSheet) { sheet in
       switch sheet {
       case .homeEditor(let owner):
-        if owner == browser.scope { HomeLayoutEditor(browser: browser, scope: owner) }
+        if owner == browser.scope {
+          SettingsDetailSheet { HomeLayoutEditor(browser: browser, scope: owner) }
+        }
       case .settings(let account):
         if store.active?.id == account.id {
           AccountSettings(store: store, browser: browser, account: account) {

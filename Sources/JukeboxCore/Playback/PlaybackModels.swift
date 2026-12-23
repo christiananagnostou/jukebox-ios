@@ -6,9 +6,13 @@ enum StreamQuality: String, CaseIterable, Codable, Identifiable, Sendable {
   var title: String {
     switch self {
     case .original: "Original"
-    case .high: "High · 192 kbps"
-    case .compact: "Data saver · 96 kbps"
+    case .high: "High"
+    case .compact: "Data saver"
     }
+  }
+  func menuTitle(originalBitRate: Int?) -> String {
+    guard let rate = self == .original ? originalBitRate : bitrate, rate >= 1_000 else { return title }
+    return title + " · " + String(rate / 1_000) + " kbps"
   }
   var bitrate: Int {
     switch self {

@@ -3,6 +3,29 @@ import Vision
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testAirPlayFromLeadingLabel() throws {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--transfer-fixture")
+    defer { app.terminate() }
+    pairDesktop(in: app)
+    let here = app.buttons["output-phone"]
+    XCTAssertTrue(here.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    here.tap()
+    XCTAssertTrue(here.waitForNonExistence(timeout: 10))
+    closeSettings(in: app)
+    let mini = app.buttons["Open now playing"]
+    XCTAssertTrue(mini.waitForExistence(timeout: 6))
+    mini.tap()
+    app.buttons["player-devices"].tap()
+    let row = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    capture("airplay-ready", app: app)
+    row.coordinate(withNormalizedOffset: CGVector(dx: 0.13, dy: 0.5)).tap()
+    let covered = app.buttons["output-phone"].wait(for: \.isHittable, toEqual: false, timeout: 5)
+    capture("airplay-tapped", app: app, screen: true)
+    XCTAssertTrue(covered)
+  }
+
   @MainActor func testPlayHereMovesTheSameSongInBothDirections() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--transfer-fixture")
@@ -35,6 +58,10 @@ extension JukeboxUITests {
     XCTAssertTrue(mac.waitForExistence(timeout: 4))
     XCTAssertTrue(mac.isEnabled)
     XCTAssertTrue(app.buttons["output-phone"].isSelected)
+    let airPlay = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
+    XCTAssertTrue(airPlay.waitForExistence(timeout: 4))
+    XCTAssertEqual(airPlay.frame.width, mac.frame.width, accuracy: 4)
+    capture("player-devices-airplay", app: app)
     mac.tap()
     XCTAssertTrue(mac.waitForNonExistence(timeout: 10))
     XCTAssertTrue(hasValue("Studio", in: devices))
@@ -125,7 +152,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.staticTexts["Up next"].exists)
     XCTAssertFalse(app.buttons["desktop-next-0"].exists)
     XCTAssertTrue(hasValue("1", in: app.switches["listening-share"].firstMatch))
-    app.buttons["close-devices"].tap()
+    returnToSettings(in: app)
     closeSettings(in: app)
     let title = app.staticTexts["mini-title"]
     XCTAssertTrue(title.waitForExistence(timeout: 5))
@@ -208,11 +235,13 @@ extension JukeboxUITests {
     XCTAssertTrue(sharing.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("1", in: sharing))
     capture("devices-history-on", app: app)
+    XCTAssertFalse(app.buttons["close-devices"].exists)
+    returnToSettings(in: app)
   }
 
-  @MainActor func testAccountHapticsDefaultOnAndPersistAcrossTabs() {
+  @MainActor func testAccountHapticsDefaultOnAndPersistAcrossTabs() throws {
     continueAfterFailure = false
-    let app = launchFixture(transportArgument)
+    let app = launchFixture(transportArgument, "--appearance-dark")
     defer { app.terminate() }
     let setting = app.switches["account-haptics"].firstMatch
     openSettings(in: app)
@@ -222,6 +251,12 @@ extension JukeboxUITests {
     XCTAssertEqual(done.label, "Close settings")
     XCTAssertGreaterThanOrEqual(done.frame.height, 44)
     capture("account-haptics", app: app)
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let bounds = setting.frame
+    let right = bounds.maxX - app.frame.minX
+    let thumb = try screenColor(image, screen: app.frame, xOffset: right - 15, y: bounds.midY)
+    let track = try screenColor(image, screen: app.frame, xOffset: right - 44, y: bounds.midY)
+    XCTAssertGreaterThan(thumb[1] - track[1], 65, "The white switch thumb must stand out against its track")
     setting.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertTrue(hasValue("0", in: setting))
     done.tap()
@@ -237,6 +272,8 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Show Hidden gems"].waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["Hide For You"].exists)
     capture("home-editor-via-settings", app: app)
+    returnToSettings(in: app)
+    XCTAssertTrue(hasValue("0", in: setting))
   }
 
   @MainActor func testAccountMenuReopensConnectionDetailsAcrossTabs() throws {
@@ -253,7 +290,7 @@ extension JukeboxUITests {
       XCTAssertTrue(address.waitForExistence(timeout: 4))
       XCTAssertEqual(address.label, "https://fixture.invalid")
       XCTAssertEqual(app.staticTexts["connection-username"].label, "Demo listener")
-      app.buttons["Done"].tap()
+      returnToSettings(in: app)
       XCTAssertTrue(address.waitForNonExistence(timeout: 4))
       closeSettings(in: app)
       XCTAssertTrue(tab.isSelected)
@@ -271,6 +308,13 @@ extension JukeboxUITests {
     XCTAssertTrue(close.waitForExistence(timeout: 5))
     close.tap()
     XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+  }
+
+  @MainActor func returnToSettings(in app: XCUIApplication) {
+    let back = app.navigationBars.buttons["BackButton"].firstMatch
+    XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    back.tap()
+    XCTAssertTrue(app.buttons["account-settings-done"].wait(for: \.isHittable, toEqual: true, timeout: 5))
   }
 
   @MainActor private func openAccountAction(
@@ -363,7 +407,7 @@ extension JukeboxUITests {
     XCTAssertFalse(success.exists)
     approve.tap()
     XCTAssertTrue(success.waitForExistence(timeout: 5))
-    app.buttons["Done"].tap()
+    returnToSettings(in: app)
     closeSettings(in: app)
     XCTAssertTrue(waitForToolbarButton(app.buttons["Accounts"], in: app, timeout: 5))
   }
@@ -547,7 +591,7 @@ extension JukeboxUITests {
     XCTAssertTrue(name.waitForExistence(timeout: 6))
     XCTAssertEqual(name.label, expected)
     XCTAssertEqual(app.staticTexts["connection-server-address"].label, input)
-    app.buttons["Done"].tap()
+    returnToSettings(in: app)
     app.buttons["Sign out"].tap()
     XCTAssertTrue(address.waitForExistence(timeout: 15))
     XCTAssertFalse(accounts.exists)
@@ -653,7 +697,7 @@ extension JukeboxUITests {
     XCTAssertEqual(address.label, "https://offline.invalid/jellyfin")
     app.buttons["Switch to this account"].tap()
     XCTAssertTrue(app.staticTexts["connection-action-error"].waitForExistence(timeout: 5))
-    app.buttons["Done"].tap()
+    returnToSettings(in: app)
     app.buttons["Connection details"].tap()
     XCTAssertTrue(address.waitForExistence(timeout: 4))
     XCTAssertEqual(address.label, "https://music.invalid/jellyfin")
@@ -703,7 +747,7 @@ extension JukeboxUITests {
     XCTAssertEqual(signOutInk, regularInk, accuracy: 3, "Menu symbols should share a center column")
     approve.tap()
     XCTAssertTrue(app.textFields["quick-connect-input"].waitForExistence(timeout: 6))
-    app.buttons["Close"].tap()
+    returnToSettings(in: app)
     XCTAssertTrue(signOut.waitForExistence(timeout: 4))
     signOut.tap()
     XCTAssertTrue(app.textFields["sign-in-server"].waitForExistence(timeout: 8))
@@ -808,7 +852,7 @@ extension JukeboxUITests {
     XCTAssertLessThanOrEqual(address.frame.maxX, app.frame.maxX)
     XCTAssertTrue(app.buttons["Copy server address"].isHittable)
     capture("connection-large-text", app: app)
-    app.buttons["Done"].tap()
+    returnToSettings(in: app)
     closeSettings(in: app)
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 3))
   }

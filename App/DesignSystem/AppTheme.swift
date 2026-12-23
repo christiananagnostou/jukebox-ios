@@ -2,11 +2,13 @@ import SwiftUI
 
 enum AppColor {
   static let tint = Color("AccentColor")
+  static let switchOn = adaptive(0x525252, 0x858585)
   static let supporting = Color.primary.opacity(0.72)
   static let canvas = adaptive(0xFAFAFA, 0x121212)
   static let onTint = canvas
   static let panel = adaptive(0xEFEFEF, 0x222222)
   static let border = adaptive(0xD8D8D8, 0x383838)
+  static let destructiveAction = adaptive(0xBA2434, 0xC5323F)
   static let desktopTime = adaptive(0x688BBF, 0xA8C1EB)
   static let phoneTime = adaptive(0x7657AF, 0x907CCE)
   static let quiet = adaptive(0xE8E8E8, 0x292929)

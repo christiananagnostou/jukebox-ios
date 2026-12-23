@@ -58,7 +58,7 @@ struct ReleaseYearControl: View {
         }
       }
     }
-    .animation(reduced ? nil : AppMotion.feedback, value: selectedDecade)
+    .animation(reduced ? nil : AppMotion.selection, value: selection)
     .selectionHaptic(trigger: feedback)
   }
 
@@ -73,12 +73,11 @@ struct ReleaseYearControl: View {
     -> some View
   {
     Button(action: action) {
-      Text(title).font(.subheadline.weight(.medium).monospacedDigit())
+      Text(title).font(AppType.control.monospacedDigit())
         .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget)
         .foregroundStyle(selected ? AppColor.onTint : AppColor.tint)
-        .background(selected ? AppColor.tint : AppColor.quiet, in: .rect(cornerRadius: 13))
-        .contentShape(.rect)
-    }.buttonStyle(.plain)
+        .background(selected ? AppColor.tint : AppColor.quiet, in: .rect(cornerRadius: AppRadius.panel))
+    }.buttonStyle(SelectionButtonStyle())
       .accessibilityIdentifier("browse-years-" + id)
       .accessibilityAddTraits(selected ? .isSelected : [])
   }

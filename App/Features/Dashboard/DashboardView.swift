@@ -126,10 +126,7 @@ struct DashboardView: View {
   @ViewBuilder private func recommendations(_ anchor: DiscoveryAnchor, parts: DiscoverySections?) -> some View {
     if let parts {
       switch anchor {
-      case .top:
-        parts.hero
-        NextAlbumCard(store: store, browser: browser, recommendations: parts.recommendations,
-          isCurrent: parts.isCurrent, open: open)
+      case .top: parts.hero
       case .gems: parts.gems
       case .rediscover: parts.rediscover
       case .standalone: parts.standalone

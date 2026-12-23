@@ -28,6 +28,27 @@ private struct GenreRow: Decodable {
     genre = HomeGenre(id: id, name: name)
   }
 }
+private struct AudioStream: Decodable {
+  let type: String?
+  let codec: String?
+  let sampleRate: Int?
+  let bitDepth: Int?
+  let channels: Int?
+  let bitRate: Int?
+  enum CodingKeys: String, CodingKey {
+    case type = "Type"
+    case codec = "Codec"
+    case sampleRate = "SampleRate"
+    case bitDepth = "BitDepth"
+    case channels = "Channels"
+    case bitRate = "BitRate"
+  }
+
+  var information: MusicTechnicalInfo {
+    MusicTechnicalInfo(codec: codec, sampleRate: sampleRate, bitDepth: bitDepth, channels: channels, bitRate: bitRate)
+  }
+}
+
 private struct ItemDTO: Decodable {
   let id: String
   let name: String?
@@ -74,6 +95,7 @@ private struct ItemDTO: Decodable {
     case externalURLs = "ExternalUrls"
     case userData = "UserData"
     case hasLyrics = "HasLyrics"
+    case mediaStreams = "MediaStreams"
   }
   init(from decoder: any Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -157,12 +179,17 @@ private struct ItemDTO: Decodable {
       hasPlayHistory = false
     }
     hasLyrics = kind == "Audio" ? (try? c.decodeIfPresent(Bool.self, forKey: .hasLyrics)) : nil
-    details = MusicDetails(
+    var info = MusicDetails(
       year: try? c.decodeIfPresent(Int.self, forKey: .year),
       genres: (try? c.decodeIfPresent([String].self, forKey: .genres)) ?? [],
       overview: try? c.decodeIfPresent(String.self, forKey: .overview),
       disc: try? c.decodeIfPresent(Int.self, forKey: .disc),
       labels: labels, credits: roleCredits, links: links)
+    if kind == "Audio", decoder.userInfo[musicDetailKey] as? Bool == true,
+      let streams = try? c.decode([AudioStream].self, forKey: .mediaStreams) {
+      info.sourceBitRate = streams.first { $0.type == "Audio" }?.information.bitRate
+    }
+    details = info
     id = try c.decode(String.self, forKey: .id)
     name = try c.decodeIfPresent(String.self, forKey: .name)
     artists = try c.decodeIfPresent([String].self, forKey: .artists)
@@ -885,6 +912,7 @@ extension JellyfinClient: MusicCatalogServing {
           name: "Fields",
           value:
             "Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio,Overview,Genres,Studios,People,ProviderIds,ExternalUrls"
+              + (input.category == .songs && input.ids.count == 1 ? ",MediaStreams" : "")
         ))
     }
     if input.options.favoritesOnly {
@@ -1637,26 +1665,10 @@ extension JellyfinClient: MusicCatalogServing {
         .init(name: "UserId", value: connection.userID),
         .init(name: "Fields", value: "MediaStreams"),
       ])
-    struct Stream: Decodable {
-      let type: String?
-      let codec: String?
-      let sampleRate: Int?
-      let bitDepth: Int?
-      let channels: Int?
-      let bitRate: Int?
-      enum CodingKeys: String, CodingKey {
-        case type = "Type"
-        case codec = "Codec"
-        case sampleRate = "SampleRate"
-        case bitDepth = "BitDepth"
-        case channels = "Channels"
-        case bitRate = "BitRate"
-      }
-    }
     struct Result: Decodable {
       let id: String
       let type: String
-      let mediaStreams: [Stream]?
+      let mediaStreams: [AudioStream]?
       enum CodingKeys: String, CodingKey {
         case id = "Id"
         case type = "Type"
@@ -1665,10 +1677,7 @@ extension JellyfinClient: MusicCatalogServing {
     }
     let result = try JSONDecoder().decode(Result.self, from: data)
     guard result.id == track.id, result.type == "Audio" else { throw ClientError.forbidden }
-    let audio = result.mediaStreams?.first { $0.type == "Audio" }
-    return MusicTechnicalInfo(
-      codec: audio?.codec, sampleRate: audio?.sampleRate, bitDepth: audio?.bitDepth,
-      channels: audio?.channels, bitRate: audio?.bitRate)
+    return result.mediaStreams?.first { $0.type == "Audio" }?.information ?? MusicTechnicalInfo()
   }
 
   func artistDetail(library: String, artist: MusicItem) async throws -> MusicItem {

@@ -2,6 +2,41 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testQueueSwipeRemovalContrastAndUndo() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    loadPausedFixtureAlbum(app)
+    app.buttons["Open now playing"].tap()
+    let queue = app.buttons["player-queue"]
+    XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    queue.tap()
+    let row = app.buttons["queue-upcoming-1"]
+    XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let title = row.label
+    let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+    start.press(
+      forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: -110, dy: 0)),
+      withVelocity: .slow, thenHoldForDuration: 0.15)
+    let remove = app.buttons["Remove"].firstMatch
+    XCTAssertTrue(remove.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    capture("queue-swipe-remove-dark", app: app, screen: true)
+    let image = try XCTUnwrap(remove.screenshot().image.cgImage)
+    let bounds = CGRect(origin: .zero, size: remove.frame.size)
+    let colors = try stride(from: bounds.width * 0.15, to: bounds.width * 0.85, by: 1).map {
+      try screenColor(image, screen: bounds, xOffset: $0, y: bounds.midY)
+    }
+    XCTAssertGreaterThan(
+      colors.filter { $0[0] > max($0[1], $0[2]) + 70 }.count, colors.count / 3,
+      "Remove needs a distinct destructive fill, even with a white player tint")
+    XCTAssertTrue(colors.contains { color in color.allSatisfy { $0 > 170 } }, "Missing light label")
+    remove.tap()
+    let undo = app.buttons["queue-edit-undo"]
+    XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertNotEqual(row.label, title)
+    undo.tap()
+    XCTAssertTrue(row.wait(for: \.label, toEqual: title, timeout: 4))
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+  }
+
   @MainActor func testAlbumPlayerQueue() throws {
     let app = launchPlaybackFixture(slow: true)
     let open = app.buttons["Open The quiet hours"]
@@ -62,12 +97,15 @@ extension JukeboxUITests {
     let cover = app.buttons["player-cover"]
     XCTAssertTrue(cover.wait(for: \.isHittable, toEqual: true, timeout: 5))
     cover.tap()
-    XCTAssertTrue(app.scrollViews["player-scroll"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.otherElements["player-stage"].waitForExistence(timeout: 4))
     let mode = app.buttons["player-timeline-mode"]
     XCTAssertTrue(mode.wait(for: \.isHittable, toEqual: true, timeout: 5))
     mode.tap()
     let albumPosition = app.sliders["Album position"]
     XCTAssertTrue(albumPosition.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    albumPosition.adjust(toNormalizedSliderPosition: 0.5)
+    XCTAssertEqual(albumPosition.normalizedSliderPosition, 0.5, accuracy: 0.04)
+    capture("player-album-boundary", app: app)
     albumPosition.adjust(toNormalizedSliderPosition: 0.6)
     XCTAssertTrue(
       mode.wait(for: \.label, toEqual: "Album · 4 tracks", timeout: 3),
@@ -210,7 +248,7 @@ extension JukeboxUITests {
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertEqual(app.buttons["media-picker"].value as? String, "Live recordings")
     app.buttons["Open now playing"].tap()
-    let scroll = app.scrollViews["player-scroll"]
+    let stage = app.otherElements["player-stage"]
     let lyrics = app.buttons["player-lyrics"]
     XCTAssertTrue(lyrics.waitForExistence(timeout: 3))
     let utilities = app.otherElements["player-utilities"]
@@ -218,12 +256,12 @@ extension JukeboxUITests {
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")
     ).firstMatch
     let shelfHeading = app.staticTexts["player-artist-shelf-heading"]
-    assertPlayerShelfBelowViewport(scroll, heading: shelfHeading, album: firstShelfAlbum)
+    XCTAssertFalse(shelfHeading.exists)
     XCTAssertTrue(app.buttons["player-queue"].isHittable)
     XCTAssertLessThanOrEqual(utilities.frame.maxY, app.frame.maxY)
-    XCTAssertEqual(scroll.frame.minX, app.frame.minX, accuracy: 2)
-    XCTAssertEqual(scroll.frame.width, app.frame.width, accuracy: 2)
-    let openingHeight = scroll.frame.height
+    XCTAssertEqual(stage.frame.minX, app.frame.minX, accuracy: 2)
+    XCTAssertEqual(stage.frame.width, app.frame.width, accuracy: 2)
+    let openingHeight = stage.frame.height
     let route = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
     let queue = app.buttons["player-queue"]
     let cover = app.buttons["player-cover"]
@@ -270,17 +308,13 @@ extension JukeboxUITests {
     app.buttons["close-player-information"].tap()
     queue.tap()
     XCTAssertTrue(app.buttons["queue-history"].waitForExistence(timeout: 3))
-    cover.tap()
-    XCTAssertTrue(scroll.waitForExistence(timeout: 3))
     let openAlbum = firstShelfAlbum
-    for _ in 0..<4 {
-      if openAlbum.exists && openAlbum.isHittable { break }
-      scroll.swipeUp()
-    }
+    let list = app.descendants(matching: .any).matching(identifier: "queue-upcoming").firstMatch
+    revealArtistShelf(openAlbum, in: list)
     XCTAssertTrue(openAlbum.waitForExistence(timeout: 3))
     XCTAssertTrue(shelfHeading.isHittable)
     XCTAssertTrue(openAlbum.isHittable)
-    XCTAssertGreaterThanOrEqual(scroll.frame.height + 2, openingHeight)
+    XCTAssertGreaterThanOrEqual(stage.frame.height + 2, openingHeight)
     XCTAssertLessThanOrEqual(
       app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-"))
         .count, 8)
@@ -299,21 +333,16 @@ extension JukeboxUITests {
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-play-")
     ).firstMatch
     XCTAssertTrue(app.buttons["player-queue"].waitForExistence(timeout: 3))
-    assertPlayerShelfBelowViewport(scroll, heading: shelfHeading, album: playAlbum)
-    XCTAssertEqual(scroll.frame.height, openingHeight, accuracy: 2)
-    for _ in 0..<4 {
-      if playAlbum.exists && playAlbum.isHittable { break }
-      scroll.swipeUp()
-    }
+    XCTAssertFalse(shelfHeading.exists)
+    XCTAssertEqual(stage.frame.height, openingHeight, accuracy: 2)
+    queue.tap()
+    revealArtistShelf(playAlbum, in: list)
     XCTAssertTrue(playAlbum.waitForExistence(timeout: 3))
     XCTAssertTrue(playAlbum.isHittable)
     let playedTitle = String(playAlbum.label.dropFirst("Play ".count))
     playAlbum.tap()
     let toggle = app.buttons["player-toggle"]
-    for _ in 0..<4 {
-      if toggle.isHittable { break }
-      scroll.swipeDown()
-    }
+    cover.tap()
     XCTAssertTrue(toggle.isHittable)
     XCTAssertEqual(
       XCTWaiter.wait(
@@ -324,17 +353,27 @@ extension JukeboxUITests {
           )
         ], timeout: 5), .completed)
     if toggle.label == "Pause" { toggle.tap() }
-    let expandedHeight = scroll.frame.height
+    let expandedHeight = stage.frame.height
     app.buttons["player-next"].tap()
-    XCTAssertTrue(lyrics.wait(for: \.isEnabled, toEqual: false, timeout: 4))
+    XCTAssertTrue(lyrics.waitForNonExistence(timeout: 4))
     if toggle.label == "Pause" { toggle.tap() }
-    XCTAssertEqual([lyrics.frame.midX, cover.frame.midX, queue.frame.midX], centers)
+    XCTAssertEqual(cover.frame.width, queue.frame.width, accuracy: 1)
+    XCTAssertEqual(cover.frame.maxX, queue.frame.minX, accuracy: 1)
+    capture("player-no-lyrics", app: app)
     XCTAssertTrue(cover.isHittable)
     XCTAssertTrue(queue.isHittable)
     XCTAssertEqual(
-      scroll.frame.height, expandedHeight, accuracy: 2, "Track/Lyrics changes retain expansion")
+      stage.frame.height, expandedHeight, accuracy: 2, "Track/Lyrics changes retain expansion")
     XCTAssertFalse(app.buttons["Done"].exists)
     app.buttons["close-player"].tap()
     XCTAssertTrue(mini.exists)
+  }
+
+  @MainActor private func revealArtistShelf(_ target: XCUIElement, in list: XCUIElement) {
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    for _ in 0..<4 {
+      if target.exists && target.isHittable { return }
+      list.swipeUp()
+    }
   }
 }

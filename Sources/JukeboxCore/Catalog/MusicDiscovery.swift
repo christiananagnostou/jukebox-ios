@@ -75,10 +75,14 @@ struct MusicDiscovery: Sendable {
       guard let id = $0.item.albumID, let date = latest[id], $0.lastPlayed != nil else { return false }
       return date <= cutoff && !recentAlbums.contains(id)
     }.sorted { ($0.lastPlayed ?? now) < ($1.lastPlayed ?? now) }
+    let underplayed = ranked.filter { song in
+      guard song.plays <= 1, let id = song.item.albumID, !recentAlbums.contains(id) else { return false }
+      return (latest[id] ?? .distantPast) <= cutoff
+    }.sorted { $0.plays < $1.plays }
     var candidates = topAlbums
-    candidates += albumIDs(ranked).prefix(5)
-    candidates += albumIDs(olderSongs).prefix(5)
-    candidates += albumIDs(ranked.filter { $0.plays <= 1 }).prefix(5)
+    candidates += albumIDs(ranked, limit: 5)
+    candidates += albumIDs(olderSongs, limit: 5)
+    candidates += albumIDs(underplayed, limit: CatalogQuery.batchSize / 2)
     candidates += home.lazy.filter { $0.favorite == true }.compactMap {
       $0.kind == "MusicAlbum" ? $0.id : $0.albumID
     }.prefix(3)
@@ -148,9 +152,9 @@ struct MusicDiscovery: Sendable {
     return ranks
   }
 
-  private static func albumIDs(_ songs: [DiscoverySong]) -> [String] {
+  private static func albumIDs(_ songs: [DiscoverySong], limit: Int = 8) -> [String] {
     var seen = Set<String>()
-    return Array(songs.compactMap(\.item.albumID).filter { seen.insert($0).inserted }.prefix(8))
+    return Array(songs.compactMap(\.item.albumID).filter { seen.insert($0).inserted }.prefix(limit))
   }
 
   static func rankedSongs(_ samples: [DiscoverySong], local: [ListeningRank]) -> [DiscoverySong] {

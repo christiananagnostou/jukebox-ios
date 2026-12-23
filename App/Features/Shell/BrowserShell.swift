@@ -253,7 +253,7 @@ struct BrowserShell: View {
     }
     .sheet(isPresented: $store.showPlayer) {
       PlayerScreen(
-        store: store,
+        store: store, discovery: discovery,
         related: store.isOffline ? nil : { item, origin in related(item, origin: origin) }
       )
       .overlay(alignment: .bottom) { MusicConfirmation(store: store) }

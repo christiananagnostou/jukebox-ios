@@ -67,6 +67,14 @@ struct DesktopConnectionView: View {
             }
           }
         }
+        if case .player = context, !store.macSelected, invitation == nil {
+          HStack {
+            Text("AirPlay").font(AppType.control)
+            Spacer()
+            PlayerRoute()
+          }.padding(.leading, AppSpacing.block).padding(.trailing, AppSpacing.compact)
+            .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+        }
       }
       .pagePadding().padding(.vertical, AppSpacing.block)
       .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { height = $0 }

@@ -33,42 +33,28 @@ struct NextAlbumCard: View {
   let recommendations: AlbumRecommendations
   let isCurrent: () -> Bool
   let open: (MusicItem, Namespace.ID?) -> Void
+
+  struct InQueue {
+    let boundary: AlbumBoundary
+    @Binding var expanded: Bool
+  }
+  var queue: InQueue?
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var presented: AlbumBoundary?
   @State private var destination: MusicItem?
 
   var body: some View {
     let origin = store.playbackOrigin(library: browser.authorizedLibrary)
-    if let boundary = store.albumBoundary(origin: origin, recommendations: recommendations) {
+    if let boundary = queue?.boundary ?? store.albumBoundary(origin: origin, recommendations: recommendations) {
       let choices = choices(for: boundary)
       if choices.hasOptions {
-        VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          ShelfTitle(title: "Next album", showsChevron: false)
-          Button {
-            if isCurrent() { presented = boundary }
-          } label: {
-            HStack(spacing: AppSpacing.group) {
-              if let album = choices.initial {
-                NextRecord(album: album) { artwork(album, origin: boundary.origin) }
-              } else {
-                Image(systemName: "opticaldisc").font(.title2).frame(width: AppSize.sheetTarget)
-                MusicIdentityLabel(title: "Stop after this album", subtitle: boundary.album.title)
-              }
-              if !typeSize.isAccessibilitySize {
-                Text(choices.action).font(AppType.notice).foregroundStyle(.secondary).textSwap(choices.action)
-              }
-              Image(systemName: "chevron.forward").font(AppType.secondary.weight(.semibold))
-                .foregroundStyle(.secondary)
-            }
-            .padding(AppSpacing.group)
-            .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+        Group {
+          if let queue {
+            queueCard(queue)
+          } else {
+            shelf(boundary, choices: choices)
           }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Next album, " + (choices.initial?.title ?? "Stop after this album"))
-          .accessibilityValue(choices.action)
-          .accessibilityIdentifier("next-album")
         }
-        .pagePadding()
         .sheet(item: $presented, onDismiss: {
           defer { destination = nil }
           if let destination, isCurrent() { open(destination, nil) }
@@ -87,6 +73,73 @@ struct NextAlbumCard: View {
         .onChange(of: boundary.id) { presented = nil }
       }
     }
+  }
+
+  private func shelf(_ boundary: AlbumBoundary, choices: NextAlbumChoices) -> some View {
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      ShelfTitle(title: "Next album", showsChevron: false)
+      Button {
+        if isCurrent() { presented = boundary }
+      } label: {
+        HStack(spacing: AppSpacing.group) {
+          if let album = choices.initial {
+            NextRecord(album: album) { artwork(album, origin: boundary.origin) }
+          } else {
+            Image(systemName: "opticaldisc").font(.title2).frame(width: AppSize.sheetTarget)
+            MusicIdentityLabel(title: "Stop after this album", subtitle: boundary.album.title)
+          }
+          if !typeSize.isAccessibilitySize {
+            Text(choices.action).font(AppType.notice).foregroundStyle(.secondary).textSwap(choices.action)
+          }
+          Image(systemName: "chevron.forward").font(AppType.secondary.weight(.semibold))
+            .foregroundStyle(.secondary)
+        }
+        .padding(AppSpacing.group)
+        .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Next album, " + (choices.initial?.title ?? "Stop after this album"))
+      .accessibilityValue(choices.action)
+      .accessibilityIdentifier("next-album")
+    }
+    .pagePadding()
+  }
+
+  private func queueCard(_ queue: InQueue) -> some View {
+    let next = queue.boundary.queued
+    return HStack(spacing: 0) {
+      Button {
+        if isCurrent() { presented = queue.boundary }
+      } label: {
+        HStack(spacing: AppSpacing.group) {
+          if let album = next {
+            artwork(album, origin: queue.boundary.origin).frame(width: AppSize.trackCover)
+            VStack(alignment: .leading, spacing: 2) {
+              Text("Next album").font(AppType.support.bold()).foregroundStyle(.secondary)
+              MusicIdentityLabel(title: album.title, subtitle: discoveryCaption(album), context: .album(album.id))
+            }
+          } else {
+            Image(systemName: "plus").frame(width: AppSize.target)
+            MusicIdentityLabel(title: "Choose next album", subtitle: "Stop after this album")
+            Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+          }
+        }.frame(minHeight: AppSize.target).contentShape(.rect)
+      }
+      .accessibilityIdentifier("next-album")
+      if next != nil {
+        Button { queue.expanded.toggle() } label: {
+          Image(systemName: queue.expanded ? "chevron.up" : "chevron.down")
+            .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
+        }
+        .accessibilityLabel(queue.expanded ? "Collapse next album" : "Show next album tracks")
+        .accessibilityIdentifier("queue-expand-album")
+      }
+    }
+    .buttonStyle(.plain)
+    .padding(.vertical, AppSpacing.compact)
+    .padding(.leading, AppSpacing.group)
+    .padding(.trailing, next == nil ? AppSpacing.group : 0)
+    .background(.primary.opacity(0.08), in: .rect(cornerRadius: AppRadius.album))
   }
 
   private func artwork(_ album: MusicItem, origin: PlaybackOrigin) -> some View {

@@ -22,139 +22,82 @@ struct PlayerPresentation {
       && store.playbackOrigin(library: origin.library) == origin
   }
 }
-private enum PlayerDestination: Hashable {
-  case queue
-}
 
 struct PlayerScreen: View {
   let store: PlayerStore
-  var related: ((MusicItem, PlaybackOrigin) -> Void)? = nil
+  var discovery: DiscoveryFeed?
+  var related: ((MusicItem, PlaybackOrigin) -> Void)?
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @AppStorage(PlayerAppearance.storageKey) private var appearance: PlayerAppearance = .sleeve
   @State private var presentation: PlayerPresentation?
-  @State private var showLyrics = false
   @State private var devices = false
+
+  private var details: PlayerPresentation? {
+    presentation?.isCurrent(store) == true ? presentation : nil
+  }
+
+  private var recommendations: AlbumRecommendations {
+    if case .ready(let music)? = discovery?.content { return music.recommendations }
+    return .empty
+  }
+
   var body: some View {
     NavigationStack {
-      GeometryReader { geometry in
-        let horizontal = geometry.size.width > 540 && !typeSize.isAccessibilitySize
-        let compact = horizontal && geometry.size.height < 430
-        let contentInset: CGFloat = compact ? 12 : 24
-        let artSize = horizontal
-          ? min(320, max(96, geometry.size.height - (compact ? 96 : 48)), geometry.size.width * 0.4)
-          : min(358, geometry.size.width - 2 * contentInset,
-            max(164, geometry.size.height * (store.macSelected && geometry.size.height < 650 ? 0.38 : 0.46)))
-        ScrollView {
-          if let entry = store.outputEntry {
-            let revision = store.outputRevision
-            let origin = store.playbackOrigin(library: entry.libraryID)
-            let details = presentation?.isCurrent(store) == true ? presentation : nil
-            let track = details?.content.album ?? entry.track
-            let artwork = track.imageID == entry.track.imageID && track.imageTag == entry.track.imageTag
-              ? entry.track : track
-            let current = {
-              store.outputRevision == revision && store.playbackOrigin(library: entry.libraryID) == origin
-            }
-            let open: (MusicItem) -> Void = { item in
-              guard current(), let origin else { return }
-              related?(item, origin)
-            }
-            VStack(alignment: .leading, spacing: AppSpacing.section) {
-              let arrangement =
-                horizontal
-                ? AnyLayout(HStackLayout(alignment: .center, spacing: AppSpacing.section))
-                : AnyLayout(VStackLayout(spacing: AppSpacing.block))
-              arrangement {
-                VStack(spacing: 10) {
-                  CatalogCover(store: store, item: artwork, origin: origin, cornerRadius: 16)
-                    #if DEBUG
-                      .measuredPlayerArtwork()
-                    #endif
-                    .frame(width: max(96, artSize), height: max(96, artSize))
-                    .shadow(color: .black.opacity(0.16), radius: 12, y: 6)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("player-artwork")
-                  if compact {
-                    PlayerUtilities(store: store, presentation: details, showLyrics: $showLyrics)
-                  }
-                }.frame(maxWidth: .infinity)
-                VStack(spacing: compact ? 6 : 14) {
-                  HStack(alignment: .top, spacing: AppSpacing.compact) {
-                    PlayerIdentity(
-                      track: track, related: related == nil || origin == nil ? nil : open
-                    )
-                    if let details, !store.isOffline {
-                      MusicFavoriteAction(
-                        content: details.content, identifier: "player-favorite", isCurrent: current)
-                        .background(.primary.opacity(0.06), in: .circle)
-                        .padding(.top, AppSpacing.compact)
-                    } else {
-                      Color.clear.frame(width: AppSize.target, height: AppSize.target)
-                    }
-                  }
-                  if let error = details?.content.favoriteError {
-                    Text(error).font(AppType.notice).foregroundStyle(.secondary)
-                  }
-                  PlayerProgress(store: store, occurrence: entry.id, isCurrent: current).id(revision)
-                  PlayerTransport(store: store, isCurrent: current)
-                  if store.macSelected {
-                    if store.desktop?.access == nil {
-                      Text("Mac unavailable. Check Playback devices.").font(AppType.notice)
-                    }
-                  } else {
-                    PlayerFailureNotice(store: store, isCurrent: current)
-                  }
-                  if !compact {
-                    PlayerUtilities(store: store, presentation: details, showLyrics: $showLyrics)
-                  }
-                }.frame(maxWidth: .infinity)
-              }
-              .frame(minHeight: max(0, geometry.size.height - 2 * contentInset))
-              .padding(.bottom, geometry.safeAreaInsets.bottom + contentInset)
-              LazyVStack(alignment: .leading, spacing: AppSpacing.section) {
-                if let details {
-                  PlayerArtistShelf(store: store, presentation: details, open: related == nil ? nil : open)
-                }
-                PlayerQueuePreview(store: store, isCurrent: current)
-              }.id(revision)
-            }.padding(contentInset).frame(
-              maxWidth: horizontal ? 900 : 540
-            )
-            .frame(maxWidth: .infinity)
-          } else {
-            MusicEmptyState(
-              title: "Nothing queued", systemImage: "music.note",
-              message: "Choose music to start listening."
-            )
-            .padding(AppSpacing.section)
-          }
-        }.accessibilityIdentifier("player-scroll")
-      }.toolbarBackground(.hidden, for: .navigationBar).navigationTitle(store.macSelected ? "On " + store.outputName : "Now playing")
-        .navigationBarTitleDisplayMode(.inline).toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            MusicSheetClose(
-              title: "Close now playing", symbol: "chevron.down", identifier: "close-player")
-          }.sharedBackgroundVisibility(.hidden)
+      Group {
+        if let entry = store.outputEntry {
+          PlayerStage(
+            store: store, entry: entry, revision: store.outputRevision,
+            origin: store.playbackOrigin(library: entry.libraryID), presentation: details,
+            appearance: appearance, recommendations: recommendations, related: related)
+        } else {
+          MusicEmptyState(
+            title: "Nothing queued", systemImage: "music.note",
+            message: "Choose music to start listening."
+          ).padding(AppSpacing.section)
+        }
+      }
+      .navigationTitle("Now playing").navigationBarTitleDisplayMode(.inline)
+      .navigationDestination(for: PlayerQueuePanel.Destination.self) { destination in
+        QueueScreen(store: store, search: destination == .search)
+      }
+      .toolbarBackground(.hidden, for: .navigationBar)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          MusicSheetClose(
+            title: "Close now playing", symbol: "chevron.down", identifier: "close-player")
+        }.sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .principal) {
           if store.desktop != nil {
-            ToolbarItem(placement: .topBarTrailing) {
-              Button("Playback devices", systemImage: "laptopcomputer.and.iphone") {
-                devices = true
+            Button {
+              devices = true
+            } label: {
+              HStack(spacing: AppSpacing.compact) {
+                Image(systemName: store.macSelected ? "laptopcomputer" : "iphone")
+                Text(store.macSelected ? store.outputName : "This iPhone").lineLimit(1)
+                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
               }
-              .accessibilityIdentifier("player-devices")
-            }.sharedBackgroundVisibility(.hidden)
-          }
-          ToolbarItem(placement: .topBarTrailing) {
-            if let presentation, presentation.isCurrent(store) {
-              PlayerMore(store: store, presentation: presentation, related: related)
-                .id(presentation.revision)
+              .font(.subheadline.weight(.semibold))
+              .frame(minHeight: AppSize.target).contentShape(.rect)
             }
-          }.sharedBackgroundVisibility(.hidden)
-        }.symbolEffectsRemoved(reduceMotion)
-        .navigationDestination(for: PlayerDestination.self) { destination in
-          switch destination {
-          case .queue: QueueScreen(store: store)
+            .buttonStyle(.plain).accessibilityLabel("Playback devices")
+            .accessibilityValue(store.macSelected ? store.outputName : "This iPhone")
+            .accessibilityIdentifier("player-devices")
+          } else {
+            HStack(spacing: 0) {
+              PlayerRoute()
+              Text("This iPhone").font(.subheadline.weight(.semibold)).lineLimit(1)
+            }
           }
         }
+        ToolbarItem(placement: .topBarTrailing) {
+          if let entry = store.outputEntry {
+            PlayerMore(store: store, entry: entry, presentation: details, recommendations: recommendations, related: related,
+              appearance: $appearance)
+              .id(store.outputRevision)
+          }
+        }.sharedBackgroundVisibility(.hidden)
+      }.symbolEffectsRemoved(reduceMotion)
     }
     .sheet(isPresented: $devices) {
       if let desktop = store.desktop {
@@ -178,27 +121,173 @@ struct PlayerScreen: View {
       guard !Task.isCancelled, value.isCurrent(store) else { return }
       await content.loadRelatedAlbums()
     }
-    .onChange(of: store.macSelected) { if store.macSelected { showLyrics = false } }
-    .sheet(isPresented: $showLyrics) {
-      PlayerLyricsSheet(store: store, presentation: presentation)
-    }
     .presentationDetents([.large])
     .presentationContentInteraction(.resizes)
     .presentationDragIndicator(.visible)
     .presentationBackground {
       ZStack {
         AppColor.canvas
-        if let presentation, presentation.isCurrent(store) {
-          MusicArtworkBackdrop(
-            store: store, item: presentation.content.album, origin: presentation.origin)
-        } else if let entry = store.outputEntry {
-          MusicArtworkBackdrop(
-            store: store, item: entry.track, origin: store.playbackOrigin(library: entry.libraryID))
+        if let entry = store.outputEntry {
+          let item = details?.content.album ?? entry.track
+          ArtworkToneGradient(tone: store.coverTone(item, origin: store.playbackOrigin(library: entry.libraryID)))
         }
       }
     }
   }
 }
+
+struct PlayerRoute: View {
+  var body: some View {
+    AudioOutputPicker().frame(width: AppSize.target, height: AppSize.target)
+      .accessibilityIdentifier("player-route")
+  }
+}
+
+private struct PlayerStage: View {
+  let store: PlayerStore
+  let entry: QueueEntry
+  let revision: UUID
+  let origin: PlaybackOrigin?
+  let presentation: PlayerPresentation?
+  let appearance: PlayerAppearance
+  let recommendations: AlbumRecommendations
+  let related: ((MusicItem, PlaybackOrigin) -> Void)?
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var panel = PlayerPanel.cover
+
+  private var track: MusicItem { presentation?.content.album ?? entry.track }
+
+  private var canReadLyrics: Bool {
+    guard !store.macSelected, !store.isOffline else { return false }
+    guard let content = presentation?.content, !content.loading else { return entry.track.hasLyrics == true }
+    return content.lyricsAvailable || content.lyricsError != nil
+  }
+  private var lyricRequest: UUID? {
+    guard let content = presentation?.content, content.lyricsAvailable,
+      (appearance == .immersive || panel == .lyrics || content.lyricsLoading) else { return nil }
+    return revision
+  }
+
+  private func current() -> Bool {
+    store.outputRevision == revision && store.playbackOrigin(library: entry.libraryID) == origin
+  }
+
+  private var openRelated: ((MusicItem) -> Void)? {
+    guard let related, let origin else { return nil }
+    return { item in
+      guard current() else { return }
+      related(item, origin)
+    }
+  }
+
+  var body: some View {
+    GeometryReader { bounds in
+      let wide = bounds.size.width > 540 && !typeSize.isAccessibilitySize
+      let compact = wide && bounds.size.height < 430
+      let layout = wide
+        ? AnyLayout(HStackLayout(spacing: AppSpacing.section))
+        : AnyLayout(VStackLayout(spacing: AppSpacing.detail))
+      layout {
+        Group {
+          switch panel {
+          case .cover:
+            coverPage(wide: wide)
+              .ignoresSafeArea(.container, edges: appearance == .immersive && !wide ? .top : [])
+          case .lyrics, .queue:
+            VStack(spacing: AppSpacing.compact) {
+              if !wide { identity(compact: true).padding(.horizontal, AppSpacing.section) }
+              if panel == .lyrics {
+                PlayerLyricsPanel(store: store, presentation: presentation)
+              } else {
+                PlayerQueuePanel(store: store, recommendations: recommendations, related: related)
+              }
+            }
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduced ? nil : AppMotion.feedback, value: panel)
+        VStack(spacing: compact ? 0 : AppSpacing.compact) {
+          if wide { identity(compact: compact) }
+          PlayerProgress(store: store, occurrence: entry.id, recommendations: recommendations, isCurrent: current)
+          PlayerTransport(store: store, isCurrent: current)
+          if store.macSelected {
+            if store.desktop?.access == nil {
+              Text("Mac unavailable. Check Playback devices.").font(AppType.notice)
+            }
+          } else {
+            PlayerFailureNotice(store: store, isCurrent: current)
+          }
+          PlayerPanelPicker(selection: $panel, appearance: appearance, hasLyrics: canReadLyrics)
+            .padding(.top, compact ? 0 : AppSpacing.compact)
+        }
+        .padding(.horizontal, wide ? AppSpacing.group : AppSpacing.section)
+        .padding(.bottom, compact ? 0 : AppSpacing.compact)
+        .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(maxWidth: wide ? 960 : 540)
+      .frame(maxWidth: .infinity)
+    }
+    .onChange(of: store.macSelected) {
+      if panel == .lyrics && store.macSelected { panel = .cover }
+    }
+    .task(id: lyricRequest) {
+      guard let request = lyricRequest, request == store.outputRevision else { return }
+      await presentation?.content.loadLyrics()
+    }
+  }
+
+  private func coverPage(wide: Bool) -> some View {
+    GeometryReader { viewport in
+      ScrollView(.vertical) {
+        VStack(spacing: AppSpacing.section) {
+          VStack(spacing: AppSpacing.compact) {
+            PlayerJacket(
+              store: store, track: track, origin: origin, appearance: appearance,
+              lyrics: presentation?.content.lyrics, openAlbum: openRelated, openLyrics: { panel = .lyrics },
+              advance: { forward in
+                guard current(), !store.outputBusy else { return }
+                store.advanceOutput(forward: forward)
+              })
+              .frame(minHeight: 120)
+            if !wide { identity(compact: false).padding(.horizontal, AppSpacing.section) }
+          }
+          .frame(minHeight: viewport.size.height, idealHeight: viewport.size.height)
+          if let presentation {
+            PlayerArtistShelf(store: store, presentation: presentation, open: openRelated)
+              .padding(.horizontal, AppSpacing.section)
+          }
+        }
+      }
+      .scrollIndicators(.hidden)
+      .accessibilityIdentifier("player-scroll")
+    }
+  }
+
+  private func identity(compact: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: AppSpacing.group) {
+        if compact {
+          CatalogCover(store: store, item: track, origin: origin)
+            .frame(width: AppSize.sheetTarget, height: AppSize.sheetTarget)
+        }
+        PlayerIdentity(
+          track: track, related: openRelated, compact: compact)
+        if let presentation, !store.isOffline {
+          MusicFavoriteAction(
+            content: presentation.content, identifier: "player-favorite", isCurrent: current)
+        } else if !store.macSelected, !store.isOffline {
+          Color.clear.frame(width: AppSize.target, height: AppSize.target)
+        }
+      }
+      if let error = presentation?.content.favoriteError {
+        Text(error).font(AppType.notice).foregroundStyle(.secondary)
+      }
+    }.fixedSize(horizontal: false, vertical: true)
+  }
+}
+
 private struct PlayerTransport: View {
   let store: PlayerStore
   let isCurrent: () -> Bool
@@ -281,87 +370,7 @@ private struct PlayerFailureNotice: View {
     }
   }
 }
-private enum PlayerUtility: String, Identifiable {
-  case route, quality, lyrics, queue
-  var id: Self { self }
-}
-private struct PlayerUtilityLabel: View {
-  let title: String
-  let symbol: String
-  var body: some View {
-    VStack(spacing: 0) {
-      Image(systemName: symbol).font(.system(size: 19)).frame(height: AppSize.target)
-      Text(title).font(AppType.secondary.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-    }.frame(maxWidth: .infinity).contentShape(.rect)
-  }
-}
-private struct PlayerUtilities: View {
-  let store: PlayerStore
-  let presentation: PlayerPresentation?
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Binding var showLyrics: Bool
-  @Environment(\.dynamicTypeSize) private var typeSize
-  private var hasLyrics: Bool {
-    if store.isOffline { return false }
-    guard let content = presentation?.content, !content.loading else {
-      return store.current?.track.hasLyrics == true
-    }
-    return content.lyricsAvailable
-  }
-  private var utilities: [PlayerUtility] {
-    if store.macSelected { return [.queue] }
-    return hasLyrics
-      ? [.route, .quality, .lyrics, .queue] : [.route, .quality, .queue]
-  }
-  var body: some View {
-    Group {
-      if typeSize.isAccessibilitySize && !store.macSelected {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: AppSpacing.block) {
-          controls
-        }
-      } else {
-        HStack(alignment: .top, spacing: 0) { controls }
-      }
-    }.buttonStyle(.plain).foregroundStyle(AppColor.supporting)
-      .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: utilities)
-      .accessibilityElement(children: .contain).accessibilityIdentifier("player-utilities")
-  }
-  private var controls: some View {
-    ForEach(utilities) { utility in
-      Group {
-        switch utility {
-        case .route:
-          VStack(spacing: 0) {
-            AudioOutputPicker().frame(width: AppSize.target, height: AppSize.target)
-            Text("Route").font(AppType.secondary.weight(.medium))
-          }.frame(maxWidth: .infinity)
-            .accessibilityElement(children: .contain).accessibilityIdentifier("player-route")
-        case .quality:
-          if let entry = store.current, let library = entry.libraryID,
-            store.downloads?.contains(entry.track, library: library) == true {
-            PlayerUtilityLabel(title: "Saved", symbol: "checkmark.circle.fill")
-              .accessibilityLabel("Downloaded original").accessibilityIdentifier("player-downloaded")
-          } else {
-            QualityMenu(store: store, isCurrent: { presentation?.isCurrent(store) == true })
-          }
-        case .lyrics:
-          Button {
-            guard presentation?.isCurrent(store) == true else { return }
-            showLyrics = true
-          } label: {
-            PlayerUtilityLabel(title: "Lyrics", symbol: "quote.bubble")
-          }
-          .accessibilityIdentifier("player-lyrics")
-        case .queue:
-          NavigationLink(value: PlayerDestination.queue) {
-            PlayerUtilityLabel(title: "Queue", symbol: "list.bullet")
-          }
-          .accessibilityIdentifier("player-queue")
-        }
-      }.frame(maxWidth: .infinity).transition(.opacity)
-    }
-  }
-}
+
 private struct QualityMenu: View {
   let store: PlayerStore
   let isCurrent: () -> Bool
@@ -377,12 +386,11 @@ private struct QualityMenu: View {
           })
       ) { ForEach(StreamQuality.allCases) { Text($0.title).tag($0) } }
     } label: {
-      PlayerUtilityLabel(title: "Quality", symbol: "waveform.path")
-    }.buttonStyle(.plain)
-      .accessibilityLabel("Streaming quality: \(store.streamQuality.title)")
-      .accessibilityIdentifier("player-quality")
+      Label("Streaming quality: " + store.streamQuality.title, systemImage: "waveform.path")
+    }.accessibilityIdentifier("player-quality")
   }
 }
+
 private struct PlayerArtistShelf: View {
   let store: PlayerStore
   let presentation: PlayerPresentation
@@ -426,150 +434,155 @@ private struct PlayerArtistShelf: View {
     }
   }
 }
-private struct PlayerQueuePreview: View {
+
+private struct PlayerSleepMenu: View {
   let store: PlayerStore
-  let isCurrent: () -> Bool
-  var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      HStack {
-        Text("Up next").font(AppType.section)
-        Spacer(minLength: 8)
-        NavigationLink("View queue", value: PlayerDestination.queue)
-          .font(AppType.control)
-          .frame(minHeight: AppSize.target).accessibilityIdentifier("player-view-queue")
-      }
-      if store.macSelected, let desktop = store.desktop {
-        if let queue = desktop.remote.queue, !queue.upNext.isEmpty || queue.hasMore {
-          DesktopQueue(desktop: desktop, store: store, queue: queue, presentation: .preview)
-            .id(queue.id)
-        } else {
-          Text("End of queue").font(AppType.notice).foregroundStyle(.secondary)
-        }
-      } else {
-        phoneQueue
-      }
-    }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("player-queue-preview")
+  let presentation: PlayerPresentation
+  let recommendations: AlbumRecommendations
+
+  private var title: String {
+    switch store.sleepTimerEnd {
+    case .song: return "Sleep timer · End of song"
+    case .album: return "Sleep timer · End of album"
+    case nil:
+      guard let deadline = store.sleepTimerDeadline else { return "Sleep timer" }
+      return "Sleep timer · " + musicClockText(max(0, deadline.timeIntervalSinceNow))
+    }
   }
 
-  @ViewBuilder private var phoneQueue: some View {
-    let upcoming = store.queueContents.entries.dropFirst(store.queueIndex + 1).prefix(2)
-    if store.repeatMode == .one {
-      Text("Repeating this track").font(AppType.notice).foregroundStyle(.secondary)
-    } else if upcoming.isEmpty {
-      Text(store.repeatMode == .all ? "The queue repeats at the end" : "End of queue")
-        .font(AppType.notice).foregroundStyle(.secondary)
-    } else {
-      ForEach(upcoming) { entry in
-        QueueSong(store: store, entry: entry)
-          .disabled(!isCurrent())
-          .accessibilityIdentifier("player-up-next-" + entry.id.uuidString)
+  private var current: Bool { presentation.isCurrent(store) && !store.outputBusy }
+
+  var body: some View {
+    Menu(title, systemImage: "moon.zzz") {
+      Button("End of this song") {
+        guard current else { return }
+        store.setSleepTimer(endOfSong: presentation.entry.id)
+      }
+      if let album = store.albumBoundary(origin: presentation.origin, recommendations: recommendations) {
+        Button("End of this album") {
+          guard current else { return }
+          store.setSleepTimer(endOfAlbum: album, occurrence: presentation.entry.id)
+        }
+      }
+      ForEach([15, 30, 60], id: \.self) { minutes in
+        Button("\(minutes) minutes") {
+          guard current else { return }
+          store.setSleepTimer(minutes: minutes)
+        }
+      }
+      Button("Off") {
+        guard current else { return }
+        store.setSleepTimer(minutes: nil)
       }
     }
-    if store.nextRequiresRetry {
-      Button("Retry next track") {
-        guard isCurrent() else { return }
-        store.retryNext()
-      }
-      .font(AppType.control).frame(minHeight: AppSize.target)
-    }
+    .disabled(!current)
   }
 }
+
 private struct PlayerMore: View {
   @Environment(\.playlistPicker) private var playlistPicker
   let store: PlayerStore
-  let presentation: PlayerPresentation
+  let entry: QueueEntry
+  let presentation: PlayerPresentation?
+  let recommendations: AlbumRecommendations
   let related: ((MusicItem, PlaybackOrigin) -> Void)?
+  @Binding var appearance: PlayerAppearance
   @State private var showInformation = false
   @State private var saveAudio = false
+
   var body: some View {
-    let current = { presentation.isCurrent(store) }
     Menu {
-      if !store.isOffline {
-        DownloadAction(
-          store: store, song: presentation.entry.track, origin: presentation.origin, isCurrent: current)
-        Button("Track information", systemImage: "info.circle") {
-          guard current() else { return }
-          showInformation = true
+      PlayerAppearancePicker(selection: $appearance)
+      if let presentation {
+        if let library = entry.libraryID, store.downloads?.contains(entry.track, library: library) == true {
+          Label("Downloaded original", systemImage: "checkmark.circle.fill")
+            .accessibilityIdentifier("player-downloaded")
+        } else if !store.isOffline {
+          QualityMenu(store: store, isCurrent: { presentation.isCurrent(store) })
         }
-        Button("Add to playlist", systemImage: "music.note.list") {
-          if current() {
-            playlistPicker?.present(
-              [presentation.entry.track], from: presentation.origin, store: store)
-          }
-        }
-      }
-      if store.canDownloadOriginal {
-        Button("Save audio to Files", systemImage: "arrow.down.to.line") {
-          if current() { saveAudio = true }
-        }.accessibilityIdentifier("player-save-file")
-      }
-      Menu {
-        ForEach([15, 30, 60], id: \.self) { minutes in
-          Button("\(minutes) minutes") {
-            guard current() else { return }
-            store.setSleepTimer(minutes: minutes)
-          }
-        }
-        Button("Off") {
-          guard current() else { return }
-          store.setSleepTimer(minutes: nil)
-        }
-      } label: {
-        Label(
-          store.sleepTimerDeadline.map {
-            "Sleep timer · " + musicClockText(max(0, $0.timeIntervalSinceNow))
-          } ?? "Sleep timer", systemImage: "moon.zzz")
-      }
-      if let related {
-        Button("Go to album", systemImage: "opticaldisc") {
-          guard current() else { return }
-          related(presentation.content.album, presentation.origin)
-        }
-        ForEach(presentation.content.album.artistCredits ?? []) { credit in
-          Button("Artist: " + credit.name) {
-            guard current() else { return }
-            related(credit.item, presentation.origin)
-          }
-        }
+        trackActions(presentation)
       }
     } label: {
-      MusicUtilityLabel(title: "More player actions", symbol: "ellipsis", secondary: true)
+      MusicUtilityLabel(title: "More player actions", symbol: "ellipsis")
     }
     .buttonStyle(MusicButtonStyle()).accessibilityIdentifier("player-more")
-    .modifier(SaveSongSheet(store: store, entry: presentation.entry, preparing: $saveAudio))
+    .modifier(SaveSongSheet(store: store, entry: entry, preparing: $saveAudio))
     .sheet(isPresented: $showInformation) {
-      MusicInformationSheet(title: "Track information", closeID: "close-player-information") {
+      if let presentation { information(presentation) }
+    }
+  }
+
+  @ViewBuilder private func trackActions(_ presentation: PlayerPresentation) -> some View {
+    let current = { presentation.isCurrent(store) }
+    if !store.isOffline {
+      DownloadAction(
+        store: store, song: presentation.entry.track, origin: presentation.origin, isCurrent: current)
+      Button("Track information", systemImage: "info.circle") {
+        guard current() else { return }
+        showInformation = true
+      }
+      Button("Add to playlist", systemImage: "music.note.list") {
         if current() {
-          let content = presentation.content
-          MusicHeroTitle(text: content.album.title)
-          Text("Original file").font(AppType.control).foregroundStyle(.secondary)
-          if content.trackInformationLoading {
-            LoadingText(label: "Loading track details").frame(minHeight: 80)
-          } else if let info = content.trackInformation, info.hasContent {
-            MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(info))
-          } else if let error = content.trackInformationError {
-            RetryNotice(message: error) {
-              Task {
-                guard !Task.isCancelled, current() else { return }
-                await content.loadTrackInformation(id: presentation.entry.track.id)
-              }
-            }
-          } else {
-            Text("Jellyfin hasn’t supplied technical details for this track.").font(
-              AppType.notice)
-          }
-          MusicMetadataContent(details: content.album.details, kind: "Audio", isCurrent: current)
+          playlistPicker?.present(
+            [presentation.entry.track], from: presentation.origin, store: store)
         }
-      }.task {
-        guard !Task.isCancelled, current() else { return }
-        await presentation.content.loadTrackInformation(id: presentation.entry.track.id)
+      }
+    }
+    if store.canDownloadOriginal {
+      Button("Save audio to Files", systemImage: "arrow.down.to.line") {
+        if current() { saveAudio = true }
+      }.accessibilityIdentifier("player-save-file")
+    }
+    PlayerSleepMenu(store: store, presentation: presentation, recommendations: recommendations)
+    if let related {
+      Button("Go to album", systemImage: "opticaldisc") {
+        guard current() else { return }
+        related(presentation.content.album, presentation.origin)
+      }
+      ForEach(presentation.content.album.artistCredits ?? []) { credit in
+        Button("Artist: " + credit.name) {
+          guard current() else { return }
+          related(credit.item, presentation.origin)
+        }
       }
     }
   }
+
+  private func information(_ presentation: PlayerPresentation) -> some View {
+    let current = { presentation.isCurrent(store) }
+    return MusicInformationSheet(title: "Track information", closeID: "close-player-information") {
+      if current() {
+        let content = presentation.content
+        MusicHeroTitle(text: content.album.title)
+        Text("Original file").font(AppType.control).foregroundStyle(.secondary)
+        if content.trackInformationLoading {
+          LoadingText(label: "Loading track details").frame(minHeight: 80)
+        } else if let info = content.trackInformation, info.hasContent {
+          MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(info))
+        } else if let error = content.trackInformationError {
+          RetryNotice(message: error) {
+            Task {
+              guard !Task.isCancelled, current() else { return }
+              await content.loadTrackInformation(id: presentation.entry.track.id)
+            }
+          }
+        } else {
+          Text("Jellyfin hasn’t supplied technical details for this track.").font(
+            AppType.notice)
+        }
+        MusicMetadataContent(details: content.album.details, kind: "Audio", isCurrent: current)
+      }
+    }.task {
+      guard !Task.isCancelled, current() else { return }
+      await presentation.content.loadTrackInformation(id: presentation.entry.track.id)
+    }
+  }
 }
+
 private struct PlayerIdentity: View {
   let track: MusicItem
   let related: ((MusicItem) -> Void)?
+  let compact: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
 
   private var credits: [MusicCredit] {
@@ -578,11 +591,6 @@ private struct PlayerIdentity: View {
   }
 
   var body: some View {
-    let artists = credits
-    let stacked = typeSize.isAccessibilitySize || artists.count > 2
-    let arrangement = stacked
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
     VStack(alignment: .leading, spacing: 0) {
       if let related {
         Button { related(track) } label: { title }
@@ -591,32 +599,46 @@ private struct PlayerIdentity: View {
       } else {
         title
       }
-      arrangement {
-        ForEach(artists) { credit in
-          if let related {
-            Button { related(credit.item) } label: {
-              artistName(credit.name)
-            }
-            .accessibilityLabel((credit.id.isEmpty ? "Find artist " : "Open artist ") + credit.name)
-            .accessibilityIdentifier(credit.id.isEmpty ? "player-find-artist" : "player-artist-" + credit.id)
-          } else {
-            artistName(credit.name)
-          }
-        }
-        if !stacked, artists.count == 1, !track.album.isEmpty {
-          Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
-          album
-        }
+      if compact {
+        Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+          .font(AppType.secondary).lineLimit(1).foregroundStyle(AppColor.supporting)
+      } else {
+        artistLinks
       }
-      if stacked || artists.count != 1 { album }
     }
     .buttonStyle(.plain)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
+  @ViewBuilder private var artistLinks: some View {
+    let artists = credits
+    let stacked = typeSize.isAccessibilitySize || artists.count > 2
+    let arrangement = stacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+    arrangement {
+      ForEach(artists) { credit in
+        if let related {
+          Button { related(credit.item) } label: {
+            artistName(credit.name)
+          }
+          .accessibilityLabel((credit.id.isEmpty ? "Find artist " : "Open artist ") + credit.name)
+          .accessibilityIdentifier(credit.id.isEmpty ? "player-find-artist" : "player-artist-" + credit.id)
+        } else {
+          artistName(credit.name)
+        }
+      }
+      if !stacked, artists.count == 1, !track.album.isEmpty {
+        Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+        album
+      }
+    }
+    if stacked || artists.count != 1 { album }
+  }
+
   private var title: some View {
-    Text(track.title).textSwap(track.title).font(.title2.weight(.bold))
-      .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+    Text(track.title).textSwap(track.title).font(compact ? .headline : .title.weight(.bold))
+      .lineLimit(compact ? 1 : (typeSize.isAccessibilitySize ? nil : 2))
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .bottomLeading)
       .contentShape(.rect).accessibilityAddTraits(.isHeader)

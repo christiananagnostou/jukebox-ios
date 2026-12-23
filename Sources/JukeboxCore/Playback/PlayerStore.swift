@@ -28,7 +28,10 @@ struct PlaybackClock: Sendable {
   private(set) var queue = QueueState() {
     didSet {
       let changed = queue.membershipRevision != oldValue.membershipRevision
-      if changed || queue.index != oldValue.index { lastAddition = nil }
+      if changed || queue.index != oldValue.index {
+        lastAddition = nil
+        if sleepStop?.applies(to: queue, previous: oldValue) == false { sleepStop = nil }
+      }
       if changed { playingPair = nil }
       if changed || (queue.index != oldValue.index && queue.current?.track.albumID != oldValue.current?.track.albumID) {
         continuation = nil
@@ -79,6 +82,9 @@ struct PlaybackClock: Sendable {
   private(set) var shuffleEnabled = false
   @ObservationIgnored private var canonicalQueueOrder: [UUID] = []
   private(set) var sleepTimerDeadline: Date?
+  private var sleepStop: SleepStop?
+  enum SleepTimerEnd { case song, album }
+  var sleepTimerEnd: SleepTimerEnd? { sleepStop.map { $0.album == nil ? .song : .album } }
   @ObservationIgnored private var sleepTimerID = UUID()
   @ObservationIgnored private var sleepTimerTask: Task<Void, Never>?
   private let clock: PlaybackClock
@@ -1605,14 +1611,49 @@ struct PlaybackClock: Sendable {
     prepareNext()
     persist()
   }
+  private struct SleepStop {
+    let target: UUID
+    let album: Range<Int>?
+
+    func applies(to queue: QueueState, previous: QueueState) -> Bool {
+      guard let album else { return queue.current?.id == target }
+      guard album.contains(queue.index), album.upperBound <= queue.entries.count else { return false }
+      return queue.membershipRevision == previous.membershipRevision
+        || queue.entries[album].elementsEqual(previous.entries[album]) {
+          $0.id == $1.id && $0.track.albumID == $1.track.albumID && $0.libraryID == $1.libraryID
+        }
+    }
+  }
+  func setSleepTimer(endOfSong occurrence: UUID) {
+    scheduleSleep(occurrence: occurrence, album: nil)
+  }
+  func setSleepTimer(endOfAlbum boundary: AlbumBoundary, occurrence: UUID) {
+    scheduleSleep(occurrence: occurrence, album: boundary)
+  }
+  private func scheduleSleep(occurrence: UUID, album: AlbumBoundary?) {
+    func valid() -> Bool {
+      guard active != nil, !macSelected, !outputBusy, current?.id == occurrence,
+        preparation.pendingAlbum == nil else { return false }
+      guard let album else { return true }
+      return acceptsContinuation && accepts(album.origin) && album.membership == queueContents.id
+        && album.range.contains(queueIndex)
+    }
+    guard valid(), observeCurrentForCommand(), valid() else { return }
+    let target = album?.id ?? occurrence
+    if target == occurrence {
+      guard driver.retainCurrent(occurrence: occurrence, keeping: nil) != .changed, valid() else { return }
+    }
+    cancelSleepTimer()
+    sleepStop = SleepStop(target: target, album: album?.range)
+    prepareNext()
+  }
   @discardableResult func setSleepTimer(minutes: Int?) -> Task<Void, Never>? {
     guard active != nil else { return nil }
-    guard let minutes else {
-      cancelSleepTimer()
-      return nil
-    }
-    guard current != nil, [15, 30, 60].contains(minutes) else { return nil }
+    if let minutes, current == nil || ![15, 30, 60].contains(minutes) { return nil }
+    let restoreLookahead = sleepStop != nil
     cancelSleepTimer()
+    if restoreLookahead { prepareNext() }
+    guard let minutes else { return nil }
     let deadline = clock.now().addingTimeInterval(Double(minutes) * 60)
     let request = UUID()
     let account = epoch
@@ -1635,6 +1676,7 @@ struct PlaybackClock: Sendable {
     if let deadline = sleepTimerDeadline, clock.now() >= deadline { cancelSleepTimer() }
   }
   private func cancelSleepTimer() {
+    sleepStop = nil
     sleepTimerID = UUID()
     sleepTimerTask?.cancel()
     sleepTimerTask = nil
@@ -2141,9 +2183,26 @@ struct PlaybackClock: Sendable {
       if forward { store.next() } else { store.previous() }
     }
   }
+  func seekAlbum(_ seconds: Double, in album: AlbumTimeline) {
+    guard let target = album.target(at: seconds), !outputBusy, !macSelected,
+      observeCurrentForCommand(), !outputBusy, acceptsContinuation, accepts(album.boundary.origin),
+      current?.id == album.occurrence, queueContents.id == album.boundary.membership
+    else { return }
+    if target.index == queueIndex {
+      seekCurrent(target.position)
+      return
+    }
+    playCommandRevision &+= 1
+    queue.index = target.index
+    queue.position = playbackRequested ? 0 : target.position
+    rebuildAfterEdit(position: target.position, replacesCurrent: true)
+  }
   func seek(_ seconds: Double, occurrence: UUID? = nil) {
     guard seconds.isFinite, observeCurrentForCommand() else { return }
     guard occurrence == nil || occurrence == current?.id else { return }
+    seekCurrent(seconds)
+  }
+  private func seekCurrent(_ seconds: Double) {
     playCommandRevision &+= 1
     cancelAlbumPlay()
     let generation = epoch
@@ -2238,12 +2297,12 @@ struct PlaybackClock: Sendable {
   }
   func undoAddition(_ addition: QueueAddition) {
     guard addition.canUndo, lastAddition == addition else { return }
-    removeOccurrences(Set(queue.entries[addition.range].map(\.id)), undoing: addition)
+    removeOccurrences(Set(queue.entries[addition.range].map(\.id))) { lastAddition == addition }
   }
-  private func removeOccurrences(_ ids: Set<UUID>, undoing: QueueAddition? = nil) {
+  @discardableResult private func removeOccurrences(_ ids: Set<UUID>, valid: () -> Bool = { true }) -> UUID? {
     editQueue(
       { $0.remove(ids) }, commitOrder: { canonicalQueueOrder.removeAll { ids.contains($0) } },
-      undoing: undoing)
+      valid: valid)
   }
   func moveNext(_ id: UUID) {
     if afterQueueRestoration({ $0.moveNext(id) }) { return }
@@ -2272,25 +2331,92 @@ struct PlaybackClock: Sendable {
       }
       return
     }
+    moveOccurrence(from: from, to: to)
+  }
+  @discardableResult private func moveOccurrence(from: Int, to: Int, valid: () -> Bool = { true }) -> UUID? {
     editQueue(
       { $0.move(from: from, to: to) },
       commitOrder: {
         shuffleEnabled = false
         canonicalQueueOrder = []
-      })
+      }, valid: valid)
   }
-  private func editQueue(
-    _ edit: (inout QueueState) -> Void, commitOrder: () -> Void, undoing: QueueAddition? = nil
-  ) {
+
+  enum UpcomingEdit { case remove, move(before: Int) }
+
+  struct UpcomingUndo {
+    fileprivate let membership: UUID
+    fileprivate let revision: UUID
+    fileprivate let removedOrigin: PlaybackOrigin?
+    fileprivate let entries: [QueueEntry]
+    fileprivate let order: [UUID]
+    fileprivate let shuffled: Bool
+    fileprivate let pair: AlbumPair?
+    fileprivate let continuation: AlbumContinuation?
+    fileprivate let mode: RepeatMode
+    fileprivate let afterShuffle: Bool
+  }
+
+  func editUpcoming(_ edit: UpcomingEdit, at index: Int, membership: UUID, revision: UUID) -> UpcomingUndo? {
+    func valid() -> Bool {
+      !macSelected && !outputBusy && !hasRemainingQueue && outputRevision == revision
+        && queueContents.id == membership
+    }
+    guard valid(), current != nil, index > queueIndex, queueContents.entries.indices.contains(index)
+    else { return nil }
+    let entries = queueContents.entries
+    let order = canonicalQueueOrder
+    let shuffled = shuffleEnabled
+    let pair = playingPair?.pair
+    let decision = continuation
+    let removedOrigin: PlaybackOrigin?
+    let changed: UUID?
+    switch edit {
+    case .remove:
+      let entry = entries[index]
+      removedOrigin = playbackOrigin(library: entry.libraryID)
+      changed = removeOccurrences([entry.id], valid: valid)
+      guard entry.libraryID == nil || removedOrigin != nil else { return nil }
+    case .move(let destination):
+      removedOrigin = nil
+      guard destination > queueIndex, destination <= entries.count,
+        destination != index, destination != index + 1 else { return nil }
+      changed = moveOccurrence(from: index, to: destination, valid: valid)
+    }
+    guard let changed else { return nil }
+    return UpcomingUndo(
+      membership: changed, revision: revision, removedOrigin: removedOrigin,
+      entries: entries, order: order, shuffled: shuffled,
+      pair: pair, continuation: decision, mode: repeatMode, afterShuffle: shuffleEnabled)
+  }
+
+  func canUndoUpcoming(_ undo: UpcomingUndo) -> Bool {
+    !macSelected && !hasRemainingQueue && queueContents.id == undo.membership
+      && outputRevision == undo.revision && continuation == nil
+      && repeatMode == undo.mode && shuffleEnabled == undo.afterShuffle
+      && (undo.removedOrigin.map { accepts($0) } ?? true)
+  }
+
+  func undoUpcoming(_ undo: UpcomingUndo) {
+    guard canUndoUpcoming(undo), !outputBusy else { return }
+    editQueue({ $0.entries = undo.entries }, commitOrder: {
+      canonicalQueueOrder = undo.order
+      shuffleEnabled = undo.shuffled
+      playingPair = undo.pair.map { ($0, nil) }
+      continuation = undo.continuation
+    }, valid: { canUndoUpcoming(undo) && !outputBusy })
+  }
+
+  @discardableResult private func editQueue(
+    _ edit: (inout QueueState) -> Void, commitOrder: () -> Void, valid: () -> Bool
+  ) -> UUID? {
     let membership = queue.membershipRevision
-    guard observeCurrentForCommand(), queue.membershipRevision == membership else { return }
-    if let undoing, lastAddition != undoing { return }
+    guard observeCurrentForCommand(), queue.membershipRevision == membership, valid() else { return nil }
     var edited = queue
     edit(&edited)
     let rebind = edited.current?.id == current?.id && edited.successor?.id != queue.successor?.id
     if rebind {
-      guard retainCurrentBeforeFutureEdit(), queue.membershipRevision == membership else { return }
-      if let undoing, lastAddition != undoing { return }
+      guard retainCurrentBeforeFutureEdit(), queue.membershipRevision == membership, valid() else { return nil }
       edited = queue
       edit(&edited)
     }
@@ -2303,6 +2429,7 @@ struct PlaybackClock: Sendable {
       if rebind { prepareNext() }
       persist()
     }
+    return edited.membershipRevision
   }
   private func rebuildAfterEdit(position: Double? = nil, replacesCurrent: Bool = false) {
     let generation = epoch
@@ -2435,7 +2562,9 @@ struct PlaybackClock: Sendable {
     listeningProgress = .counting(seconds: 0, start: .new)
     playbackReports?.stop(current?.id, at: playbackDuration)
     let listening = playbackIntentID
-    let advance = playbackRequested && preparation.pendingAlbum == nil
+    let reachedSleepStop = sleepStop?.target == current?.id
+    if reachedSleepStop { sleepStop = nil }
+    let advance = playbackRequested && preparation.pendingAlbum == nil && !reachedSleepStop
     let completion =
       advance
       ? queue.completion(repeating: repeatMode, failedSuccessor: nextRequiresRetry) : .stop
@@ -2607,6 +2736,7 @@ struct PlaybackClock: Sendable {
   }
   private func prepareNext(diagnostic: DiagnosticContext? = nil) {
     guard playbackRequested, let api = service, let current,
+      sleepStop?.target != current.id,
       let entry = queue.lookahead(repeating: repeatMode),
       continuation?.introduction(from: current.id, to: entry.id) == nil
     else {

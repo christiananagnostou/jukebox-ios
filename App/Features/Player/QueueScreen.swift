@@ -1,10 +1,10 @@
 import SwiftUI
 
 private extension View {
-  func queueListStyle() -> some View {
+  func queueListStyle(background: Color = AppColor.canvas) -> some View {
     listStyle(.plain)
       .accessibilityIdentifier("queue-list")
-      .scrollContentBackground(.hidden).background(AppColor.canvas)
+      .scrollContentBackground(.hidden).background(background)
       .scrollDismissesKeyboard(.interactively)
       .scrollEdgeEffectStyle(.soft, for: .vertical)
   }
@@ -27,11 +27,17 @@ struct QueueScreen: View {
   @Environment(\.horizontalSizeClass) private var sizeClass
   private var rowInset: CGFloat { AppSpacing.pageInset(for: sizeClass) }
   let store: PlayerStore
-  var standalone = false
+  let standalone: Bool
   @State private var query = ""
   @State private var searching = false
   @State private var result: SearchResult?
   @State private var focusRequest = 0
+
+  init(store: PlayerStore, standalone: Bool = false, search: Bool = false) {
+    self.store = store
+    self.standalone = standalone
+    _searching = State(initialValue: search)
+  }
 
   private struct Search: Equatable {
     let queue: UUID
@@ -47,7 +53,7 @@ struct QueueScreen: View {
     Group {
       if store.macSelected, let desktop = store.desktop {
         if let queue = desktop.remote.queue {
-          DesktopQueue(desktop: desktop, store: store, queue: queue, presentation: .list(inset: rowInset))
+          DesktopQueue(desktop: desktop, store: store, queue: queue, inset: rowInset)
             .id(queue.id)
         } else {
           ContentUnavailableView("Nothing queued", systemImage: "music.note")
@@ -75,7 +81,7 @@ struct QueueScreen: View {
       search.text.isEmpty ? contents.entries : result?.search == search ? result?.entries : nil
     return ScrollViewReader { proxy in
       List {
-        restoration
+        QueueRestorationRows(store: store, inset: rowInset)
         if !contents.entries.isEmpty {
           QueueSummary(
             contents: contents, index: store.queueIndex,
@@ -112,7 +118,7 @@ struct QueueScreen: View {
             store.move(from: from, to: destination)
           })
         } else {
-          loading
+          QueueLoading(inset: rowInset)
         }
       }
       .queueListStyle()
@@ -139,29 +145,6 @@ struct QueueScreen: View {
     }
   }
 
-  @ViewBuilder private var restoration: some View {
-    if store.hasRemainingQueue {
-      if store.queueRestoreFailed {
-        Button("Retry loading saved queue") { store.retryQueueRestoration() }
-      } else {
-        loading
-      }
-    }
-    if store.nextRequiresRetry {
-      Section {
-        Text("The next track couldn’t prepare. Your current track can keep playing.")
-          .font(AppType.notice).foregroundStyle(.secondary)
-        Button("Retry next track") { store.retryNext() }
-      }
-    }
-  }
-
-  private var loading: some View {
-    ForEach(0..<3) { _ in
-      PlaylistSongSkeleton().queueListRow(inset: rowInset)
-    }.accessibilityElement(children: .ignore).accessibilityLabel("Loading songs")
-  }
-
   @ToolbarContentBuilder private func controls(_ contents: QueueContents) -> some ToolbarContent {
     if store.current != nil && (contents.entries.count > 8 || !query.isEmpty) {
       ToolbarItem(placement: .topBarTrailing) {
@@ -185,6 +168,36 @@ struct QueueScreen: View {
       EditButton().buttonStyle(SongOrderButtonStyle())
         .disabled(store.hasRemainingQueue || !query.isEmpty || contents.entries.isEmpty)
     }.sharedBackgroundVisibility(.hidden)
+  }
+}
+
+struct QueueRestorationRows: View {
+  let store: PlayerStore
+  let inset: CGFloat
+  var body: some View {
+    if store.hasRemainingQueue {
+      if store.queueRestoreFailed {
+        Button("Retry loading saved queue") { store.retryQueueRestoration() }
+      } else {
+        QueueLoading(inset: inset)
+      }
+    }
+    if store.nextRequiresRetry {
+      Section {
+        Text("The next track couldn’t prepare. Your current track can keep playing.")
+          .font(AppType.notice).foregroundStyle(.secondary)
+        Button("Retry next track") { store.retryNext() }
+      }
+    }
+  }
+}
+
+private struct QueueLoading: View {
+  let inset: CGFloat
+  var body: some View {
+    ForEach(0..<3) { _ in
+      PlaylistSongSkeleton().queueListRow(inset: inset)
+    }.accessibilityElement(children: .ignore).accessibilityLabel("Loading songs")
   }
 }
 
@@ -318,13 +331,11 @@ struct QueueSong: View {
 }
 
 struct DesktopQueue: View {
-  enum Presentation {
-    case list(inset: CGFloat), preview
-  }
   let desktop: LinkedDesktop
   let store: PlayerStore
   let queue: DesktopPlayback.Queue
-  let presentation: Presentation
+  let inset: CGFloat
+  var inline = false
   @State private var pages = DesktopQueuePages()
   @State private var artwork = QueueArtworkBatches()
   @State private var tracks: [String: VerifiedTrack] = [:]
@@ -333,58 +344,47 @@ struct DesktopQueue: View {
     store.desktop === desktop && store.macSelected && desktop.remote.queue?.id == queue.id
   }
 
-  private var entries: [DesktopPlayback.Entry] {
-    switch presentation {
-    case .preview: Array(queue.upNext.prefix(2))
-    case .list: pages.entries.isEmpty ? queue.upNext : pages.entries
-    }
-  }
-
   var body: some View {
-    let rows = entries
+    let rows = pages.entries.isEmpty ? queue.upNext : pages.entries
     let ids = artwork.ids(in: rows, access: desktop.access)
-    Group {
-      switch presentation {
-      case .preview:
-        VStack(spacing: AppSpacing.compact) {
-          ForEach(rows.enumerated(), id: \.element.id) { index, item in
-            upcoming(item, index: index).accessibilityIdentifier("player-up-next-\(index)")
+    List {
+      if !inline {
+        HStack {
+          Text(desktop.remote.playing ? "Playing on \(store.outputName)" : "Paused on \(store.outputName)")
+          Spacer()
+          if !rows.isEmpty && (!queue.hasMore || pages.phase == .complete) {
+            Text("\(rows.count) up next")
           }
-        }
-      case .list(let inset):
-        List {
-          HStack {
-            Text(desktop.remote.playing ? "Playing on \(store.outputName)" : "Paused on \(store.outputName)")
-            Spacer()
-            if !rows.isEmpty && (!queue.hasMore || pages.phase == .complete) {
-              Text("\(rows.count) up next")
-            }
-          }.queueSummary(inset: inset)
-          let phase: PlayerPhase = desktop.remote.playing ? .playing : .paused
-          row(queue.current, currentPhase: phase)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(phase.accessibilityDescription)
-            .accessibilityIdentifier("desktop-current")
-            .queueListRow(inset: inset - AppSpacing.compact)
-          ForEach(rows.enumerated(), id: \.element.id) { index, item in
-            upcoming(item, index: index)
-              .accessibilityIdentifier("desktop-next-\(index)")
-              .queueListRow(inset: inset - AppSpacing.compact)
-          }
-          if queue.hasMore {
-            switch pages.phase {
-            case .more:
-              PlaylistSongSkeleton().queueListRow(inset: inset)
-                .task(id: pages.entries.count) { await pages.load(queue, from: desktop) }
-            case .failed:
-              Button("Try loading more songs again") { pages.retry() }
-                .queueListRow(inset: inset)
-            case .complete: EmptyView()
-            }
-          }
-        }.queueListStyle()
+        }.queueSummary(inset: inset)
+        let phase: PlayerPhase = desktop.remote.playing ? .playing : .paused
+        row(queue.current, currentPhase: phase)
+          .accessibilityElement(children: .combine)
+          .accessibilityValue(phase.accessibilityDescription)
+          .accessibilityIdentifier("desktop-current")
+          .queueListRow(inset: inset - AppSpacing.compact)
+      } else if rows.isEmpty && !queue.hasMore {
+        Text("End of queue").font(AppType.notice).foregroundStyle(.secondary)
+          .queueListRow(inset: 0)
       }
-    }.task(id: ids) { await resolveArtwork(ids) }
+      ForEach(rows.enumerated(), id: \.element.id) { index, item in
+        upcoming(item, index: index)
+          .accessibilityIdentifier("desktop-next-\(index)")
+          .queueListRow(inset: inset - AppSpacing.compact)
+      }
+      if queue.hasMore {
+        switch pages.phase {
+        case .more:
+          PlaylistSongSkeleton().queueListRow(inset: inset)
+            .task(id: pages.entries.count) { await pages.load(queue, from: desktop) }
+        case .failed:
+          Button("Try loading more songs again") { pages.retry() }
+            .queueListRow(inset: inset)
+        case .complete: EmptyView()
+        }
+      }
+    }
+    .queueListStyle(background: inline ? .clear : AppColor.canvas)
+    .task(id: ids) { await resolveArtwork(ids) }
   }
 
   private func upcoming(_ item: DesktopPlayback.Entry, index: Int) -> some View {

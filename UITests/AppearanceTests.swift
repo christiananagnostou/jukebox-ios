@@ -372,13 +372,13 @@ extension JukeboxUITests {
     app.buttons["Open now playing"].tap()
     XCTAssertTrue(app.buttons["player-toggle"].waitForExistence(timeout: 5))
     capture("tablet-player-dark-large", app: app)
-    let (queue, _, _) = revealPlayerControls(app)
+    XCTAssertTrue(app.buttons["player-queue"].isHittable)
     XCTAssertLessThanOrEqual(app.buttons["player-open-album"].frame.maxX, app.frame.maxX)
     capture("tablet-player-dark-large-controls", app: app)
     let toggle = app.buttons["player-toggle"]
     if toggle.label == "Pause" { toggle.tap() }
     let title = currentPlayerTitle(app)
-    queue.tap()
+    openFullQueue(app)
     let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
     let current = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     XCTAssertTrue(current.waitForExistence(timeout: 3))

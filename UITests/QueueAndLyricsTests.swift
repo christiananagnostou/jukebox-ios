@@ -68,24 +68,24 @@ extension JukeboxUITests {
     mode.tap()
     let albumPosition = app.sliders["Album position"]
     XCTAssertTrue(albumPosition.wait(for: \.isHittable, toEqual: true, timeout: 4))
-    let fraction = albumPosition.normalizedSliderPosition
-    XCTAssertTrue((0...1).contains(fraction))
-    let thumb = albumPosition.coordinate(withNormalizedOffset: CGVector(dx: 0.05 + fraction * 0.9, dy: 0.5))
-    thumb.press(
-      forDuration: 0.15, thenDragTo: albumPosition.coordinate(withNormalizedOffset: CGVector(dx: 0.59, dy: 0.5)),
-      withVelocity: .slow, thenHoldForDuration: 0.1)
+    albumPosition.adjust(toNormalizedSliderPosition: 0.6)
+    XCTAssertTrue(
+      mode.wait(for: \.label, toEqual: "Album · 4 tracks", timeout: 3),
+      "Slider did not exit the drag preview. \(mode.label), \(String(describing: albumPosition.value))")
     let titleLink = app.buttons["player-open-album"]
     XCTAssertTrue(
       titleLink.wait(for: \.label, toEqual: "Open album for Slow current", timeout: 5),
-      "After scrubbing from \(fraction): \(titleLink.label), \(String(describing: albumPosition.value))")
+      "After scrubbing: \(titleLink.label), \(String(describing: albumPosition.value))")
     XCTAssertEqual(pause.label, "Play")
     XCTAssertTrue(albumPosition.isHittable)
     XCTAssertEqual(pause.frame, transport)
+    XCTAssertEqual(albumPosition.normalizedSliderPosition, 0.6, accuracy: 0.05)
+    let elapsed = app.staticTexts["player-elapsed"]
+    let albumSecond = try XCTUnwrap(Int(elapsed.label.dropFirst(2)))
     capture("player-album-timeline", app: app)
     mode.tap()
     XCTAssertTrue(app.sliders["Playback position"].waitForExistence(timeout: 3))
-    let elapsed = app.staticTexts["player-elapsed"]
-    XCTAssertTrue(["0:06", "0:07", "0:08"].contains(elapsed.label), elapsed.label)
+    XCTAssertEqual(elapsed.label, String(format: "0:%02d", albumSecond - 2 * 18))
     XCTAssertEqual(pause.label, "Play")
     app.buttons["player-more"].tap()
     app.buttons["Sleep timer"].tap()

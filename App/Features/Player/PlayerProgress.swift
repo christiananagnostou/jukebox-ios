@@ -49,6 +49,8 @@ private struct PlayerSlider: View {
 
   private var timeline: AlbumTimeline? { album?.boundary.id == albumID ? album : nil }
   private var position: Double { (timeline?.offset ?? 0) + store.outputPosition }
+  private var limit: Double { timeline?.duration ?? store.outputSeekLimit }
+  private var displayedPosition: Double { min(scrub.preview ?? position, limit) }
 
   var body: some View {
     OutputClock(store: store) { progress }
@@ -57,20 +59,18 @@ private struct PlayerSlider: View {
   private var progress: some View {
     let seconds = timeline?.duration ?? store.outputDuration
     let duration = seconds.flatMap(musicTimeText)
-    let limit = timeline?.duration ?? store.outputSeekLimit
-    let value = min(scrub.preview ?? position, limit)
+    let value = displayedPosition
     let elapsed = musicClockText(value)
     let label = timeline == nil ? "Playback position" : "Album position"
     return VStack(spacing: 0) {
       Slider(
         value: Binding(
-          get: { value },
+          get: { displayedPosition },
           set: { position in
             guard isCurrent(), !store.outputBusy else { return }
             if let target = scrub.change(to: position) { seek(target) }
           }), in: 0...limit, onEditingChanged: editingChanged
       )
-      .controlSize(.small)
       .overlay {
         if let timeline { albumDividers(timeline, position: value) }
       }
@@ -157,8 +157,8 @@ private struct PlayerSlider: View {
   }
 
   private func editingChanged(_ editing: Bool) {
-    guard isCurrent() else { return }
     if editing {
+      guard isCurrent(), !store.outputBusy else { return }
       scrub.begin(at: position)
     } else if let target = scrub.end() {
       seek(target)

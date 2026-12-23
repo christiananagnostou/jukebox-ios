@@ -402,8 +402,9 @@ extension JukeboxUITests {
     app.tabBars.buttons["Home"].tap()
     let recent = app.buttons.matching(
       NSPredicate(format: "label BEGINSWITH %@", "Open recent album "))
-    expectation(for: NSPredicate(format: "count == 6"), evaluatedWith: recent)
-    waitForExpectations(timeout: 5)
+    XCTAssertTrue(app.scrollViews["home-scroll"].waitForExistence(timeout: 8))
+    XCTAssertTrue(recent.element(boundBy: 5).waitForExistence(timeout: 5))
+    XCTAssertEqual(recent.count, 6)
     XCTAssertFalse(app.buttons["Open recent album The quiet hours"].exists)
     XCTAssertEqual(recent.element(boundBy: 0).label, "Open recent album Small hours, wide skies")
     for index in 0..<recent.count { XCTAssertTrue(recent.element(boundBy: index).isHittable) }

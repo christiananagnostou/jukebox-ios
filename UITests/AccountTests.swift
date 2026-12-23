@@ -135,8 +135,13 @@ extension JukeboxUITests {
     XCTAssertTrue(repeated.label.contains("First light"))
     let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
     let current = list.descendants(matching: .any).matching(identifier: "desktop-current").firstMatch
+    XCTAssertFalse(current.exists)
+    showQueueHistory(app)
+    XCTAssertTrue(current.waitForExistence(timeout: 5))
     XCTAssertEqual(current.value as? String, "Paused")
     XCTAssertTrue(current.label.contains("First light"))
+    app.navigationBars["Queue"].buttons.firstMatch.tap()
+    XCTAssertTrue(app.buttons["player-cover"].waitForExistence(timeout: 5))
     let next = list.buttons["desktop-next-0"]
     XCTAssertTrue(next.label.contains("A place to return"))
     XCTAssertTrue(next.label.contains("Duration: 0:18"))
@@ -152,7 +157,7 @@ extension JukeboxUITests {
     repeated.tap()
     XCTAssertTrue(repeated.waitForNonExistence(timeout: 5))
     XCTAssertFalse(app.buttons["desktop-next-0"].exists)
-    app.navigationBars["Queue"].buttons.firstMatch.tap()
+    app.buttons["player-cover"].tap()
     XCTAssertTrue(toggle.waitForExistence(timeout: 6))
     XCTAssertEqual(toggle.label, "Pause")
     app.buttons["player-devices"].tap()

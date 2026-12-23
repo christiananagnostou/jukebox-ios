@@ -2,28 +2,15 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  @MainActor func revealPlayerControls(_ app: XCUIApplication)
-    -> (queue: XCUIElement, quality: XCUIElement, scroll: XCUIElement)
-  {
-    let queue = app.buttons["player-queue"]
+  @MainActor func playerQualityMenu(_ app: XCUIApplication) -> XCUIElement {
+    let more = app.buttons["player-more"]
+    XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    more.tap()
     let quality = app.buttons.matching(
       NSPredicate(format: "label BEGINSWITH %@", "Streaming quality:")
     ).firstMatch
-    let playerScroll = app.scrollViews.containing(.button, identifier: "player-toggle").firstMatch
-    XCTAssertTrue(playerScroll.waitForExistence(timeout: 3))
-    for _ in 0..<5 {
-      if queue.exists, queue.isHittable, quality.exists, playerScroll.frame.contains(queue.frame),
-        playerScroll.frame.contains(quality.frame)
-      {
-        break
-      }
-      playerScroll.swipeUp()
-    }
-    XCTAssertTrue(queue.isHittable)
-    XCTAssertTrue(quality.isHittable)
-    XCTAssertTrue(playerScroll.frame.contains(queue.frame))
-    XCTAssertTrue(playerScroll.frame.contains(quality.frame))
-    return (queue, quality, playerScroll)
+    XCTAssertTrue(quality.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    return quality
   }
 
   @MainActor func testGuestReduceMotionPlayerInputAndRestoration() throws {
@@ -310,13 +297,15 @@ extension JukeboxUITests {
     let close = app.buttons["close-player"]
     XCTAssertTrue(close.isHittable)
     XCTAssertGreaterThanOrEqual(close.frame.height + 1e-9, 44)
-    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Streaming quality:"))
-      .firstMatch.tap()
+    playerQualityMenu(app).tap()
     app.buttons["Original"].tap()
-    XCTAssertTrue(app.buttons["Streaming quality: Original"].waitForExistence(timeout: 3))
-    app.buttons["Streaming quality: Original"].tap()
+    let original = playerQualityMenu(app)
+    XCTAssertEqual(original.label, "Streaming quality: Original")
+    original.tap()
     app.buttons["High · 192 kbps"].tap()
-    XCTAssertTrue(app.buttons["Streaming quality: High · 192 kbps"].waitForExistence(timeout: 5))
+    let high = playerQualityMenu(app)
+    XCTAssertEqual(high.label, "Streaming quality: High · 192 kbps")
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.88)).tap()
     XCTAssertEqual(toggle.label, "Play", "Quality choice must preserve paused intent")
     let title = "First light"
     let albumLink = app.buttons["player-open-album"]
@@ -327,6 +316,7 @@ extension JukeboxUITests {
     XCTAssertTrue(
       app.frame.contains(queueAction.frame), "Queue must be inside the presented player")
     queueAction.tap()
+    showQueueHistory(app)
     let queueList = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
     let copies = queueList.buttons.matching(
       NSPredicate(format: "label CONTAINS %@", "A place to return")
@@ -358,9 +348,9 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     app.buttons["Open now playing"].tap()
-    XCTAssertTrue(app.buttons["Streaming quality: High · 192 kbps"].waitForExistence(timeout: 3))
     XCTAssertEqual(albumLink.label, "Open album for " + title)
     capture("player-quality-queue-return", app: app)
+    XCTAssertEqual(playerQualityMenu(app).label, "Streaming quality: High · 192 kbps")
   }
   @MainActor func testMiniPlayerUpwardGestureAndSheetDismissal() throws {
     let app = launchPlaybackFixture()
@@ -396,25 +386,25 @@ extension JukeboxUITests {
     expectation(
       for: NSPredicate { _, _ in
         let frame = scroll.frame
-        return frame.width > 540 && frame.width > frame.height
+        return app.frame.width > 540 && app.frame.width > app.frame.height && frame.width < app.frame.width * 0.65
       }, evaluatedWith: scroll)
     waitForExpectations(timeout: 8)
     capture("player-short-landscape-top", app: app, screen: true)
     XCTAssertTrue(toggle.isHittable)
-    let viewport = scroll.frame.insetBy(dx: -1, dy: -1)
+    let viewport = app.frame.insetBy(dx: -1, dy: -1)
     for control in [toggle, app.buttons["player-queue"], app.buttons["player-lyrics"]] {
       XCTAssertTrue(control.isHittable)
       XCTAssertTrue(viewport.contains(control.frame), "Control \(control.frame) exceeds \(viewport)")
       XCTAssertGreaterThanOrEqual(control.frame.height, 44)
     }
-    XCTAssertTrue(
-      app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Streaming quality:"))
-        .firstMatch.isHittable)
+    XCTAssertTrue(app.buttons["player-more"].isHittable)
+    XCTAssertLessThanOrEqual(scroll.frame.maxX, toggle.frame.minX)
     XCTAssertEqual(toggle.label, "Play")
     capture("player-short-landscape-controls", app: app, screen: true)
     app.buttons["player-queue"].tap()
     XCTAssertTrue(app.staticTexts["A place to return"].waitForExistence(timeout: 5))
-    app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(toggle.isHittable)
+    app.buttons["player-cover"].tap()
     let close = app.buttons["close-player"]
     XCTAssertTrue(close.waitForExistence(timeout: 3))
     XCTAssertTrue(close.isHittable)
@@ -534,10 +524,13 @@ extension JukeboxUITests {
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     toggle.tap()
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 3))
-    let (queue, quality, playerScroll) = revealPlayerControls(app)
-    XCTAssertGreaterThanOrEqual(queue.frame.minY, quality.frame.maxY)
-    XCTAssertGreaterThan(quality.frame.width, playerScroll.frame.width * 0.33)
+    let queue = app.buttons["player-queue"]
+    XCTAssertTrue(queue.isHittable)
+    XCTAssertGreaterThanOrEqual(queue.frame.height, 44)
+    XCTAssertGreaterThanOrEqual(queue.frame.minY, toggle.frame.maxY)
     capture("player-dark-large-text-controls", app: app)
+    let quality = playerQualityMenu(app)
+    XCTAssertGreaterThan(quality.frame.width, app.frame.width * 0.33)
   }
 
   @MainActor func assertPlayerShelfBelowViewport(

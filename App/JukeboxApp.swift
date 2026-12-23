@@ -469,6 +469,9 @@ import SwiftUI
 }
 
 private struct AppPresentation: View {
+  #if DEBUG
+    private static let fixtureDefaults = UserDefaults(suiteName: "dev.jukebox.ios.fixture.preferences")!
+  #endif
   let store: PlayerStore
   let fixture: FixtureCatalog
   let arguments: [String]
@@ -506,6 +509,7 @@ private struct AppPresentation: View {
       arguments.contains("--fixture") && arguments.contains("--large-text") ? .accessibility3 : size
     )
     #if DEBUG
+      .defaultAppStorage(arguments.contains("--fixture") ? Self.fixtureDefaults : .standard)
       .environment(
         \.layoutDirection,
         CatalogFixtures.Presentation(arguments: Array(arguments.dropFirst()))

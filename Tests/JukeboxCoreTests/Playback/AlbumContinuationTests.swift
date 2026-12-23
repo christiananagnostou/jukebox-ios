@@ -15,6 +15,160 @@ import XCTest
     return (store, driver, try XCTUnwrap(store.playbackOrigin(library: browser.authorizedLibrary)))
   }
 
+  func testAlbumTimelineUsesOnlyCurrentRecordAndHonorsReportedDuration() async throws {
+    let (store, driver, origin) = try await player()
+    store.playItems(CatalogFixtures.tracks(first) + CatalogFixtures.tracks(second), startAt: 5, origin: origin)
+    try await wait { store.playing }
+    let current = try XCTUnwrap(store.current)
+    driver.onEvent?(.timeline(current.id, duration: 21, seekableEnd: 21))
+    let album = try XCTUnwrap(AlbumTimeline(store))
+    XCTAssertEqual(album.trackNumber, 2)
+    XCTAssertEqual(album.offset, 18)
+    XCTAssertEqual(Array(album.ticks), [18, 39, 57])
+    XCTAssertEqual(album.duration, 75)
+    XCTAssertNil(album.target(at: .nan))
+    XCTAssertEqual(album.target(at: -1)?.index, 4)
+    XCTAssertEqual(album.target(at: 39)?.index, 6)
+    XCTAssertEqual(album.target(at: 39)?.position, 0)
+    XCTAssertEqual(album.target(at: 90)?.index, 7)
+    XCTAssertEqual(try XCTUnwrap(album.target(at: 90)?.position), 17.95, accuracy: 0.001)
+    store.seekAlbum(28, in: album)
+    XCTAssertEqual(driver.lastSeek, 10)
+    XCTAssertEqual(driver.starts, 1)
+  }
+
+  func testAlbumSeekPreservesPauseAndStartsAtExactOffsetAcrossOccurrences() async throws {
+    let (store, driver, origin) = try await player()
+    store.playItems(CatalogFixtures.tracks(first), origin: origin)
+    try await wait { driver.prepared.count == 2 }
+    let album = try XCTUnwrap(AlbumTimeline(store))
+    let entries = store.queue.entries
+    store.pause()
+    store.seekAlbum(43, in: album)
+    XCTAssertEqual(store.current, entries[2])
+    XCTAssertEqual(store.playbackPosition, 7)
+    XCTAssertEqual(store.phase, .paused)
+    XCTAssertNil(driver.current)
+    XCTAssertEqual(driver.startedPositions, [0])
+    store.play()
+    try await wait { driver.prepared.count == 2 }
+    XCTAssertEqual(driver.startedPositions, [0, 7])
+    driver.allowsPreparedAdvance = true
+    store.seekAlbum(59, in: try XCTUnwrap(AlbumTimeline(store)))
+    try await wait { store.playing && driver.current == entries[3].id }
+    XCTAssertEqual(driver.startedPositions, [0, 7, 5])
+    XCTAssertEqual(store.queue.entries, entries)
+    store.seekAlbum(2, in: try XCTUnwrap(AlbumTimeline(store)))
+    try await wait { store.playing && driver.current == entries[0].id }
+    XCTAssertEqual(driver.startedPositions.last, 2)
+  }
+
+  func testAlbumSeekRejectsAnEditedQueueOrANativeAdvanceDuringDrag() async throws {
+    let (store, driver, origin) = try await player()
+    store.playItems(CatalogFixtures.tracks(first), origin: origin)
+    try await wait { driver.prepared.count == 2 }
+    let original = try XCTUnwrap(AlbumTimeline(store))
+    store.enqueueSelection(PlaybackSelection(items: CatalogFixtures.tracks(second), origin: origin), next: false)
+    let edited = try XCTUnwrap(AlbumTimeline(store))
+    XCTAssertNotEqual(original.boundary.membership, edited.boundary.membership)
+    store.seekAlbum(39, in: original)
+    XCTAssertEqual(store.queueIndex, 0)
+    driver.current = store.queue.successor?.id
+    store.seekAlbum(39, in: edited)
+    XCTAssertEqual(store.queueIndex, 1)
+    XCTAssertEqual(driver.starts, 1)
+    XCTAssertNil(driver.lastSeek)
+    store.toggleShuffle()
+    XCTAssertNil(AlbumTimeline(store))
+  }
+
+  func testSongSleepRetiresNativeLookaheadAndOverridesRepeatOnce() async throws {
+    let (store, driver, origin) = try await player()
+    store.playItems(CatalogFixtures.tracks(first), origin: origin)
+    try await wait { driver.prepared.count == 2 }
+    let entries = store.queue.entries
+    store.setSleepTimer(endOfSong: entries[0].id)
+    XCTAssertEqual(driver.prepared, [entries[0].id])
+    store.setSleepTimer(minutes: nil)
+    try await wait { driver.prepared.count == 2 }
+    store.setSleepTimer(minutes: 15)
+    store.setSleepTimer(endOfSong: entries[0].id)
+    XCTAssertNil(store.sleepTimerDeadline)
+    XCTAssertEqual(store.sleepTimerEnd, .song)
+    store.setRepeatMode(.one)
+    driver.finishCurrent()
+    XCTAssertNil(store.sleepTimerEnd)
+    XCTAssertEqual(store.phase, .paused)
+    XCTAssertEqual(store.repeatMode, .one)
+    XCTAssertEqual(driver.starts, 1)
+    XCTAssertEqual(store.queue.entries, entries)
+  }
+
+  func testAlbumSleepAllowsInternalAdvancesAndPreservesTheNextRecord() async throws {
+    let (store, driver, origin) = try await player()
+    store.playItems(CatalogFixtures.tracks(first), origin: origin)
+    try await wait { driver.prepared.count == 2 }
+    let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
+    store.setSleepTimer(endOfAlbum: boundary, occurrence: try XCTUnwrap(store.current?.id))
+    try await store.setNextAlbum(second, at: boundary, announce: false)
+    let entries = store.queue.entries
+    for _ in 0..<3 {
+      try await wait { driver.prepared.count == 2 }
+      driver.advance()
+    }
+    await store.deferredPlaybackSettlementForCheck()()
+    XCTAssertEqual(store.sleepTimerEnd, .album)
+    XCTAssertEqual(driver.prepared, [boundary.id])
+    driver.finishCurrent()
+    XCTAssertEqual(store.phase, .paused)
+    XCTAssertNil(store.sleepTimerEnd)
+    XCTAssertEqual(driver.starts, 1)
+    XCTAssertEqual(store.queue.entries, entries)
+    XCTAssertEqual(store.queue.successor?.track.albumID, second.id)
+  }
+
+  func testSleepSelectionRejectsStaleCommandsAndExpiresOnSkipEditOrHandoff() async throws {
+    let (store, driver, origin) = try await player()
+    store.playItems(CatalogFixtures.tracks(first), origin: origin)
+    try await wait { driver.prepared.count == 2 }
+    let entries = store.queue.entries
+    let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
+    driver.current = entries[1].id
+    store.setSleepTimer(endOfSong: entries[0].id)
+    XCTAssertEqual(store.current?.id, entries[1].id)
+    XCTAssertNil(store.sleepTimerEnd)
+    store.setSleepTimer(endOfAlbum: boundary, occurrence: entries[1].id)
+    XCTAssertEqual(store.sleepTimerEnd, .album)
+    store.remove([boundary.id])
+    store.setSleepTimer(endOfAlbum: boundary, occurrence: entries[1].id)
+    XCTAssertNil(store.sleepTimerEnd)
+    store.setSleepTimer(endOfSong: entries[1].id)
+    store.next()
+    try await wait { store.playing && store.current?.id == entries[2].id }
+    XCTAssertNil(store.sleepTimerEnd)
+    store.setSleepTimer(endOfSong: entries[2].id)
+    XCTAssertEqual(store.sleepTimerEnd, .song)
+    store.yieldToMedia()
+    XCTAssertNil(store.sleepTimerEnd)
+  }
+
+  func testLateLookaheadCannotRestartAfterSongSleepIsArmed() async throws {
+    let api = HeldCatalog()
+    let (store, driver, origin) = try await player(api)
+    driver.beforeStart = { await api.hold() }
+    store.playItems(CatalogFixtures.tracks(first), origin: origin)
+    try await wait { await api.pendingRequests == [1] }
+    let settle = store.deferredPlaybackSettlementForCheck()
+    let occurrence = try XCTUnwrap(store.current?.id)
+    store.setSleepTimer(endOfSong: occurrence)
+    await api.releaseAll()
+    await settle()
+    XCTAssertEqual(driver.prepared, [occurrence])
+    driver.finishCurrent()
+    XCTAssertEqual(store.phase, .paused)
+    XCTAssertEqual(driver.starts, 1)
+  }
+
   func testPairIsOrderedAtomicAndTogglesWithoutReloadOrNewOccurrences() async throws {
     let api = HeldCatalog()
     let (store, driver, origin) = try await player(api)
@@ -302,8 +456,13 @@ import XCTest
     XCTAssertNil(store.albumBoundary(origin: origin))
     store.playItems(Array(songs.prefix(2)), origin: origin)
     XCTAssertNil(store.albumBoundary(origin: origin))
+    let records = AlbumRecommendations(
+      entries: [DiscoveryAlbum(item: first)], songs: [], recent: [], lastPlayed: [:])
+    store.playItems(Array(songs.dropLast()), origin: origin)
+    XCTAssertNil(AlbumTimeline(store, recommendations: records))
     store.playItems(songs, origin: origin)
     XCTAssertNotNil(store.albumBoundary(origin: origin))
+    XCTAssertNotNil(AlbumTimeline(store, recommendations: records))
     store.setRepeatMode(.all)
     XCTAssertNil(store.albumBoundary(origin: origin))
     store.setRepeatMode(.off)

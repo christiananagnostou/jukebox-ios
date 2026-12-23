@@ -84,7 +84,7 @@ extension JukeboxUITests {
     tap("Open now playing")
     XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
     XCTAssertTrue(midpoint.evaluate(with: elapsed), elapsed.label)
-    tap("player-queue")
+    openFullQueue(app)
     let queue = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
     XCTAssertTrue(queue.waitForExistence(timeout: 5))
     let copies = queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", "First light"))
@@ -116,7 +116,7 @@ extension JukeboxUITests {
     XCTAssertTrue(mini.waitForExistence(timeout: 5))
     XCTAssertTrue((mini.value as? String)?.hasPrefix("First light,") == true)
     mini.tap()
-    app.buttons["player-queue"].tap()
+    openFullQueue(app)
     let queue = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
     let copies = queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", "First light"))
     XCTAssertTrue(copies.element(boundBy: 1).waitForExistence(timeout: 5))

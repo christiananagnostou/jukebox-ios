@@ -211,10 +211,23 @@ final class JukeboxUITests: XCTestCase {
 
   @MainActor func openPlayerQueue(_ app: XCUIApplication) {
     app.buttons["Open now playing"].tap()
-    let queue = revealPlayerControls(app).queue
+    openFullQueue(app)
+  }
+
+  @MainActor func openFullQueue(_ app: XCUIApplication) {
+    let queue = app.buttons["player-queue"]
+    XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertGreaterThanOrEqual(queue.frame.height + 1e-9, 44)
     queue.tap()
+    showQueueHistory(app)
   }
+
+  @MainActor func showQueueHistory(_ app: XCUIApplication) {
+    let history = app.buttons["queue-history"]
+    XCTAssertTrue(history.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    history.tap()
+  }
+
   @MainActor func closePlayerQueue(_ app: XCUIApplication) {
     app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
     app.buttons["close-player"].tap()

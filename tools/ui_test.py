@@ -67,6 +67,7 @@ TIMELINE = (
     "testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage",
 )
 PLAYER = (
+    "testPlayerAppearancePersistsAndSwitchesDuringLyrics",
     "testQueueUndoAndPlaylistConfirmation",
     "testMiniPlayerParksOnEitherSideAndKeepsItsSong",
     "testMiniPlayerUpwardGestureAndSheetDismissal",

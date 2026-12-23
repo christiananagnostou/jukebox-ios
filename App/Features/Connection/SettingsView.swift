@@ -7,12 +7,13 @@ struct AccountSettings: View {
   let openListening: () -> Void
 
   private enum Destination: Identifiable, Hashable {
-    case details(Connection), quickConnect, devices, home(UUID)
+    case details(Connection), quickConnect, devices, playerAppearance, home(UUID)
     var id: Self { self }
   }
 
   @State private var destination: Destination?
   @State private var confirmingSignOut = false
+  @AppStorage(PlayerAppearance.storageKey) private var appearance: PlayerAppearance = .sleeve
   @Environment(\.dynamicTypeSize) private var type
 
   private let insets = EdgeInsets(top: AppSpacing.detail, leading: AppSpacing.block,
@@ -29,15 +30,18 @@ struct AccountSettings: View {
             row("Quick Connect", symbol: "number.square", target: .quickConnect)
           }
         }
-        if let desktop = store.desktop {
-          Section {
+        Section {
+          row("Player appearance", symbol: "rectangle.portrait", detail: appearance.title,
+            target: .playerAppearance)
+            .accessibilityIdentifier("settings-player-appearance")
+          if let desktop = store.desktop {
             row("Playback devices", symbol: "laptopcomputer.and.iphone",
               detail: desktop.deviceName, target: .devices)
-          } header: {
-            Text("Playback")
-          } footer: {
-            Text("Pair a computer or manage what syncs.")
           }
+        } header: {
+          Text("Playback")
+        } footer: {
+          if store.desktop != nil { Text("Pair a computer or manage what syncs.") }
         }
         Section {
           if browser.mediaMode == .music, browser.authorizedLibrary != nil {
@@ -94,6 +98,12 @@ struct AccountSettings: View {
           }
         case .quickConnect:
           QuickConnectApproval(store: store, account: account)
+        case .playerAppearance:
+          let artwork = store.outputEntry.flatMap { entry in
+            store.cover(entry.track, origin: store.playbackOrigin(library: entry.libraryID))
+          }
+          PlayerAppearanceChoices(selection: $appearance, artwork: artwork)
+            .environment(\.dynamicTypeSize, type)
         case .devices:
           if let desktop = store.desktop {
             DesktopConnectionView(desktop: desktop, store: store,

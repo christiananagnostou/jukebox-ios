@@ -247,9 +247,7 @@ extension JukeboxUITests {
     let secondArtist = app.buttons["player-artist-fixture-artist-3"]
     XCTAssertTrue(secondArtist.isHittable)
     XCTAssertTrue(app.buttons["player-queue"].isHittable)
-    XCTAssertTrue(
-      app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Streaming quality:"))
-        .firstMatch.isHittable)
+    XCTAssertTrue(app.buttons["player-more"].isHittable)
     capture("detail-multiple-player-artists", app: app)
     secondArtist.tap()
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))

@@ -497,7 +497,30 @@
   #Preview("Now playing — reading size") {
     QueuePreview(.player).environment(\.dynamicTypeSize, .accessibility3)
   }
-  #Preview("Now playing — paused") { QueuePreview(.player) }
+  private struct PlayerPreview: View {
+    @State private var preferences: UserDefaults
+
+    init(_ appearance: PlayerAppearance) {
+      let defaults = UserDefaults(suiteName: "dev.jukebox.preview.\(appearance.rawValue)")!
+      defaults.set(appearance.rawValue, forKey: PlayerAppearance.storageKey)
+      _preferences = State(initialValue: defaults)
+    }
+
+    var body: some View {
+      QueuePreview(.player).defaultAppStorage(preferences)
+    }
+  }
+
+  #Preview("Now playing — Sleeve, paused") {
+    PlayerPreview(.sleeve).preferredColorScheme(.dark)
+  }
+  #Preview("Now playing — Immersive, synced verse") {
+    PlayerPreview(.immersive).preferredColorScheme(.dark)
+  }
+  #Preview("Now playing — Immersive, large type and RTL") {
+    PlayerPreview(.immersive).environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
+  }
   #Preview("Now playing — shuffle and repeat one") {
     QueuePreview(.modes).preferredColorScheme(.dark)
   }

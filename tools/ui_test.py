@@ -43,6 +43,7 @@ OPENING = (
 )
 BROWSE = (
     "testForYouMixAndListeningStayInHome",
+    "testAlbumDiscoveryKeepsSelectionsAndPlaysAnOrderedPair",
     "testListeningDashboard",
     "testListeningHomeSummaryMatchesTheWeekAcrossDevices",
     "testLibraryLoadingReservesSongRowsAndLargeArtistGrid",

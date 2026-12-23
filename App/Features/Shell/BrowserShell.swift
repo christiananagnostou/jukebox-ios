@@ -33,7 +33,8 @@ private enum BrowseRoute: Hashable {
     case .item(let item): item.kind == "MusicAlbum" || item.kind == "MusicArtist"
     case .scopedItem(let route): route.item.kind == "MusicAlbum" || route.item.kind == "MusicArtist"
     case .artistCatalog, .playlist, .downloads: true
-    case .genre, .discovery: false
+    case .discovery(_, let page): page != .listening
+    case .genre: false
     }
   }
 }
@@ -77,6 +78,7 @@ struct BrowserShell: View {
   @State private var pendingRoute: MusicItem?
   @State private var relatedError: String?
   @State private var searchModel: MusicBrowser?
+  @State private var discovery = DiscoveryFeed()
   @State private var homePositions = HomeScrollPositions()
   @State private var searchPositions = SearchResultPositions()
   @FocusState private var headerSearchFocused: Bool
@@ -140,6 +142,7 @@ struct BrowserShell: View {
             let owner = browser.scope
             DashboardView(
               store: store, browser: browser, canvas: browseBounds, positions: homePositions,
+              feed: discovery,
               isCurrent: {
                 mode == .music && tab == .home && (dashboardPath.isEmpty || sizeClass == .regular)
                   && browser.scope == owner
@@ -157,6 +160,7 @@ struct BrowserShell: View {
             )
             .id(owner)
           }
+          .modifier(DiscoverySource(feed: discovery, store: store, browser: browser))
         } label: {
           Image(systemName: "house")
         }.accessibilityLabel("Home")
@@ -215,6 +219,7 @@ struct BrowserShell: View {
       searchModel?.retire()
       searchModel = nil
       searchPositions = SearchResultPositions()
+      discovery = DiscoveryFeed()
       homePositions = HomeScrollPositions()
       dashboardPath = []
       musicPath = []
@@ -419,11 +424,12 @@ struct BrowserShell: View {
     let background: Visibility = .hidden
     ToolbarItem(placement: .topBarLeading) {
       MediaPicker(
-        mode: mode, identity: context, isCurrent: { menuIdentity == context },
+        mode: mode, identity: context, isCurrent: { menuIdentity == context && representedBrowser === source },
         select: { section in
           guard menuIdentity == context else { return }
           switchMedia(to: section)
         },
+        browser: source,
         playerIsHidden: { hiddenPlayer != nil && hiddenPlayer == store.outputEntry?.id },
         restorePlayer: {
           playerDock = nil
@@ -486,7 +492,7 @@ struct BrowserShell: View {
               tab == selectedTab && activePath.wrappedValue.last == step
                 && browser.scope == owner && browser.metadataIsCurrent
             },
-            open: open, find: { find($0, $1, source: browser, owner: owner) }, page: page)
+            open: open, find: { find($0, $1, source: browser, owner: owner) }, feed: discovery, page: page)
             .id(route)
         }
       case .genre(let genre, let owner):

@@ -58,9 +58,9 @@ struct MiniPlayer: View {
           Group {
             if store.macSelected, let entry = store.outputEntry {
               CatalogCover(store: store, item: entry.track,
-                origin: store.playbackOrigin(library: entry.libraryID), cornerRadius: 13)
+                origin: store.playbackOrigin(library: entry.libraryID), cornerRadius: 20)
             } else {
-              CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 13)
+              CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 20)
             }
           }
             .frame(width: 40, height: 40)

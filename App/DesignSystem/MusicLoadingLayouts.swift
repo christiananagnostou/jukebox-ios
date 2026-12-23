@@ -130,7 +130,9 @@ struct OpeningLibrary: View {
       ScrollView {
         HomeShelfStack {
           ForEach(layout.visible.prefix(4)) { section in
-            if section == .listening {
+            if let anchor = section.discoveryAnchor {
+              DiscoveryLoading(home: anchor)
+            } else if section == .listening {
               HomeListeningLabel().redacted(reason: .placeholder).pagePadding()
             } else {
               VStack(alignment: .leading, spacing: 0) {
@@ -151,7 +153,7 @@ struct OpeningLibrary: View {
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
           HStack(spacing: 32) {
-            ForEach(0..<3) { _ in Skeleton(radius: 11).frame(width: 22, height: 22) }
+            ForEach(0..<2) { _ in Skeleton(radius: 11).frame(width: 22, height: 22) }
           }
         }.sharedBackgroundVisibility(.hidden)
       }

@@ -285,6 +285,7 @@ struct MediaPicker: View {
   let identity: AnyHashable
   let isCurrent: () -> Bool
   let select: (MediaMode) -> Void
+  var browser: MusicBrowser?
   var playerIsHidden: () -> Bool = { false }
   var restorePlayer: () -> Void = {}
 
@@ -299,6 +300,20 @@ struct MediaPicker: View {
             .tag(option)
         }
       }.pickerStyle(.inline)
+      if mode == .music, let browser, browser.metadataIsCurrent, browser.libraries.count > 1 {
+        let owner = browser.scope
+        Menu("Music library", systemImage: "music.note.list") {
+          Picker("Music libraries", selection: Binding(
+            get: { browser.libraryID ?? "" },
+            set: { if isCurrent() { browser.selectLibrary($0, from: owner) } }
+          )) {
+            ForEach(browser.libraries) { library in
+              Label(library.title, systemImage: "folder")
+                .tag(library.id)
+            }
+          }.pickerStyle(.inline)
+        }
+      }
       if playerIsHidden() {
         Button("Show player", systemImage: "play.circle") {
           if isCurrent(), playerIsHidden() { restorePlayer() }
@@ -314,7 +329,13 @@ struct MediaPicker: View {
     .menuStyle(.button).buttonStyle(MusicButtonStyle())
     .id(identity)
     .accessibilityIdentifier("media-picker")
-    .accessibilityLabel("Media type").accessibilityValue(mode.title)
+    .accessibilityLabel("Media type").accessibilityValue(selectedTitle)
+  }
+
+  private var selectedTitle: String {
+    guard mode == .music, let browser, browser.metadataIsCurrent, browser.libraries.count > 1
+    else { return mode.title }
+    return browser.libraries.first { $0.id == browser.libraryID }?.title ?? mode.title
   }
 
   private func symbol(_ mode: MediaMode) -> String {
@@ -322,33 +343,6 @@ struct MediaPicker: View {
     case .music: "music.note"
     case .collection(let section): section.symbol
     }
-  }
-}
-
-private struct MusicLibraryPicker: View {
-  let browser: MusicBrowser
-  let identity: AnyHashable
-  let isCurrent: () -> Bool
-  var body: some View {
-    let owner = browser.scope
-    let selected = browser.libraries.first { $0.id == browser.libraryID }
-    Menu {
-      Picker("Music libraries", selection: Binding(
-        get: { browser.libraryID ?? "" },
-        set: { if isCurrent() { browser.selectLibrary($0, from: owner) } }
-      )) {
-        ForEach(browser.libraries) { library in
-          Label(library.title, systemImage: "folder")
-            .tag(library.id)
-        }
-      }.pickerStyle(.inline)
-    } label: {
-      MusicUtilityLabel(title: "Music library", symbol: "folder")
-    }
-    .menuStyle(.button).buttonStyle(MusicButtonStyle())
-    .id(identity)
-    .accessibilityIdentifier("music-library-picker")
-    .accessibilityLabel("Music library").accessibilityValue(selected?.title ?? "Library")
   }
 }
 
@@ -375,11 +369,6 @@ struct MusicHeaderActions: ToolbarContent {
   var body: some ToolbarContent {
     let owner = identity
     let current = { isCurrent() && identity == owner }
-    if let browser, browser.metadataIsCurrent, !browser.libraries.isEmpty {
-      ToolbarItem(placement: .topBarTrailing) {
-        MusicLibraryPicker(browser: browser, identity: owner, isCurrent: current)
-      }.sharedBackgroundVisibility(backgroundVisibility)
-    }
     ToolbarItem(placement: .topBarTrailing) {
       Button {
         if current(), let account = store.active { shellSheet = .settings(account) }

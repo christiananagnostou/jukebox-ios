@@ -1,0 +1,126 @@
+import Foundation
+
+enum AlbumPairState { case ready, loading, playing, paused }
+
+struct AlbumPair: Equatable {
+  let origin: PlaybackOrigin
+  let first: String
+  let second: String
+
+  init?(_ albums: [MusicItem], origin: PlaybackOrigin?) {
+    guard let origin, albums.count == 2, albums.allSatisfy({ $0.kind == "MusicAlbum" }),
+      albums[0].id != albums[1].id else { return nil }
+    self.origin = origin
+    first = albums[0].id
+    second = albums[1].id
+  }
+}
+
+struct MacAlbumQueue {
+  let session: String
+  let tracks: [String]
+
+  func matches(_ queue: DesktopPlayback.Queue?, atStart: Bool = false) -> Bool {
+    guard let queue, queue.id.session == session else { return false }
+    var visible: [String] = []
+    for entry in [queue.current] + queue.upNext {
+      guard case .jellyfin(_, _, let item) = entry.source else { return false }
+      visible.append(playlistTrackKey(item))
+    }
+    guard let current = visible.first, let index = tracks.firstIndex(of: current),
+      !atStart || index == 0 else { return false }
+    let remaining = tracks[index...]
+    return remaining.starts(with: visible) && queue.hasMore == (remaining.count > visible.count)
+  }
+}
+
+extension AlbumContent {
+  func containsFullRecord(_ requested: MusicItem) -> Bool {
+    error == nil && album.id == requested.id
+      && (requested.trackCount ?? tracks.count) == tracks.count
+      && AlbumRecommendations.canPlayAlbum(album, tracks: tracks)
+  }
+}
+
+struct AlbumContinuation: Equatable {
+  let last: UUID
+  let target: UUID?
+  let album: MusicItem?
+  let ownsTail: Bool
+  let introduce: Bool
+
+  func introduction(from current: UUID?, to next: UUID) -> String? {
+    guard introduce, current == last, next == target, let album else { return nil }
+    return Self.announcement(album)
+  }
+
+  static func announcement(_ album: MusicItem) -> String {
+    let name = MusicDetails.plain(album.title, limit: 80)
+    let artist = MusicDetails.plain(album.artist, limit: 55)
+    return artist.isEmpty ? "Now playing \(name)." : "Now playing \(name) by \(artist)."
+  }
+}
+
+struct AlbumBoundary: Identifiable {
+  let origin: PlaybackOrigin
+  let membership: UUID
+  let album: MusicItem
+  let range: Range<Int>
+  let id: UUID
+  let queued: MusicItem?
+  let decision: AlbumContinuation?
+  var fixed: Bool { queued != nil && decision?.ownsTail != true }
+
+  init?(
+    contents: QueueContents, index: Int, origin: PlaybackOrigin, decision: AlbumContinuation?,
+    recommendations: AlbumRecommendations
+  ) {
+    let entries = contents.entries
+    guard contents.playlistID == nil, contents.library == origin.library, entries.indices.contains(index),
+      let albumID = entries[index].track.albumID, !albumID.isEmpty else { return nil }
+    var first = index
+    while first > 0 && entries[first - 1].track.albumID == albumID { first -= 1 }
+    var end = index + 1
+    while end < entries.count && entries[end].track.albumID == albumID { end += 1 }
+    guard let album = Self.record(entries[first..<end], recommendations) else { return nil }
+    self.origin = origin
+    membership = contents.id
+    self.album = album
+    range = first..<end
+    id = entries[end - 1].id
+    self.decision = decision
+    if end == entries.count {
+      queued = nil
+    } else if let chosen = decision?.album {
+      queued = chosen
+    } else {
+      guard let nextID = entries[end].track.albumID, !nextID.isEmpty,
+        let next = Self.record(entries[end...].prefix { $0.track.albumID == nextID }, recommendations)
+      else { return nil }
+      queued = next
+    }
+  }
+
+  private static func record(
+    _ entries: ArraySlice<QueueEntry>, _ recommendations: AlbumRecommendations
+  ) -> MusicItem? {
+    guard let track = entries.first?.track, let id = track.albumID else { return nil }
+    let tracks = entries.map(\.track)
+    let album = recommendations.album(byID: id) ?? MusicItem(
+      id: id, title: track.album, artist: track.artist, album: track.album,
+      duration: tracks.reduce(0) { $0 + $1.duration }, number: 0, kind: "MusicAlbum",
+      imageID: track.imageID, imageTag: track.imageTag, artistCredits: track.artistCredits,
+      albumArtistIDs: track.albumArtistIDs)
+    return AlbumRecommendations.canPlayAlbum(album, tracks: tracks) ? album : nil
+  }
+}
+
+enum AlbumContinuationError: LocalizedError {
+  case queueChanged, unavailable
+  var errorDescription: String? {
+    switch self {
+    case .queueChanged: "The queue changed. Choose a new album."
+    case .unavailable: "Couldn’t load the full album. Try again or choose another."
+    }
+  }
+}

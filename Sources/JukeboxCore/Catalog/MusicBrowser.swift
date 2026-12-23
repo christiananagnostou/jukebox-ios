@@ -611,7 +611,7 @@ import Observation
   func showLibraryShelf(_ shelf: HomeSection) {
     guard self === preferenceRoot, metadataIsCurrent, authorizedLibrary != nil else { return }
     switch shelf {
-    case .listening: return
+    case .listening, .forYou, .gems, .rediscover, .standalone: return
     case .recent: selectCollection(.recent)
     case .playlists: selectCollection(.playlists)
     case .genres: selectCollection(.genres)
@@ -1007,7 +1007,7 @@ import Observation
       let ticket = dashboardRequests[shelf]
       await dashboardTasks[shelf]?.value
       success = ticket == dashboardRequests[shelf] && shelves[shelf]?.loaded == true && shelves[shelf]?.error == nil
-    case .recent, .listening: return false
+    case .recent, .listening, .forYou, .gems, .rediscover, .standalone: return false
     }
     return success && owner == scope && metadataIsCurrent && !Task.isCancelled
   }
@@ -1588,12 +1588,16 @@ import Observation
     }
     return result
   }
-  func discovery(scope owner: UUID, history: ListeningHistory?) async throws -> MusicDiscovery {
+  func discovery(
+    scope owner: UUID, history: ListeningHistory?, shared: RankingExchange? = nil, now: Date = .now
+  ) async throws -> MusicDiscovery {
     guard let service = service as? any DiscoveryServing, let library = authorizedLibrary,
       metadataIsCurrent(scope: owner, library: library) else { throw CancellationError() }
     do {
       let result = try await MusicDiscovery.load(
-        from: service, library: library, history: history, recentAlbums: Set(recentAlbums.map(\.id))
+        from: service, library: library, history: history, recentAlbums: Set(recentAlbums.map(\.id)),
+        home: (shelves[.discover]?.items ?? []) + (shelves[.favorites]?.items ?? []),
+        shared: shared, now: now
       ) { [weak self] in self?.metadataIsCurrent(scope: owner, library: library) == true }
       guard !Task.isCancelled, metadataIsCurrent(scope: owner, library: library)
       else { throw CancellationError() }

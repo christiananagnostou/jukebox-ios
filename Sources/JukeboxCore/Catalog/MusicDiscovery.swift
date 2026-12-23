@@ -1,15 +1,28 @@
 import Foundation
 
-struct DiscoverySong: Sendable {
+struct DiscoveryEntry: Sendable {
   let item: MusicItem
   var plays: Int = 0
   var lastPlayed: Date?
 }
+typealias DiscoverySong = DiscoveryEntry
+typealias DiscoveryAlbum = DiscoveryEntry
 
 protocol DiscoveryServing: MusicCatalogServing {
   func discoverySongs(
     library: String, day: Int, isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> [DiscoverySong]
+  func discoveryAlbums(
+    library: String, ids: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [DiscoveryAlbum]
+}
+
+extension DiscoveryServing {
+  func discoveryAlbums(
+    library: String, ids: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [DiscoveryAlbum] {
+    try await catalog(CatalogQuery(library: library, ids: ids)).map { DiscoveryAlbum(item: $0) }
+  }
 }
 
 struct MusicDiscovery: Sendable {
@@ -20,10 +33,12 @@ struct MusicDiscovery: Sendable {
   var periods: [ListeningPeriod: ListeningSummary]
   let tracks: [String: MusicItem]
   let albums: [String: MusicItem]
+  var recommendations: AlbumRecommendations = .empty
 
   static func load(
     from service: any DiscoveryServing, library: String, history: ListeningHistory?,
-    recentAlbums: Set<String>, now: Date = .now, calendar: Calendar = .current,
+    recentAlbums: Set<String>, home: [MusicItem] = [], shared: RankingExchange? = nil,
+    now: Date = .now, calendar: Calendar = .current,
     isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> Self {
     func check() async throws {
@@ -36,16 +51,19 @@ struct MusicDiscovery: Sendable {
     let periods = try await history?.summaries(now: now, calendar: calendar) ?? [:]
     let topSongs = ListeningPeriod.allCases.flatMap { periods[$0]?.topSongs.map(\.id) ?? [] }
     let topAlbums = ListeningPeriod.allCases.flatMap { periods[$0]?.topAlbums.map(\.id) ?? [] }
-    let known = Set(pool.map(\.item.id))
-    let missing = Set(topSongs).subtracting(known)
+    let ranks = try listeningRanks(history: history, shared: shared, now: now, calendar: calendar)
+    let preferred = ListeningRank.leaders(ranks, limit: 16)
+    let known = Set(pool.map { playlistTrackKey($0.item.id) })
+    let missing = Set((topSongs + preferred.map(\.id)).map(playlistTrackKey).filter(JellyfinID.valid))
+      .subtracting(known)
     if !missing.isEmpty {
       try await check()
       let tracks = try await service.catalog(CatalogQuery(
         library: library, category: .songs, ids: missing.sorted()))
-      pool += tracks.filter { missing.contains($0.id) }.map { DiscoverySong(item: $0) }
+      pool += tracks.filter { missing.contains(playlistTrackKey($0.id)) }.map { DiscoverySong(item: $0) }
       try await check()
     }
-    let ranked = rankedSongs(pool, local: periods[.month]?.topSongs ?? [])
+    let ranked = rankedSongs(pool, local: pool.compactMap { ranks[playlistTrackKey($0.item.id)] })
     let cutoff = calendar.date(byAdding: .day, value: -30, to: now) ?? now
     var latest = history?.lastPlayedByAlbum ?? [:]
     for song in ranked {
@@ -53,23 +71,41 @@ struct MusicDiscovery: Sendable {
         latest[id] = max(latest[id] ?? date, date)
       }
     }
-    let old = albumIDs(
-      ranked.filter {
-        guard let id = $0.item.albumID, let date = latest[id], $0.lastPlayed != nil else { return false }
-        return date <= cutoff && !recentAlbums.contains(id)
-      }.sorted { ($0.lastPlayed ?? now) < ($1.lastPlayed ?? now) })
-    let repeats = ranked.filter { $0.plays >= 2 }
-    let repeatIDs = albumIDs(repeats).filter { !old.contains($0) }
-    let wanted = Set(topAlbums + old + repeatIDs)
-    var albums: [String: MusicItem] = [:]
+    let olderSongs = ranked.filter {
+      guard let id = $0.item.albumID, let date = latest[id], $0.lastPlayed != nil else { return false }
+      return date <= cutoff && !recentAlbums.contains(id)
+    }.sorted { ($0.lastPlayed ?? now) < ($1.lastPlayed ?? now) }
+    var candidates = topAlbums
+    candidates += albumIDs(ranked).prefix(5)
+    candidates += albumIDs(olderSongs).prefix(5)
+    candidates += albumIDs(ranked.filter { $0.plays <= 1 }).prefix(5)
+    candidates += home.lazy.filter { $0.favorite == true }.compactMap {
+      $0.kind == "MusicAlbum" ? $0.id : $0.albumID
+    }.prefix(3)
+    candidates += home.lazy.filter { $0.kind == "MusicAlbum" }.prefix(6).map(\.id)
+    candidates += ranked.compactMap(\.item.albumID)
+    candidates += recentAlbums.sorted()
+    var seen = Set<String>()
+    let wanted = candidates.filter { JellyfinID.valid($0) && seen.insert($0).inserted }
+    var entries: [DiscoveryAlbum] = []
     if !wanted.isEmpty {
       try await check()
-      let result = try await service.catalog(CatalogQuery(library: library, ids: wanted.sorted()))
+      let ids = Array(wanted.prefix(CatalogQuery.batchSize))
+      let result = try await service.discoveryAlbums(library: library, ids: ids, isCurrent: isCurrent)
       try await check()
-      for item in result where item.kind == "MusicAlbum" && wanted.contains(item.id) {
-        albums[item.id] = item
-      }
+      let allowed = Set(ids)
+      entries = result.filter { $0.item.kind == "MusicAlbum" && allowed.contains($0.item.id) }
     }
+    let albums = Dictionary(entries.map { ($0.item.id, $0.item) }, uniquingKeysWith: { first, _ in first })
+    for album in entries {
+      if let date = album.lastPlayed { latest[album.item.id] = max(date, latest[album.item.id] ?? date) }
+    }
+    let old = albumIDs(olderSongs.filter { song in
+      guard let id = song.item.albumID, let date = latest[id] else { return false }
+      return date <= cutoff
+    })
+    let repeats = ranked.filter { $0.plays >= 2 }
+    let repeatIDs = albumIDs(repeats).filter { !old.contains($0) }
     let daily = mix(ranked, day: day)
     let onRepeat = repeats.prefix(6).map(\.item)
     let songIDs = Set(topSongs + daily.map(\.id) + onRepeat.map(\.id))
@@ -78,7 +114,38 @@ struct MusicDiscovery: Sendable {
       daily: daily, onRepeat: onRepeat,
       rediscover: old.compactMap { albums[$0] }, repeatAlbums: repeatIDs.compactMap { albums[$0] },
       periods: periods, tracks: Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) }),
-      albums: albums)
+      albums: albums, recommendations: AlbumRecommendations(
+        entries: entries, songs: ranked, recent: recentAlbums, lastPlayed: latest,
+        now: now, calendar: calendar))
+  }
+
+  static func listeningRanks(history: ListeningHistory?, shared: RankingExchange?, now: Date,
+    calendar: Calendar) throws -> [String: ListeningRank] {
+    var ranks: [String: ListeningRank] = [:]
+    let first = ListeningPeriod.year.start(at: now, calendar: calendar)
+    func add(_ id: String, plays: Int, date: Date) {
+      guard date >= first, date <= now, plays > 0 else { return }
+      var value = ranks[id] ?? ListeningRank(id: id, plays: 0, lastPlayed: date)
+      value.plays += plays
+      value.lastPlayed = max(date, value.lastPlayed)
+      ranks[id] = value
+    }
+    for play in history?.plays ?? [] {
+      add(playlistTrackKey(play.song), plays: 1, date: play.date)
+    }
+    guard let shared, shared.enabled else { return ranks }
+    var wireCalendar = ListeningDay.calendar
+    wireCalendar.timeZone = calendar.timeZone
+    var dates: [String: Date] = [:]
+    for device in shared.devices {
+      try Task.checkCancellation()
+      for row in device.items where row.plays > 0 {
+        guard let date = dates[row.date] ?? ListeningDay.parse(row.date, in: wireCalendar) else { continue }
+        dates[row.date] = date
+        add(row.itemId, plays: row.plays, date: date)
+      }
+    }
+    return ranks
   }
 
   private static func albumIDs(_ songs: [DiscoverySong]) -> [String] {
@@ -87,10 +154,10 @@ struct MusicDiscovery: Sendable {
   }
 
   static func rankedSongs(_ samples: [DiscoverySong], local: [ListeningRank]) -> [DiscoverySong] {
-    let local = Dictionary(uniqueKeysWithValues: local.map { ($0.id, $0) })
+    let local = Dictionary(local.map { (playlistTrackKey($0.id), $0) }, uniquingKeysWith: { first, _ in first })
     var songs: [String: DiscoverySong] = [:]
     for song in samples where song.item.kind == "Audio" && !song.item.id.isEmpty {
-      let id = song.item.id
+      let id = playlistTrackKey(song.item.id)
       let counts = max(song.plays, songs[id]?.plays ?? 0, local[id]?.plays ?? 0)
       let date = [song.lastPlayed, songs[id]?.lastPlayed, local[id]?.lastPlayed].compactMap { $0 }.max()
       songs[id] = DiscoverySong(item: song.item, plays: counts, lastPlayed: date)

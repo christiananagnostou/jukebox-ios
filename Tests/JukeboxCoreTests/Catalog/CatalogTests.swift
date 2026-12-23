@@ -341,9 +341,12 @@ final class CatalogTests: XCTestCase {
     var loaded = try decoder.decode(
       CatalogBrowsePreferences.self, from: JSONSerialization.data(withJSONObject: object))
     var layout = try XCTUnwrap(loaded.home)
-    XCTAssertEqual(layout.visible, [.genres, .artists, .recent, .listening, .favorites, .playlists])
-    layout.move(from: IndexSet([0, 2]), to: 6)
-    XCTAssertEqual(layout.order, [.artists, .listening, .favorites, .playlists, .genres, .recent, .discover])
+    XCTAssertEqual(layout.visible, [.genres, .artists, .recent, .favorites, .playlists, .listening])
+    layout.move(from: IndexSet([0, 2]), to: 8)
+    XCTAssertEqual(layout.order, [
+      .artists, .forYou, .gems, .rediscover, .favorites, .playlists, .genres, .recent, .standalone,
+      .discover, .listening,
+    ])
     layout.setVisible(true, section: .discover)
     loaded.home = layout
     XCTAssertEqual(
@@ -351,13 +354,54 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(loaded.options(for: .songs), old.options(for: .songs))
   }
 
-  func testExistingHomeLayoutsGainListeningAfterRecentAndRespectLaterCustomizations() throws {
+  func testExistingHomeLayoutsRespectReorderingAndHiddenDiscovery() throws {
     let old = Data(#"{"order":["playlists","recent","discover","artists","genres","favorites"],"hidden":["discover"]}"#.utf8)
     var layout = try JSONDecoder().decode(HomeLayout.self, from: old)
-    XCTAssertEqual(layout.visible, [.playlists, .recent, .listening, .artists, .genres, .favorites])
+    XCTAssertEqual(layout.visible, [.playlists, .recent, .artists, .genres, .favorites, .listening])
     layout.move(from: IndexSet(integer: 2), to: 0)
     layout.setVisible(false, section: .listening)
     XCTAssertEqual(try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout)), layout)
+  }
+
+  func testHomeUpgradesPriorDefaultsAndKeepsEditedOrderAndVisibility() throws {
+    let old = ["recent", "listening", "favorites", "playlists", "discover", "artists", "genres"]
+    func read(_ order: [String], hidden: [String] = []) throws -> HomeLayout {
+      let data = try JSONEncoder().encode(["order": order, "hidden": hidden])
+      return try JSONDecoder().decode(HomeLayout.self, from: data)
+    }
+    XCTAssertEqual(try read(old), HomeLayout())
+    XCTAssertTrue(try read(old, hidden: old).visible.isEmpty)
+    let order = Array(old.reversed())
+    let layout = try read(order, hidden: ["favorites"])
+    XCTAssertEqual(layout.order.map(\.rawValue).filter(old.contains), order)
+    XCTAssertEqual(layout.hidden, [.favorites])
+    XCTAssertEqual(Set(layout.order), Set(HomeSection.allCases))
+    XCTAssertEqual(layout.order.count, HomeSection.allCases.count)
+    XCTAssertEqual(try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout)), layout)
+  }
+
+  func testDiscoveryRowsCanBeHiddenOrMovedWithoutHidingThePair() throws {
+    var layout = HomeLayout()
+    layout.setVisible(false, section: .gems)
+    let index = try XCTUnwrap(layout.order.firstIndex(of: .rediscover))
+    layout.move(from: IndexSet(integer: index), to: 0)
+    let saved = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout))
+    XCTAssertEqual(saved, layout)
+    XCTAssertEqual(saved.visible.first, .rediscover)
+    XCTAssertTrue(saved.visible.contains(.forYou))
+    XCTAssertFalse(saved.visible.contains(.gems))
+  }
+
+  func testFavoritesVaryDailyWithoutMovingNewSavesOrReshufflingOnPagination() {
+    for count in 0...40 {
+      let source = Array(0..<count)
+      let today = FavoriteShelf.featured(source, day: 375)
+      XCTAssertEqual(today.sorted(), source)
+      XCTAssertEqual(today.first, source.first)
+      XCTAssertEqual(today.dropFirst(12), source.dropFirst(12))
+      XCTAssertEqual(today.prefix(12), FavoriteShelf.featured(Array(source.prefix(12)), day: 375)[...])
+      if count >= 3 { XCTAssertNotEqual(today, FavoriteShelf.featured(source, day: 376)) }
+    }
   }
 
   @MainActor func testHiddenHomeShelfStaysColdAndStaleEditorCannotReorderNextLibrary() async throws

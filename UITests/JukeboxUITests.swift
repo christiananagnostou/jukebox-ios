@@ -191,11 +191,14 @@ final class JukeboxUITests: XCTestCase {
     XCTFail("The text field did not settle inside the app window")
   }
 
-  @MainActor func openSearch(_ app: XCUIApplication) {
+  @MainActor func showSearchField(_ app: XCUIApplication) -> XCUIElement {
     app.tabBars.buttons["Search"].tap()
     let field = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 3))
-    field.tap()
+    return field
+  }
+  @MainActor func openSearch(_ app: XCUIApplication) {
+    showSearchField(app).tap()
   }
   @MainActor func currentPlayerTitle(_ app: XCUIApplication) -> String {
     let link = app.buttons["player-open-album"]
@@ -216,11 +219,19 @@ final class JukeboxUITests: XCTestCase {
     app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
     app.buttons["close-player"].tap()
   }
-  @MainActor func selectMusicLibrary(_ title: String, in app: XCUIApplication) {
-    let picker = app.buttons["music-library-picker"]
+  @MainActor func openMusicLibraries(_ app: XCUIApplication) {
+    let picker = app.buttons["media-picker"]
     XCTAssertTrue(picker.waitForExistence(timeout: 3))
     XCTAssertGreaterThanOrEqual(picker.frame.height, 44)
     picker.tap()
+    let sources = app.buttons["Music library"]
+    XCTAssertTrue(sources.waitForExistence(timeout: 3))
+    sources.tap()
+    XCTAssertTrue(app.buttons["Live recordings"].waitForExistence(timeout: 3))
+  }
+
+  @MainActor func selectMusicLibrary(_ title: String, in app: XCUIApplication) {
+    openMusicLibraries(app)
     let option = app.buttons[title]
     XCTAssertTrue(option.waitForExistence(timeout: 3))
     option.tap()
@@ -307,6 +318,7 @@ final class JukeboxUITests: XCTestCase {
     -> XCUIApplication
   {
     continueAfterFailure = false
+    XCTAssert(dark == nil || (longAlbum && !slow), "A fixed appearance requires the standard long-album fixture.")
     let app = makeApp()
     app.launchArguments = ["--fixture", "--muted", transportArgument]
     if slow { app.launchArguments.append("--slow-fixture") }

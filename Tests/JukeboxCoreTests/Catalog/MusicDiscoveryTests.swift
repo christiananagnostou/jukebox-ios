@@ -81,6 +81,43 @@ import XCTest
     XCTAssertEqual(queries.last?["Filters"], "IsPlayed")
   }
 
+  func testOneScopedAlbumLookupReservesSpaceForOldRecordsAndSingles() async throws {
+    let now = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    func songs(_ category: String, plays: Int, date: String) -> [[String: Any]] {
+      (0..<40).map { index in
+        track("\(category)-\(index)", album: "\(category)-album-\(index)", plays: plays, date: date)
+      }
+    }
+    let albums: [[String: Any]] = [
+      ["Id": "top-album-0", "Type": "MusicAlbum", "ChildCount": 6],
+      ["Id": "old-album-0", "Type": "MusicAlbum", "ChildCount": 4],
+      ["Id": "slice-album-0", "Type": "MusicAlbum", "ChildCount": 1],
+      ["Id": "outside", "Type": "MusicAlbum", "ChildCount": 7],
+    ]
+    let http = ScriptedHTTP([
+      (200, ["Items": songs("top", plays: 7, date: "2026-12-19T10:00:00Z"), "TotalRecordCount": 10_000]),
+      (200, ["Items": songs("slice", plays: 0, date: "")]),
+      (200, ["Items": songs("old", plays: 2, date: "2026-06-01T10:00:00Z")]),
+      (200, ["Items": albums]),
+    ], musicRoot: true)
+    let result = try await MusicDiscovery.load(from: client(http), library: "music",
+      history: nil, recentAlbums: [], now: now, isCurrent: { true })
+    let requests = await http.requests
+    let reads = requests.dropFirst().map(query)
+    XCTAssertEqual(reads.count, 4)
+    let batch = try XCTUnwrap(reads.last)
+    XCTAssertEqual(batch["ParentId"], "music")
+    XCTAssertEqual(batch["IncludeItemTypes"], "MusicAlbum")
+    XCTAssertTrue(batch["Fields"]?.contains("ChildCount") == true)
+    let ids = try XCTUnwrap(batch["Ids"]).split(separator: ",")
+    XCTAssertEqual(Set(ids).count, 40)
+    XCTAssertEqual(ids.count, 40)
+    XCTAssertEqual(result.recommendations.standalone.map(\.id), ["slice-0"])
+    XCTAssertEqual(result.recommendations.rediscover.map(\.id), ["old-album-0"])
+    XCTAssertEqual(result.recommendations.feature(.time)?.albums.count, 2)
+    XCTAssertNil(result.albums["outside"])
+  }
+
   func testLibraryChangesAndAuthorizationLossDiscardResults() async throws {
     let browser = MusicBrowser(service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))
     defer { browser.retire() }

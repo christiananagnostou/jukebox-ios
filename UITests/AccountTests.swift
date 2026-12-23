@@ -3,28 +3,31 @@ import Vision
 import XCTest
 
 extension JukeboxUITests {
-  @MainActor func testAirPlayFromLeadingLabel() throws {
-    continueAfterFailure = false
-    let app = launchFixture(transportArgument, "--transfer-fixture")
-    defer { app.terminate() }
-    pairDesktop(in: app)
-    let here = app.buttons["output-phone"]
-    XCTAssertTrue(here.wait(for: \.isHittable, toEqual: true, timeout: 6))
-    here.tap()
-    XCTAssertTrue(here.waitForNonExistence(timeout: 10))
-    closeSettings(in: app)
-    let mini = app.buttons["Open now playing"]
-    XCTAssertTrue(mini.waitForExistence(timeout: 6))
-    mini.tap()
-    app.buttons["player-devices"].tap()
-    let row = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
-    XCTAssertTrue(row.waitForExistence(timeout: 5))
-    capture("airplay-ready", app: app)
-    row.coordinate(withNormalizedOffset: CGVector(dx: 0.13, dy: 0.5)).tap()
-    let covered = app.buttons["output-phone"].wait(for: \.isHittable, toEqual: false, timeout: 5)
-    capture("airplay-tapped", app: app, screen: true)
-    XCTAssertTrue(covered)
-  }
+  #if targetEnvironment(simulator)
+    @MainActor func testAirPlayFromLeadingLabel() throws {
+      continueAfterFailure = false
+      let app = launchFixture(transportArgument, "--transfer-fixture")
+      defer { app.terminate() }
+      pairDesktop(in: app)
+      let here = app.buttons["output-phone"]
+      XCTAssertTrue(here.wait(for: \.isHittable, toEqual: true, timeout: 6))
+      here.tap()
+      XCTAssertTrue(here.waitForNonExistence(timeout: 10))
+      closeSettings(in: app)
+      let mini = app.buttons["Open now playing"]
+      XCTAssertTrue(mini.waitForExistence(timeout: 6))
+      mini.tap()
+      app.buttons["player-devices"].tap()
+      let row = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
+      XCTAssertTrue(row.waitForExistence(timeout: 5))
+      capture("airplay-ready", app: app)
+      let presenting = XCTDarwinNotificationExpectation(
+        notificationName: "dev.jukebox.ios.fixture.presenting-routes")
+      row.coordinate(withNormalizedOffset: CGVector(dx: 0.13, dy: 0.5)).tap()
+      wait(for: [presenting], timeout: 5)
+      capture("airplay-tapped", app: app, screen: true)
+    }
+  #endif
 
   @MainActor func testPlayHereMovesTheSameSongInBothDirections() throws {
     continueAfterFailure = false

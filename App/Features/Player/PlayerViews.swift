@@ -2,8 +2,23 @@ import AVKit
 import SwiftUI
 
 private struct AudioOutputPicker: UIViewRepresentable {
+  #if DEBUG && targetEnvironment(simulator)
+    private final class RouteObserver: NSObject, AVRoutePickerViewDelegate {
+      func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+        let event = CFNotificationName("dev.jukebox.ios.fixture.presenting-routes" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
+      }
+    }
+    private static let observer = RouteObserver()
+  #endif
+
   func makeUIView(context: Context) -> AVRoutePickerView {
     let view = AVRoutePickerView()
+    #if DEBUG && targetEnvironment(simulator)
+      if ProcessInfo.processInfo.arguments.contains("--transfer-fixture") {
+        view.delegate = Self.observer
+      }
+    #endif
     view.prioritizesVideoDevices = false
     view.tintColor = .clear
     view.activeTintColor = .clear

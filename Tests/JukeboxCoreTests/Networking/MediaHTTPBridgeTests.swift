@@ -514,7 +514,9 @@ private final class BridgeHeldSocket: Sendable {
     var result = Result()
     var wire = Data()
     var fd: Int32 = -1
-    var deadline = ProcessInfo.processInfo.systemUptime + 5
+    let start = ProcessInfo.processInfo.systemUptime
+    let hardStop = start + 30
+    var deadline = start + 5
     defer {
       state.withLock { if $0.socket == fd { $0.socket = -1 } }
       if fd >= 0 { _ = Darwin.close(fd) }
@@ -609,9 +611,9 @@ private final class BridgeHeldSocket: Sendable {
                 }
                 Thread.sleep(forTimeInterval: 0.005)
               }
-              deadline += ProcessInfo.processInfo.systemUptime - prefixAt
             }
           }
+          deadline = min(hardStop, ProcessInfo.processInfo.systemUptime + 5)
         } else if count == 0 {
           result.eofCount += 1
           break

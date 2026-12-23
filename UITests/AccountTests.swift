@@ -44,6 +44,10 @@ extension JukeboxUITests {
     here.tap()
     XCTAssertTrue(here.waitForNonExistence(timeout: 10))
     closeSettings(in: app)
+    let miniToggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(miniToggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    miniToggle.tap()
+    XCTAssertTrue(miniToggle.wait(for: \.label, toEqual: "Play", timeout: 5))
     let title = app.staticTexts["mini-title"]
     XCTAssertTrue(title.waitForExistence(timeout: 6))
     XCTAssertEqual(title.label, "First light")
@@ -51,8 +55,6 @@ extension JukeboxUITests {
     let devices = app.buttons["player-devices"]
     XCTAssertTrue(devices.waitForExistence(timeout: 4))
     let toggle = app.buttons["player-toggle"]
-    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
-    toggle.tap()
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
     XCTAssertTrue(hasValue("This iPhone", in: devices))
     XCTAssertEqual(currentPlayerTitle(app), "First light")
@@ -257,9 +259,16 @@ extension JukeboxUITests {
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
     let bounds = setting.frame
     let right = bounds.maxX - app.frame.minX
-    let thumb = try screenColor(image, screen: app.frame, xOffset: right - 22, y: bounds.midY)
-    let track = try screenColor(image, screen: app.frame, xOffset: right - 53, y: bounds.midY)
-    XCTAssertGreaterThan(thumb[1] - track[1], 65, "The white switch thumb must stand out against its track")
+    let screen = app.frame
+    func brightness(_ offsets: ClosedRange<Int>) throws -> Int {
+      let values = try offsets.map {
+        try screenColor(image, screen: screen, xOffset: right - CGFloat($0), y: bounds.midY)[1]
+      }
+      return values.sorted()[values.count / 2]
+    }
+    let thumb = try brightness(15...25)
+    let track = try brightness(44...56)
+    XCTAssertGreaterThan(thumb - track, 65, "The white switch thumb must stand out against its track")
     setting.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertTrue(hasValue("0", in: setting))
     done.tap()

@@ -66,14 +66,16 @@ TIMELINE = (
     "testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum",
     "testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage",
 )
-PLAYER = (
+AUDIO_FILES = (
+    "testOriginalAudioExportOffersFilesWithoutStartingPlayback",
+    "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs",
+    "testAlbumDownloadsWhileAppIsInBackground",
+)
+NOW_PLAYING = (
     "testPlayerAppearancePersistsAndSwitchesDuringLyrics",
     "testQueueUndoAndPlaylistConfirmation",
     "testMiniPlayerParksOnEitherSideAndKeepsItsSong",
     "testMiniPlayerUpwardGestureAndSheetDismissal",
-    "testOriginalAudioExportOffersFilesWithoutStartingPlayback",
-    "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs",
-    "testAlbumDownloadsWhileAppIsInBackground",
     "testPlayerSheetWidthAndInterruptedDrag",
     "testAlbumPlayerQueue",
     "testQueueSwipeRemovalContrastAndUndo",
@@ -99,8 +101,8 @@ VIEWERS = (
 CI_SUITES = {
     "launch": (HEADER_MENUS, *OPENING, MOTION),
     "catalog": BROWSE + TIMELINE,
-    "playback": (*PLAYER, MUSIC_SEARCH),
-    "media": COLLECTIONS + VIEWERS,
+    "now-playing": (*NOW_PLAYING, MUSIC_SEARCH),
+    "media": COLLECTIONS + VIEWERS + AUDIO_FILES,
 }
 
 SUITES = {
@@ -122,7 +124,8 @@ SUITES = {
     "opening": (HEADER_MENUS, *OPENING, MUSIC_SEARCH),
     "browsing": (MOTION, *BROWSE, *COLLECTIONS),
     "timeline": TIMELINE,
-    "player": PLAYER,
+    "player": NOW_PLAYING + AUDIO_FILES,
+    "playback": CI_SUITES["now-playing"] + AUDIO_FILES,
     "viewers": VIEWERS,
     "library": (HEADER_MENUS, MOTION, *BROWSE, *TIMELINE),
 }
@@ -312,7 +315,8 @@ def main():
     start = time.monotonic()
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
-    audio_check = args.prepare_ci_simulator and not args.xctestrun and "playback" in args.checks
+    audio_check = args.prepare_ci_simulator and not args.xctestrun and any(
+        suite in args.checks for suite in ("playback", "now-playing"))
     if args.prepare_ci_simulator and not args.xctestrun:
         build(derived, args.jobs)
         prepare_simulator(udid, True)

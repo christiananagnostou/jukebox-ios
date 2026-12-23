@@ -71,9 +71,9 @@ class NativeWorkflowTests(unittest.TestCase):
 
 class SimulatorTests(unittest.TestCase):
     def test_ci_boots_after_build_and_runs_only_after_both_pass(self):
-        result = [{"nodeType": "Test Case", "name": name, "result": "Passed"}
-                  for name in CI_SUITES["playback"]]
-        for error in (None, RuntimeError("boot failed")):
+        for suite, error in (("now-playing", None), ("playback", None), ("now-playing", RuntimeError("boot failed"))):
+            result = [{"nodeType": "Test Case", "name": name, "result": "Passed"}
+                      for name in SUITES[suite]]
             order = []
 
             def boot(udid, keyboard):
@@ -89,7 +89,7 @@ class SimulatorTests(unittest.TestCase):
                 order.append("build")
 
             with TemporaryDirectory() as root, patch("sys.argv", [
-                "ui_test", "playback", "--prepare-ci-simulator", "--derived-data", root
+                "ui_test", suite, "--prepare-ci-simulator", "--derived-data", root
             ]), patch("tools.ui_test.output", side_effect=[{"devices": {}}, result]), \
                     patch("tools.ui_test.destination", return_value="phone"), patch("builtins.print"), \
                     patch("tools.ui_test.build", side_effect=compile_targets), \
@@ -254,6 +254,15 @@ class SimulatorTests(unittest.TestCase):
         self.assertIn("testRootHeaderNativeEdgesAndMenus", selected_tests(["library"]))
         self.assertIn("testSearchDarkLargeFocusAndOrigin", local)
         self.assertIn("testOverflowTextMotionLifecycleAndStableActions", local)
+
+    def test_focused_playback_keeps_the_file_checks_shared_with_media(self):
+        files = set(CI_SUITES["media"]).intersection(SUITES["player"])
+        self.assertEqual(files, {
+            "testOriginalAudioExportOffersFilesWithoutStartingPlayback",
+            "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs",
+            "testAlbumDownloadsWhileAppIsInBackground",
+        })
+        self.assertCountEqual(SUITES["playback"], [*CI_SUITES["now-playing"], *files])
 
     def test_focused_fixtures_do_not_admit_special_device_checks(self):
         extra = "testHomeReordersHidesAndRestoresSections"

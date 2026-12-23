@@ -120,34 +120,58 @@ extension JukeboxUITests {
     mode.tap()
     let albumPosition = app.sliders["Album position"]
     XCTAssertTrue(albumPosition.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    let bounds = CGRect(origin: .zero, size: albumPosition.frame.size)
+    let native = UISlider(frame: bounds)
+    let track = native.trackRect(forBounds: bounds)
+    func center(_ fraction: CGFloat) -> CGFloat {
+      native.thumbRect(forBounds: bounds, trackRect: track, value: Float(fraction)).midX
+    }
     func dragAlbumThumb(to target: CGFloat) {
-      let frame = albumPosition.frame
-      let native = UISlider(frame: frame)
-      let track = native.trackRect(forBounds: native.bounds)
       func thumb(_ fraction: CGFloat) -> XCUICoordinate {
-        let center = native.thumbRect(forBounds: native.bounds, trackRect: track, value: Float(fraction)).midX
-        return albumPosition.coordinate(withNormalizedOffset: CGVector(dx: center / frame.width, dy: 0.5))
+        albumPosition.coordinate(withNormalizedOffset: CGVector(dx: center(fraction) / bounds.width, dy: 0.5))
       }
       let start = thumb(albumPosition.normalizedSliderPosition)
       start.press(forDuration: 0.12, thenDragTo: thumb(target), withVelocity: .slow, thenHoldForDuration: 0.25)
-      XCTAssertEqual(albumPosition.normalizedSliderPosition, target, accuracy: 0.01)
     }
-    dragAlbumThumb(to: 0.5)
+    let titleLink = app.buttons["player-open-album"]
+    let elapsed = app.staticTexts["player-elapsed"]
+    func checkCursor() throws {
+      let image = try XCTUnwrap(albumPosition.screenshot().image.cgImage)
+      let fraction = albumPosition.normalizedSliderPosition
+      let expected = center(fraction)
+      let thumb = try stride(from: expected - 30, through: expected + 30, by: 1).filter { x in
+        try screenColor(image, screen: bounds, xOffset: x, y: track.midY - 6).allSatisfy { $0 > 250 }
+      }
+      let first = try XCTUnwrap(thumb.first)
+      let last = try XCTUnwrap(thumb.last)
+      XCTAssertEqual((first + last) / 2, expected, accuracy: 1)
+      XCTAssertEqual(Double(try XCTUnwrap(Int(elapsed.label.dropFirst(2)))), 72 * fraction, accuracy: 1)
+    }
+    dragAlbumThumb(to: 0.47)
     capture("player-album-boundary", app: app)
+    XCTAssertTrue(titleLink.wait(for: \.label, toEqual: "Open album for A place to return", timeout: 5))
+    try checkCursor()
+    let image = try XCTUnwrap(albumPosition.screenshot().image.cgImage)
+    for fraction: CGFloat in [0.25, 0.5, 0.75] {
+      func brightness(_ offset: CGFloat) throws -> Int {
+        try screenColor(image, screen: bounds, xOffset: center(fraction) + offset, y: track.midY).reduce(0, +)
+      }
+      let contrast = try min(abs(brightness(-3) - brightness(0)), abs(brightness(3) - brightness(0)))
+      XCTAssertGreaterThan(contrast, 72, "Missing divider at the native thumb center for \(fraction)")
+    }
     dragAlbumThumb(to: 0.6)
     XCTAssertTrue(
       mode.wait(for: \.label, toEqual: "Album · 4 tracks", timeout: 3),
       "Slider did not exit the drag preview. \(mode.label), \(String(describing: albumPosition.value))")
-    let titleLink = app.buttons["player-open-album"]
     XCTAssertTrue(
       titleLink.wait(for: \.label, toEqual: "Open album for Slow current", timeout: 5),
       "After scrubbing: \(titleLink.label), \(String(describing: albumPosition.value))")
     XCTAssertEqual(pause.label, "Play")
     XCTAssertTrue(albumPosition.isHittable)
     XCTAssertEqual(pause.frame, transport)
-    let elapsed = app.staticTexts["player-elapsed"]
     let albumSecond = try XCTUnwrap(Int(elapsed.label.dropFirst(2)))
     capture("player-album-timeline", app: app)
+    try checkCursor()
     mode.tap()
     XCTAssertTrue(app.sliders["Playback position"].waitForExistence(timeout: 3))
     XCTAssertEqual(elapsed.label, String(format: "0:%02d", albumSecond - 2 * 18))

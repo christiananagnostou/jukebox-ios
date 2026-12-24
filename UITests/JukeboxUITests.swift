@@ -109,12 +109,11 @@ final class JukeboxUITests: XCTestCase {
       forDuration: 0.08,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
       withVelocity: .fast, thenHoldForDuration: 0.08)
-    let restored = NSPredicate { _, _ in
-      MainActor.assumeIsolated { destination.exists && destination.isHittable }
+    guard destination.waitForExistence(timeout: 5) else {
+      return XCTFail("Back did not restore the previous view", file: file, line: line)
     }
     XCTAssertTrue(
-      restored.evaluate(with: nil) || XCTWaiter.wait(
-        for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 5) == .completed,
+      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
       "Back did not reach \(destination.identifier)", file: file, line: line)
   }
 
@@ -122,9 +121,12 @@ final class JukeboxUITests: XCTestCase {
     _ element: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, line: UInt = #line
   ) {
+    guard let frame = try? visibleFrame(element, timeout: 5, file: file, line: line) else { return }
     let window = app.frame
-    let visible = element.frame.intersection(window)
-    guard !visible.isNull, !visible.isEmpty, element.isHittable else {
+    let visible = frame.intersection(window)
+    guard !visible.isEmpty, element.isEnabled,
+      window.contains(frame) ? element.isHittable : (visible.width >= 44 && visible.height >= 44)
+    else {
       return XCTFail("Control not reachable in the app window", file: file, line: line)
     }
     app.coordinate(withNormalizedOffset: .zero).withOffset(

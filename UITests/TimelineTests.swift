@@ -98,7 +98,8 @@ extension JukeboxUITests {
     ).firstMatch
     XCTAssertTrue(action.waitForExistence(timeout: 4))
     action.tap()
-    XCTAssertTrue(action.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(controls.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertFalse(action.exists)
   }
 
   @MainActor private func openLibraryTimeline(_ app: XCUIApplication) -> XCUIElement {

@@ -206,6 +206,7 @@ private struct PlayerStage: View {
   @Binding var panel: PlayerPanel
   @FocusState private var searchFocus: Bool
   @State private var position = ScrollPosition()
+  @State private var atTop = true
 
   private var track: MusicItem { presentation?.content.album ?? entry.track }
 
@@ -266,9 +267,12 @@ private struct PlayerStage: View {
         }
       }
     }
+    .background { PlayerPull(enabled: panel == .cover && atTop) { store.showPlayer = false } }
     .scrollBounceBehavior(.basedOnSize)
     .scrollIndicators(.hidden)
     .scrollPosition($position)
+    .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 }
+      action: { _, top in atTop = top }
     .accessibilityIdentifier("player-scroll")
     .onChange(of: panel) { position.scrollTo(edge: .top) }
     .onChange(of: searchFocus) {
@@ -361,14 +365,10 @@ private struct PlayerStage: View {
       .onTapGesture {
         openRelated?(track)
       }
-      .simultaneousGesture(
-        DragGesture(minimumDistance: 24).onEnded { drag in
-          let delta = drag.translation
-          guard abs(delta.width) >= 56, abs(delta.width) > 1.6 * abs(delta.height),
-            current(), !store.outputBusy else { return }
-          store.advanceOutput(forward: direction == .leftToRight ? delta.width < 0 : delta.width > 0)
-        }
-      )
+      .gesture(CoverSwipe { distance in
+        guard current(), !store.outputBusy else { return }
+        store.advanceOutput(forward: direction == .leftToRight ? distance < 0 : distance > 0)
+      })
       .accessibilityHidden(true)
   }
 

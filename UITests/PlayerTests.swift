@@ -578,4 +578,36 @@ extension JukeboxUITests {
     XCTAssertTrue(mini.isHittable)
     XCTAssertEqual(mini.label, "Play")
   }
+
+  @MainActor func testPlayerCoverGesturesKeepThePausedTrack() throws {
+    let app = openPausedPlayer()
+    let stage = app.otherElements["player-stage"]
+    let mini = app.buttons["Open now playing"]
+    let close = app.buttons["close-player"]
+
+    func drag(_ x: CGFloat, _ down: CGFloat, speed: CGFloat, hold: TimeInterval = 0) {
+      let start = stage.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.35))
+      start.press(forDuration: 0.055, thenDragTo: start.withOffset(CGVector(dx: 10, dy: down)),
+        withVelocity: XCUIGestureVelocity(rawValue: speed), thenHoldForDuration: hold)
+    }
+
+    let initial = stage.frame
+    drag(0.5, 30, speed: 160, hold: 0.22)
+    XCTAssertTrue(close.isHittable)
+    XCTAssertEqual(stage.frame.minY, initial.minY, accuracy: 2)
+
+    drag(0.48, 102, speed: 1800)
+    XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    mini.tap()
+    XCTAssertTrue(close.waitForExistence(timeout: 3))
+    XCTAssertEqual(currentPlayerTitle(app), "First light")
+    XCTAssertEqual(app.staticTexts["player-elapsed"].label, "0:07")
+
+    drag(0.25, 215, speed: 420)
+    XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(mini.isHittable)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
+  }
 }

@@ -166,7 +166,7 @@ private struct PageThumbnail: View {
             RoundedRectangle(cornerRadius: 9).strokeBorder(AppColor.tint, lineWidth: 2.5).padding(-4)
           }
         }
-      Text("\(page + 1)").font(.subheadline.monospacedDigit().weight(.medium))
+      Text("\(page + 1)").font(AppType.control.monospacedDigit())
         .foregroundStyle(selected ? AppColor.tint : Color.secondary)
     }.contentShape(.rect)
       .task(id: page) {

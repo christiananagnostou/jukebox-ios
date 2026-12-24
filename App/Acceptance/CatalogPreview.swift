@@ -396,8 +396,10 @@
         } else if screen == .settings, let browser = store.browser, let account = store.active {
           AccountSettings(store: store, browser: browser, account: account, openListening: {})
         } else if screen == .playbackReport, let account = store.active {
-          ConnectionDetails(store: store, connection: account)
-        } else if screen == .connectedPlayer {
+          NavigationStack { ConnectionDetails(store: store, connection: account) }
+        } else if screen == .connectedQueue || (screen == .queue && store.browser?.authorizedLibrary != nil) {
+          PlayerScreen(store: store, related: { _, _ in }, panel: .queue)
+        } else if screen == .connectedPlayer || screen == .player || screen == .modes {
           PlayerScreen(store: store)
         } else if screen == .photos || screen == .home, let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDock: dock).tint(AppColor.tint)
@@ -437,8 +439,7 @@
             if screen == .lyrics, let entry = store.current {
               PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
                 .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
-            } else if screen == .player || screen == .modes { PlayerScreen(store: store) }
-            else { QueueScreen(store: store, standalone: true) }
+            }
           }
         }
       }
@@ -461,7 +462,7 @@
           await desktop.refresh(player: store)
         }
         if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
-        if screen == .artist || screen == .library || screen == .discovery {
+        if [.artist, .library, .discovery, .queue, .player, .modes].contains(screen) {
           await store.browser?.loadLibraries()
         }
         if screen == .modes {
@@ -517,6 +518,10 @@
   #Preview("Now playing — Immersive, synced verse") {
     PlayerPreview(.immersive).preferredColorScheme(.dark)
   }
+  #Preview("Now playing — Immersive, short screen") {
+    PlayerPreview(.immersive).preferredColorScheme(.dark)
+      .frame(width: 375, height: 635)
+  }
   #Preview("Now playing — Immersive, large type and RTL") {
     PlayerPreview(.immersive).environment(\.dynamicTypeSize, .accessibility2)
       .environment(\.layoutDirection, .rightToLeft)
@@ -524,7 +529,9 @@
   #Preview("Now playing — shuffle and repeat one") {
     QueuePreview(.modes).preferredColorScheme(.dark)
   }
-  #Preview("Queue — second occurrence, paused") { QueuePreview() }
+  #Preview("Now playing — queue, thumbnail and favorite") {
+    QueuePreview(.queue).tint(AppColor.tint).preferredColorScheme(.dark)
+  }
   #Preview("Queue — large type") {
     QueuePreview().environment(\.dynamicTypeSize, .accessibility2)
   }
@@ -726,6 +733,9 @@
   #Preview("Settings — paired account") {
     QueuePreview(.settings).preferredColorScheme(.dark)
   }
+  #Preview("Settings — paired account, light") {
+    QueuePreview(.settings).preferredColorScheme(.light)
+  }
   #Preview("Connection details — playback report with a paused queue") {
     QueuePreview(.playbackReport).preferredColorScheme(.dark)
   }
@@ -734,11 +744,13 @@
       .environment(\.layoutDirection, .rightToLeft)
   }
   #Preview("Connection — saved server") {
-    ConnectionDetails(
-      store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
-        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
-      connection: Connection(server: try! ServerAddress("https://music.invalid/library"),
-        userID: "invented", username: "Demo listener"))
+    SettingsDetailSheet {
+      ConnectionDetails(
+        store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
+          driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
+        connection: Connection(server: try! ServerAddress("https://music.invalid/library"),
+          userID: "invented", username: "Demo listener"))
+    }
   }
   #Preview("Games — choose a folder") { CollectionPreview(section: .games) }
   #Preview("Media chooser — signed in") {

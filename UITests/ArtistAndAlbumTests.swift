@@ -243,13 +243,23 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 5))
     if app.buttons["mini-toggle"].label == "Pause" { app.buttons["mini-toggle"].tap() }
     app.buttons["Open now playing"].tap()
-    XCTAssertTrue(app.buttons["player-artist-fixture-artist-2"].waitForExistence(timeout: 4))
-    let secondArtist = app.buttons["player-artist-fixture-artist-3"]
-    XCTAssertTrue(secondArtist.isHittable)
+    let artists = app.buttons["player-artists"]
+    let credits = app.buttons.matching(
+      NSPredicate(format: "identifier IN %@", ["player-artists", "player-artist-fixture-artist-2"])
+    ).firstMatch
+    XCTAssertTrue(credits.wait(for: \.isHittable, toEqual: true, timeout: 4))
     XCTAssertTrue(app.buttons["player-queue"].isHittable)
     XCTAssertTrue(app.buttons["player-more"].isHittable)
     capture("detail-multiple-player-artists", app: app)
-    secondArtist.tap()
+    if artists.exists {
+      artists.tap()
+      XCTAssertTrue(app.buttons["The Lantern Quartet"].waitForExistence(timeout: 4))
+      app.buttons["Étienne Marchand"].tap()
+    } else {
+      let secondArtist = app.buttons["player-artist-fixture-artist-3"]
+      XCTAssertTrue(secondArtist.isHittable)
+      secondArtist.tap()
+    }
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.staticTexts["artist-heading"].label, "Étienne Marchand")
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
@@ -432,9 +442,7 @@ extension JukeboxUITests {
     app.buttons["Play next"].tap()
     XCTAssertEqual(app.staticTexts["mini-title"].label, title)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play", "Enqueue preserves explicit pause")
-    openPlayerQueue(app)
-    let queue = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
-    XCTAssertTrue(queue.waitForExistence(timeout: 3))
+    let queue = openPlayerQueue(app)
     for track in ["First light", "A place to return", "Slow current", "Still here"] {
       XCTAssertGreaterThanOrEqual(
         queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", track)).count, 2)

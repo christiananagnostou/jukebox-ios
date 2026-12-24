@@ -2,12 +2,14 @@ import SwiftUI
 
 #if DEBUG
   #Preview("Quick Connect — approval at large text") {
-    QuickConnectApproval(
-      store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
-        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
-      account: Connection(server: try! ServerAddress("https://music.invalid/library"),
-        userID: "invented", username: "Demo listener")
-    ).environment(\.dynamicTypeSize, .accessibility2)
+    NavigationStack {
+      QuickConnectApproval(
+        store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
+          driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
+        account: Connection(server: try! ServerAddress("https://music.invalid/library"),
+          userID: "invented", username: "Demo listener")
+      )
+    }.environment(\.dynamicTypeSize, .accessibility2)
   }
 #endif
 
@@ -87,7 +89,6 @@ struct QuickConnectSignIn: View {
 struct QuickConnectApproval: View {
   let store: PlayerStore
   let account: Connection
-  @Environment(\.dismiss) private var dismiss
   @FocusState private var editing: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var input = ""
@@ -106,66 +107,57 @@ struct QuickConnectApproval: View {
   }
 
   var body: some View {
-    NavigationStack {
-      SignInPage(phase == .approved ? "Device approved" : "Quick Connect") {
-        if phase == .approved {
-          Label(
-            "Return to the other device to use your Jellyfin account.",
-            systemImage: "checkmark.circle.fill"
-          )
-          .accessibilityIdentifier("quick-connect-approved")
-        } else {
-          Text("Enter the code shown on the device you want to sign in.").foregroundStyle(
-            .secondary)
-          Text(
-            "Approving signs that device in as **\(account.username)** on \(account.server.url.absoluteString)."
-          )
-          .font(AppType.notice).accessibilityIdentifier("quick-connect-grant")
-          VStack(alignment: .leading, spacing: AppSpacing.compact) {
-            Text("Code from the other device").font(.subheadline.weight(.semibold))
-            let layout =
-              typeSize.isAccessibilitySize
-              ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-              : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
-            layout {
-              TextField("Six-digit code", text: $input, prompt: Text("000 000"))
-                .keyboardType(.numberPad).textContentType(.oneTimeCode).focused($editing)
-                .font(.title2.monospacedDigit())
-                .signInField(focused: editing) { editing = true }.disabled(submitting)
-                .accessibilityIdentifier("quick-connect-input").autocorrectionDisabled()
-                .privacySensitive()
-                .onChange(of: input) { if case .failed = phase { phase = .entry } }
-              Button {
-                guard !submitting, let code = QuickConnectCode(input) else { return }
-                editing = false
-                phase = .submitting(code)
-              } label: {
-                Text(submitting ? "Approving…" : "Approve")
-                  .font(AppType.section).padding(.horizontal, 6)
-                  .frame(minWidth: AppSize.target, minHeight: SignInControl.height)
-                  .contentShape(.rect)
-              }
-              .buttonStyle(MusicButtonStyle()).foregroundStyle(AppColor.tint)
-              .disabled(submitting || QuickConnectCode(input) == nil)
-              .accessibilityIdentifier("quick-connect-submit")
+    SignInPage(phase == .approved ? "Device approved" : "Quick Connect") {
+      if phase == .approved {
+        Label(
+          "Return to the other device to use your Jellyfin account.",
+          systemImage: "checkmark.circle.fill"
+        )
+        .accessibilityIdentifier("quick-connect-approved")
+      } else {
+        Text("Enter the code shown on the device you want to sign in.").foregroundStyle(
+          .secondary)
+        Text(
+          "Approving signs that device in as **\(account.username)** on \(account.server.url.absoluteString)."
+        )
+        .font(AppType.notice).accessibilityIdentifier("quick-connect-grant")
+        VStack(alignment: .leading, spacing: AppSpacing.compact) {
+          Text("Code from the other device").font(AppType.control)
+          let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+          layout {
+            TextField("Six-digit code", text: $input, prompt: Text("000 000"))
+              .keyboardType(.numberPad).textContentType(.oneTimeCode).focused($editing)
+              .font(.title2.monospacedDigit())
+              .signInField(focused: editing) { editing = true }.disabled(submitting)
+              .accessibilityIdentifier("quick-connect-input").autocorrectionDisabled()
+              .privacySensitive()
+              .onChange(of: input) { if case .failed = phase { phase = .entry } }
+            Button {
+              guard !submitting, let code = QuickConnectCode(input) else { return }
+              editing = false
+              phase = .submitting(code)
+            } label: {
+              Text(submitting ? "Approving…" : "Approve")
+                .font(AppType.section).padding(.horizontal, 6)
+                .frame(minWidth: AppSize.target, minHeight: SignInControl.height)
+                .contentShape(.rect)
             }
-          }
-          if case .failed(let message) = phase {
-            Label(message, systemImage: "exclamationmark.circle")
-              .accessibilityIdentifier("quick-connect-approval-error")
+            .buttonStyle(MusicButtonStyle()).foregroundStyle(AppColor.tint)
+            .disabled(submitting || QuickConnectCode(input) == nil)
+            .accessibilityIdentifier("quick-connect-submit")
           }
         }
-      }
-      .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          let approved = phase == .approved
-          Button(approved ? "Done" : "Close", systemImage: approved ? "checkmark" : "xmark") {
-            dismiss()
-          }.labelStyle(.iconOnly).disabled(submitting)
+        if case .failed(let message) = phase {
+          Label(message, systemImage: "exclamationmark.circle")
+            .accessibilityIdentifier("quick-connect-approval-error")
         }
       }
     }
-    .presentationDragIndicator(.visible).interactiveDismissDisabled(submitting)
+    .navigationBarBackButtonHidden(submitting)
+    .interactiveDismissDisabled(submitting)
     .task(id: phase) {
       guard case .submitting(let code) = phase else { return }
       do {

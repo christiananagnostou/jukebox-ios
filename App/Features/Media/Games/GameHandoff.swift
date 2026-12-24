@@ -106,14 +106,14 @@ struct GameHandoff: View {
         VStack(spacing: AppSpacing.block) {
           Image(systemName: "opticaldisc").font(.largeTitle).foregroundStyle(AppColor.tint)
           VStack(spacing: AppSpacing.detail) {
-            Text(file.title).font(.title2.bold())
+            Text(file.title).font(AppType.identity)
             Text(file.summary).font(AppType.primary).foregroundStyle(.secondary)
           }
           if let url = file.url {
             Text(
               "Choose a compatible emulator in the share sheet. Opening a game from a network drive may copy the entire file to this device."
             )
-            .font(.callout).foregroundStyle(.secondary)
+            .font(AppType.primary).foregroundStyle(.secondary)
             ShareLink(
               item: url,
               preview: SharePreview(file.title, image: Image(systemName: "opticaldisc"))
@@ -124,7 +124,7 @@ struct GameHandoff: View {
             Text(
               "This catalog contains titles only. Run your game on a computer with Sunshine, then pair Moonlight on this device. Connect a controller in Bluetooth settings."
             )
-            .font(.callout).foregroundStyle(.secondary)
+            .font(AppType.primary).foregroundStyle(.secondary)
             Link(
               "Moonlight on the App Store",
               destination: URL(string: "https://apps.apple.com/app/id1000551566")!)

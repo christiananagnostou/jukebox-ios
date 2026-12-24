@@ -112,6 +112,7 @@ import XCTest
     let ids = try XCTUnwrap(batch["Ids"]).split(separator: ",")
     XCTAssertEqual(Set(ids).count, 40)
     XCTAssertEqual(ids.count, 40)
+    XCTAssertEqual(ids.filter { $0.hasPrefix("slice-") }.count, 20)
     XCTAssertEqual(result.recommendations.standalone.map(\.id), ["slice-0"])
     XCTAssertEqual(result.recommendations.rediscover.map(\.id), ["old-album-0"])
     XCTAssertEqual(result.recommendations.feature(.time)?.albums.count, 2)

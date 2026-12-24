@@ -198,7 +198,7 @@ struct BookInformation: View {
 
   var body: some View {
     MusicInformationSheet(title: "Book information", closeID: "close-book-information") {
-      Text(item.title).font(.title2.bold()).textSelection(.enabled)
+      Text(item.title).font(AppType.identity).textSelection(.enabled)
       MusicMetadataContent(
         details: MusicDetails(genres: item.genres, overview: item.overview), kind: "Book", facts: facts)
     }

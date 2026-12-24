@@ -10,11 +10,9 @@ struct AlbumTimeline {
   var offset: Double { starts[trackNumber - 1] }
   var ticks: ArraySlice<Double> { starts.dropFirst() }
 
-  @MainActor init?(_ store: PlayerStore, recommendations: AlbumRecommendations = .empty) {
-    guard let current = store.current,
-      let boundary = store.albumBoundary(
-        origin: store.playbackOrigin(library: current.libraryID), recommendations: recommendations)
-    else { return nil }
+  @MainActor init?(_ store: PlayerStore, boundary: AlbumBoundary?) {
+    guard let current = store.current, let boundary, boundary.membership == store.queueContents.id,
+      boundary.range.contains(store.queueIndex) else { return nil }
     let entries = store.queueContents.entries
     var elapsed = 0.0
     var offsets: [Double] = []

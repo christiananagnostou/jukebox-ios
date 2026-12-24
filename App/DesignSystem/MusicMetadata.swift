@@ -30,7 +30,7 @@ struct MusicMetadataContent: View {
         ) {
           ForEach(fields) { fact in
             VStack(alignment: .leading, spacing: AppSpacing.detail) {
-              Text(fact.title).font(AppType.support).foregroundStyle(.secondary)
+              Text(fact.title).font(AppType.secondary).foregroundStyle(.secondary)
               Text(fact.value).font(AppType.primary).textSelection(.enabled)
             }.frame(maxWidth: .infinity, alignment: .leading)
           }

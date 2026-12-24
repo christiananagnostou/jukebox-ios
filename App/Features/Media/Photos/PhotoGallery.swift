@@ -162,7 +162,7 @@ struct PhotoGallery: View {
 
   private func controls(_ item: LibraryMedia) -> some View {
     VStack(spacing: AppSpacing.compact) {
-      Text(item.title).lineLimit(1).font(.subheadline.weight(.semibold))
+      Text(item.title).lineLimit(1).font(AppType.control)
         .padding(.horizontal, AppSpacing.block).frame(minHeight: 40).glassEffect()
         .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, 60).frame(maxWidth: .infinity)

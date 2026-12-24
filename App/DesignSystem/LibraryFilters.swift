@@ -8,7 +8,7 @@ struct LibraryFilterBar<Content: View>: View {
     HStack(spacing: AppSpacing.detail) {
       ScrollView(.horizontal) {
         HStack(spacing: AppSpacing.compact) { content }
-          .font(.footnote.weight(.medium))
+          .font(AppType.notice)
       }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         .fixedSize(horizontal: false, vertical: true)
       LibraryResetButton(action: reset)

@@ -144,12 +144,9 @@ struct CatalogAlbumView: View {
           "Opens artist")
         if credits.count > 1 {
           Menu {
-            ForEach(credits.dropFirst()) { other in
-              Button(other.name) {
-                guard current() else { return }
-                open(other.item)
-              }
-            }
+            SongArtistMenu(artists: Array(credits.dropFirst())) { artist in
+              if current() { open(artist) }
+            }.actions
           } label: {
             Text("+\(credits.count - 1)").font(AppType.secondary).frame(
               minWidth: AppSize.target, minHeight: AppSize.target)

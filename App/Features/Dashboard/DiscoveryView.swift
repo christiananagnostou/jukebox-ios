@@ -125,8 +125,7 @@ struct DiscoveryLoading: View {
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.section) {
       if let home {
-        if home == .top { DiscoveryHeroSkeleton(home: true) }
-        else { DiscoveryShelfSkeleton(anchor: home, home: true) }
+        DiscoveryShelfSkeleton(anchor: home)
       } else {
         DiscoveryHeroSkeleton(home: false)
         DiscoveryShelfSkeleton(anchor: .gems, home: false)
@@ -217,8 +216,6 @@ struct DiscoveryView: View {
       store: store, browser: browser, picks: feed.picks, recommendations: music.recommendations,
       isCurrent: isCurrent, open: open)
     parts.hero
-    NextAlbumCard(store: store, browser: browser, recommendations: music.recommendations,
-      isCurrent: isCurrent, open: open)
     parts.similar
     parts.gems
     parts.rediscover
@@ -254,12 +251,12 @@ struct DiscoveryView: View {
         Text("Daily mix").font(AppType.identity)
         Text(artists).font(AppType.notice).foregroundStyle(.secondary).lineLimit(2)
         Button {
-          withAnimation(reduceMotion ? nil : .snappy) { expanded.toggle() }
+          withAnimation(reduceMotion ? nil : AppMotion.feedback) { expanded.toggle() }
         } label: {
           HStack(spacing: AppSpacing.detail) {
             Text(tracks.count == 1 ? "1 song" : "\(tracks.count) songs")
             Image(systemName: expanded ? "chevron.up" : "chevron.down")
-              .font(.caption.weight(.semibold))
+              .font(AppType.secondary.weight(.semibold))
           }.font(AppType.control).frame(minHeight: AppSize.target).contentShape(.rect)
         }
         .buttonStyle(.plain)

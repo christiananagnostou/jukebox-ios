@@ -197,7 +197,7 @@ struct GameSourceActions: View {
               "On your computer, run the game catalog tool from the Jukebox repository. Transfer the JSON file to Files or iCloud Drive."
             )
             .font(AppType.notice)
-            Text("python3 -m tools.game_catalog Games > games.json").font(.footnote.monospaced())
+            Text("python3 -m tools.game_catalog Games > games.json").font(AppType.notice.monospaced())
               .textSelection(.enabled)
           }
           Button("Choose folder", systemImage: "folder.badge.plus") { picking = true }

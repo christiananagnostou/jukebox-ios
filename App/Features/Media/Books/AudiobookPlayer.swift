@@ -20,7 +20,7 @@ struct AudiobookPlayer: View {
             .shadow(color: .black.opacity(0.27), radius: 18, y: 10)
           VStack(spacing: AppSpacing.section) {
             VStack(spacing: AppSpacing.detail) {
-              Text(item.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+              Text(item.title).font(AppType.identity).accessibilityAddTraits(.isHeader)
               if !item.authors.isEmpty {
                 Text(item.authors.joined(separator: ", ")).foregroundStyle(.secondary)
               }
@@ -95,10 +95,8 @@ private struct ListeningControls: View {
           }
         }
       } label: {
-        Label("\(speed.formatted())×", systemImage: "speedometer").font(
-          .subheadline.weight(.medium)
-        )
-        .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target)
+        Label("\(speed.formatted())×", systemImage: "speedometer").font(AppType.control)
+          .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target)
       }
       .accessibilityLabel("Playback speed").accessibilityValue("\(speed.formatted()) times")
       .onChange(of: speed) { _, rate in

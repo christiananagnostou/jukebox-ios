@@ -223,7 +223,7 @@ private struct MediaHighlightPlaceholder: View {
     MediaHighlightLayout {
       Skeleton(radius: 10).aspectRatio(MediaHighlight.aspect, contentMode: .fit)
     } details: {
-      Text("Featured title").font(.title2.bold())
+      Text("Featured title").font(AppType.identity)
       Text("Details").font(AppType.primary)
     }.redacted(reason: .placeholder).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
   }
@@ -240,9 +240,9 @@ private struct MediaHighlight: View {
       MediaCover(item: item, artwork: artwork, aspect: Self.aspect, radius: 10) { tone = $0 }
     } details: {
       if let genre = item.genres.first {
-        Text(genre).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        Text(genre).font(AppType.secondary).foregroundStyle(.secondary)
       }
-      Text(item.title).font(.title2.bold()).lineLimit(3)
+      Text(item.title).font(AppType.identity).lineLimit(3)
       Text(item.subtitle).font(AppType.primary).foregroundStyle(.secondary).lineLimit(2)
       if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
       if let overview = item.overview {

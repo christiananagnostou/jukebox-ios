@@ -11,7 +11,7 @@ struct PhotoDetails: View {
       VStack(alignment: .leading, spacing: AppSpacing.block) {
         HStack {
           VStack(alignment: .leading, spacing: AppSpacing.detail) {
-            Text(item.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(item.title).font(AppType.identity).accessibilityAddTraits(.isHeader)
             if let date = item.photoInfo?.date {
               Text(date.formatted(date: .long, time: .shortened)).foregroundStyle(.secondary)
             } else if let year = item.year {
@@ -48,7 +48,7 @@ struct PhotoDetails: View {
           let settings = cameraSettings
           if !settings.isEmpty {
             Divider()
-            Text(settings.joined(separator: "   ·   ")).font(.subheadline.monospacedDigit())
+            Text(settings.joined(separator: "   ·   ")).font(AppType.primary.monospacedDigit())
           }
         }
         .padding(AppSpacing.block).frame(maxWidth: .infinity, alignment: .leading)

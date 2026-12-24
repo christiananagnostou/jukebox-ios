@@ -33,7 +33,7 @@ struct MediaDetail: View {
           .frame(width: size.isAccessibilitySize ? 108 : 128)
           .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
           VStack(alignment: .leading, spacing: AppSpacing.compact) {
-            Text(item.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(item.title).font(AppType.identity).accessibilityAddTraits(.isHeader)
             if !item.subtitle.isEmpty {
               Text(item.subtitle).font(AppType.primary).foregroundStyle(.secondary)
             }
@@ -67,7 +67,7 @@ struct MediaDetail: View {
           }.font(AppType.control).buttonStyle(.borderless)
         }
         if let overview = item.overview, !overview.isEmpty {
-          Text(overview).font(.body).lineSpacing(3).textSelection(.enabled)
+          Text(overview).font(AppType.body).lineSpacing(3).textSelection(.enabled)
         }
       }.padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity)
     }

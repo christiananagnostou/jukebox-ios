@@ -100,7 +100,8 @@ struct GameShelf: View {
       VStack(spacing: AppSpacing.compact) {
         MediaSearchField(title: "Search games", text: $model.term, focused: focused)
         if !directory.folders.isEmpty {
-          Toggle("Include subfolders", isOn: $model.searchAll).font(AppType.primary)
+          Toggle("Include subfolders", isOn: $model.searchAll)
+            .tint(AppColor.switchOn).font(AppType.primary)
         }
       }.pagePadding().padding(.top, AppSpacing.detail).padding(.bottom, AppSpacing.compact)
     } else if page == .library {
@@ -231,7 +232,7 @@ struct GameCollectionHeader: View {
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(AppColor.tint)
-      Text(directory.title).font(.title2.bold())
+      Text(directory.title).font(AppType.identity)
       if directory.url == nil {
         Text("^[\(directory.games.count) game](inflect: true) · Catalog only")
           .font(AppType.primary).foregroundStyle(.secondary).accessibilityIdentifier(

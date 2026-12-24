@@ -22,7 +22,7 @@ struct SignInPage<Content: View>: View {
     ScrollView {
       VStack(alignment: .leading, spacing: AppSpacing.group) {
         Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-        content
+        content.font(AppType.body)
       }
       .pagePadding().padding(.vertical, AppSpacing.block)
       .frame(maxWidth: 490, alignment: .leading).frame(maxWidth: .infinity)
@@ -67,7 +67,7 @@ struct SignInActionRow: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: AppSpacing.group) {
-        Text(title).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
+        Text(title).font(AppType.section).multilineTextAlignment(.leading)
           .frame(maxWidth: .infinity, alignment: .leading)
         Image(systemName: symbol).font(.callout.weight(.semibold)).accessibilityHidden(true)
       }
@@ -260,10 +260,10 @@ struct PasswordSignIn: View {
       }
       Text("Use your Jellyfin account on \(server.url.absoluteString).").foregroundStyle(.secondary)
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        Text("Username").font(.subheadline.weight(.semibold))
+        Text("Username").font(AppType.control)
         CredentialInput(.username($username), fields: fields, submit: submit)
           .frame(maxWidth: .infinity)
-        Text("Password").font(.subheadline.weight(.semibold)).padding(.top, AppSpacing.detail)
+        Text("Password").font(AppType.control).padding(.top, AppSpacing.detail)
         HStack(spacing: AppSpacing.detail) {
           CredentialInput(.password, fields: fields, submit: submit)
             .frame(maxWidth: .infinity)

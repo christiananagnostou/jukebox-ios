@@ -504,9 +504,6 @@ extension JukeboxUITests {
     XCTAssertTrue(
       waitForToolbarButton(picker, in: app, timeout: 5),
       "Library root unavailable before choosing \(choice)", file: file, line: line)
-    XCTAssertTrue(
-      control.wait(for: \.isHittable, toEqual: true, timeout: 5),
-      "Layout control unavailable for \(choice) in \(control.frame)", file: file, line: line)
     tapVisible(control, in: app, file: file, line: line)
     let option = app.buttons[choice].firstMatch
     XCTAssertTrue(

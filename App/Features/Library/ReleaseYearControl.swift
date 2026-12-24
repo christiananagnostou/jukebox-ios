@@ -18,7 +18,7 @@ struct ReleaseYearControl: View {
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.group) {
       HStack {
-        Text(selection.label).font(.headline.monospacedDigit()).textSwap(selection)
+        Text(selection.label).font(AppType.section.monospacedDigit()).textSwap(selection)
           .accessibilityIdentifier("browse-years-caption")
         Spacer()
         if let bounds = years.bounds {
@@ -58,7 +58,7 @@ struct ReleaseYearControl: View {
         }
       }
     }
-    .animation(reduced ? nil : AppMotion.feedback, value: selectedDecade)
+    .animation(reduced ? nil : AppMotion.selection, value: selection)
     .selectionHaptic(trigger: feedback)
   }
 
@@ -73,12 +73,11 @@ struct ReleaseYearControl: View {
     -> some View
   {
     Button(action: action) {
-      Text(title).font(.subheadline.weight(.medium).monospacedDigit())
+      Text(title).font(AppType.control.monospacedDigit())
         .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget)
         .foregroundStyle(selected ? AppColor.onTint : AppColor.tint)
-        .background(selected ? AppColor.tint : AppColor.quiet, in: .rect(cornerRadius: 13))
-        .contentShape(.rect)
-    }.buttonStyle(.plain)
+        .background(selected ? AppColor.tint : AppColor.quiet, in: .rect(cornerRadius: AppRadius.panel))
+    }.buttonStyle(SelectionButtonStyle())
       .accessibilityIdentifier("browse-years-" + id)
       .accessibilityAddTraits(selected ? .isSelected : [])
   }
@@ -113,12 +112,12 @@ private struct ReleaseYearEditor: View {
     Form {
       Section {
         LabeledContent("From") {
-          TextField("Year", text: $draft.from).focused($focused, equals: .from)
+          TextField("Year", text: $draft.from).font(AppType.body).focused($focused, equals: .from)
             .multilineTextAlignment(.trailing).accessibilityLabel("From release year")
             .accessibilityIdentifier("year-editor-from")
         }
         LabeledContent("To") {
-          TextField("Year", text: $draft.to).focused($focused, equals: .to)
+          TextField("Year", text: $draft.to).font(AppType.body).focused($focused, equals: .to)
             .multilineTextAlignment(.trailing).accessibilityLabel("To release year")
             .accessibilityIdentifier("year-editor-to")
         }

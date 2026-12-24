@@ -19,7 +19,9 @@ import SwiftUI
           HomeShelfHeading(section: .favorites, loading: false, enabled: false, action: {})
         }
       }
-      .safeAreaInset(edge: .bottom) { Toggle("First album played", isOn: $played).pagePadding() }
+      .safeAreaInset(edge: .bottom) {
+        Toggle("First album played", isOn: $played).tint(AppColor.switchOn).pagePadding()
+      }
     }
   }
 #endif
@@ -138,7 +140,7 @@ struct ShelfPullHint: View {
     let visible = state != .idle && state != .tracking
     let complete = state == .refreshed
     Image(systemName: complete ? "checkmark" : "arrow.clockwise")
-      .font(.body.weight(.semibold))
+      .font(AppType.section)
       .contentTransition(.identity)
       .rotationEffect(.degrees(!reduceMotion && state == .pulling ? -75 : 0))
       .frame(width: 34, height: 34)
@@ -431,46 +433,42 @@ struct HomeCollectionArt: View {
 struct HomeLayoutEditor: View {
   let browser: MusicBrowser
   let scope: UUID
-  @Environment(\.dismiss) private var dismiss
   var body: some View {
     let layout = browser.homeLayout
-    NavigationStack {
-      List {
-        Section {
-          ForEach(layout.order) { section in
-            let visible = !layout.hidden.contains(section)
-            HStack {
+    List {
+      Section {
+        ForEach(layout.order) { section in
+          let visible = !layout.hidden.contains(section)
+          HStack(spacing: AppSpacing.detail) {
+            Button {
+              change { $0.setVisible(!visible, section: section) }
+            } label: {
+              Image(systemName: visible ? "eye" : "eye.slash")
+                .foregroundStyle(visible ? AppColor.tint : .secondary)
+                .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
+            }.buttonStyle(.borderless).accessibilityLabel(
+              (visible ? "Hide " : "Show ") + section.title)
+            ReorderMenu {
+              Button("Move earlier", systemImage: "arrow.up") { move(section, by: -1) }
+                .disabled(section == layout.order.first)
+              Button("Move later", systemImage: "arrow.down") { move(section, by: 1) }
+                .disabled(section == layout.order.last)
+            } label: {
               Text(section.title).font(AppType.primary)
-              Spacer()
-              Button {
-                change { $0.setVisible(!visible, section: section) }
-              } label: {
-                Image(systemName: visible ? "eye" : "eye.slash").frame(width: AppSize.target, height: AppSize.target)
-              }.buttonStyle(.borderless).accessibilityLabel(
-                (visible ? "Hide " : "Show ") + section.title)
-              Menu {
-                Button("Move earlier", systemImage: "arrow.up") { move(section, by: -1) }
-                  .disabled(section == layout.order.first)
-                Button("Move later", systemImage: "arrow.down") { move(section, by: 1) }
-                  .disabled(section == layout.order.last)
-              } label: {
-                Image(systemName: "ellipsis.circle").frame(width: AppSize.target, height: AppSize.target)
-              }.accessibilityLabel("Move " + section.title)
-            }.accessibilityIdentifier("edit-home-" + section.rawValue)
+                .foregroundStyle(visible ? Color.primary : .secondary)
+            }.accessibilityLabel("Move " + section.title)
           }
-          .onMove { source, destination in change { $0.move(from: source, to: destination) } }
+          .listRowInsets(EdgeInsets(top: 0, leading: AppSpacing.detail, bottom: 0, trailing: AppSpacing.block))
+          .accessibilityIdentifier("edit-home-" + section.rawValue)
         }
-        Button("Restore default layout") { browser.setHomeLayout(HomeLayout(), scope: scope) }
-          .disabled(layout == HomeLayout())
+        .onMove { source, destination in change { $0.move(from: source, to: destination) } }
       }
-      .environment(\.editMode, .constant(.active))
-      .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done", systemImage: "checkmark") { dismiss() }.labelStyle(.iconOnly)
-        }
-      }
-    }.presentationDragIndicator(.visible)
+      Button("Restore default layout") { browser.setHomeLayout(HomeLayout(), scope: scope) }
+        .disabled(layout == HomeLayout())
+    }
+    .modifier(MusicFormSurface())
+    .environment(\.editMode, .constant(.active))
+    .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline)
   }
 
   private func move(_ section: HomeSection, by delta: Int) {
@@ -490,7 +488,7 @@ struct HomeLayoutEditor: View {
   #Preview("Customize Home — album pair without Hidden gems") {
     @Previewable @State var browser = MusicBrowser(
       service: FixtureCatalog(source: URL(fileURLWithPath: "/invented"), singleLibrary: true))
-    HomeLayoutEditor(browser: browser, scope: browser.scope)
+    SettingsDetailSheet { HomeLayoutEditor(browser: browser, scope: browser.scope) }
       .task {
         await browser.start()
         var layout = HomeLayout()
@@ -504,7 +502,7 @@ struct HomeLayoutEditor: View {
       service: FixtureCatalog(
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
         singleLibrary: true))
-    HomeLayoutEditor(browser: browser, scope: browser.scope)
+    SettingsDetailSheet { HomeLayoutEditor(browser: browser, scope: browser.scope) }
       .environment(\.dynamicTypeSize, .accessibility2)
       .environment(\.layoutDirection, .rightToLeft)
       .task { await browser.start() }

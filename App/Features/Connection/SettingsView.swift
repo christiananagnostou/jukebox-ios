@@ -6,9 +6,8 @@ struct AccountSettings: View {
   let account: Connection
   let openListening: () -> Void
 
-  private enum Destination: Identifiable, Hashable {
+  private enum Destination: Hashable {
     case details(Connection), quickConnect, devices, playerAppearance, home(UUID)
-    var id: Self { self }
   }
 
   @State private var destination: Destination?
@@ -41,7 +40,7 @@ struct AccountSettings: View {
         } header: {
           Text("Playback")
         } footer: {
-          if store.desktop != nil { Text("Pair a computer or manage what syncs.") }
+          if store.desktop?.pairing != nil { Text("Manage listening history in Playback devices.") }
         }
         Section {
           if browser.mediaMode == .music, browser.authorizedLibrary != nil {
@@ -49,9 +48,11 @@ struct AccountSettings: View {
               .accessibilityIdentifier("settings-customize-home")
           }
           Toggle(isOn: $browser.selectionHapticsEnabled) {
-            Label("Haptic feedback", systemImage: "hand.tap")
-          }.frame(minHeight: AppSize.target).listRowInsets(insets)
-            .accessibilityIdentifier("account-haptics")
+            Label("Haptic feedback", systemImage: "hand.tap").foregroundStyle(.primary)
+          }
+          .tint(AppColor.switchOn)
+          .frame(minHeight: AppSize.target).listRowInsets(insets)
+          .accessibilityIdentifier("account-haptics")
         } header: {
           Text("Preferences")
         } footer: {
@@ -82,35 +83,33 @@ struct AccountSettings: View {
           MusicSheetClose(title: "Close settings", symbol: "xmark", identifier: "account-settings-done")
         }
       }
+      .navigationDestination(item: $destination) { page in
+        if current { detail(page) }
+      }
     }
+    .tint(AppColor.tint)
     .presentationDragIndicator(.visible)
-    .sheet(item: $destination) { page in
-      if current {
-        switch page {
-        case .home(let scope):
-          if browser.scope == scope {
-            HomeLayoutEditor(browser: browser, scope: scope)
-              .environment(\.dynamicTypeSize, type)
-          }
-        case .details(let saved):
-          if saved.id == account.id || store.connections.contains(where: { $0.id == saved.id }) {
-            ConnectionDetails(store: store, connection: saved)
-          }
-        case .quickConnect:
-          QuickConnectApproval(store: store, account: account)
-        case .playerAppearance:
-          let artwork = store.outputEntry.flatMap { entry in
-            store.cover(entry.track, origin: store.playbackOrigin(library: entry.libraryID))
-          }
-          PlayerAppearanceChoices(selection: $appearance, artwork: artwork)
-            .environment(\.dynamicTypeSize, type)
-        case .devices:
-          if let desktop = store.desktop {
-            DesktopConnectionView(desktop: desktop, store: store,
-              context: .settings(browser.authorizedLibrary == nil ? nil : openListening))
-              .environment(\.dynamicTypeSize, type)
-          }
-        }
+  }
+
+  @ViewBuilder private func detail(_ page: Destination) -> some View {
+    switch page {
+    case .home(let scope):
+      if browser.scope == scope { HomeLayoutEditor(browser: browser, scope: scope) }
+    case .details(let saved):
+      if saved.id == account.id || store.connections.contains(where: { $0.id == saved.id }) {
+        ConnectionDetails(store: store, connection: saved)
+      }
+    case .quickConnect:
+      QuickConnectApproval(store: store, account: account)
+    case .playerAppearance:
+      let artwork = store.outputEntry.flatMap { entry in
+        store.cover(entry.track, origin: store.playbackOrigin(library: entry.libraryID))
+      }
+      PlayerAppearanceChoices(selection: $appearance, artwork: artwork)
+    case .devices:
+      if let desktop = store.desktop {
+        DesktopConnectionView(desktop: desktop, store: store,
+          context: .settings(browser.authorizedLibrary == nil ? nil : openListening))
       }
     }
   }
@@ -168,5 +167,22 @@ struct AccountSettings: View {
     .frame(minHeight: AppSize.target)
     .multilineTextAlignment(.leading)
     .contentShape(.rect)
+  }
+}
+
+struct SettingsDetailSheet<Content: View>: View {
+  @ViewBuilder let content: Content
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      content.toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done", systemImage: "checkmark") { dismiss() }.labelStyle(.iconOnly)
+        }
+      }
+    }
+    .tint(AppColor.tint)
+    .presentationDragIndicator(.visible)
   }
 }

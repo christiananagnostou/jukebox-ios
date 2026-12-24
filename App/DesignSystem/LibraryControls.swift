@@ -34,10 +34,8 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
   let title: (Choice) -> String
   let select: (Choice) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Namespace private var indicator
   @State private var fullyVisible = Set<Choice>()
   @State private var activation = false
-  @ScaledMetric(relativeTo: .subheadline) private var tabSize = 14.0
 
   var body: some View {
     ViewThatFits(in: .horizontal) {
@@ -59,8 +57,9 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
             }
           }
           .onChange(of: selection, initial: true) { prior, choice in
-            withAnimation(reduceMotion || prior == choice ? nil : AppMotion.feedback) {
-              proxy.scrollTo(choice, anchor: fullyVisible.contains(choice) ? nil : .center)
+            guard !fullyVisible.contains(choice) else { return }
+            withAnimation(reduceMotion || prior == choice ? nil : AppMotion.selection) {
+              proxy.scrollTo(choice, anchor: .center)
             }
           }
       }
@@ -73,7 +72,6 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
     HStack(spacing: 0) {
       ForEach(choices, id: \.self) { choice in tab(choice) }
     }
-    .animation(reduceMotion ? nil : AppMotion.feedback, value: selection)
   }
 
   private func tab(_ choice: Choice) -> some View {
@@ -85,32 +83,17 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
       select(choice)
     } label: {
       Text(title)
-        .font(.system(size: tabSize, weight: .semibold))
+        .font(AppType.control)
         .foregroundStyle(selected ? .primary : .secondary)
         .fixedSize()
         .padding(AppSpacing.compact)
         .frame(minWidth: AppSize.target, minHeight: AppSize.target)
         .overlay(alignment: .bottom) {
-          if selected {
-            Capsule().frame(height: 2).padding(.horizontal, AppSpacing.compact).padding(.bottom, AppSpacing.detail)
-              .matchedGeometryEffect(id: "selected", in: indicator)
-          }
+          SelectionMark(active: selected).padding(.horizontal, AppSpacing.compact)
         }
-        .contentShape(.rect)
-    }.buttonStyle(CategoryPress())
+    }.buttonStyle(SelectionButtonStyle())
       .accessibilityAddTraits(selected ? [.isSelected] : [])
       .accessibilityIdentifier(idPrefix + title).id(choice)
-  }
-}
-
-private struct CategoryPress: ButtonStyle {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .background(Color.primary.opacity(configuration.isPressed ? 0.08 : 0), in: .capsule)
-      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-      .animation(reduceMotion ? nil : AppMotion.feedback, value: configuration.isPressed)
   }
 }
 
@@ -179,3 +162,25 @@ struct LibraryLayoutPicker<Choice: Hashable>: View {
     }.accessibilityLabel("Library view").accessibilityValue(title(selection))
   }
 }
+
+#if DEBUG
+  struct TabPreview: View {
+    @State private var category = "Albums"
+    @State private var panel = PlayerPanel.queue
+
+    var body: some View {
+      VStack(spacing: AppSpacing.section) {
+        LibraryCategoryTabs(
+          choices: ["Albums", "Artists", "Songs", "Playlists", "Recents", "Genres"],
+          selection: category, idPrefix: "preview-", title: { $0 }, select: { category = $0 })
+        PlayerPanelPicker(selection: $panel, appearance: .sleeve, hasLyrics: false)
+        PlayerPanelPicker(selection: $panel, appearance: .immersive, hasLyrics: true)
+      }
+      .padding(AppSpacing.block)
+    }
+  }
+
+  #Preview("Library and Now Playing — text and symbol tabs") {
+    TabPreview().preferredColorScheme(.dark)
+  }
+#endif

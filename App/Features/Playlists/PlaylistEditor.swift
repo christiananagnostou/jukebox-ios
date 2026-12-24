@@ -131,7 +131,7 @@ struct PlaylistEditorView: View {
       Form {
         if let state = model.state {
           Section("Name") {
-            TextField("Playlist name", text: $name).accessibilityIdentifier("playlist-name")
+            TextField("Playlist name", text: $name).font(AppType.body).accessibilityIdentifier("playlist-name")
             if name != model.playlist.title {
               Button("Save name") {
                 Task { if await model.save(.rename(name)) { name = model.playlist.title } }
@@ -257,6 +257,23 @@ struct PlaylistEditorView: View {
   }
 }
 
+#if DEBUG
+  #Preview("Song order — repeated songs") {
+    @Previewable @State var model: PlaylistEditorModel?
+    NavigationStack {
+      if let model { PlaylistTrackEditor(model: model) }
+    }.task {
+      let browser = MusicBrowser(service: FixtureCatalog(
+        source: URL(fileURLWithPath: "/invented"), singleLibrary: true))
+      await browser.start()
+      let editor = PlaylistEditorModel(browser: browser, scope: browser.scope,
+        playlist: MusicPlaylist(id: "fixture-playlist-morning", title: "Morning rotation"))
+      await editor.load()
+      model = editor
+    }
+  }
+#endif
+
 private struct PlaylistTrackEditor: View {
   let model: PlaylistEditorModel
   @State private var removal: PlaylistContents.Row?
@@ -267,33 +284,37 @@ private struct PlaylistTrackEditor: View {
         ForEach(contents.rows) { row in
           let track = contents.tracks[row.index]
           let editable = state.entryID(at: row.index) != nil
-          HStack {
-            Text((row.index + 1).formatted()).font(.caption.monospacedDigit()).foregroundStyle(
-              .secondary)
-            VStack(alignment: .leading) {
-              Text(track.title)
-              Text(track.artist).font(AppType.primary).foregroundStyle(.secondary)
+          ReorderMenu {
+            Button("Move up", systemImage: "arrow.up") { move(row.index, row.index - 1) }
+              .disabled(!editable || !state.permitsMove(to: row.index - 1))
+            Button("Move down", systemImage: "arrow.down") { move(row.index, row.index + 1) }
+              .disabled(!editable || !state.permitsMove(to: row.index + 1))
+            Button("Remove song", systemImage: "minus.circle", role: .destructive) { removal = row }
+              .disabled(!editable)
+            if !editable { Text("Jellyfin can’t distinguish this entry.") }
+          } label: {
+            HStack(spacing: AppSpacing.group) {
+              Text((row.index + 1).formatted()).font(AppType.secondary.monospacedDigit())
+                .foregroundStyle(.secondary).frame(minWidth: 20)
+              VStack(alignment: .leading, spacing: AppSpacing.detail) {
+                Text(track.title).font(AppType.control)
+                Text(track.artist).font(AppType.secondary).foregroundStyle(.secondary)
+              }
             }
-            Spacer(minLength: AppSpacing.detail)
-            Menu {
-              Button("Move up") { move(row.index, row.index - 1) }.disabled(
-                !editable || !state.permitsMove(to: row.index - 1))
-              Button("Move down") { move(row.index, row.index + 1) }.disabled(
-                !editable || !state.permitsMove(to: row.index + 1))
-              Button("Remove song", role: .destructive) { removal = row }.disabled(!editable)
-              if !editable { Text("Jellyfin can’t distinguish this entry.") }
-            } label: {
-              Image(systemName: "ellipsis").frame(width: AppSize.target, height: AppSize.target)
-            }
-            .accessibilityLabel("Actions for song " + String(row.index + 1))
-            .accessibilityIdentifier("playlist-entry-" + String(row.index + 1))
-          }.moveDisabled(!editable)
+          }
+          .accessibilityLabel("Actions for song " + String(row.index + 1))
+          .accessibilityValue([track.title, track.artist].filter { !$0.isEmpty }.joined(separator: ", "))
+          .accessibilityIdentifier("playlist-entry-" + String(row.index + 1))
+          .moveDisabled(!editable)
+          .listRowInsets(EdgeInsets(top: AppSpacing.detail, leading: AppSpacing.block,
+            bottom: AppSpacing.detail, trailing: AppSpacing.block))
         }.onMove { offsets, to in
           guard offsets.count == 1, let from = offsets.first else { return }
           move(from, to > from ? to - 1 : to)
         }
       }
-    }.navigationTitle("Song order")
+    }.modifier(MusicFormSurface())
+      .navigationTitle("Song order")
       .toolbar { EditButton().buttonStyle(SongOrderButtonStyle()) }
       .disabled(model.busy)
       .confirmationDialog(
@@ -389,6 +410,7 @@ private struct PlaylistAccessView: View {
             "Public playlist",
             isOn: Binding(get: { sharing.isPublic }, set: { change(.visibility($0)) })
           )
+          .tint(AppColor.switchOn)
           .accessibilityIdentifier("playlist-public")
         } footer: {
           Text("Public playlists are visible to everyone on this Jellyfin server.")

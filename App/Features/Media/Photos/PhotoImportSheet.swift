@@ -172,7 +172,7 @@ struct PhotoImportSheet: View {
         }
       }
       .alert("New folder", isPresented: $naming) {
-        TextField("Folder name", text: $folderName).autocorrectionDisabled()
+        TextField("Folder name", text: $folderName).font(AppType.body).autocorrectionDisabled()
         Button("Create") { createFolder() }.disabled(!PickedFolder.validName(folderName))
         Button("Cancel", role: .cancel) {}
       }

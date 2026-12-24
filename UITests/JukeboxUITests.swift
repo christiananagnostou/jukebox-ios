@@ -109,12 +109,11 @@ final class JukeboxUITests: XCTestCase {
       forDuration: 0.08,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
       withVelocity: .fast, thenHoldForDuration: 0.08)
-    let restored = NSPredicate { _, _ in
-      MainActor.assumeIsolated { destination.exists && destination.isHittable }
+    guard destination.waitForExistence(timeout: 5) else {
+      return XCTFail("Back did not restore the previous view", file: file, line: line)
     }
     XCTAssertTrue(
-      restored.evaluate(with: nil) || XCTWaiter.wait(
-        for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 5) == .completed,
+      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
       "Back did not reach \(destination.identifier)", file: file, line: line)
   }
 
@@ -122,9 +121,12 @@ final class JukeboxUITests: XCTestCase {
     _ element: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, line: UInt = #line
   ) {
+    guard let frame = try? visibleFrame(element, timeout: 5, file: file, line: line) else { return }
     let window = app.frame
-    let visible = element.frame.intersection(window)
-    guard !visible.isNull, !visible.isEmpty, element.isHittable else {
+    let visible = frame.intersection(window)
+    guard !visible.isEmpty, element.isEnabled,
+      window.contains(frame) ? element.isHittable : (visible.width >= 44 && visible.height >= 44)
+    else {
       return XCTFail("Control not reachable in the app window", file: file, line: line)
     }
     app.coordinate(withNormalizedOffset: .zero).withOffset(
@@ -209,28 +211,37 @@ final class JukeboxUITests: XCTestCase {
     return String(label.dropFirst(prefix.count))
   }
 
-  @MainActor func openPlayerQueue(_ app: XCUIApplication) {
+  @MainActor func openPlayerQueue(_ app: XCUIApplication) -> XCUIElement {
     app.buttons["Open now playing"].tap()
-    openFullQueue(app)
+    return openFullQueue(app)
   }
 
-  @MainActor func openFullQueue(_ app: XCUIApplication) {
+  @MainActor func openFullQueue(_ app: XCUIApplication) -> XCUIElement {
     let queue = app.buttons["player-queue"]
     XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertGreaterThanOrEqual(queue.frame.height + 1e-9, 44)
     queue.tap()
-    showQueueHistory(app)
+    return showQueueHistory(app)
   }
 
-  @MainActor func showQueueHistory(_ app: XCUIApplication) {
+  @MainActor func showQueueHistory(_ app: XCUIApplication) -> XCUIElement {
     let history = app.buttons["queue-history"]
     XCTAssertTrue(history.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(history.isSelected)
     history.tap()
+    XCTAssertTrue(history.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["player-queue"].isSelected)
+    XCTAssertFalse(app.navigationBars["Queue"].exists)
+    return list
   }
 
   @MainActor func closePlayerQueue(_ app: XCUIApplication) {
-    app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
-    app.buttons["close-player"].tap()
+    let close = app.buttons["close-player"]
+    XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertGreaterThanOrEqual(close.frame.height + 1e-9, 44)
+    close.tap()
   }
   @MainActor func openMusicLibraries(_ app: XCUIApplication) {
     let picker = app.buttons["media-picker"]

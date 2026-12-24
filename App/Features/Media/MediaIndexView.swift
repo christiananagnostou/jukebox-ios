@@ -96,7 +96,7 @@ struct MediaIndexView: View {
                   ForEach(decade.years, id: \.self) { year in
                     let query = MediaQuery(library: request.library, sort: .released, year: year)
                     NavigationLink(value: MediaGroup(title: String(year), request: space.acrossPhotos(query))) {
-                      Text(String(year)).font(.subheadline.weight(.semibold).monospacedDigit())
+                      Text(String(year)).font(AppType.control.monospacedDigit())
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(AppColor.tint.opacity(0.12), in: .rect(cornerRadius: AppRadius.panel))
                     }.buttonStyle(.plain).accessibilityIdentifier("media-year-\(year)")

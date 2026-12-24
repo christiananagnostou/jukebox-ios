@@ -84,6 +84,44 @@ import XCTest
     XCTAssertNil(AlbumRecommendations.empty.feature(.time))
   }
 
+  func testDoubleFeaturesExploreUnplayedRecordsBeforeReturningToRecentFavorites() throws {
+    let now = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    let entries = (0..<12).map { index in
+      var album = CatalogFixtures.album(index)
+      album.favorite = index < 6
+      album.details = nil
+      return DiscoveryAlbum(item: album, plays: index < 6 ? 10 : 0)
+    }
+    let recent = Set(entries.prefix(6).map(\.item.id))
+    let recommendations = AlbumRecommendations(
+      entries: entries, songs: [], recent: recent, lastPlayed: [:], now: now, calendar: calendar)
+    let pairs = try (0..<6).map { try XCTUnwrap(recommendations.feature(.time, turn: $0)) }
+    let first = Set(pairs.prefix(3).flatMap { $0.albums.map(\.id) })
+    XCTAssertEqual(first, Set(entries.suffix(6).map(\.item.id)))
+    XCTAssertEqual(Set(pairs.flatMap { $0.albums.map(\.id) }).count, 12)
+    XCTAssertTrue(pairs.allSatisfy { $0.albums.first?.artist != $0.albums.last?.artist })
+    let tomorrow = AlbumRecommendations(
+      entries: entries.reversed(), songs: [], recent: recent, lastPlayed: [:],
+      now: now.addingTimeInterval(86400), calendar: calendar)
+    let next = try XCTUnwrap(tomorrow.feature(.time))
+    XCTAssertTrue(Set(next.albums.map(\.id)).isDisjoint(with: pairs[0].albums.map(\.id)))
+  }
+
+  func testRecentDatesWithoutCountsDeferAnAlbumButNeverEmptyASmallLibrary() throws {
+    let now = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    let entries = (0..<4).map { DiscoveryAlbum(item: CatalogFixtures.album($0)) }
+    let dates = [entries[0].item.id: now, entries[1].item.id: now]
+    let mixed = AlbumRecommendations(entries: entries, songs: [], recent: [], lastPlayed: dates,
+      now: now, calendar: calendar)
+    let first = try XCTUnwrap(mixed.feature(.time))
+    XCTAssertTrue(Set(first.albums.map(\.id)).isDisjoint(with: dates.keys))
+    let small = AlbumRecommendations(entries: Array(entries.prefix(2)), songs: [], recent: [],
+      lastPlayed: dates, now: now, calendar: calendar)
+    let only = try XCTUnwrap(small.feature(.time))
+    XCTAssertEqual(Set(only.albums.map(\.id)), Set(dates.keys))
+    XCTAssertFalse(small.canShuffle(.time))
+  }
+
   func testStandaloneIncludesKnownFragmentsAndOrphansButNeverTreatsASampleAsTheTotal() {
     let record = CatalogFixtures.album(1)
     var unknown = CatalogFixtures.album(2)
@@ -98,24 +136,28 @@ import XCTest
       songs: tracks.map { DiscoverySong(item: $0) }, recent: [], lastPlayed: [:])
     XCTAssertEqual(Set(recs.standalone.map(\.id)), Set(tracks.dropFirst(2).map(\.id)))
     XCTAssertNil(recs.feature(.time))
-    XCTAssertEqual(recs.trackCount(for: tracks[3]), 1)
-    XCTAssertEqual(recs.trackCount(for: tracks[4]), 2)
+    XCTAssertEqual(recs.album(for: tracks[3])?.trackCount, 1)
+    XCTAssertEqual(recs.album(for: tracks[4])?.trackCount, 2)
     XCTAssertEqual(recs.fullAlbum(for: tracks[3])?.id, record.id)
   }
 
-  func testOnlyCompleteOrderedAlbumDetailsCanBePlayedAsPairs() {
+  func testAlbumPairsAndContinuationBothRequireOrderedTracksAndMatchingCounts() {
     let album = CatalogFixtures.album(0)
     let tracks = CatalogFixtures.tracks(album)
-    XCTAssertTrue(AlbumRecommendations.canPlayAlbum(album, tracks: tracks))
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.prefix(3))))
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.reversed())))
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: [tracks[0], tracks[1], tracks[2], tracks[0]]))
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: CatalogFixtures.tracks(CatalogFixtures.album(1))))
+    let repeated = [tracks[0], tracks[1], tracks[2], tracks[0]]
+    let wrongAlbum = CatalogFixtures.tracks(CatalogFixtures.album(1))
+    let single = CatalogFixtures.album(121)
+    for order in [AlbumRecommendations.TrackOrder.consecutive, .ascending] {
+      XCTAssertTrue(AlbumRecommendations.canPlayAlbum(album, tracks: tracks, order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.prefix(3)), order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: Array(tracks.reversed()), order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: repeated, order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(album, tracks: wrongAlbum, order: order))
+      XCTAssertFalse(AlbumRecommendations.canPlayAlbum(single, tracks: CatalogFixtures.tracks(single), order: order))
+    }
     var unknown = album
     unknown.trackCount = nil
     XCTAssertFalse(AlbumRecommendations.canPlayAlbum(unknown, tracks: [tracks[0], tracks[2], tracks[3]]))
-    let single = CatalogFixtures.album(121)
-    XCTAssertFalse(AlbumRecommendations.canPlayAlbum(single, tracks: CatalogFixtures.tracks(single)))
   }
 
   func testHistoryShapesFavoritesGemsAndRelatedWithoutMixingArtists() throws {

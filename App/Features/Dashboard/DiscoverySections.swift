@@ -42,13 +42,8 @@ enum DiscoveryAnchor: String, Hashable {
     }
   }
 
-  fileprivate var detail: String {
-    switch self {
-    case .top: ""
-    case .gems: "Records you’ve barely played."
-    case .rediscover: "Records you haven’t heard in at least a month."
-    case .standalone: "Individual songs and tracks from partial albums."
-    }
+  @MainActor fileprivate func heading(home: Bool) -> some View {
+    ShelfTitle(title: title, showsChevron: home, destination: "For You")
   }
 }
 
@@ -116,17 +111,19 @@ enum DiscoveryAnchor: String, Hashable {
     return fresh + fallback.prefix(count - fresh.count)
   }
 
-  var hero: some View {
+  @ViewBuilder var hero: some View {
     DiscoveryHero(discovery: self).pagePadding().id(DiscoveryAnchor.top)
+    let origin = store.playbackOrigin(library: browser.authorizedLibrary)
+    if let boundary = store.albumBoundary(origin: origin, recommendations: recommendations) {
+      NextAlbumCard(store: store, boundary: boundary, recommendations: recommendations,
+        isCurrent: isCurrent, open: open)
+    }
   }
 
   @ViewBuilder var similar: some View {
     if let anchor = recommendations.anchor, !relatedAlbums.isEmpty {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        VStack(alignment: .leading, spacing: 0) {
-          ShelfTitle(title: "More like " + anchor.title, showsChevron: false)
-          Text("Other artists in your library.").font(AppType.notice).foregroundStyle(.secondary)
-        }
+        ShelfTitle(title: "More like " + anchor.title, showsChevron: false)
         DiscoveryCovers(discovery: self, albums: relatedAlbums)
       }.pagePadding()
     }
@@ -160,7 +157,7 @@ enum DiscoveryAnchor: String, Hashable {
           }
         }
         if show == nil, let record = songs.lazy.compactMap({ recommendations.fullAlbum(for: $0) }).first {
-          Text("A full album by " + record.artist)
+          Text("Full album")
             .font(AppType.control).padding(.top, AppSpacing.compact)
           DiscoveryRecord(discovery: self, album: record, related: true)
             .accessibilityIdentifier("standalone-album-" + record.id)
@@ -171,34 +168,20 @@ enum DiscoveryAnchor: String, Hashable {
 
   private func shelf(_ anchor: DiscoveryAnchor, @ViewBuilder content: () -> some View) -> some View {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      DiscoveryHeading(anchor: anchor, home: show != nil) {
-        if isCurrent() { show?(anchor) }
+      if let show {
+        Button {
+          if isCurrent() { show(anchor) }
+        } label: {
+          anchor.heading(home: true)
+        }
+        .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
+        .accessibilityIdentifier("home-" + anchor.rawValue)
+      } else {
+        anchor.heading(home: false)
       }
       content()
     }
     .pagePadding().id(anchor)
-  }
-}
-
-private struct DiscoveryHeading: View {
-  let anchor: DiscoveryAnchor
-  let home: Bool
-  var open: (() -> Void)?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      let label = ShelfTitle(title: anchor.title, showsChevron: home, destination: "For You")
-      if home, let open {
-        Button(action: open) { label }
-          .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
-          .accessibilityIdentifier("home-" + anchor.rawValue)
-      } else {
-        label
-      }
-      if !home || anchor == .standalone {
-        Text(anchor.detail).font(AppType.notice).foregroundStyle(.secondary)
-      }
-    }
   }
 }
 
@@ -210,7 +193,7 @@ struct DiscoveryShelfSkeleton: View {
       DiscoveryHeroSkeleton(home: home)
     } else {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        DiscoveryHeading(anchor: anchor, home: home)
+        anchor.heading(home: home)
         switch anchor {
         case .gems:
           DiscoveryGrid(total: 3) {
@@ -319,7 +302,7 @@ private struct DiscoveryTrack: View {
       let identity = HStack(spacing: AppSpacing.group) {
         CatalogCover(store: discovery.store, item: track, origin: selection?.origin)
           .catalogRowArtwork(.songs)
-        MusicIdentityLabel(title: track.title, subtitle: subtitle, context: .track(track.id))
+        MusicIdentityLabel(title: track.title, subtitle: track.artist, context: .track(track.id))
       }
       .frame(minHeight: CatalogItemMetrics(category: .songs, typeSize: typeSize).rowHeight).contentShape(.rect)
       if let album {
@@ -339,11 +322,5 @@ private struct DiscoveryTrack: View {
       .buttonStyle(.plain).disabled(selection == nil).accessibilityLabel("Play " + track.title)
       .accessibilityIdentifier("standalone-play-" + track.id)
     }
-  }
-
-  private var subtitle: String {
-    guard let count = discovery.recommendations.trackCount(for: track), count > 0 else { return track.artist }
-    let amount = count == 1 ? "1 song in your library" : "\(count) songs in your library"
-    return [track.artist, amount].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 }

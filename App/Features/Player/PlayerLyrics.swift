@@ -94,7 +94,7 @@ struct PlayerLyricLines: View {
             following = true
             center(active, in: proxy)
           }
-          .font(.subheadline.weight(.semibold))
+          .font(AppType.control)
           .padding(.horizontal, AppSpacing.block).frame(minHeight: AppSize.target)
           .background(.regularMaterial, in: .capsule)
           .accessibilityLabel("Follow current line").accessibilityIdentifier("lyrics-follow")

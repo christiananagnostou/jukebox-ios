@@ -155,7 +155,7 @@ private struct PlaylistLabel<Cover: View>: View {
   }
   private var labels: some View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
-      Text(title).font(AppType.primary.weight(.semibold)).foregroundStyle(.primary)
+      Text(title).font(AppType.control).foregroundStyle(.primary)
       if layout == .grid || count != nil {
         Text(count ?? " ").font(AppType.secondary).foregroundStyle(.secondary)
       }

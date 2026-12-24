@@ -237,7 +237,9 @@ struct BrowserShell: View {
     .sheet(item: $shellSheet) { sheet in
       switch sheet {
       case .homeEditor(let owner):
-        if owner == browser.scope { HomeLayoutEditor(browser: browser, scope: owner) }
+        if owner == browser.scope {
+          SettingsDetailSheet { HomeLayoutEditor(browser: browser, scope: owner) }
+        }
       case .settings(let account):
         if store.active?.id == account.id {
           AccountSettings(store: store, browser: browser, account: account) {
@@ -259,13 +261,6 @@ struct BrowserShell: View {
       .overlay(alignment: .bottom) { MusicConfirmation(store: store) }
       .playlistActions(store: store)
       .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
-    }
-    .sheet(isPresented: $store.showQueue) {
-      NavigationStack { QueueScreen(store: store, standalone: true) }
-        .overlay(alignment: .bottom) { MusicConfirmation(store: store) }
-        .playlistActions(store: store)
-        .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
-        .presentationDragIndicator(.visible)
     }
     .alert(
       "Music couldn’t open",
@@ -397,7 +392,7 @@ struct BrowserShell: View {
       }
     }
     .overlay(alignment: .bottom) {
-      if mode == .music, page == tab, !store.showPlayer, !store.showQueue {
+      if mode == .music, page == tab, !store.showPlayer {
         MusicConfirmation(store: store)
       }
     }

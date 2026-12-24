@@ -25,18 +25,18 @@ struct CatalogItemMetrics {
       ceil(UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).lineHeight)
     }
     let title = line(.subheadline)
-    let support = line(.caption2)
+    let subtitle = line(.caption1)
     minimumWidth = typeSize.isAccessibilitySize ? 188 : 104
-    rowHeight = max(category.listRowHeight, title + AppSpacing.detail + support + AppSpacing.detail)
+    rowHeight = max(category.listRowHeight, title + AppSpacing.detail + subtitle + AppSpacing.detail)
     cardDetails = switch category {
     case .artists: AppSpacing.compact + title
     case .albums:
       AppSpacing.compact
         + max(
-          title + AppSpacing.detail + line(.caption1),
+          title + AppSpacing.detail + subtitle,
           UIFontMetrics(forTextStyle: .subheadline).scaledValue(
             for: AlbumCardLabels.minimumHeight, compatibleWith: traits))
-    case .songs: AppSpacing.compact + title + AppSpacing.detail + support + AppSpacing.compact + max(AppSize.target, support)
+    case .songs: AppSpacing.compact + title + AppSpacing.detail + subtitle + AppSpacing.compact + max(AppSize.target, subtitle)
     }
   }
 }
@@ -47,7 +47,7 @@ struct CatalogArtistName: View {
 
   var body: some View {
     MusicOverflowText(text: title, context: context)
-      .font(AppType.primary.weight(.medium)).foregroundStyle(.primary)
+      .font(AppType.control).foregroundStyle(.primary)
   }
 }
 
@@ -223,9 +223,8 @@ struct MusicDetailHeader<Identity: View>: View {
 
 struct MusicHeroTitle: View {
   let text: String
-  @ScaledMetric(relativeTo: .title3) private var size = 22.0
   var body: some View {
-    Text(text).font(.system(size: size, weight: .semibold))
+    Text(text).font(AppType.identity)
       .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
   }
 }
@@ -256,7 +255,7 @@ struct CatalogArtistRow: View {
         CatalogCover(store: store, item: artist, origin: origin).catalogRowArtwork(.artists)
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
           CatalogArtistName(title: artist.title, context: .artist(artist.id))
-          if let subtitle { Text(subtitle).font(AppType.support).foregroundStyle(.secondary) }
+          if let subtitle { Text(subtitle).font(AppType.secondary).foregroundStyle(.secondary) }
         }
         Spacer(minLength: 4)
       }.frame(minHeight: MusicCategory.artists.listRowHeight).contentShape(.rect)

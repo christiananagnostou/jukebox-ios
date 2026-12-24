@@ -1,6 +1,21 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Double feature — Play both, loading, pause, resume and retry") {
+    PairButtonPreview()
+  }
+  struct PairButtonPreview: View {
+    var body: some View {
+      VStack(alignment: .leading, spacing: AppSpacing.group) {
+        ForEach([AlbumPairState.ready, .loading, .playing, .paused, .failed(album: "Slow tide")], id: \.self) { state in
+          if let notice = state.notice { Text(notice).font(AppType.notice) }
+          PairButton(state: state) {}
+        }
+      }
+      .padding().background(.black).preferredColorScheme(.dark)
+    }
+  }
+
   #Preview("Album discovery — loading and controls") {
     VStack(spacing: AppSpacing.section) {
       DiscoveryHeroSkeleton(home: true)
@@ -49,16 +64,16 @@ struct DiscoveryHero: View {
               Button {
                 guard topic != active, discovery.isCurrent() else { return }
                 touched.toggle()
-                withAnimation(reduced ? nil : AppMotion.reveal) { selection.wrappedValue = topic }
+                withAnimation(reduced ? nil : AppMotion.selection) { selection.wrappedValue = topic }
               } label: {
                 Text(recommendations.label(for: topic))
                   .font(AppType.notice.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.9)
                   .foregroundStyle(topic == active ? Color.primary : AppColor.supporting)
                   .frame(maxWidth: .infinity, minHeight: AppSize.target - AppSpacing.group)
                   .background(topic == active ? AppColor.panel : Color.clear, in: .capsule)
-                  .frame(minHeight: AppSize.target).contentShape(.rect)
+                  .frame(minHeight: AppSize.target)
               }
-              .buttonStyle(.plain).accessibilityAddTraits(topic == active ? .isSelected : [])
+              .buttonStyle(SelectionButtonStyle()).accessibilityAddTraits(topic == active ? .isSelected : [])
               .accessibilityIdentifier("discovery-topic-" + topic.rawValue)
             }
           }
@@ -122,6 +137,21 @@ private struct BannerIntro<Artwork: View>: View {
   }
 }
 
+private struct FeatureHeading: View {
+  let feature: AlbumFeature?
+  var notice: String?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+      Text(notice ?? (feature?.artist == nil ? "Double feature" : "Artist spotlight"))
+        .textCase(notice == nil ? .uppercase : nil).font(AppType.secondary.bold())
+        .foregroundStyle(AppColor.supporting).lineLimit(notice == nil ? nil : 1)
+      Text(feature?.title ?? "After sunset").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+    }
+    .redacted(reason: feature == nil ? .placeholder : [])
+  }
+}
+
 private struct DiscoveryFeatureCard: View {
   let discovery: DiscoverySections
   let topic: DiscoveryTopic
@@ -130,8 +160,11 @@ private struct DiscoveryFeatureCard: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceTransparency) private var opaque
-  @State private var explaining = false
-  @State private var devices = false
+
+  private var playback: AlbumPairState {
+    guard feature.artist == nil else { return .ready }
+    return discovery.store.albumPairState(feature.albums, origin: discovery.origin)
+  }
 
   var body: some View {
     Group {
@@ -146,36 +179,6 @@ private struct DiscoveryFeatureCard: View {
     .environment(\.colorScheme, .dark)
     .background { colors }
     .clipShape(.rect(cornerRadius: AppRadius.feature))
-    .sheet(isPresented: $explaining) {
-      MusicInformationSheet(title: "Why these picks?", closeID: "discovery-why-close") {
-        Text(feature.reason)
-        if discovery.recommendations.canShuffle(topic) {
-          Text("New picks won’t change what’s playing or replace your queue.")
-            .font(AppType.primary).foregroundStyle(.secondary)
-        }
-        if let desktop = discovery.store.desktop {
-          Button {
-            if discovery.isCurrent() { devices = true }
-          } label: {
-            HStack(spacing: AppSpacing.group) {
-              Image(systemName: "laptopcomputer.and.iphone")
-              VStack(alignment: .leading, spacing: AppSpacing.detail) {
-                Text("Playback devices").font(AppType.control)
-                Text("Synced plays can help pick music from this library.")
-                  .font(AppType.notice).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-              }
-              Spacer(minLength: 0)
-              Image(systemName: "chevron.forward").font(AppType.secondary)
-            }
-            .padding(AppSpacing.group).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
-          }
-          .buttonStyle(.plain).accessibilityIdentifier("discovery-devices")
-          .sheet(isPresented: $devices) {
-            DesktopConnectionView(desktop: desktop, store: discovery.store, context: .listening)
-          }
-        }
-      }.presentationDetents([.medium, .large])
-    }
   }
 
   private var colors: some View {
@@ -199,16 +202,17 @@ private struct DiscoveryFeatureCard: View {
   private func banner(_ show: @escaping (DiscoveryAnchor) -> Void) -> some View {
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) :
       AnyLayout(ZStackLayout(alignment: .bottomLeading))
+    let caption = playback.notice ?? feature.caption
     return layout {
       Button {
         if discovery.isCurrent() { show(.top) }
       } label: {
-        BannerIntro(title: feature.title, caption: feature.caption) {
+        BannerIntro(title: feature.title, caption: caption) {
           FeatureArtwork(discovery: discovery, feature: feature)
         }
       }
       .buttonStyle(.plain).accessibilityLabel("For you")
-      .accessibilityValue(feature.title + ", " + feature.caption)
+      .accessibilityValue(feature.title + ", " + caption)
       .accessibilityIdentifier("music-discovery")
       primaryAction
     }
@@ -216,21 +220,7 @@ private struct DiscoveryFeatureCard: View {
 
   private var detail: some View {
     VStack(alignment: .leading, spacing: AppSpacing.group) {
-      HStack(spacing: AppSpacing.compact) {
-        VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          Text(feature.artist == nil ? "Double feature" : "Artist spotlight")
-            .textCase(.uppercase).font(AppType.secondary.bold()).foregroundStyle(AppColor.supporting)
-          Text(feature.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-        }
-        Spacer(minLength: 0)
-        Button { explaining = true } label: {
-          Image(systemName: "info.circle").font(.title3)
-            .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
-        }
-        .buttonStyle(.plain).accessibilityLabel("Why these picks?")
-        .accessibilityIdentifier("discovery-why")
-      }
-      Text(feature.subtitle).font(AppType.primary).foregroundStyle(AppColor.supporting)
+      FeatureHeading(feature: feature, notice: playback.notice)
       DiscoveryCovers(discovery: discovery, albums: feature.albums, featured: true)
       ViewThatFits(in: .horizontal) {
         HStack(spacing: AppSpacing.compact) { controls }.fixedSize(horizontal: true, vertical: false)
@@ -252,6 +242,7 @@ private struct DiscoveryFeatureCard: View {
           .overlay { Capsule().strokeBorder(.white.opacity(0.28)) }
       }
       .buttonStyle(.plain)
+      .accessibilityHint("Shows two different albums without changing playback.")
       .accessibilityIdentifier(feature.artist == nil ? "discovery-new-pair" : "discovery-next-artist")
     }
   }
@@ -266,23 +257,57 @@ private struct DiscoveryFeatureCard: View {
       .buttonStyle(.plain).accessibilityIdentifier("discovery-view-artist")
     } else {
       let origin = discovery.origin
-      let state = discovery.store.albumPairState(feature.albums, origin: origin)
-      let name = state == .playing ? "Pause" : state == .paused ? "Resume" : state == .loading ? "Loading" : "Play both"
-      Button {
+      PairButton(state: playback) {
         if discovery.isCurrent() { discovery.store.toggleAlbumPair(feature.albums, origin: origin) }
-      } label: {
-        HStack(spacing: AppSpacing.compact) {
-          MusicTransportSymbol(name: state == .playing ? "pause.fill" : state == .loading ? "ellipsis" : "play.fill",
-            size: AppSpacing.group)
-          ZStack {
-            Text("Play both").hidden().accessibilityHidden(true)
-            Text(name).textSwap(name)
-          }
-        }.featureAction()
       }
-      .buttonStyle(.plain).disabled(origin == nil || state == .loading || discovery.store.outputBusy)
-      .accessibilityLabel(name).accessibilityIdentifier("discovery-play-both")
+      .disabled(origin == nil || playback == .loading || discovery.store.outputBusy)
     }
+  }
+}
+
+private extension AlbumPairState {
+  var notice: String? {
+    guard case .failed(let album) = self else { return nil }
+    return "Couldn’t load “\(album)”"
+  }
+
+  var actionTitle: String {
+    switch self {
+    case .ready, .loading: "Play both"
+    case .playing: "Pause"
+    case .paused: "Resume"
+    case .failed: "Try again"
+    }
+  }
+}
+
+private struct PairButton: View {
+  let state: AlbumPairState
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: AppSpacing.compact) {
+        Group {
+          if state == .loading {
+            ProgressView().controlSize(.mini).tint(.black)
+          } else {
+            Image(systemName: state == .playing ? "pause.fill" : "play.fill")
+              .font(AppType.secondary)
+          }
+        }
+        .frame(width: AppSpacing.block, height: AppSpacing.block)
+        ZStack {
+          Text("Play both").hidden()
+          Text("Try again").hidden()
+          Text(state.actionTitle)
+        }
+      }.featureAction()
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(state == .loading ? "Loading albums" : state.actionTitle)
+    .accessibilityHint(state.notice ?? "")
+    .accessibilityIdentifier("discovery-play-both")
   }
 }
 
@@ -354,7 +379,7 @@ struct DiscoveryHeroSkeleton: View {
         .padding(AppSpacing.block).hidden().overlay { Skeleton(radius: AppRadius.feature) }
       } else {
         VStack(alignment: .leading, spacing: AppSpacing.group) {
-          LoadingText(label: "Loading recommendations", lines: 4)
+          FeatureHeading(feature: nil)
           DiscoveryGrid(total: 2) {
             AlbumCardSkeleton()
             AlbumCardSkeleton()

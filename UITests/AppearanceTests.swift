@@ -171,7 +171,7 @@ extension JukeboxUITests {
       app.buttons["Connection details"].tap()
       XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 5))
       capture("connection-shared-surface", app: app)
-      app.buttons["Done"].tap()
+      returnToSettings(in: app)
       app.terminate()
       app.launchArguments = ["--connect"]
       app.launch()
@@ -378,8 +378,7 @@ extension JukeboxUITests {
     let toggle = app.buttons["player-toggle"]
     if toggle.label == "Pause" { toggle.tap() }
     let title = currentPlayerTitle(app)
-    openFullQueue(app)
-    let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
+    let list = openFullQueue(app)
     let current = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     XCTAssertTrue(current.waitForExistence(timeout: 3))
     XCTAssertEqual(current.value as? String, "Paused")
@@ -387,7 +386,8 @@ extension JukeboxUITests {
     XCTAssertTrue(app.frame.contains(current.frame))
     XCTAssertGreaterThanOrEqual(current.frame.height, 44)
     capture("tablet-queue-dark-large", app: app)
-    app.navigationBars["Queue"].buttons.element(boundBy: 0).tap()
+    app.buttons["queue-history"].tap()
+    XCTAssertTrue(app.buttons["queue-history"].wait(for: \.isSelected, toEqual: false, timeout: 3))
     XCTAssertTrue(app.buttons["close-player"].waitForExistence(timeout: 3))
     XCTAssertEqual(toggle.label, "Play")
   }

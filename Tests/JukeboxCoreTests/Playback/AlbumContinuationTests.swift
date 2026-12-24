@@ -15,13 +15,18 @@ import XCTest
     return (store, driver, try XCTUnwrap(store.playbackOrigin(library: browser.authorizedLibrary)))
   }
 
+  private func timeline(_ store: PlayerStore, recommendations: AlbumRecommendations = .empty) -> AlbumTimeline? {
+    let origin = store.playbackOrigin(library: store.current?.libraryID)
+    return AlbumTimeline(store, boundary: store.albumBoundary(origin: origin, recommendations: recommendations))
+  }
+
   func testAlbumTimelineUsesOnlyCurrentRecordAndHonorsReportedDuration() async throws {
     let (store, driver, origin) = try await player()
     store.playItems(CatalogFixtures.tracks(first) + CatalogFixtures.tracks(second), startAt: 5, origin: origin)
     try await wait { store.playing }
     let current = try XCTUnwrap(store.current)
     driver.onEvent?(.timeline(current.id, duration: 21, seekableEnd: 21))
-    let album = try XCTUnwrap(AlbumTimeline(store))
+    let album = try XCTUnwrap(timeline(store))
     XCTAssertEqual(album.trackNumber, 2)
     XCTAssertEqual(album.offset, 18)
     XCTAssertEqual(Array(album.ticks), [18, 39, 57])
@@ -41,7 +46,7 @@ import XCTest
     let (store, driver, origin) = try await player()
     store.playItems(CatalogFixtures.tracks(first), origin: origin)
     try await wait { driver.prepared.count == 2 }
-    let album = try XCTUnwrap(AlbumTimeline(store))
+    let album = try XCTUnwrap(timeline(store))
     let entries = store.queue.entries
     store.pause()
     store.seekAlbum(43, in: album)
@@ -54,11 +59,11 @@ import XCTest
     try await wait { driver.prepared.count == 2 }
     XCTAssertEqual(driver.startedPositions, [0, 7])
     driver.allowsPreparedAdvance = true
-    store.seekAlbum(59, in: try XCTUnwrap(AlbumTimeline(store)))
+    store.seekAlbum(59, in: try XCTUnwrap(timeline(store)))
     try await wait { store.playing && driver.current == entries[3].id }
     XCTAssertEqual(driver.startedPositions, [0, 7, 5])
     XCTAssertEqual(store.queue.entries, entries)
-    store.seekAlbum(2, in: try XCTUnwrap(AlbumTimeline(store)))
+    store.seekAlbum(2, in: try XCTUnwrap(timeline(store)))
     try await wait { store.playing && driver.current == entries[0].id }
     XCTAssertEqual(driver.startedPositions.last, 2)
   }
@@ -67,9 +72,9 @@ import XCTest
     let (store, driver, origin) = try await player()
     store.playItems(CatalogFixtures.tracks(first), origin: origin)
     try await wait { driver.prepared.count == 2 }
-    let original = try XCTUnwrap(AlbumTimeline(store))
+    let original = try XCTUnwrap(timeline(store))
     store.enqueueSelection(PlaybackSelection(items: CatalogFixtures.tracks(second), origin: origin), next: false)
-    let edited = try XCTUnwrap(AlbumTimeline(store))
+    let edited = try XCTUnwrap(timeline(store))
     XCTAssertNotEqual(original.boundary.membership, edited.boundary.membership)
     store.seekAlbum(39, in: original)
     XCTAssertEqual(store.queueIndex, 0)
@@ -79,7 +84,7 @@ import XCTest
     XCTAssertEqual(driver.starts, 1)
     XCTAssertNil(driver.lastSeek)
     store.toggleShuffle()
-    XCTAssertNil(AlbumTimeline(store))
+    XCTAssertNil(timeline(store))
   }
 
   func testSongSleepRetiresNativeLookaheadAndOverridesRepeatOnce() async throws {
@@ -207,6 +212,50 @@ import XCTest
     XCTAssertEqual(store.albumPairState(pair, origin: origin), .ready)
   }
 
+  func testPlayBothAcceptsEveryAvailableSongInOrderWithoutPromotingFragmentsToFullAlbums() async throws {
+    let api = HeldCatalog()
+    let (store, driver, origin) = try await player(api)
+    let numbers = [1, 4, 8]
+    var partial = second
+    partial.trackCount = numbers.count
+    let tracks = zip(CatalogFixtures.tracks(partial), numbers).map { item, number in
+      MusicItem(id: item.id, title: item.title, artist: item.artist, album: item.album, duration: item.duration,
+        number: number, kind: "Audio", imageID: nil, imageTag: nil, albumID: partial.id)
+    }
+    let pair = [first, partial]
+    var detail = partial
+    detail.trackCount = nil
+    await api.holdDetails()
+    store.toggleAlbumPair(pair, origin: origin)
+    try await wait { await api.detailCalls == 1 }
+    await api.releaseDetail(1)
+    try await wait { await api.detailCalls == 2 }
+    await api.releaseDetail(2, page: MusicAlbumPage(album: detail, tracks: Array(tracks.prefix(2))))
+    try await wait { store.albumPairState(pair, origin: origin) == .failed(album: partial.title) }
+    XCTAssertTrue(store.queue.entries.isEmpty)
+    XCTAssertEqual(driver.starts, 0)
+    XCTAssertNil(store.error)
+
+    store.toggleAlbumPair(pair, origin: origin)
+    try await wait { await api.detailCalls == 3 }
+    await api.releaseDetail(3)
+    try await wait { await api.detailCalls == 4 }
+    await api.releaseDetail(4, page: MusicAlbumPage(album: detail, tracks: tracks))
+    try await wait { store.playing }
+    XCTAssertEqual(store.albumPairState(pair, origin: origin), .playing)
+    XCTAssertEqual(store.queue.entries.map(\.track.id), (CatalogFixtures.tracks(first) + tracks).map(\.id))
+    XCTAssertEqual(store.queue.entries.suffix(3).map(\.track.number), numbers)
+    XCTAssertEqual(driver.starts, 1)
+    XCTAssertNil(store.albumBoundary(origin: origin))
+    store.select(try XCTUnwrap(store.queue.entries.last?.id))
+    XCTAssertNil(store.albumBoundary(origin: origin))
+    let picks = AlbumRecommendations(
+      entries: pair.map { DiscoveryAlbum(item: $0) }, songs: tracks.map { DiscoverySong(item: $0) },
+      recent: [], lastPlayed: [:])
+    XCTAssertNil(picks.feature(.time))
+    XCTAssertEqual(Set(picks.standalone.map(\.id)), Set(tracks.map(\.id)))
+  }
+
   func testFailedSecondRecordOrLateResponseCannotOverwriteTheExistingSelection() async throws {
     let api = HeldCatalog()
     let (store, driver, origin) = try await player(api)
@@ -220,10 +269,11 @@ import XCTest
     await api.releaseDetail(1)
     try await wait { await api.detailCalls == 2 }
     await api.releaseDetail(2, error: .unavailable)
-    try await wait { store.albumPairState(pair, origin: origin) == .ready }
+    try await wait { store.albumPairState(pair, origin: origin) == .failed(album: second.title) }
     XCTAssertEqual(store.queue.entries, initial)
     XCTAssertTrue(store.playing)
-    XCTAssertNotNil(store.error)
+    XCTAssertNil(store.error)
+    XCTAssertEqual(store.albumPairState([second, first], origin: origin), .ready)
     store.toggleAlbumPair(pair, origin: origin)
     try await wait { await api.detailCalls == 3 }
     store.pause()
@@ -459,10 +509,10 @@ import XCTest
     let records = AlbumRecommendations(
       entries: [DiscoveryAlbum(item: first)], songs: [], recent: [], lastPlayed: [:])
     store.playItems(Array(songs.dropLast()), origin: origin)
-    XCTAssertNil(AlbumTimeline(store, recommendations: records))
+    XCTAssertNil(timeline(store, recommendations: records))
     store.playItems(songs, origin: origin)
     XCTAssertNotNil(store.albumBoundary(origin: origin))
-    XCTAssertNotNil(AlbumTimeline(store, recommendations: records))
+    XCTAssertNotNil(timeline(store, recommendations: records))
     store.setRepeatMode(.all)
     XCTAssertNil(store.albumBoundary(origin: origin))
     store.setRepeatMode(.off)

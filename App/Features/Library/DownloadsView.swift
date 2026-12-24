@@ -113,7 +113,8 @@ struct DownloadAction: View {
             Button("Download \(selection.items.count.formatted()) songs", action: download)
           }
         } else {
-          Button("Download \(kind.rawValue)", systemImage: "arrow.down.circle", action: download)
+          Button(kind == .song ? "Download for offline" : "Download \(kind.rawValue)",
+            systemImage: "arrow.down.circle", action: download)
             .accessibilityIdentifier("download-" + kind.rawValue)
         }
       }
@@ -218,7 +219,7 @@ struct DownloadsView: View {
             controls(group)
           }
           .swipeActions(allowsFullSwipe: false) {
-            removeAction(group).buttonStyle(.automatic)
+            removeAction(group).removalSwipeStyle()
           }
           .contextMenu {
             removeAction(group)
@@ -241,7 +242,7 @@ struct DownloadsView: View {
         .frame(width: 52, height: 52)
       }
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text(group.title).font(.body.weight(.medium)).lineLimit(2)
+        Text(group.title).font(AppType.section).lineLimit(2)
         DownloadStatus(
           activity: downloads.activity[group.id], saved: downloads.completed[group.id, default: 0],
           total: group.tracks.count, subtitle: subtitle(group), detailed: true
@@ -349,7 +350,7 @@ private struct DownloadTracksView: View {
         activity: saved == 12 ? .ready : paused ? .paused : .downloading,
         saved: saved, total: 12, subtitle: "12 songs", detailed: true)
       Stepper("Songs", value: $saved, in: 0...12)
-      Toggle("Paused", isOn: $paused)
+      Toggle("Paused", isOn: $paused).tint(AppColor.switchOn)
     }.padding()
   }
 

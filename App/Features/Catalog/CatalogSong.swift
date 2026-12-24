@@ -78,6 +78,7 @@ private struct AlbumTrackLabel: View {
   let track: MusicItem?
   var subtitle: String?
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .caption) private var numberWidth: CGFloat = 24
 
   var body: some View {
     let number = track?.number ?? 1
@@ -86,8 +87,8 @@ private struct AlbumTrackLabel: View {
       .accessibilityIdentifier("album-track-duration-" + id)
     HStack(spacing: AppSpacing.group) {
       Text(number > 0 ? String(number) : "—")
-        .font(AppType.support.monospacedDigit()).foregroundStyle(.secondary)
-        .frame(width: 24).accessibilityIdentifier("album-track-number-" + id)
+        .font(AppType.secondary.monospacedDigit()).foregroundStyle(.secondary)
+        .frame(width: numberWidth).accessibilityIdentifier("album-track-number-" + id)
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         MusicIdentityLabel(
           title: track?.title ?? "Track title", subtitle: subtitle ?? track?.artist ?? "Artist",
@@ -105,6 +106,29 @@ struct AlbumTrackSkeleton: View {
     AlbumTrackLabel(track: nil)
       .padding(.trailing, AppSize.target + AppSpacing.group)
       .redacted(reason: .placeholder).accessibilityHidden(true)
+  }
+}
+
+struct SongArtistMenu: View {
+  let artists: [MusicCredit]
+  let visit: (MusicItem) -> Void
+
+  var body: some View {
+    if artists.count > 1 {
+      Menu("Artists", systemImage: "person.2") { actions }
+    } else {
+      actions
+    }
+  }
+
+  var actions: some View {
+    ForEach(artists) { credit in
+      Button {
+        visit(credit.item)
+      } label: {
+        Label { Text(credit.name).lineLimit(1) } icon: { Image(systemName: "person") }
+      }
+    }
   }
 }
 
@@ -150,11 +174,10 @@ struct CatalogSongActions: View {
           perform { song.find(track.album, .albums) }
         }
       }
-      ForEach(track.artistCredits ?? []) { credit in
-        Button("Artist: \(credit.name)") { perform { song.open(credit.item) } }
-      }
-      if track.artistCredits?.isEmpty != false {
-        Button("Find artist") { perform { song.find(track.artist, .artists) } }
+      if let artists = track.artistCredits, !artists.isEmpty {
+        SongArtistMenu(artists: artists) { artist in perform { song.open(artist) } }
+      } else {
+        Button("Find artist", systemImage: "person") { perform { song.find(track.artist, .artists) } }
       }
     } label: {
       Image(systemName: "ellipsis").frame(width: AppSize.target, height: AppSize.target)

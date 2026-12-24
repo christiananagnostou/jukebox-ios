@@ -36,7 +36,7 @@ struct LoginScreen: View {
         Text("Your music and account live on your Jellyfin server. Enter its address to connect.")
           .foregroundStyle(.secondary)
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
-          Text("Server address").font(.subheadline.weight(.semibold))
+          Text("Server address").font(AppType.control)
           HStack(spacing: AppSpacing.detail) {
             TextField("Server address", text: $address, prompt: Text("https://music.example.org"))
               .textContentType(.URL).keyboardType(.URL).autocorrectionDisabled()
@@ -107,7 +107,9 @@ struct LoginScreen: View {
         }
       }
     }
-    .sheet(item: $selectedConnection) { ConnectionDetails(store: store, connection: $0) }
+    .sheet(item: $selectedConnection) { saved in
+      SettingsDetailSheet { ConnectionDetails(store: store, connection: saved) }
+    }
   }
 
   private func beginCheck() {
@@ -172,6 +174,8 @@ struct ConnectionDetails: View {
   @State private var confirmingRemoval = false
   @State private var actionError: String?
   @State private var reportNotice: String?
+  private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+  private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
   private var isCurrent: Bool { store.active?.id == connection.id }
   private var removeTitle: LocalizedStringKey {
     UIDevice.current.userInterfaceIdiom == .pad
@@ -187,196 +191,169 @@ struct ConnectionDetails: View {
     @Environment(\.scenePhase) private var capturePhase
   #endif
   var body: some View {
-    NavigationStack {
-      Form {
-        Section {
-          HStack(spacing: AppSpacing.group) {
-            Text(String(connection.username.prefix(1)).uppercased())
-              .font(.title.weight(.medium)).foregroundStyle(AppColor.tint)
-              .frame(width: 56, height: 56).background(AppColor.tint.opacity(0.14), in: .circle)
-              .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: AppSpacing.detail) {
-              Text(verbatim: connection.username).font(.title3.bold())
-                .accessibilityIdentifier("connection-username")
-              Text(isCurrent ? "Current account" : "Saved on this device")
-                .font(AppType.primary).foregroundStyle(.secondary)
-            }
-          }
-          if let library = selectedMusicLibrary {
-            LabeledContent("Music library") { Text(verbatim: library.title) }
+    Form {
+      Section {
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text(verbatim: connection.username).font(AppType.identity)
+            .accessibilityIdentifier("connection-username")
+          Text(isCurrent ? "Current account" : "Saved on this device")
+            .font(AppType.notice).foregroundStyle(.secondary)
+        }
+        if let info = serverInfo ?? connection.serverInfo {
+          LabeledContent(info.name ?? "Jellyfin") {
+            Text(verbatim: info.version).monospacedDigit()
           }
         }
-        Section {
-          let info = serverInfo ?? connection.serverInfo
-          HStack(alignment: .firstTextBaseline, spacing: AppSpacing.group) {
-            Label(info?.name ?? "Jellyfin", systemImage: "server.rack").font(AppType.section)
-            Spacer()
-            if let info { Text(verbatim: info.version).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
-          }
-          VStack(alignment: .leading, spacing: AppSpacing.compact) {
-            let secure = connection.server.url.scheme == "https"
-            Label(secure ? "HTTPS" : "HTTP", systemImage: secure ? "lock.fill" : "exclamationmark.triangle")
-              .font(.caption.weight(.semibold)).foregroundStyle(secure ? AppColor.tint : Color.orange)
-            Text(verbatim: connection.server.url.absoluteString).font(.subheadline.monospaced())
-              .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-              .accessibilityIdentifier("connection-server-address")
-          }
-          Button("Copy server address", systemImage: "doc.on.doc") {
+        HStack(spacing: AppSpacing.compact) {
+          Text(verbatim: connection.server.url.absoluteString)
+            .environment(\.layoutDirection, .leftToRight)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("connection-server-address")
+          Spacer(minLength: 0)
+          Button {
             UIPasteboard.general.string = connection.server.url.absoluteString
-          }
-        } header: {
-          Text("Server")
-        } footer: {
-          if !connection.server.supportsCredentials {
-            Text("This saved address uses HTTP. Use your server’s HTTPS address to sign in.")
-          } else if serverInfo == nil, connection.serverInfo != nil {
-            Text("Server information from the last sign-in.")
-          }
+          } label: {
+            MusicUtilityLabel(title: "Copy server address", symbol: "doc.on.doc")
+          }.buttonStyle(.borderless)
         }
-        if !isCurrent {
-          Section {
-            if connection.server.supportsCredentials {
-              Button("Switch to this account", systemImage: "arrow.triangle.2.circlepath") {
-                Task {
-                  actionError = nil
-                  await store.activate(connection)
-                  if isCurrent || !store.connections.contains(where: { $0.id == connection.id }) {
-                    dismiss()
-                  } else if let error = store.error {
-                    actionError = error
-                    store.dismissError()
-                  }
+        if let library = selectedMusicLibrary {
+          LabeledContent("Music library") { Text(verbatim: library.title) }
+        }
+      } footer: {
+        if !connection.server.supportsCredentials {
+          Text("This saved address uses HTTP. Use your server’s HTTPS address to sign in.")
+        } else if serverInfo == nil, connection.serverInfo != nil {
+          Text("Server information from the last sign-in.")
+        }
+      }
+      if !isCurrent {
+        Section {
+          if connection.server.supportsCredentials {
+            Button("Switch to this account", systemImage: "arrow.triangle.2.circlepath") {
+              Task {
+                actionError = nil
+                await store.activate(connection)
+                if isCurrent || !store.connections.contains(where: { $0.id == connection.id }) {
+                  dismiss()
+                } else if let error = store.error {
+                  actionError = error
+                  store.dismissError()
                 }
               }
             }
-            Button(role: .destructive) {
-              confirmingRemoval = true
-            } label: {
-              Label(removeTitle, systemImage: "trash")
-            }
-            .accessibilityIdentifier("remove-saved-connection")
-            if let actionError {
-              Text(actionError).font(AppType.notice).foregroundStyle(.secondary)
-                .accessibilityIdentifier("connection-action-error")
-            }
-          }.disabled(store.busy || store.pendingSignOut != nil)
-        }
-        Section("About") {
-          LabeledContent("Jukebox version") {
-            Text(
-              verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
-                as? String ?? "—")
           }
-          LabeledContent("Build") {
-            Text(
-              verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-                ?? "—"
-            )
+          Button(role: .destructive) {
+            confirmingRemoval = true
+          } label: {
+            Label(removeTitle, systemImage: "trash")
+          }
+          .accessibilityIdentifier("remove-saved-connection")
+          if let actionError {
+            Text(actionError).font(AppType.notice).foregroundStyle(.secondary)
+              .accessibilityIdentifier("connection-action-error")
+          }
+        }.disabled(store.busy || store.pendingSignOut != nil)
+      }
+      Section("About") {
+        LabeledContent("Jukebox") {
+          Text(verbatim: "\(version) (\(build))").monospacedDigit()
             .accessibilityIdentifier("app-build-marker")
-          }
-          DisclosureGroup("Jellyfin user ID") {
-            Text(verbatim: connection.userID).font(.footnote.monospaced()).textSelection(.enabled)
+        }
+        DisclosureGroup("Jellyfin user ID") {
+          Text(verbatim: connection.userID).font(AppType.notice.monospaced()).textSelection(.enabled)
+        }
+      }
+      if isCurrent {
+        Section {
+          Button("Copy playback report", systemImage: "doc.on.doc") {
+            guard let report = store.playbackReport(for: connection.id, build: Int(build) ?? 0)
+            else {
+              reportNotice = "Play a song on this device first."
+              return
+            }
+            UIPasteboard.general.setItems(
+              [[UTType.utf8PlainText.identifier: report]],
+              options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+            reportNotice = "Copied for 10 minutes on this device."
+          }.accessibilityIdentifier("copy-playback-report")
+        } header: {
+          Text("Playback")
+        } footer: {
+          Text(reportNotice ?? "Recent timing and errors, without song names or account details.")
+        }
+        if let failure = store.lastPlaybackFailure {
+          Section("Latest playback failure") {
+            Text(failure.detail.step.rawValue)
+            PlaybackFailureCopyButton(
+              store: store, failureID: failure.id,
+              accessibilityID: "copy-latest-playback-diagnostics"
+            )
           }
         }
+      }
+      #if DEBUG
         if isCurrent {
           Section {
-            Button("Copy playback report", systemImage: "doc.on.doc") {
-              let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-              guard let report = store.playbackReport(for: connection.id, build: Int(build ?? "") ?? 0)
-              else {
-                reportNotice = "Play a song on this device first."
-                return
-              }
-              UIPasteboard.general.setItems(
-                [[UTType.utf8PlainText.identifier: report]],
-                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
-              reportNotice = "Copied for 10 minutes on this device."
-            }.accessibilityIdentifier("copy-playback-report")
-          } header: {
-            Text("Playback")
-          } footer: {
-            Text(reportNotice ?? "Recent timing and errors, without song names or account details.")
-          }
-          if let failure = store.lastPlaybackFailure {
-            Section("Latest playback failure") {
-              Text(failure.detail.step.rawValue)
-              PlaybackFailureCopyButton(
-                store: store, failureID: failure.id,
-                accessibilityID: "copy-latest-playback-diagnostics"
-              )
-            }
-          }
-        }
-        #if DEBUG
-          if store.active?.id == connection.id {
-            Section {
-              Text("State: " + captureState.rawValue).accessibilityIdentifier("transport-state")
-              Button("Start capture") {
-                TransportCapture.shared.start(policyBits: TransportCapture.bundledPolicyBits())
-                captureState = .recording
-                captureNotice = ""
-              }.accessibilityIdentifier("transport-start")
-              Button("Copy request capture") {
-                let capture = TransportCapture.shared
-                if let snapshot = capture.export() {
-                  capture.withCurrentExport(snapshot) {
-                    UIPasteboard.general.string = snapshot.text
-                    captureNotice = "Copied numeric diagnostics."
-                  }
+            Text("State: " + captureState.rawValue).accessibilityIdentifier("transport-state")
+            Button("Start capture") {
+              TransportCapture.shared.start(policyBits: TransportCapture.bundledPolicyBits())
+              captureState = .recording
+              captureNotice = ""
+            }.accessibilityIdentifier("transport-start")
+            Button("Copy request capture") {
+              let capture = TransportCapture.shared
+              if let snapshot = capture.export() {
+                capture.withCurrentExport(snapshot) {
+                  UIPasteboard.general.string = snapshot.text
+                  captureNotice = "Copied numeric diagnostics."
                 }
-                captureState = capture.currentState()
-              }.disabled(captureState == .idle || captureState == .expired)
-                .accessibilityIdentifier("transport-copy")
-              Button("Stop and Clear", role: .destructive) {
-                TransportCapture.shared.clear()
-                captureState = .idle
-                captureNotice = "Capture cleared."
-              }.accessibilityIdentifier("transport-clear")
-              if !captureNotice.isEmpty { Text(captureNotice) }
-            } header: {
-              Text("Debug track preparation capture")
-            } footer: {
-              Text(
-                "Start, reproduce a track start or switch, then return here and Copy before Stop and Clear. Captures current/successor preparation only, not general browsing or sign-in. Memory only: up to 32 completed requests and 90 seconds. No addresses, accounts, music identities, credentials or response contents. Starting makes no request. Account or Music-library changes clear the capture; expiry discards it."
-              )
-            }
-            .onAppear { captureState = TransportCapture.shared.currentState() }
-            .onChange(of: capturePhase) { _, phase in
-              if phase == .active { captureState = TransportCapture.shared.currentState() }
-            }
-          }
-        #endif
-      }.modifier(MusicFormSurface())
-        .navigationTitle("Connection details")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: connection.id) {
-          guard isCurrent, !store.isFixture else { return }
-          serverInfo = try? await store.serverInfo(for: connection)
-        }
-        .alert("Remove this saved connection?", isPresented: $confirmingRemoval) {
-          Button("Remove", role: .destructive) {
-            Task {
-              do {
-                try await store.removeSavedConnection(connection)
-                dismiss()
-              } catch {
-                actionError =
-                  "Some saved data couldn’t be removed. Try removing this connection again."
               }
+              captureState = capture.currentState()
+            }.disabled(captureState == .idle || captureState == .expired)
+              .accessibilityIdentifier("transport-copy")
+            Button("Stop and Clear", role: .destructive) {
+              TransportCapture.shared.clear()
+              captureState = .idle
+              captureNotice = "Capture cleared."
+            }.accessibilityIdentifier("transport-clear")
+            if !captureNotice.isEmpty { Text(captureNotice) }
+          } header: {
+            Text("Debug track preparation capture")
+          } footer: {
+            Text(
+              "Start, reproduce a track start or switch, then return here and Copy before Stop and Clear. Captures current/successor preparation only, not general browsing or sign-in. Memory only: up to 32 completed requests and 90 seconds. No addresses, accounts, music identities, credentials or response contents. Starting makes no request. Account or Music-library changes clear the capture; expiry discards it."
+            )
+          }
+          .onAppear { captureState = TransportCapture.shared.currentState() }
+          .onChange(of: capturePhase) { _, phase in
+            if phase == .active { captureState = TransportCapture.shared.currentState() }
+          }
+        }
+      #endif
+    }.modifier(MusicFormSurface())
+      .navigationTitle("Connection details")
+      .navigationBarTitleDisplayMode(.inline)
+      .task(id: connection.id) {
+        guard isCurrent, !store.isFixture else { return }
+        serverInfo = try? await store.serverInfo(for: connection)
+      }
+      .alert("Remove this saved connection?", isPresented: $confirmingRemoval) {
+        Button("Remove", role: .destructive) {
+          Task {
+            do {
+              try await store.removeSavedConnection(connection)
+              dismiss()
+            } catch {
+              actionError =
+                "Some saved data couldn’t be removed. Try removing this connection again."
             }
           }
-          Button("Cancel", role: .cancel) {}
-        } message: {
-          Text(
-            "This removes the saved sign-in, downloads, queue, and preferences for \(connection.username) at \(connection.server.url.absoluteString) from this device. Your Jellyfin account and music stay on the server."
-          )
         }
-        .toolbar {
-          ToolbarItem(placement: .confirmationAction) {
-            Button("Done", systemImage: "checkmark") { dismiss() }.labelStyle(.iconOnly)
-          }
-        }
-    }
-    .presentationDragIndicator(.visible)
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text(
+          "This removes the saved sign-in, downloads, queue, and preferences for \(connection.username) at \(connection.server.url.absoluteString) from this device. Your Jellyfin account and music stay on the server."
+        )
+      }
   }
 }

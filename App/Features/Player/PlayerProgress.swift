@@ -21,7 +21,7 @@ extension PlayerPhase {
 struct PlayerProgress: View {
   let store: PlayerStore
   let occurrence: UUID
-  let recommendations: AlbumRecommendations
+  let boundary: AlbumBoundary?
   let isCurrent: () -> Bool
   @State private var albumID: UUID?
 
@@ -31,7 +31,7 @@ struct PlayerProgress: View {
   }
 
   var body: some View {
-    let album = AlbumTimeline(store, recommendations: recommendations)
+    let album = AlbumTimeline(store, boundary: boundary)
     PlayerSlider(store: store, occurrence: occurrence, isCurrent: isCurrent, album: album, albumID: $albumID)
       .id(Scope(revision: store.outputRevision, membership: album?.boundary.membership))
       .onChange(of: album?.boundary.id) { albumID = nil }
@@ -45,7 +45,6 @@ private struct PlayerSlider: View {
   let album: AlbumTimeline?
   @Binding var albumID: UUID?
   @State private var scrub = PlaybackScrub()
-  @Environment(\.layoutDirection) private var direction
 
   private var timeline: AlbumTimeline? { album?.boundary.id == albumID ? album : nil }
   private var position: Double { (timeline?.offset ?? 0) + store.outputPosition }
@@ -63,28 +62,19 @@ private struct PlayerSlider: View {
     let elapsed = musicClockText(value)
     let label = timeline == nil ? "Playback position" : "Album position"
     return VStack(spacing: 0) {
-      Slider(
-        value: Binding(
-          get: { displayedPosition },
-          set: { position in
-            guard isCurrent(), !store.outputBusy else { return }
-            if let target = scrub.change(to: position) { seek(target) }
-          }), in: 0...limit, onEditingChanged: editingChanged
-      )
-      .overlay {
-        if let timeline { albumDividers(timeline, position: value) }
-      }
-      .disabled(store.outputBusy)
-      .tint(AppColor.tint)
-      .accessibilityLabel(label)
-      .accessibilityValue(duration.map { elapsed + " of " + $0 } ?? elapsed)
-      .accessibilityAdjustableAction { direction in
-        switch direction {
-        case .increment: seek(position + 10)
-        case .decrement: seek(position - 10)
-        @unknown default: break
+      slider
+        .frame(minHeight: AppSize.target)
+        .disabled(store.outputBusy)
+        .tint(AppColor.tint)
+        .accessibilityLabel(label)
+        .accessibilityValue(duration.map { elapsed + " of " + $0 } ?? elapsed)
+        .accessibilityAdjustableAction { direction in
+          switch direction {
+          case .increment: seek(position + 10)
+          case .decrement: seek(position - 10)
+          @unknown default: break
+          }
         }
-      }
       HStack {
         Text(elapsed).accessibilityIdentifier("player-elapsed")
         Spacer(minLength: 4)
@@ -105,22 +95,20 @@ private struct PlayerSlider: View {
     }
   }
 
-  private func albumDividers(_ album: AlbumTimeline, position: Double) -> some View {
-    Canvas { context, size in
-      let scale = size.width / album.duration
-      let thumb = position * scale
-      var last = 0.0
-      var cuts = Path()
-      for time in album.ticks {
-        let x = time * scale
-        guard x - last > 6, size.width - x > 6, abs(x - thumb) > AppSize.target / 2 else { continue }
-        let center = direction == .leftToRight ? x : size.width - x
-        cuts.addRect(CGRect(x: center - 1.5, y: 0, width: 3, height: size.height))
-        last = x
-      }
-      context.fill(cuts, with: .color(AppColor.canvas))
+  @ViewBuilder private var slider: some View {
+    let value = Binding(
+      get: { displayedPosition },
+      set: { position in
+        guard isCurrent(), !store.outputBusy else { return }
+        if let target = scrub.change(to: position) { seek(target) }
+      })
+    if let timeline {
+      PlaybackSlider(
+        value: value, limit: timeline.duration, ticks: timeline.ticks,
+        onCancel: { scrub = PlaybackScrub() }, onEditingChanged: editingChanged)
+    } else {
+      Slider(value: value, in: 0...limit, onEditingChanged: editingChanged)
     }
-    .frame(height: 6).allowsHitTesting(false).accessibilityHidden(true)
   }
 
   private var durationLabel: String {
@@ -174,6 +162,98 @@ private struct PlayerSlider: View {
     }
   }
 }
+
+private struct PlaybackSlider: UIViewRepresentable {
+  @Binding var value: Double
+  let limit: Double
+  let ticks: ArraySlice<Double>
+  var onCancel: () -> Void = {}
+  let onEditingChanged: (Bool) -> Void
+
+  func makeUIView(context: Context) -> Control {
+    let slider = Control()
+    slider.minimumTrackTintColor = UIColor(AppColor.tint)
+    slider.markers.fillColor = UIColor.systemGray.cgColor
+    slider.markers.zPosition = 1
+    slider.layer.addSublayer(slider.markers)
+    slider.addTarget(slider, action: #selector(Control.begin), for: .touchDown)
+    slider.addTarget(slider, action: #selector(Control.change), for: .valueChanged)
+    slider.addTarget(slider, action: #selector(Control.end), for: [.touchUpInside, .touchUpOutside])
+    slider.addTarget(slider, action: #selector(Control.cancel), for: .touchCancel)
+    return slider
+  }
+
+  func updateUIView(_ slider: Control, context: Context) {
+    let direction: UISemanticContentAttribute = context.environment.layoutDirection == .rightToLeft
+      ? .forceRightToLeft : .forceLeftToRight
+    if slider.semanticContentAttribute != direction
+      || slider.input?.limit != limit || slider.input?.ticks != ticks {
+      slider.semanticContentAttribute = direction
+      slider.maximumValue = Float(limit)
+      slider.markers.path = nil
+      slider.setNeedsLayout()
+    }
+    slider.input = self
+    slider.isEnabled = context.environment.isEnabled
+    if !slider.isTracking, slider.value != Float(value) { slider.value = Float(value) }
+  }
+
+  final class Control: UISlider {
+    var input: PlaybackSlider?
+    let markers = CAShapeLayer()
+
+    @objc func begin() { input?.onEditingChanged(true) }
+    @objc func change() { input?.value = Double(value) }
+    @objc func end() { input?.onEditingChanged(false) }
+    @objc func cancel() { input?.onCancel() }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard let input, markers.path == nil || markers.frame != bounds else { return }
+      markers.frame = bounds
+      let track = trackRect(forBounds: bounds)
+      func center(_ time: Float) -> CGFloat {
+        thumbRect(forBounds: bounds, trackRect: track, value: time).midX
+      }
+      let start = center(minimumValue)
+      let end = center(maximumValue)
+      let mirror = (effectiveUserInterfaceLayoutDirection == .rightToLeft) != (start > end)
+      var last = start
+      let path = CGMutablePath()
+      for time in input.ticks {
+        let x = center(Float(time))
+        guard abs(x - last) > 6, abs(end - x) > 6 else { continue }
+        let marker = mirror ? start + end - x : x
+        path.addRect(CGRect(x: marker - 1, y: track.midY - 3, width: 2, height: 6))
+        last = x
+      }
+      markers.path = path
+    }
+  }
+}
+
+#if DEBUG
+  struct AlbumBoundaryPreview: View {
+    @State private var position = 90.0
+
+    var body: some View {
+      VStack(spacing: AppSpacing.block) {
+        ForEach([10.0, 50.0, 90.0], id: \.self) { time in
+          PlaybackSlider(value: .constant(time), limit: 100, ticks: [10, 50, 90], onEditingChanged: { _ in })
+            .frame(minHeight: AppSize.target)
+        }
+        PlaybackSlider(value: $position, limit: 100, ticks: [25, 60, 90], onEditingChanged: { _ in })
+          .environment(\.layoutDirection, .rightToLeft)
+          .frame(minHeight: AppSize.target)
+      }
+      .tint(AppColor.tint).padding()
+    }
+  }
+
+  #Preview("Album scrubber — first, middle, last and RTL boundaries") {
+    AlbumBoundaryPreview()
+  }
+#endif
 
 struct OutputClock<Content: View>: View {
   let store: PlayerStore

@@ -149,7 +149,7 @@ struct AlbumCardLabels: View {
   @ScaledMetric(relativeTo: .subheadline) private var reservedHeight = AlbumCardLabels.minimumHeight
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
-      MusicOverflowText(text: title, context: context).font(AppType.primary.weight(.medium))
+      MusicOverflowText(text: title, context: context).font(AppType.control)
         .foregroundStyle(.primary)
       MusicOverflowText(text: artist, context: context).font(AppType.secondary)
         .foregroundStyle(.secondary)
@@ -167,7 +167,7 @@ struct MusicIdentityLabel: View {
       MusicOverflowText(text: title, context: context)
         .font(AppType.primary.weight(current ? .semibold : .regular))
         .foregroundStyle(.primary)
-      MusicOverflowText(text: subtitle, context: context).font(AppType.support).foregroundStyle(
+      MusicOverflowText(text: subtitle, context: context).font(AppType.secondary).foregroundStyle(
         .secondary)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -217,6 +217,7 @@ struct MusicDismissLabel: View {
 
 struct MediaSearchField: View {
   let title: String
+  var identifier = "global-search-field"
   @Binding var text: String
   let focused: FocusState<Bool>.Binding
   var isCurrent: () -> Bool = { true }
@@ -226,11 +227,11 @@ struct MediaSearchField: View {
     HStack(spacing: AppSpacing.compact) {
       Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
       TextField(title, text: $text)
-        .font(AppType.primary).frame(minHeight: AppSize.target)
+        .font(AppType.body).frame(minHeight: AppSize.target)
         .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
         .onSubmit { if isCurrent() { focused.wrappedValue = false } }.focused(focused)
         .textSwap(text.isEmpty)
-        .accessibilityIdentifier("global-search-field")
+        .accessibilityIdentifier(identifier)
       ZStack {
         if !text.isEmpty {
           Button {
@@ -270,13 +271,16 @@ struct MusicSearchSurface: ViewModifier {
 struct MusicChoiceLabel: View {
   let title: String
   let selected: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduced
+
   var body: some View {
-    Text(title).font(AppType.control).fontWeight(selected ? .semibold : .regular)
+    Text(title).font(AppType.control)
       .foregroundStyle(selected ? .primary : .secondary)
       .fixedSize(horizontal: true, vertical: false)
       .padding(.horizontal, AppSpacing.group).padding(.vertical, 6)
       .background(selected ? AppColor.quiet : .clear, in: .capsule)
-      .frame(minHeight: AppSize.target).contentShape(.rect)
+      .frame(minWidth: AppSize.target, minHeight: AppSize.target)
+      .animation(reduced ? nil : AppMotion.selection, value: selected)
   }
 }
 
@@ -413,7 +417,7 @@ struct MusicDurationLabel: View {
   var body: some View {
     let text = seconds > 0 ? musicTimeText(seconds) : nil
     Text(text ?? "—")
-      .font(AppType.support.monospacedDigit()).foregroundStyle(.secondary)
+      .font(AppType.secondary.monospacedDigit()).foregroundStyle(.secondary)
       .accessibilityLabel(text.map { "Duration: " + $0 } ?? "Duration unavailable")
   }
 }

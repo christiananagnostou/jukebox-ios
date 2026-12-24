@@ -2987,6 +2987,32 @@ extension CatalogTests {
     XCTAssertNil(content.favoriteValue)
     XCTAssertEqual(content.album.favorite, true, "Retired response cannot publish protected data")
   }
+  func testOriginalBitRateUsesTheScopedTrackReadWithoutAnotherRequest() async throws {
+    let roots: [String: Any] = [
+      "Items": [["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]]
+    ]
+    let track: [String: Any] = [
+      "Id": "song", "Type": "Audio",
+      "MediaStreams": [["Type": "Video", "BitRate": 4000000], ["Type": "Audio", "BitRate": 837200]],
+    ]
+    let http = CatalogHTTP([(200, roots), (200, ["Items": [track]]), (200, ["Items": [track]])])
+    let service = try client(http)
+    let browse = try await service.catalog(CatalogQuery(library: "music", category: .songs))
+    XCTAssertNil(browse.first?.details?.sourceBitRate)
+    let item = try await service.catalog(
+      CatalogQuery(library: "music", category: .songs, ids: ["song"], includeDetails: true))
+    let rate = try XCTUnwrap(item.first?.details?.sourceBitRate)
+    XCTAssertEqual(rate, 837200)
+    XCTAssertEqual(StreamQuality.original.menuTitle(originalBitRate: rate), "Original · 837 kbps")
+    XCTAssertEqual(StreamQuality.original.menuTitle(originalBitRate: nil), "Original")
+    XCTAssertEqual(StreamQuality.high.menuTitle(originalBitRate: rate), "High · 192 kbps")
+    XCTAssertEqual(StreamQuality.compact.menuTitle(originalBitRate: rate), "Data saver · 96 kbps")
+    let calls = await http.requests
+    XCTAssertEqual(calls.count, 3)
+    XCTAssertFalse(calls[1].url?.absoluteString.contains("MediaStreams") == true)
+    XCTAssertTrue(calls[2].url?.absoluteString.contains("MediaStreams") == true)
+  }
+
   func testTrackInformationIsLazyRootedAndDoesNotClaimOutputQuality() async throws {
     let roots: [String: Any] = [
       "Items": [
@@ -3661,6 +3687,32 @@ extension CatalogTests {
       XCTAssertEqual(requests.last?.url?.lastPathComponent, available ? "Lyrics" : "Items")
     }
   }
+  @MainActor func testLyricRetryKeepsPanelAvailableUntilJellyfinConfirmsAbsence() async throws {
+    let track = MusicItem.fixtureTracks[0]
+    let roots: [String: Any] = [
+      "Items": [["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]]
+    ]
+    let metadata: [String: Any] = ["Items": [["Id": track.id, "Type": "Audio", "HasLyrics": true]]]
+    let http = CatalogHTTP([
+      (200, roots), (200, metadata), (200, metadata), (500, [:]), (200, metadata), (404, [:]),
+    ])
+    let content = AlbumContent(album: track, library: "music", service: try client(http), isCurrent: { true })
+    await content.load()
+    await content.loadLyrics()
+    XCTAssertNotNil(content.lyricsError)
+    XCTAssertTrue(content.offersLyrics)
+    await http.holdNextLyrics()
+    let retry = Task { await content.loadLyrics() }
+    defer { Task { await http.releaseLyrics() } }
+    try await waitForDetail { await http.lyricsWaiting }
+    XCTAssertTrue(content.lyricsLoading)
+    XCTAssertTrue(content.offersLyrics)
+    await http.releaseLyrics()
+    await retry.value
+    XCTAssertNil(content.lyricsError)
+    XCTAssertFalse(content.offersLyrics)
+  }
+
   @MainActor func testHeldLyricsRejectRetiredOwnerBeforeMalformedPayloadDecode() async throws {
     let roots: [String: Any] = [
       "Items": [
@@ -3754,6 +3806,28 @@ extension CatalogTests {
     XCTAssertEqual(query?.first(where: { $0.name == "ParentId" })?.value, "music")
     XCTAssertFalse(requests.contains { $0.url?.lastPathComponent == "Lyrics" })
   }
+  @MainActor func testReopeningQueueLoadsArtistAlbumsWhileCancelledRequestDrains() async throws {
+    let http = CatalogHTTP([
+      (200, ["Items": [["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]]]),
+      (200, ["Items": [["Id": "new", "Name": "New", "Type": "MusicAlbum"]]]),
+    ])
+    let api = try client(http)
+    _ = try await api.musicLibraries(refresh: false)
+    var track = MusicItem.fixtureTracks[0]
+    track.artistCredits = [MusicCredit(id: "artist", name: "Invented")]
+    let content = AlbumContent(album: track, library: "music", service: api, isCurrent: { true })
+    await http.holdNextItems()
+    let first = Task { await content.loadRelatedAlbums() }
+    defer { Task { await http.releaseItems() } }
+    try await waitForDetail { await http.itemWaiting }
+    first.cancel()
+    await content.loadRelatedAlbums()
+    XCTAssertEqual(content.relatedAlbums.map(\.id), ["new"])
+    await http.releaseItems()
+    await first.value
+    XCTAssertEqual(content.relatedAlbums.map(\.id), ["new"])
+  }
+
   @MainActor func testRetiredPlayerShelfResponseCompletesWithoutPublishing() async throws {
     let roots: [String: Any] = [
       "Items": [

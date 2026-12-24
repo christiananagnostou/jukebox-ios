@@ -174,7 +174,7 @@ struct ListeningChart: View {
         AxisGridLine().foregroundStyle(AppColor.border)
         if let ms = value.as(Int.self) {
           AxisValueLabel {
-            Text(ms == 0 ? "0" : listeningDuration(ms)).font(AppType.support)
+            Text(ms == 0 ? "0" : listeningDuration(ms)).font(AppType.secondary)
           }
         }
       }
@@ -183,7 +183,7 @@ struct ListeningChart: View {
       AxisMarks { value in
         if let key = value.as(String.self), let index = Int(key),
           window.buckets.indices.contains(index), showsTick(index) {
-          AxisValueLabel { Text(window.tick(index)).font(AppType.support) }
+          AxisValueLabel { Text(window.tick(index)).font(AppType.secondary) }
         }
       }
     }

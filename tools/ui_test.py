@@ -77,6 +77,7 @@ NOW_PLAYING = (
     "testMiniPlayerParksOnEitherSideAndKeepsItsSong",
     "testMiniPlayerUpwardGestureAndSheetDismissal",
     "testPlayerSheetWidthAndInterruptedDrag",
+    "testPlayerCoverGesturesKeepThePausedTrack",
     "testAlbumPlayerQueue",
     "testQueueSwipeRemovalContrastAndUndo",
     "testQueueSearchShowsOneMatchAndReturnsToCurrentSong",

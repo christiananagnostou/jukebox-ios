@@ -96,6 +96,7 @@ VIEWERS = (
     "testPhotoPagingAndGamesFolderChoice",
     "testPhotoDashboardPinsFoldersAndOffersAnExplicitImport",
     "testPDFReaderFollowsPageNavigation",
+    "testBookProgressAtLargeTypeAfterImmediateBack",
     "testAudiobookPauseSkipAndResume",
 )
 

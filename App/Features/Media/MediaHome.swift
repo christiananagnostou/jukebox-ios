@@ -106,7 +106,9 @@ private struct MediaHomeShelf: View {
 
   private var title: String {
     switch shelf {
-    case .local: "Continue here"
+    case .local:
+      space.section == .books && feed.items.allSatisfy { $0.kind == .book }
+        ? "Continue reading" : "Continue here"
     case .resume: "In progress"
     case .newest: "Recently added"
     case .favorites: "Favorites"
@@ -182,10 +184,12 @@ private struct MediaHomeShelf: View {
         if !collage && !rest.isEmpty {
           CardShelf(snapsToCards: true) {
             ForEach(rest) { item in
-              MediaItemButton(item: item, space: space, source: feed, open: open) {
+              let place = space.localPlace(for: item)
+              let progress = item.kind == .book ? place?.bookProgress : nil
+              MediaItemButton(item: item, space: space, source: feed, open: open, bookProgress: progress) {
                 MediaTile(
                   item: item, space: space, layout: .grid, artwork: artwork,
-                  position: space.localPosition(for: item))
+                  position: place?.position, bookProgress: progress)
               }.frame(width: space.section.shelfWidth(type))
             }
           }.padding(.top, featuredShelf ? AppSpacing.group : 0)

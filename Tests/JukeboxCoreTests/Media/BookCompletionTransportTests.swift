@@ -85,6 +85,24 @@ import XCTest
     XCTAssertNil(result)
   }
 
+  func testOldIDsResolveEitherBookKindAndNeverStampTheImportDate() async throws {
+    for kind in [LibraryMedia.Kind.book, .audioBook] {
+      let http = ScriptedHTTP([
+        (200, page(kind, played: false)), (200, ["Played": true, "LastPlayedDate": prior]),
+      ])
+      let date = try await client(http).setBookFinished(id: "a", kind: nil, in: library, value: true, at: nil)
+      XCTAssertEqual(date, mediaDate(prior))
+      let requests = await http.requests
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET", "POST"])
+      let url = try XCTUnwrap(requests.first?.url)
+      let args = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+      XCTAssertTrue(args.contains(.init(name: "ParentId", value: library.id)))
+      XCTAssertTrue(args.contains(.init(name: "Ids", value: "a")))
+      let body = try XCTUnwrap(requests.last?.httpBody)
+      XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: body), ["Played": true])
+    }
+  }
+
   func testCancellationDuringMembershipCheckPreventsWrite() async throws {
     let unread = try JSONSerialization.data(withJSONObject: page(.book, played: false))
     let http = ScriptedHTTP { _ in

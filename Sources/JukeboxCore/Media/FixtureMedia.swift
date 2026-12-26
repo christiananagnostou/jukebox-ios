@@ -39,18 +39,19 @@ extension FixtureCatalog: MediaCatalogServing {
     await (mark == .favorite ? favorites : played).set(item.id, value)
   }
 
-  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool, at time: Date)
+  func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at time: Date?)
     async throws -> Date?
   {
-    guard item.isBook, item.libraryID == library.id, library.section == .books,
-      samples(library).contains(where: { $0.id == item.id && $0.kind == item.kind })
+    guard library.section == .books, let item = samples(library).first(where: { $0.id == id }),
+      item.isBook, kind == nil || kind == item.kind
     else { throw ClientError.forbidden }
     if !value {
       await played.set(item.id, false)
       return nil
     }
-    if await played.snapshot()[item.id] == true { return await played.dates[item.id] }
-    let date = item.kind == .book ? time : item.lastPlayed
+    let previous = await played.dates[id] ?? item.lastPlayed
+    if await played.snapshot()[id] ?? item.played { return previous }
+    let date = item.kind == .book ? time ?? previous : previous
     await played.finish(item.id, on: date)
     return date
   }

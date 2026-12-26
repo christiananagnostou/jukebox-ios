@@ -344,30 +344,29 @@ extension JellyfinClient: MediaCatalogServing {
     throw ClientError.invalidResponse
   }
 
-  private func checkedItem(_ item: LibraryMedia, in library: MediaLibrary) async throws -> LibraryMedia {
+  private func checkedItem(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary) async throws -> LibraryMedia {
     try Task.checkCancellation()
-    guard library.id == item.libraryID,
-      library.section.kinds.contains(item.kind),
-      JellyfinID.valid(item.id), JellyfinID.valid(library.id)
+    guard kind.map(library.section.kinds.contains) ?? true,
+      JellyfinID.valid(id), JellyfinID.valid(library.id)
     else { throw ClientError.forbidden }
-    let query = MediaQuery(library: library, kind: item.kind, ids: [item.id], limit: 1)
+    let query = MediaQuery(library: library, kind: kind, ids: [id], limit: 1)
     guard let current = try await mediaPage(query, offset: 0).items.first,
-      current.id == item.id, current.kind == item.kind, current.libraryID == library.id else {
+      current.id == id, query.kinds.contains(current.kind), current.libraryID == library.id else {
       throw ClientError.forbidden
     }
     try Task.checkCancellation()
     return current
   }
 
-  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool, at date: Date = .now)
+  func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
     async throws -> Date?
   {
-    guard item.isBook else { throw ClientError.forbidden }
-    let current = try await checkedItem(item, in: library)
+    guard library.section == .books else { throw ClientError.forbidden }
+    let current = try await checkedItem(id: id, kind: kind, in: library)
     if value, current.played { return current.lastPlayed }
 
     var body: [String: Any] = ["Played": value]
-    if value, current.kind == .book { body["LastPlayedDate"] = date.ISO8601Format() }
+    if value, current.kind == .book, let date { body["LastPlayedDate"] = date.ISO8601Format() }
     let data = try await request(
       "UserItems/\(current.id)/UserData", query: [.init(name: "UserId", value: connection.userID)],
       body: body)
@@ -381,8 +380,8 @@ extension JellyfinClient: MediaCatalogServing {
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws
   {
-    guard mark.allows(item.kind) else { throw ClientError.forbidden }
-    _ = try await checkedItem(item, in: library)
+    guard mark.allows(item.kind), library.id == item.libraryID else { throw ClientError.forbidden }
+    _ = try await checkedItem(id: item.id, kind: item.kind, in: library)
     let path = mark == .favorite ? "UserFavoriteItems/" : "UserPlayedItems/"
     let data = try await request(
       path + item.id,

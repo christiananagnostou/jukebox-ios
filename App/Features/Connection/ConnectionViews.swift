@@ -205,11 +205,15 @@ struct ConnectionDetails: View {
           }
         }
         HStack(spacing: AppSpacing.compact) {
-          Text(verbatim: connection.server.url.absoluteString)
-            .environment(\.layoutDirection, .leftToRight)
-            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("connection-server-address")
-          Spacer(minLength: 0)
+          VStack(alignment: .leading, spacing: AppSpacing.detail) {
+            Text("Server address").font(AppType.primary)
+            Text(verbatim: connection.server.url.absoluteString)
+              .font(AppType.primary).foregroundStyle(.secondary)
+              .environment(\.layoutDirection, .leftToRight)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier("connection-server-address")
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
           Button {
             UIPasteboard.general.string = connection.server.url.absoluteString
           } label: {
@@ -276,19 +280,8 @@ struct ConnectionDetails: View {
               options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
             reportNotice = "Copied for 10 minutes on this device."
           }.accessibilityIdentifier("copy-playback-report")
-        } header: {
-          Text("Playback")
         } footer: {
-          Text(reportNotice ?? "Recent timing and errors, without song names or account details.")
-        }
-        if let failure = store.lastPlaybackFailure {
-          Section("Latest playback failure") {
-            Text(failure.detail.step.rawValue)
-            PlaybackFailureCopyButton(
-              store: store, failureID: failure.id,
-              accessibilityID: "copy-latest-playback-diagnostics"
-            )
-          }
+          Text(reportNotice ?? "Includes recent timing and the latest error, if any. Excludes song names and account details.")
         }
       }
       #if DEBUG

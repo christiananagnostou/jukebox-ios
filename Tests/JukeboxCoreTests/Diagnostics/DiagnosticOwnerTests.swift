@@ -82,7 +82,16 @@ import XCTest
     XCTAssertTrue(report.contains("JBX v=1"))
     XCTAssertTrue(report.contains("accepted_s=12.000"))
     XCTAssertTrue(report.contains("no_progress_s=15.000"))
+    let account = try XCTUnwrap(store.active?.id)
+    let combined = try XCTUnwrap(store.playbackReport(for: account, build: 150))
+    XCTAssertTrue(combined.contains("Latest failure\nStage: Loading audio\nKind: stalled"))
+    XCTAssertTrue(combined.contains("accepted_s=12.000"))
+    XCTAssertTrue(combined.contains("no_progress_s=15.000"))
+    XCTAssertFalse(combined.contains("launch="))
+    XCTAssertFalse(combined.contains("utc="))
+    XCTAssertNil(store.playbackReport(for: "different-account", build: 150))
     await store.logout()
+    XCTAssertNil(store.playbackReport(for: account, build: 150))
     XCTAssertNil(store.playbackFailureReport(id: failure.id, appVersion: "0.1(40)"))
   }
   func testActualStoreRetrySuccessCopyAndClockPublicationsShareOnlyAnonymousFacts() async throws {

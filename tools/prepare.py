@@ -71,10 +71,11 @@ def book_archive(path, entries):
 
 
 def books(folder):
-    def chapter(title, text):
+    def chapter(title, *paragraphs):
+        text = ''.join(f'<p>{paragraph}</p>' for paragraph in paragraphs)
         return f"""<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
             <head><title>{title}</title></head>
-            <body><h1>{title}</h1><p>{text}</p></body></html>"""
+            <body><h1>{title}</h1>{text}</body></html>"""
 
     book_archive(folder / 'fieldwork.epub', {
         'mimetype': 'application/epub+zip',
@@ -94,8 +95,25 @@ def books(folder):
             <head><title>Contents</title></head><body><nav epub:type="toc"><ol>
             <li><a href="field.xhtml">The lower meadow</a></li><li><a href="gate.xhtml">At the gate</a></li>
             </ol></nav></body></html>""",
-        'Text/field.xhtml': chapter('The lower meadow', 'A single poppy opened before the sun cleared the hill. '
-                                   'I unfolded my stool in the wet grass and began to draw.'),
+        'Text/field.xhtml': chapter(
+            'The lower meadow',
+            'A single poppy opened before the sun cleared the hill. '
+            'I unfolded my stool in the wet grass and began to draw. '
+            'Each morning I returned to the same spot to mark what had changed.',
+            'By the time the shadow of the old ash reached my stool the air was warm enough for '
+            'the bees. I counted them, one by one, as they crossed the narrow strip of bare ground '
+            'between the poppies and the gate. On the second day I saw five.',
+            'On the third day there was a girl at the gate. Her sleeves had been rolled up twice, '
+            'and she held a pencil and a piece of brown paper. She called across to me to ask '
+            'whether I had ever drawn a bee in flight.',
+            'I had to admit I had never tried. She showed me how to start with two dots, one where '
+            'the bee had been and the other where I thought it might go. A short stroke of yellow '
+            'somewhere in between was enough.',
+            'That afternoon we filled the paper from edge to edge. We left it under the stool '
+            'to dry and walked up the hill in search of somewhere to put it. The space above the '
+            'kitchen table was about the right size.',
+            'When we came back the field was in shade. The girl lifted the drawing very carefully '
+            'by one corner. On the reverse, the damp grass had made another drawing all its own.'),
         'Text/gate.xhtml': chapter('At the gate', 'When I walked back through the gate, a small black beetle '
                                   'sat on my sleeve, looking for the way home.'),
     })

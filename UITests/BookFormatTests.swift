@@ -22,17 +22,27 @@ extension JukeboxUITests {
 
     openBook("fieldwork")
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 6))
-    XCTAssertTrue(app.staticTexts["The lower meadow"].waitForExistence(timeout: 3))
+    let heading = app.staticTexts["The lower meadow"]
+    XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 3))
     XCTAssertTrue(appearance.exists)
     capture("book-epub", app: app)
     let bar = app.navigationBars.firstMatch
-    let image = try XCTUnwrap(bar.screenshot().image.cgImage)
-    let bounds = CGRect(origin: .zero, size: bar.frame.size)
-    let values = try stride(from: bounds.midX - 48, through: bounds.midX + 48, by: 1).map {
-      try screenColor(image, screen: bounds, xOffset: $0, y: bounds.midY)[1]
+    func headerBrightness() throws -> Int {
+      let image = try XCTUnwrap(bar.screenshot().image.cgImage)
+      let bounds = CGRect(origin: .zero, size: bar.frame.size)
+      let values = try stride(from: bounds.midX - 48, through: bounds.midX + 48, by: 1).map {
+        try screenColor(image, screen: bounds, xOffset: $0, y: bounds.midY)[1]
+      }
+      XCTAssertGreaterThan((values.max() ?? 0) - (values.min() ?? 255), 100,
+        "The book title must remain readable on Paper in dark mode")
+      return try screenColor(image, screen: bounds, xOffset: bounds.width * 0.28, y: bounds.midY)[1]
     }
-    XCTAssertGreaterThan((values.max() ?? 0) - (values.min() ?? 255), 100,
-      "The book title must remain readable on Paper in dark mode")
+    let before = try headerBrightness()
+    XCTAssertLessThan(before, 65)
+    app.swipeUp()
+    XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: false, timeout: 4))
+    capture("book-epub-scrolled", app: app)
+    XCTAssertEqual(try headerBrightness(), before, accuracy: 10)
     app.buttons["Next page"].tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
     XCTAssertTrue(app.staticTexts["At the gate"].waitForExistence(timeout: 3))

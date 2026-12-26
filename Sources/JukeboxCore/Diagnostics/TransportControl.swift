@@ -54,6 +54,7 @@ enum TransportControlLaunch {
           || options == ["--hold-library"]
           || options == ["--hold-library", "--large-text", "--appearance-dark"]
           || options == ["--hold-home"]
+          || options == ["--hold-home", "--single-library"]
           || options == ["--hold-home", "--large-text", "--appearance-dark"]
           || options == ["--paused-album"]
           || options == ["--desktop-fixture"]

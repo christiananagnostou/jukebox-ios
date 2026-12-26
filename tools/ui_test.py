@@ -145,9 +145,12 @@ SPECIAL = {
 }
 
 
+def fixture_cases(path):
+    return set(re.findall(r"\bfunc\s+(test\w+)\s*\(\s*\)", path.read_text())) - SPECIAL
+
+
 def simulator_cases():
-    return {name for path in (ROOT / "UITests").glob("*.swift")
-            for name in re.findall(r"\bfunc (test\w+)\(\)", path.read_text())} - SPECIAL
+    return {name for path in (ROOT / "UITests").glob("*.swift") for name in fixture_cases(path)}
 
 
 def selected_tests(names):

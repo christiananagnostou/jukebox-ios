@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from tools.ui_test import CI_SUITES, ROOT, selected_tests
+from tools.ui_test import CI_SUITES, ROOT, fixture_cases, selected_tests
 
 
 FOCUSED = {
@@ -28,6 +28,25 @@ def changes(base):
         print("Base revision unavailable. Running all simulator checks.")
         return []
     return [os.fsdecode(name) for name in diff.stdout.split(b"\0") if name]
+
+
+def focused_checks(suite, paths):
+    declared = set()
+    for path in paths:
+        if path.parts[0] != "UITests":
+            continue
+        source = ROOT / path
+        if source.is_symlink() or not source.is_file():
+            return list(CI_SUITES)
+        declared.update(fixture_cases(source))
+    if not declared:
+        return [suite]
+    selected = set(selected_tests([suite]))
+    extra = sorted(declared.intersection(selected_tests(CI_SUITES)) - selected)
+    limit = max(map(len, CI_SUITES.values()))
+    if len(selected) + len(extra) <= limit:
+        return [" ".join([suite, *extra])]
+    return [suite, *(" ".join(extra[i:i+limit]) for i in range(0, len(extra), limit))]
 
 
 def groups(payload):
@@ -55,7 +74,7 @@ def groups(payload):
         return []
     for suite, owners in FOCUSED.items():
         if all(any(path.is_relative_to(owner) for owner in owners) for path in changed):
-            return [suite]
+            return focused_checks(suite, changed)
     return list(CI_SUITES)
 
 

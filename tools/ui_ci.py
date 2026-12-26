@@ -17,11 +17,19 @@ FOCUSED = {
 }
 
 
-def changes(base):
-    if not base:
+def changes(head):
+    if not head:
         return []
+    merge = subprocess.run(
+        ["git", "rev-list", "--parents", "-1", "HEAD"], text=True, capture_output=True, cwd=ROOT,
+    )
+    commits = merge.stdout.split()
+    if merge.returncode or len(commits) != 3 or commits[2] != head:
+        print("Cannot verify the PR merge parents. Running all simulator checks.")
+        return []
+    revision, base, _ = commits
     diff = subprocess.run(
-        ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"],
+        ["git", "diff", "--no-renames", "--name-only", "-z", base, revision, "--"],
         capture_output=True, cwd=ROOT,
     )
     if diff.returncode:
@@ -63,8 +71,8 @@ def groups(payload):
         return list(CI_SUITES)
     if pr["draft"]:
         return []
-    paths = changes(pr["base"]["sha"])
-    tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/core.py",
+    paths = changes(pr.get("head", {}).get("sha"))
+    tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/core.py", "tools/verify.py",
                ".github/workflows/library-timeline.yml", ".github/workflows/core-tests.yml"}
     if not paths:
         return list(CI_SUITES)

@@ -25,9 +25,11 @@ import SwiftUI
   private func attributes(_ role: ReadingBlock.Kind) -> [NSAttributedString.Key: Any] {
     let style = NSMutableParagraphStyle()
     style.lineSpacing = leading
-    style.paragraphSpacing = size * (role == .listItem ? 0.32 : 0.75)
+    let entry = role == .listItem || role == .subentry
+    style.paragraphSpacing = size * (entry ? 0.32 : 0.75)
     if role == .image || role == .equation { style.alignment = .center }
-    if role == .listItem { style.headIndent = size * 1.15 }
+    if role == .subentry { style.firstLineHeadIndent = size }
+    if entry { style.headIndent = style.firstLineHeadIndent + size * 1.15 }
     if role == .code {
       style.paragraphSpacing = size * 0.1
       style.headIndent = size * 1.5

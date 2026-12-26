@@ -2,6 +2,17 @@ import PDFKit
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — Original with floating controls, dark system") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true)
+    NavigationStack {
+      BookReader(
+        item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
+        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog),
+        initialPage: 0, initialMode: .original)
+    }.preferredColorScheme(.dark).tint(AppColor.tint)
+  }
+
   #Preview("Books — opening a long PDF") {
     NavigationStack {
       BookOpening().navigationTitle("On distant shores").navigationBarTitleDisplayMode(.inline)
@@ -115,7 +126,8 @@ struct BookReader: View {
     }
     .background(AppColor.canvas)
     .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
-    .modifier(MusicNavigationChrome())
+    .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+    .scrollEdgeEffectHidden(true, for: .vertical)
     .toolbarColorScheme(scheme, for: .navigationBar)
     .toolbarVisibility(.hidden, for: .tabBar)
     .task(id: attempt) { await open() }
@@ -125,10 +137,12 @@ struct BookReader: View {
     let adjustable = usesType(book)
     let printed = adjustable && window.displayed(at: page)?.isFixed == true
     let mode = adjustable ? style.value.theme.scheme(following: scheme) : scheme
-    let paper = adjustable ? style.value.theme.paper : AppColor.canvas
+    let paper: Color = if adjustable {
+      style.value.theme.paper
+    } else if case .pdf = book { .white } else { AppColor.canvas }
     let hidden = quiet && !voiceOver
-    return ReaderViewport(hidden: hidden) {
-      pageView(book, copy: copy)
+    return ReaderViewport(hidden: hidden) { margins in
+      pageView(book, copy: copy, margins: margins)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .background(paper, ignoresSafeAreaEdges: [])
@@ -141,10 +155,7 @@ struct BookReader: View {
           }
         }
     }
-    .background {
-      if hidden { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
-      else { AppColor.canvas.ignoresSafeArea() }
-    }
+    .background { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
     .statusBarHidden(hidden)
     .toolbarVisibility(hidden ? .hidden : .visible, for: .navigationBar)
     .toolbar {
@@ -209,7 +220,7 @@ struct BookReader: View {
     }
   }
 
-  @ViewBuilder private func pageView(_ book: BookPublication, copy: ReadingCopy) -> some View {
+  @ViewBuilder private func pageView(_ book: BookPublication, copy: ReadingCopy, margins: EdgeInsets) -> some View {
     if usesType(book), let active = window.displayed(at: page) {
       let selection = Binding<Int?>(get: { active.id }, set: { if let index = $0 { page = index } })
       FeaturePager(items: window.pages, selection: selection,
@@ -220,8 +231,11 @@ struct BookReader: View {
             } else { nil }
             ReadingPage(title: title, content: content, preferences: style.value,
               interaction: leaf.interaction, toggleControls: toggleControls)
+              .contentMargins(.top, margins.top)
+              .contentMargins(.bottom, margins.bottom)
           } else if let document = copy.original {
             PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
+              .padding(margins)
               .accessibilityIdentifier("book-printed-page")
               .simultaneousGesture(tapToToggle)
           }
@@ -229,9 +243,10 @@ struct BookReader: View {
         .allowsHitTesting(active.id == page)
         .accessibilityIdentifier("reading-deck")
     } else if case .comic(let comic) = book {
-      ComicPages(book: comic, page: $page, toggleControls: toggleControls)
+      ComicPages(book: comic, page: $page, toggleControls: toggleControls).padding(margins)
     } else if let document = copy.original {
       PDFPages(document: document, page: $page)
+        .padding(margins)
         .simultaneousGesture(tapToToggle)
     } else {
       BookOpening()

@@ -3,6 +3,17 @@ import XCTest
 @testable import JukeboxCore
 
 @MainActor final class MediaCatalogTests: XCTestCase {
+  func testGenreTitlesUseSentenceCaseWithoutChangingJellyfinIdentity() {
+    let genre = MediaIndex.Genre(id: "a", name: "  sCIENCE FICTION  ")
+    XCTAssertEqual(genre.name.genreTitle, "Science fiction")
+    XCTAssertEqual(genre.id, "a")
+    XCTAssertEqual(genre.name, "  sCIENCE FICTION  ")
+    XCTAssertEqual("électronique".genreTitle, "Électronique")
+    XCTAssertEqual("r&b".genreTitle, "R&B")
+    XCTAssertEqual("EDM".genreTitle, "EDM")
+    XCTAssertEqual("  ".genreTitle, "")
+  }
+
   private let views: [String: Any] = [
     "Items": [
       ["Type": "CollectionFolder", "Name": "Films", "CollectionType": "movies", "Id": "films"],
@@ -104,11 +115,11 @@ import XCTest
     let photos = MediaLibrary(id: "pics", title: "Photos", section: .photos)
     let books = MediaLibrary(id: "books", title: "Books", section: .books)
     var queries = MediaQuery.Sort.allCases.map { MediaQuery(library: photos, sort: $0) }
-    for library in [photos, books] {
-      let query = try XCTUnwrap(MediaShelf.rediscover.request(in: library, places: []))
-      XCTAssertEqual(query.sort, .random)
-      queries.append(query)
-    }
+    let shuffle = try XCTUnwrap(MediaShelf.rediscover.request(in: photos, places: []))
+    XCTAssertEqual(shuffle.sort, .random)
+    queries.append(shuffle)
+    XCTAssertNil(MediaShelf.rediscover.request(in: books, places: []))
+    queries.append(try XCTUnwrap(MediaShelf.newest.request(in: books, places: [])))
     let http = ScriptedHTTP { _ in
       HTTPReply(data: Data(#"{"Items":[],"TotalRecordCount":0}"#.utf8), status: 200)
     }
@@ -800,10 +811,11 @@ import XCTest
       }
     }
     XCTAssertEqual(space.homeRows(.resume).map(\.id), ["sound"])
-    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["coast"])
-    XCTAssertTrue(space.homeRows(.newest).isEmpty)
+    XCTAssertEqual(space.bookHome(in: root).book?.id, "coast")
+    XCTAssertEqual(space.bookHome(in: root).audio?.id, "sound")
+    XCTAssertTrue(space.bookHome(in: root).shelves.isEmpty)
     XCTAssertTrue(space.homeRows(.recordings).isEmpty)
-    XCTAssertEqual(space.shelves[.newest]?.items.count, 2)
+    XCTAssertEqual(space.shelves[.newest]?.items.map(\.id), ["coast"])
   }
 
   func testRestoresLastMediaModePerAccountWithoutChangingMusicPreferences() async throws {
@@ -1264,6 +1276,25 @@ extension MediaCatalogTests {
     } catch is CancellationError {}
     let empty = try await storage.bookLists(in: "demo", access: await access("e"))
     XCTAssertEqual(empty, BookLists())
+  }
+
+  func testRemovingBookSearchCreditRestoresTitlesByOtherAuthors() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/invented"), singleLibrary: true)
+    let space = MediaSpace(section: .books, service: fixture)
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    await space.loadBookDirectory()
+    let author = BookCredit(role: .author, name: "A. Rowan")
+    space.configure(MediaQuery(library: root, credit: author), on: .search)
+    await space.search.prepare(try XCTUnwrap(space.request(for: .search)))
+    XCTAssertEqual(Set(space.search.items.map(\.id)), ["coast", "fieldwork"])
+
+    space.editFilters(in: root, on: .search) { $0.credit = nil }
+    space.searchText = "Signal"
+    let query = try XCTUnwrap(space.request(for: .search))
+    XCTAssertNil(query.selection)
+    await space.search.prepare(query)
+    XCTAssertEqual(space.search.items.map(\.id), ["signal"])
   }
 
   func testReadingAndCreditFiltersIntersectInTheRegularLibrary() async throws {

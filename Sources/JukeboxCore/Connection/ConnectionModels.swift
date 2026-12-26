@@ -57,13 +57,19 @@ struct PlaybackFailure: Sendable {
   var detail: ConnectionStepError
   let time: Date
   var diagnostic: DiagnosticRecord? = nil
+  var evidence: String {
+    "Stage: \(detail.step.rawValue)\nKind: \(detail.category.rawValue)"
+      + "\nCode: \(detail.code.map(String.init) ?? "unavailable")"
+      + "\nHTTP: \(detail.status.map(String.init) ?? "unavailable")"
+      + "\nNative log code: \(detail.nativeLogCode.map(String.init) ?? "unavailable (not collected)")"
+      + (detail.playbackEvidence.map { "\nPlayback: " + $0.fields } ?? "")
+  }
   func report(appVersion: String) -> String {
     let version =
       appVersion.count <= 24 && appVersion.allSatisfy({ $0.isNumber || ".()-".contains($0) })
       ? appVersion : "unknown"
     return
-      "Jukebox playback PB-3\nApp: \(version)\nTime: \(time.ISO8601Format())\nStage: \(detail.step.rawValue)\nKind: \(detail.category.rawValue)\nCode: \(detail.code.map(String.init) ?? "unavailable")\nHTTP: \(detail.status.map(String.init) ?? "unavailable")\nNative log code: \(detail.nativeLogCode.map(String.init) ?? "unavailable (not collected)")"
-      + (detail.playbackEvidence.map { "\nPlayback: " + $0.fields } ?? "")
+      "Jukebox playback PB-3\nApp: \(version)\nTime: \(time.ISO8601Format())\n\(evidence)"
       + (diagnostic.map { "\n" + $0.line } ?? "")
   }
 }

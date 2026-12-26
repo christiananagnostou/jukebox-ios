@@ -67,11 +67,11 @@ struct PhotoHomeLinks: View {
         Button { browse(.all) } label: {
           shortcut("All photos", "photo.on.rectangle")
         }.accessibilityIdentifier("photo-show-all")
-        NavigationLink(value: MediaGroup(title: "Favorites", request: space.acrossPhotos(
+        NavigationLink(value: BrowseStep.group(title: "Favorites", request: space.acrossPhotos(
           MediaQuery(library: library, sort: .newest, favorites: true)))) {
           shortcut("Favorites", "heart")
         }.accessibilityIdentifier("photo-favorites")
-        NavigationLink(value: MediaGroup(title: "Videos", request: space.acrossPhotos(
+        NavigationLink(value: BrowseStep.group(title: "Videos", request: space.acrossPhotos(
           MediaQuery(library: library, sort: .newest, kind: .video)))) {
           shortcut("Videos", "video")
         }.accessibilityIdentifier("photo-videos")

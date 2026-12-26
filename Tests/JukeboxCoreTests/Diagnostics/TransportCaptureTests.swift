@@ -357,6 +357,7 @@ final class TransportControlEntryTests: XCTestCase {
       for variant in [
         slow, TransportControlLaunch(arguments: arguments + ["--long-album"]),
         TransportControlLaunch(arguments: arguments + ["--hold-home"]),
+        TransportControlLaunch(arguments: arguments + ["--hold-home", "--single-library"]),
         TransportControlLaunch(arguments: arguments + ["--hold-home", "--large-text", "--appearance-dark"]),
         TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-light"]),
         TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-dark"]),

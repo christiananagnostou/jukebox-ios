@@ -6,7 +6,7 @@ struct MediaHome: View {
   let artwork: MediaArtwork
   let access: CatalogSnapshotAccess?
   let showLibrary: () -> Void
-  var resume: ((LibraryMedia) -> Void)?
+  let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
 
   var body: some View {
@@ -18,18 +18,19 @@ struct MediaHome: View {
         if space.section == .movies {
           MediaShortcuts(space: space, library: library).padding(.bottom, AppSpacing.block)
         }
-        ForEach(space.homeShelves) { shelf in
-          if let request = space.homeQuery(shelf),
-            let feed = space.shelves[shelf]
-          {
-            MediaHomeShelf(
-              space: space, shelf: shelf, feed: feed, request: request,
-              artwork: artwork, showLibrary: showLibrary, open: { item in
-                if shelf == .local, item.kind == .book, let resume { resume(item) }
-                else { open(item) }
-              })
-            if space.section == .photos, shelf == .rediscover {
-              PhotoHomeLinks(space: space, library: library, artwork: artwork, showLibrary: showLibrary)
+        if space.section == .books {
+          BookHomeView(
+            space: space, library: library, artwork: artwork,
+            showLibrary: showLibrary, resume: resume, open: open)
+        } else {
+          ForEach(space.homeShelves) { shelf in
+            if let request = space.homeQuery(shelf), let feed = space.shelves[shelf] {
+              MediaHomeShelf(
+                space: space, shelf: shelf, feed: feed, request: request,
+                artwork: artwork, showLibrary: showLibrary, open: open)
+              if space.section == .photos, shelf == .rediscover {
+                PhotoHomeLinks(space: space, library: library, artwork: artwork, showLibrary: showLibrary)
+              }
             }
           }
         }
@@ -38,7 +39,7 @@ struct MediaHome: View {
       .padding(.top, AppSpacing.detail)
     }
     .scrollEdgeEffectStyle(.soft, for: .vertical)
-    .task { await space.loadPlaces(access) }
+    .task { if space.section != .books { await space.loadPlaces(access) } }
     .refreshable {
       await space.open(refresh: true)
       guard space.selected == library else { return }
@@ -51,8 +52,7 @@ struct MediaShelfPlaceholder: View {
   let section: MediaSection
   let featured: Bool
   private var title: String {
-    guard featured else { return "Recently added" }
-    return section == .movies ? "Recently added" : section == .books ? "From the stacks" : "Rediscover"
+    featured && section == .photos ? "Rediscover" : "Recently added"
   }
   @Environment(\.dynamicTypeSize) private var type
 
@@ -100,28 +100,16 @@ private struct MediaHomeShelf: View {
   let artwork: MediaArtwork
   let showLibrary: () -> Void
   let open: (LibraryMedia) -> Void
-  @Environment(\.dynamicTypeSize) private var type
 
   private var allQuery: MediaQuery {
     var query = request
-    if space.section == .books {
-      switch shelf {
-      case .local, .resume: return MediaQuery(library: request.library, bookTab: .reading)
-      case .recordings: return MediaQuery(library: request.library, bookTab: .audio)
-      case .wanted: return MediaQuery(library: request.library, bookTab: .wanted)
-      case .finished: return MediaQuery(library: request.library, bookTab: .finished)
-      default: break
-      }
-    }
     query.limit = MediaPage.size
     return query
   }
 
   private var title: String {
     switch shelf {
-    case .local:
-      space.section == .books && space.homeRows(shelf).allSatisfy { $0.kind == .book }
-        ? "Continue reading" : "Continue here"
+    case .local: "Continue here"
     case .resume: "In progress"
     case .newest: "Recently added"
     case .favorites: "Favorites"
@@ -130,7 +118,7 @@ private struct MediaHomeShelf: View {
     case .unwatched: "Unwatched"
     case .recordings: "Audiobooks"
     case .videos: "Videos"
-    case .rediscover: space.section == .books ? "From the stacks" : "Rediscover"
+    case .rediscover: "Rediscover"
     }
   }
 
@@ -144,15 +132,13 @@ private struct MediaHomeShelf: View {
         Button {
           Task { await feed.reload(request) }
         } label: {
-          MusicUtilityLabel(
-            title: space.section == .books ? "Suggest another book" : "Shuffle photos",
-            symbol: "shuffle")
+          MusicUtilityLabel(title: "Shuffle photos", symbol: "shuffle")
         }.disabled(feed.phase == .opening).accessibilityIdentifier("media-reshuffle")
       }
     } else if !request.sources.isEmpty || space.section == .photos && shelf != .local {
-      NavigationLink(value: MediaGroup(title: title, request: allQuery)) { label }
+      NavigationLink(value: BrowseStep.group(title: title, request: allQuery)) { label }
         .accessibilityLabel(seeAll).accessibilityIdentifier("media-all-\(shelf)")
-    } else if space.section == .books || (shelf != .local && (shelf != .resume || space.places.isEmpty)) {
+    } else if shelf != .local && (shelf != .resume || space.places.isEmpty) {
       Button {
         space.configure(allQuery, on: .library)
         showLibrary()
@@ -166,8 +152,7 @@ private struct MediaHomeShelf: View {
   var body: some View {
     let rows = space.homeRows(shelf)
     let collage = space.section == .photos && shelf == .rediscover
-    let continuing = space.section == .books && shelf == .local
-    let featuredShelf = continuing || (space.section == .movies ? shelf == .newest : shelf == .rediscover)
+    let featuredShelf = space.section == .movies ? shelf == .newest : shelf == .rediscover
     let waiting = (featuredShelf || shelf == .newest) && rows.isEmpty && feed.phase == .opening
     VStack(alignment: .leading, spacing: 0) {
       if case .failed(let message) = feed.phase {
@@ -192,24 +177,14 @@ private struct MediaHomeShelf: View {
           PhotoHighlights(items: rows, space: space, feed: feed, artwork: artwork, open: open)
             .pagePadding()
         } else if featuredShelf, let featured = rows.first {
-          let progress = featured.kind == .book ? space.localPlace(for: featured)?.bookProgress : nil
-          MediaItemButton(item: featured, space: space, source: feed, open: open, bookProgress: progress) {
-            MediaHighlight(item: featured, artwork: artwork, progress: progress)
+          MediaItemButton(item: featured, space: space, source: feed, open: open) {
+            MediaHighlight(item: featured, artwork: artwork)
           }.pagePadding()
         }
         let rest = rows.dropFirst(featuredShelf ? 1 : 0)
         if !collage && !rest.isEmpty {
-          CardShelf(snapsToCards: true) {
-            ForEach(rest) { item in
-              let place = space.localPlace(for: item)
-              let progress = item.kind == .book ? place?.bookProgress : nil
-              MediaItemButton(item: item, space: space, source: feed, open: open, bookProgress: progress) {
-                MediaTile(
-                  item: item, space: space, layout: .grid, artwork: artwork,
-                  position: place?.position, bookProgress: progress)
-              }.frame(width: space.section.shelfWidth(type))
-            }
-          }.padding(.top, featuredShelf ? AppSpacing.group : 0)
+          MediaShelfCards(items: rest, space: space, feed: feed, artwork: artwork, open: open)
+            .padding(.top, featuredShelf ? AppSpacing.group : 0)
         }
       }
     }
@@ -221,7 +196,31 @@ private struct MediaHomeShelf: View {
   }
 }
 
-private struct MediaHighlightLayout<Cover: View, Details: View>: View {
+struct MediaShelfCards: View {
+  let items: ArraySlice<LibraryMedia>
+  let space: MediaSpace
+  let feed: MediaBrowser
+  let artwork: MediaArtwork
+  let open: (LibraryMedia) -> Void
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    CardShelf(snapsToCards: true) {
+      ForEach(items) { item in
+        let place = space.localPlace(for: item)
+        let progress = item.kind == .book ? place?.bookProgress : nil
+        MediaItemButton(item: item, space: space, source: feed, open: open, bookProgress: progress) {
+          MediaTile(
+            item: item, space: space, layout: .grid, artwork: artwork,
+            position: place?.position, bookProgress: progress)
+        }.frame(width: space.section.shelfWidth(type))
+      }
+    }
+  }
+}
+
+struct MediaHighlightLayout<Cover: View, Details: View>: View {
+  var coverWidth: CGFloat = 112
   @ViewBuilder let cover: () -> Cover
   @ViewBuilder let details: () -> Details
   @Environment(\.dynamicTypeSize) private var type
@@ -232,7 +231,7 @@ private struct MediaHighlightLayout<Cover: View, Details: View>: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.block))
       : AnyLayout(HStackLayout(spacing: AppSpacing.block))
     layout {
-      cover().frame(width: vertical ? 124 : 112)
+      cover().frame(width: vertical ? 124 : coverWidth)
       VStack(alignment: .leading, spacing: AppSpacing.compact, content: details)
         .frame(maxWidth: .infinity, alignment: .leading)
     }.padding(AppSpacing.block)
@@ -253,7 +252,6 @@ private struct MediaHighlightPlaceholder: View {
 private struct MediaHighlight: View {
   let item: LibraryMedia
   let artwork: MediaArtwork
-  var progress: BookProgress?
   @State private var tone: ArtworkTone?
   static let aspect: CGFloat = 0.69
 
@@ -262,17 +260,12 @@ private struct MediaHighlight: View {
       MediaCover(item: item, artwork: artwork, aspect: Self.aspect, radius: 10) { tone = $0 }
     } details: {
       if let genre = item.genres.first {
-        Text(genre).font(AppType.secondary).foregroundStyle(.secondary)
+        Text(genre.genreTitle).font(AppType.secondary).foregroundStyle(.secondary)
       }
       Text(item.title).font(AppType.identity).lineLimit(3)
       Text(item.subtitle).font(AppType.primary).foregroundStyle(.secondary).lineLimit(2)
       if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
-      if let progress {
-        if let value = progress.fraction {
-          ProgressView(value: value).tint(.primary)
-        }
-        Label(progress.pageLabel, systemImage: "book").font(AppType.control)
-      } else if let overview = item.overview {
+      if let overview = item.overview {
         Text(overview).font(AppType.notice).foregroundStyle(.secondary).lineLimit(3)
       }
     }

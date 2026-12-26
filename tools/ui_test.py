@@ -95,6 +95,8 @@ VIEWERS = (
     "testMovieStartsAndReturnsToMusic",
     "testPhotoPagingAndGamesFolderChoice",
     "testPhotoDashboardPinsFoldersAndOffersAnExplicitImport",
+    "testBooksHomeReservesTheReaderAndAudioRow",
+    "testBooksMediaPickerTabsAndSeparateIndexes",
     "testPDFReaderFollowsPageNavigation",
     "testReaderAppearanceBookmarksAndFinishedShelf",
     "testReadEPUBAndComicInLibrary",

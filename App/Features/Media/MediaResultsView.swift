@@ -122,7 +122,10 @@ struct MediaResultsView: View {
   }
   private var photoLibrary: Bool { page == .library && section == .photos }
   private var showingIndex: Bool {
-    discovering || (photoLibrary ? space.photoTab != .all : layout == .index)
+    if discovering { return true }
+    if photoLibrary { return space.photoTab != .all }
+    if section == .books { return request.bookTab.facet != nil }
+    return layout == .index
   }
   private var section: MediaSection { space.section }
   private var needsDirectory: Bool { request.credit != nil || request.bookFormat != nil }
@@ -132,7 +135,7 @@ struct MediaResultsView: View {
 
   var body: some View {
     ScrollView {
-      if section == .books && ((page == .search && request.credit == nil) || showingIndex) {
+      if section == .books, page == .search, !request.filtered {
         BookCreditLinks(space: space, text: request.text) { credit in
           focused.wrappedValue = false
           space.searchText = ""
@@ -187,17 +190,17 @@ struct MediaResultsView: View {
     .scrollEdgeEffectStyle(.soft, for: .vertical)
     .revealAfterLoading(
       waiting: !showingIndex && waiting, populated: !showingIndex && !browser.items.isEmpty)
-    .safeAreaInset(edge: .top, spacing: 0) { header }
     .refreshable {
       await space.open(refresh: true)
       guard space.selected == request.library else { return }
       if section == .books {
         await space.loadPlaces(space.access)
         if request.bookTab == .reading { await space.loadReading() }
-        if showingIndex || needsDirectory || page == .search { await space.loadBookDirectory() }
+        if needsDirectory || page == .search { await space.loadBookDirectory() }
       }
       if showingIndex, !photoLibrary || space.photoTab == .years { await space.loadIndex() }
     }
+    .safeAreaInset(edge: .top, spacing: 0) { header }
     .onChange(of: space.searchText) {
       if page == .search { anchor = nil }
     }
@@ -238,6 +241,7 @@ struct MediaResultsView: View {
           }
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Browse books")
+        .accessibilityIdentifier("book-category-tabs")
       } else if photoLibrary {
         LibraryCategoryTabs(
           choices: PhotoTab.allCases, selection: space.photoTab, idPrefix: "photo-tab-",
@@ -256,7 +260,7 @@ struct MediaResultsView: View {
         }
         Spacer(minLength: 0)
       }
-      if !photoLibrary || !showingIndex {
+      if !showingIndex || (section != .books && !photoLibrary) {
         LibraryControlGroup {
           if !showingIndex, page == .library {
             LibraryFavoriteToggle(selected: request.favorites, identifier: "media-favorites") {
@@ -268,7 +272,7 @@ struct MediaResultsView: View {
             ) { showingOptions = true }
           }
           MediaLayoutControl(
-            layout: $layout, section: section, allowsIndex: page == .library && !photoLibrary)
+            layout: $layout, section: section, allowsIndex: page == .library && !photoLibrary && section != .books)
         }
       }
     }.pagePadding().padding(.top, AppSpacing.detail)
@@ -287,7 +291,7 @@ struct MediaResultsView: View {
         chip(String(year), "Year", "media-year-filter") { $0.year = nil }
       }
       if let genre = request.genre {
-        chip(genre.name, "Genre", "media-genre-filter") { $0.genre = nil }
+        chip(genre.name.genreTitle, "Genre", "media-genre-filter") { $0.genre = nil }
       }
       if let kind = request.kind {
         chip(kind.plural, "Type", "media-type-filter") { $0.kind = nil }

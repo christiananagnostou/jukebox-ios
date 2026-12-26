@@ -10,6 +10,7 @@ struct MediaLibraryScreen: View {
   @Binding var route: LibraryMedia?
   var player: MiniPlayer?
   @State private var continuation: LibraryMedia?
+  @State private var recording: LibraryMedia?
 
   private var browser: MediaBrowser { page == .search ? space.search : space.library }
 
@@ -43,7 +44,10 @@ struct MediaLibraryScreen: View {
             if page == .home {
               MediaHome(
                 space: space, library: library, artwork: artwork, access: store.mediaStorage,
-                showLibrary: showLibrary, resume: { continuation = $0 }
+                showLibrary: showLibrary, resume: { item in
+                  if item.kind == .audioBook { recording = item }
+                  else { continuation = item }
+                }
               ) { route = $0 }
             } else if let request = space.request(for: page) {
               MediaResultsView(
@@ -66,6 +70,14 @@ struct MediaLibraryScreen: View {
     .onChange(of: space.selected) {
       route = nil
       continuation = nil
+      recording = nil
+    }
+    .fullScreenCover(item: $recording) { item in
+      if item.libraryID == space.selected?.id {
+        ListeningView(item: item, artwork: artwork, store: store, start: space.listeningPoint(for: item)) {
+          space.setLocalPosition($0, for: item)
+        }
+      }
     }
     .navigationDestination(item: $continuation) { item in
       if item.kind == .book, item.libraryID == space.selected?.id {
@@ -77,8 +89,8 @@ struct MediaLibraryScreen: View {
         detail(item)
       }
     }
-    .navigationDestination(for: MediaGroup.self) { group in
-      if space.libraries.contains(group.request.library),
+    .navigationDestination(for: BrowseStep.self) { step in
+      if let group = step.group, space.libraries.contains(group.request.library),
         group.request.sources.isEmpty || group.request.sources == space.libraries
       {
         MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)

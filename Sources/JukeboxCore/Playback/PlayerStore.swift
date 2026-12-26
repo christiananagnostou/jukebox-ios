@@ -219,6 +219,9 @@ struct PlaybackClock: Sendable {
       }
     }
     lines += diagnostics.playbackTrace()
+    if failureDiagnosticOwner == diagnosticOwner, let failure = lastPlaybackFailure {
+      lines.append("Latest failure\n" + failure.evidence)
+    }
     return lines.count > 1 ? lines.joined(separator: "\n") : nil
   }
   @ObservationIgnored private var epoch = UUID()

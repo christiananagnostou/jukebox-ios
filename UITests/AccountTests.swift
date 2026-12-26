@@ -13,6 +13,7 @@ extension JukeboxUITests {
       XCTAssertTrue(here.wait(for: \.isHittable, toEqual: true, timeout: 6))
       here.tap()
       XCTAssertTrue(here.waitForNonExistence(timeout: 10))
+      returnToSettings(in: app)
       closeSettings(in: app)
       let mini = app.buttons["Open now playing"]
       XCTAssertTrue(mini.waitForExistence(timeout: 6))
@@ -43,6 +44,7 @@ extension JukeboxUITests {
     capture("Playback devices — Mac selected", app: app)
     here.tap()
     XCTAssertTrue(here.waitForNonExistence(timeout: 10))
+    returnToSettings(in: app)
     closeSettings(in: app)
     let miniToggle = app.buttons["mini-toggle"]
     XCTAssertTrue(miniToggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
@@ -82,7 +84,9 @@ extension JukeboxUITests {
   }
 
   @MainActor private func pairDesktop(in app: XCUIApplication, history: Bool = true) {
-    openAccountAction("Playback devices", in: app)
+    openSettings(in: app)
+    openMusicSettings(in: app)
+    app.buttons["Playback devices"].tap()
     let scan = app.buttons["desktop-scan"].firstMatch
     let connect = app.buttons["desktop-pair"].firstMatch
     XCTAssertTrue(scan.waitForExistence(timeout: 6))
@@ -157,6 +161,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.staticTexts["Up next"].exists)
     XCTAssertFalse(app.buttons["desktop-next-0"].exists)
     XCTAssertTrue(hasValue("1", in: app.switches["listening-share"].firstMatch))
+    returnToMusicSettings(in: app)
     returnToSettings(in: app)
     closeSettings(in: app)
     let title = app.staticTexts["mini-title"]
@@ -237,11 +242,13 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     openSettings(in: app)
     capture("settings-paired", app: app)
+    openMusicSettings(in: app)
     app.buttons["Playback devices"].tap()
     XCTAssertTrue(sharing.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("1", in: sharing))
     capture("devices-history-on", app: app)
     XCTAssertFalse(app.buttons["close-devices"].exists)
+    returnToMusicSettings(in: app)
     returnToSettings(in: app)
   }
 
@@ -281,6 +288,18 @@ extension JukeboxUITests {
     openSettings(in: app)
     XCTAssertTrue(setting.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("0", in: setting))
+    let music = app.buttons["settings-music"]
+    let books = app.buttons["settings-books"]
+    XCTAssertTrue(music.isHittable && books.isHittable)
+    XCTAssertEqual(books.frame.minX, music.frame.minX, accuracy: 1)
+    XCTAssertEqual(books.frame.height, music.frame.height, accuracy: 1)
+    XCTAssertTrue((0...10).contains(books.frame.minY - music.frame.maxY))
+    XCTAssertFalse(app.buttons["settings-player-appearance"].exists)
+    books.tap()
+    XCTAssertTrue(app.buttons["reader-theme-Paper"].waitForExistence(timeout: 6))
+    returnToSettings(in: app)
+    openMusicSettings(in: app)
+    capture("settings-music", app: app)
     app.buttons["settings-customize-home"].tap()
     let gems = app.buttons["Hide Hidden gems"]
     XCTAssertTrue(gems.waitForExistence(timeout: 5))
@@ -288,6 +307,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Show Hidden gems"].waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["Hide For You"].exists)
     capture("home-editor-via-settings", app: app)
+    returnToMusicSettings(in: app)
     returnToSettings(in: app)
     XCTAssertTrue(hasValue("0", in: setting))
   }
@@ -326,11 +346,27 @@ extension JukeboxUITests {
     XCTAssertTrue(close.waitForNonExistence(timeout: 5))
   }
 
+  @MainActor func openMusicSettings(in app: XCUIApplication) {
+    let music = app.buttons["settings-music"]
+    XCTAssertTrue(music.waitForExistence(timeout: 5))
+    if !music.isHittable { app.swipeUp() }
+    music.tap()
+    XCTAssertTrue(app.buttons["settings-player-appearance"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor func returnToMusicSettings(in app: XCUIApplication) {
+    backToSettingsRow("settings-player-appearance", in: app)
+  }
+
   @MainActor func returnToSettings(in app: XCUIApplication) {
+    backToSettingsRow("account-settings-done", in: app)
+  }
+
+  @MainActor private func backToSettingsRow(_ id: String, in app: XCUIApplication) {
     let back = app.navigationBars.buttons["BackButton"].firstMatch
     XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
     back.tap()
-    XCTAssertTrue(app.buttons["account-settings-done"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 5))
   }
 
   @MainActor private func openAccountAction(
@@ -846,8 +882,8 @@ extension JukeboxUITests {
     loadPausedFixtureAlbum(app)
     openAccountAction("Connection details", in: app)
     XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 6))
-    app.swipeUp()
     let copy = app.buttons["copy-playback-report"]
+    if !copy.isHittable { app.swipeUp() }
     XCTAssertTrue(copy.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
     capture("playback-report", app: app)

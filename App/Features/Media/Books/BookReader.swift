@@ -2,7 +2,7 @@ import PDFKit
 import SwiftUI
 
 #if DEBUG
-  #Preview("Books — Paper EPUB in dark mode") {
+  #Preview("Books — scrolling Paper chapter in dark mode") {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true)
     NavigationStack {
@@ -85,6 +85,8 @@ struct BookReader: View {
     }
     .background(AppColor.canvas)
     .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+    .modifier(MusicNavigationChrome())
+    .toolbarColorScheme(scheme, for: .navigationBar)
     .toolbarVisibility(.hidden, for: .tabBar)
     .task(id: attempt) { await open() }
   }
@@ -104,11 +106,11 @@ struct BookReader: View {
     let adjustable = usesType(book)
     let mode = adjustable ? style.value.theme.scheme(following: scheme) : scheme
     let paper = adjustable ? style.value.theme.paper : AppColor.canvas
-    let controls = mode == scheme ? paper : AppColor.canvas
     let hidden = quiet && !voiceOver
     return VStack(spacing: 0) {
       pageView(book, copy: copy)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
         .background(paper, ignoresSafeAreaEdges: hidden ? .all : [])
         .environment(\.colorScheme, mode)
       if !hidden {
@@ -117,11 +119,9 @@ struct BookReader: View {
           pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil)
       }
     }
-    .background(controls.ignoresSafeArea())
+    .background(AppColor.canvas.ignoresSafeArea())
     .statusBarHidden(hidden)
     .toolbarVisibility(hidden ? .hidden : .visible, for: .navigationBar)
-    .toolbarBackground(controls, for: .navigationBar)
-    .toolbarBackgroundVisibility(.visible, for: .navigationBar)
     .toolbar {
       if case .pdf = book, extracted?.text != nil {
         ToolbarItem(placement: .principal) {
@@ -414,6 +414,7 @@ private struct PDFPages: UIViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(page: $page) }
   func makeUIView(context: Context) -> PDFView {
     let view = PDFView()
+    view.backgroundColor = .clear
     view.displayMode = .singlePage
     view.displayDirection = .horizontal
     view.usePageViewController(true)

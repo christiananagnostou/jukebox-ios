@@ -34,7 +34,7 @@ struct MediaDetailHero: View {
           MediaRating(rating: rating)
         }
         if !item.genres.isEmpty {
-          Text(item.genres.prefix(3).joined(separator: " · "))
+          Text(item.genres.prefix(3).map(\.genreTitle).joined(separator: " · "))
             .font(AppType.primary).foregroundStyle(.secondary)
         }
       }.frame(maxWidth: .infinity, alignment: .leading)
@@ -64,6 +64,7 @@ struct MediaDetailHero: View {
 struct MediaStartButton: View {
   let title: String
   var reading = false
+  var identifier: String?
   let action: () -> Void
 
   var body: some View {
@@ -71,6 +72,6 @@ struct MediaStartButton: View {
       Label(title, systemImage: reading ? "book" : "play.fill")
         .frame(maxWidth: .infinity).font(AppType.section)
     }.buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(AppColor.onTint)
-      .accessibilityIdentifier(reading ? "book-read" : "media-play")
+      .accessibilityIdentifier(identifier ?? (reading ? "book-read" : "media-play"))
   }
 }

@@ -39,6 +39,9 @@ extension FixtureCatalog: MediaCatalogServing {
   }
 
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
+    #if DEBUG
+      if query.library.section == .books { try await listingGate?.wait(for: .home) }
+    #endif
     let marked = await favorites.snapshot()
     let watched = await played.snapshot()
     let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)

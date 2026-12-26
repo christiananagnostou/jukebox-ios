@@ -133,7 +133,8 @@ struct BookDetail: View {
 
   private var actionTitle: String {
     if reading { return started ? "Resume" : "Read" }
-    return started ? "Resume at " + musicClockText(point.seconds) : "Listen"
+    if started, let time = listeningTime(point.seconds) { return "Resume at " + time }
+    return "Listen"
   }
 
   private var chapters: some View {
@@ -141,7 +142,7 @@ struct BookDetail: View {
       ShelfTitle(title: "Chapters", showsChevron: false)
       ForEach(item.chapters) { chapter in
         Button { jump(chapter.start) } label: {
-          BookChapterLabel(title: chapter.title, location: musicClockText(chapter.start))
+          BookChapterLabel(title: chapter.title, location: listeningTime(chapter.start) ?? "")
         }.buttonStyle(.plain)
         Divider()
       }

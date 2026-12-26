@@ -44,6 +44,7 @@ extension JukeboxUITests {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Books", app: app)
     tapBookControl(app.buttons["media-item-sound"].firstMatch)
+    XCTAssertTrue(app.staticTexts["Audiobook · 0:18"].waitForExistence(timeout: 5))
     tapBookControl(app.buttons["media-play"])
     let transport = app.buttons["book-toggle"]
     XCTAssertTrue(transport.wait(for: \.label, toEqual: "Pause", timeout: 10))

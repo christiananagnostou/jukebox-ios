@@ -2,9 +2,7 @@ import XCTest
 
 extension JukeboxUITests {
   @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() {
-    continueAfterFailure = false
-    let app = launchFixture("--appearance-dark", transportArgument)
-    defer { app.terminate() }
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     func tap(_ button: XCUIElement) {
       XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6))
       button.tap()

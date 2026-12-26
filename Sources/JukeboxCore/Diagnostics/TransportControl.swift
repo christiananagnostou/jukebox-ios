@@ -50,6 +50,7 @@ enum TransportControlLaunch {
           || options == ["--long-album", "--appearance-light"]
           || options == ["--long-album", "--appearance-dark"]
           || options == ["--large-text", "--appearance-dark"]
+          || options == ["--single-library", "--appearance-dark"]
           || options == ["--hold-library"]
           || options == ["--hold-library", "--large-text", "--appearance-dark"]
           || options == ["--hold-home"]

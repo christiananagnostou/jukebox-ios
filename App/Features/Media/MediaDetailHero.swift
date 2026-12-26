@@ -43,7 +43,7 @@ struct MediaDetailHero: View {
 
   private var bookMetadata: String {
     let format = item.kind == .audioBook ? "Audiobook" : item.format?.uppercased()
-    let duration = item.duration.map { "\(Int($0 / 60)) min" }
+    let duration = item.duration.flatMap { listeningTime($0) }
     return [format, item.year.map(String.init), duration].compactMap { $0 }.joined(separator: " · ")
   }
 

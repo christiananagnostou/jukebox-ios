@@ -88,7 +88,7 @@ struct MediaLibraryScreen: View {
   }
   @ViewBuilder private func detail(_ item: LibraryMedia) -> some View {
     if item.kind == .book {
-      BookReader(item: item, artwork: artwork, access: store.mediaStorage)
+      BookReader(item: item, artwork: artwork, space: space)
         .toolbar { MediaFavoriteAction(item: item, space: space) }
     } else {
       MediaDetail(

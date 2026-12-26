@@ -455,8 +455,36 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
     XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 4))
+    let shelf = app.staticTexts["media-shelf-local"]
+    XCTAssertTrue(shelf.waitForExistence(timeout: 6))
+    XCTAssertEqual(shelf.label, "Continue reading")
+    XCTAssertEqual(book.value as? String, "A. Rowan, Page 2 of 3 - 67%")
+    capture("book-continue", app: app)
     book.tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 6))
+    page.adjust(toNormalizedSliderPosition: 0)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 4))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(book.waitForExistence(timeout: 6))
+    XCTAssertTrue(shelf.waitForNonExistence(timeout: 6))
+    XCTAssertEqual(book.value as? String, "A. Rowan")
+  }
+
+  @MainActor func testBookProgressAtLargeTypeAfterImmediateBack() {
+    continueAfterFailure = false
+    let app = launchFixture("--large-text", "--appearance-dark", transportArgument)
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"]
+    XCTAssertTrue(book.waitForExistence(timeout: 6))
+    revealInBrowse(book, app: app)
+    book.tap()
+    let slider = app.sliders["Page"]
+    XCTAssertTrue(slider.waitForExistence(timeout: 6))
+    slider.adjust(toNormalizedSliderPosition: 1)
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["media-shelf-local"].waitForExistence(timeout: 6))
+    XCTAssertEqual(book.value as? String, "A. Rowan, Page 3 of 3 - 100%")
+    capture("book-continue-large", app: app)
   }
 
   @MainActor func testAudiobookPauseSkipAndResume() throws {

@@ -10,7 +10,7 @@ private final class ReadingCopy: Sendable {
 struct BookReader: View {
   let item: LibraryMedia
   let artwork: MediaArtwork
-  let access: CatalogSnapshotAccess?
+  let space: MediaSpace
   @State private var attempt = 0
   @State private var state = ReadingState.loading
   @State private var page = 0
@@ -44,14 +44,24 @@ struct BookReader: View {
   }
 
   private func savePage(deferred: Bool) {
-    guard let access else { return }
+    guard let access = space.access, case .document(_, let document?) = state else { return }
+    let pageCount = document.pageCount
     pendingSave?.cancel()
     pendingSave = Task { [page] in
       if deferred { try? await Task.sleep(for: .milliseconds(250)) }
       guard !Task.isCancelled else { return }
-      try? await access.storage.saveMediaPosition(
-        Double(page), item: item.id, library: item.libraryID, access: access)
-      if !Task.isCancelled { pendingSave = nil }
+      defer { if !Task.isCancelled { pendingSave = nil } }
+      do {
+        try await access.storage.saveMediaPosition(
+          Double(page), item: item.id, library: item.libraryID, pageCount: pageCount, access: access)
+        if !Task.isCancelled {
+          space.setLocalPosition(Double(page), for: item, pageCount: pageCount)
+        }
+      } catch is CancellationError {
+        return
+      } catch {
+        if !Task.isCancelled { space.notice = "Couldn’t save your reading position." }
+      }
     }
   }
 
@@ -141,11 +151,9 @@ struct BookReader: View {
         let copy = try await ReadingCopy(artwork.service.document(item))
         try Task.checkCancellation()
         let document = copy.url.pathExtension == "pdf" ? PDFDocument(url: copy.url) : nil
-        if let document, let access,
-          let saved = try? await access.storage.mediaPosition(item.id, access: access),
-          saved >= 0, saved < Double(document.pageCount)
-        {
-          page = Int(saved)
+        if let document, !document.isLocked, let access = space.access {
+          page = (try? await access.storage.restoreBookPage(
+            item, pageCount: document.pageCount, access: access)) ?? 0
         }
         try Task.checkCancellation()
         state = .document(copy, document)

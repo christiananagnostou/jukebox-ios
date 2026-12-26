@@ -1,6 +1,31 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — Continue reading progress") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    let books = MediaSpace(section: .books, service: catalog)
+    let artwork = MediaArtwork(service: catalog)
+    let short = LibraryMedia(id: "coast", title: "On distant shores", kind: .book,
+      format: "pdf", authors: ["A. Rowan"])
+    let long = LibraryMedia(id: "crossings", title: "Long crossings", kind: .book,
+      imageTag: "wide", authors: ["M. Reed"])
+    VStack(alignment: .leading, spacing: AppSpacing.block) {
+      ForEach([DynamicTypeSize.large, .accessibility3], id: \.self) { type in
+        HStack(alignment: .top, spacing: AppSpacing.group) {
+          MediaTile(
+            item: short, space: books, layout: .grid, artwork: artwork,
+            bookProgress: MediaPlace(id: short.id, position: 11, pageCount: 48).bookProgress)
+            .frame(width: MediaSection.books.shelfWidth(type))
+          MediaTile(
+            item: long, space: books, layout: .grid, artwork: artwork,
+            bookProgress: MediaPlace(id: long.id, position: 1031, pageCount: 1420).bookProgress)
+            .frame(width: MediaSection.books.shelfWidth(type))
+        }
+        .environment(\.dynamicTypeSize, type)
+      }
+    }
+  }
   #Preview("Books — opening Home at large type") {
     MediaPlaceholders(section: .books, page: .home, layout: .grid)
       .environment(\.dynamicTypeSize, .accessibility1)
@@ -16,6 +41,7 @@ struct MediaItemButton<Content: View>: View {
   let space: MediaSpace
   let source: MediaBrowser
   let open: (LibraryMedia) -> Void
+  var bookProgress: BookProgress?
   @ViewBuilder let content: () -> Content
   @Environment(\.photoViewer) private var viewer
 
@@ -35,7 +61,8 @@ struct MediaItemButton<Content: View>: View {
     .buttonStyle(.plain)
     .accessibilityLabel(item.title)
     .accessibilityValue(
-      [item.subtitle, space.has(.favorite, on: item) ? "Favorite" : ""]
+      [item.subtitle, bookProgress?.accessibilityValue ?? "",
+       space.has(.favorite, on: item) ? "Favorite" : ""]
         .filter { !$0.isEmpty }.joined(separator: ", ")
     )
     .accessibilityIdentifier("media-item-" + item.id)
@@ -79,15 +106,22 @@ struct MediaRating: View {
 struct MediaCardCaption: View {
   let title: String
   let subtitle: String
-  var page: Int?
+  var bookProgress: BookProgress?
   var rating: Double?
   var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+    VStack(alignment: .leading, spacing: bookProgress == nil ? AppSpacing.detail : 2) {
       Text(title).font(AppType.control).truncationMode(.tail)
+      if let bookProgress {
+        ViewThatFits(in: .horizontal) {
+          Text(bookProgress.pageLabel)
+          if let count = bookProgress.pageCount {
+            Text("\(bookProgress.page)/\(count)")
+          }
+        }
+        .font(AppType.secondary).foregroundStyle(AppColor.tint).minimumScaleFactor(0.8)
+      }
       HStack(spacing: AppSpacing.compact) {
-        if let page {
-          Text("Page \(page)").foregroundStyle(AppColor.tint).layoutPriority(1)
-        } else if let rating, rating > 0 {
+        if bookProgress == nil, let rating, rating > 0 {
           MediaRating(rating: rating).layoutPriority(1)
         }
         Text(subtitle)
@@ -105,6 +139,7 @@ struct MediaTile: View {
   let artwork: MediaArtwork
   private var section: MediaSection { space.section }
   var position: Double?
+  var bookProgress: BookProgress?
 
   var body: some View {
     if layout == .list {
@@ -119,7 +154,7 @@ struct MediaTile: View {
         cover.fixedSize(horizontal: false, vertical: true)
         if layout != .wall && (section != .photos || position != nil) {
           MediaCardCaption(
-            title: item.title, subtitle: item.subtitle, page: page, rating: item.rating)
+            title: item.title, subtitle: item.subtitle, bookProgress: bookProgress, rating: item.rating)
         }
       }
     }
@@ -143,7 +178,17 @@ struct MediaTile: View {
       }
     }
     .overlay(alignment: .bottom) {
-      if let fraction = MediaResumePoint(position ?? item.resume, duration: item.duration).fraction,
+      if item.kind == .book {
+        if let fraction = bookProgress?.fraction {
+          ProgressView(value: fraction)
+            .progressViewStyle(.linear)
+            .tint(AppColor.tint.opacity(0.85))
+            .background(.regularMaterial, in: .capsule)
+            .environment(\.colorScheme, .light)
+            .padding(6)
+            .accessibilityHidden(true)
+        }
+      } else if let fraction = MediaResumePoint(position ?? item.resume, duration: item.duration).fraction,
         fraction > 0
       {
         GeometryReader { frame in
@@ -151,13 +196,6 @@ struct MediaTile: View {
         }.frame(height: 4).background(.black.opacity(0.55), in: .capsule).padding(6)
       }
     }
-  }
-
-  private var page: Int? {
-    guard item.kind == .book, let position, position > 0, position < Double(Int.max) else {
-      return nil
-    }
-    return Int(position) + 1
   }
 
   private var listCaption: some View {

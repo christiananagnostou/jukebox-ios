@@ -61,11 +61,37 @@ struct MediaPlace: Sendable, Equatable, Identifiable {
   let id: String
   let position: Double
   var savedAt: Date?
+  var pageCount: Int?
+
+  var bookProgress: BookProgress? {
+    guard let index = Int(exactly: position), index > 0, index < Int.max else { return nil }
+    let page = index + 1
+    return BookProgress(page: page, pageCount: pageCount.flatMap { $0 >= page ? $0 : nil })
+  }
 
   func prefersServer(_ item: LibraryMedia) -> Bool {
     guard item.kind != .book, item.id == id, let lastPlayed = item.lastPlayed,
       let savedAt, lastPlayed > savedAt, item.resume > 0 || item.played else { return false }
     return true
+  }
+}
+
+struct BookProgress: Equatable, Sendable {
+  let page: Int
+  let pageCount: Int?
+
+  var fraction: Double? { pageCount.map { Double(page) / Double($0) } }
+
+  var pageLabel: String {
+    guard let pageCount else { return "Page \(page)" }
+    return "Page \(page) of \(pageCount)"
+  }
+
+  var accessibilityValue: String {
+    guard let fraction else { return pageLabel }
+    if fraction < 0.01 { return "\(pageLabel) - less than 1%" }
+    let percent = page == pageCount ? 100 : min(Int((fraction * 100).rounded()), 99)
+    return "\(pageLabel) - \(percent)%"
   }
 }
 
@@ -413,17 +439,17 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     if places != values { places = values }
   }
 
-  func setLocalPosition(_ position: Double, for item: LibraryMedia) {
+  func setLocalPosition(_ position: Double, for item: LibraryMedia, pageCount: Int? = nil) {
     guard item.libraryID == selected?.id else { return }
     placeRequest = nil
     places.removeAll { $0.id == item.id }
-    places.insert(MediaPlace(id: item.id, position: position, savedAt: .now), at: 0)
+    places.insert(MediaPlace(id: item.id, position: position, savedAt: .now, pageCount: pageCount), at: 0)
   }
 
-  func localPosition(for item: LibraryMedia) -> Double? {
+  func localPlace(for item: LibraryMedia) -> MediaPlace? {
     guard let place = places.first(where: { $0.id == item.id }), !place.prefersServer(item)
     else { return nil }
-    return place.position
+    return place
   }
 
   func homeRows(_ target: MediaShelf) -> [LibraryMedia] {
@@ -441,9 +467,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       var items = Array(feed.items.prefix(query.limit))
       if shelf == .local {
         items = query.ids.compactMap { id in items.first { $0.id == id } }
-        items.removeAll { localPosition(for: $0) == nil }
+        items.removeAll { localPlace(for: $0) == nil }
       } else if shelf == .resume {
-        items.removeAll { localPosition(for: $0) != nil }
+        items.removeAll { localPlace(for: $0) != nil }
       }
       var rows: [LibraryMedia] = []
       for item in items where seen.insert(item.id).inserted {

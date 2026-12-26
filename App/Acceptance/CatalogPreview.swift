@@ -623,7 +623,7 @@
     NavigationStack {
       BookReader(
         item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
-        artwork: MediaArtwork(service: catalog), access: nil)
+        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog))
     }.tint(AppColor.tint)
   }
 
@@ -807,7 +807,9 @@
               LibraryMedia(id: "b", title: "A survey of the islands off the western coast",
                 kind: .book, authors: ["The Birdwatching Collective", "A. Rowan"]),
             ]) { book in
-              MediaTile(item: book, space: books, layout: .grid, artwork: artwork, position: 17)
+              MediaTile(
+                item: book, space: books, layout: .grid, artwork: artwork,
+                bookProgress: MediaPlace(id: book.id, position: 17, pageCount: 180).bookProgress)
                 .frame(width: MediaSection.books.shelfWidth(type))
             }
           }.pagePadding()

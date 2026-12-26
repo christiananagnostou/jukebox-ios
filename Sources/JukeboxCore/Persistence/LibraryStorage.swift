@@ -260,6 +260,7 @@ actor LibraryStorage {
       let item: String
       let position: Double
       var savedAt: Date?
+      var pageCount: Int?
     }
     var folder: Data?
     var photoDestination: Data?
@@ -334,6 +335,21 @@ actor LibraryStorage {
   func mediaPosition(_ item: String, access: CatalogSnapshotAccess) throws -> Double? {
     try mediaPreferences(access).places.first { $0.item == item }?.position
   }
+  func restoreBookPage(_ book: LibraryMedia, pageCount: Int, access: CatalogSnapshotAccess) throws -> Int {
+    guard pageCount > 0 else { return 0 }
+    var preferences = try mediaPreferences(access)
+    guard let index = preferences.places.firstIndex(where: { $0.item == book.id }) else { return 0 }
+    let saved = preferences.places[index]
+    let page = Int(exactly: saved.position).flatMap { (0..<pageCount).contains($0) ? $0 : nil } ?? 0
+    if saved.pageCount != pageCount || saved.library != book.libraryID || saved.position != Double(page) {
+      try Task.checkCancellation()
+      preferences.places[index] = .init(
+        library: book.libraryID, item: book.id, position: Double(page), savedAt: saved.savedAt,
+        pageCount: pageCount)
+      try? write(preferences, to: mediaPath(access.account))
+    }
+    return page
+  }
   func resumePosition(_ item: LibraryMedia, access: CatalogSnapshotAccess) throws -> Double {
     guard let value = try mediaPreferences(access).places.first(where: { $0.item == item.id })
     else { return item.resume }
@@ -343,12 +359,14 @@ actor LibraryStorage {
   func mediaPlaces(in library: String, access: CatalogSnapshotAccess) throws -> [MediaPlace] {
     try mediaPreferences(access).places.compactMap { place in
       guard place.library == library, JellyfinID.valid(place.item) else { return nil }
-      return MediaPlace(id: place.item, position: place.position, savedAt: place.savedAt)
+      return MediaPlace(
+        id: place.item, position: place.position, savedAt: place.savedAt, pageCount: place.pageCount)
     }
   }
 
   func saveMediaPosition(
-    _ position: Double, item: String, library: String? = nil, access: CatalogSnapshotAccess
+    _ position: Double, item: String, library: String? = nil, pageCount: Int? = nil,
+    access: CatalogSnapshotAccess
   ) throws {
     try Task.checkCancellation()
     guard JellyfinID.valid(item), position.isFinite, position >= 0 else {
@@ -357,7 +375,7 @@ actor LibraryStorage {
     var preferences = try mediaPreferences(access)
     preferences.places.removeAll { $0.item == item }
     preferences.places.insert(
-      .init(library: library, item: item, position: position, savedAt: .now), at: 0)
+      .init(library: library, item: item, position: position, savedAt: .now, pageCount: pageCount), at: 0)
     preferences.places = Array(preferences.places.prefix(100))
     try write(preferences, to: mediaPath(access.account))
   }

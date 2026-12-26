@@ -662,6 +662,60 @@ import XCTest
     XCTAssertEqual(requests.last?.url?.path, "/base/UserFavoriteItems/a")
   }
 
+  func testBookProgressUsesDisplayedPageAndReservesFullProgressForLastPage() throws {
+    for position in [0, -1, 1.5, Double.nan, .infinity, Double(Int.max)] {
+      XCTAssertNil(MediaPlace(id: "a", position: position, pageCount: 180).bookProgress)
+    }
+    let early = try XCTUnwrap(MediaPlace(id: "a", position: 1, pageCount: 1000).bookProgress)
+    XCTAssertEqual(early.accessibilityValue, "Page 2 of 1000 - less than 1%")
+    let partial = try XCTUnwrap(MediaPlace(id: "a", position: 41, pageCount: 180).bookProgress)
+    XCTAssertEqual(partial.pageLabel, "Page 42 of 180")
+    XCTAssertEqual(partial.fraction, 42.0 / 180)
+    XCTAssertEqual(partial.accessibilityValue, "Page 42 of 180 - 23%")
+    let almost = try XCTUnwrap(MediaPlace(id: "a", position: 998, pageCount: 1000).bookProgress)
+    XCTAssertEqual(almost.accessibilityValue, "Page 999 of 1000 - 99%")
+    let last = try XCTUnwrap(MediaPlace(id: "a", position: 2, pageCount: 3).bookProgress)
+    XCTAssertEqual(last.fraction, 1)
+    XCTAssertEqual(last.accessibilityValue, "Page 3 of 3 - 100%")
+    for total in [nil, 0, 41] {
+      let old = try XCTUnwrap(MediaPlace(id: "a", position: 41, pageCount: total).bookProgress)
+      XCTAssertEqual(old.pageLabel, "Page 42")
+      XCTAssertEqual(old.accessibilityValue, old.pageLabel)
+      XCTAssertNil(old.fraction)
+    }
+  }
+
+  func testBookProgressSurvivesReloadAndUpdatesOlderBookmarksOnOpen() async throws {
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    let account = String(repeating: "c", count: 64)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: account, lease: await storage.lease(account: account))
+    let book = LibraryMedia(id: "coast", title: "On distant shores", kind: .book, libraryID: "demo")
+    try await storage.saveMediaPosition(1, item: book.id, access: access)
+    try await storage.saveMediaPosition(12.5, item: "sound", library: "demo", access: access)
+    let page = try await storage.restoreBookPage(book, pageCount: 3, access: access)
+    XCTAssertEqual(page, 1)
+    let catalog = FixtureCatalog(source: URL(fileURLWithPath: "/sample"))
+    let space = MediaSpace(section: .books, service: catalog)
+    await space.open()
+    await space.loadPlaces(access)
+    XCTAssertEqual(space.homeQuery(.local)?.ids, ["sound", "coast"])
+    XCTAssertEqual(space.localPlace(for: book)?.bookProgress?.fraction, 2.0 / 3)
+
+    try await storage.saveMediaPosition(
+      2, item: book.id, library: book.libraryID, pageCount: 3, access: access)
+    let reopened = try LibraryStorage(directory: directory)
+    let next = CatalogSnapshotAccess(
+      storage: reopened, account: account, lease: await reopened.lease(account: account))
+    await space.loadPlaces(next)
+    XCTAssertEqual(space.localPlace(for: book)?.bookProgress?.fraction, 1)
+    let reset = try await reopened.restoreBookPage(book, pageCount: 2, access: next)
+    XCTAssertEqual(reset, 0)
+    await space.loadPlaces(next)
+    XCTAssertEqual(space.homeQuery(.local)?.ids, ["sound"])
+  }
+
   func testContinueUsesOnlySameLibraryCheckpointsAndRespectsCompletion() async throws {
     let storage = LibraryStorage()
     let account = String(repeating: "c", count: 64)

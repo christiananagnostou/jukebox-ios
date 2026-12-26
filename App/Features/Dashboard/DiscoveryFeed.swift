@@ -11,7 +11,7 @@ import SwiftUI
   private(set) var content = Content.loading
   private(set) var day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0
   private(set) var refresh = 0
-  private var loaded: Request?
+  private(set) var loaded: Request?
 
   struct Request: Equatable {
     let owner: ObjectIdentifier

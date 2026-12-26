@@ -313,9 +313,6 @@
         MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork]
           as? MPMediaItemArtwork
       }
-      func wait(_ stage: String, _ check: () -> Bool) async throws {
-        try await waitForFixture(stage + "-timeout") { check() }
-      }
       var checkedPreparingPause = false
       func checkPreparingPause() async throws {
         guard !checkedPreparingPause, native.queueReadout.preparing else { return }
@@ -336,7 +333,7 @@
         else { throw CheckFailure(step: "retired-remote-command-resurrected-playback") }
         checkedPreparingPause = true
         store.play()
-        try await wait("remote-pause-explicit-resume") { store.playing }
+        try await waitForFixture("remote-pause-explicit-resume-timeout") { store.playing }
       }
       func checkPreparingSeek() throws {
         let accepted = store.queue.position
@@ -361,7 +358,7 @@
       do {
         let selection = try await fixtureAlbumSelection(store: store)
         store.playSelection(selection)
-        try await wait("artwork-start") { store.playing && store.queue.position > 0.5 }
+        try await waitForFixture("artwork-start-timeout") { store.playing && store.queue.position > 0.5 }
         guard let occurrence = store.current?.id else {
           throw CheckFailure(step: "missing-occurrence")
         }
@@ -378,7 +375,7 @@
           }
         guard let data = image.pngData() else { throw CheckFailure(step: "generated-image-failed") }
         native.updateArtwork(data, occurrence: occurrence)
-        try await wait("artwork-current-decode") { currentArt() != nil }
+        try await waitForFixture("artwork-current-decode-timeout") { currentArt() != nil }
         guard let art = currentArt(), art.bounds.width == 600, art.bounds.height == 400,
           let resized = art.image(at: CGSize(width: 120, height: 80)),
           resized.size == CGSize(width: 120, height: 80)
@@ -438,12 +435,12 @@
         let sameCover = store.queue.entries[1].id
         let differentCover = store.queue.entries[2].id
         let selectedPrepared = store.queue.entries[3].id
-        try await wait("same-cover-prepared") {
+        try await waitForFixture("same-cover-prepared-timeout") {
           store.playing && currentArt() != nil && native.preparedArtworkReady(for: sameCover)
         }
         CoverArt.beginMeasurement(runID)
         store.showPlayer = true
-        try await wait("rendered-cover-readiness") {
+        try await waitForFixture("rendered-cover-readiness-timeout") {
           guard let measured = CoverArt.measurement(runID) else { return false }
           return measured.bodies > 0 && measured.images > 0
         }
@@ -511,7 +508,7 @@
           try await checkFallback("unknown-media-bypassed-fresh-preparation")
         }
         report["cached_same_cover_prepared_next_never_blanks"] = true
-        try await wait("different-cover-prepared") {
+        try await waitForFixture("different-cover-prepared-timeout") {
           native.preparedArtworkReady(for: differentCover)
         }
         let differentNeedsSource = !native.queueReadout.ready.contains(differentCover)
@@ -538,7 +535,7 @@
           throw CheckFailure(step: "remote-preparing-pause-not-observed")
         }
         report["remote_pause_cancels_preparing_and_retired_commands"] = true
-        try await wait("selected-occurrence-prepared") {
+        try await waitForFixture("selected-occurrence-prepared-timeout") {
           store.playing && native.preparedArtworkReady(for: selectedPrepared)
         }
         let selectedTitle = store.queue.entries[3].track.title

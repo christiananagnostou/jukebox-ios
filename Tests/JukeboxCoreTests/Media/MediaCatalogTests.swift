@@ -100,16 +100,15 @@ import XCTest
     checkpoint.close(in: space, current: { true }) { space.setLocalPosition($0, for: audio) }
     XCTAssertEqual(space.listeningPoint(for: audio).seconds, 60)
     XCTAssertNotNil(space.pendingPositionSave)
-    let clear = Task { await space.clearBookProgress(audio) }
-    gate.release()
-    await clear.value
+    Task { @MainActor in gate.release() }
+    await space.clearBookProgress(audio)
     let stored = try await storage.resumePosition(audio, access: owner)
     XCTAssertEqual(stored, 0)
     XCTAssertEqual(space.listeningPoint(for: audio).seconds, 0)
   }
 
   func testOfflineProgressHonorsRecencyAndRetainsOnlyCurrentDownloadsOnReadFailure() async throws {
-    let (storage, _, _) = try diskStoreContext()
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
     let owner = await access(storage)
     let file = await storage.directory.appendingPathComponent(owner.account + ".media.json")
     var audio = LibraryMedia(id: "sound", title: "Recording", kind: .audioBook,
@@ -142,7 +141,7 @@ import XCTest
   }
 
   func testCancelledCleanupCannotRestoreRemovedBookLibrary() async throws {
-    let (storage, _, _) = try diskStoreContext()
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
     let owner = await access(storage)
     let book = LibraryMedia(id: "page", title: "Book", kind: .book, libraryID: "shelf")
     let page: [String: Any] = [

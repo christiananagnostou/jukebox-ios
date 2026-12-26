@@ -91,7 +91,7 @@ struct DashboardView: View {
       .accessibilityIdentifier("home-scroll")
       #if DEBUG
         .accessibilityValue(
-          "Revision \(browser.playlistIndex.revision)", isEnabled: store.isFixture && browser.playlistIndex.revision > 0)
+          "Revision \(feed.loaded?.refresh ?? 0)", isEnabled: store.isFixture && feed.loaded != nil)
       #endif
       .refreshable {
         guard current() else { return }

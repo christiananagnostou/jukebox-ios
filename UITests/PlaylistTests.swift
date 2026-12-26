@@ -315,6 +315,7 @@ extension JukeboxUITests {
   @MainActor func testPlaylistCreateAddRenameAndDelete() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--retry-song-page")
+    defer { app.terminate() }
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     app.buttons["playlist-create"].tap()

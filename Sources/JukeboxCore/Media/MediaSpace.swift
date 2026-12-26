@@ -84,10 +84,8 @@ struct DownloadedBookPlaces {
     lease = access.lease
     do {
       places = try await access.storage.downloadedBookPlaces(ids, access: access)
-    } catch is CancellationError {
-      places = [:]
     } catch {
-      if let cached, cached.lease == lease {
+      if !(error is CancellationError), let cached, cached.lease == lease {
         places = cached.places.filter { ids.contains($0.key) }
       } else {
         places = [:]

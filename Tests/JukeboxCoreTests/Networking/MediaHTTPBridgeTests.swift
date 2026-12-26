@@ -1468,9 +1468,8 @@ private final class BridgeHeldSocket: Sendable {
     let consumers = (0..<4).map { _ in
       Task { await BridgeRawClient(port: port).run(request, reading: false) }
     }
-    try await wait { state.heldCount(owner) == 4 }
     try await wait {
-      bridge.evidence(for: url, at: 0).filter { $0.delivered > 0 }.count == 4
+      state.heldCount(owner) == 4 && bridge.evidence(for: url, at: 0).count(where: { $0.delivered > 0 }) == 4
     }
     let active = await bridge.activeCount
     XCTAssertEqual(active, 4)

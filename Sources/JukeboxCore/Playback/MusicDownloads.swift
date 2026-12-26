@@ -486,18 +486,25 @@ import Observation
     if let blocked {
       guard service != nil else { return }
       pendingRevocations.formUnion(blocked.filter { !libraries.contains($0.library) })
-      let revoked = pendingRevocations
       let token = UUID()
       retry = token
       Task {
         guard retry == token else { return }
         defer { if retry == token { retry = nil } }
         do {
-          if !revoked.isEmpty { try await access.storage.revokeDownloads(revoked, access: access) }
-          let inventory = try await access.storage.retryDownloadInventory(access)
+          var recovered = try? await access.storage.retryDownloadInventory(access)
           guard !retired, retry == token else { return }
-          guard inventory.blockedMusic == nil else { throw DownloadError.storage }
-          pendingRevocations.subtract(revoked)
+          if let recovered {
+            let visible = recovered.blockedMusic ?? Set(recovered.collections.map(\.id))
+            pendingRevocations.formUnion(visible.filter { !libraries.contains($0.library) })
+          }
+          if !pendingRevocations.isEmpty {
+            try await access.storage.revokeDownloads(pendingRevocations, access: access)
+            recovered = try await access.storage.retryDownloadInventory(access)
+            guard !retired, retry == token else { return }
+            pendingRevocations.removeAll()
+          }
+          guard let inventory = recovered, inventory.blockedMusic == nil else { throw DownloadError.storage }
           self.blocked = nil
           collections = inventory.collections
           audio = inventory.audio

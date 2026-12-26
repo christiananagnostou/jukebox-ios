@@ -212,7 +212,7 @@
       try await native.append(PreparedEntry(entry: entries[1], source: online)) {
         native.hasPrepared(entries[0].id)
       }
-      try await waitForFixture("local-to-authenticated-original-playback", seconds: 12) {
+      try await waitForFixture("local-to-bridged-original-playback", seconds: 12) {
         guard let evidence = native.playbackSnapshot(for: entries[1].id) else { return false }
         return (evidence.nativeClock ?? 0) > 0.1 && evidence.transfers.contains { $0.delivered > 0 }
       }

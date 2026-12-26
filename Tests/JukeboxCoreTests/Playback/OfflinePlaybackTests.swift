@@ -601,6 +601,10 @@ private actor DownloadServer: SongDownloadRequests {
     let files = FileManager.default
     try files.setAttributes([.posixPermissions: 0o200], ofItemAtPath: marker.path)
     defer { try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path) }
+    let folder = try await storage.checkedDownloadDirectory(access)
+    let metadata = try XCTUnwrap(files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+      .first { $0.pathExtension == "json" })
+    try files.setAttributes([.posixPermissions: 0o200], ofItemAtPath: metadata.path)
     let fresh = try LibraryStorage(directory: await storage.directory)
     let next = makeStore(fresh, vault, DriverSpy())
     await next.bootstrap()
@@ -609,6 +613,7 @@ private actor DownloadServer: SongDownloadRequests {
     XCTAssertNotNil(next.error)
     XCTAssertTrue(blocked.collections.isEmpty)
     XCTAssertTrue(next.bookDownloads?.contains(book) == true)
+    try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: metadata.path)
     blocked.retainLibraries([])
     try await settle { !blocked.revokingForCheck }
     try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path)

@@ -128,20 +128,16 @@ extension JukeboxUITests {
     XCTAssertTrue(play.wait(for: \.label, toEqual: "Resume", timeout: 6))
     let title = app.staticTexts["mini-title"].label
     let queue = openPlayerQueue(app)
-    let songs = queue.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'queue-song-'"))
-    let ids = songs.allElementsBoundByIndex.map(\.identifier)
-    let summary = queue.descendants(matching: .any)["queue-summary"].firstMatch
-    XCTAssertTrue(summary.label.contains("Song 1 of \(ids.count)"), summary.label)
-    var offset = 0
-    for identifier in nextPair {
+    let expected = nextPair.flatMap { identifier in
       let album = String(identifier.dropFirst("featured-album-".count))
-      let prefix = "queue-song-" + (album == "fixture-album" ? "fixture" : album) + "-track-"
-      let tracks = ids.dropFirst(offset).prefix { $0.hasPrefix(prefix) }
-      XCTAssertFalse(tracks.isEmpty)
-      XCTAssertEqual(Array(tracks), (0..<tracks.count).map { prefix + String($0) })
-      offset += tracks.count
+      let count = album == "fixture-album-3" ? 18 : 4
+      let prefix = album == "fixture-album" ? "fixture" : album
+      return (0..<count).map { "queue-song-\(prefix)-track-\($0)" }
     }
-    XCTAssertEqual(offset, ids.count)
+    let summary = queue.descendants(matching: .any)["queue-summary"].firstMatch
+    XCTAssertTrue(summary.label.contains("Song 1 of \(expected.count)"), summary.label)
+    let songs = queue.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'queue-song-'"))
+    XCTAssertEqual(songs.allElementsBoundByIndex.map(\.identifier), expected)
     closePlayerQueue(app)
     XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()

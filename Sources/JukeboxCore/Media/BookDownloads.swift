@@ -57,8 +57,17 @@ import Observation
       cancel(request.item)
     }
     pendingRevocations.formUnion(saved.lazy.map(\.id).filter { !ids.contains($0.library) })
-    if let blocked { pendingRevocations.formUnion(blocked.filter { !ids.contains($0.library) }) }
     saved.removeAll { !ids.contains($0.id.library) }
+    var recovered: DownloadInventory?
+    if let blocked {
+      pendingRevocations.formUnion(blocked.filter { !ids.contains($0.library) })
+      recovered = try? await access.storage.retryDownloadInventory(access)
+      guard !retired, libraries == ids, self.blocked != nil else { return }
+      if let recovered {
+        let visible = recovered.blockedBooks ?? Set(recovered.books.map(\.id))
+        pendingRevocations.formUnion(visible.filter { !ids.contains($0.library) })
+      }
+    }
     if !pendingRevocations.isEmpty {
       let revoked = pendingRevocations
       try await Task { [access] in
@@ -66,11 +75,9 @@ import Observation
       }.value
       pendingRevocations.subtract(revoked)
     }
-    guard blocked != nil else { return }
-    let inventory = try await access.storage.retryDownloadInventory(access)
     guard !retired, libraries == ids, blocked != nil, pendingRevocations.isEmpty else { return }
-    guard inventory.blockedBooks == nil else { throw DownloadError.storage }
-    saved = inventory.books.filter { ids.contains($0.id.library) }
+    guard let recovered, recovered.blockedBooks == nil else { throw DownloadError.storage }
+    saved = recovered.books.filter { ids.contains($0.id.library) }
     blocked = nil
   }
 

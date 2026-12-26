@@ -110,7 +110,8 @@ extension MediaSpace {
     guard !Task.isCancelled, let feed = shelves[request.shelf],
       feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query
     else { return }
-    if let pending = progressRequests[request.shelf], pending.request == request, feed.query == request.query {
+    if let pending = progressRequests[request.shelf], pending.request == request,
+      feed.query == request.query, feed.nextOffset != nil {
       await advanceProgress(request, in: feed, kind: pending.kind)
     } else {
       progressRequests[request.shelf] = nil
@@ -134,9 +135,7 @@ extension MediaSpace {
       guard let query = feed.query else { continue }
       let request = BookRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
       await advanceProgress(request, in: feed, kind: item.kind)
-      guard shelf == .local, !Task.isCancelled, feed.phase == .ready, feed.nextOffset == nil,
-        feed.query == request.query, feed.refreshToken == request.refresh,
-        shelfItems(.local).last(where: { $0.kind == item.kind })?.id == item.id else { return }
+      return
     }
   }
 
@@ -152,12 +151,17 @@ extension MediaSpace {
       await feed.more()
       guard !Task.isCancelled, feed.phase == .ready, feed.refreshToken == request.refresh,
         feed.query == request.query, homeQuery(request.shelf) == request.query else { return }
-      if feed.nextOffset == nil || feed.items.dropFirst(count).contains(where: {
+      let found = feed.items.dropFirst(count).contains {
         (kind == nil || $0.kind == kind) && showsProgress($0, on: request.shelf)
-      }) {
-        progressRequests[request.shelf] = nil
-        return
       }
+      guard found || feed.nextOffset == nil else { continue }
+      progressRequests[request.shelf] = nil
+      if !found, request.shelf == .local, let kind, let server = shelves[.resume],
+        server.phase == .ready, !shelfItems(.resume).contains(where: { $0.kind == kind }),
+        let next = bookRequests.first(where: { $0.shelf == .resume }) {
+        await advanceProgress(next, in: server, kind: kind)
+      }
+      return
     }
   }
 

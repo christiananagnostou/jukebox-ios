@@ -83,11 +83,12 @@ struct BookHomeView: View {
           RetryNotice(message: "Couldn’t refresh all book shelves.") {
             Task { await space.prepareBooks(failures) }
           }.pagePadding()
-        } else if !remaining.isEmpty {
+        }
+        if !remaining.isEmpty {
           Button("Load more titles in progress") {
             Task { await space.prepareBooks(remaining) }
           }.font(AppType.control).frame(minHeight: AppSize.target).pagePadding()
-        } else if page.isEmpty {
+        } else if failures.isEmpty, page.isEmpty {
           ContentUnavailableView("Library empty", systemImage: MediaSection.books.symbol,
             description: Text("Pull down to refresh."))
         }

@@ -176,7 +176,9 @@ import XCTest
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
     try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
     defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) }
-    try await downloads.retainLibraries([])
+    let restored = BookDownloads(saved: [], access: owner, service: try catalog, blocked: [])
+    try await restored.retainLibraries([])
+    XCTAssertFalse(restored.canSave(book))
     try await storage.revokeDownloads([group.id], access: owner)
     let fresh = try LibraryStorage(directory: await storage.directory)
     let inventory = try await fresh.downloadInventory(account: owner.account)

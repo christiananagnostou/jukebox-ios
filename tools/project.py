@@ -5,7 +5,11 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parent.parent
-TARGETS = {"Jukebox": ("App", "Sources/JukeboxCore"), "JukeboxUITests": ("UITests",)}
+TARGETS = {
+    "Jukebox": ("App", "Sources/JukeboxCore"),
+    "JukeboxUITests": ("UITests",),
+    "JukeboxAppTests": ("AppTests",),
+}
 
 
 def safe_path(root, name):
@@ -72,7 +76,7 @@ def check_inputs(target, paths):
 
 def check_build(derived):
     base = derived.resolve() / "Build/Intermediates.noindex/Jukebox.build/Debug-iphonesimulator"
-    for name in TARGETS:
+    for name in TARGETS.keys() - {"JukeboxAppTests"}:
         target = base / f"{name}.build"
         generated = target / "DerivedSources/GeneratedAssetSymbols.swift"
         folder = target / "Objects-normal" / platform.machine()

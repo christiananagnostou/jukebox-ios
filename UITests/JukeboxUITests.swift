@@ -438,7 +438,7 @@ final class JukeboxUITests: XCTestCase {
 
   @MainActor func openQuietHours(_ app: XCUIApplication, timeout: TimeInterval = 8) {
     let album = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(album.waitForExistence(timeout: timeout))
+    XCTAssertTrue(album.appears(within: timeout))
     album.tap()
   }
 

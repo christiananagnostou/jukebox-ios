@@ -19,6 +19,10 @@ Keep one owner for a query, selection or navigation path. Check the existing bro
 - Reserve the final layout on a cold load. Show valid cached content immediately through refresh. Keep thumbnail work bounded and separate from original files, offline downloads and durable reading or playback positions. Preserve supplied book art and the PDF first-page fallback.
 - For loading changes, compare request counts, bytes and visible layout on cold open, warm return and relaunch. Include cancellation, an unavailable server and account switching. Use deterministic fixtures and report measured results separately from targets.
 
+## Share the development Mac
+
+For a busy Mac, use `python3 -B -m tools.local core MediaCatalogTests` or `python3 -B -m tools.local ui testAudiobookPauseSkipAndResume --wait-for-boot`. These commands check memory pressure before launch and run one low-priority job. The boot wait builds before starting a stopped simulator. A second local check in another worktree using the same temporary directory returns immediately. Reuse the first result if it covers the same revision and selection. A deferred check has not passed.
+
 ## Edit and inspect
 
 1. Prepare the demo media with `python3 -B -m tools.prepare`. Open the Jukebox scheme in Xcode and the canvas for [CatalogPreview.swift](App/Acceptance/CatalogPreview.swift). **Invented catalog — memory only** opens the app shell. The shared component previews cover both appearances and large right-to-left text.

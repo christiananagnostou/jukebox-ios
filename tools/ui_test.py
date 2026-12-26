@@ -326,11 +326,10 @@ def main():
     udid = destination(devices, args.simulator)
     audio_check = args.prepare_ci_simulator and not args.xctestrun and any(
         suite in args.checks for suite in ("playback", "now-playing"))
-    if args.prepare_ci_simulator and not args.xctestrun:
-        build(derived, args.jobs)
-        prepare_simulator(udid, True)
-        args.xctestrun, = (derived / "Build/Products").glob("*.xctestrun")
-    elif args.wait_for_boot or args.prepare_ci_simulator:
+    if args.wait_for_boot or args.prepare_ci_simulator:
+        if not args.xctestrun:
+            build(derived, args.jobs)
+            args.xctestrun, = (derived / "Build/Products").glob("*.xctestrun")
         prepare_simulator(udid, args.prepare_ci_simulator)
     if args.xctestrun:
         command = ["test-without-building", "-xctestrun", str(args.xctestrun.resolve(strict=True))]

@@ -8,7 +8,7 @@ from tools.ui_test import (
     CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, main, selected_tests, verify, xcode,
 )
 from tools.ui_ci import changes, groups, plan
-from tools.project import check_inputs, sources
+from tools.project import check_build, check_inputs, sources
 
 
 class NativeWorkflowTests(unittest.TestCase):
@@ -48,7 +48,8 @@ class NativeWorkflowTests(unittest.TestCase):
 
     def test_draft_and_tooling_only_build_both_targets_and_manual_runs_validate_names(self):
         self.assertEqual(groups({"pull_request": {"draft": True}}), [])
-        with patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", "tools/tests/x.py", "README.md"]):
+        tools = ["tools/ui_test.py", "tools/local.py", "tools/project.py", "tools/tests/x.py", "README.md"]
+        with patch("tools.ui_ci.changes", return_value=tools):
             self.assertEqual(groups(self.ready), [])
         self.assertEqual(groups({"inputs": {"check": ""}}), list(CI_SUITES))
         for name in ("player", SUITES["opening"][0]):
@@ -112,6 +113,30 @@ class SimulatorTests(unittest.TestCase):
                     self.assertEqual(launch.call_args.args[0][:3], [
                         "test-without-building", "-xctestrun", str(Path(root).resolve() / "Build/Products/check.xctestrun")
                     ])
+
+    def test_local_boot_wait_finishes_the_build_before_starting_the_simulator(self):
+        name = SUITES["accounts"][0]
+        passed = [{"nodeType": "Test Case", "name": name, "result": "Passed"}]
+        with TemporaryDirectory() as root, patch("sys.argv", [
+            "ui_test", name, "--wait-for-boot", "--jobs", "1", "--derived-data", root
+        ]), patch("tools.ui_test.output", side_effect=[{"devices": {}}, passed]), \
+                patch("tools.ui_test.destination", return_value="phone"), patch("builtins.print"), \
+                patch("tools.ui_test.build") as build, patch("tools.ui_test.prepare_simulator") as boot, \
+                patch("tools.ui_test.xcode") as launch, patch("tools.ui_test.run_session_check") as session:
+            derived = Path(root).resolve()
+            product = derived / "Build/Products/check.xctestrun"
+
+            def compile_targets(*_):
+                boot.assert_not_called()
+                product.parent.mkdir(parents=True)
+                product.touch()
+
+            build.side_effect = compile_targets
+            launch.side_effect = lambda *_: boot.assert_called_once_with("phone", False)
+            main()
+            build.assert_called_once_with(derived, 1)
+            self.assertEqual(launch.call_args.args[0][:3], ["test-without-building", "-xctestrun", str(product)])
+            session.assert_not_called()
 
     def test_only_ci_acknowledges_the_keyboard_tutorial_on_the_selected_simulator(self):
         name = "testQuickConnectSignInCancellationAndDeviceApproval"
@@ -231,6 +256,25 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(selected_tests([first]), [first])
         with self.assertRaises(ValueError):
             selected_tests(["media", "testMissing"])
+
+    def test_compiler_paths_through_a_workspace_alias_preserve_membership_and_duplicates(self):
+        with TemporaryDirectory() as root, patch("tools.project.TARGETS", {"Jukebox": ("App",)}), \
+                patch("tools.project.platform.machine", return_value="arm64"), patch("builtins.print"):
+            workspace = Path(root).resolve()
+            alias = workspace / "alias"
+            alias.symlink_to(workspace, target_is_directory=True)
+            source = workspace / "App/Example.swift"
+            source.parent.mkdir()
+            source.touch()
+            target = alias / "Build/Intermediates.noindex/Jukebox.build/Debug-iphonesimulator/Jukebox.build"
+            inputs = target / "Objects-normal/arm64/Jukebox.SwiftFileList"
+            inputs.parent.mkdir(parents=True)
+            inputs.write_text(f"{alias}/App/Example.swift\n{target}/DerivedSources/GeneratedAssetSymbols.swift\n")
+            with patch("tools.project.ROOT", workspace):
+                check_build(workspace)
+                inputs.write_text(f"{alias}/App/Example.swift\n{source}\n")
+                with self.assertRaisesRegex(ValueError, "duplicates=1"):
+                    check_build(workspace)
 
     def test_target_sources_cannot_cross_into_the_app(self):
         app = list(sources("Jukebox"))

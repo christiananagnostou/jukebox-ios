@@ -75,7 +75,10 @@ class NativeWorkflowTests(unittest.TestCase):
 
     def test_draft_and_tooling_only_build_both_targets_and_manual_runs_validate_names(self):
         self.assertEqual(groups({"pull_request": {"draft": True}}), [])
-        with patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", "tools/tests/x.py", "README.md"]):
+        with patch("tools.ui_ci.changes", return_value=[
+            "tools/ui_ci.py", "tools/core.py", "tools/ui_test.py", "tools/native_slot.py",
+            "tools/tests/x.py", "README.md",
+        ]):
             self.assertEqual(groups(self.ready), [])
         self.assertEqual(groups({"inputs": {"check": ""}}), list(CI_SUITES))
         for name in ("player", SUITES["opening"][0]):
@@ -109,6 +112,11 @@ class NativeWorkflowTests(unittest.TestCase):
 
 
 class SimulatorTests(unittest.TestCase):
+    def setUp(self):
+        slot = patch("tools.ui_test.native_slot")
+        self.slot = slot.start()
+        self.addCleanup(slot.stop)
+
     def test_ci_boots_after_build_and_runs_only_after_both_pass(self):
         for suite, error in (("now-playing", None), ("playback", None), ("now-playing", RuntimeError("boot failed"))):
             result = [{"nodeType": "Test Case", "name": name, "result": "Passed"}
@@ -143,6 +151,7 @@ class SimulatorTests(unittest.TestCase):
                     session.assert_not_called()
                 else:
                     main()
+                    self.assertTrue(self.slot.called)
                     self.assertEqual(order, ["build", "boot", "xctest", "audio"])
                     session.assert_called_once_with(
                         "phone", Path(root).resolve() / "Build/Products/Debug-iphonesimulator/Jukebox.app",

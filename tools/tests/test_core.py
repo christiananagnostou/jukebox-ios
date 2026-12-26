@@ -8,6 +8,11 @@ from tools.core import CLOCK_TESTS, batches, core_bundle, main, select, verify
 
 
 class CoreRunnerTests(unittest.TestCase):
+    def setUp(self):
+        slot = patch("tools.core.native_slot")
+        self.slot = slot.start()
+        self.addCleanup(slot.stop)
+
     one = "JukeboxCoreTests.ModelTests/testOne"
     clock = "JukeboxCoreTests.StoreTests/testNativeQueueEditKeepsThePlayingAndNextItemsThroughNaturalHandoff"
 
@@ -24,6 +29,7 @@ class CoreRunnerTests(unittest.TestCase):
                 patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
             main()
             command = build.call_args.args[0]
+            self.slot.assert_called_once_with()
             self.assertEqual(command[command.index("--jobs") + 1], "1")
             workers.assert_called_once_with(max_workers=1)
             self.assertEqual(workers.return_value.__enter__.return_value.submit.call_count, 2)

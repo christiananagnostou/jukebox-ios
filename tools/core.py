@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 
+from tools.native_slot import native_slot
 from tools.project import ROOT
 
 
@@ -86,6 +87,11 @@ def main():
         parser.error("Expected positive --repeat")
     if args.quick and args.match:
         parser.error("Use --quick or explicit test names")
+    with native_slot():
+        execute(args, parser)
+
+
+def execute(args, parser):
     start = time.monotonic()
     directory = args.scratch_path.resolve()
     names = subprocess.check_output([

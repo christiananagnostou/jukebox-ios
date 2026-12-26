@@ -1,4 +1,5 @@
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -44,13 +45,19 @@ class CoreRunnerTests(unittest.TestCase):
             build.assert_called_once()
             self.assertEqual([job.args[2] for job in run.call_args_list], [[self.one], [self.clock]] * 3)
 
-    def test_a_failed_repeat_stops_before_the_next_iteration(self):
+    def test_missing_pass_in_second_xctest_process_stops_before_third(self):
+        passed = "Test Case '-[JukeboxCoreTests.ModelTests testOne]' passed (0.010 seconds).\n"
+        results = [CompletedProcess([], 0, stdout=output) for output in (passed, "")]
         with patch("sys.argv", ["core", "ModelTests", "--repeat", "3"]), patch("builtins.print"), \
-                patch("tools.core.core_bundle"), patch("tools.core.run", side_effect=[None, ValueError]) as run, \
-                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}"):
-            with self.assertRaises(ValueError):
+                patch("tools.core.core_bundle", return_value=Path("suite.xctest")), \
+                patch("subprocess.run", side_effect=results) as execute, \
+                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            with self.assertRaisesRegex(ValueError, "Missing"):
                 main()
-            self.assertEqual([job.args[2] for job in run.call_args_list], [[self.one]] * 2)
+            build.assert_called_once()
+            self.assertEqual(execute.call_count, 2)
+            for call in execute.call_args_list:
+                self.assertEqual(call.args[0], ["xcrun", "xctest", "-XCTest", self.one, "suite.xctest"])
 
     def test_invalid_repeat_stops_before_discovery(self):
         for count in ("0", "-1"):

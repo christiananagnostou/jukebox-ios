@@ -487,9 +487,9 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = launchFixture("--large-text", "--appearance-dark", transportArgument)
     let open = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(open.waitForExistence(timeout: 8))
+    XCTAssertTrue(open.appears(within: 8))
     open.tap()
-    XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Play First light"].appears(within: 5))
     app.buttons["Play album"].tap()
     let mini = app.buttons["mini-toggle"]
     XCTAssertTrue(mini.wait(for: \.label, toEqual: "Pause", timeout: 8))
@@ -508,7 +508,7 @@ extension JukeboxUITests {
     capture("mini-dark-large-text", app: app)
     app.buttons["Open now playing"].tap()
     let title = app.buttons["player-open-album"]
-    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    XCTAssertTrue(title.appears(within: 5))
     XCTAssertEqual(title.label, "Open album for First light")
     XCTAssertGreaterThanOrEqual(title.frame.height, 44)
     XCTAssertLessThanOrEqual(title.frame.maxX, app.frame.maxX)

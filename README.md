@@ -48,9 +48,11 @@ Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library.
 
 Open **Finished** from Home or Library. Timeline groups titles by year, with **Date Unknown** at the end. Switch to Grid for a cover view. Both show one entry per item, newest first, and Jukebox remembers your view on this device.
 
-Dates come from Jellyfin’s last activity. Marking a book finished records the date you tapped **Mark finished**. Audiobooks keep the last playback date so marking one finished won’t change where it resumes. Other clients can change these dates, and Jellyfin can mark an audiobook played near the end.
+Finished uses your Jellyfin account’s played status. When you first open a Books library online after upgrading, Jukebox also sends any older finishes saved only on this device to that account. They become visible to other clients. Jukebox keeps Jellyfin’s existing activity dates for those titles. Titles without a date appear under **Date Unknown**.
 
-Finished uses your Jellyfin account’s played status. Pull down to see changes from another device. Changes made in offline Downloads sync when you next open the same Books library online. **Want to read**, bookmarks, page positions and older device-only finishes stay private to this account on this device.
+Timeline dates can change. Marking a document finished records the time you tapped **Mark finished** as its Jellyfin activity date. Undo clears the played flag and leaves that date in place. Audiobooks keep their last playback date. Listening again or using another client can change the date, and Jellyfin can automatically mark an audiobook played near the end.
+
+Pull down to refresh after a change on another device. Changes made in offline Downloads sync when you next open the same Books library online. An offline change can replace a change made on another device in the meantime. **Want to read**, bookmarks and page positions stay private to this account on this device.
 
 Scroll the category bar sideways to **Years** or **Genres** and choose a value to filter All. Pull down on the titles to refresh. Grid, List and Bookshelf change how those results appear.
 

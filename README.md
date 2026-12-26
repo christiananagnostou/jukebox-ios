@@ -129,6 +129,12 @@ On Jellyfin 12.4.0, check that an imported M3U shows the expected tracks in Jell
 
 ## Checks
 
+To check two to five reviewed changes together, choose **Actions → Combined checks → Run workflow** on `main`. Enter space-separated full commit IDs from branches in this repository, oldest dependency first. For a local conflict check, run `python3 -B -m tools.ci_batch SHA1 SHA2` on the intended base. This writes temporary Git objects and leaves the working tree and branches alone.
+
+The manual workflow checks one combined tree. Conflicts and failed Linux checks stop it before it requests Macs. Core and each full simulator group reproduce that tree independently, including one native audio check across the groups. Use it in place of multiple manual integration runs. It consumes standard public runner capacity and can queue behind other jobs.
+
+The result covers only the base, ordered heads and tree printed in the log. A changed head or base needs a fresh check. For a failure, try each half separately and keep the combination blocked if only the combination fails. The workflow cannot merge changes or satisfy individual PR checks.
+
 For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fixtures, rendering, device checks and how to record reusable findings.
 
 For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)

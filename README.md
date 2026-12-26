@@ -134,6 +134,8 @@ For Home layout work, open the **Home waiting for music** and **Invented catalog
 
 Xcode tracks `App`, `Sources/JukeboxCore` and `UITests` as folders. Add or move Swift files directly in those folders. The simulator build checks both compiler file lists against the files on disk.
 
+For quick Library filter checks, prepare the demo media and run **Test** in the **JukeboxAppTests** scheme on an iPhone simulator. Its `AppTests` folder contains in-process tests that use the invented catalog and measure the production filter bar at 320 points. The host launches with `--fixture --muted`. The normal Jukebox scheme retains its full UI journeys for navigation, gestures and restoration. The separate scheme adds no hosted job.
+
 Run these commands from the repository root on a Mac. No phone or server account is needed.
 
 | What to check | Command |

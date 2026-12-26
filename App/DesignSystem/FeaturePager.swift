@@ -20,6 +20,7 @@ import SwiftUI
 struct FeaturePager<Item: Identifiable, Content: View>: View {
   let items: [Item]
   @Binding var selection: Item.ID?
+  var canSwipe: (() -> Bool)? = nil
   @ViewBuilder let content: (Item) -> Content
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.layoutDirection) private var direction
@@ -38,6 +39,7 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
           .frame(maxWidth: .infinity)
           .offset(x: CGFloat(page - index) * width * sign + translation)
           .opacity(current || (!reduced && width > 0) ? 1 : 0)
+          .accessibilityElement(children: .contain)
           .accessibilityHidden(!current)
           .allowsHitTesting(current)
           .transition(.opacity)
@@ -51,7 +53,7 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
       guard edge == .trailing || edge == .leading else { return }
       settle(at: index + (edge == .trailing ? 1 : -1))
     }
-    .gesture(FeatureSwipe { pan in
+    .gesture(FeatureSwipe(canSwipe: canSwipe) { pan in
       let delta = pan.translation(in: pan.view).x
       let target = index + (delta * sign < 0 ? 1 : -1)
       switch pan.state {
@@ -78,6 +80,7 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
 }
 
 private struct FeatureSwipe: UIGestureRecognizerRepresentable {
+  let canSwipe: (() -> Bool)?
   let action: (UIPanGestureRecognizer) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Axis { Axis() }
@@ -85,8 +88,13 @@ private struct FeatureSwipe: UIGestureRecognizerRepresentable {
   func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
     let pan = UIPanGestureRecognizer()
     pan.maximumNumberOfTouches = 1
+    context.coordinator.canSwipe = canSwipe
     pan.delegate = context.coordinator
     return pan
+  }
+
+  func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+    context.coordinator.canSwipe = canSwipe
   }
 
   func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
@@ -94,8 +102,14 @@ private struct FeatureSwipe: UIGestureRecognizerRepresentable {
   }
 
   final class Axis: NSObject, UIGestureRecognizerDelegate {
+    var canSwipe: (() -> Bool)?
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      canSwipe?() != false
+    }
+
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-      guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+      guard canSwipe?() != false, let pan = gesture as? UIPanGestureRecognizer else { return false }
       let velocity = pan.velocity(in: pan.view)
       return abs(velocity.x) > abs(velocity.y)
     }

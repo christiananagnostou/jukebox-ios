@@ -87,10 +87,7 @@ extension JukeboxUITests {
     capture("book-first-resume", app: app)
     XCTAssertFalse(app.buttons["media-all-also-reading"].exists)
     XCTAssertFalse(fieldwork.exists && fieldwork.isHittable)
-    let line = initial.midY / app.frame.height
-    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: line))
-    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: line))
-    start.press(forDuration: 0.08, thenDragTo: end)
+    swipeFeaturedCardLeft(app, frame: initial)
     XCTAssertTrue(fieldwork.wait(for: \.isHittable, toEqual: true, timeout: 6))
     XCTAssertEqual(fieldwork.frame.midX, initial.midX, accuracy: 1)
     XCTAssertEqual(fieldwork.frame.midY, initial.midY, accuracy: 1)

@@ -39,6 +39,7 @@ private struct PDFArtwork {
       [2, height - 3].map { y in Int(data[y * stride + x]) }
     }
     let paper = samples.sorted()[samples.count / 2]
+    canvas.setShouldAntialias(false)
     canvas.setFillColor(gray: CGFloat(paper) / 255, alpha: 1)
     for rect in text {
       canvas.fill(rect.insetBy(dx: -1 / scale, dy: -1 / scale))
@@ -64,11 +65,46 @@ private struct PDFArtwork {
     }
     return bands.compactMap { band in
       guard band.width >= 12, band.height >= 6 else { return nil }
-      return CGRect(x: crop.minX + band.minX / scale,
+      let rect = CGRect(x: crop.minX + band.minX / scale,
         y: crop.minY + (CGFloat(height) - band.maxY) / scale,
         width: band.width / scale, height: band.height / scale)
         .insetBy(dx: -1 / scale, dy: -1 / scale).intersection(crop)
+      if text.lazy.filter({ rect.contains($0) }).prefix(3).count == 3,
+        isTextPanel(band, data: data, stride: stride, paper: paper) { return nil }
+      return rect
     }
+  }
+
+  private func isTextPanel(
+    _ box: CGRect, data: UnsafePointer<UInt8>, stride: Int, paper: Int
+  ) -> Bool {
+    let left = Int(box.minX), right = Int(box.maxX)
+    var sides = 0
+    var flatTint: Int?
+    var outlined = true
+    var shaded = true
+    for y in Int(box.minY)..<Int(box.maxY) {
+      let row = data.advanced(by: y * stride)
+      func marked(_ x: Int) -> Bool { abs(Int(row[x]) - paper) > 22 }
+      if (left..<(left + 3)).contains(where: marked), ((right - 3)..<right).contains(where: marked) {
+        sides += 1
+      }
+      let inside = (left + 3)..<(right - 3)
+      var marks = 0
+      for x in inside where marked(x) {
+        marks += 1
+        let sample = Int(row[x])
+        if let tint = flatTint {
+          if abs(tint - sample) > 4 { shaded = false }
+        } else {
+          flatTint = sample
+          shaded = abs(paper - sample) < 110
+        }
+      }
+      if marks > 0 && marks < inside.count - 2 { outlined = false }
+      if !outlined && !shaded { return false }
+    }
+    return (outlined || shaded) && sides * 10 >= 9 * Int(box.height)
   }
 
   func render(_ rect: CGRect, pixelsLeft: Int) -> CGImage? {

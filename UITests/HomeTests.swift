@@ -79,7 +79,8 @@ extension JukeboxUITests {
     let gems = home.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recommended-album-'"))
     let original = gems.allElementsBoundByIndex.map(\.identifier)
     XCTAssertFalse(original.isEmpty)
-    entry.swipeLeft()
+    XCTAssertTrue(entry.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    swipeFeaturedCardLeft(app, frame: try visibleFrame(entry, timeout: 5))
     XCTAssertTrue(artist.wait(for: \.isSelected, toEqual: true, timeout: 4))
     XCTAssertEqual(gems.allElementsBoundByIndex.map(\.identifier), original)
     func visible(_ query: XCUIElementQuery, _ id: String) throws -> XCUIElement {

@@ -2,7 +2,7 @@ import CoreGraphics
 
 struct ReadingBlock: Equatable, Sendable {
   enum Kind: Equatable, Sendable {
-    case paragraph, heading, listItem, caption, equation, image
+    case paragraph, heading, listItem, code, caption, equation, image
   }
 
   let kind: Kind

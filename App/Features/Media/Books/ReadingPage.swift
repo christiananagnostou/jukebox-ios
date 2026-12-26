@@ -13,7 +13,7 @@ import SwiftUI
     ReadingPage(
       title: "The sea wall",
       content: ReaderPageContent(blocks: [paragraph, second], illustrations: [:]),
-      preferences: ReaderPreferences(), turn: { _ in }, toggleControls: {})
+      preferences: ReaderPreferences(), interaction: ReaderInteraction(), toggleControls: {})
       .background(ReaderPreferences.Theme.paper.paper)
   }
 #endif
@@ -22,11 +22,9 @@ struct ReadingPage: View {
   let title: String?
   let content: ReaderPageContent
   let preferences: ReaderPreferences
-  let turn: (Int) -> Void
+  let interaction: ReaderInteraction
   let toggleControls: () -> Void
-  @Environment(\.layoutDirection) private var direction
   @ScaledMetric(relativeTo: .body) private var base: CGFloat = 17
-  @State private var interaction = ReaderInteraction()
 
   var body: some View {
     GeometryReader { proxy in
@@ -49,63 +47,35 @@ struct ReadingPage: View {
       .scrollBounceBehavior(.basedOnSize)
       .contentShape(.rect)
       .accessibilityIdentifier("book-reader-text")
-      .simultaneousGesture(
-        TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-          if case .second = gesture, !interaction.selecting { toggleControls() }
-        })
-      .gesture(ReaderPageTurn(interaction: interaction) { distance in
-        let advance = direction == .rightToLeft ? distance > 0 : distance < 0
-        turn(advance ? 1 : -1)
-      })
+      .gesture(ReaderControlTap(interaction: interaction, action: toggleControls))
     }
   }
 }
 
-private struct ReaderPageTurn: UIGestureRecognizerRepresentable {
+private struct ReaderControlTap: UIGestureRecognizerRepresentable {
   let interaction: ReaderInteraction
-  let turn: (CGFloat) -> Void
+  let action: () -> Void
 
-  func makeCoordinator(converter: CoordinateSpaceConverter) -> Intent {
-    Intent(interaction: interaction)
+  func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+    let tap = UITapGestureRecognizer()
+    tap.cancelsTouchesInView = false
+    tap.delegate = interaction
+    return tap
   }
 
-  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-    let pan = UIPanGestureRecognizer()
-    pan.maximumNumberOfTouches = 1
-    pan.cancelsTouchesInView = false
-    pan.delegate = context.coordinator
-    return pan
-  }
-
-  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-    guard pan.state == .ended, !interaction.selecting else { return }
-    let delta = pan.translation(in: pan.view?.window)
-    guard abs(delta.x) > max(44, abs(delta.y) * 1.5) else { return }
-    turn(delta.x)
-  }
-
-  final class Intent: NSObject, UIGestureRecognizerDelegate {
-    let interaction: ReaderInteraction
-    init(interaction: ReaderInteraction) { self.interaction = interaction }
-
-    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      !interaction.selecting
-    }
-
-    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-      guard !interaction.selecting, let pan = gesture as? UIPanGestureRecognizer else { return false }
-      let velocity = pan.velocity(in: pan.view?.window)
-      return abs(velocity.x) > 1.5 * abs(velocity.y)
-    }
+  func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) {
+    if tap.state == .ended, !interaction.selecting { action() }
   }
 }
 
-struct ReaderFooter: View {
+struct ReaderFooter<Finish: View>: View {
   let count: Int
   @Binding var page: Int
   @Binding var scrubPage: Int?
+  let printed: Bool
   let pages: () -> Void
   let appearance: (() -> Void)?
+  @ViewBuilder let finish: () -> Finish
   private var shown: Int { scrubPage ?? page }
 
   var body: some View {
@@ -134,6 +104,7 @@ struct ReaderFooter: View {
             MusicUtilityLabel(title: "Next page", symbol: "chevron.forward")
           }.disabled(page == count - 1)
         }
+        finish()
         if let appearance {
           Button(action: appearance) {
             MusicUtilityLabel(title: "Reading appearance", symbol: "textformat")
@@ -142,10 +113,15 @@ struct ReaderFooter: View {
       }
       .buttonStyle(MusicButtonStyle())
       .padding(.horizontal, AppSpacing.compact)
-      Text("\(shown + 1) of \(count)").font(AppType.notice.monospacedDigit())
-        .foregroundStyle(.secondary)
-        .accessibilityIdentifier("book-position")
-        .padding(.bottom, AppSpacing.compact)
+      HStack(spacing: AppSpacing.detail) {
+        Text("\(shown + 1) of \(count)").monospacedDigit()
+          .accessibilityIdentifier("book-position").layoutPriority(1)
+        if printed && shown == page {
+          Text("· Printed layout").accessibilityIdentifier("book-printed-label")
+        }
+      }
+      .font(AppType.notice).foregroundStyle(.secondary).lineLimit(1)
+      .padding(.bottom, AppSpacing.compact)
     }
   }
 }

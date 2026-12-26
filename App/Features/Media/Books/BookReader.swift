@@ -2,6 +2,12 @@ import PDFKit
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — opening a long PDF") {
+    NavigationStack {
+      BookOpening().navigationTitle("On distant shores").navigationBarTitleDisplayMode(.inline)
+    }.preferredColorScheme(.dark)
+  }
+
   #Preview("Books — scrolling Paper chapter in dark mode") {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true)
@@ -10,6 +16,17 @@ import SwiftUI
         item: LibraryMedia(id: "fieldwork", title: "Fieldwork", kind: .book, format: "epub"),
         artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog))
     }.preferredColorScheme(.dark).tint(AppColor.tint)
+  }
+
+  #Preview("Books — Reader, printed cover before selectable text") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true)
+    NavigationStack {
+      BookReader(
+        item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
+        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog),
+        initialPage: 0, initialMode: .reader)
+    }.tint(AppColor.tint)
   }
 
   #Preview("Books — restored PDF, page two") {
@@ -66,26 +83,15 @@ struct BookReader: View {
   @State private var scheduledPage: Int?
   @State private var savingMark = false
   @State private var quiet = false
-  private struct PageRequest: Equatable {
-    let page: Int
-    let mode: ReaderPreferences.Mode
-  }
-
-  @State private var extracted: (page: Int, presentation: BookPublication.Presentation)?
-
-  private var originalOnly: Bool {
-    guard extracted?.page == page, case .originalOnly = extracted?.presentation else { return false }
-    return true
-  }
+  @State private var window = ReaderWindow()
   @Environment(\.scenePhase) private var scene
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-  @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
     Group {
       switch state {
-      case .loading: opening
+      case .loading: BookOpening()
       case .failed(let message):
         ContentUnavailableView {
           Label("Couldn’t open book", systemImage: "book.closed")
@@ -115,43 +121,37 @@ struct BookReader: View {
     .task(id: attempt) { await open() }
   }
 
-  private var opening: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.block) {
-      Skeleton().frame(width: 146, height: 26).padding(.bottom)
-      ForEach(0..<9) { line in
-        Skeleton().frame(height: 12).padding(.trailing, line == 8 ? 90 : 0)
-      }
-      Spacer()
-    }.padding(AppSpacing.section).accessibilityElement(children: .ignore)
-      .accessibilityLabel("Opening book")
-  }
-
   private func reader(_ book: BookPublication, copy: ReadingCopy) -> some View {
     let adjustable = usesType(book)
+    let printed = adjustable && window.displayed(at: page)?.isFixed == true
     let mode = adjustable ? style.value.theme.scheme(following: scheme) : scheme
     let paper = adjustable ? style.value.theme.paper : AppColor.canvas
     let hidden = quiet && !voiceOver
-    return VStack(spacing: 0) {
+    return ReaderViewport(hidden: hidden) {
       pageView(book, copy: copy)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
-        .background(paper, ignoresSafeAreaEdges: hidden ? .all : [])
+        .background(paper, ignoresSafeAreaEdges: [])
         .environment(\.colorScheme, mode)
-      if !hidden {
-        if page + 1 == guide.pageCount { FinishBookButton(item: item, space: space) }
-        ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage,
-          pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil)
-      }
+    } footer: {
+      ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage, printed: printed,
+        pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil) {
+          if page + 1 == guide.pageCount {
+            FinishBookButton(item: item, space: space).labelStyle(.iconOnly).frame(minWidth: AppSize.target)
+          }
+        }
     }
-    .background(AppColor.canvas.ignoresSafeArea())
+    .background {
+      if hidden { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
+      else { AppColor.canvas.ignoresSafeArea() }
+    }
     .statusBarHidden(hidden)
     .toolbarVisibility(hidden ? .hidden : .visible, for: .navigationBar)
     .toolbar {
-      if case .pdf = book, extracted != nil, !originalOnly {
+      if case .pdf = book {
         ToolbarItem(placement: .principal) {
           ReaderModePicker(mode: $style.value.mode)
             .fixedSize(horizontal: true, vertical: false)
-            .disabled(extracted?.page != page)
         }
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
@@ -171,7 +171,7 @@ struct BookReader: View {
       case .information:
         BookInformation(item: item, pages: guide.pageCount,
           attributes: copy.original?.documentAttributes ?? [:], file: copy.url, space: space,
-          originalOnly: originalOnly)
+          originalOnly: printed)
       case .appearance:
         NavigationStack {
           ReaderOptions(style: style).navigationTitle("Reading appearance")
@@ -184,15 +184,10 @@ struct BookReader: View {
         }.modifier(LibrarySheetPresentation())
       }
     }
-    .task(id: PageRequest(page: page, mode: style.value.mode)) { [page, mode = style.value.mode] in
-      if case .comic = book { return }
-      if extracted?.page == page {
-        if mode == .original { return }
-        if case .reader = extracted?.presentation { return }
-      }
-      let result = await book.presentation(page, mode: mode)
-      guard !Task.isCancelled, page == self.page else { return }
-      extracted = (page, result)
+    .task(id: adjustable ? page : nil) { [page] in
+      guard adjustable else { return window.leaveReader() }
+      await window.show(page, in: book)
+      await window.prepareNeighbors(in: book, count: guide.pageCount)
     }
     .task(id: page) { [page] in
       guard page != scheduledPage else { return }
@@ -208,43 +203,50 @@ struct BookReader: View {
 
   private func usesType(_ book: BookPublication) -> Bool {
     switch book {
-    case .pdf: style.value.mode == .reader && !originalOnly
+    case .pdf: style.value.mode == .reader
     case .epub: true
     case .comic: false
     }
   }
 
   @ViewBuilder private func pageView(_ book: BookPublication, copy: ReadingCopy) -> some View {
-    if usesType(book) {
-      if extracted?.page == page, case .reader(let content) = extracted?.presentation {
-        let title: String? = if case .epub = book { guide.chapters.first { $0.page == page }?.title } else { nil }
-        reading(content, title: title)
-      } else { opening }
+    if usesType(book), let active = window.displayed(at: page) {
+      let selection = Binding<Int?>(get: { active.id }, set: { if let index = $0 { page = index } })
+      FeaturePager(items: window.pages, selection: selection,
+        canSwipe: { active.canTurn }) { leaf in
+          if let content = leaf.content {
+            let title: String? = if case .epub = book {
+              guide.chapters.first { $0.page == leaf.id }?.title
+            } else { nil }
+            ReadingPage(title: title, content: content, preferences: style.value,
+              interaction: leaf.interaction, toggleControls: toggleControls)
+          } else if let document = copy.original {
+            PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
+              .accessibilityIdentifier("book-printed-page")
+              .simultaneousGesture(tapToToggle)
+          }
+        }
+        .allowsHitTesting(active.id == page)
+        .accessibilityIdentifier("reading-deck")
     } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls)
     } else if let document = copy.original {
       PDFPages(document: document, page: $page)
-        .simultaneousGesture(
-          TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-            if case .second = gesture { toggleControls() }
-          })
+        .simultaneousGesture(tapToToggle)
     } else {
-      ContentUnavailableView("Couldn’t display this page", systemImage: "doc")
+      BookOpening()
     }
   }
 
-  private func reading(_ content: ReaderPageContent, title: String?) -> some View {
-    ReadingPage(title: title, content: content, preferences: style.value,
-      turn: { step in
-        let target = page + step
-        if (0..<guide.pageCount).contains(target) { page = target }
-      }, toggleControls: toggleControls)
-      .id(page)
+  private var tapToToggle: some Gesture {
+    TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+      if case .second = gesture { toggleControls() }
+    }
   }
 
   private func toggleControls() {
     guard !voiceOver else { return }
-    withAnimation(reduced ? nil : AppMotion.selection) { quiet.toggle() }
+    quiet.toggle()
   }
 
   private func bookmark() {
@@ -316,7 +318,10 @@ struct BookReader: View {
         book = try await BookPublication.open(copy.url)
         updated = try await book.guide(updating: previous)
       } catch {
-        if !Task.isCancelled { state = .handoff(copy) }
+        if !Task.isCancelled {
+          if copy.temporary { space.readingFiles.discard(copy.url) }
+          state = .handoff(copy)
+        }
         return
       }
       try Task.checkCancellation()
@@ -340,6 +345,10 @@ struct BookReader: View {
       }
       try Task.checkCancellation()
       page = initialPage.flatMap { (0..<updated.pageCount).contains($0) ? $0 : nil } ?? saved
+      if usesType(book) {
+        await window.show(page, in: book)
+        try Task.checkCancellation()
+      }
       scheduledPage = saved
       guide = updated
       state = .ready(copy, book)
@@ -356,6 +365,30 @@ struct BookReader: View {
       } else {
         state = .failed("Check the connection and try again.")
       }
+    }
+  }
+}
+
+private struct BookOpening: View {
+  @State private var waiting = false
+  @Environment(\.accessibilityReduceMotion) private var reduced
+
+  var body: some View {
+    ZStack {
+      AppColor.canvas.ignoresSafeArea()
+      if waiting {
+        ProgressView("Opening book…")
+          .font(AppType.notice)
+          .foregroundStyle(.secondary)
+          .transition(.opacity)
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Opening book")
+    .accessibilityIdentifier("book-opening")
+    .task {
+      do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+      withAnimation(reduced ? nil : AppMotion.feedback) { waiting = true }
     }
   }
 }
@@ -400,7 +433,7 @@ struct BookInformation: View {
       MusicMetadataContent(
         details: MusicDetails(genres: item.genres, overview: item.overview), kind: "Book", facts: facts)
       if originalOnly {
-        Text("This page needs its original layout. Reader works on pages with selectable text in a clear reading order.")
+        Text("Reader is showing the printed page to preserve its layout. Text settings apply again on pages with reflowable text.")
           .font(AppType.notice).foregroundStyle(.secondary)
       }
       if let space { FinishBookButton(item: item, space: space) }
@@ -430,45 +463,5 @@ private struct FinishBookButton: View {
     .accessibilityIdentifier("book-mark-finished")
     .accessibilityAddTraits(done ? .isSelected : [])
     .disabled(space.savingBook)
-  }
-}
-
-private struct PDFPages: UIViewRepresentable {
-  let document: PDFDocument
-  @Binding var page: Int
-
-  func makeCoordinator() -> Coordinator { Coordinator(page: $page) }
-  func makeUIView(context: Context) -> PDFView {
-    let view = PDFView()
-    view.backgroundColor = .clear
-    view.displayMode = .singlePage
-    view.displayDirection = .horizontal
-    view.usePageViewController(true)
-    view.document = document
-    view.autoScales = true
-    if let initial = document.page(at: page) { view.go(to: initial) }
-    NotificationCenter.default.addObserver(
-      context.coordinator, selector: #selector(Coordinator.changed),
-      name: .PDFViewPageChanged, object: view)
-    return view
-  }
-  func updateUIView(_ view: PDFView, context: Context) {
-    if let target = document.page(at: page), view.currentPage !== target {
-      context.coordinator.updating = true
-      defer { context.coordinator.updating = false }
-      view.go(to: target)
-    }
-  }
-  @MainActor final class Coordinator: NSObject {
-    let page: Binding<Int>
-    var updating = false
-    init(page: Binding<Int>) { self.page = page }
-    @objc func changed(_ note: Notification) {
-      guard !updating, let view = note.object as? PDFView, let doc = view.document,
-        let current = view.currentPage
-      else { return }
-      let index = doc.index(for: current)
-      if index < doc.pageCount, index != page.wrappedValue { page.wrappedValue = index }
-    }
   }
 }

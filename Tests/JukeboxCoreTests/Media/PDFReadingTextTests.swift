@@ -8,7 +8,9 @@ final class PDFReadingTextTests: XCTestCase {
   private let crop = CGRect(x: 0, y: 0, width: 500, height: 700)
   private let picture = CGRect(x: 60, y: 380, width: 295, height: 120)
 
-  private func document(_ pages: [[PDFReadingText.Line]], image: CGImage? = nil) throws -> PDFDocument {
+  private func document(_ pages: [[PDFReadingText.Line]], image: CGImage? = nil, framed: Bool = false)
+    throws -> PDFDocument
+  {
     let data = NSMutableData()
     var bounds = crop
     let consumer = try XCTUnwrap(CGDataConsumer(data: data))
@@ -16,11 +18,21 @@ final class PDFReadingTextTests: XCTestCase {
     for lines in pages {
       pdf.beginPDFPage(nil)
       if let image { pdf.draw(image, in: picture) }
+      if framed {
+        pdf.setStrokeColor(gray: 0, alpha: 1)
+        pdf.stroke(picture, width: 1.6)
+      }
       for line in lines {
         pdf.textPosition = line.bounds.origin
-        let font = CTFontCreateWithName("TimesNewRomanPSMT" as CFString, line.bounds.height, nil)
-        let text = NSAttributedString(string: line.text,
+        let name = line.code ? "Courier" : "TimesNewRomanPSMT"
+        let font = CTFontCreateWithName(name as CFString, line.bounds.height, nil)
+        let text = NSMutableAttributedString(string: line.text,
           attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+        if let inline = line.text.range(of: "sampleValue") {
+          let code = CTFontCreateWithName("Courier" as CFString, line.bounds.height, nil)
+          text.addAttribute(NSAttributedString.Key(kCTFontAttributeName as String), value: code,
+            range: NSRange(inline, in: line.text))
+        }
         CTLineDraw(CTLineCreateWithAttributedString(text), pdf)
       }
       pdf.endPDFPage()
@@ -94,6 +106,95 @@ final class PDFReadingTextTests: XCTestCase {
       XCTAssertTrue(blocks.first { $0.kind == .equation }?.bounds.contains(CGPoint(x: 191, y: 220)) == true)
       XCTAssertEqual(blocks.last?.text, "Another paragraph with 42 spaces.")
     }
+  }
+
+  func testSeparatedRunningTitleAndNumberDoNotDisableBodyText() throws {
+    let pages = (1...3).map { n in
+      [row("At the estuary", 668, size: 10), row(String(n), 668, x: 448, size: 10),
+        row("A gull rose from the breakwater.", 570),
+        row("The horizon cleared.", 500)]
+    }
+    let book = try document(pages)
+    for i in 0..<3 {
+      let page = try XCTUnwrap(book.page(at: i))
+      let content = try XCTUnwrap(ReaderPageContent(page))
+      XCTAssertEqual(content.blocks.map(\.text), ["A gull rose from the breakwater.", "The horizon cleared."])
+    }
+  }
+
+  func testLabelsInsideArtworkStayInTheirFigureWithSurroundingProse() throws {
+    let book = try document([[
+      row("Watch where the light falls.", 550), row("North", 472), row("South", 399),
+      row("The path changes here.", 302),
+    ]])
+    let page = try XCTUnwrap(book.page(at: 0))
+    let blocks = try XCTUnwrap(PDFReadingText.blocks(on: page) { _ in [picture] })
+    XCTAssertEqual(blocks.map(\.kind), [.paragraph, .image, .paragraph])
+    XCTAssertTrue(blocks.first { $0.kind == .image }?.bounds.contains(picture) == true)
+    XCTAssertEqual(blocks.last?.text, "The path changes here.")
+  }
+
+  func testCodeInsideAFrameRemainsSelectableWithIndentation() throws {
+    func code(_ text: String, _ y: CGFloat, x: CGFloat = 80) -> PDFReadingText.Line {
+      var run = row(text, y, x: x, size: 12)
+      run.code = true
+      return run
+    }
+    let book = try document([[
+      row("Count the lights.", 560), code("if day {", 470),
+      code("count = 3", 454, x: 94.4), code("}", 438),
+      row("The tide is low.", 290),
+    ]], framed: true)
+    let content = try XCTUnwrap(ReaderPageContent(try XCTUnwrap(book.page(at: 0))))
+    XCTAssertEqual(content.blocks.map(\.kind), [.paragraph, .code, .paragraph])
+    XCTAssertEqual(content.blocks.first { $0.kind == .code }?.text, "if day {\n  count = 3\n}")
+    XCTAssertTrue(content.illustrations.isEmpty)
+  }
+
+  func testNumberedCodeRunsRemainPartOfTheirListings() throws {
+    var lines: [PDFReadingText.Line] = []
+    for index in 0..<20 {
+      let y = CGFloat(620 - index * 18)
+      for var line in [row(String(120 + index), y, size: 12), row("let level = 1", y, x: 103, size: 12)] {
+        line.code = true
+        lines.append(line)
+      }
+    }
+    let book = try document([lines])
+    let page = try XCTUnwrap(book.page(at: 0))
+    let content = try XCTUnwrap(ReaderPageContent(page))
+    let text = content.blocks.filter { $0.kind == .code }.map(\.text).joined(separator: "\n")
+    let rows = text.split(separator: "\n")
+    XCTAssertEqual(rows.count, 20)
+    for (index, line) in rows.enumerated() {
+      XCTAssertTrue(line.hasPrefix(String(120 + index)))
+      XCTAssertTrue(line.hasSuffix("let level = 1"))
+    }
+    XCTAssertTrue(content.illustrations.isEmpty)
+  }
+
+  func testInlineVariableDoesNotTurnASentenceIntoCode() throws {
+    let sentence = "Read the sampleValue for today."
+    let book = try document([[row(sentence, 550)]])
+    let page = try XCTUnwrap(book.page(at: 0))
+    let content = try XCTUnwrap(ReaderPageContent(page))
+    XCTAssertEqual(content.blocks.map(\.kind), [.paragraph])
+    XCTAssertEqual(content.blocks.first?.text, sentence)
+  }
+
+  func testSolidShadingKeepsProseSelectable() throws {
+    let bitmap = try XCTUnwrap(CGContext(data: nil, width: 100, height: 50, bitsPerComponent: 8,
+      bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    bitmap.setFillColor(gray: 0.83, alpha: 1)
+    bitmap.fill(CGRect(x: 0, y: 0, width: 100, height: 50))
+    let lines = ["A quiet day", "The tide was high.", "A gull flew east."].enumerated().map { index, text in
+      row(text, CGFloat(475 - 28 * index), x: 83)
+    }
+    let book = try document([lines], image: try XCTUnwrap(bitmap.makeImage()))
+    let page = try XCTUnwrap(book.page(at: 0))
+    let content = try XCTUnwrap(ReaderPageContent(page))
+    XCTAssertEqual(content.blocks.map(\.text), lines.map(\.text))
+    XCTAssertTrue(content.illustrations.isEmpty)
   }
 
   func testNumbersAndShortWordsAreNotAutomaticallyFolios() throws {

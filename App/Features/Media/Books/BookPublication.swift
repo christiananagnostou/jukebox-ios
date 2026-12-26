@@ -2,24 +2,22 @@ import PDFKit
 import UIKit
 
 @MainActor final class ReadingCopy {
-  let url: URL
-  let temporary: Bool
+  private let file: ReadingFile
+  var url: URL { file.url }
+  var temporary: Bool { file.temporary }
   lazy var original = url.pathExtension.lowercased() == "pdf" ? PDFDocument(url: url) : nil
 
-  private init(_ url: URL, temporary: Bool) {
-    self.url = url
-    self.temporary = temporary
-  }
+  private init(_ file: ReadingFile) { self.file = file }
 
   static func open(_ item: LibraryMedia, in space: MediaSpace) async throws -> ReadingCopy {
     if let url = try await space.bookDownloads?.file(for: item) {
-      return ReadingCopy(url, temporary: false)
+      return ReadingCopy(ReadingFile(url, temporary: false))
     }
-    try Task.checkCancellation()
-    return try await ReadingCopy(space.service.document(item), temporary: true)
+    let file = try await space.readingFiles.open(item) { [service = space.service] in
+      try await service.document(item)
+    }
+    return ReadingCopy(file)
   }
-
-  deinit { if temporary { try? FileManager.default.removeItem(at: url) } }
 }
 
 enum BookPublication: Sendable {
@@ -73,15 +71,11 @@ enum BookPublication: Sendable {
     }
   }
 
-  enum Presentation: Sendable {
-    case originalOnly, selectable, reader(ReaderPageContent)
-  }
-
-  func presentation(_ index: Int, mode: ReaderPreferences.Mode) async -> Presentation {
+  func readingPage(_ index: Int) async -> ReaderPageContent? {
     switch self {
-    case .pdf(let pdf): return await pdf.presentation(index, mode: mode)
-    case .epub(let book): return .reader(await book.content(at: index))
-    case .comic: return .originalOnly
+    case .pdf(let pdf): await pdf.content(at: index)
+    case .epub(let book): await book.content(at: index)
+    case .comic: nil
     }
   }
 
@@ -126,13 +120,9 @@ actor PDFPageIndex {
     return (document.pageCount, chapters)
   }
 
-  func presentation(_ index: Int, mode: ReaderPreferences.Mode) -> BookPublication.Presentation {
-    guard !Task.isCancelled, let page = document?.page(at: index) else { return .originalOnly }
-    if mode == .original {
-      return PDFReadingText.canRead(page) ? .selectable : .originalOnly
-    }
-    guard let content = ReaderPageContent(page) else { return .originalOnly }
-    return .reader(content)
+  func content(at index: Int) -> ReaderPageContent? {
+    guard !Task.isCancelled, let page = document?.page(at: index) else { return nil }
+    return ReaderPageContent(page)
   }
 
   func thumbnail(_ page: Int) -> CGImage? {

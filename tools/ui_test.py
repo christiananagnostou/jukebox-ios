@@ -96,6 +96,11 @@ VIEWERS = (
     "testPhotoPagingAndGamesFolderChoice",
     "testPhotoDashboardPinsFoldersAndOffersAnExplicitImport",
     "testPDFReaderFollowsPageNavigation",
+    "testReaderAppearanceBookmarksAndFinishedShelf",
+    "testReadEPUBAndComicInLibrary",
+    "testBookDownloadOpenAndRemove",
+    "testAudiobookChapterTimer",
+    "testReadingListsAndFavorites",
     "testBookProgressAtLargeTypeAfterImmediateBack",
     "testAudiobookPauseSkipAndResume",
 )

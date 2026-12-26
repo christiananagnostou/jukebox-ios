@@ -454,6 +454,15 @@ struct BrowserShell: View {
         }.accessibilityIdentifier("music-downloads")
       }.sharedBackgroundVisibility(background)
     }
+    if mode == .collection(.books), tab != .search, let downloads = store.bookDownloads {
+      ToolbarItem(placement: .topBarTrailing) {
+        NavigationLink {
+          BookDownloadsView(store: store, downloads: downloads, space: spaces[.books], artwork: artwork)
+        } label: {
+          MusicUtilityLabel(title: "Downloads", symbol: "arrow.down.circle")
+        }.accessibilityIdentifier("book-downloads")
+      }.sharedBackgroundVisibility(background)
+    }
     if mode == .collection(.photos), tab != .search, let photos = spaces[.photos], photos.phase == .ready {
       ToolbarItem(placement: .topBarTrailing) {
         PhotoImportButton(space: photos)
@@ -615,9 +624,12 @@ struct BrowserShell: View {
   private func prepareCollection(_ next: MediaMode) {
     if case .collection(let section) = next, section != .games, let service = store.mediaCatalog {
       if spaces[section] == nil {
-        spaces[section] = MediaSpace(section: section, service: service, access: store.mediaStorage)
+        spaces[section] = MediaSpace(
+          section: section, service: service, access: store.mediaStorage,
+          bookDownloads: section == .books ? store.bookDownloads : nil)
       }
-      if artwork == nil { artwork = MediaArtwork(service: service) }
+      if artwork == nil { artwork = MediaArtwork(service: service, access: store.mediaStorage) }
+      spaces[section]?.onArtworkRevoked = { [weak artwork] in artwork?.retire($0, in: section) }
     }
   }
 

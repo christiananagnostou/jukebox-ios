@@ -143,15 +143,24 @@ struct DownloadsView: View {
               if let account = store.active { Task { await store.activate(account) } }
             }.disabled(store.busy).buttonStyle(.borderless)
           }
+          if let books = store.bookDownloads, !books.saved.isEmpty {
+            NavigationLink {
+              BookDownloadsView(store: store, downloads: books)
+            } label: {
+              Label("Books and audiobooks", systemImage: "books.vertical")
+            }.accessibilityIdentifier("offline-books")
+          }
         }
       }
       if downloads.collections.isEmpty {
-        ContentUnavailableView {
-          Label("No downloads yet", systemImage: "arrow.down.circle")
-        } description: {
-          Text(
-            "Open the ••• menu on a song, album or playlist and choose Download to listen offline.")
-        }.listRowBackground(Color.clear)
+        if !store.isOffline || store.bookDownloads?.saved.isEmpty != false {
+          ContentUnavailableView {
+            Label("No downloads yet", systemImage: "arrow.down.circle")
+          } description: {
+            Text(
+              "Open the ••• menu on a song, album or playlist and choose Download to listen offline.")
+          }.listRowBackground(Color.clear)
+        }
       } else {
         let matches = downloads.collections.filter { group in
           search.isEmpty || group.title.localizedStandardContains(search)

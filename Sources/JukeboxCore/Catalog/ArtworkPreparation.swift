@@ -8,7 +8,7 @@ private func imageSource(_ data: Data) -> CGImageSource? {
     data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
 }
 
-private func thumbnail(_ source: CGImageSource, edge: Int) -> CGImage? {
+func artworkThumbnail(_ source: CGImageSource, edge: Int) -> CGImage? {
   guard !Task.isCancelled else { return nil }
   return CGImageSourceCreateThumbnailAtIndex(
     source, 0,
@@ -18,6 +18,15 @@ private func thumbnail(_ source: CGImageSource, edge: Int) -> CGImage? {
       kCGImageSourceShouldCacheImmediately: true,
       kCGImageSourceThumbnailMaxPixelSize: edge,
     ] as CFDictionary)
+}
+
+func artworkPNG(_ image: CGImage) -> Data? {
+  guard !Task.isCancelled else { return nil }
+  let output = NSMutableData()
+  guard let destination = CGImageDestinationCreateWithData(
+    output, UTType.png.identifier as CFString, 1, nil) else { return nil }
+  CGImageDestinationAddImage(destination, image, nil)
+  return CGImageDestinationFinalize(destination) ? output as Data : nil
 }
 
 enum MusicCoverThumbnail {
@@ -41,15 +50,8 @@ enum MusicCoverThumbnail {
     {
       return data
     }
-    guard let image = thumbnail(source, edge: 600), !Task.isCancelled else { return nil }
-    let output = NSMutableData()
-    guard
-      let destination = CGImageDestinationCreateWithData(
-        output, UTType.png.identifier as CFString, 1, nil)
-    else { return nil }
-    CGImageDestinationAddImage(destination, image, nil)
-    guard CGImageDestinationFinalize(destination) else { return nil }
-    return output as Data
+    guard let image = artworkThumbnail(source, edge: 600), !Task.isCancelled else { return nil }
+    return artworkPNG(image)
   }
 }
 
@@ -59,7 +61,7 @@ struct ArtworkTone: Equatable, Sendable {
   let blue: Double
 
   @concurrent static func extract(from data: Data) async -> Self? {
-    guard let source = imageSource(data), let image = thumbnail(source, edge: 16) else { return nil }
+    guard let source = imageSource(data), let image = artworkThumbnail(source, edge: 16) else { return nil }
     return await extract(from: image)
   }
 

@@ -74,6 +74,7 @@ actor LibraryStorage {
   private var devicePreferenceRevision: UInt64 = 0
   private var recentOrder: [String: [String: UInt64]] = [:]
   private var artworkFolders: [URL: ArtworkFolder] = [:]
+  private var artworkLibraries: [String: [MediaSection: Set<String>]] = [:]
   private var memory: [URL: Data]?
   let directory: URL
   init(directory: URL) throws {
@@ -126,6 +127,7 @@ actor LibraryStorage {
   func lease(account: String) -> UUID {
     let id = UUID()
     leases[account] = id
+    artworkLibraries[account] = nil
     revisions[account] = nil
     browseRevisions[account] = nil
     searchRevisions[account] = nil
@@ -134,6 +136,7 @@ actor LibraryStorage {
   }
   func retire(account: String, erase: Bool) throws {
     leases[account] = nil
+    artworkLibraries[account] = nil
     revisions[account] = nil
     browseRevisions[account] = nil
     searchRevisions[account] = nil
@@ -206,11 +209,12 @@ actor LibraryStorage {
   }
   func erase(account: String) throws {
     let catalogDirectory = try catalogDirectory(account)
+    let readingDirectory = try readingDirectory(account)
     artworkFolders = artworkFolders.filter { $0.key.deletingLastPathComponent().path != catalogDirectory.path }
     let queueURL = try path(account)
     queueVersions[account] = nil
     if let memory {
-      for url in memory.keys where url.deletingLastPathComponent() == catalogDirectory {
+      for url in memory.keys where [catalogDirectory, readingDirectory].contains(url.deletingLastPathComponent()) {
         self.memory?[url] = nil
       }
     }
@@ -218,7 +222,7 @@ actor LibraryStorage {
     var paths = [
       queueURL, progressPath(queueURL), try browsePath(account), try searchPath(account),
       try recentPath(account), try favoritePath(account), try mediaPath(account), try gamePath(account),
-      catalogDirectory,
+      catalogDirectory, readingDirectory,
     ]
     if let folder = try downloadsDirectory(account) { paths.append(folder) }
     for url in paths {
@@ -261,11 +265,17 @@ actor LibraryStorage {
       let position: Double
       var savedAt: Date?
       var pageCount: Int?
+      var audiobook: Bool?
     }
     var folder: Data?
     var photoDestination: Data?
     var pinnedFolders: [String]?
     var places: [Place] = []
+
+    func index(of item: LibraryMedia) -> Int? {
+      places.firstIndex { $0.item == item.id && $0.library == item.libraryID }
+        ?? places.firstIndex { $0.item == item.id && $0.library == nil }
+    }
   }
   private func mediaPath(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("media.json")
@@ -273,7 +283,7 @@ actor LibraryStorage {
   private func mediaPreferences(_ access: CatalogSnapshotAccess) throws -> MediaPreferences {
     guard leases[access.account] == access.lease else { throw CancellationError() }
     let url = try mediaPath(access.account)
-    guard let data = try boundedData(url, maximum: 256_000) else { return MediaPreferences() }
+    guard let data = try boundedData(url, maximum: 4_000_000) else { return MediaPreferences() }
     return try JSONDecoder().decode(MediaPreferences.self, from: data)
   }
   private func gamePath(_ account: String) throws -> URL {
@@ -338,7 +348,7 @@ actor LibraryStorage {
   func restoreBookPage(_ book: LibraryMedia, pageCount: Int, access: CatalogSnapshotAccess) throws -> Int {
     guard pageCount > 0 else { return 0 }
     var preferences = try mediaPreferences(access)
-    guard let index = preferences.places.firstIndex(where: { $0.item == book.id }) else { return 0 }
+    guard let index = preferences.index(of: book) else { return 0 }
     let saved = preferences.places[index]
     let page = Int(exactly: saved.position).flatMap { (0..<pageCount).contains($0) ? $0 : nil } ?? 0
     if saved.pageCount != pageCount || saved.library != book.libraryID || saved.position != Double(page) {
@@ -351,8 +361,9 @@ actor LibraryStorage {
     return page
   }
   func resumePosition(_ item: LibraryMedia, access: CatalogSnapshotAccess) throws -> Double {
-    guard let value = try mediaPreferences(access).places.first(where: { $0.item == item.id })
-    else { return item.resume }
+    let preferences = try mediaPreferences(access)
+    guard let index = preferences.index(of: item) else { return item.resume }
+    let value = preferences.places[index]
     let place = MediaPlace(id: value.item, position: value.position, savedAt: value.savedAt)
     return place.prefersServer(item) ? item.resume : value.position
   }
@@ -366,19 +377,99 @@ actor LibraryStorage {
 
   func saveMediaPosition(
     _ position: Double, item: String, library: String? = nil, pageCount: Int? = nil,
-    access: CatalogSnapshotAccess
+    audiobook: Bool = false, access: CatalogSnapshotAccess
   ) throws {
     try Task.checkCancellation()
     guard JellyfinID.valid(item), position.isFinite, position >= 0 else {
       throw ClientError.invalidResponse
     }
     var preferences = try mediaPreferences(access)
-    preferences.places.removeAll { $0.item == item }
+    preferences.places.removeAll { $0.item == item && ($0.library == library || $0.library == nil) }
     preferences.places.insert(
-      .init(library: library, item: item, position: position, savedAt: .now, pageCount: pageCount), at: 0)
-    preferences.places = Array(preferences.places.prefix(100))
-    try write(preferences, to: mediaPath(access.account))
+      .init(library: library, item: item, position: position, savedAt: .now, pageCount: pageCount,
+        audiobook: audiobook ? true : nil), at: 0)
+    var recent = 0
+    preferences.places.removeAll { place in
+      if place.pageCount != nil || place.audiobook == true { return false }
+      recent += 1
+      return recent > 100
+    }
+    let data = try JSONEncoder().encode(preferences)
+    guard data.count <= 4_000_000 else { throw ClientError.invalidResponse }
+    try writeData(data, to: mediaPath(access.account))
   }
+  private func readingDirectory(_ account: String) throws -> URL {
+    try path(account).deletingPathExtension().appendingPathExtension("reading")
+      .appendingPathComponent("", isDirectory: true)
+  }
+
+  private func readingFile(_ access: CatalogSnapshotAccess, book: LibraryMedia? = nil,
+    creating: Bool = false) throws -> URL {
+    try Task.checkCancellation()
+    guard leases[access.account] == access.lease else { throw CancellationError() }
+    let root = try readingDirectory(access.account)
+    if creating, memory == nil {
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+    let name = book.map { storageKey([$0.libraryID ?? "", $0.id]) } ?? "preferences"
+    return root.appendingPathComponent(name + ".json")
+  }
+
+  private func listsFile(_ library: String, access: CatalogSnapshotAccess, creating: Bool = false) throws -> URL {
+    guard JellyfinID.valid(library) else { throw ClientError.invalidResponse }
+    return try readingFile(access, creating: creating).deletingLastPathComponent()
+      .appendingPathComponent(storageKey([library]) + ".lists")
+  }
+
+  func bookLists(in library: String, access: CatalogSnapshotAccess) throws -> BookLists {
+    let file = try listsFile(library, access: access)
+    guard let data = try boundedData(file, maximum: 2_000_000) else { return BookLists() }
+    return try JSONDecoder().decode(BookLists.self, from: data)
+  }
+
+  func toggleBook(
+    _ item: LibraryMedia, in list: ReadingList, removingOnly: Bool = false, access: CatalogSnapshotAccess
+  ) throws -> BookLists {
+    guard item.isBook, let library = item.libraryID, JellyfinID.valid(item.id) else {
+      throw ClientError.invalidResponse
+    }
+    var lists = try bookLists(in: library, access: access)
+    if removingOnly && !lists.contains(item.id, in: list) { return lists }
+    lists.toggle(item.id, in: list)
+    let data = try JSONEncoder().encode(lists)
+    guard data.count <= 2_000_000 else { throw ClientError.invalidResponse }
+    try writeData(data, to: listsFile(library, access: access, creating: true))
+    return lists
+  }
+
+  func readerPreferences(_ access: CatalogSnapshotAccess) throws -> ReaderPreferences {
+    guard let data = try boundedData(readingFile(access), maximum: 4096),
+      let value = try? JSONDecoder().decode(ReaderPreferences.self, from: data),
+      ReaderPreferences.sizes.contains(value.size)
+    else { return ReaderPreferences() }
+    return value
+  }
+
+  func saveReaderPreferences(_ value: ReaderPreferences, access: CatalogSnapshotAccess) throws {
+    guard ReaderPreferences.sizes.contains(value.size) else { throw ClientError.invalidResponse }
+    try write(value, to: readingFile(access, creating: true))
+  }
+
+  func bookGuide(_ item: LibraryMedia, access: CatalogSnapshotAccess) throws -> BookGuide {
+    guard let data = try boundedData(readingFile(access, book: item), maximum: 524_288) else {
+      return BookGuide()
+    }
+    var guide = try JSONDecoder().decode(BookGuide.self, from: data)
+    guide.update(count: guide.pageCount, chapters: guide.chapters)
+    return guide
+  }
+
+  func saveBookGuide(_ guide: BookGuide, for item: LibraryMedia, access: CatalogSnapshotAccess) throws {
+    let data = try JSONEncoder().encode(guide)
+    guard data.count <= 524_288 else { throw ClientError.invalidResponse }
+    try writeData(data, to: readingFile(access, book: item, creating: true))
+  }
+
   private func recentPath(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("recent.json")
   }
@@ -481,7 +572,7 @@ actor LibraryStorage {
     try write(rows, to: searchPath(account))
     searchRevisions[account] = revision
   }
-  private func boundedData(_ url: URL, maximum: Int) throws -> Data? {
+  func boundedData(_ url: URL, maximum: Int) throws -> Data? {
     if let memory {
       guard let data = memory[url], data.count <= maximum else { return nil }
       return data
@@ -557,9 +648,20 @@ actor LibraryStorage {
     guard leases[access.account] == access.lease, musicIdentifier(library) else { return nil }
     return try catalogDirectory(access.account).appendingPathComponent(library + "." + suffix)
   }
+  func allowsArtwork(_ key: ArtworkCache.Key, access: CatalogSnapshotAccess) -> Bool {
+    guard leases[access.account] == access.lease else { return false }
+    guard let section = key.section, let library = key.library else { return true }
+    return artworkLibraries[access.account]?[section]?.contains(library) != false
+  }
+
+  private func artworkSuffix(_ section: MediaSection?) -> String {
+    section.map { "artwork-" + $0.rawValue } ?? "artwork"
+  }
+
   private func artworkURL(_ key: ArtworkCache.Key, access: CatalogSnapshotAccess) throws -> URL? {
-    guard memory == nil, let library = key.library, let tag = key.tag, !tag.isEmpty,
-      !key.image.isEmpty, let folder = try catalogFile(access, library: library, suffix: "artwork")
+    guard memory == nil, allowsArtwork(key, access: access),
+      let library = key.library, let tag = key.tag, !tag.isEmpty, !key.image.isEmpty,
+      let folder = try catalogFile(access, library: library, suffix: artworkSuffix(key.section))
     else { return nil }
     return folder.appendingPathComponent(storageKey([key.image, tag]) + ".cover")
   }
@@ -794,8 +896,12 @@ actor LibraryStorage {
       try removeCatalogFile(url)
     }
   }
-  func retainCatalogLibraries(_ ids: Set<String>, access: CatalogSnapshotAccess) throws {
-    guard leases[access.account] == access.lease else { return }
+  func retainCatalogLibraries(
+    _ ids: Set<String>, access: CatalogSnapshotAccess, section: MediaSection? = nil
+  ) throws {
+    guard !Task.isCancelled, leases[access.account] == access.lease else { return }
+    if let section { artworkLibraries[access.account, default: [:]][section] = ids }
+    let artwork = artworkSuffix(section)
     let folder = try catalogDirectory(access.account)
     let urls: [URL]
     if let memory {
@@ -809,14 +915,19 @@ actor LibraryStorage {
       let suffix = url.pathExtension
       let library = url.deletingPathExtension().lastPathComponent
       guard musicIdentifier(library) else { continue }
-      if suffix == Self.previousTimelineExtension, ids.contains(library) {
+      if suffix == artwork {
+        guard !ids.contains(library) else { continue }
+        artworkFolders = artworkFolders.filter { $0.key.path != url.path }
+        try removeCatalogFile(url)
+      } else if section != nil {
+        continue
+      } else if suffix == Self.previousTimelineExtension, ids.contains(library) {
         let destination = url.deletingPathExtension().appendingPathExtension("timeline")
         try? movePreviousTimelineSeed(from: url, to: destination)
       } else if !ids.contains(library),
-        ["plist", "timeline", "artwork", Self.previousTimelineExtension].contains(suffix)
+        ["plist", "timeline", Self.previousTimelineExtension].contains(suffix)
           || Self.listeningMonths.contains(suffix) || Self.timeMonths.contains(suffix)
       {
-        if suffix == "artwork" { artworkFolders = artworkFolders.filter { $0.key.path != url.path } }
         try removeCatalogFile(url)
       }
     }

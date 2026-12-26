@@ -10,7 +10,7 @@ struct MediaSortSheet: View {
       title: "Sort & filter", identifier: "media-sort-sheet", closeID: "close-media-sheet", reset: reset
     ) {
       Section {
-        if space.section.kinds.count > 1 {
+        if space.section.kinds.count > 1, request.bookTab != .audio {
           Picker(selection: selection(\.kind)) {
             Text("All types").tag(LibraryMedia.Kind?.none)
             ForEach(space.section.kinds, id: \.self) { kind in
@@ -19,6 +19,16 @@ struct MediaSortSheet: View {
           } label: {
             Label("Type", systemImage: "square.stack")
           }.pickerStyle(.navigationLink).accessibilityIdentifier("media-filter-type")
+        }
+        if space.section == .books, request.bookTab != .audio, request.kind != .audioBook {
+          Picker(selection: selection(\.bookFormat)) {
+            Text("All formats").tag(BookFormat?.none)
+            ForEach(BookFormat.allCases, id: \.self) { format in
+              Text(format.rawValue).tag(Optional(format))
+            }
+          } label: {
+            Label("Format", systemImage: "doc.text")
+          }.pickerStyle(.navigationLink).accessibilityIdentifier("book-format")
         }
         if request.supportsPlaybackFilter || request.playback != .any {
           Picker(selection: selection(\.playback)) {

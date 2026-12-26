@@ -84,8 +84,11 @@ struct MediaPagedGrid: View {
     if !browser.items.isEmpty {
       MediaGrid(section: space.section, layout: layout) {
         ForEach(browser.items) { item in
-          MediaItemButton(item: item, space: space, source: browser, open: open) {
-            MediaTile(item: item, space: space, layout: layout, artwork: artwork)
+          let place = item.isBook ? space.localPlace(for: item) : nil
+          let progress = item.kind == .book ? place?.bookProgress : nil
+          MediaItemButton(item: item, space: space, source: browser, open: open, bookProgress: progress) {
+            MediaTile(item: item, space: space, layout: layout, artwork: artwork,
+              position: place?.position, bookProgress: progress)
           }
         }
         if case .loadMore(let next) = action {
@@ -122,12 +125,20 @@ struct MediaResultsView: View {
     discovering || (photoLibrary ? space.photoTab != .all : layout == .index)
   }
   private var section: MediaSection { space.section }
+  private var needsDirectory: Bool { request.credit != nil || request.bookFormat != nil }
   private var waiting: Bool {
     browser.query != request || (browser.items.isEmpty && browser.phase == .opening)
   }
 
   var body: some View {
     ScrollView {
+      if section == .books && ((page == .search && request.credit == nil) || showingIndex) {
+        BookCreditLinks(space: space, text: request.text) { credit in
+          focused.wrappedValue = false
+          space.searchText = ""
+          space.configure(MediaQuery(library: request.library, credit: credit), on: page)
+        }
+      }
       if photoLibrary && space.photoTab == .folders {
         FolderLinks(space: space, artwork: artwork).pagePadding()
       } else if showingIndex {
@@ -145,6 +156,15 @@ struct MediaResultsView: View {
     .task(id: showingIndex ? nil : MediaLoad(request: request, refresh: browser.refreshToken)) {
       guard !showingIndex else { return }
       await browser.prepare(request, debounce: page == .search && !request.text.isEmpty)
+    }
+    .task(id: request.library.id) {
+      if section == .books { await space.loadPlaces(space.access) }
+    }
+    .task(id: request.bookTab) {
+      if request.bookTab == .reading { await space.loadReading() }
+    }
+    .task(id: needsDirectory) {
+      if needsDirectory { await space.loadBookDirectory() }
     }
     .accessibilityIdentifier("media-results")
     .simultaneousGesture(
@@ -171,6 +191,11 @@ struct MediaResultsView: View {
     .refreshable {
       await space.open(refresh: true)
       guard space.selected == request.library else { return }
+      if section == .books {
+        await space.loadPlaces(space.access)
+        if request.bookTab == .reading { await space.loadReading() }
+        if showingIndex || needsDirectory || page == .search { await space.loadBookDirectory() }
+      }
       if showingIndex, !photoLibrary || space.photoTab == .years { await space.loadIndex() }
     }
     .onChange(of: space.searchText) {
@@ -186,6 +211,9 @@ struct MediaResultsView: View {
           focused: focused
         ).pagePadding().padding(.top, AppSpacing.detail)
       }
+      if page == .library, section == .books, space.libraries.count > 1 {
+        MediaLibraryName(space: space, title: request.library.title).pagePadding()
+      }
       if !discovering { controls }
       if !showingIndex && (request.hasFacetFilters || changedOrder) { filterBar }
     }.padding(.bottom, AppSpacing.compact)
@@ -197,7 +225,20 @@ struct MediaResultsView: View {
 
   private var controls: some View {
     HStack(spacing: AppSpacing.compact) {
-      if photoLibrary {
+      if section == .books, page == .library {
+        LibraryCategoryTabs(choices: BookTab.allCases, selection: request.bookTab,
+          idPrefix: "book-tab-", title: \.rawValue) { tab in
+          update {
+            $0.bookTab = tab
+            if tab == .audio { $0.bookFormat = nil }
+            if tab == .audio || request.bookTab == .audio {
+              $0.kind = nil
+              $0.playback = .any
+            }
+          }
+        }
+        .accessibilityElement(children: .contain).accessibilityLabel("Browse books")
+      } else if photoLibrary {
         LibraryCategoryTabs(
           choices: PhotoTab.allCases, selection: space.photoTab, idPrefix: "photo-tab-",
           title: \.rawValue
@@ -235,6 +276,13 @@ struct MediaResultsView: View {
 
   private var filterBar: some View {
     LibraryFilterBar(reset: reset) {
+      if let format = request.bookFormat {
+        chip(format.rawValue, "Format", "book-format-filter") { $0.bookFormat = nil }
+      }
+      if let credit = request.credit {
+        LibraryFilterChip(title: credit.name, label: credit.role.rawValue,
+          identifier: "book-credit-filter", edit: nil, remove: { update { $0.credit = nil } })
+      }
       if let year = request.year {
         chip(String(year), "Year", "media-year-filter") { $0.year = nil }
       }
@@ -268,7 +316,16 @@ struct MediaResultsView: View {
   }
 
   @ViewBuilder private var results: some View {
-    if waiting {
+    if request.bookTab == .reading, space.readingFailed {
+      RetryNotice(message: "Couldn’t check audiobook progress.") {
+        Task { await space.loadReading() }
+      }.pagePadding()
+    }
+    if needsDirectory, space.directoryFailed {
+      RetryNotice(message: "Couldn’t check book details.") {
+        Task { await space.loadBookDirectory() }
+      }.pagePadding()
+    } else if waiting || (needsDirectory && space.bookDirectory == nil) {
       MediaGridPlaceholder(section: section, layout: layout)
     } else if browser.items.isEmpty && browser.phase == .ready {
       if request.filtered {
@@ -277,6 +334,9 @@ struct MediaResultsView: View {
         } actions: {
           Button("Reset filters and sort", systemImage: "arrow.counterclockwise", action: reset)
         }
+      } else if request.bookTab != .all {
+        ContentUnavailableView(request.bookTab.emptyTitle, systemImage: "book",
+          description: Text(request.bookTab.hint))
       } else if page == .search {
         if section == .photos {
           Text("No matching photos or videos").font(AppType.primary).foregroundStyle(.secondary)

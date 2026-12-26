@@ -6,6 +6,7 @@ import Observation
     let library: String?
     let image: String
     let tag: String?
+    var section: MediaSection?
   }
 
   struct Artwork: Equatable {

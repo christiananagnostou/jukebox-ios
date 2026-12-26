@@ -1,0 +1,182 @@
+import ImageIO
+import XCTest
+import zlib
+
+@testable import JukeboxCore
+
+@MainActor final class BookArchiveTests: XCTestCase {
+  func testDeflateChecksDecodedLengthChecksumAndCallerLimit() throws {
+    let body = Data(String(repeating: "On distant shores. ", count: 10).utf8)
+    let compressed = Data([243, 207, 83, 72, 201, 44, 46, 73, 204, 43, 81, 40,
+      206, 200, 47, 74, 45, 214, 83, 240, 31, 58, 66, 0])
+    let url = try file([("chapter", body)], deflated: compressed)
+    let archive = try BookArchive(url)
+    XCTAssertEqual(try archive.data("chapter", limit: body.count), body)
+    XCTAssertThrowsError(try archive.data("chapter", limit: body.count - 1))
+    for invalid in [body.dropLast(), Data(repeating: 0, count: body.count)] {
+      let bad = try BookArchive(file([("chapter", invalid)], deflated: compressed))
+      XCTAssertThrowsError(try bad.data("chapter", limit: 1024))
+    }
+  }
+
+  func testRejectsTruncationTraversalDuplicateAndMismatchedNames() throws {
+    for path in ["../escape", "/comic", "root/../other", "a:b", "a\\b"] {
+      let url = try file([(path, Data([1]))])
+      XCTAssertThrowsError(try BookArchive(url))
+    }
+    let url = try file([("cover.jpg", Data([1])), ("cover.jpg", Data([2]))])
+    XCTAssertThrowsError(try BookArchive(url))
+    let original = try file([("safe", Data([1]))])
+    var bytes = try Data(contentsOf: original)
+    bytes[30] = 65
+    try bytes.write(to: original)
+    XCTAssertThrowsError(try BookArchive(original).data("safe", limit: 100))
+    try bytes.dropLast().write(to: original)
+    XCTAssertThrowsError(try BookArchive(original))
+  }
+
+  func testEPUBFollowsSpineAndReadsOnlyVisibleLocalText() async throws {
+    let content = """
+      <!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Discard</title></head>
+      <body><h1>The <em>sun</em></h1><p>Ice&nbsp;and
+        <strong>rain</strong>.</p>
+      <script>ignored</script><div hidden="hidden">ignored</div><p>Wind &amp; sea.</p>
+      </body></html>
+      """
+    let url = try publication(content)
+    try BookArchive.validate(url, format: "epub")
+    let book = try await EPUBBook.open(url)
+    XCTAssertEqual(book.pages.map(\.chapter), [0, 1])
+    XCTAssertEqual(book.pages.map(\.title), ["The sun", "Second"])
+    XCTAssertEqual(book.pages.map(\.text), ["Ice and rain.\n\nWind & sea.", "A quiet morning."])
+  }
+
+  func testEPUBStableLocationsSplitLongUnbrokenTextWithoutDroppingCharacters() async throws {
+    let content = String(repeating: "水", count: 4_000)
+    let url = try publication("<html><body><h1>The lake</h1><p>\(content)</p></body></html>")
+    let book = try await EPUBBook.open(url)
+    XCTAssertEqual(book.pages.map(\.chapter), [0, 0, 0, 1])
+    XCTAssertEqual(book.pages.dropLast().map(\.text).joined(), content)
+    let reopened = try await EPUBBook.open(url)
+    XCTAssertEqual(reopened.pages.map(\.text), book.pages.map(\.text))
+  }
+
+  func testEPUBRejectsExternalPathsAndEntityDeclarations() async throws {
+    let valid = "<html><body>Sample.</body></html>"
+    let entity = "<!DOCTYPE html [<!ENTITY name 'Example'>]><html><body>&name;</body></html>"
+    for url in [
+      try publication(valid, href: "https://invalid.example/other"),
+      try publication(valid, href: "../../Texts/sample.xhtml"),
+      try publication(entity),
+    ] {
+      do {
+        _ = try await EPUBBook.open(url)
+        XCTFail("Invalid content was accepted.")
+      } catch ClientError.invalidResponse {}
+    }
+  }
+
+  func testComicNaturalOrderBoundedPageAndThumbnailAndIsolatedCorruption() async throws {
+    let invalid = Data([1, 2, 3])
+    let url = try file([
+      ("10.png", invalid), ("2.png", try png()), ("__MACOSX/1.png", invalid),
+      ("._cover.jpg", invalid), ("ComicInfo.xml", invalid),
+    ])
+    try BookArchive.validate(url, format: "cbz")
+    XCTAssertThrowsError(try BookArchive.validate(url, format: "epub"))
+    let book = try await ComicBook.open(url)
+    XCTAssertEqual(book.pageCount, 2)
+    let first = try await book.image(at: 0)
+    XCTAssertEqual(first.width, 2048)
+    let thumbnail = await book.thumbnail(at: 0)
+    XCTAssertEqual(thumbnail?.width, 280)
+    let cached = await book.thumbnail(at: 0)
+    XCTAssertTrue(cached === thumbnail)
+    for index in [-1, 1, 2] {
+      let invalid = await book.thumbnail(at: index)
+      XCTAssertNil(invalid)
+    }
+  }
+
+  func testOfflineValidationRejectsUnsupportedAndMisleadingEntries() throws {
+    let url = try file([("__MACOSX/1.jpg", Data([1])), ("notes.txt", Data([2]))])
+    XCTAssertThrowsError(try BookArchive.validate(url, format: "cbz"))
+    let bogus = try file([("1.PNG", Data([1])), ("META-INF/container.xml", Data([2]))])
+    XCTAssertThrowsError(try BookArchive.validate(bogus, format: "cbz"))
+    XCTAssertThrowsError(try BookArchive.validate(bogus, format: "epub"))
+  }
+
+  func testCancellingBeforeOpenSkipsArchiveRead() async throws {
+    let missing = temporaryFixtureURL()
+    let cancelled = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await EPUBBook.open(missing)
+    }
+    do {
+      _ = try await cancelled.value
+      XCTFail("The cancelled lookup completed.")
+    } catch is CancellationError {}
+  }
+
+  private func png() throws -> Data {
+    let canvas = try XCTUnwrap(CGContext(
+      data: nil, width: 2304, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let image = try XCTUnwrap(canvas.makeImage())
+    let output = NSMutableData()
+    let writer = try XCTUnwrap(
+      CGImageDestinationCreateWithData(output, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(writer, image, nil)
+    XCTAssertTrue(CGImageDestinationFinalize(writer))
+    return output as Data
+  }
+
+  private func publication(_ first: String, href: String = "../Texts/Part%201.xhtml#intro") throws -> URL {
+    let container = """
+      <container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>
+      """
+    let package = """
+      <package xmlns="http://www.idpf.org/2007/opf"><manifest>
+      <item id="two" media-type="application/xhtml+xml" href="second.xhtml"/>
+      <item id="one" media-type="application/xhtml+xml" href="\(href)"/>
+      </manifest><spine><itemref idref="one"/><itemref linear="no" idref="bonus"/>
+      <itemref idref="two"/></spine></package>
+      """
+    let second = "<html><head><title>Second</title></head><body>A quiet morning.</body></html>"
+    return try file([
+      ("META-INF/container.xml", Data(container.utf8)), ("OPS/book.opf", Data(package.utf8)),
+      ("OPS/second.xhtml", Data(second.utf8)), ("Texts/Part 1.xhtml", Data(first.utf8)),
+    ])
+  }
+
+  private func file(_ entries: [(String, Data)], deflated: Data? = nil) throws -> URL {
+    func word(_ value: Int) -> Data {
+      var bytes = UInt16(value).littleEndian
+      return withUnsafeBytes(of: &bytes) { Data($0) }
+    }
+    func long(_ value: Int) -> Data {
+      var bytes = UInt32(value).littleEndian
+      return withUnsafeBytes(of: &bytes) { Data($0) }
+    }
+    var files = Data()
+    var index = Data()
+    for (name, data) in entries {
+      let offset = files.count
+      let payload = deflated ?? data
+      let checksum = data.withUnsafeBytes {
+        crc32(0, $0.bindMemory(to: UInt8.self).baseAddress, uInt($0.count))
+      }
+      var fields = word(20) + word(0) + word(deflated == nil ? 0 : 8) + long(0)
+      fields += long(Int(checksum)) + long(payload.count) + long(data.count)
+      fields += word(name.utf8.count) + word(0)
+      files += long(0x04034b50) + fields + Data(name.utf8) + payload
+      index += long(0x02014b50) + word(20) + fields
+      index += word(0) + long(0) + long(0) + long(offset) + Data(name.utf8)
+    }
+    var end = long(0x06054b50) + long(0) + word(entries.count) + word(entries.count)
+    end += long(index.count) + long(files.count) + word(0)
+    let url = temporaryFixtureURL()
+    try (files + index + end).write(to: url)
+    return url
+  }
+}

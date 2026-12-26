@@ -681,7 +681,7 @@
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
     AudiobookPlayer(item: LibraryMedia(id: "story", title: "Between two shores",
       kind: .audioBook, duration: 8703, imageTag: "square", authors: ["R. Newell"]),
-      artwork: MediaArtwork(service: catalog), player: .init())
+      artwork: MediaArtwork(service: catalog), session: .init())
       .preferredColorScheme(.dark)
   }
   #Preview("Movies — Home shelves") { CollectionPreview(section: .movies) }

@@ -296,6 +296,7 @@ final class TransportControlEntryTests: XCTestCase {
     let base = ["--fixture", "--muted", "--transport-ui=" + id.uuidString]
     for options in [
       ["--large-text", "--appearance-dark"], ["--paused-album"],
+      ["--single-library", "--appearance-dark"],
       ["--hold-library"], ["--hold-library", "--large-text", "--appearance-dark"],
       ["--desktop-fixture"], ["--transfer-fixture"],
       ["--desktop-fixture", "--desktop-revoked", "--large-text", "--appearance-dark"],

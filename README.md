@@ -153,6 +153,8 @@ For a single hosted check, use **Actions → Native UI → Run workflow** and en
 
 For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
 
+To share a hosted build and simulator, enter several names separated by spaces in the Native UI **check** field, for example `testAudiobookPauseSkipAndResume testAudiobookChapterTimer`. The workflow validates every name before requesting a Mac and runs overlapping tests once. A batch of multiple selections must fit within the case count of the largest CI group. The weekly Settings, Listening and Library checks also share one Mac.
+
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
 
 To repeat the Jellyfin 12.4 compatibility check on a Mac, unpack the stock server and Jellyfin FFmpeg and pass their executable paths to the test. [Jellyfin 12.4 release](https://github.com/jellyfin/jellyfin/releases/tag/v12.4)

@@ -42,7 +42,10 @@ class NativeWorkflowTests(unittest.TestCase):
         self.assertEqual(plan([]), ["build"])
 
     def test_weekly_checks_extend_the_pr_suites_with_invented_data(self):
-        extra = selected_tests(groups({"schedule": "23 9 * * 2"}))
+        batch, = groups({"schedule": "23 9 * * 2"})
+        extra = selected_tests(batch.split())
+        self.assertEqual(extra, selected_tests(["settings-listening", "library-controls"]))
+        self.assertEqual(len(extra), 9)
         self.assertGreaterEqual(len(set(extra) - set(selected_tests(CI_SUITES))), 7)
         self.assertFalse(set(extra) & SPECIAL)
 
@@ -56,6 +59,18 @@ class NativeWorkflowTests(unittest.TestCase):
         for invalid in ("--list", *SPECIAL):
             with self.assertRaises(ValueError):
                 groups({"inputs": {"check": invalid}})
+
+    def test_manual_batch_is_one_validated_job_with_unique_cases(self):
+        one, two = SUITES["accounts"][:2]
+        batch, = groups({"inputs": {"check": f"  {one}\n{two}  {one}  accounts "}})
+        self.assertEqual(batch, f"{one} {two} accounts")
+        self.assertEqual(selected_tests(batch.split()), list(SUITES["accounts"]))
+        for invalid in ("--jobs 4", "missing", "$(echo)", *SPECIAL):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                groups({"inputs": {"check": f"{one} {invalid}"}})
+        with self.assertRaisesRegex(ValueError, "largest CI group"):
+            groups({"inputs": {"check": " ".join(CI_SUITES)}})
+        self.assertEqual(groups({"inputs": {"check": "  "}}), list(CI_SUITES))
 
     def test_compare_the_merge_tree_with_the_base_and_fall_back_to_full(self):
         with patch("subprocess.run") as run:

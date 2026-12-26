@@ -110,10 +110,16 @@ extension MediaSpace {
     guard !Task.isCancelled, let feed = shelves[request.shelf],
       feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query
     else { return }
-    if feed.query == request.query, case .retryMore = feed.pageAction {
-      await feed.retry()
+    if let pending = progressRequests[request.shelf], pending.request == request, feed.query == request.query {
+      await advanceProgress(request, in: feed, kind: pending.kind)
     } else {
+      progressRequests[request.shelf] = nil
       await feed.prepare(request.query)
+      if request.shelf == .resume || request.shelf == .local,
+        feed.phase == .ready, feed.nextOffset != nil,
+        !feed.items.contains(where: { showsProgress($0, on: request.shelf) }) {
+        await advanceProgress(request, in: feed, kind: nil)
+      }
     }
   }
 
@@ -125,8 +131,33 @@ extension MediaSpace {
         feed.query == homeQuery(shelf) else { continue }
       let end = shelf == .local ? localEnd : shelfItems(.resume).last { $0.kind == item.kind } ?? localEnd
       guard end?.id == item.id else { continue }
+      guard let query = feed.query else { continue }
+      let request = BookRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
+      await advanceProgress(request, in: feed, kind: item.kind)
+      guard shelf == .local, !Task.isCancelled, feed.phase == .ready, feed.nextOffset == nil,
+        feed.query == request.query, feed.refreshToken == request.refresh,
+        shelfItems(.local).last(where: { $0.kind == item.kind })?.id == item.id else { return }
+    }
+  }
+
+  private func advanceProgress(
+    _ request: BookRequest, in feed: MediaBrowser, kind: LibraryMedia.Kind?
+  ) async {
+    guard !Task.isCancelled, feed.nextOffset != nil, feed.phase != .loadingMore,
+      feed.refreshToken == request.refresh, feed.query == request.query,
+      homeQuery(request.shelf) == request.query else { return }
+    progressRequests[request.shelf] = (request, kind)
+    for _ in 0..<2 {
+      let count = feed.items.count
       await feed.more()
-      return
+      guard !Task.isCancelled, feed.phase == .ready, feed.refreshToken == request.refresh,
+        feed.query == request.query, homeQuery(request.shelf) == request.query else { return }
+      if feed.nextOffset == nil || feed.items.dropFirst(count).contains(where: {
+        (kind == nil || $0.kind == kind) && showsProgress($0, on: request.shelf)
+      }) {
+        progressRequests[request.shelf] = nil
+        return
+      }
     }
   }
 

@@ -74,9 +74,8 @@ struct MediaLibraryScreen: View {
     }
     .fullScreenCover(item: $recording) { item in
       if item.libraryID == space.selected?.id {
-        ListeningView(item: item, artwork: artwork, store: store, start: space.listeningPoint(for: item)) {
-          space.setLocalPosition($0, for: item)
-        }
+        ListeningView(
+          item: item, artwork: artwork, store: store, start: space.listeningPoint(for: item), space: space)
       }
     }
     .navigationDestination(item: $continuation) { item in
@@ -97,15 +96,7 @@ struct MediaLibraryScreen: View {
           .modifier(PlaybackInset(player: player))
       }
     }
-    .alert(
-      "Jellyfin",
-      isPresented: Binding(
-        get: { space.notice != nil }, set: { if !$0 { space.notice = nil } })
-    ) {
-      Button("OK") {}
-    } message: {
-      Text(space.notice ?? "")
-    }
+    .modifier(MediaNotice(space: space))
   }
   @ViewBuilder private func detail(_ item: LibraryMedia) -> some View {
     if item.isBook {
@@ -113,6 +104,22 @@ struct MediaLibraryScreen: View {
     } else {
       MediaDetail(
         item: item, artwork: artwork, access: store.mediaStorage, store: store, space: space)
+    }
+  }
+}
+
+struct MediaNotice: ViewModifier {
+  let space: MediaSpace
+
+  func body(content: Content) -> some View {
+    content.alert(
+      "Jellyfin",
+      isPresented: Binding(
+        get: { space.notice != nil }, set: { if !$0 { space.notice = nil } })
+    ) {
+      Button("OK") {}
+    } message: {
+      Text(space.notice ?? "")
     }
   }
 }
@@ -165,21 +172,6 @@ private struct MediaGroupView<Detail: View>: View {
   private var hasChildren: Bool {
     guard let folder = group.request.folder else { return false }
     return space.folders?.children(of: folder.id).isEmpty == false
-  }
-}
-
-struct MediaFavoriteAction: ToolbarContent {
-  let item: LibraryMedia
-  let space: MediaSpace
-  var body: some ToolbarContent {
-    ToolbarItem(placement: .topBarTrailing) {
-      MediaFavoriteButton(item: item, space: space)
-    }
-    if MediaMark.played.allows(item.kind) {
-      ToolbarItem(placement: .topBarTrailing) {
-        MediaWatchedButton(item: item, space: space)
-      }
-    }
   }
 }
 

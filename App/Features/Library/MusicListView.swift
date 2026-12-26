@@ -108,8 +108,8 @@ struct MusicListView: View {
       }
     ) {
       NavigationStack {
-        PlaylistCreateForm(browser: browser, scope: browser.scope) { id in
-          createdPlaylist = browser.playlistIndex.items?.first { $0.id == id }
+        PlaylistCreateForm(browser: browser, scope: browser.scope) { saved in
+          createdPlaylist = browser.playlistIndex.items?.first { $0.id == saved.id }
           createPlaylist = false
         }.toolbar {
           ToolbarItem(placement: .cancellationAction) {
@@ -119,7 +119,7 @@ struct MusicListView: View {
       }.presentationDragIndicator(.visible)
     }
     .sheet(item: $sheet) { input in
-      MusicBrowseSheetView(browser: browser, input: input)
+      MusicBrowseSheetView(browser: browser, input: input, timeline: showingTimeline)
         .environment(\.layoutDirection, direction)
     }
   }
@@ -132,7 +132,7 @@ struct MusicListView: View {
     let emptyLibrary = !browser.loadingLibraries && browser.libraries.isEmpty
     let artistAlbums = artist && category == .albums && browser.metadataIsCurrent
     let emptyResults =
-      browser.resultsAreCurrent && browser.window.items.isEmpty
+      browser.resultsAreCurrent && browser.window.error == nil && browser.window.items.isEmpty
       && (!artistAlbums || browser.appearancePage?.isEmpty == true)
     let headerVisible = browser.libraryError != nil || emptyLibrary
     let footerVisible =
@@ -148,15 +148,7 @@ struct MusicListView: View {
       browser: browser, layout: layout, insets: insets, showsHeader: headerVisible,
       showsFooter: footerVisible
     ) {
-      VStack(alignment: .leading, spacing: 0) {
-        if let error = browser.libraryError {
-          RetryNotice(message: error) { Task { await browser.loadLibraries() } }
-        } else if emptyLibrary {
-          MusicEmptyState(
-            title: "No music libraries", systemImage: "music.note",
-            message: "Check Music library access for this account in Jellyfin.")
-        }
-      }
+      LibraryStatus(browser: browser)
     } footer: {
       VStack(alignment: .leading, spacing: 0) {
         if let error = browser.window.error {

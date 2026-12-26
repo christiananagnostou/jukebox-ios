@@ -4,10 +4,6 @@ import XCTest
 @testable import JukeboxCore
 
 @MainActor final class PlaybackTransferTests: XCTestCase, StoreTestSupport {
-  private var link: DesktopInvitation {
-    DesktopInvitation("jukebox://pair?v=1&origin=https%3A%2F%2Fexample.test#" + String(repeating: "a", count: 64))!
-  }
-
   private func json(_ data: Data?) throws -> [String: Any] {
     try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(data)) as? [String: Any])
   }
@@ -160,12 +156,7 @@ import XCTest
       default: return request.httpMethod == "DELETE" ? HTTPReply(data: Data(), status: 204) : empty
       }
     }
-    let desktop = LinkedDesktop(account: "invented", vault: MemoryVault(), transport: http)
-    let (store, driver) = memoryPlayer()
-    await store.enterFixture(service: FixtureCatalog(source: temporaryFixtureURL()), desktop: desktop)
-    await store.browser?.loadLibraries()
-    await desktop.restore()
-    await desktop.pair(link, catalog: store.transferCatalog)
+    let (store, driver, desktop) = await pairedPhone(http)
     await desktop.refresh(player: store)
     if mode == .wrongAccount {
       XCTAssertNil(desktop.access)

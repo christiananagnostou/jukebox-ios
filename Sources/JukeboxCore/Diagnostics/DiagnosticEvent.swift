@@ -259,6 +259,10 @@ struct DiagnosticRecord: Sendable {
   let quality: DiagnosticQuality
   let role: DiagnosticRole
   let scope: DiagnosticScope?
+  var isScopedRetirement: Bool {
+    (scope == .preparation || scope == .nativeItem)
+      && facts.stage == .scope && facts.outcome == .cancelled
+  }
   let facts: DiagnosticFacts
   let dropped: UInt64
   let build: DiagnosticBuild?

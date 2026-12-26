@@ -19,7 +19,7 @@ private actor DownloadServer: SongDownloadRequests {
   }
   private var hold: CheckedContinuation<Void, Never>?
   var held: Bool { hold != nil }
-  enum Request { case transfer, validation }
+  enum Request { case transfer, secondTransfer, validation, artwork }
   private var blocked: Request?
   func block(_ request: Request) { blocked = request }
   private func suspendIfBlocked(_ request: Request) async {
@@ -28,6 +28,7 @@ private actor DownloadServer: SongDownloadRequests {
     await withCheckedContinuation { hold = $0 }
   }
   func release() {
+    blocked = nil
     hold?.resume()
     hold = nil
   }
@@ -52,7 +53,14 @@ private actor DownloadServer: SongDownloadRequests {
     if let libraryError { throw libraryError }
     return libraries.map { MusicLibrary(id: $0, title: "Music") }
   }
-  func artwork(item: MusicItem) -> Data? { nil }
+  private(set) var artworkRequests: [String?] = []
+  private var image: Data?
+  func useArtwork(_ data: Data) { image = data }
+  func artwork(item: MusicItem) async -> Data? {
+    artworkRequests.append(item.imageTag)
+    await suspendIfBlocked(.artwork)
+    return image
+  }
   func media(
     library: String, trackID: String, quality: StreamQuality,
     isCurrent: @escaping @MainActor @Sendable () -> Bool
@@ -64,10 +72,12 @@ private actor DownloadServer: SongDownloadRequests {
     transfers.append(track.id)
     if track.id == unsupported { throw DownloadError.unsupported }
     if transfers.count == stopAt { throw URLError(.networkConnectionLost) }
-    await suspendIfBlocked(.transfer)
     let sample = try XCTUnwrap(
       Bundle.module.url(forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures"))
-    return try await FixtureCatalog(source: sample).downloadOriginal(track)
+    let export = try await FixtureCatalog(source: sample).downloadOriginal(track)
+    await suspendIfBlocked(.transfer)
+    if transfers.count == 2 { await suspendIfBlocked(.secondTransfer) }
+    return export
   }
 }
 
@@ -85,6 +95,7 @@ private actor DownloadServer: SongDownloadRequests {
     _ storage: LibraryStorage, _ vault: MemoryVault, _ driver: DriverSpy, http: ScriptedHTTP? = nil
   ) -> PlayerStore {
     let server = server
+    addTeardownBlock { await server.release() }
     return PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "offline",
       factory: { account, token in
@@ -157,32 +168,186 @@ private actor DownloadServer: SongDownloadRequests {
     XCTAssertEqual(inventory.audio.count, 84)
   }
 
+  private func versionedSong(_ index: Int, _ version: String?) -> MusicItem {
+    let song = tracks[index]
+    return MusicItem(
+      id: song.id, title: song.title, artist: song.artist, album: song.album,
+      duration: song.duration, number: song.number, kind: song.kind,
+      imageID: "same-image", imageTag: version)
+  }
+
+  private func useCoverFixture() async throws -> Data {
+    let bytes = try XCTUnwrap(Data(base64Encoded:
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WLjRZ8AAAAASUVORK5CYII="))
+    await server.useArtwork(bytes)
+    return bytes
+  }
+
+  func testCoverVersionsShareOnlyTheMatchingOfflineFiles() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let store = try await signedIn(storage, vault, driver)
+    let downloads = try XCTUnwrap(store.downloads)
+    let access = try XCTUnwrap(store.mediaStorage)
+    let bytes = try await useCoverFixture()
+    let songs = [versionedSong(0, nil), versionedSong(1, ""), versionedSong(2, "updated")]
+    let group = mix(songs)
+    downloads.add(group)
+    try await settle { downloads.activity[group.id] == .ready && !downloads.coversPendingForCheck }
+    for song in songs {
+      let saved = try await storage.downloadCover(song, access: access)
+      XCTAssertEqual(saved, bytes)
+    }
+    let single = DownloadCollection(
+      id: .init(library: library, kind: .song, item: songs[2].id), title: "Shared",
+      tracks: [songs[2]], saved: Date())
+    downloads.add(single)
+    try await settle { downloads.activity[single.id] == .ready && !downloads.coversPendingForCheck }
+    let requests = await server.artworkRequests
+    XCTAssertEqual(requests, [nil, "updated"])
+    await downloads.remove(group.id)
+    let removed = try await storage.downloadCover(songs[0], access: access)
+    let retained = try await storage.downloadCover(songs[2], access: access)
+    XCTAssertNil(removed)
+    XCTAssertEqual(retained, bytes)
+    await downloads.remove(single.id)
+    let folder = try await storage.downloadsDirectory(account.id)
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: XCTUnwrap(folder).path).isEmpty)
+  }
+
+  func testSharedAudioSavesDistinctCoversForQueuedAndAlreadyReadySongs() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let store = try await signedIn(storage, vault, driver)
+    let downloads = try XCTUnwrap(store.downloads)
+    let access = try XCTUnwrap(store.mediaStorage)
+    let bytes = try await useCoverFixture()
+    let group = mix([versionedSong(0, "playlist")])
+    await server.block(.transfer)
+    downloads.add(group)
+    try await wait { await server.held }
+    for version in ["queued", "ready"] {
+      let song = versionedSong(0, version)
+      let single = DownloadCollection(
+        id: .init(library: library, kind: .song, item: song.id), title: "Shared", tracks: [song], saved: .now)
+      downloads.add(single)
+      if version == "queued" {
+        try await settle { downloads.completed[single.id] == 0 }
+        XCTAssertEqual(downloads.activity[single.id], .queued)
+        await server.release()
+      }
+      try await settle { downloads.activity[single.id] == .ready && !downloads.coversPendingForCheck }
+      let saved = try await storage.downloadCover(song, access: access)
+      XCTAssertEqual(saved, bytes)
+      await downloads.remove(single.id)
+      let removed = try await storage.downloadCover(song, access: access)
+      let retained = try await storage.downloadCover(group.tracks[0], access: access)
+      XCTAssertNil(removed)
+      XCTAssertEqual(retained, bytes)
+    }
+    let transfers = await server.transfers
+    XCTAssertEqual(transfers, [tracks[0].id])
+  }
+
+  func testCompletedTrackSavesItsCoverBeforeTheNextTransferFinishes() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let store = try await signedIn(storage, vault, driver)
+    let downloads = try XCTUnwrap(store.downloads)
+    let bytes = try await useCoverFixture()
+    let group = mix([versionedSong(0, "first"), versionedSong(1, "second")])
+    await server.block(.secondTransfer)
+    downloads.add(group)
+    try await wait { await server.held }
+    try await settle { !downloads.coversPendingForCheck }
+    let worker = try XCTUnwrap(downloads.workerForCheck)
+    downloads.pause(group.id)
+    await server.release()
+    await worker.value
+    let saved = try await storage.downloadCover(group.tracks[0], access: XCTUnwrap(store.mediaStorage))
+    XCTAssertEqual(saved, bytes)
+    XCTAssertEqual(downloads.activity[group.id], .paused)
+  }
+
+  private func stageFirstSong(
+    _ group: DownloadCollection, storage: LibraryStorage, vault: MemoryVault
+  ) async throws -> (CatalogSnapshotAccess, URL) {
+    let listener = try account
+    let job = MusicDownloadJob(group.id)
+    try await storage.saveConnections([listener])
+    await vault.write("test-token", account: listener.id)
+    let access = CatalogSnapshotAccess(
+      storage: storage, account: listener.id, lease: await storage.lease(account: listener.id))
+    try await storage.writeDownload(group, access: access)
+    try await storage.enqueueDownload(job, access: access)
+    let key = MusicTransferKey(account: listener.id, job: job, track: group.tracks[0])
+    let root = await storage.directory
+    let sample = try XCTUnwrap(
+      Bundle.module.url(forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures"))
+    try FileManager.default.copyItem(
+      at: sample, to: key.directory(root).appendingPathComponent(key.song + ".flac"))
+    return (access, key.directory(root))
+  }
+
+  func testStagedAudioDoesNotCancelHeldArtworkOrWaitToFinishTheJob() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let host = try await downloadHost()
+    defer { host.stop() }
+    let root = await storage.directory
+    let manager = MusicTransferSession(root: root, configuration: .ephemeral)
+    defer { manager.invalidate() }
+    let bytes = try await useCoverFixture()
+    let song = versionedSong(0, "staged")
+    let group = mix([song])
+    let (_, directory) = try await stageFirstSong(group, storage: storage, vault: vault)
+    let store = makeStore(storage, vault, driver)
+    store.musicTransfers = manager
+    await server.block(.artwork)
+    await store.bootstrap()
+    let downloads = try XCTUnwrap(store.downloads)
+    try await wait { await server.held }
+    try await settle {
+      downloads.activity[group.id] == .ready && !FileManager.default.fileExists(atPath: directory.path)
+    }
+    XCTAssertTrue(host.receivedRanges.isEmpty)
+    let next = DownloadCollection(
+      id: .init(library: library, kind: .song, item: tracks[1].id), title: "Next",
+      tracks: [tracks[1]], saved: Date())
+    downloads.add(next)
+    try await settle { downloads.activity[next.id] == .ready }
+    await server.release()
+    try await settle { !downloads.coversPendingForCheck }
+    let currentAccess = try XCTUnwrap(store.mediaStorage)
+    let saved = try await storage.downloadCover(song, access: currentAccess)
+    XCTAssertEqual(saved, bytes)
+  }
+
+  func testLibraryLossDuringArtworkFetchCannotRecreateRemovedCover() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let store = try await signedIn(storage, vault, driver)
+    let downloads = try XCTUnwrap(store.downloads)
+    _ = try await useCoverFixture()
+    await server.block(.artwork)
+    let group = mix([versionedSong(0, "original")])
+    downloads.add(group)
+    try await wait { await server.held }
+    downloads.retainLibraries([])
+    try await settle { downloads.collections.isEmpty && !downloads.revokingForCheck }
+    await server.release()
+    try await settle { !downloads.coversPendingForCheck }
+    let folder = try await storage.downloadsDirectory(account.id)
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: XCTUnwrap(folder).path).isEmpty)
+  }
+
   func testRelaunchCollectsFinishedFilesAndRestartsOnlyWorkThatWasRunning() async throws {
     let (storage, vault, driver) = try diskStoreContext()
     let host = try await downloadHost()
     defer { host.stop() }
     let manager = MusicTransferSession(root: await storage.directory, configuration: .ephemeral)
     defer { manager.invalidate() }
-    let listener = try account
-    try await storage.saveConnections([listener])
-    await vault.write("test-token", account: listener.id)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: listener.id, lease: await storage.lease(account: listener.id))
     let group = mix()
     let paused = DownloadCollection(
       id: .init(library: library, kind: .song, item: tracks[3].id), title: "Paused",
       tracks: [tracks[3]], saved: Date())
-    try await storage.writeDownload(group, access: access)
+    let (access, directory) = try await stageFirstSong(group, storage: storage, vault: vault)
     try await storage.writeDownload(paused, access: access)
-    let job = MusicDownloadJob(group.id)
-    try await storage.enqueueDownload(job, access: access)
-    let key = MusicTransferKey(account: listener.id, job: job, track: tracks[0])
-    let root = await storage.directory
-    let staged = key.directory(root).appendingPathComponent(key.song + ".flac")
-    try FileManager.default.copyItem(
-      at: XCTUnwrap(
-        Bundle.module.url(forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures")),
-      to: staged)
     let store = makeStore(storage, vault, driver)
     store.musicTransfers = manager
     await store.bootstrap()
@@ -191,7 +356,7 @@ private actor DownloadServer: SongDownloadRequests {
     XCTAssertEqual(downloads.activity[paused.id], .paused)
     XCTAssertEqual(host.receivedRanges.count, 1)
     XCTAssertEqual(downloads.completed[group.id], 3)
-    try await settle { !FileManager.default.fileExists(atPath: key.directory(root).path) }
+    try await settle { !FileManager.default.fileExists(atPath: directory.path) }
   }
 
   func testPauseRetiresRunningSystemRequestsAndSignOutClearsStaging() async throws {
@@ -320,10 +485,14 @@ private actor DownloadServer: SongDownloadRequests {
     let (storage, vault, driver) = try diskStoreContext()
     let store = try await signedIn(storage, vault, driver)
     let downloads = try XCTUnwrap(store.downloads)
+    let access = try XCTUnwrap(store.mediaStorage)
+    let artwork = try await useCoverFixture()
     await server.interrupt(2)
     let playlist = mix()
     downloads.add(playlist)
-    try await settle { downloads.failure != nil }
+    try await settle { downloads.failure != nil && !downloads.coversPendingForCheck }
+    let saved = try await storage.downloadCover(tracks[0], access: access)
+    XCTAssertEqual(saved, artwork)
     XCTAssertEqual(downloads.completed[playlist.id], 2)
     store.playDownload(playlist.id, startAt: 2)
     XCTAssertEqual(store.queue.entries.map(\.track.id), [tracks[0].id, tracks[0].id])
@@ -361,11 +530,17 @@ private actor DownloadServer: SongDownloadRequests {
     let downloads = try XCTUnwrap(store.downloads)
     downloads.add(mix())
     try await wait { await server.held }
+    let worker = try XCTUnwrap(downloads.workerForCheck)
+    let folder = try await storage.downloadsDirectory(account.id)
+    let directory = try XCTUnwrap(folder)
     await store.logout()
     await server.release()
+    await worker.value
     XCTAssertFalse(downloads.canDownload)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     let inventory = try await storage.downloadInventory(account: account.id)
     XCTAssertTrue(inventory.collections.isEmpty)
+    XCTAssertTrue(inventory.audio.isEmpty)
     XCTAssertNil(store.downloads)
   }
 
@@ -385,24 +560,114 @@ private actor DownloadServer: SongDownloadRequests {
     let transfers = await server.transfers
     XCTAssertEqual(transfers, [tracks[0].id, tracks[0].id, tracks[1].id])
     downloads.retainLibraries([])
-    try await settle { downloads.collections.isEmpty }
+    try await settle { downloads.collections.isEmpty && !downloads.revokingForCheck }
     let inventory = try await storage.downloadInventory(account: account.id)
     XCTAssertTrue(inventory.collections.isEmpty)
     XCTAssertNil(downloads.playable(playlist.id, startAt: 0))
+  }
+
+  func testRevocationBeforeFirstWriteDoesNotBlockReadmission() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let store = try await signedIn(storage, vault, driver)
+    let downloads = try XCTUnwrap(store.downloads)
+    let group = mix()
+    downloads.add(group)
+    downloads.retainLibraries([])
+    try await settle { !downloads.revokingForCheck }
+    downloads.retainLibraries([library])
+    downloads.add(group)
+    XCTAssertEqual(downloads.activity[group.id], .queued)
+    try await settle { downloads.activity[group.id] == .ready && !downloads.coversPendingForCheck }
+    XCTAssertNil(downloads.failure)
+  }
+
+  func testUnreadableMusicExclusionsStillAllowRevocation() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let store = try await signedIn(storage, vault, driver)
+    let group = mix()
+    let downloads = try XCTUnwrap(store.downloads)
+    downloads.add(group)
+    try await settle { downloads.activity[group.id] == .ready && !downloads.coversPendingForCheck }
+    let account = try account.id
+    let access = try XCTUnwrap(store.mediaStorage)
+    let book = LibraryMedia(id: "book", title: "Coast", kind: .book, format: "pdf", libraryID: "books")
+    let staged = await storage.directory.appendingPathComponent("book.pdf")
+    let sample = try XCTUnwrap(
+      Bundle.module.url(forResource: "shores", withExtension: "pdf", subdirectory: "Fixtures"))
+    try FileManager.default.copyItem(at: sample, to: staged)
+    _ = try await storage.installBook(book, staged: staged, cover: nil, access: access)
+    try await storage.saveRevocations([], for: .music, account: account)
+    let marker = try await storage.readingDirectory(account).appendingPathComponent("revoked-music")
+    let files = FileManager.default
+    try files.setAttributes([.posixPermissions: 0o200], ofItemAtPath: marker.path)
+    defer { try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path) }
+    let fresh = try LibraryStorage(directory: await storage.directory)
+    let next = makeStore(fresh, vault, DriverSpy())
+    await next.bootstrap()
+    try await next.browser?.prepareSavedQueueLibraries()
+    let blocked = try XCTUnwrap(next.downloads)
+    XCTAssertNotNil(next.error)
+    XCTAssertTrue(blocked.collections.isEmpty)
+    XCTAssertTrue(next.bookDownloads?.contains(book) == true)
+    blocked.retainLibraries([])
+    try await settle { !blocked.revokingForCheck }
+    try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path)
+    let inventory = try await fresh.downloadInventory(account: account)
+    XCTAssertTrue(inventory.collections.isEmpty)
+    blocked.retainLibraries([library])
+    try await settle { !blocked.revokingForCheck }
+    XCTAssertTrue(blocked.canDownload)
+  }
+
+  func testRevokedMusicStaysUnavailableUntilFailedCleanupCanRetryOnRelaunch() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let store = try await signedIn(storage, vault, driver)
+    let downloads = try XCTUnwrap(store.downloads)
+    let group = mix()
+    downloads.add(group)
+    try await settle { downloads.activity[group.id] == .ready && !downloads.coversPendingForCheck }
+    let inventory = try await storage.downloadInventory(account: account.id)
+    let audio = try XCTUnwrap(inventory.audio[group.key(tracks[0])])
+    let files = FileManager.default
+    try Data([0]).write(to: audio.url)
+    try files.setAttributes([.immutable: true], ofItemAtPath: audio.url.path)
+    defer { try? files.setAttributes([.immutable: false], ofItemAtPath: audio.url.path) }
+    await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      downloads.retainLibraries([])
+    }.value
+    try await settle { !downloads.revokingForCheck }
+    XCTAssertNotNil(downloads.failure)
+    XCTAssertTrue(downloads.collections.isEmpty)
+    XCTAssertEqual(downloads.songCount, 0)
+    XCTAssertNil(downloads.playable(group.id, startAt: 0))
+    let fresh = try LibraryStorage(directory: await storage.directory)
+    let blocked = try await fresh.downloadInventory(account: account.id)
+    XCTAssertTrue(blocked.isEmpty)
+    XCTAssertTrue(blocked.audio.isEmpty)
+    XCTAssertTrue(files.fileExists(atPath: audio.url.path))
+    try files.setAttributes([.immutable: false], ofItemAtPath: audio.url.path)
+    let retry = try await fresh.downloadInventory(account: account.id)
+    XCTAssertTrue(retry.isEmpty)
+    XCTAssertTrue(try files.contentsOfDirectory(atPath: audio.url.deletingLastPathComponent().path).isEmpty)
   }
 
   func testAnUnplayableOriginalDoesNotBlockLaterSongsOrClaimCompletion() async throws {
     let (storage, vault, driver) = try diskStoreContext()
     let store = try await signedIn(storage, vault, driver)
     let downloads = try XCTUnwrap(store.downloads)
+    let bytes = try await useCoverFixture()
     await server.reject(tracks[1].id)
-    let playlist = mix(tracks)
+    let later = versionedSong(2, "shared")
+    let playlist = mix([tracks[0], versionedSong(1, "shared"), later, tracks[3]])
     downloads.add(playlist)
-    try await settle { downloads.failure != nil }
+    try await settle { downloads.failure != nil && !downloads.coversPendingForCheck }
+    let saved = try await storage.downloadCover(later, access: XCTUnwrap(store.mediaStorage))
+    XCTAssertEqual(saved, bytes)
     XCTAssertEqual(downloads.completed[playlist.id], 3)
     XCTAssertNil(downloads.playable(playlist.id, startAt: 1))
     let local = try XCTUnwrap(downloads.playable(playlist.id, startAt: 2))
-    XCTAssertEqual(local.songs, [tracks[0], tracks[2], tracks[3]])
+    XCTAssertEqual(local.songs, [tracks[0], later, tracks[3]])
     XCTAssertEqual(local.start, 1)
   }
 

@@ -101,6 +101,7 @@ import UIKit
     private(set) var nowPlayingPublications = 0
     private(set) var artworkClearingPublications = 0
     var beforeStartInsertionForCheck: (@MainActor () async -> Void)?
+    var inspectTailReplyForCheck: (@MainActor (HTTPReply) async -> Void)?
     private(set) var lastNowPlayingProjection: (clock: Double, rate: Float, uptime: Double)?
     func recheckCurrentItem() { changedItem() }
     func receiveRemoteForCheck(_ action: RemoteAction) {
@@ -222,6 +223,12 @@ import UIKit
         MainActor.assumeIsolated { self?.routeChanged(reason: reason) }
       })
   }
+  isolated deinit {
+    for observer in notificationObservers { NotificationCenter.default.removeObserver(observer) }
+    for observer in endObservers.values { NotificationCenter.default.removeObserver(observer) }
+    if let timeObserver { player.removeTimeObserver(timeObserver) }
+    mediaBridge?.stop()
+  }
   private func installPlayerObservers() {
     let observed = player
     let graph = graphID
@@ -231,32 +238,27 @@ import UIKit
       observed.isMuted = muted
     #endif
     observed.allowsExternalPlayback = false
-    currentObserver = observed.observe(\.currentItem, options: [.new]) {
-      [weak self, weak observed] _, _ in
-      Task { @MainActor in
-        guard let self, self.graphID == graph, self.player === observed else { return }
-        self.changedItem()
-      }
-    }
-    playerObserver = observed.observe(\.status, options: [.new]) {
-      [weak self, weak observed] _, _ in
-      Task { @MainActor in
-        guard let self, self.graphID == graph, self.player === observed else { return }
-        self.checkFailure()
-      }
-    }
-    timeControlObserver = observed.observe(\.timeControlStatus, options: [.new]) {
-      [weak self, weak observed] _, _ in
-      Task { @MainActor in
-        guard let self, self.graphID == graph, self.player === observed else { return }
-        if self.intent, !self.preparingStart,
-          self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
-          let id = self.currentOccurrence
-        {
-          self.onEvent?(.state(id, .waiting))
+    func observe<Value>(
+      _ keyPath: KeyPath<AVQueuePlayer, Value>,
+      _ action: @escaping @MainActor @Sendable (NativePlayer) -> Void
+    ) -> NSKeyValueObservation {
+      observed.observe(keyPath, options: [.new]) { [weak self, weak observed] _, _ in
+        Task { @MainActor in
+          guard let self, self.graphID == graph, self.player === observed else { return }
+          action(self)
         }
-        self.publish()
       }
+    }
+    currentObserver = observe(\.currentItem) { $0.changedItem() }
+    playerObserver = observe(\.status) { $0.checkFailure() }
+    timeControlObserver = observe(\.timeControlStatus) { owner in
+      if owner.intent, !owner.preparingStart,
+        owner.player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+        let id = owner.currentOccurrence
+      {
+        owner.onEvent?(.state(id, .waiting))
+      }
+      owner.publish()
     }
     timeObserver = observed.addPeriodicTimeObserver(
       forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
@@ -468,6 +470,9 @@ import UIKit
       let tailFiles
     else { throw ClientError.unavailable }
     let reply = try await tailTransport.send(source.upstreamRequest)
+    #if DEBUG
+      if let inspectTailReplyForCheck { await inspectTailReplyForCheck(reply) }
+    #endif
     try Task.checkCancellation()
     guard revision == request else { throw CancellationError() }
     guard reply.status == 200, !reply.data.isEmpty, reply.data.count <= 500_000 else {
@@ -494,18 +499,24 @@ import UIKit
   ) async throws {
     guard !Task.isCancelled, isCurrent() else { throw CancellationError() }
     guard !hasPrepared(ready.entry.id) else { return }
+    guard let predecessor = player.currentItem else { return }
+    let request = revision
+    @MainActor func stillCurrent() -> Bool {
+      revision == request && player.currentItem === predecessor && isCurrent()
+    }
     guard ready.source.serverTimeSeek else {
+      if ready.source.usesBridge, mediaBridge == nil {
+        let bridge = MediaHTTPBridge()
+        defer { if mediaBridge !== bridge { bridge.stop() } }
+        try await bridge.start()
+        try Task.checkCancellation()
+        guard stillCurrent() else { throw CancellationError() }
+        if mediaBridge == nil { mediaBridge = bridge }
+      }
       _ = try appendItem(ready)
       return
     }
-    guard let item = player.currentItem, let predecessor = entries[ObjectIdentifier(item)]?.entry.id,
-      let tailFiles
-    else { return }
-    let request = revision
-    @MainActor func stillCurrent() -> Bool {
-      guard revision == request, let item = player.currentItem else { return false }
-      return entries[ObjectIdentifier(item)]?.entry.id == predecessor && isCurrent()
-    }
+    guard let tailFiles else { return }
     let asset: AVURLAsset
     do {
       guard
@@ -667,10 +678,8 @@ import UIKit
     return source.url.isFileURL && source.timeOrigin == 0
   }
   func requiresSourceReplacementForSeek(occurrence: UUID, position: Double) -> Bool {
-    guard position.isFinite, position > 0, let item = player.currentItem,
-      let ready = entries[ObjectIdentifier(item)], ready.entry.id == occurrence
-    else { return false }
-    return ready.source.preciseSeekingRequired && !ready.source.preferPreciseTiming
+    guard position.isFinite, position > 0, let source = currentSource(occurrence) else { return false }
+    return source.preciseSeekingRequired && !source.preferPreciseTiming
   }
   func hasPending(_ occurrence: UUID) -> Bool {
     if case .preparing(let id, _, let presentation) = transport {
@@ -854,11 +863,9 @@ import UIKit
   }
   func seek(_ seconds: Double, request: UUID) {
     guard seconds.isFinite else { return }
-    if preparingStart {
-      if case .preparing(let occurrence, _, let presentation) = transport {
-        transport = .preparing(
-          occurrence: occurrence, position: max(0, seconds), presentation: presentation)
-      }
+    if case .preparing(let occurrence, _, let presentation) = transport {
+      transport = .preparing(
+        occurrence: occurrence, position: max(0, seconds), presentation: presentation)
       seekRequest = request
       publish(forceClock: true)
       return
@@ -898,23 +905,19 @@ import UIKit
     guard duration.isFinite, duration > 0 else { return target }
     return min(target, max(0, duration - 0.05))
   }
-  private func resetProgress(position: Double? = nil) {
+  private func resetProgress(position: Double? = nil, precisePreparation override: Bool? = nil) {
     let now = ProcessInfo.processInfo.systemUptime
     let item = player.currentItem
-    let precisePreparation =
-      item.map {
-        $0.status == .unknown && entries[ObjectIdentifier($0)]?.source.preferPreciseTiming == true
-      } ?? false
+    let precisePreparation = override ?? item.map {
+      $0.status == .unknown && entries[ObjectIdentifier($0)]?.source.preferPreciseTiming == true
+    } ?? false
     progress.reset(
       at: now, position: position ?? absoluteClock(item),
       preparationStartedAt: precisePreparation ? now : nil)
   }
   private func beginWatchdog(precisePreparation: Bool = false, position: Double? = nil) {
     watchdog?.cancel()
-    let now = ProcessInfo.processInfo.systemUptime
-    progress.reset(
-      at: now, position: position ?? absoluteClock(player.currentItem),
-      preparationStartedAt: precisePreparation ? now : nil)
+    resetProgress(position: position, precisePreparation: precisePreparation)
     watchdog = Task { [weak self] in
       while !Task.isCancelled {
         do { try await Task.sleep(for: .milliseconds(500)) } catch { return }

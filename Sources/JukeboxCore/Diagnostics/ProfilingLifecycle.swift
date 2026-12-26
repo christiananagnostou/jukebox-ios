@@ -163,6 +163,39 @@ enum ProfilingFixtureFiles {
     complete = true
     return audio
   }
+  private static func checkCatalog(_ folder: URL) throws {
+    let files = FileManager.default
+    let entries = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+    guard entries.count <= 64 else { throw ClientError.invalidResponse }
+    for file in entries {
+      guard let values = try attributes(file) else { throw ClientError.invalidResponse }
+      if file.lastPathComponent == "listening-time" {
+        try require(values, type: .typeRegular, limit: 32_768)
+        continue
+      }
+      guard ["fixture-music", "fixture-concerts"].contains(file.deletingPathExtension().lastPathComponent)
+      else { throw ClientError.invalidResponse }
+      let suffix = file.pathExtension
+      switch suffix {
+      case "artwork":
+        try require(values, type: .typeDirectory)
+        let covers = try files.contentsOfDirectory(at: file, includingPropertiesForKeys: nil)
+        guard covers.count <= 1_024 else { throw ClientError.invalidResponse }
+        for cover in covers {
+          let stem = cover.deletingPathExtension().lastPathComponent
+          guard cover.pathExtension == "cover", stem.count == 64, stem.allSatisfy({ $0.isHexDigit }),
+            let info = try attributes(cover) else { throw ClientError.invalidResponse }
+          try require(info, type: .typeRegular, limit: 3_000_000)
+        }
+      case "plist": try require(values, type: .typeRegular, limit: MusicPlaylistSnapshot.byteLimit)
+      case "timeline": try require(values, type: .typeRegular, limit: MusicTimelineSeed.byteLimit)
+      default:
+        guard (0..<13).contains(where: { suffix == "listens-\($0)" || suffix == "item-time-\($0)" })
+        else { throw ClientError.invalidResponse }
+        try require(values, type: .typeRegular, limit: ListeningHistory.monthByteLimit)
+      }
+    }
+  }
   static func cleanup(support: URL, documents: URL, runID: UUID) throws {
     let files = FileManager.default
     let namespace = support.appendingPathComponent("JukeboxProfiling", isDirectory: true)
@@ -173,7 +206,7 @@ enum ProfilingFixtureFiles {
       if let values = try attributes(folder) {
         try require(values, type: .typeDirectory)
         let children = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        guard children.count <= 5 else { throw ClientError.invalidResponse }
+        guard children.count <= 12 else { throw ClientError.invalidResponse }
         for child in children {
           let name = child.lastPathComponent
           if name == audioName {
@@ -183,13 +216,20 @@ enum ProfilingFixtureFiles {
             try require(values, type: .typeRegular, limit: audioByteCount)
             continue
           }
-          let account = child.deletingPathExtension().lastPathComponent
-          let allowed =
-            ["connections.json", "installation-id"].contains(name)
-            || (child.pathExtension == "json" && account.count == 64
-              && account.allSatisfy({ $0.isHexDigit }))
-          guard allowed, let values = try attributes(child) else {
-            throw ClientError.invalidResponse
+          guard let values = try attributes(child) else { throw ClientError.invalidResponse }
+          if !["connections.json", "installation-id", "music-layout.json"].contains(name) {
+            let account = name.prefix(64)
+            guard account.count == 64, account.allSatisfy({ $0.isHexDigit }) else {
+              throw ClientError.invalidResponse
+            }
+            let suffix = name.dropFirst(64)
+            if suffix == ".playlists" {
+              try require(values, type: .typeDirectory)
+              try checkCatalog(child)
+              continue
+            }
+            guard [".json", ".recent.json", ".progress.json", ".browse.json", ".favorites.json",
+              ".search-recents.json"].contains(String(suffix)) else { throw ClientError.invalidResponse }
           }
           try require(values, type: .typeRegular, limit: 1_000_000)
         }
@@ -225,12 +265,7 @@ enum ProfilingFixtureFiles {
       IdentityReceipt(
         marker: "JUKEBOX-PROFILE-IDENTITY-1", requestID: requestID, result: result, reportID: id))
     guard data.count <= 512 else { throw ClientError.invalidResponse }
-    #if os(iOS)
-      try data.write(
-        to: receipt, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    #else
-      try data.write(to: receipt, options: .atomic)
-    #endif
+    try writeProtected(data, to: receipt)
   }
   static func clearInspection(documents: URL, requestID: UUID) throws {
     let receipt = inspectionURL(documents: documents, requestID: requestID)

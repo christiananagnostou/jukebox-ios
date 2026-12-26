@@ -5,10 +5,6 @@ enum PDFReadingText {
   private static let byteLimit = 65_536
   private static let lineLimit = 512
 
-  static func canRead(_ page: PDFPage) -> Bool {
-    source(page) != nil
-  }
-
   private static func source(_ page: PDFPage) -> String? {
     guard !Task.isCancelled, page.rotation == 0, page.document?.allowsCopying != false,
       page.bounds(for: .cropBox).isUsable, page.numberOfCharacters <= byteLimit,

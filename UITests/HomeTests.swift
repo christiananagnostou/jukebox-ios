@@ -127,6 +127,23 @@ extension JukeboxUITests {
     play.tap()
     XCTAssertTrue(play.wait(for: \.label, toEqual: "Resume", timeout: 6))
     let title = app.staticTexts["mini-title"].label
+    let queue = openPlayerQueue(app)
+    let songs = queue.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'queue-song-'"))
+    let ids = songs.allElementsBoundByIndex.map(\.identifier)
+    let summary = queue.descendants(matching: .any)["queue-summary"].firstMatch
+    XCTAssertTrue(summary.label.contains("Song 1 of \(ids.count)"), summary.label)
+    var offset = 0
+    for identifier in nextPair {
+      let album = String(identifier.dropFirst("featured-album-".count))
+      let prefix = "queue-song-" + (album == "fixture-album" ? "fixture" : album) + "-track-"
+      let tracks = ids.dropFirst(offset).prefix { $0.hasPrefix(prefix) }
+      XCTAssertFalse(tracks.isEmpty)
+      XCTAssertEqual(Array(tracks), (0..<tracks.count).map { prefix + String($0) })
+      offset += tracks.count
+    }
+    XCTAssertEqual(offset, ids.count)
+    closePlayerQueue(app)
+    XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     let next = app.buttons["next-album"]
     XCTAssertTrue(next.waitForExistence(timeout: 5))
@@ -151,8 +168,12 @@ extension JukeboxUITests {
 
   @MainActor func testHomeAndPlaylistPullToRefresh() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
-    func pull(_ marker: XCUIElement, name: String) {
+    func pull(_ marker: XCUIElement, in list: XCUIElement, name: String) throws {
       XCTAssertTrue(marker.waitForExistence(timeout: 8))
+      let ready = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value BEGINSWITH 'Revision '"), object: list)
+      XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed)
+      let revision = try XCTUnwrap(list.value as? String)
       let header = app.navigationBars.firstMatch.frame.maxY
       let before = marker.frame.minY
       XCTAssertGreaterThanOrEqual(before, header)
@@ -161,17 +182,20 @@ extension JukeboxUITests {
       start.press(
         forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.48)),
         withVelocity: .slow, thenHoldForDuration: 1)
-      XCTAssertTrue(marker.waitForExistence(timeout: 6))
+      let refreshed = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value BEGINSWITH 'Revision ' AND value != %@", revision), object: list)
+      XCTAssertEqual(XCTWaiter.wait(for: [refreshed], timeout: 6), .completed)
       XCTAssertEqual(marker.frame.minY, before, accuracy: 2)
       capture(name + "-after", app: app)
     }
-    pull(app.buttons["home-heading-recent"], name: "home")
+    try pull(app.buttons["home-heading-recent"], in: app.scrollViews["home-scroll"], name: "home")
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let playlist = app.buttons["playlist-fixture-playlist-long"]
-    pull(playlist, name: "playlists")
+    try pull(playlist, in: app.scrollViews["playlist-collection"], name: "playlists")
     playlist.tap()
-    pull(app.buttons["playlist-actions"], name: "playlist-detail")
+    let songs = app.descendants(matching: .any)["playlist-detail-songs"].firstMatch
+    try pull(app.buttons["playlist-actions"], in: songs, name: "playlist-detail")
   }
 
   @MainActor func testFavoriteAlbumAppearsFirstOnHomeAndCanBeRemovedThere() throws {
@@ -598,8 +622,24 @@ extension JukeboxUITests {
     revealInBrowse(genre, app: app)
     genre.press(forDuration: 0.4)
     XCTAssertTrue(app.navigationBars["Instrumental"].waitForExistence(timeout: 5))
+    func page(_ label: String) {
+      let button = app.buttons[label]
+      for _ in 0..<6 {
+        if button.exists && button.isHittable { break }
+        app.swipeUp(velocity: .fast)
+      }
+      XCTAssertTrue(button.isHittable)
+      button.tap()
+    }
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.waitForExistence(timeout: 5))
+    page("More albums")
+    let later = app.buttons["Open The quiet hours · Volume 6"]
+    XCTAssertTrue(later.waitForExistence(timeout: 5))
+    XCTAssertFalse(album.exists)
+    page("Previous albums")
+    XCTAssertTrue(album.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(later.exists)
     album.tap()
     XCTAssertTrue(app.staticTexts["album-heading"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.staticTexts["album-heading"].label, "The quiet hours")

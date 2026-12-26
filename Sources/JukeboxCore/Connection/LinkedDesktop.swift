@@ -56,7 +56,7 @@ import Observation
   private(set) var feed = Feed.waiting
   private(set) var message: String?
   var activity = Activity.idle
-  @ObservationIgnored private var work: Task<Void, Never>?
+  @ObservationIgnored private(set) var work: Task<Void, Never>?
   @ObservationIgnored private var acknowledgments: [(id: UUID, success: Bool)] = []
 
   var pairing: DesktopPairing? {

@@ -71,8 +71,9 @@ private struct PlaylistDestinationPicker: View {
     NavigationStack {
       List {
         NavigationLink {
-          PlaylistCreateForm(
-            browser: browser, scope: scope, tracks: tracks, created: { _ in finished(true) })
+          PlaylistCreateForm(browser: browser, scope: scope, tracks: tracks) { saved in
+            finished(saved.notice == nil)
+          }
         } label: {
           Label("New playlist", systemImage: "plus")
         }
@@ -130,7 +131,7 @@ struct PlaylistCreateForm: View {
   let scope: UUID
   let tracks: [MusicItem]
   let source: MusicPlaylist?
-  let created: (String) -> Void
+  let created: (PlaylistSave) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var name: String
   @State private var error: String?
@@ -140,7 +141,7 @@ struct PlaylistCreateForm: View {
 
   init(
     browser: MusicBrowser, scope: UUID, tracks: [MusicItem] = [],
-    copying source: MusicPlaylist? = nil, created: @escaping (String) -> Void
+    copying source: MusicPlaylist? = nil, created: @escaping (PlaylistSave) -> Void
   ) {
     self.browser = browser
     self.scope = scope
@@ -192,7 +193,7 @@ struct PlaylistCreateForm: View {
                 let saved = try await browser.changePlaylist(
                   mutation, state: nil, scope: scope)
                 guard browser.scope == scope, browser.metadataIsCurrent else { return }
-                if saved.notice == nil { created(saved.id) } else { savedWithNotice = saved }
+                if saved.notice == nil { created(saved) } else { savedWithNotice = saved }
               } catch {
                 guard browser.scope == scope, browser.metadataIsCurrent else { return }
                 creationUnknown = error as? PlaylistEditError == .copyUnconfirmed
@@ -209,7 +210,7 @@ struct PlaylistCreateForm: View {
       .alert(item: $savedWithNotice) { saved in
         Alert(
           title: Text("Playlist created"), message: Text(saved.notice ?? ""),
-          dismissButton: .default(Text("Done")) { created(saved.id) })
+          dismissButton: .default(Text("Done")) { created(saved) })
       }
   }
 }

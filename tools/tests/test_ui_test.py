@@ -164,8 +164,11 @@ class SimulatorTests(unittest.TestCase):
                       for name in SUITES[suite]]
             order = []
 
+            self.slot.return_value.__enter__.side_effect = lambda: order.append("enter")
+            self.slot.return_value.__exit__.side_effect = lambda *_: order.append("exit")
+
             def boot(udid, keyboard):
-                self.assertEqual(order, ["build"])
+                self.assertEqual(order, ["enter", "build"])
                 order.append("boot")
                 if error:
                     raise error
@@ -188,12 +191,12 @@ class SimulatorTests(unittest.TestCase):
                 if error:
                     with self.assertRaisesRegex(RuntimeError, "boot failed"):
                         main()
+                    self.assertEqual(order, ["enter", "build", "boot", "exit"])
                     launch.assert_not_called()
                     session.assert_not_called()
                 else:
                     main()
-                    self.assertTrue(self.slot.called)
-                    self.assertEqual(order, ["build", "boot", "xctest", "audio"])
+                    self.assertEqual(order, ["enter", "build", "boot", "xctest", "audio", "exit"])
                     session.assert_called_once_with(
                         "phone", Path(root).resolve() / "Build/Products/Debug-iphonesimulator/Jukebox.app",
                         disposable=True)
@@ -300,6 +303,13 @@ class SimulatorTests(unittest.TestCase):
         ]))
         self.assertIn("  OfflineQueue.checkpoint, referenced from:", report)
         self.assertIn("    PlayerStore.o", report)
+
+    def test_failure_details_never_pass_through_timed_input_or_labels(self):
+        for heading in ("Testing failed:", "Failing tests:", "Undefined symbols for architecture arm64:"):
+            report = list(diagnostic_lines([
+                heading, "    t = 2.0s Type 'invented'", "  t = 3.0s Find private title", "detail",
+            ]))
+            self.assertEqual(report, [heading, "detail"])
 
     def test_only_failed_cases_show_recent_activity_without_input_or_labels(self):
         report = list(diagnostic_lines([

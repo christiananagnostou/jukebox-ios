@@ -129,7 +129,20 @@
     }
   }
 
+  extension PlayerStore {
+    static func preview() -> PlayerStore {
+      PlayerStore(
+        storage: LibraryStorage(), vault: MemoryVault(),
+        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    }
+  }
+
   extension FixtureCatalog {
+    static func preview(singleLibrary: Bool = false, longAlbum: Bool = false) -> FixtureCatalog {
+      FixtureCatalog(
+        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
+        singleLibrary: singleLibrary, longAlbum: longAlbum)
+    }
     static func savePausedAlbum(in storage: LibraryStorage) async throws {
       let listener = Connection(
         server: try ServerAddress("https://fixture.invalid"), userID: "invented-listener",
@@ -142,9 +155,7 @@
   }
 
   private struct AlbumDownloadPreview: View {
-    @State private var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @State private var store = PlayerStore.preview()
     var body: some View {
       NavigationStack {
         GeometryReader { canvas in
@@ -155,21 +166,15 @@
           }
         }
       }.tint(AppColor.tint).task {
-        await store.enterFixture(
-          service: FixtureCatalog(
-            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-            singleLibrary: true))
+        await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
         await store.browser?.loadLibraries()
       }
     }
   }
   #Preview("Album download — The quiet hours") { AlbumDownloadPreview() }
   private struct CatalogPreview: View {
-    @State private var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
-    private let fixture = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    @State private var store = PlayerStore.preview()
+    private let fixture = FixtureCatalog.preview()
     var body: some View {
       AppRoot(store: store, fixture: fixture).task {
         await store.enterFixture(service: fixture)
@@ -178,10 +183,8 @@
   }
   struct HomeShelfArtworkPreview: View {
     var cachePressure = false
-    @State private var filled = false
-    @State private var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @State private var pressureResult: String?
+    @State private var store = PlayerStore.preview()
     private let stacks: [(title: String, covers: [Int])] = [
       ("Three albums", [0, 4, 3, 1, 2]), ("One album", [0, 3]), ("Empty", []),
     ]
@@ -216,21 +219,27 @@
               store.cover(CatalogFixtures.album($0), origin: origin) != nil
             }
             Text("\(visible.count) of 5 covers available")
-            Button(filled ? "Cache filled" : "Load 80 more covers") {
+            Button(pressureResult ?? "Load 80 more covers") {
+              pressureResult = "Loading covers"
               Task {
+                var inserted = 0
+                var first: MusicItem?
                 for index in 10..<110 {
-                  await store.loadCover(CatalogFixtures.album(index), origin: origin)
+                  let album = CatalogFixtures.album(index)
+                  guard album.imageID != nil, store.cover(album, origin: origin) == nil else { continue }
+                  await store.loadCover(album, origin: origin)
+                  guard store.cover(album, origin: origin) != nil else { continue }
+                  first = first ?? album
+                  inserted += 1
                 }
-                filled = true
+                let evicted = first.map { store.cover($0, origin: origin) == nil } == true
+                pressureResult = "\(inserted) covers added, first " + (evicted ? "evicted" : "retained")
               }
-            }.disabled(filled || visible.count != 5)
+            }.disabled(pressureResult != nil || visible.count != 5)
           }
         }
       }.background(AppColor.canvas).task {
-        await store.enterFixture(
-          service: FixtureCatalog(
-            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-            singleLibrary: true))
+        await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
         await store.browser?.loadLibraries()
       }
     }
@@ -287,9 +296,6 @@
   #Preview("Home — shared artwork columns and heading baselines") {
     CatalogPreview().preferredColorScheme(.dark)
   }
-  #Preview("Home — reconnecting to a saved library") {
-    OpeningLibrary()
-  }
   #Preview("Home — loading with two recent albums") { OpeningLibrary(recentCount: 2) }
   #Preview("Home — empty history, large type and RTL") {
     OpeningLibrary(recentCount: 0)
@@ -307,9 +313,7 @@
   private struct LibraryFilterPreview: View {
     var favoritesOnly = false
     var shelf: HomeSection?
-    @State private var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @State private var store = PlayerStore.preview()
     var body: some View {
       NavigationStack {
         GeometryReader { canvas in
@@ -320,10 +324,7 @@
           }
         }
       }.tint(AppColor.tint).task {
-        await store.enterFixture(
-          service: FixtureCatalog(
-            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-            singleLibrary: true))
+        await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
         guard let browser = store.browser else { return }
         await browser.loadLibraries()
         browser.selectOptions(
@@ -447,9 +448,7 @@
         try? await FixtureCatalog.savePausedAlbum(in: storage)
         let desktop = screen.showsDevices || screen == .settings || screen == .connectedPlayer || screen == .connectedQueue
           ? LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture()) : nil
-        await store.enterFixture(service: FixtureCatalog(
-          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-          longAlbum: screen == .photos), desktop: desktop)
+        await store.enterFixture(service: FixtureCatalog.preview(longAlbum: screen == .photos), desktop: desktop)
         if let desktop, let invitation = DesktopInvitation(DesktopFixture.invitation) {
           await desktop.restore()
           if screen == .pairMac || screen == .reviewMac { return }
@@ -543,9 +542,7 @@
   private struct CollectionPreview: View {
     let section: MediaSection
     let page: MediaTab
-    @State private var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @State private var store = PlayerStore.preview()
     @State private var route: LibraryMedia?
     @State private var space: MediaSpace
     @State private var artwork: MediaArtwork
@@ -555,9 +552,7 @@
     init(section: MediaSection, page: MediaTab = .home) {
       self.section = section
       self.page = page
-      let service = FixtureCatalog(
-        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-        singleLibrary: section == .books, longAlbum: section == .photos)
+      let service = FixtureCatalog.preview(singleLibrary: section == .books, longAlbum: section == .photos)
       _space = State(initialValue: MediaSpace(section: section, service: service))
       _artwork = State(initialValue: MediaArtwork(service: service))
     }
@@ -587,9 +582,7 @@
 
   private struct PhotoPreview: View {
     var details = false
-    @State private var space = MediaSpace(
-      section: .photos, service: FixtureCatalog(
-        source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
+    @State private var space = MediaSpace(section: .photos, service: FixtureCatalog.preview())
     var body: some View {
       NavigationStack {
         if let image = space.library.items.first(where: { $0.id == "light" }) {
@@ -606,10 +599,8 @@
   #Preview("Photos — middle of a collection") { PhotoPreview() }
   #Preview("Photos — camera and file details") { PhotoPreview(details: true) }
   #Preview("Movies — partway through a film") {
-    let catalog = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
-    let store = PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    let catalog = FixtureCatalog.preview()
+    let store = PlayerStore.preview()
     NavigationStack {
       MediaDetail(item: LibraryMedia(
         id: "tide", title: "The Turning Tide", kind: .movie, year: 2026, duration: 6,
@@ -618,13 +609,7 @@
     }.preferredColorScheme(.dark)
   }
   #Preview("Reader — find a page") {
-    let catalog = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
-    NavigationStack {
-      BookReader(
-        item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
-        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog))
-    }.tint(AppColor.tint)
+    bookReaderPreview()
   }
 
   #Preview("Reader — embedded PDF information") {
@@ -645,8 +630,7 @@
   }
 
   #Preview("Books — PDF first page and supplied cover") {
-    let service = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    let service = FixtureCatalog.preview()
     let artwork = MediaArtwork(service: service)
     HStack(spacing: 14) {
       MediaCover(
@@ -681,8 +665,7 @@
     CollectionPreview(section: .photos, page: .search).environment(\.layoutDirection, .rightToLeft)
   }
   #Preview("Audiobook — transport") {
-    let catalog = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    let catalog = FixtureCatalog.preview()
     AudiobookPlayer(item: LibraryMedia(id: "story", title: "Between two shores",
       kind: .audioBook, duration: 8703, imageTag: "square", authors: ["R. Newell"]),
       artwork: MediaArtwork(service: catalog), session: .init())
@@ -754,8 +737,7 @@
   #Preview("Connection — saved server") {
     SettingsDetailSheet {
       ConnectionDetails(
-        store: PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
-          driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview"),
+        store: PlayerStore.preview(),
         connection: Connection(server: try! ServerAddress("https://music.invalid/library"),
           userID: "invented", username: "Demo listener"))
     }
@@ -785,13 +767,10 @@
   }
   #Preview("Home — short and long names on the same shelf") {
     @Previewable @Environment(\.dynamicTypeSize) var type
-    let service = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    let service = FixtureCatalog.preview()
     let books = MediaSpace(section: .books, service: service)
     let artwork = MediaArtwork(service: service)
-    let store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    let store = PlayerStore.preview()
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         HomeShelfSkeleton(section: .artists)
@@ -838,8 +817,7 @@
   }
 
   #Preview("Photos — upload to an open folder") {
-    let service = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), longAlbum: true)
+    let service = FixtureCatalog.preview(longAlbum: true)
     let space = MediaSpace(section: .photos, service: service)
     let camera = MediaLibrary(id: "demo", title: "Camera roll", section: .photos)
     let coast = MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: camera)

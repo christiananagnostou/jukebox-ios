@@ -85,7 +85,6 @@
       var holdStart: Double?
       var holdEnd: Double?
       var frozen = [[Int]]()
-      var playingSamples = 0
       store.playSelection(selection)
       defer { if store.playbackRequested { store.pause() } }
       guard let occurrence = store.current?.id else { throw ClientError.invalidResponse }
@@ -106,7 +105,6 @@
               native.audioClockOutputEnabled,
               AVAudioSession.sharedInstance().outputVolume > 0
             else { throw ClientError.invalidResponse }
-            playingSamples += 1
             let value = Int((display * 1000).rounded())
             anchors.append([tick(now), value])
             if (cues.isEmpty && display >= 2) || (cues.count == 1 && display >= 36) {
@@ -120,7 +118,7 @@
               guard !hold || frozen.count >= 12 else { throw ClientError.invalidResponse }
               return [
                 "paused": hold, "cues_ms": cues, "anchors": anchors,
-                "playing_samples": playingSamples, "frozen": frozen,
+                "playing_samples": anchors.count, "frozen": frozen,
                 "hold_ms": Int((((holdEnd ?? 0) - (holdStart ?? 0)) * 1000).rounded()),
               ]
             }

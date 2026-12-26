@@ -99,6 +99,15 @@
         continuation = nil
       }
     }
+    private static func checkRemoteTransport(
+      _ failure: String = "prepared-next-disabled-remote-transport"
+    ) throws {
+      let center = MPRemoteCommandCenter.shared()
+      guard center.playCommand.isEnabled, center.pauseCommand.isEnabled,
+        center.nextTrackCommand.isEnabled, center.previousTrackCommand.isEnabled,
+        center.changePlaybackPositionCommand.isEnabled
+      else { throw CheckFailure(step: failure) }
+    }
     private static func coldReplacementChecks(
       store: PlayerStore, native: NativePlayer
     )
@@ -107,19 +116,8 @@
       let source = Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")
       let service = ColdMediaCatalog(FixtureCatalog(source: source))
       let commit = StartInsertionGate()
-      func wait(_ stage: String, _ check: () async -> Bool) async throws {
-        for _ in 0..<100 {
-          if await check() { return }
-          try await Task.sleep(for: .milliseconds(50))
-        }
-        throw CheckFailure(step: stage)
-      }
       func checkProjection(_ position: Double) throws {
-        let center = MPRemoteCommandCenter.shared()
-        guard center.playCommand.isEnabled, center.pauseCommand.isEnabled,
-          center.nextTrackCommand.isEnabled, center.previousTrackCommand.isEnabled,
-          center.changePlaybackPositionCommand.isEnabled
-        else { throw CheckFailure(step: "cold-replacement-disabled-remote-transport") }
+        try checkRemoteTransport("cold-replacement-disabled-remote-transport")
         guard let current = store.current,
           MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String
             == current.track.title,
@@ -132,18 +130,11 @@
       }
       do {
         await store.enterFixture(service: service)
-        await store.browser?.start()
-        try await wait("cold-library-not-accepted") {
-          store.browser?.libraryID != nil && store.browser?.loadingLibraries == false
-        }
         let initialSelection = try await albumSelection(
           store: store, album: CatalogFixtures.album(0))
-        guard !initialSelection.items.isEmpty else {
-          throw CheckFailure(step: "cold-album-not-accepted")
-        }
         store.playSelection(initialSelection)
-        try await wait("cold-initial-start") { store.playing }
-        try await wait("card-successor-not-prepared") {
+        try await waitForFixture("cold-initial-start") { store.playing }
+        try await waitForFixture("card-successor-not-prepared") {
           store.queue.entries.dropFirst(store.queue.index + 1).first.map {
             native.hasPrepared($0.id)
           } == true
@@ -159,10 +150,10 @@
         guard store.playbackRequested, store.current?.id == acceptedOccurrence,
           store.isPreparingAlbum(cardTarget.id, origin: cardOrigin)
         else { throw CheckFailure(step: "old-remote-delivery-cancelled-new-card-intent") }
-        try await wait("card-detail-not-held") { await service.detailCalls == detailCalls + 1 }
+        try await waitForFixture("card-detail-not-held") { await service.detailCalls == detailCalls + 1 }
         let liveDelivery = native.remoteDeliveryForCheck()
         native.seek(17.6)
-        try await wait("card-natural-advance") {
+        try await waitForFixture("card-natural-advance") {
           store.current?.id != acceptedOccurrence && store.playing
         }
         guard store.isPreparingAlbum(cardTarget.id, origin: cardOrigin) else {
@@ -196,7 +187,7 @@
         }
         native.beforeStartInsertionForCheck = { await commit.hold() }
         store.playSelection(decodeSelection)
-        try await wait("cold-decode-insertion-not-held") { await commit.entered }
+        try await waitForFixture("cold-decode-insertion-not-held") { await commit.entered }
         guard let decodeOccurrence = store.current?.id, native.queueReadout.queued.isEmpty else {
           throw CheckFailure(step: "cold-decode-already-inserted")
         }
@@ -205,7 +196,7 @@
           throw CheckFailure(step: "cold-decode-cache-not-accepted")
         }
         native.updateArtwork(decodedData, occurrence: decodeOccurrence)
-        try await wait("cold-decode-during-preparation") {
+        try await waitForFixture("cold-decode-during-preparation") {
           MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] != nil
         }
         let acceptedArt =
@@ -213,7 +204,7 @@
           as? MPMediaItemArtwork
         let clearings = native.artworkClearingPublications
         await commit.release()
-        try await wait("cold-decode-bound-start") { store.playing }
+        try await waitForFixture("cold-decode-bound-start") { store.playing }
         guard acceptedArt != nil,
           MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork]
             as? MPMediaItemArtwork === acceptedArt,
@@ -228,19 +219,19 @@
           else { throw CheckFailure(step: "cold-selection-origin") }
           await service.hold()
           store.playSelection(selection)
-          try await wait("cold-source-not-held") { await service.pendingRequests.count == 1 }
+          try await waitForFixture("cold-source-not-held") { await service.pendingRequests.count == 1 }
           let pendingDelivery = native.remoteDeliveryForCheck()
           store.seek(6)
-          try await wait("cold-seek-six-not-held") { await service.pendingRequests.count == 2 }
+          try await waitForFixture("cold-seek-six-not-held") { await service.pendingRequests.count == 2 }
           store.seek(2)
-          try await wait("cold-seek-two-not-held") { await service.pendingRequests.count == 3 }
+          try await waitForFixture("cold-seek-two-not-held") { await service.pendingRequests.count == 3 }
           try checkProjection(2)
           guard store.queue.position == 0 else {
             throw CheckFailure(step: "cold-pending-seek-accepted-clock")
           }
           let requests = await service.pendingRequests
           await service.release(requests[2])
-          try await wait("cold-latest-source-start") {
+          try await waitForFixture("cold-latest-source-start") {
             store.playing && store.queue.position >= 1.95
           }
           await service.release(requests[0], error: .forbidden)
@@ -252,15 +243,15 @@
           await service.releaseAll()
           await service.hold()
           store.playSelection(selection)
-          try await wait("cold-zero-initial-not-held") { await service.pendingRequests.count == 1 }
+          try await waitForFixture("cold-zero-initial-not-held") { await service.pendingRequests.count == 1 }
           store.seek(6)
-          try await wait("cold-zero-six-not-held") { await service.pendingRequests.count == 2 }
+          try await waitForFixture("cold-zero-six-not-held") { await service.pendingRequests.count == 2 }
           store.seek(0)
-          try await wait("cold-zero-not-held") { await service.pendingRequests.count == 3 }
+          try await waitForFixture("cold-zero-not-held") { await service.pendingRequests.count == 3 }
           try checkProjection(0)
           let zero = await service.pendingRequests
           await service.release(zero[2])
-          try await wait("cold-explicit-zero-start") { store.playing && store.queue.position < 1 }
+          try await waitForFixture("cold-explicit-zero-start") { store.playing && store.queue.position < 1 }
           store.pause()
           await service.releaseAll()
         }
@@ -270,16 +261,16 @@
           [CatalogFixtures.tracks(CatalogFixtures.album(1))[0]], library: "fixture-music")!
         await service.hold()
         store.playSelection(a)
-        try await wait("cold-rapid-a") { await service.pendingRequests.count == 1 }
+        try await waitForFixture("cold-rapid-a") { await service.pendingRequests.count == 1 }
         let oldPause = native.remoteDeliveryForCheck()
         store.playSelection(b)
-        try await wait("cold-rapid-b") { await service.pendingRequests.count == 2 }
+        try await waitForFixture("cold-rapid-b") { await service.pendingRequests.count == 2 }
         oldPause(.pause)
         guard store.playbackRequested else {
           throw CheckFailure(step: "cold-stale-pause-acted-on-b")
         }
         store.playSelection(a)
-        try await wait("cold-rapid-final-a") { await service.pendingRequests.count == 3 }
+        try await waitForFixture("cold-rapid-final-a") { await service.pendingRequests.count == 3 }
         let rapid = await service.pendingRequests
         await service.release(rapid[1], error: .forbidden)
         await service.release(rapid[0])
@@ -323,18 +314,7 @@
           as? MPMediaItemArtwork
       }
       func wait(_ stage: String, _ check: () -> Bool) async throws {
-        for _ in 0..<100 {
-          if check() { return }
-          try await Task.sleep(for: .milliseconds(50))
-        }
-        throw CheckFailure(step: stage + "-timeout")
-      }
-      func checkRemoteTransport() throws {
-        let center = MPRemoteCommandCenter.shared()
-        guard center.playCommand.isEnabled, center.pauseCommand.isEnabled,
-          center.nextTrackCommand.isEnabled, center.previousTrackCommand.isEnabled,
-          center.changePlaybackPositionCommand.isEnabled
-        else { throw CheckFailure(step: "prepared-next-disabled-remote-transport") }
+        try await waitForFixture(stage + "-timeout") { check() }
       }
       var checkedPreparingPause = false
       func checkPreparingPause() async throws {
@@ -369,6 +349,14 @@
           native.lastNowPlayingProjection?.rate == 0, store.queue.position == accepted
         else { throw CheckFailure(step: "preparing-latest-seek-did-not-project") }
         report["preparing_seek_projects_without_accepted_clock"] = true
+      }
+      func checkFallback(_ step: String) async throws {
+        guard native.queueReadout.preparing, native.queueReadout.queued.isEmpty,
+          native.lastNowPlayingProjection?.rate == 0, native.lastNowPlayingProjection?.clock == 0,
+          store.queue.position == 0
+        else { throw CheckFailure(step: step) }
+        try checkPreparingSeek()
+        try await checkPreparingPause()
       }
       do {
         let selection = try await fixtureAlbumSelection(store: store)
@@ -520,12 +508,7 @@
           throw CheckFailure(step: "same-cover-prepared-next-blanked")
         }
         if sameNeedsSource {
-          guard native.queueReadout.preparing, native.queueReadout.queued.isEmpty,
-            native.lastNowPlayingProjection?.rate == 0, native.lastNowPlayingProjection?.clock == 0,
-            store.queue.position == 0
-          else { throw CheckFailure(step: "unknown-media-bypassed-fresh-preparation") }
-          try checkPreparingSeek()
-          try await checkPreparingPause()
+          try await checkFallback("unknown-media-bypassed-fresh-preparation")
         }
         report["cached_same_cover_prepared_next_never_blanks"] = true
         try await wait("different-cover-prepared") {
@@ -542,12 +525,7 @@
             == differentTitle
         else { throw CheckFailure(step: "different-cover-prepared-next-blanked-or-stale") }
         if differentNeedsSource {
-          guard native.queueReadout.preparing, native.queueReadout.queued.isEmpty,
-            native.lastNowPlayingProjection?.rate == 0, native.lastNowPlayingProjection?.clock == 0,
-            store.queue.position == 0
-          else { throw CheckFailure(step: "unknown-different-cover-media-bypassed-preparation") }
-          try checkPreparingSeek()
-          try await checkPreparingPause()
+          try await checkFallback("unknown-different-cover-media-bypassed-preparation")
         }
         guard sameNeedsSource || differentNeedsSource else {
           throw CheckFailure(step: "unknown-media-fallback-not-observed")

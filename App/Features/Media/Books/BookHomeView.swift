@@ -61,6 +61,9 @@ struct BookHomeView: View {
       if case .failed = space.shelves[$0.shelf]?.phase { return true }
       return false
     }
+    let remaining = requests.filter {
+      space.progressRequests[$0.shelf]?.request == $0 && space.shelves[$0.shelf]?.phase == .ready
+    }
     let page = space.bookHome(in: library)
     VStack(alignment: .leading, spacing: AppSpacing.block) {
       if page.loading.contains(.reader) {
@@ -80,6 +83,10 @@ struct BookHomeView: View {
           RetryNotice(message: "Couldn’t refresh all book shelves.") {
             Task { await space.prepareBooks(failures) }
           }.pagePadding()
+        } else if !remaining.isEmpty {
+          Button("Load more titles in progress") {
+            Task { await space.prepareBooks(remaining) }
+          }.font(AppType.control).frame(minHeight: AppSize.target).pagePadding()
         } else if page.isEmpty {
           ContentUnavailableView("Library empty", systemImage: MediaSection.books.symbol,
             description: Text("Pull down to refresh."))

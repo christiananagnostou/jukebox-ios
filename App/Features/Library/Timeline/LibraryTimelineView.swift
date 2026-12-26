@@ -40,9 +40,7 @@ struct LibraryTimelineView: View {
 #if DEBUG
   struct LibraryTimelinePreview: View {
     var showYear = false
-    @State private var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @State private var store = PlayerStore.preview()
     var body: some View {
       Group {
         if let browser = store.browser, let library = browser.authorizedLibrary {
@@ -51,9 +49,7 @@ struct LibraryTimelineView: View {
             library: library, insets: EdgeInsets(), open: { _ in })
         }
       }.task {
-        await store.enterFixture(
-          service: FixtureCatalog(
-            source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
+        await store.enterFixture(service: FixtureCatalog.preview())
         guard let browser = store.browser else { return }
         await browser.start()
         browser.libraryPresentation = .timeline

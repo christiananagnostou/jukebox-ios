@@ -30,9 +30,9 @@ struct BookGuide: Codable, Equatable, Sendable {
   private(set) var chapters: [Chapter] = []
   private(set) var marks: Set<Int> = []
 
-  static func load(_ item: LibraryMedia, access: CatalogSnapshotAccess?) async -> BookGuide {
+  static func load(_ item: LibraryMedia, access: CatalogSnapshotAccess?) async throws -> BookGuide {
     guard let access else { return BookGuide() }
-    return (try? await access.storage.bookGuide(item, access: access)) ?? BookGuide()
+    return try await access.storage.bookGuide(item, access: access)
   }
 
   mutating func update(count: Int, chapters source: [Chapter]) {

@@ -149,14 +149,6 @@ struct MusicOverflowText: View {
     let width: CGFloat
     let font: Font?
     let rightToLeft: Bool
-    func hash(into hasher: inout Hasher) {
-      hasher.combine(text)
-      hasher.combine(measured.width)
-      hasher.combine(measured.height)
-      hasher.combine(width)
-      hasher.combine(font)
-      hasher.combine(rightToLeft)
-    }
   }
 }
 private struct MusicTextTravel: View {

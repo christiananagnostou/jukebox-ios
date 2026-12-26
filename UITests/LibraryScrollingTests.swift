@@ -82,17 +82,10 @@ extension JukeboxUITests {
   }
   @MainActor func testLongLibraryListScrollingPerformance() throws {
     continueAfterFailure = false
-    let app = makeApp()
     let fixtureID =
       ProcessInfo.processInfo.environment["JUKEBOX_SCROLL_TEST_ID"]
       .flatMap(UUID.init(uuidString:)) ?? UUID()
-    let flag = "--catalog-scale=" + fixtureID.uuidString + ":50000"
-    registerIndexedCleanup(app, flag: flag)
-    app.launchArguments = ["--fixture", "--muted", flag, "--catalog-scale-ui"]
-    app.launch()
-    XCTAssertTrue(app.buttons["Open Album 000000"].waitForExistence(timeout: 8))
-    app.tabBars.buttons["Library"].tap()
-    app.buttons["music-category-Songs"].tap()
+    let app = indexedSongs(count: 50_000, id: fixtureID)
     chooseBrowseLayout(app, "List")
     let collection = app.collectionViews["music-collection"]
     let first = collection.buttons["song-scale-song-0"]
@@ -101,13 +94,7 @@ extension JukeboxUITests {
     let mini = app.buttons["mini-toggle"]
     XCTAssertTrue(mini.waitForExistence(timeout: 5))
     if mini.label == "Pause" { mini.tap() }
-    let options = XCTMeasureOptions()
-    options.iterationCount = 4
-    measure(
-      metrics: [
-        XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTCPUMetric(application: app),
-      ], options: options
-    ) {
+    measureScrolling(app) {
       for _ in 0..<4 { collection.swipeUp(velocity: .fast) }
     }
     let prefix = "song-scale-song-"
@@ -137,13 +124,8 @@ extension JukeboxUITests {
 
   @MainActor private func measureAlbumScrolling(layout: String) throws {
     let app = launchPlaybackFixture()
-    let play = app.buttons["Play The quiet hours"]
-    revealInBrowse(play, app: app)
-    XCTAssertTrue(play.waitForExistence(timeout: 8))
-    play.tap()
+    loadPausedFixtureAlbum(app)
     let mini = app.buttons["mini-toggle"]
-    XCTAssertTrue(mini.waitForExistence(timeout: 5))
-    if mini.label == "Pause" { mini.tap() }
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, layout)
@@ -151,13 +133,7 @@ extension JukeboxUITests {
     let covers = collection.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Open "))
     let first = covers.firstMatch
     XCTAssertTrue(first.waitForExistence(timeout: 5))
-    let options = XCTMeasureOptions()
-    options.iterationCount = 4
-    measure(
-      metrics: [
-        XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTCPUMetric(application: app),
-      ], options: options
-    ) {
+    measureScrolling(app) {
       collection.swipeUp(velocity: .fast)
       collection.swipeUp(velocity: .fast)
       collection.swipeDown(velocity: .fast)
@@ -207,14 +183,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testIndexedCatalogScrollSearchAndBack() throws {
-    let app = makeApp()
-    let flag = "--catalog-scale=" + UUID().uuidString + ":100000"
-    app.launchArguments = ["--fixture", "--muted", flag, "--catalog-scale-ui"]
-    registerIndexedCleanup(app, flag: flag)
-    app.launch()
-    XCTAssertTrue(app.buttons["Open Album 000000"].waitForExistence(timeout: 8))
-    app.tabBars.buttons["Library"].tap()
-    app.buttons["music-category-Songs"].tap()
+    let app = indexedSongs(count: 100_000)
     let collection = app.collectionViews["music-collection"]
     XCTAssertTrue(collection.buttons["song-scale-song-0"].waitForExistence(timeout: 5))
     collection.swipeUp()
@@ -302,11 +271,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testInfiniteAlbumsBeyondRetentionAndSearchEmptyRecovery() throws {
-    let app = makeApp()
-    let run = UUID().uuidString
-    app.launchArguments = ["--fixture", "--muted", "--transport-ui=" + run]
-    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
-    app.launch()
+    let app = launchPlaybackFixture()
     XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 8))
     app.tabBars.buttons["Library"].tap()
     let collection = app.collectionViews["music-collection"]
@@ -402,6 +367,7 @@ extension JukeboxUITests {
         app, targetID: targetID, landscape: false, timeout: 3, expectedSizes: portraitSizes))
     XCTAssertTrue(collection.buttons[targetID].isHittable)
     XCTAssertEqual(listed.offset, before, accuracy: 3)
+    addTeardownBlock { MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait } }
     XCUIDevice.shared.orientation = .landscapeLeft
     let landscape = catalogGeometry(app, targetID: targetID, landscape: true, timeout: 3)
     if landscape == nil { capture("songs-landscape-failure", app: app, screen: true) }
@@ -435,5 +401,26 @@ extension JukeboxUITests {
     }
     XCTAssertTrue(app.buttons["song-fixture-track-0"].isHittable)
     capture("songs-reverse-and-return", app: app)
+  }
+
+  @MainActor private func indexedSongs(count: Int, id: UUID = UUID()) -> XCUIApplication {
+    let app = makeApp()
+    let flag = "--catalog-scale=" + id.uuidString + ":\(count)"
+    app.launchArguments = ["--fixture", "--muted", flag, "--catalog-scale-ui"]
+    registerIndexedCleanup(app, flag: flag)
+    app.launch()
+    XCTAssertTrue(app.buttons["Open Album 000000"].waitForExistence(timeout: 8))
+    app.tabBars.buttons["Library"].tap()
+    app.buttons["music-category-Songs"].tap()
+    return app
+  }
+
+  @MainActor private func measureScrolling(_ app: XCUIApplication, _ block: () -> Void) {
+    let options = XCTMeasureOptions()
+    options.iterationCount = 4
+    measure(
+      metrics: [
+        XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTCPUMetric(application: app),
+      ], options: options, block: block)
   }
 }

@@ -26,10 +26,6 @@ import XCTest
     ["Items": rows, "TotalRecordCount": total ?? rows.count, "StartIndex": start]
   }
   private let summary = ["Type": "Playlist", "MediaType": "Audio", "Id": "mix", "Name": "Test mix"]
-  private func query(_ request: URLRequest) -> [String: String] {
-    let fields = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
-    return Dictionary(uniqueKeysWithValues: fields.map { ($0.name, $0.value ?? "") })
-  }
 
   private func parentHTTP(verified: Bool) -> ScriptedHTTP {
     ScriptedHTTP { request in
@@ -223,6 +219,32 @@ import XCTest
     browser.retire()
   }
 
+  func testCancelledPlaylistRefreshKeepsWarmRowsAndReportsFailureToBothCallers() async throws {
+    let http = parentHTTP(verified: true)
+    let browser = MusicBrowser(service: try client(http, manifests: true))
+    await browser.start()
+    let owner = browser.scope
+    let loaded = await browser.refreshHomeShelf(.playlists, scope: owner)
+    XCTAssertTrue(loaded)
+    XCTAssertEqual(browser.playlistIndex.items?.map(\.id), ["mix"])
+    let revision = browser.playlistIndex.revision
+    await http.holdNext("mix")
+    addTeardownBlock { await http.release() }
+    let first = Task { await browser.refreshHomeShelf(.playlists, scope: owner) }
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
+    Task { @MainActor in await http.release(error: CancellationError()) }
+    let joined = await browser.refreshHomeShelf(.playlists, scope: owner)
+    let initiated = await first.value
+    XCTAssertFalse(initiated)
+    XCTAssertFalse(joined)
+    XCTAssertNil(browser.playlistIndex.error)
+    XCTAssertFalse(browser.playlistIndex.loading)
+    XCTAssertEqual(browser.playlistIndex.revision, revision)
+    XCTAssertEqual(browser.playlistIndex.items?.map(\.id), ["mix"])
+    let reads = await http.requests.map(query).filter { $0["IncludeItemTypes"] == "Playlist" }
+    XCTAssertEqual(reads.count, 2)
+  }
+
   func testIndexLoadFinishesAfterNavigationAndOneRefreshKeepsRowsThroughANetworkFailure()
     async throws
   {
@@ -231,31 +253,30 @@ import XCTest
     await browser.start()
     let owner = browser.scope
     await http.holdNext("mix")
+    addTeardownBlock { await http.release() }
     let first = Task { await browser.loadPlaylistIndex(scope: owner) }
-    for _ in 0..<200 where !(await http.waiting) { try await Task.sleep(for: .milliseconds(5)) }
-    let held = await http.waiting
-    XCTAssertTrue(held)
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
     first.cancel()
     let returned = Task { await browser.loadPlaylistIndex(scope: owner) }
     await http.release()
-    await first.value
-    await returned.value
+    _ = await first.value
+    _ = await returned.value
     XCTAssertEqual(browser.playlistIndex.items?.map(\.id), ["mix"])
     let reads = await http.requests.map(query).filter { $0["IncludeItemTypes"] == "Playlist" }.count
     XCTAssertEqual(reads, 1)
     await http.holdNext("mix")
     let refresh = Task { await browser.loadPlaylistIndex(scope: owner, refresh: true) }
-    for _ in 0..<200 where !(await http.waiting) { try await Task.sleep(for: .milliseconds(5)) }
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
     XCTAssertEqual(browser.playlistIndex.items?.map(\.id), ["mix"])
     await http.release(error: URLError(.notConnectedToInternet))
-    await refresh.value
+    _ = await refresh.value
     XCTAssertEqual(browser.playlistIndex.items?.map(\.id), ["mix"])
     XCTAssertNotNil(browser.playlistIndex.error)
     await http.holdNext("mix")
     let denied = Task { await browser.loadPlaylistIndex(scope: owner) }
-    for _ in 0..<200 where !(await http.waiting) { try await Task.sleep(for: .milliseconds(5)) }
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
     await http.release(error: ClientError.unauthorized)
-    await denied.value
+    _ = await denied.value
     XCTAssertNil(browser.playlistIndex.items)
     XCTAssertNotEqual(browser.scope, owner)
   }
@@ -268,11 +289,7 @@ import XCTest
       let offset = q.first { $0.name == "StartIndex" }?.value ?? "0"
       let body: [String: Any]
       if url.lastPathComponent == "UserViews" {
-        body = [
-          "Items": [
-            ["Type": "CollectionFolder", "CollectionType": "music", "Id": "music", "Name": "Music"]
-          ]
-        ]
+        body = musicViews("Music")
       } else if url.path.hasSuffix("/Playlists/mix") {
         body = ["ItemIds": []]
       } else if url.path.hasSuffix("/Playlists/other") {
@@ -526,16 +543,12 @@ import XCTest
     let http = ScriptedHTTP([(200, page([summary]))], musicRoot: true)
     let service = try client(http)
     await http.holdNext("Items")
+    addTeardownBlock { await http.release() }
     let request = Task {
       try await service.playlistTracks(
         library: "music", playlistID: "mix", isCurrent: { lifetime.active })
     }
-    for _ in 0..<200 {
-      if await http.waiting { break }
-      try await Task.sleep(for: .milliseconds(2))
-    }
-    let wasHeld = await http.waiting
-    XCTAssertTrue(wasHeld)
+    try await waitForCatalogHold(attempts: 200, interval: .milliseconds(2)) { await http.waiting }
     lifetime.active = false
     await http.release()
     do {
@@ -632,11 +645,7 @@ import XCTest
       let q = Dictionary(uniqueKeysWithValues: fields.map { ($0.name, $0.value ?? "") })
       let body: [String: Any]
       if url.lastPathComponent == "UserViews" {
-        body = [
-          "Items": [
-            ["Type": "CollectionFolder", "Id": "music", "Name": "Music", "CollectionType": "music"]
-          ]
-        ]
+        body = musicViews("Music")
       } else if url.path.hasSuffix("/Playlists/mix") {
         body = ["ItemIds": dashed, "Shares": [0], "Name": [0]]
       } else if q["ParentId"] == "music", q["IncludeItemTypes"] == "Audio", q["Ids"] == nil {
@@ -683,11 +692,7 @@ import XCTest
       let limit = Int(q["Limit"] ?? "") ?? 500
       let body: [String: Any]
       if url.lastPathComponent == "UserViews" {
-        body = [
-          "Items": [
-            ["Type": "CollectionFolder", "Id": "music", "Name": "Music", "CollectionType": "music"]
-          ]
-        ]
+        body = musicViews("Music")
       } else if url.lastPathComponent == "large" {
         body = ["ItemIds": manifest()]
       } else if url.lastPathComponent == "other" {
@@ -745,7 +750,7 @@ import XCTest
     let after = await http.requests.count
     XCTAssertEqual(before, after)
     await http.release()
-    await index.value
+    _ = await index.value
     let other = try XCTUnwrap(browser.playlistIndex.items?.last)
     let beforeReturn = await http.requests.count
     let switched = try await browser.playlistContents(other, scope: scope)
@@ -821,7 +826,7 @@ import XCTest
     let afterTap = await http.requests.count
     XCTAssertEqual(beforeTap, afterTap)
     await http.release(error: URLError(.notConnectedToInternet))
-    await refresh.value
+    _ = await refresh.value
     XCTAssertNotNil(next.playlistIndex.error)
     XCTAssertEqual(next.cachedPlaylistContents(large, scope: scope)?.tracks.map(\.id), original)
     await next.loadPlaylistIndex(scope: scope, refresh: true)
@@ -844,8 +849,7 @@ import XCTest
   func testSavedIndexArrivesBeforeDetailDecodeAndRejectsRetiredLeases() async throws {
     let storage = LibraryStorage()
     let account = String(repeating: "c", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
+    let access = await self.access(storage, account: account)
     let playlists = [MusicPlaylist(id: "mix", title: "A collection")]
     let detail = PlaylistContents(
       Array(repeating: MusicItem.fixtureTracks[0], count: 7790),
@@ -864,12 +868,31 @@ import XCTest
     XCTAssertNil(retired)
   }
 
+  func testSavedIndexPublishesEvenWhenDetailDecodingFails() async throws {
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    let access = await self.access(storage)
+    let playlists = [MusicPlaylist(id: "mix", title: "A collection")]
+    try await storage.savePlaylists(playlists, details: [], access: access, library: "music")
+    let file = directory.appendingPathComponent(access.account + ".playlists/music.plist")
+    var snapshot = try XCTUnwrap(
+      PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: Any])
+    snapshot["songs"] = "invalid detail"
+    try PropertyListSerialization.data(fromPropertyList: snapshot, format: .binary, options: 0)
+      .write(to: file)
+    var immediate: [MusicPlaylist]?
+    do {
+      _ = try await storage.savedPlaylists(access, library: "music", scope: UUID()) { immediate = $0 }
+      XCTFail("Invalid playlist details were accepted")
+    } catch is DecodingError {}
+    XCTAssertEqual(immediate, playlists)
+  }
+
   func testUnreadablePlaylistSnapshotFallsBackToJellyfinAndCanBeReplaced() async throws {
     let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let account = String(repeating: "a", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
+    let access = await self.access(storage, account: account)
     try await storage.savePlaylists([], details: [], access: access, library: "music")
     let file = directory.appendingPathComponent(account + ".playlists/music.plist")
     try Data("incomplete write".utf8).write(to: file)
@@ -889,10 +912,8 @@ import XCTest
     for storage in [LibraryStorage(), try LibraryStorage(directory: directory)] {
       let account = String(repeating: "a", count: 64)
       let other = String(repeating: "b", count: 64)
-      let access = CatalogSnapshotAccess(
-        storage: storage, account: account, lease: await storage.lease(account: account))
-      let foreign = CatalogSnapshotAccess(
-        storage: storage, account: other, lease: await storage.lease(account: other))
+      let access = await self.access(storage, account: account)
+      let foreign = await self.access(storage, account: other)
       let list = MusicPlaylist(id: "mix", title: "Invented", songCount: 3, primaryImageTag: "art")
       let scope = UUID()
       let songs = MusicItem.fixtureTracks
@@ -907,8 +928,7 @@ import XCTest
       try await storage.retainCatalogLibraries(["one"], access: access)
       let removedRoot = try await storage.savedPlaylists(access, library: "two", scope: scope)
       XCTAssertNil(removedRoot)
-      let latest = CatalogSnapshotAccess(
-        storage: storage, account: account, lease: await storage.lease(account: account))
+      let latest = await self.access(storage, account: account)
       try await storage.clearPlaylists(access, library: "one")
       try await storage.savePlaylists([], details: [], access: access, library: "one")
       let owned = try await storage.savedPlaylists(latest, library: "one", scope: scope)
@@ -916,8 +936,7 @@ import XCTest
         owned?.details.contents(for: list.id)?.tracks.map(\.id), details.tracks.map(\.id))
       XCTAssertNil(owned?.details.contents(for: list.id, freshAt: .now))
       try await storage.retire(account: account, erase: true)
-      let signedIn = CatalogSnapshotAccess(
-        storage: storage, account: account, lease: await storage.lease(account: account))
+      let signedIn = await self.access(storage, account: account)
       let loggedOut = try await storage.savedPlaylists(signedIn, library: "one", scope: scope)
       XCTAssertNil(loggedOut)
     }
@@ -931,11 +950,7 @@ import XCTest
       let q = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems ?? []
       let body: [String: Any]
       if url.lastPathComponent == "UserViews" {
-        body = [
-          "Items": [
-            ["Type": "CollectionFolder", "Id": "music", "Name": "Music", "CollectionType": "music"]
-          ]
-        ]
+        body = musicViews("Music")
       } else if url.lastPathComponent == "mix" {
         body = ["ItemIds": ["song", "song"]]
       } else if q.contains(.init(name: "IncludeItemTypes", value: "Playlist")) {
@@ -969,8 +984,9 @@ import XCTest
     let list = try XCTUnwrap(browser.playlistIndex.items?.first)
     let first = try await browser.playlistContents(list, scope: scope)
     await http.holdNext("mix")
+    addTeardownBlock { await http.release() }
     let one = Task { try await browser.playlistContents(list, scope: scope, refresh: true) }
-    for _ in 0..<200 where !(await http.waiting) { try await Task.sleep(for: .milliseconds(5)) }
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
     one.cancel()
     let two = Task { try await browser.playlistContents(list, scope: scope, refresh: true) }
     await Task.yield()
@@ -988,7 +1004,7 @@ import XCTest
     browser.librariesRevoked = { removed in XCTAssertFalse(removed.contains("music")) }
     await http.holdNext("mix")
     let removed = Task { try await browser.playlistContents(list, scope: scope, refresh: true) }
-    for _ in 0..<200 where !(await http.waiting) { try await Task.sleep(for: .milliseconds(5)) }
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
     await http.release(error: ClientError.forbidden)
     do {
       _ = try await removed.value
@@ -1086,11 +1102,7 @@ import XCTest
       func field(_ name: String) -> String? { q.first { $0.name == name }?.value }
       let body: [String: Any]
       if url.lastPathComponent == "UserViews" {
-        body = [
-          "Items": [
-            ["Type": "CollectionFolder", "Id": "music", "Name": "Music", "CollectionType": "music"]
-          ]
-        ]
+        body = musicViews("Music")
       } else if url.lastPathComponent == "mix" {
         body = ["ItemIds": ["s899", "s12", "s899", "s904"]]
       } else if field("IncludeItemTypes") == "Playlist" {
@@ -1159,13 +1171,18 @@ import XCTest
 
 extension StoreTests {
   func testPrePlaylistQueueRestoresItsAlbumTrackAndPosition() throws {
-    let track = CatalogFixtures.tracks(CatalogFixtures.album(0))[0]
-    let state = QueueState(entries: [QueueEntry(track, libraryID: "fixture-music")], position: 7)
-    var legacy = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-    legacy.removeValue(forKey: "playlistID")
-    let restored = try JSONDecoder().decode(
-      QueueState.self, from: JSONSerialization.data(withJSONObject: legacy))
+    let legacy = Data(
+      """
+      {"entries":[{"id":"00000000-0000-4000-8000-000000000001","libraryID":"fixture-music",
+      "track":{"id":"song","title":"North","artist":"Artist","album":"Voyage","albumID":"record",
+      "duration":72,"number":1,"kind":"Audio"}}],"index":0,"position":7,"quality":"original"}
+      """.utf8)
+    let track = MusicItem(
+      id: "song", title: "North", artist: "Artist", album: "Voyage", duration: 72, number: 1,
+      kind: "Audio", imageID: nil, imageTag: nil, albumID: "record")
+    let id = try XCTUnwrap(UUID(uuidString: "00000000-0000-4000-8000-000000000001"))
+    let state = QueueState(entries: [QueueEntry(track, id: id, libraryID: "fixture-music")], position: 7)
+    let restored = try JSONDecoder().decode(QueueState.self, from: legacy)
     XCTAssertNil(restored.playlistID)
     XCTAssertEqual(restored, state)
   }

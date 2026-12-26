@@ -46,6 +46,18 @@
       }
     }
 
+    static func waitForFixture(
+      _ step: String, seconds: Double = 5, interval: Duration = .milliseconds(50),
+      _ check: @MainActor () async -> Bool
+    ) async throws {
+      let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
+      while ContinuousClock.now < deadline {
+        if await check() { return }
+        try await Task.sleep(for: interval)
+      }
+      throw CheckFailure(step: step)
+    }
+
     static func readyBrowser(store: PlayerStore) async throws -> MusicBrowser {
       guard let browser = store.browser, store.active != nil else {
         throw CheckFailure(step: "fixture-browser-missing")
@@ -154,29 +166,21 @@
         } else if input.stage == 9 {
           result["tail_lifetime"] = try await tailLifetime(native: native, address: address.url)
           result["finished"] = true
-        } else if input.stage == 8 {
+        } else if (6...8).contains(input.stage) {
           await store.signIn(
             address: input.base, username: input.username, password: input.password)
+          if input.stage == 7 { try require(store.active != nil, "long-quality-login") }
           let selection = try await firstAlbumSelection(store: store)
-          result["selected_near_end"] = try await localTailControl(
-            store: store, native: native, vault: vault, selection: selection)
-          await store.logout()
-          result["finished"] = true
-        } else if input.stage == 7 {
-          await store.signIn(
-            address: input.base, username: input.username, password: input.password)
-          try require(store.active != nil, "long-quality-login")
-          let selection = try await firstAlbumSelection(store: store)
-          result["quality_transitions"] = try await qualityTransitions(
-            store: store, native: native, selection: selection)
-          await store.logout()
-          result["finished"] = true
-        } else if input.stage == 6 {
-          await store.signIn(
-            address: input.base, username: input.username, password: input.password)
-          let selection = try await firstAlbumSelection(store: store)
-          result["selected_near_end"] = try await selectedQualityNearEnd(
-            store: store, native: native, selection: selection)
+          if input.stage == 7 {
+            result["quality_transitions"] = try await qualityTransitions(
+              store: store, native: native, selection: selection)
+          } else if input.stage == 8 {
+            result["selected_near_end"] = try await localTailControl(
+              store: store, native: native, vault: vault, selection: selection)
+          } else {
+            result["selected_near_end"] = try await selectedQualityNearEnd(
+              store: store, native: native, selection: selection)
+          }
           await store.logout()
           result["finished"] = true
         } else if input.stage == 5 {
@@ -321,7 +325,7 @@
           result["saved_occurrence"] = store.current?.id.uuidString
           result["native_configuration"] = native.safeStatus
           result["ready_for_relaunch"] = true
-        } else {
+        } else if input.stage == 2 {
           await store.bootstrap()
           result["restoration_state"] = [
             "active": store.active != nil, "quality": store.queue.quality.rawValue,
@@ -355,6 +359,8 @@
             "logout-retires-credential-and-queue")
           result["logout_retirement"] = true
           result["finished"] = true
+        } else {
+          throw CheckFailure(step: "unknown-integration-stage")
         }
       } catch {
         if !recoverySnapshot.isEmpty { result["recovery_snapshot"] = recoverySnapshot }

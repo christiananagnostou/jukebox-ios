@@ -148,11 +148,17 @@ class Fixture:
             rows = self.request("Items", query={
                 "userId": owner, "recursive": "true", "includeItemTypes": ",".join(sorted(kinds)),
             })["Items"]
-            if {row["Type"] for row in rows} == kinds:
+            has_dated_movie = any(
+                row["Type"] == "Movie" and row["Name"] == "Tide" and row.get("ProductionYear") == 2026
+                for row in rows
+            )
+            if {row["Type"] for row in rows} == kinds and has_dated_movie:
                 return
             time.sleep(0.5)
         missing = kinds - {row["Type"] for row in rows}
-        raise RuntimeError(f"Missing fixture media types: {sorted(missing)}")
+        if missing:
+            raise RuntimeError(f"Missing fixture media types: {sorted(missing)}")
+        raise RuntimeError("Stock Jellyfin did not index Tide with production year 2026")
 
 
 def smoke(args, work):

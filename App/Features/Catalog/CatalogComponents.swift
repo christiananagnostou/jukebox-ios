@@ -176,9 +176,7 @@ struct LibraryStatus: View {
   var body: some View {
     if let error = browser.libraryError {
       RetryNotice(message: error) { Task { await browser.loadLibraries() } }
-    } else if browser.loadingLibraries {
-      LoadingText(label: "Loading music libraries").frame(minHeight: 80)
-    } else if browser.libraries.isEmpty {
+    } else if !browser.loadingLibraries && browser.libraries.isEmpty {
       MusicEmptyState(
         title: "No music libraries", systemImage: "music.note",
         message: "Check Music library access for this account in Jellyfin.")
@@ -190,18 +188,9 @@ struct MusicDetailHeader<Identity: View>: View {
   let store: PlayerStore
   let item: MusicItem
   let origin: PlaybackOrigin?
-  let identity: Identity
+  @ViewBuilder let identity: Identity
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Environment(\.dynamicTypeSize) private var typeSize
-  init(
-    store: PlayerStore, item: MusicItem, origin: PlaybackOrigin?,
-    @ViewBuilder identity: () -> Identity
-  ) {
-    self.store = store
-    self.item = item
-    self.origin = origin
-    self.identity = identity()
-  }
   var body: some View {
     Group {
       if sizeClass == .regular && !typeSize.isAccessibilitySize {

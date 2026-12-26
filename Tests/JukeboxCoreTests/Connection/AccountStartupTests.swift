@@ -37,8 +37,10 @@ private actor StartupQueueCatalog: MusicCatalogServing {
 
 private actor LockedVault: TokenVault {
   private var locked = true
+  private(set) var reads = 0
   func unlock() { locked = false }
   func read(account: String) throws -> String? {
+    reads += 1
     if locked { throw ClientError.secureStorage }
     return "fixture-token"
   }
@@ -253,8 +255,9 @@ private actor LockedVault: TokenVault {
     )
     let storage = LibraryStorage()
     try await storage.saveConnections([legacy])
+    let vault = LockedVault()
     let store = PlayerStore(
-      storage: storage, vault: MemoryVault(), driver: DriverSpy(), deviceID: "test",
+      storage: storage, vault: vault, driver: DriverSpy(), deviceID: "test",
       factory: { _, _ in
         XCTFail("Unexpected request")
         return ImmediateCatalog()
@@ -269,6 +272,13 @@ private actor LockedVault: TokenVault {
       return XCTFail("Expected address entry")
     }
     XCTAssertEqual(suggested, legacy)
+    let reads = await vault.reads
+    XCTAssertEqual(reads, 0)
+  }
+
+  private func queueStore(_ storage: LibraryStorage, _ catalog: StartupQueueCatalog) -> PlayerStore {
+    PlayerStore(storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
+      factory: { _, _ in catalog })
   }
 
   func testHomeOpensWhileQueueIsHeldAndPreservesOrSupersedesItsCheckpoint() async throws {
@@ -282,9 +292,7 @@ private actor LockedVault: TokenVault {
       let saved = QueueState(entries: entries, index: 2, position: 18.5, quality: .high)
       try await storage.saveConnections([account])
       try await storage.save(saved, account: account.id)
-      let store = PlayerStore(
-        storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
-        factory: { _, _ in catalog })
+      let store = queueStore(storage, catalog)
       let launch = Task { await store.bootstrap() }
       try await waitUntil { await catalog.waiting }
       let browser = try XCTUnwrap(store.browser)
@@ -341,9 +349,7 @@ private actor LockedVault: TokenVault {
     try damaged.write(to: url)
     let catalog = StartupQueueCatalog()
     await catalog.release()
-    let store = PlayerStore(
-      storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
-      factory: { _, _ in catalog })
+    let store = queueStore(storage, catalog)
     await store.bootstrap()
     XCTAssertEqual(store.active, connection)
     XCTAssertNotNil(store.browser)
@@ -367,9 +373,7 @@ private actor LockedVault: TokenVault {
     try await storage.saveConnections([connection])
     try Data("broken".utf8).write(to: directory.appendingPathComponent(connection.id + ".json"))
     let catalog = StartupQueueCatalog()
-    let store = PlayerStore(
-      storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
-      factory: { _, _ in catalog })
+    let store = queueStore(storage, catalog)
     await store.bootstrap()
     XCTAssertTrue(store.canDiscardUnreadableQueue)
     await store.discardUnreadableQueue()
@@ -386,9 +390,7 @@ private actor LockedVault: TokenVault {
     let saved = QueueState(entries: [QueueEntry(MusicItem.fixtureTracks[0])], position: 8)
     try await storage.saveConnections([account])
     try await storage.save(saved, account: account.id)
-    let store = PlayerStore(
-      storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
-      factory: { _, _ in catalog })
+    let store = queueStore(storage, catalog)
     let launch = Task { await store.bootstrap() }
     try await waitUntil { await catalog.waiting }
     await catalog.release(.unavailable)

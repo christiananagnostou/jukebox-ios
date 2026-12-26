@@ -112,7 +112,7 @@ struct HomeScrollRestoration: ViewModifier {
       .sensoryFeedback(.selection, trigger: pull) { old, next in
         haptics && next == .armed && old != .armed
       }
-      .accessibilityValue(pullHint)
+      .accessibilityValue(pullHint, isEnabled: refresh != nil)
       .task(id: pull == .refreshing) {
         guard pull == .refreshing, let refresh else { return }
         let completed = await refresh()

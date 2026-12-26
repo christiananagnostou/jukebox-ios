@@ -98,7 +98,7 @@ enum AppLog {
           example: state.example,
           acceptanceMode: state.headers == 1 && state.records.first?.build?.mode == .acceptance,
           scopedRetirement: state.records.contains {
-            $0.scope != .intent && $0.facts.stage == .scope && $0.facts.outcome == .cancelled
+            $0.isScopedRetirement
           })
       }
     }

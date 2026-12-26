@@ -85,12 +85,7 @@ actor ProfilingCatalog: MusicCatalogServing {
 @MainActor final class ProfilingRun {
   static let browseNotification = Notification.Name("JukeboxInventedProfilingBrowse")
   static var isEnabled: Bool {
-    let args = ProcessInfo.processInfo.arguments
-    return args.contains("--fixture")
-      && args.contains { value in
-        value.hasPrefix("--profile-fixture=")
-          && UUID(uuidString: String(value.dropFirst("--profile-fixture=".count))) != nil
-      }
+    ProfilingLaunch(arguments: ProcessInfo.processInfo.arguments).runID != nil
   }
   static func cleanup(id: UUID) throws {
     let files = FileManager.default

@@ -39,7 +39,7 @@ struct EPUBBook: Sendable {
     try read(BookArchive(url))
   }
 
-  static func read(_ archive: BookArchive, firstChapterOnly: Bool = false) throws -> Self {
+  static func read(_ archive: BookArchive) throws -> Self {
     let container = PackageIndex()
     try container.parse(archive.data("META-INF/container.xml", limit: 128 * 1024))
     guard let path = container.package else { throw ClientError.invalidResponse }
@@ -57,16 +57,13 @@ struct EPUBBook: Sendable {
       try body.parse(data)
       let start = pages.count
       try body.appendPages(chapter: chapter, to: &pages)
-      if pages.count > start {
-        if firstChapterOnly { break }
-        chapter += 1
-      }
+      if pages.count > start { chapter += 1 }
     }
     guard !pages.isEmpty else { throw ClientError.invalidResponse }
     return Self(pages: pages, archive: archive)
   }
 
-  fileprivate static func resolve(_ href: String, relativeTo path: String) throws -> String {
+  static func resolve(_ href: String, relativeTo path: String) throws -> String {
     guard let file = String(href.prefix(while: { $0 != "#" && $0 != "?" })).removingPercentEncoding,
       !file.isEmpty, !file.hasPrefix("/"), !file.contains(":"), !file.contains("\\"), !file.contains("\0")
     else { throw ClientError.invalidResponse }

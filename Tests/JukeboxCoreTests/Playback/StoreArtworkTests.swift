@@ -201,13 +201,8 @@ extension StoreTests {
     await store.logout()
   }
   func testScopedSearchCoversUseCapturedRootInsteadOfMainTabAndRetireExactly() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
-    let api = HeldCatalog()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "invented")
-    do {
-      await store.enterFixture(service: api)
+    try await withCoverStore { store, api, _ in
       let main = try XCTUnwrap(store.browser)
-      await main.start()
       let search = try XCTUnwrap(main.searchBrowser())
       search.selectLibrary("fixture-concerts")
       let a = try XCTUnwrap(store.playbackOrigin(library: main.authorizedLibrary))
@@ -248,11 +243,6 @@ extension StoreTests {
       XCTAssertEqual(afterAccountEntry, calls)
       XCTAssertNil(store.cover(album, origin: a))
       XCTAssertNil(store.cover(album, origin: fresh))
-      await store.logout()
-    } catch {
-      await api.releaseArtwork(nil)
-      await store.logout()
-      throw error
     }
   }
   func testLoadingAndEmptyCanonicalAlbumRetainDisplayOriginAndCachedCoverWithoutPlayableSelection()
@@ -318,7 +308,7 @@ extension StoreTests {
     let second = Task { await store.loadCover(tracks[1]) }
     do {
       try await wait { await api.coverCalls > 0 }
-      for _ in 0..<20 { await Task.yield() }
+      try await wait { store.coverRequestForCheck(tracks[0]).consumers == 2 }
       let calls = await api.coverCalls
       XCTAssertEqual(calls, 1, "One account/root/image/tag request serves both track consumers")
       await api.releaseArtwork(Data([1, 2, 3]))
@@ -361,7 +351,7 @@ extension StoreTests {
       try await wait { await api.coverCalls == 1 }
       store.playItems([tracks[0]], library: "fixture-music")
       try await wait { driver.current != nil }
-      for _ in 0..<20 { await Task.yield() }
+      try await wait { store.coverRequestForCheck(tracks[0]).consumers == 3 }
       first.cancel()
       await first.value
       let coverFact1 = await api.cancelledCovers.isEmpty
@@ -381,13 +371,14 @@ extension StoreTests {
       await api.holdArtwork()
       let first = Task { await store.loadCover(item) }
       try await wait { await api.coverCalls == 1 }
+      let producer = try XCTUnwrap(store.coverRequestForCheck(item).producer)
       first.cancel()
       await first.value
       try await wait { await api.cancelledCovers.contains(1) }
       let retry = Task { await store.loadCover(item) }
       try await wait { await api.coverCalls == 2 }
       await api.releaseCover(1, data: Data([9]))
-      for _ in 0..<20 { await Task.yield() }
+      await producer.value
       XCTAssertNil(store.cover(item))
       await api.releaseCover(2, data: Data([2]))
       await retry.value
@@ -424,6 +415,7 @@ extension StoreTests {
         await api.holdArtwork()
         let old = Task { await store.loadCover(item, origin: origin) }
         try await wait { await api.coverCalls == 1 }
+        let producer = try XCTUnwrap(store.coverRequestForCheck(item, library: origin.library).producer)
         if retireAccount {
           await store.enterFixture(service: api)
           await store.browser?.start()
@@ -435,8 +427,7 @@ extension StoreTests {
           await browser.loadLibraries()
         }
         await old.value
-        let coverFact4 = await api.cancelledCovers.contains(1)
-        XCTAssertTrue(coverFact4)
+        try await wait { await api.cancelledCovers.contains(1) }
         if !retireAccount {
           await api.setLibraries(["fixture-music", "fixture-concerts"])
           await browser.loadLibraries()
@@ -446,7 +437,7 @@ extension StoreTests {
         let replacement = Task { await store.loadCover(item, origin: newOrigin) }
         try await wait { await api.coverCalls == 2 }
         await api.releaseCover(1, data: Data([9]))
-        for _ in 0..<20 { await Task.yield() }
+        await producer.value
         XCTAssertNil(store.cover(item, origin: newOrigin))
         await api.releaseCover(2, data: Data([2]))
         await replacement.value
@@ -584,12 +575,23 @@ extension StoreTests {
       XCTAssertEqual(items.filter { store.cover($0) != nil }.count, 6)
     }
   }
+  private func pendingPlaybackArtwork(_ store: PlayerStore) throws -> @MainActor () async -> Void {
+    let entry = try XCTUnwrap(store.current)
+    let producer = try XCTUnwrap(store.coverRequestForCheck(entry.track, library: entry.libraryID).producer)
+    let publication = try XCTUnwrap(store.playbackArtworkTaskForCheck)
+    return {
+      await producer.value
+      await publication.value
+    }
+  }
   func testArtworkRejectsOldRequestAndDuplicateTrackOccurrence() async throws {
     let api = ArtworkCatalog()
+    addTeardownBlock { await api.retire() }
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.artworkCalls == 1 }
+    let retired = try pendingPlaybackArtwork(store)
     let original = try XCTUnwrap(store.current)
     let starts = driver.starts
     store.enqueue(original.track, next: true)
@@ -606,6 +608,7 @@ extension StoreTests {
     let current = Data("current-occurrence".utf8)
     await api.release(1, data: old)
     await api.release(2, data: current)
+    await retired()
     try await wait { driver.currentArtwork == current }
     XCTAssertFalse(driver.receivedArtworkData.contains(old))
     XCTAssertEqual(driver.artworkPublications.last?.0, duplicate.id)
@@ -614,25 +617,30 @@ extension StoreTests {
   }
   func testArtworkRetiresAcrossSameAccountReentryAndMissingOrOversizedImages() async throws {
     let api = ArtworkCatalog()
+    addTeardownBlock { await api.retire() }
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.artworkCalls == 1 }
+    let retired = try pendingPlaybackArtwork(store)
     await store.logout()
     await store.enterFixture(service: api)
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.artworkCalls == 2 }
+    let missing = try pendingPlaybackArtwork(store)
     let old = Data("previous-login".utf8)
     await api.release(1, data: old)
     await api.release(2, data: nil)
-    try await Task.sleep(for: .milliseconds(30))
+    await retired()
+    await missing()
     XCTAssertFalse(driver.receivedArtworkData.contains(old))
     XCTAssertNil(driver.currentArtwork)
     XCTAssertEqual(store.phase, .playing)
     store.next()
     try await wait { await api.artworkCalls == 3 }
+    let oversized = try pendingPlaybackArtwork(store)
     await api.release(3, data: Data(repeating: 0, count: 3_000_001))
-    try await Task.sleep(for: .milliseconds(30))
+    await oversized()
     XCTAssertTrue(driver.receivedArtworkData.isEmpty)
     await store.logout()
     XCTAssertNil(driver.currentArtwork)
@@ -640,6 +648,7 @@ extension StoreTests {
   func testAcceptedAlbumArtworkIsInheritedAndReusedWithoutBlockingPlayback() async throws {
     let image = Data("invented-accepted-album-art".utf8)
     let api = ArtworkCatalog(albumArt: image)
+    addTeardownBlock { await api.retire() }
     let album = MusicItem(
       id: "album", title: "Invented", artist: "Invented", album: "Invented", duration: 72,
       number: 0, kind: "MusicAlbum", imageID: "album-art", imageTag: "v1")
@@ -663,6 +672,7 @@ extension StoreTests {
     let api = HeldCatalog(FixtureCatalog(source: URL(string: "https://invented.invalid/tone")!))
     await api.respondWithArtwork(Data([1, 2, 3]))
     let gate = ArtworkToneGate()
+    addTeardownBlock { await gate.release() }
     let store = PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "test",
       artworkTone: { await gate.tone($0) })
@@ -684,10 +694,11 @@ extension StoreTests {
     await gate.hold()
     let late = Task { await store.loadCover(albums[65], origin: origin) }
     try await wait { await gate.waiting }
+    let producer = try XCTUnwrap(store.coverRequestForCheck(albums[65], library: origin.library).producer)
     await store.logout()
     await gate.release()
     await late.value
-    XCTAssertNil(store.cover(albums[65], origin: origin))
-    XCTAssertNil(store.coverTone(albums[65], origin: origin))
+    await producer.value
+    XCTAssertFalse(store.coverRequestForCheck(albums[65], library: origin.library).cached)
   }
 }

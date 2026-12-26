@@ -1,6 +1,14 @@
 import Foundation
 import Observation
 
+func musicIdentifier(_ value: String) -> Bool {
+  !value.isEmpty && value.utf8.count <= 128
+    && value.utf8.allSatisfy {
+      (48...57).contains($0) || (65...90).contains($0)
+        || (97...122).contains($0) || $0 == 45 || $0 == 95
+    }
+}
+
 struct MusicCredit: Identifiable, Codable, Hashable, Sendable {
   let id: String
   let name: String
@@ -629,13 +637,17 @@ struct CatalogReflowAnchor: Sendable {
       id: UUID(), value: value, owner: owner, viewport: viewport,
       phase: .pending, attachment: false)
   }
-  mutating func beginOwnedMutation(owner: Owner, viewport: Double) -> Transaction? {
+  private mutating func currentReceipt(owner: Owner, viewport: Double) -> Receipt? {
     viewportChanged(to: viewport)
-    guard var current = receipt else { return nil }
-    guard current.owner == owner else {
+    guard let receipt else { return nil }
+    guard receipt.owner == owner else {
       reset()
       return nil
     }
+    return receipt
+  }
+  mutating func beginOwnedMutation(owner: Owner, viewport: Double) -> Transaction? {
+    guard var current = currentReceipt(owner: owner, viewport: viewport) else { return nil }
     guard current.value != nil, current.phase != .delivering, current.transaction == nil
     else { return nil }
     let ticket = Transaction(receipt: current.id, id: UUID(), owner: owner, kind: .native)
@@ -669,12 +681,7 @@ struct CatalogReflowAnchor: Sendable {
     owner: Owner, viewport: Double, mutationInProgress: Bool, geometryIsUsable: Bool = true
   ) -> Value? {
     guard !mutationInProgress else { return nil }
-    viewportChanged(to: viewport)
-    guard var current = receipt else { return nil }
-    guard current.owner == owner else {
-      reset()
-      return nil
-    }
+    guard var current = currentReceipt(owner: owner, viewport: viewport) else { return nil }
     guard current.phase == .pending, current.transaction == nil, geometryIsUsable else {
       return nil
     }
@@ -687,12 +694,7 @@ struct CatalogReflowAnchor: Sendable {
     return value
   }
   mutating func restoration(owner: Owner, viewport: Double) -> Transaction? {
-    viewportChanged(to: viewport)
-    guard var current = receipt else { return nil }
-    guard current.owner == owner else {
-      reset()
-      return nil
-    }
+    guard var current = currentReceipt(owner: owner, viewport: viewport) else { return nil }
     guard current.phase == .delivering, current.transaction == nil else { return nil }
     let ticket = Transaction(receipt: current.id, id: UUID(), owner: owner, kind: .restoration)
     current.transaction = ticket.id

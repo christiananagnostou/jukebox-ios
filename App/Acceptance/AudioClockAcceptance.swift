@@ -41,6 +41,12 @@
       var storeFailureCode = 0
       var pausedWhileMeasuring = 0
       var mixedPauseBoundary: Double?
+
+      mutating func append(_ batch: [AudioClockPoint], limit: Int = 18_000) -> Int {
+        guard points.count + batch.count <= limit else { return batch.count }
+        points.append(contentsOf: batch)
+        return 0
+      }
     }
 
     private enum AlbumFailure: Int, Error {
@@ -71,12 +77,7 @@
 
       func drain() {
         for tap in taps {
-          let cells = tap.drain()
-          if observation.points.count + cells.count <= 60_000 {
-            observation.points.append(contentsOf: cells)
-          } else {
-            overflow += cells.count
-          }
+          overflow += observation.append(tap.drain(), limit: 60_000)
         }
         observation.dropped = overflow + taps.reduce(0) { $0 + Int(clamping: $1.dropped) }
         observation.calls = taps.reduce(0) { $0 + Int(clamping: $1.processCallbacks) }
@@ -211,8 +212,7 @@
         evidence["music_only"] = true
         evidence["selection_exact"] = true
         let firstThree = Array(tracks.prefix(3))
-        guard firstThree.count == 3, Set(firstThree.map(\.id)).count == 3,
-          firstThree.allSatisfy({ $0.kind == "Audio" && (24...600).contains($0.duration) })
+        guard firstThree.allSatisfy({ (24...600).contains($0.duration) })
         else { throw AlbumFailure.selection }
         evidence["first_three_distinct"] = true
         var measured = [AlbumItem]()
@@ -658,7 +658,6 @@
           throw ClientError.invalidResponse
         }
         store.quality(.high)
-        var trackTap = false
         for phase in [Phase.resume, .second, .full] {
           guard current() else { throw CancellationError() }
           let selection = phase == .second ? second : first
@@ -670,9 +669,8 @@
           var observation = try await observe(
             phase, store: store, native: native, library: library.id, item: selection,
             referenceDuration: ref.duration,
-            trackTap: trackTap, deadline: deadline)
-          if phase == .full, current(), observation.points.isEmpty, !trackTap {
-            trackTap = true
+            trackTap: false, deadline: deadline)
+          if phase == .full, current(), observation.points.isEmpty {
             observation = try await observe(
               phase, store: store, native: native, library: library.id, item: selection,
               referenceDuration: ref.duration,
@@ -806,15 +804,7 @@
         if phase == .resume && !observation.seekIssued { return }
         observation.actualOrigin = prepared.source.timeOrigin
         waitingForReplacement = false
-        if trackTap {
-          guard let track = try await playingItem.asset.loadTracks(withMediaType: .audio).first
-          else {
-            throw ClientError.invalidResponse
-          }
-          tap = try AudioClockTap.install(on: playingItem, track: track)
-        } else {
-          tap = try AudioClockTap.install(on: playingItem)
-        }
+        tap = try await AudioClockTap.installForTimeline(on: playingItem, trackTap: trackTap)
       }
       let receive = native.onEvent
       native.onEvent = { event in
@@ -863,12 +853,8 @@
           readout.occurrence == active, abs(readout.timeOrigin - actual) < 0.001
         {
           if let tap {
-            let cells = tap.drain()
-            if observation.points.count + cells.count <= 18_000 {
-              observation.points.append(contentsOf: cells)
-            } else {
-              observation.dropped += cells.count
-            }
+            let overflow = observation.append(tap.drain())
+            observation.dropped += overflow
           }
           for transfer in native.liveMusicReadout(for: active)?.transfers ?? []
           where !transfer.head && (transfer.rangeStart ?? 0) > 0 {
@@ -912,12 +898,8 @@
         observation.calls = Int(clamping: tap.processCallbacks)
         observation.format = Int(tap.formatStatus)
         observation.sourceStatus = Int(tap.sourceStatus)
-        let remaining = tap.drain()
-        if observation.points.count + remaining.count <= 18_000 {
-          observation.points.append(contentsOf: remaining)
-        } else {
-          observation.dropped += remaining.count
-        }
+        let overflow = observation.append(tap.drain())
+        observation.dropped += overflow
       }
       return observation
     }

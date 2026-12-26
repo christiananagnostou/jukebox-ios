@@ -29,7 +29,7 @@ extension LinkedDesktop {
   ) {
     guard player.desktop === self, player.macSelected, !busy,
       let pairing, let access, let catalog = player.transferCatalog else {
-      if access == nil { player.playbackDeviceError("Mac unavailable. Check Playback devices.") }
+      if access == nil { player.showError("Mac unavailable. Check Playback devices.") }
       completion?(false)
       return
     }
@@ -50,11 +50,11 @@ extension LinkedDesktop {
       } catch {
         guard !Task.isCancelled else { return }
         if let issue = error as? TransferError, issue == .changed || issue == .unavailable {
-          player.playbackDeviceError(issue.localizedDescription)
+          player.showError(issue.localizedDescription)
           await read(pairing, player: player)
         } else {
           await failed(error)
-          if player.desktop === self { player.playbackDeviceError(message ?? "Couldn’t confirm playback on the Mac.") }
+          if player.desktop === self { player.showError(message ?? "Couldn’t confirm playback on the Mac.") }
         }
       }
     }

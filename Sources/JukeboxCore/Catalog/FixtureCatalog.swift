@@ -3,7 +3,7 @@ import Foundation
 struct FixtureCatalog {
   #if DEBUG
     struct ListingGate: Sendable {
-      enum Screen: Sendable { case home, library }
+      enum Screen: Sendable { case home, library, album, song }
       private let screen: Screen
       private let signal: AsyncStream<Void>.Continuation
       private let completion: Task<Void, Never>
@@ -23,6 +23,16 @@ struct FixtureCatalog {
       }
     }
     var listingGate: ListingGate?
+
+    actor LibraryRetry {
+      private var attempted = false
+      func shouldFail() -> Bool {
+        defer { attempted = true }
+        return !attempted
+      }
+    }
+    var libraryRetry: LibraryRetry?
+    var songPageRetry: LibraryRetry?
   #endif
   actor ItemFlags {
     var values: [String: Bool] = [:]
@@ -389,13 +399,27 @@ extension FixtureCatalog: MusicCatalogServing {
     return MusicGenrePage(items: Array(items.dropFirst(offset)), nextOffset: nil)
   }
   func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
-    if let catalogFailure { throw catalogFailure }
+    if let catalogFailure {
+      #if DEBUG
+        guard let libraryRetry, query == CatalogQuery(library: query.library),
+          await !libraryRetry.shouldFail()
+        else { throw catalogFailure }
+      #else
+        throw catalogFailure
+      #endif
+    }
     guard availableLibraryIDs.contains(query.library), query.offset >= 0 else {
       throw ClientError.forbidden
     }
     #if DEBUG
+      if let songPageRetry,
+        query == CatalogQuery(library: query.library, category: .songs, offset: CatalogQuery.batchSize),
+        await songPageRetry.shouldFail()
+      { throw ClientError.unavailable }
       if query.shelf != nil {
         try await listingGate?.wait(for: .home)
+      } else if query.category == .songs, query.includeDetails, query.ids.count == 1 {
+        try await listingGate?.wait(for: .song)
       } else if query.ids.isEmpty, query.category == .songs || query.category == .artists {
         try await listingGate?.wait(for: .library)
       }
@@ -479,12 +503,10 @@ extension FixtureCatalog: MusicCatalogServing {
     }
     if query.options.favoritesOnly || query.shelf == .favorites {
       switch query.category {
-      case .albums:
+      case .albums, .songs:
         result = result.filter { $0.favorite == true }
       case .artists:
         result = result.filter { ["fixture-artist-0", "fixture-artist-3"].contains($0.id) }
-      case .songs:
-        result = result.filter { $0.favorite == true }
       }
     }
     if query.shelf == nil {
@@ -546,6 +568,9 @@ extension FixtureCatalog: MusicCatalogServing {
     guard availableLibraryIDs.contains(library),
       library != "fixture-concerts" || album != "fixture-album-1"
     else { throw ClientError.forbidden }
+    #if DEBUG
+      try await listingGate?.wait(for: .album)
+    #endif
     try await Task.sleep(for: delay)
     guard let index = CatalogFixtures.albumIndex(album) else { throw ClientError.forbidden }
     return CatalogFixtures.tracks(self.album(index), longAlbum: longAlbum)

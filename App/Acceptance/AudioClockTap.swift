@@ -66,7 +66,6 @@
     private let state: AudioClockTapState
     private let tap: MTAudioProcessingTap
     private let mix: AVAudioMix
-    private weak var item: AVPlayerItem?
 
     static func install(on item: AVPlayerItem) throws -> AudioClockTap {
       guard item.audioMix == nil else { throw InstallationError.existingAudioMix }
@@ -90,6 +89,16 @@
       let parameters = AVMutableAudioMixInputParameters()
       parameters.trackID = 0
       return attach(item: item, state: state, tap: tap, parameters: parameters)
+    }
+
+    static func installForTimeline(on item: AVPlayerItem, trackTap: Bool) async throws
+      -> AudioClockTap
+    {
+      guard trackTap else { return try install(on: item) }
+      guard let track = try await item.asset.loadTracks(withMediaType: .audio).first else {
+        throw ClientError.invalidResponse
+      }
+      return try install(on: item, track: track)
     }
 
     static func installForOnset(on item: AVPlayerItem) async throws -> AudioClockTap {
@@ -140,9 +149,6 @@
     var measuredBuffers: UInt64 { state.measuredBuffers.load(ordering: .relaxed) }
 
     var dropped: UInt64 { state.droppedCount.load(ordering: .relaxed) }
-    var partial: UInt64 { state.partialCount.load(ordering: .relaxed) }
-    var inputChannels: Int32 { state.inputChannels.load(ordering: .relaxed) }
-    var conversionMode: Int32 { state.conversionMode.load(ordering: .relaxed) }
     var processCallbacks: UInt64 { state.callbackCount.load(ordering: .relaxed) }
     var formatStatus: Int32 { state.status.load(ordering: .relaxed) }
     var sourceStatus: Int32 { state.sourceStatus.load(ordering: .relaxed) }
@@ -152,10 +158,9 @@
     deinit { state.active.store(false, ordering: .releasing) }
 
     private init(
-      item: AVPlayerItem, state: AudioClockTapState,
+      state: AudioClockTapState,
       tap: MTAudioProcessingTap, mix: AVAudioMix
     ) {
-      self.item = item
       self.state = state
       self.tap = tap
       self.mix = mix
@@ -169,7 +174,7 @@
       parameters.audioTapProcessor = tap
       let mix = AVMutableAudioMix()
       mix.inputParameters = [parameters]
-      let collector = AudioClockTap(item: item, state: state, tap: tap, mix: mix)
+      let collector = AudioClockTap(state: state, tap: tap, mix: mix)
       item.audioMix = mix
       return collector
     }
@@ -237,9 +242,6 @@
     let active = Atomic<Bool>(true)
     let processing = Atomic<Bool>(false)
     let droppedCount = Atomic<UInt64>(0)
-    let partialCount = Atomic<UInt64>(0)
-    let inputChannels = Atomic<Int32>(0)
-    let conversionMode = Atomic<Int32>(0)
     let callbackCount = Atomic<UInt64>(0)
     let status = Atomic<Int32>(0)
     let sourceStatus = Atomic<Int32>(0)
@@ -282,8 +284,6 @@
     func prepare(_ format: AudioStreamBasicDescription) {
       resetSequence()
       encoding = .unsupported
-      conversionMode.store(0, ordering: .relaxed)
-      inputChannels.store(0, ordering: .relaxed)
       status.store(2, ordering: .relaxed)
       guard format.mFormatID == kAudioFormatLinearPCM,
         format.mSampleRate.isFinite,
@@ -320,10 +320,6 @@
         encoding = .unsupported
         return
       }
-      inputChannels.store(Int32(channels), ordering: .relaxed)
-      let resampled = abs(sourceRate - Self.sampleRate) > 0.001
-      conversionMode.store(
-        channels == 1 ? (resampled ? 2 : 1) : (resampled ? 4 : 3), ordering: .relaxed)
       status.store(1, ordering: .relaxed)
     }
 
@@ -504,7 +500,6 @@
     }
 
     func resetSequence() {
-      if count > 0 { partialCount.wrappingAdd(1, ordering: .relaxed) }
       count = 0
       energy = 0
       differenceEnergy = 0

@@ -49,6 +49,15 @@ private struct AudioStream: Decodable {
   }
 }
 
+private struct NamedID: Decodable {
+  let id: String
+  let name: String
+  enum CodingKeys: String, CodingKey {
+    case id = "Id"
+    case name = "Name"
+  }
+}
+
 private struct ItemDTO: Decodable {
   let id: String
   let name: String?
@@ -200,21 +209,13 @@ private struct ItemDTO: Decodable {
     imageTags = try c.decodeIfPresent([String: String].self, forKey: .imageTags)
     albumID = try c.decodeIfPresent(String.self, forKey: .albumID)
     albumPrimaryImageTag = try c.decodeIfPresent(String.self, forKey: .albumPrimaryImageTag)
-    struct Credit: Decodable {
-      let id: String
-      let name: String
-      enum CodingKeys: String, CodingKey {
-        case id = "Id"
-        case name = "Name"
-      }
-    }
     sortName = try? c.decodeIfPresent(String.self, forKey: .sortName)
-    let albumCredits = try c.decodeIfPresent([Credit].self, forKey: .albumArtists) ?? []
+    let albumCredits = try c.decodeIfPresent([NamedID].self, forKey: .albumArtists) ?? []
     var albumIDs = Set<String>()
     albumArtistIDs =
       kind == "MusicAlbum"
       ? albumCredits.map(\.id).filter { !$0.isEmpty && albumIDs.insert($0).inserted } : nil
-    let trackCredits = try c.decodeIfPresent([Credit].self, forKey: .artistItems) ?? []
+    let trackCredits = try c.decodeIfPresent([NamedID].self, forKey: .artistItems) ?? []
     guestIDs = Set(trackCredits.map(\.id)).subtracting(albumCredits.map(\.id))
     let references = albumCredits + trackCredits
     var seen = Set<String>()
@@ -246,6 +247,8 @@ private struct ArtistDirectoryCursor {
     var offset = 0
     var finished = false
     var lastFullPage: [String]?
+    private var seen = Set<String>()
+    private var emptyPages = 0
     var needsPage: Bool { rows.isEmpty && !finished }
     mutating func accept(_ page: [ItemDTO], limit: Int) throws {
       finished = page.count < limit
@@ -254,6 +257,12 @@ private struct ArtistDirectoryCursor {
       lastFullPage = finished ? nil : ids
       offset += page.count
       rows = page.filter { $0.kind == "MusicArtist" && !$0.id.isEmpty }[...]
+      if !finished {
+        let previous = seen.count
+        seen.formUnion(rows.lazy.map(\.id))
+        emptyPages = seen.count == previous ? emptyPages + 1 : 0
+        guard emptyPages <= 3 else { throw ClientError.invalidResponse }
+      }
     }
   }
   var streams = [Stream(), Stream()]
@@ -657,31 +666,24 @@ enum JellyfinPlaybackSource {
   }
 }
 
-private struct MusicViews: Decodable {
-  let items: [View]
-  enum CodingKeys: String, CodingKey { case items = "Items" }
-  struct View: Decodable {
-    let library: MusicLibrary?
-    enum CodingKeys: String, CodingKey {
-      case collection = "CollectionType"
-      case id = "Id"
-      case name = "Name"
-      case type = "Type"
+private struct MusicView: Decodable {
+  let library: MusicLibrary?
+  enum CodingKeys: String, CodingKey {
+    case collection = "CollectionType"
+    case id = "Id"
+    case name = "Name"
+    case type = "Type"
+  }
+  init(from decoder: any Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    guard try c.decodeIfPresent(String.self, forKey: .collection) == "music",
+      ["CollectionFolder", "UserView"].contains(try c.decode(String.self, forKey: .type))
+    else {
+      library = nil
+      return
     }
-    init(from decoder: any Decoder) throws {
-      let c = try decoder.container(keyedBy: CodingKeys.self)
-      guard try c.decodeIfPresent(String.self, forKey: .collection) == "music" else {
-        library = nil
-        return
-      }
-      guard ["CollectionFolder", "UserView"].contains(try c.decode(String.self, forKey: .type))
-      else {
-        library = nil
-        return
-      }
-      library = MusicLibrary(
-        id: try c.decode(String.self, forKey: .id), title: try c.decode(String.self, forKey: .name))
-    }
+    library = MusicLibrary(
+      id: try c.decode(String.self, forKey: .id), title: try c.decode(String.self, forKey: .name))
   }
 }
 extension JellyfinClient: QuickConnectAuthorizing {
@@ -765,7 +767,7 @@ extension JellyfinClient: MusicCatalogServing {
       guard await isCurrent() else { throw CancellationError() }
       try Task.checkCancellation()
       guard musicRootRequest == ticket else { throw CancellationError() }
-      let views = try JSONDecoder().decode(MusicViews.self, from: data).items
+      let views = try JSONDecoder().decode(CatalogWirePage<MusicView>.self, from: data).items
       guard views.count <= 128 else { throw ClientError.invalidResponse }
       let roots = views.compactMap(\.library)
       guard Set(roots.map(\.id)).count == roots.count else { throw ClientError.invalidResponse }
@@ -1139,10 +1141,9 @@ extension JellyfinClient: MusicCatalogServing {
         }
       }
       var result = page
-      try await publish(page)
       let confirmed = try await self.confirmMusicPlaylists(
         page, read: read, onSongs: onSongs,
-        prioritizeFirst: onUpdate != nil && earlier.isEmpty && !page.contains { $0.playlist != nil }
+        prioritizeFirst: onUpdate != nil && earlier.isEmpty
       ) { confirmed in
         if onUpdate != nil {
           result = try summaries(confirmed)
@@ -1237,11 +1238,7 @@ extension JellyfinClient: MusicCatalogServing {
             .init(name: "EnableUserData", value: "false"),
           ])
       }
-      struct Folders: Decodable {
-        let items: [PlaylistMusicFolder]
-        enum CodingKeys: String, CodingKey { case items = "Items" }
-      }
-      let found = try JSONDecoder().decode(Folders.self, from: data).items
+      let found = try JSONDecoder().decode(CatalogWirePage<PlaylistMusicFolder>.self, from: data).items
       let parents = Set(found.compactMap(\.id))
       return wanted.isSubset(of: parents) ? parents : nil
     } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
@@ -1681,9 +1678,7 @@ extension JellyfinClient: MusicCatalogServing {
   }
 
   func artistDetail(library: String, artist: MusicItem) async throws -> MusicItem {
-    guard artist.kind == "MusicArtist", !artist.id.isEmpty, artist.id.count <= 128,
-      artist.id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
-      ),
+    guard artist.kind == "MusicArtist", musicIdentifier(artist.id),
       try await musicLibraries(refresh: false).contains(where: { $0.id == library })
     else {
       throw ClientError.forbidden
@@ -1790,14 +1785,6 @@ extension JellyfinClient: MusicPlaylistEditing {
         case shares = "Shares"
       }
     }
-    struct Person: Decodable {
-      let id: String
-      let name: String
-      enum CodingKeys: String, CodingKey {
-        case id = "Id"
-        case name = "Name"
-      }
-    }
     let data = try await readPlaylistValue(read) { try await request("Playlists/" + playlist.id) }
     let details = try JSONDecoder().decode(Details.self, from: data)
     let directory: Data
@@ -1806,7 +1793,7 @@ extension JellyfinClient: MusicPlaylistEditing {
     } catch ClientError.forbidden {
       directory = try await readPlaylistValue(read) { try await request("Users/Public") }
     }
-    let people = try JSONDecoder().decode([Person].self, from: directory)
+    let people = try JSONDecoder().decode([NamedID].self, from: directory)
     var names: [String: String] = [:]
     for person in people where JellyfinID.valid(person.id) {
       names[playlistTrackKey(person.id)] = person.name
@@ -2041,16 +2028,10 @@ private extension JellyfinClient {
     _ path: String, query: [URLQueryItem], library: String, generation: UUID, allowMissing: Bool,
     isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> Data {
-    try await requireMediaCurrent(library: library, generation: generation, isCurrent: isCurrent)
-    let data: Data
-    do {
-      data = try await request(path, query: query, allowMissing: allowMissing)
-    } catch {
-      try await requireMediaCurrent(library: library, generation: generation, isCurrent: isCurrent)
-      throw error
+    let read = PlaylistRead(library: library, generation: generation, isCurrent: isCurrent)
+    return try await readPlaylistValue(read) {
+      try await request(path, query: query, allowMissing: allowMissing)
     }
-    try await requireMediaCurrent(library: library, generation: generation, isCurrent: isCurrent)
-    return data
   }
 }
 

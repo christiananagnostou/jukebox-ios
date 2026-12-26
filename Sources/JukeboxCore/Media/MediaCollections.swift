@@ -85,10 +85,6 @@ struct PhotoFolders: Sendable {
   }
 }
 
-extension MediaCatalogServing {
-  func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder] { [] }
-}
-
 extension LibraryMedia {
   func precedes(_ rhs: LibraryMedia) -> Bool {
     if self.sortDate != rhs.sortDate {

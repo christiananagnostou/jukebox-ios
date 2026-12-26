@@ -2,19 +2,14 @@ import SwiftUI
 
 #if DEBUG
   #Preview("North Window — similar artists") {
-    @Previewable @State var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @Previewable @State var store = PlayerStore.preview()
     @Previewable @State var artists: [MusicItem] = []
     VStack {
       SimilarArtistShelf(
         store: store, artists: artists, origin: store.playbackOrigin(library: "fixture-music"),
         open: { _ in })
     }.task {
-      await store.enterFixture(
-        service: FixtureCatalog(
-          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-          singleLibrary: true))
+      await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
       await store.browser?.loadLibraries()
       let artist = CatalogFixtures.artist(0)
       let profile = store.browser?.artistBrowser(artist)
@@ -127,7 +122,7 @@ struct ArtistDetailView: View {
           }
         }.toolbar {
           MusicHeaderActions(
-            store: store, browser: model, context: owner, isCurrent: current, shellSheet: $shellSheet)
+            store: store, browser: model, isCurrent: current, shellSheet: $shellSheet)
         }
       } else {
         switch page {

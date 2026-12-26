@@ -10,10 +10,6 @@ import XCTest
       token: "invented-token", deviceID: "test", transport: http)
   }
 
-  private func query(_ request: URLRequest) -> [String: String] {
-    let fields = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
-    return Dictionary(uniqueKeysWithValues: fields.map { ($0.name, $0.value ?? "") })
-  }
 
   private func track(_ id: String, album: String, plays: Int, date: String) -> [String: Any] {
     ["Id": id, "Type": "Audio", "Name": id, "AlbumId": album,

@@ -70,12 +70,7 @@ private struct ComicPage: View {
 
 #if DEBUG
   #Preview("Books — Comic fit and zoom") {
-    let catalog = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true)
-    NavigationStack {
-      BookReader(
-        item: LibraryMedia(id: "signal", title: "Signal 29", kind: .book, format: "cbz"),
-        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog))
-    }.tint(AppColor.tint)
+    bookReaderPreview(
+      item: LibraryMedia(id: "signal", title: "Signal 29", kind: .book, format: "cbz"), singleLibrary: true)
   }
 #endif

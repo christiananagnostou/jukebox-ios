@@ -30,11 +30,8 @@
     }
     struct MatchDiagnostics: Sendable {
       let reason: MatchReason
-      let cells: Int
       let bestScore: Double
-      let rivalScore: Double
       let bestTime: Double
-      var margin: Double { bestScore - rivalScore }
     }
     private enum Failure: Error { case input, decode, format, nonfinite, tooLong }
     private final class MemoryAudio: Sendable {
@@ -129,12 +126,10 @@
     func diagnose(_ input: [AudioClockPoint]) -> MatchDiagnostics {
       let points = Array(input.prefix(Self.maximumPoints))
       let count = points.count
-      func result(
-        _ reason: MatchReason, _ best: Double = -1,
-        _ rival: Double = -1, _ time: Double = -1
-      ) -> MatchDiagnostics {
-        MatchDiagnostics(
-          reason: reason, cells: count, bestScore: best, rivalScore: rival, bestTime: time)
+      func result(_ reason: MatchReason, _ best: Double = -1, _ time: Double = -1)
+        -> MatchDiagnostics
+      {
+        MatchDiagnostics(reason: reason, bestScore: best, bestTime: time)
       }
       guard count >= Self.minimumPoints else { return result(.tooShort) }
       guard energies.count >= count else { return result(.referenceTooShort) }
@@ -234,12 +229,12 @@
         }
       }
       guard bestScore >= Self.minimumCorrelation else {
-        return result(.weakFit, bestScore, rival, bestTime)
+        return result(.weakFit, bestScore, bestTime)
       }
       guard bestScore - rival >= Self.minimumMargin else {
-        return result(.ambiguous, bestScore, rival, bestTime)
+        return result(.ambiguous, bestScore, bestTime)
       }
-      return result(.matched, bestScore, rival, bestTime)
+      return result(.matched, bestScore, bestTime)
     }
 
     private static func time(start: Int, phase: Phase) -> Double {
@@ -568,15 +563,7 @@
       let receive = native.onEvent
       native.measureAudioItem = { playerItem, entry in
         guard entry.entry.id == occurrence else { return }
-        if trackTap {
-          guard let track = try await playerItem.asset.loadTracks(withMediaType: .audio).first
-          else {
-            throw ClientError.invalidResponse
-          }
-          tap = try AudioClockTap.install(on: playerItem, track: track)
-        } else {
-          tap = try AudioClockTap.install(on: playerItem)
-        }
+        tap = try await AudioClockTap.installForTimeline(on: playerItem, trackTap: trackTap)
       }
       var naturalEnds = 0
       native.onEvent = { event in
@@ -702,10 +689,7 @@
           guard start >= 0, start + width <= cells.count else { continue }
           let window = Array(cells[start..<(start + width)])
           if !trackTap, let last = window.last, last.time + 0.020 >= 12 { continue }
-          guard let first = window.first,
-            zip(window, window.dropFirst()).allSatisfy({ abs($1.time - $0.time - 0.020) < 0.005 }),
-            let match = reference.match(window)
-          else { continue }
+          guard let first = window.first, let match = reference.match(window) else { continue }
           let delta = milliseconds(clock.display - (match.time + mid - first.time))
           if clock.display < 9 { before.append(delta) } else { after.append(delta) }
           break

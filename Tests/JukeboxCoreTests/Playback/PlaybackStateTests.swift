@@ -48,10 +48,47 @@ extension StoreTests {
     XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
   }
 
-  func testSupersededSourceCannotCancelTheNewAlbumsPreparationDeadline() async throws {
+  func testFailedAlbumRequestRetiresPendingSourceButKeepsPlayingAudio() async throws {
+    let (store, driver, api, clock, origin) = try await heldSource(acceptsReplacement: true)
+    let album = CatalogFixtures.album(1)
+    let occurrence = try XCTUnwrap(store.current?.id)
+    XCTAssertEqual(driver.pending, occurrence)
+    let source = store.deferredPlaybackSettlementForCheck()
+
+    func failAlbum(_ call: Int) async throws {
+      store.playAlbum(album, origin: origin)
+      try await wait { await api.detailCalls == call }
+      let detail = store.deferredPlaybackSettlementForCheck()
+      await api.releaseDetail(call, error: .unavailable)
+      await detail()
+      XCTAssertFalse(store.isPreparingAlbum(album.id, origin: origin))
+      XCTAssertNotNil(store.error)
+      XCTAssertEqual(store.current?.id, occurrence)
+    }
+    try await failAlbum(1)
+    await clock.release(1)
+    await api.releaseAll()
+    await source()
+    XCTAssertEqual(store.phase, .paused)
+    XCTAssertFalse(store.playbackRequested)
+    XCTAssertNil(driver.pending)
+    XCTAssertEqual(driver.starts, 0)
+
+    store.play()
+    try await wait { store.playing }
+    try await failAlbum(2)
+    XCTAssertTrue(store.playing)
+    XCTAssertEqual(driver.current, occurrence)
+    XCTAssertEqual(driver.starts, 1)
+  }
+
+  private func heldSource(acceptsReplacement: Bool) async throws
+    -> (PlayerStore, DriverSpy, HeldCatalog, ControlledSleep, PlaybackOrigin)
+  {
     let api = HeldCatalog()
-    let clock = ControlledSleep()
+    let clock = controlledSleep()
     let (store, driver) = memoryPlayer(clock: .init(sleep: { await clock.wait(for: $0) }))
+    driver.acceptsPlaybackReplacement = acceptsReplacement
     addTeardownBlock { @MainActor in
       store.pause()
       await api.releaseAll()
@@ -67,6 +104,11 @@ extension StoreTests {
     store.playItems([CatalogFixtures.tracks(CatalogFixtures.album(0))[0]], origin: origin)
     try await wait { await api.pendingRequests == [1] }
     try await wait { await clock.calls == 1 }
+    return (store, driver, api, clock, origin)
+  }
+
+  func testSupersededSourceCannotCancelTheNewAlbumsPreparationDeadline() async throws {
+    let (store, driver, api, clock, origin) = try await heldSource(acceptsReplacement: false)
     let retiredSource = store.deferredPlaybackSettlementForCheck()
 
     let album = CatalogFixtures.album(1)

@@ -231,13 +231,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.staticTexts["album-heading"].label, "The quiet hours")
     app.navigationBars.buttons.element(boundBy: 0).tap()
-    XCTAssertTrue(
-      app.buttons[
-        "Open Tides and timber · Complete orchestral soundtrack and extended anniversary edition"
-      ].waitForExistence(timeout: 3))
-    app.buttons[
-      "Open Tides and timber · Complete orchestral soundtrack and extended anniversary edition"
-    ].tap()
+    openSoundtrack(app, timeout: 3)
     XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 5))
     app.buttons["Play album"].tap()
     XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 5))
@@ -374,9 +368,7 @@ extension JukeboxUITests {
     XCTAssertLessThanOrEqual(last.frame.maxY, mini)
     last.tap()
     let title = app.staticTexts["mini-title"]
-    expectation(
-      for: NSPredicate(format: "label == %@", "Night train · Variation 14"), evaluatedWith: title)
-    waitForExpectations(timeout: 5)
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "Night train · Variation 14", timeout: 5))
     XCTAssertEqual(toggle.label, "Pause")
     toggle.tap()
     app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -385,13 +377,8 @@ extension JukeboxUITests {
   }
 
   @MainActor func testCompactAlbumActionsAndEntityMetadata() throws {
-    let app = makeApp()
-    app.launchArguments = ["--fixture", "--muted", transportArgument]
-    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
-    app.launch()
-    let album = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(album.waitForExistence(timeout: 8))
-    album.tap()
+    let app = launchPlaybackFixture()
+    openQuietHours(app)
     let first = app.buttons["song-fixture-track-0"]
     XCTAssertTrue(first.waitForExistence(timeout: 5))
     XCTAssertTrue(first.isHittable, "Compact default keeps the first track reachable immediately")
@@ -431,8 +418,7 @@ extension JukeboxUITests {
     shuffle.tap()
     let mini = app.buttons["Open now playing"]
     XCTAssertTrue(mini.waitForExistence(timeout: 5))
-    expectation(for: NSPredicate(format: "label == %@", "Pause album"), evaluatedWith: play)
-    waitForExpectations(timeout: 5)
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause album", timeout: 5))
     play.tap()
     XCTAssertEqual(play.label, "Play album")
     let title = app.staticTexts["mini-title"].label

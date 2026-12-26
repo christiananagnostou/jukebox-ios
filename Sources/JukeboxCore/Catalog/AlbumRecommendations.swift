@@ -107,8 +107,10 @@ struct AlbumRecommendations: Sendable {
     topic == .time ? period.label : topic.rawValue.capitalized
   }
 
-  static func daypart(at date: Date, calendar: Calendar = .current) -> String {
-    Daypart(hour: calendar.component(.hour, from: date)).label
+  static func rotated<T>(_ values: [T], by seed: Int) -> [T] {
+    guard !values.isEmpty else { return [] }
+    let offset = seed % values.count
+    return Array(values.dropFirst(offset) + values.prefix(offset))
   }
 
   static func nextChange(after date: Date, calendar: Calendar = .current) -> Date {
@@ -218,12 +220,6 @@ private extension AlbumRecommendations {
       case .night: ["ambient", "classical", "piano", "new age"]
       }
     }
-  }
-
-  static func rotated<T>(_ values: [T], by seed: Int) -> [T] {
-    guard !values.isEmpty else { return [] }
-    let offset = seed % values.count
-    return Array(values.dropFirst(offset) + values.prefix(offset))
   }
 
   static func credits(_ item: MusicItem) -> [MusicCredit] {

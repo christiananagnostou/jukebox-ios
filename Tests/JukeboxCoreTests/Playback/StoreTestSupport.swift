@@ -19,6 +19,8 @@ extension XCTestCase {
 
 protocol StoreTestSupport: XCTestCase {}
 
+private struct StoreWaitTimeout: Error {}
+
 @MainActor extension StoreTestSupport {
   func memoryStoreContext() -> (LibraryStorage, MemoryVault, DriverSpy) {
     (LibraryStorage(), MemoryVault(), DriverSpy())
@@ -33,6 +35,11 @@ protocol StoreTestSupport: XCTestCase {}
     addTeardownBlock { try await storage.removeFixtureDirectory() }
     return (storage, MemoryVault(), DriverSpy())
   }
+  func controlledSleep() -> ControlledSleep {
+    let gate = ControlledSleep()
+    addTeardownBlock { await gate.retire() }
+    return gate
+  }
   func wait(
     file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool
   ) async throws {
@@ -41,10 +48,11 @@ protocol StoreTestSupport: XCTestCase {}
       try await Task.sleep(for: .milliseconds(2))
     }
     XCTFail("Store condition timed out", file: file, line: line)
+    throw StoreWaitTimeout()
   }
 }
 
-actor ControlledCatalog: MusicCatalogServing {
+actor ControlledCatalog: FixtureAlbumCatalog {
   private var identityBlocked = false
   private var identityWaiter: CheckedContinuation<Void, Never>?
   private(set) var identityEntered = false
@@ -80,21 +88,11 @@ actor ControlledCatalog: MusicCatalogServing {
     identityEntered = true
     if identityBlocked { await withCheckedContinuation { identityWaiter = $0 } }
   }
-  func musicLibraries(refresh: Bool) async throws -> [MusicLibrary] {
-    [MusicLibrary(id: "fixture-music", title: "Invented")]
-  }
-  func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
-    guard query.library == "fixture-music" else { throw ClientError.forbidden }
-    return query.offset == 0 && query.category == .albums ? [.fixtureAlbum] : []
-  }
   func albumTracks(library: String, album: String) async throws -> [MusicItem] {
     guard library == "fixture-music" else { throw ClientError.forbidden }
     trackCalls += 1
     if tracksBlocked { await withCheckedContinuation { trackWaiter = $0 } }
     return MusicItem.fixtureTracks
-  }
-  func validate(ids: [String]) async throws -> [MusicItem] {
-    MusicItem.fixtureTracks.filter { ids.contains($0.id) }
   }
   func media(
     library: String, trackID: String, quality: StreamQuality,
@@ -133,6 +131,11 @@ actor ArtworkCatalog: FixtureAlbumCatalog {
   let albumArt: Data?
   private(set) var artworkCalls = 0
   private var waiters: [Int: CheckedContinuation<Data?, Never>] = [:]
+  private var retired = false
+  func retire() {
+    retired = true
+    for call in Array(waiters.keys) { release(call, data: nil) }
+  }
   init(albumArt: Data? = nil) { self.albumArt = albumArt }
   func media(
     library: String, trackID: String, quality: StreamQuality,
@@ -141,6 +144,7 @@ actor ArtworkCatalog: FixtureAlbumCatalog {
     MediaSource(url: URL(string: "https://fixture.invalid/Audio/test")!, quality: quality)
   }
   func artwork(item: MusicItem) async throws -> Data? {
+    guard !retired else { return nil }
     if item.kind == "MusicAlbum" { return albumArt }
     artworkCalls += 1
     let call = artworkCalls
@@ -439,10 +443,7 @@ actor HeldCatalog: OriginalSongDownloading {
     guard allowsPreparedAdvance, prepared.count >= 2, prepared.first == current,
       prepared[1] == occurrence
     else { return false }
-    prepared.removeFirst()
-    current = occurrence
-    observedCurrent = occurrence
-    onEvent?(.advanced(occurrence))
+    advance()
     let callback = afterPreparedAdvance
     afterPreparedAdvance = nil
     callback?()
@@ -547,6 +548,7 @@ actor ArtworkToneGate {
   var waiting: Bool { continuation != nil }
   func hold() { held = true }
   func release() {
+    held = false
     continuation?.resume(returning: ArtworkTone(red: 0.2, green: 0.3, blue: 0.4))
     continuation = nil
   }
@@ -568,7 +570,13 @@ actor ControlledSleep {
   }
   private var waiters: [Int: CheckedContinuation<Void, Never>] = [:]
   private(set) var calls = 0
+  private var retired = false
+  func retire() {
+    retired = true
+    releaseAll()
+  }
   func hold() async {
+    guard !retired else { return }
     calls += 1
     let call = calls
     await withCheckedContinuation { waiters[call] = $0 }

@@ -5,71 +5,6 @@ import XCTest
 
 @MainActor private final class RenderLifetimeProbe { var live = true }
 
-private actor CatalogHTTP: HTTPTransport {
-  var replies: [HTTPReply]
-  private var respond: (@Sendable (URLRequest) -> HTTPReply)?
-  private(set) var requests: [URLRequest] = []
-  private var holdLyrics = false
-  private var lyricWaiter: CheckedContinuation<HTTPReply, Never>?
-  private var lyricReply: HTTPReply?
-  var lyricsWaiting: Bool { lyricWaiter != nil }
-  func holdNextLyrics() { holdLyrics = true }
-  func releaseLyrics() {
-    if let lyricReply { lyricWaiter?.resume(returning: lyricReply) }
-    lyricReply = nil
-    lyricWaiter = nil
-  }
-  private var holdItems = false
-  private var holdRoots = false
-  private var rootWaiter: CheckedContinuation<HTTPReply, Never>?
-  var rootsWaiting: Bool { rootWaiter != nil }
-  func holdNextRoots() { holdRoots = true }
-  func releaseRoots() {
-    rootWaiter?.resume(
-      returning: HTTPReply(
-        data: Data(
-          #"{"Items":[{"Id":"music","Name":"Invented","Type":"CollectionFolder","CollectionType":"music"}]}"#
-            .utf8), status: 200))
-    rootWaiter = nil
-  }
-  private var itemWaiter: CheckedContinuation<HTTPReply, Never>?
-  var itemWaiting: Bool { itemWaiter != nil }
-  func holdNextItems() { holdItems = true }
-  func releaseItems() {
-    let reply = HTTPReply(
-      data: Data(#"{"Items":[{"Id":"fixture-album","Type":"MusicAlbum"}]}"#.utf8), status: 200)
-    itemWaiter?.resume(returning: reply)
-    itemWaiter = nil
-  }
-  init(respond: @escaping @Sendable (URLRequest) -> HTTPReply) {
-    replies = []
-    self.respond = respond
-  }
-  init(_ objects: [(Int, [String: Any])]) {
-    replies = objects.map {
-      HTTPReply(data: try! JSONSerialization.data(withJSONObject: $0.1), status: $0.0)
-    }
-  }
-  func send(_ request: URLRequest) async throws -> HTTPReply {
-    requests.append(request)
-    if holdRoots && request.url?.lastPathComponent == "UserViews" {
-      holdRoots = false
-      return await withCheckedContinuation { rootWaiter = $0 }
-    }
-    if holdItems && request.url?.lastPathComponent == "Items" {
-      holdItems = false
-      return await withCheckedContinuation { itemWaiter = $0 }
-    }
-    if let respond { return respond(request) }
-    guard !replies.isEmpty else { throw ClientError.invalidResponse }
-    if holdLyrics && request.url?.lastPathComponent == "Lyrics" {
-      holdLyrics = false
-      lyricReply = replies.removeFirst()
-      return await withCheckedContinuation { lyricWaiter = $0 }
-    }
-    return replies.removeFirst()
-  }
-}
 private actor SparseCatalogHTTP: HTTPTransport {
   private(set) var offsets: [Int] = []
   private let emptyFirst: Bool
@@ -87,14 +22,7 @@ private actor SparseCatalogHTTP: HTTPTransport {
       fields.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, b in b })
     let object: [String: Any]
     if url.lastPathComponent == "UserViews" {
-      object = [
-        "Items": [
-          [
-            "CollectionType": "music", "Type": "CollectionFolder", "Id": "music",
-            "Name": "Invented",
-          ]
-        ]
-      ]
+      object = musicViews("Invented")
     } else if query["Limit"] == "12" {
       object = ["Items": []]
     } else {
@@ -158,6 +86,11 @@ private actor PagedCatalog: MusicCatalogServing {
     searchWaiters = [:]
     for waiter in pending { waiter.resume() }
   }
+  private(set) var genreCalls = 0
+  func homeGenres(library: String) async throws -> [HomeGenre] {
+    genreCalls += 1
+    throw ClientError.unavailable
+  }
   private(set) var artistCalls = 0
   private var artistFailure: ClientError?
   private var yearOnlyArtist = false
@@ -215,7 +148,7 @@ private actor PagedCatalog: MusicCatalogServing {
   func albumTracks(library: String, album: String) async throws -> [MusicItem] {
     detailLibraries.append(library)
     if let failure { throw failure }
-    if let albumTrackGate {
+    if let albumTrackGate, detailLibraries.count == 1 {
       for await _ in albumTrackGate { break }
     } else {
       try? await Task.sleep(for: .milliseconds(40))
@@ -256,6 +189,13 @@ private final class InvalidationCount: @unchecked Sendable {
   }
 }
 final class CatalogTests: XCTestCase {
+  @MainActor private func startedBrowser() async -> (PagedCatalog, MusicBrowser) {
+    let service = PagedCatalog()
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    return (service, browser)
+  }
+
   func testShelfRefreshRequiresACommittedPullAndIgnoresMomentum() {
     var state = ShelfPull.idle
     state.drag(.threshold)
@@ -290,13 +230,18 @@ final class CatalogTests: XCTestCase {
   }
 
   @MainActor func testOnlyTheRequestedHomeShelfRefreshesWithinItsScope() async throws {
-    let browser = MusicBrowser(service: PagedCatalog())
-    await browser.start()
+    let (api, browser) = await startedBrowser()
+    try await settle { browser.window.loaded && browser.shelves.values.filter(\.loaded).count == 2 }
     let owner = browser.scope
-    let previous = browser.homeGenres
+    let previous = await api.queries.count
+    let genres = await api.genreCalls
     let refreshed = await browser.refreshHomeShelf(.artists, scope: owner)
     XCTAssertTrue(refreshed)
-    XCTAssertEqual(browser.homeGenres.loaded, previous.loaded)
+    try await settle { !browser.homeGenres.loading && !browser.shelves.values.contains(where: \.loading) }
+    let requests = await api.queries
+    XCTAssertEqual(requests.dropFirst(previous).map(\.shelf), [.artists])
+    let genreCalls = await api.genreCalls
+    XCTAssertEqual(genreCalls, genres)
     XCTAssertEqual(browser.shelves[.artists]?.loading, false)
     browser.selectLibrary("live")
     let stale = await browser.refreshHomeShelf(.artists, scope: owner)
@@ -436,15 +381,8 @@ final class CatalogTests: XCTestCase {
       ["Id": "missing", "Type": "Audio"],
       ["Type": "Other", "Id": 8, "Name": 8, "UserData": ["PlayCount": 9]],
     ]
-    let http = CatalogHTTP([
-      (
-        200,
-        [
-          "Items": [
-            ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-          ]
-        ]
-      ),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
       (200, ["Items": rows]), (200, ["Items": rows]),
     ])
     let api = try client(http)
@@ -517,15 +455,9 @@ final class CatalogTests: XCTestCase {
   }
 
   @MainActor func testReturningToArtistReplacesItsCancelledFirstPage() async throws {
-    let http = CatalogHTTP([
-      (
-        200,
-        [
-          "Items": [
-            ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-          ]
-        ]
-      ),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
+      (200, ["Items": [["Id": "fixture-album", "Type": "MusicAlbum"]]]),
       (200, ["Items": [["Id": "returned", "Type": "Audio", "UserData": ["PlayCount": 1]]]]),
     ])
     let api = try client(http)
@@ -534,12 +466,13 @@ final class CatalogTests: XCTestCase {
       service: api, library: "music", artist: "performer",
       isCurrent: { true },
       rejected: { _ in XCTFail("A superseded request must not reject a visible page") })
-    await http.holdNextItems()
+    await http.holdNext("Items")
+    addTeardownBlock { await http.release() }
     let previous = Task { await songs.load() }
-    try await waitForDetail { await http.itemWaiting }
+    try await waitForDetail { await http.waiting }
     previous.cancel()
     await songs.load()
-    await http.releaseItems()
+    await http.release()
     await previous.value
     XCTAssertEqual(songs.highlights.map(\.id), ["returned"])
     XCTAssertTrue(songs.hasHistory)
@@ -569,15 +502,8 @@ final class CatalogTests: XCTestCase {
   }
 
   func testHomeRequestsStayRootedAndGenrePreviewDoesNotLimitItsDetail() async throws {
-    let http = CatalogHTTP([
-      (
-        200,
-        [
-          "Items": [
-            ["Id": "music", "Type": "CollectionFolder", "CollectionType": "music", "Name": "Music"]
-          ]
-        ]
-      ),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
       (
         200,
         [
@@ -639,8 +565,8 @@ final class CatalogTests: XCTestCase {
   func testGenreLibraryPagesByRawRowsWithoutFetchingCovers() async throws {
     var rows = (0..<79).map { ["Id": "g\($0)", "Type": "MusicGenre", "Name": "Genre \($0)"] }
     rows.append(rows[0])
-    let http = CatalogHTTP([
-      (200, ["Items": [["Id": "music", "Type": "CollectionFolder", "CollectionType": "music", "Name": "Music"]]]),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
       (200, ["Items": rows]),
       (200, ["Items": [["Id": "rock", "Type": "MusicGenre", "Name": "Rock"]]]),
     ])
@@ -663,8 +589,7 @@ final class CatalogTests: XCTestCase {
     }
   }
   @MainActor func testMenuSelectionCannotChangeLibraryAfterScopeRetires() async throws {
-    let browser = MusicBrowser(service: PagedCatalog())
-    await browser.start()
+    let (_, browser) = await startedBrowser()
     let first = browser.scope
     browser.selectLibrary("live", from: first)
     XCTAssertEqual(browser.libraryID, "live")
@@ -678,8 +603,7 @@ final class CatalogTests: XCTestCase {
     browser.retire()
   }
   @MainActor func testMenuSelectionRejectsMissingLibrariesAndRetiredOwners() async throws {
-    let browser = MusicBrowser(service: PagedCatalog())
-    await browser.start()
+    let (_, browser) = await startedBrowser()
     let owner = browser.scope
     browser.selectLibrary("missing", from: owner)
     XCTAssertEqual(browser.scope, owner)
@@ -925,13 +849,10 @@ final class CatalogTests: XCTestCase {
     position.prepare(measured: row, viewport: 200, owner: owner)
     XCTAssertNil(position.beginOwnedMutation(owner: owner, viewport: 250), "Fresh admission")
     XCTAssertNil(position.finish(owner: owner, viewport: 250, mutationInProgress: false))
-    for retirement in 0..<3 {
+    for successor in [owner, CatalogReflowAnchor.Owner(scope: UUID(), revision: UUID())] {
       position.prepare(measured: row, viewport: 200, owner: owner)
       let old = try XCTUnwrap(position.beginOwnedMutation(owner: owner, viewport: 200))
       position.reset()
-      let successor =
-        retirement == 0
-        ? owner : CatalogReflowAnchor.Owner(scope: UUID(), revision: UUID())
       let next = CatalogReflowAnchor.Value(id: "successor-0", fraction: 0)
       position.prepare(measured: next, viewport: 0, owner: successor)
       XCTAssertFalse(position.rebase(old, owner: successor, viewport: 250))
@@ -965,9 +886,7 @@ final class CatalogTests: XCTestCase {
   @MainActor func testHeldCellActionRejectsReuseReconfigurationQueryAndRootBeforeExtractor()
     async throws
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (_, browser) = await startedBrowser()
     try await settle { browser.resultsAreCurrent }
     func bind(_ index: Int) -> CatalogActionBinding {
       CatalogActionBinding(
@@ -986,6 +905,7 @@ final class CatalogTests: XCTestCase {
     renderer?.live = false
     heldAfterTeardown()
     XCTAssertEqual(teardownReads, 1)
+    renderer?.live = true
     renderer = nil
     XCTAssertFalse(rendered.isCurrent(in: browser), "A held action cannot keep its renderer alive")
     let a = bind(0)
@@ -1018,9 +938,7 @@ final class CatalogTests: XCTestCase {
   @MainActor func testSharedMusicPreferencesReachArtistChildrenButNeverSearchAndRetire()
     async throws
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (_, browser) = await startedBrowser()
     try await settle { browser.resultsAreCurrent }
     let child = try XCTUnwrap(browser.artistBrowser(CatalogFixtures.artist(0)))
     let sibling = try XCTUnwrap(browser.artistBrowser(CatalogFixtures.artist(1)))
@@ -1060,9 +978,7 @@ final class CatalogTests: XCTestCase {
     browser.retire()
   }
   @MainActor func testSameQueryRefreshReplacesHistoryOnlyAfterAcceptedSuccess() async throws {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     let search = try XCTUnwrap(browser.searchBrowser())
     search.selectSearchCategory(.albums)
     search.updateSearchText("refresh")
@@ -1100,9 +1016,7 @@ final class CatalogTests: XCTestCase {
     browser.retire()
   }
   @MainActor func testVisitedMetadataSurvivesForwardAndReverseWithoutCatalogRead() async throws {
-    let service = PagedCatalog()
-    let browser = MusicBrowser(service: service)
-    await browser.start()
+    let (service, browser) = await startedBrowser()
     try await settle { browser.window.loaded && !browser.window.loading }
     let first = try XCTUnwrap(browser.window.items.first?.id)
     for _ in 0..<4 {
@@ -1121,9 +1035,7 @@ final class CatalogTests: XCTestCase {
   }
   @MainActor func testStationaryBothEdgesAndReflowCannotPageButRealFlingAndReverseCan() async throws
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.resultsAreCurrent && !browser.window.loading }
     var gesture = CatalogPagingGesture()
     func edge(_ later: Bool) -> Bool {
@@ -1132,11 +1044,14 @@ final class CatalogTests: XCTestCase {
         scope: browser.scope, category: .albums, query: "", revision: browser.window.revision,
         direction: gesture.direction)
     }
-    let initial = await api.queries.count
-    for _ in 0..<20 {
-      XCTAssertFalse(edge(false))
-      XCTAssertFalse(edge(true))
+    func assertStationaryEdges(line: UInt = #line) {
+      for _ in 0..<20 {
+        XCTAssertFalse(edge(false), line: line)
+        XCTAssertFalse(edge(true), line: line)
+      }
     }
+    let initial = await api.queries.count
+    assertStationaryEdges()
     var count = await api.queries.count
     XCTAssertEqual(count, initial)
     gesture.phase(active: true)
@@ -1145,10 +1060,7 @@ final class CatalogTests: XCTestCase {
     gesture.admitted()
     try await settle { browser.window.pages[40] != nil && !browser.window.loading }
     gesture.movement(from: 9, to: 0)
-    for _ in 0..<20 {
-      XCTAssertFalse(edge(false))
-      XCTAssertFalse(edge(true))
-    }
+    assertStationaryEdges()
     gesture.movement(from: 1, to: 8)
     XCTAssertTrue(edge(true))
     gesture.admitted()
@@ -1160,10 +1072,7 @@ final class CatalogTests: XCTestCase {
     count = await api.queries.count
     gesture.phase(active: false)
     gesture.movement(from: 0, to: 20)
-    for _ in 0..<20 {
-      XCTAssertFalse(edge(false))
-      XCTAssertFalse(edge(true))
-    }
+    assertStationaryEdges()
     let stationary = await api.queries.count
     XCTAssertEqual(count, stationary)
     gesture = CatalogPagingGesture()
@@ -1183,18 +1092,11 @@ final class CatalogTests: XCTestCase {
     async throws
   {
     let first = (0..<40).map { ["Type": "MusicAlbum", "Id": "ordinary-\($0)", "Name": "Invented"] }
-    let http = CatalogHTTP { request in
+    let http = ScriptedHTTP { request in
       let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
       let object: [String: Any]
       if request.url?.lastPathComponent == "UserViews" {
-        object = [
-          "Items": [
-            [
-              "CollectionType": "music", "Type": "CollectionFolder", "Id": "music",
-              "Name": "Invented",
-            ]
-          ]
-        ]
+        object = musicViews("Invented")
       } else if query.contains(.init(name: "Limit", value: "12"))
         || query.contains(.init(name: "SortBy", value: "Random"))
         || query.contains(.init(name: "Filters", value: "IsFavorite"))
@@ -1376,21 +1278,17 @@ final class CatalogTests: XCTestCase {
   }
   @MainActor func testBrowseOptionsAreServerOwnedCategoryBoundedAndRejectLateReplies() async throws
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.resultsAreCurrent && !browser.window.loading }
     let search = try XCTUnwrap(browser.searchBrowser())
     search.updateSearchText("independent")
     try await settle { search.resultsAreCurrent && !search.window.loading }
     let oldRevision = browser.window.revision
     await api.holdSort(.artist)
+    addTeardownBlock { await api.releaseSort() }
     browser.selectOptions(CatalogBrowseOptions(sort: .artist, favoritesOnly: true))
     XCTAssertTrue(browser.window.loading)
-    for _ in 0..<100 {
-      if await api.heldOptionCount() == 1 { break }
-      await Task.yield()
-    }
+    try await waitForDetail { await api.heldOptionCount() == 1 }
     browser.selectOptions(CatalogBrowseOptions(sort: .recentlyAdded))
     try await settle { browser.resultsAreCurrent && !browser.window.loading }
     let accepted = browser.window.items
@@ -1420,15 +1318,11 @@ final class CatalogTests: XCTestCase {
     XCTAssertTrue(browser.window.items.isEmpty)
   }
   func testLibraryListingsLoadReleaseYearsWithoutRequestingDetailFields() async throws {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
+    let roots = musicViews("Music")
     let album: [String: Any] = [
       "Id": "record", "Type": "MusicAlbum", "Name": "Example", "ProductionYear": 1982,
     ]
-    let http = CatalogHTTP([
+    let http = ScriptedHTTP([
       (200, roots), (200, ["Items": [album]]), (200, ["Items": []]), (200, ["Items": []]),
       (200, ["Items": []]),
     ])
@@ -1452,17 +1346,24 @@ final class CatalogTests: XCTestCase {
     }
   }
   func testEveryBrowseSortAndFavoriteMapsToRootedServerQuery() async throws {
-    for category in MusicCategory.allCases {
-      for sort in CatalogSort.choices(for: category) {
-        let roots: [String: Any] = [
-          "Items": [
-            [
-              "CollectionType": "music", "Type": "CollectionFolder", "Id": "music",
-              "Name": "Invented",
-            ]
-          ]
-        ]
-        let http = CatalogHTTP([(200, roots), (200, ["Items": []]), (200, ["Items": []])])
+    let expected: [(MusicCategory, [(CatalogSort, String, String)])] = [
+      (.albums, [
+        (.title, "SortName", "Ascending"), (.titleDescending, "SortName", "Descending"),
+        (.artist, "Artist,SortName", "Ascending"), (.year, "ProductionYear,SortName", "Descending"),
+        (.recentlyAdded, "DateCreated,SortName", "Descending"),
+      ]),
+      (.artists, [(.title, "SortName", "Ascending"), (.titleDescending, "SortName", "Descending")]),
+      (.songs, [
+        (.title, "SortName", "Ascending"), (.titleDescending, "SortName", "Descending"),
+        (.artist, "Artist,SortName", "Ascending"), (.album, "Album,SortName", "Ascending"),
+        (.recentlyAdded, "DateCreated,SortName", "Descending"),
+      ]),
+    ]
+    XCTAssertEqual(Set(expected.map(\.0)), Set(MusicCategory.allCases))
+    for (category, sorts) in expected {
+      XCTAssertEqual(CatalogSort.choices(for: category), sorts.map(\.0))
+      for (sort, fieldName, order) in sorts {
+        let http = ScriptedHTTP([(200, ["Items": []]), (200, ["Items": []])], musicRoot: true)
         let api = try client(http)
         _ = try await api.catalog(
           CatalogQuery(
@@ -1474,8 +1375,8 @@ final class CatalogTests: XCTestCase {
         for field in [
           URLQueryItem(name: "ParentId", value: "music"),
           .init(name: "StartIndex", value: category == .artists ? "0" : "80"),
-          .init(name: "Limit", value: "40"), .init(name: "SortBy", value: sort.field),
-          .init(name: "SortOrder", value: sort.order),
+          .init(name: "Limit", value: "40"), .init(name: "SortBy", value: fieldName),
+          .init(name: "SortOrder", value: order),
           .init(
             name: category == .artists ? "IsFavorite" : "Filters",
             value: category == .artists ? "true" : "IsFavorite"),
@@ -1486,9 +1387,7 @@ final class CatalogTests: XCTestCase {
     }
   }
   @MainActor func testNearEdgePrefetchIsBoundedAndOldWindowVisibilityIsInert() async throws {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.resultsAreCurrent && !browser.window.loading }
     let owner = browser.scope
     let revision = browser.window.revision
@@ -1538,9 +1437,7 @@ final class CatalogTests: XCTestCase {
   }
   @MainActor func testAcceptedRemovalRetiresProvenanceEvenWhenBrowsingAnotherAuthorizedRoot() async
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     var observedRoots: [[String]] = []
     browser.libraryRetired = { observedRoots.append(browser.libraries.map(\.id)) }
     browser.selectLibrary("live")
@@ -1597,6 +1494,33 @@ final class CatalogTests: XCTestCase {
     let deduplicated = try await storage.recentAlbums(account: account, library: "music")
     XCTAssertEqual(deduplicated, ["A", "B"])
   }
+  @MainActor func testLibrarySwitchRejectsInFlightRecentAlbumsAndListing() async throws {
+    let (api, browser) = await startedBrowser()
+    try await settle { browser.window.loaded && browser.shelves.values.filter(\.loaded).count == 2 }
+    let owner = browser.scope
+    let album = try XCTUnwrap(browser.window.items.first)
+    await api.holdSearch("", categories: [.albums])
+    await api.holdSearch("held", categories: [.albums])
+    addTeardownBlock { await api.releaseSearches() }
+    let recent = Task { await browser.loadRecentAlbums([album.id], scope: owner) }
+    browser.searchText = "held"
+    browser.loadListing(force: true)
+    let listing = try XCTUnwrap(browser.listingTask)
+    try await waitForDetail { await api.heldCount("") == 1 }
+    try await waitForDetail { await api.heldCount("held") == 1 }
+    XCTAssertEqual(browser.recentPhase, .fetching(1))
+    browser.searchText = "accepted"
+    browser.selectLibrary("live")
+    try await settle { browser.resultsAreCurrent && !browser.window.loading }
+    await api.releaseSearches()
+    await recent.value
+    await listing.value
+    XCTAssertEqual(browser.recentPhase, .unread)
+    XCTAssertTrue(browser.recentHistory.isEmpty)
+    XCTAssertEqual(browser.window.items.count, 40)
+    XCTAssertTrue(browser.window.items.allSatisfy { $0.id.hasPrefix("liveaccepted") })
+  }
+
   @MainActor func testRecentAlbumProjectionRevalidatesOrderAndRejectsRetiredRoot() async throws {
     let api = FixtureCatalog(
       source: URL(string: "https://invented.invalid/audio")!, catalogDelay: .milliseconds(30))
@@ -1616,12 +1540,8 @@ final class CatalogTests: XCTestCase {
     XCTAssertTrue(browser.recentAlbums.isEmpty)
   }
   func testAlbumDetailsAreBoundedAndUseSingleRootedValidation() async throws {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
-    let http = CatalogHTTP([
+    let roots = musicViews("Music")
+    let http = ScriptedHTTP([
       (200, roots),
       (
         200,
@@ -1664,11 +1584,7 @@ final class CatalogTests: XCTestCase {
   }
   func testArtistDetailsRequireRootAssociationAndRejectNonMusicBeforeProtectedFields() async throws
   {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
+    let roots = musicViews("Music")
     let evidence: [String: Any] = [
       "Items": [
         [
@@ -1680,7 +1596,7 @@ final class CatalogTests: XCTestCase {
     let artist = MusicItem(
       id: "artist", title: "Invented", artist: "Invented", album: "", duration: 0, number: 0,
       kind: "MusicArtist", imageID: nil, imageTag: nil)
-    let good = CatalogHTTP([
+    let good = ScriptedHTTP([
       (200, roots), (200, evidence),
       (
         200,
@@ -1697,7 +1613,7 @@ final class CatalogTests: XCTestCase {
     XCTAssertTrue(
       URLComponents(url: requests.last!.url!, resolvingAgainstBaseURL: false)!.queryItems!.contains
       { $0.name == "UserId" && $0.value == "listener" })
-    let noAssociation = CatalogHTTP([(200, roots), (200, ["Items": []])])
+    let noAssociation = ScriptedHTTP([(200, roots), (200, ["Items": []])])
     do {
       _ = try await client(noAssociation).artistDetail(library: "music", artist: artist)
       XCTFail("unassociated artist accepted")
@@ -1705,7 +1621,7 @@ final class CatalogTests: XCTestCase {
     let deniedRequests = await noAssociation.requests
     XCTAssertEqual(
       deniedRequests.count, 2, "No identity metadata request before Music association proof")
-    let protected = CatalogHTTP([
+    let protected = ScriptedHTTP([
       (200, roots), (200, evidence),
       (
         200,
@@ -1748,9 +1664,7 @@ final class CatalogTests: XCTestCase {
   @MainActor func testArtistMetadataRetainsTransientButClearsCurrentDenialAndRejectsRetirement()
     async throws
   {
-    let api = PagedCatalog()
-    let parent = MusicBrowser(service: api)
-    await parent.start()
+    let (api, parent) = await startedBrowser()
     let artist = CatalogFixtures.artist(0)
     let browser = try XCTUnwrap(parent.artistBrowser(artist))
     await browser.loadArtistMetadata(artist)
@@ -1781,15 +1695,12 @@ final class CatalogTests: XCTestCase {
   }
   func testArtworkRetriesALostConnectionOnceAndStopsOnMissingOrCancelled() async throws {
     actor Transport: HTTPTransport {
-      let retry = AsyncStream<Void>.makeStream()
       private(set) var attempts = 0
       func send(_ request: URLRequest) throws -> HTTPReply {
         attempts += 1
         switch attempts {
         case 1: throw URLError(.networkConnectionLost)
-        case 4:
-          retry.continuation.finish()
-          throw URLError(.timedOut)
+        case 4: throw URLError(.timedOut)
         case 2: return HTTPReply(data: Data([7]), status: 200)
         default: return HTTPReply(data: Data(), status: 404)
         }
@@ -1807,7 +1718,8 @@ final class CatalogTests: XCTestCase {
     let attempts = await http.attempts
     XCTAssertEqual(attempts, 3)
     let request = Task { try await api.artwork(item: item) }
-    for await _ in http.retry.stream {}
+    defer { request.cancel() }
+    try await waitForCatalogHold(attempts: 200) { await http.attempts == 4 }
     request.cancel()
     do {
       _ = try await request.value
@@ -1817,8 +1729,53 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(total, 4)
   }
 
+  func testArtistDirectoryBoundsAlternatingFullPagesWithoutNewIDs() async throws {
+    let rows = (0..<40).map { ["Id": "artist-\($0)", "Type": "MusicArtist"] }
+    let rotated = Array(rows.dropFirst()) + [rows[0]]
+    let http = ScriptedHTTP([
+      (200, ["Items": rows]), (200, ["Items": []]),
+      (200, ["Items": rotated]), (200, ["Items": rows]),
+      (200, ["Items": rotated]), (200, ["Items": rows]),
+      (200, ["Items": [["Id": "late", "Type": "MusicArtist"]]]),
+    ], musicRoot: true)
+    let api = try client(http)
+    var query = CatalogQuery(library: "music", category: .artists)
+    let first = try await api.catalog(query)
+    XCTAssertEqual(first.count, 40)
+    query.offset = 40
+    do {
+      _ = try await api.catalog(query)
+      XCTFail("The artist cursor kept reading full pages of previously seen IDs")
+    } catch { XCTAssertEqual(error as? ClientError, .invalidResponse) }
+    let albumPages = await http.paths.filter { $0.hasSuffix("/AlbumArtists") }
+    XCTAssertEqual(albumPages.count, 5)
+  }
+
+  func testArtistDirectoryAcceptsDistinctPagesOfTiedNamesAlreadySeenInOtherStream() async throws {
+    let http = ScriptedHTTP { request in
+      let endpoint = request.url?.lastPathComponent
+      var reply = musicViews("Music")
+      if endpoint != "UserViews" {
+        let offset = Int(query(request)["StartIndex"] ?? "0") ?? 0
+        var ids = Array(0..<200)
+        if endpoint == "Artists" { ids.reverse(); ids.append(200) }
+        reply["Items"] = ids.dropFirst(offset).prefix(40).map {
+          ["Id": String(format: "%03d", $0), "Type": "MusicArtist", "SortName": $0 == 200 ? "Z" : "A"]
+        }
+      }
+      return HTTPReply(data: try! JSONSerialization.data(withJSONObject: reply), status: 200)
+    }
+    let api = try client(http)
+    var ids: [String] = []
+    for offset in stride(from: 0, through: 200, by: 40) {
+      let page = try await api.catalog(CatalogQuery(library: "music", category: .artists, offset: offset))
+      ids += page.map(\.id)
+    }
+    XCTAssertEqual(ids, (0...200).map { String(format: "%03d", $0) })
+  }
+
   func testArtistDirectoryMergesRootedAlbumAndTrackCreditsAcrossPagesAndSearch() async throws {
-    let http = CatalogHTTP { request in
+    let http = ScriptedHTTP { request in
       let url = request.url!
       let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
       func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
@@ -1859,11 +1816,6 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(search.map(\.id), expected.filter { $0.contains("Performer 00") }.reversed())
   }
   func testAppearancesKeepOnlyCreditedPerformancesAndGroupVersionsByReleaseID() async throws {
-    let roots = [
-      "Items": [
-        ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
     func track(_ id: String, _ album: String, _ artists: [String], _ albumArtists: [String])
       -> [String: Any]
     {
@@ -1881,7 +1833,7 @@ final class CatalogTests: XCTestCase {
       track("different", "three", ["guest"], ["other"]),
       track("original", "one", ["guest"], ["ensemble"]),
     ]
-    let http = CatalogHTTP([(200, roots), (200, ["Items": rows])])
+    let http = ScriptedHTTP([(200, ["Items": rows])], musicRoot: true)
     let raw = try await client(http).catalogPage(
       CatalogQuery(library: "music", category: .songs, artist: "guest", appearancesOnly: true))
     let page = ArtistAppearancePage(raw, offset: 0)
@@ -1898,7 +1850,7 @@ final class CatalogTests: XCTestCase {
   func testRootDiscriminantSkipsNonmusicProtectedGettersAndRejectsUnknownRootBeforeItems()
     async throws
   {
-    let http = CatalogHTTP([
+    let http = ScriptedHTTP([
       (
         200,
         [
@@ -1922,15 +1874,8 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(paths, ["/base/UserViews"])
   }
   func testAlbumProjectionKeepsAlbumCreditsSeparateFromGuestAndDisplayNames() async throws {
-    let http = CatalogHTTP([
-      (
-        200,
-        [
-          "Items": [
-            ["CollectionType": "music", "Type": "CollectionFolder", "Id": "music", "Name": "Music"]
-          ]
-        ]
-      ),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
       (
         200,
         [
@@ -1956,15 +1901,8 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(rows[0].artistCredits?.map(\.id), ["one", "two", "guest"])
   }
   func testTypedMusicProjectionAndCanonicalMultipleRelationships() async throws {
-    let http = CatalogHTTP([
-      (
-        200,
-        [
-          "Items": [
-            ["CollectionType": "music", "Type": "CollectionFolder", "Id": "music", "Name": "Music"]
-          ]
-        ]
-      ),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
       (
         200,
         [
@@ -1996,7 +1934,7 @@ final class CatalogTests: XCTestCase {
     ] { XCTAssertTrue(q.contains(pair)) }
   }
   func testPermissionDenialStopsBeforeAnyProtectedItemRequest() async throws {
-    let http = CatalogHTTP([(403, [:])])
+    let http = ScriptedHTTP([(403, [:])])
     let api = try client(http)
     do {
       _ = try await api.catalog(CatalogQuery(library: "music", category: .songs))
@@ -2039,12 +1977,15 @@ final class CatalogTests: XCTestCase {
     window.accept([], at: 0, query: "new")
     XCTAssertTrue(window.items.isEmpty, "A retired query releases every visited metadata block")
   }
-  @MainActor private func settle(_ predicate: () -> Bool) async throws {
+  @MainActor private func settle(
+    _ predicate: () -> Bool, file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
     for _ in 0..<150 {
       if predicate() { return }
       try await Task.sleep(for: .milliseconds(4))
     }
-    XCTFail("Catalog did not settle")
+    XCTFail("Catalog did not settle", file: file, line: line)
+    throw ClientError.unavailable
   }
   @MainActor func testAlbumTracksBecomeReadyWithoutFetchingUnusedArtwork() async throws {
     let api = PagedCatalog()
@@ -2078,9 +2019,7 @@ final class CatalogTests: XCTestCase {
   @MainActor func testRepeatedScrollAnchorDoesNotInvalidateAcceptedListingOrRequestPages()
     async throws
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.resultsAreCurrent && !browser.window.loading }
     let first = try XCTUnwrap(browser.window.items.first?.id)
     let second = try XCTUnwrap(browser.window.items.dropFirst().first?.id)
@@ -2106,9 +2045,7 @@ final class CatalogTests: XCTestCase {
   }
   @MainActor func testLatestSearchCategoryRootAndAccountRetirementRejectLateResponses() async throws
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (_, browser) = await startedBrowser()
     try await settle { browser.window.loaded }
     browser.searchText = "old"
     browser.loadListing(force: true)
@@ -2116,14 +2053,17 @@ final class CatalogTests: XCTestCase {
     browser.searchText = "new"
     browser.searchChanged()
     try await settle { browser.window.query == "new" && !browser.window.loading }
+    XCTAssertEqual(browser.window.items.count, 40)
     XCTAssertTrue(browser.window.items.allSatisfy { $0.title.hasPrefix("new") })
     browser.selectCategory(.songs)
     try await settle { browser.resultsAreCurrent && !browser.window.loading }
+    XCTAssertEqual(browser.window.items.count, 40)
     XCTAssertTrue(browser.window.items.allSatisfy { $0.kind == "Audio" })
     browser.searchText = "old"
     browser.loadListing(force: true)
     browser.selectLibrary("live")
     try await settle { browser.window.loaded }
+    XCTAssertEqual(browser.window.items.count, 40)
     XCTAssertTrue(browser.window.items.allSatisfy { $0.id.hasPrefix("live") })
     browser.retire()
     try await Task.sleep(for: .milliseconds(100))
@@ -2134,9 +2074,7 @@ final class CatalogTests: XCTestCase {
   @MainActor func testSentinelDedupBoundedCategoryWindowsDiscoverStabilityAndPermissionRetirement()
     async throws
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.window.loaded && browser.shelves.values.filter(\.loaded).count == 2 }
     let discover = browser.shelves[.discover]?.items
     for _ in 0..<4 {
@@ -2170,9 +2108,7 @@ final class CatalogTests: XCTestCase {
     XCTAssertTrue(browser.shelves.isEmpty)
   }
   @MainActor func testDetailCancellationCanRetryAndDenialRetiresAcceptedCatalog() async throws {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.window.loaded }
     let detail = try XCTUnwrap(browser.detail(CatalogFixtures.album(0)))
     let task = Task { await detail.load() }
@@ -2191,9 +2127,7 @@ final class CatalogTests: XCTestCase {
   }
   @MainActor func testSearchStartsQuietThenLoadsAllTypesFromLiveChangesWithoutSubmit() async throws
   {
-    let api = PagedCatalog()
-    let parent = MusicBrowser(service: api)
-    await parent.start()
+    let (api, parent) = await startedBrowser()
     try await settle { parent.window.loaded }
     let before = await api.queries.count
     let search = try XCTUnwrap(parent.searchBrowser())
@@ -2219,19 +2153,12 @@ final class CatalogTests: XCTestCase {
     parent.retire()
   }
   @MainActor func testMixedSearchRejectsHeldRepliesAndKeepsFilteredPagingBounded() async throws {
-    let api = PagedCatalog()
-    let parent = MusicBrowser(service: api)
-    await parent.start()
+    let (api, parent) = await startedBrowser()
     let search = try XCTUnwrap(parent.searchBrowser())
     do {
       await api.holdSearch("held")
       search.updateSearchText("held")
-      for _ in 0..<150 {
-        if await api.heldCount("held") == 3 { break }
-        try await Task.sleep(for: .milliseconds(4))
-      }
-      let held = await api.heldCount("held")
-      XCTAssertEqual(held, 3)
+      try await waitForDetail { await api.heldCount("held") == 3 }
       search.updateSearchText("new")
       XCTAssertTrue(MusicCategory.allCases.allSatisfy { search.searchWindow($0).items.isEmpty })
       try await settle {
@@ -2268,9 +2195,7 @@ final class CatalogTests: XCTestCase {
   @MainActor func testSearchRootBDetailAndRemovalReincarnationCannotUseMainAOrRetiredData()
     async throws
   {
-    let api = PagedCatalog()
-    let parent = MusicBrowser(service: api)
-    await parent.start()
+    let (api, parent) = await startedBrowser()
     let search = try XCTUnwrap(parent.searchBrowser())
     search.selectLibrary("live")
     search.updateSearchText("new")
@@ -2317,21 +2242,20 @@ final class CatalogTests: XCTestCase {
     parent.retire()
     XCTAssertTrue(fresh.searchCategories.isEmpty)
     XCTAssertNil(fresh.detail(album))
-    let calls = await api.queries.count
-    fresh.updateSearchText("retired")
-    try await Task.sleep(for: .milliseconds(20))
-    let after = await api.queries.count
-    XCTAssertEqual(calls, after)
     XCTAssertTrue(fresh.windows.isEmpty)
+    fresh.searchText = "retired"
+    fresh.loadSearch()
+    XCTAssertNil(fresh.listingTask)
+    XCTAssertTrue(fresh.windows.isEmpty)
+    let rejected = await api.queries.filter { $0.search == "retired" }
+    XCTAssertTrue(rejected.isEmpty)
     fresh.retire()
     search.retire()
   }
   @MainActor func testContextualFindUsesAcceptedChildRootAndRejectsRetiredSourceAtomically()
     async throws
   {
-    let api = PagedCatalog()
-    let parent = MusicBrowser(service: api)
-    await parent.start()
+    let (api, parent) = await startedBrowser()
     let search = try XCTUnwrap(parent.searchBrowser())
     defer {
       search.retire()
@@ -2385,15 +2309,8 @@ final class CatalogTests: XCTestCase {
     browser.retire()
   }
   func testArtistPrimaryProjectionNeverBorrowsAlbumArtAndSongFallbackRemainsAlbum() async throws {
-    let http = CatalogHTTP([
-      (
-        200,
-        [
-          "Items": [
-            ["Id": "music", "Name": "Music", "CollectionType": "music", "Type": "CollectionFolder"]
-          ]
-        ]
-      ),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
       (
         200,
         [
@@ -2433,22 +2350,37 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(songs[0].imageID, "album")
     XCTAssertEqual(songs[0].imageTag, "album-tag")
   }
+  @MainActor func testFirstMixedSearchRanksExactMatchesAfterFiltersAndLibrarySwitches() async throws {
+    let (api, parent) = await startedBrowser()
+    let filters: [[MusicCategory]] = [[], [.songs], [.songs, .albums, .artists]]
+    for selected in filters {
+      await api.exactSearchCategory(.artists)
+      let search = try XCTUnwrap(parent.searchBrowser())
+      search.searchText = "  typed  "
+      for category in selected {
+        search.selectSearchCategory(category)
+        try await settle { search.searchWindow(category).loaded }
+      }
+      if selected.isEmpty { search.loadSearch() } else { search.selectSearchCategory(nil) }
+      try await settle { search.windows.count == 3 && search.windows.values.allSatisfy(\.loaded) }
+      XCTAssertEqual(search.searchCategories, [.artists, .songs, .albums])
+      await api.exactSearchCategory(.albums)
+      search.selectLibrary("live")
+      try await settle { search.windows.count == 3 && search.windows.values.allSatisfy(\.loaded) }
+      XCTAssertEqual(search.searchCategories, [.albums, .songs, .artists])
+      search.retire()
+    }
+  }
+
   @MainActor func testMixedBatchAndSectionOrderStayStableAcrossReplyArrivalAndRefresh() async throws
   {
-    let api = PagedCatalog()
-    let parent = MusicBrowser(service: api)
-    await parent.start()
+    let (api, parent) = await startedBrowser()
     let search = try XCTUnwrap(parent.searchBrowser())
     do {
       await api.exactSearchCategory(.artists)
       await api.holdSearch("typed", categories: [.artists])
       search.updateSearchText("typed")
-      for _ in 0..<150 {
-        if await api.heldCount("typed") == 1 { break }
-        try await Task.sleep(for: .milliseconds(4))
-      }
-      let held = await api.heldCount("typed")
-      XCTAssertEqual(held, 1)
+      try await waitForDetail { await api.heldCount("typed") == 1 }
       XCTAssertTrue(
         search.windows.values.allSatisfy { !$0.loaded },
         "Faster replies cannot expose tappable content before initial ordering")
@@ -2500,10 +2432,7 @@ final class CatalogTests: XCTestCase {
       let albums = search.searchWindow(.albums).items
       await api.holdSearch("typed", categories: [.songs])
       search.loadSearch(force: true)
-      for _ in 0..<150 {
-        if await api.heldCount("typed") == 1 { break }
-        try await Task.sleep(for: .milliseconds(4))
-      }
+      try await waitForDetail { await api.heldCount("typed") == 1 }
       XCTAssertTrue(search.searchWindow(.songs).loading)
       XCTAssertEqual(search.visibleSearchCategories, visible)
       XCTAssertFalse(
@@ -2544,9 +2473,7 @@ final class CatalogTests: XCTestCase {
   }
   @MainActor func testGlobalSearchOwnsIndependentBoundedWindowsAndRetiresAtRootChange() async throws
   {
-    let api = PagedCatalog()
-    let parent = MusicBrowser(service: api)
-    await parent.start()
+    let (api, parent) = await startedBrowser()
     try await settle { parent.window.loaded }
     let accepted = parent.window.items
     let search = try XCTUnwrap(parent.searchBrowser())
@@ -2555,19 +2482,20 @@ final class CatalogTests: XCTestCase {
     try await settle { search.window.query == "new" && !search.window.loading }
     search.selectCategory(.songs)
     try await settle { search.resultsAreCurrent && !search.window.loading }
+    XCTAssertEqual(search.window.items.count, 40)
     XCTAssertTrue(search.window.items.allSatisfy { $0.kind == "Audio" })
     XCTAssertEqual(parent.window.items, accepted)
     XCTAssertEqual(parent.searchText, "")
     parent.selectLibrary("live")
     try await settle { parent.window.loaded }
-    let before = await api.queries.count
-    search.searchText = "retired"
-    search.searchChanged()
-    try await Task.sleep(for: .milliseconds(40))
-    let after = await api.queries.count
-    XCTAssertEqual(before, after)
-    search.retire()
     XCTAssertTrue(search.windows.isEmpty)
+    search.searchText = "retired"
+    search.loadSearch()
+    XCTAssertNil(search.listingTask)
+    XCTAssertTrue(search.windows.isEmpty)
+    let rejected = await api.queries.filter { $0.search == "retired" }
+    XCTAssertTrue(rejected.isEmpty)
+    search.retire()
   }
   @MainActor func testLargeCanonicalAlbumPreservesEveryStableRowAndSelectionAfterReload()
     async throws
@@ -2600,9 +2528,7 @@ final class CatalogTests: XCTestCase {
     XCTAssertNil(store.current, "Retired large-album selection must stay inert")
   }
   @MainActor func testBrowserStartAvoidsDuplicateRequestAndReturningRootRefetches() async throws {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.window.loaded }
     let accepted = browser.window.items
     await browser.start()
@@ -2624,10 +2550,9 @@ final class CatalogTests: XCTestCase {
     browser.retire()
   }
   @MainActor func testQueriedAndRetiredBrowsersOnlyPublishTheirCurrentRoot() async throws {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.window.loaded }
+    XCTAssertEqual(browser.window.items.count, 40)
     XCTAssertTrue(browser.window.items.allSatisfy { $0.id.hasPrefix("music") })
     browser.selectLibrary("live")
     try await settle { browser.window.loaded }
@@ -2639,6 +2564,7 @@ final class CatalogTests: XCTestCase {
     queried.searchChanged()
     await queried.start()
     try await settle { queried.window.loaded }
+    XCTAssertEqual(queried.window.items.count, 40)
     XCTAssertTrue(queried.window.items.allSatisfy { $0.id.hasPrefix("musicnew") })
     queried.retire()
     let owner = RenderLifetimeProbe()
@@ -2657,9 +2583,7 @@ final class CatalogTests: XCTestCase {
   @MainActor func testVisibleBoundaryOwnsReloadAndRejectsOffscreenInteriorStaleAndDuplicateEvents()
     async throws
   {
-    let api = PagedCatalog()
-    let browser = MusicBrowser(service: api)
-    await browser.start()
+    let (api, browser) = await startedBrowser()
     try await settle { browser.window.loaded && browser.shelves.values.filter(\.loaded).count == 2 }
     let scope = browser.scope
     let initial = await api.queries.count
@@ -2690,19 +2614,17 @@ final class CatalogTests: XCTestCase {
     }
     XCTAssertEqual(browser.window.firstOffset, 0)
     let first = browser.window.items.first!.id
+    let last = browser.window.items.last!.id
+    XCTAssertTrue(browser.window.hasNext)
+    func later(_ owner: UUID, _ category: MusicCategory, _ query: String) -> Bool {
+      browser.boundaryVisibilityChanged(
+        id: last, visible: true, scope: owner, category: category, query: query,
+        revision: browser.window.revision, direction: .later)
+    }
     let before = await api.queries.count
-    browser.boundaryVisibilityChanged(
-      id: first, visible: false, scope: scope, category: .albums, query: "",
-      revision: browser.window.revision, direction: .earlier)
-    browser.boundaryVisibilityChanged(
-      id: first, visible: true, scope: UUID(), category: .albums, query: "",
-      revision: browser.window.revision, direction: .earlier)
-    browser.boundaryVisibilityChanged(
-      id: first, visible: true, scope: scope, category: .songs, query: "",
-      revision: browser.window.revision, direction: .earlier)
-    browser.boundaryVisibilityChanged(
-      id: first, visible: true, scope: scope, category: .albums, query: "retired",
-      revision: browser.window.revision, direction: .earlier)
+    XCTAssertFalse(later(UUID(), .albums, ""))
+    XCTAssertFalse(later(scope, .songs, ""))
+    XCTAssertFalse(later(scope, .albums, "retired"))
     try await Task.sleep(for: .milliseconds(20))
     let rejected = await api.queries.count
     XCTAssertEqual(rejected, before)
@@ -2713,6 +2635,8 @@ final class CatalogTests: XCTestCase {
     try await settle { browser.window.firstOffset == 0 && !browser.window.loading }
     XCTAssertEqual(browser.window.anchor, first)
     XCTAssertFalse(browser.window.hasEarlier)
+    XCTAssertTrue(later(scope, .albums, ""))
+    try await settle { browser.window.pages[160] != nil && !browser.window.loading }
     browser.retire()
   }
   func testInventedLibraryTabsHaveDistinctMembershipAndSingleRoot() async throws {
@@ -2792,7 +2716,7 @@ private actor AlbumMutationCatalog: MusicCatalogServing {
   private var favoriteReplies: ControlledSleep?
   private(set) var queries: [CatalogQuery] = []
   func holdFavoriteShelves(_ replies: ControlledSleep) { favoriteReplies = replies }
-  private(set) var readWaiting = false
+  var readWaiting: Bool { heldRead != nil }
   func holdNextRead() { holdRead = true }
   func releaseRead() {
     heldRead?.resume(returning: capturedRead ?? page)
@@ -2837,7 +2761,6 @@ private actor AlbumMutationCatalog: MusicCatalogServing {
     if holdRead {
       holdRead = false
       capturedRead = page
-      readWaiting = true
       return await withCheckedContinuation { heldRead = $0 }
     }
     return page
@@ -2856,13 +2779,9 @@ extension CatalogTests {
   func testOptionalMetadataKeepsEntityDatesHonestAndOmitsUnsafeLinksWithoutLosingAlbum()
     async throws
   {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
+    let roots = musicViews("Music")
     let id = "e505f6a9-c645-444a-84c8-9fcb702a6aef"
-    let http = CatalogHTTP([
+    let http = ScriptedHTTP([
       (200, roots),
       (
         200,
@@ -2902,7 +2821,7 @@ extension CatalogTests {
       MusicDetails.self, from: Data(#"{"year":1990,"genres":[],"overview":null,"disc":1}"#.utf8))
     XCTAssertEqual(legacy.year, 1990)
     XCTAssertTrue(legacy.links.isEmpty, "Existing persisted queues remain decodable")
-    let malformed = CatalogHTTP([
+    let malformed = ScriptedHTTP([
       (200, roots),
       (
         200,
@@ -2922,13 +2841,9 @@ extension CatalogTests {
     XCTAssertNil(usable.album.favorite)
   }
   func testFavoriteWireUsesCurrentUserAndRootProofBeforePostOrDelete() async throws {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
+    let roots = musicViews("Music")
     let proof: [String: Any] = ["Items": [["Id": "fixture-album", "Type": "MusicAlbum"]]]
-    let http = CatalogHTTP([
+    let http = ScriptedHTTP([
       (200, roots), (200, proof), (200, ["IsFavorite": true]), (200, proof),
       (200, ["IsFavorite": false]),
     ])
@@ -2944,7 +2859,7 @@ extension CatalogTests {
       URLComponents(url: calls[2].url!, resolvingAgainstBaseURL: false)!.queryItems!.contains {
         $0.name == "UserId" && $0.value == "listener"
       })
-    let denied = CatalogHTTP([(200, roots), (200, ["Items": []])])
+    let denied = ScriptedHTTP([(200, roots), (200, ["Items": []])])
     do {
       _ = try await client(denied).setFavorite(library: "music", item: .fixtureAlbum, value: true)
       XCTFail("Denied root must not write")
@@ -2983,19 +2898,16 @@ extension CatalogTests {
     try await waitForDetail { await service.writes.count == 3 }
     life.live = false
     await service.releaseWrite(3, value: false)
-    for _ in 0..<10 { await Task.yield() }
+    try await waitForDetail { !content.favoritePending }
     XCTAssertNil(content.favoriteValue)
     XCTAssertEqual(content.album.favorite, true, "Retired response cannot publish protected data")
   }
   func testOriginalBitRateUsesTheScopedTrackReadWithoutAnotherRequest() async throws {
-    let roots: [String: Any] = [
-      "Items": [["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]]
-    ]
     let track: [String: Any] = [
       "Id": "song", "Type": "Audio",
       "MediaStreams": [["Type": "Video", "BitRate": 4000000], ["Type": "Audio", "BitRate": 837200]],
     ]
-    let http = CatalogHTTP([(200, roots), (200, ["Items": [track]]), (200, ["Items": [track]])])
+    let http = ScriptedHTTP([(200, ["Items": [track]]), (200, ["Items": [track]])], musicRoot: true)
     let service = try client(http)
     let browse = try await service.catalog(CatalogQuery(library: "music", category: .songs))
     XCTAssertNil(browse.first?.details?.sourceBitRate)
@@ -3013,13 +2925,83 @@ extension CatalogTests {
     XCTAssertTrue(calls[2].url?.absoluteString.contains("MediaStreams") == true)
   }
 
-  func testTrackInformationIsLazyRootedAndDoesNotClaimOutputQuality() async throws {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
+  @MainActor func testReloadClearsTrackInformationAndDiscardsRetiredUnauthorizedResponse()
+    async throws
+  {
+    let track = MusicItem.fixtureTracks[0]
+    let rows = ["Items": [["Id": track.id, "Type": "Audio"]]]
+    let info: [String: Any] = [
+      "Id": track.id, "Type": "Audio", "MediaStreams": [["Type": "Audio", "Codec": "flac"]],
     ]
-    let http = CatalogHTTP([
+    let http = ScriptedHTTP([
+      (200, rows), (200, rows), (500, [:]), (200, rows),
+      (200, rows), (200, info), (200, rows),
+      (200, rows), (401, [:]), (200, rows),
+    ], musicRoot: true)
+    let content = AlbumContent(
+      album: track, library: "music", service: try client(http), isCurrent: { true },
+      rejected: { _ in XCTFail("Retired track information rejected the current account") })
+    await content.load()
+    await content.loadTrackInformation(id: track.id)
+    XCTAssertNotNil(content.trackInformationError)
+    await content.load()
+    XCTAssertNil(content.trackInformationError)
+    await content.loadTrackInformation(id: track.id)
+    XCTAssertEqual(content.trackInformation?.codec, "FLAC")
+    await content.load()
+    XCTAssertNil(content.trackInformation)
+    await http.holdNext(track.id)
+    addTeardownBlock { await http.release() }
+    let information = Task { await content.loadTrackInformation(id: track.id) }
+    try await waitForDetail { await http.waiting }
+    XCTAssertTrue(content.trackInformationLoading)
+    await content.load()
+    XCTAssertFalse(content.trackInformationLoading)
+    await http.release()
+    await information.value
+    XCTAssertFalse(content.trackInformationLoading)
+    XCTAssertNil(content.trackInformation)
+    XCTAssertNil(content.trackInformationError)
+    XCTAssertEqual(content.tracks.map(\.id), [track.id])
+  }
+
+  @MainActor func testOnlyCurrentUnauthorizedAlbumMetadataRejectsTheAccount() async throws {
+    let track = MusicItem.fixtureTracks[0]
+    let row: [String: Any] = [
+      "Id": track.id, "Type": "Audio", "ArtistItems": [["Id": "artist", "Name": "First"]],
+    ]
+    for portrait in [true, false] {
+      let http = ScriptedHTTP([
+        (200, ["Items": [row]]), (403, [:]), (401, [:]), (401, [:]),
+      ], musicRoot: true)
+      let life = RenderLifetimeProbe()
+      var reasons: [ClientError] = []
+      let content = AlbumContent(
+        album: track, library: "music", service: try client(http), isCurrent: { life.live },
+        rejected: { reasons.append($0) })
+      func metadata() async {
+        if portrait { await content.loadArtistPortrait() }
+        else { await content.loadTrackInformation(id: track.id) }
+      }
+      await content.load()
+      await metadata()
+      XCTAssertTrue(reasons.isEmpty)
+      await metadata()
+      XCTAssertEqual(reasons, [.unauthorized])
+      await http.holdNext("Items")
+      addTeardownBlock { await http.release() }
+      let stale = Task { await metadata() }
+      try await waitForDetail { await http.waiting }
+      life.live = false
+      await http.release()
+      await stale.value
+      XCTAssertEqual(reasons, [.unauthorized])
+    }
+  }
+
+  func testTrackInformationIsLazyRootedAndDoesNotClaimOutputQuality() async throws {
+    let roots = musicViews("Music")
+    let http = ScriptedHTTP([
       (200, roots), (200, ["Items": [["Id": "track", "Type": "Audio"]]]),
       (
         200,
@@ -3053,30 +3035,28 @@ extension CatalogTests {
   @MainActor func testHeldFavoriteRootProofRejectsRetiredIntentAndPermissionRefreshBeforeWrite()
     async throws
   {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Invented", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
+    let roots = musicViews("Invented")
     for permissionRefresh in [false, true] {
-      let http = CatalogHTTP([(200, roots), (200, ["Items": []])])
+      let http = ScriptedHTTP([
+        (200, roots), (200, ["Items": [["Id": "fixture-album", "Type": "MusicAlbum"]]]),
+        (200, ["Items": []]),
+      ])
       let api = try client(http)
       _ = try await api.musicLibraries(refresh: false)
-      await http.holdNextItems()
+      await http.holdNext("Items")
+      addTeardownBlock { await http.release() }
       let life = RenderLifetimeProbe()
       let write = Task {
         try await api.setFavorite(
           library: "music", item: .fixtureAlbum, value: true, isCurrent: { life.live })
       }
-      try await waitForDetail { await http.itemWaiting }
-      let waiting = await http.itemWaiting
-      XCTAssertTrue(waiting)
+      try await waitForDetail { await http.waiting }
       if permissionRefresh {
         _ = try await api.musicLibraries(refresh: true)
       } else {
         life.live = false
       }
-      await http.releaseItems()
+      await http.release()
       do {
         _ = try await write.value
         XCTFail("Retired proof must not mutate")
@@ -3142,8 +3122,9 @@ extension CatalogTests {
     async throws
   {
     for cancel in [false, true] {
-      let http = CatalogHTTP([])
-      await http.holdNextRoots()
+      let http = ScriptedHTTP([(200, musicViews("Invented"))])
+      await http.holdNext("UserViews")
+      addTeardownBlock { await http.release() }
       let api = try client(http)
       let life = RenderLifetimeProbe()
       let write = Task {
@@ -3151,9 +3132,9 @@ extension CatalogTests {
           library: "music", item: .fixtureAlbum,
           value: true, isCurrent: { life.live })
       }
-      try await waitForDetail { await http.rootsWaiting }
+      try await waitForDetail { await http.waiting }
       if cancel { write.cancel() } else { life.live = false }
-      await http.releaseRoots()
+      await http.release()
       do {
         _ = try await write.value
         XCTFail("Retired root await must not admit proof")
@@ -3226,6 +3207,7 @@ extension CatalogTests {
     browser.selectCategory(.songs)
     try await waitForDetail { browser.resultsAreCurrent }
     XCTAssertTrue(browser.options.favoritesOnly)
+    XCTAssertFalse(browser.window.items.isEmpty)
     XCTAssertTrue(browser.window.items.allSatisfy { $0.favorite == true })
     browser.setFavoritesOnly(false)
     try await waitForDetail { browser.resultsAreCurrent }
@@ -3341,8 +3323,8 @@ extension CatalogTests {
   @MainActor func testLargeFavoritesRefreshBatchesOnlyTheLoadedSpan() async throws {
     let ids = (0..<168).map { "album-\($0)" }
     let rows = ids.map { ["Id": $0, "Type": "MusicAlbum"] }
-    let http = CatalogHTTP([
-      (200, ["Items": [["Id": "music", "Type": "CollectionFolder", "CollectionType": "music", "Name": "Music"]]]),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
       (200, ["Items": Array(rows.prefix(160))]),
       (200, ["Items": Array(rows.suffix(8))]),
     ])
@@ -3385,8 +3367,7 @@ extension CatalogTests {
     let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
     let storage = LibraryStorage()
     let account = String(repeating: "a", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
+    let access = await self.access(storage, account: account)
     for index in 0..<16 { await service.favorites.set(CatalogFixtures.album(index).id, true) }
     let browser = MusicBrowser(service: service, catalogSnapshot: access)
     await browser.start()
@@ -3485,6 +3466,43 @@ extension CatalogTests {
     XCTAssertEqual(calls.filter { $0.shelf == .discover }.count, 1)
     XCTAssertEqual(calls.filter { $0.shelf == .favorites }.count, 3, "Initial read and two refreshes")
   }
+  @MainActor func testAlbumRetryLoadsArtistPortraitAfterTransientFailure() async throws {
+    let service = PagedCatalog()
+    let content = AlbumContent(
+      album: CatalogFixtures.album(0), library: "music", service: service, isCurrent: { true })
+    await service.fail(.unavailable)
+    await service.configureArtist(.unavailable)
+    await content.loadWithArtistPortrait()
+    XCTAssertNotNil(content.error)
+    XCTAssertNil(content.artistPortrait)
+    await service.fail(nil)
+    await service.configureArtist(nil)
+    await content.loadWithArtistPortrait()
+    XCTAssertNil(content.error)
+    XCTAssertEqual(content.tracks.count, 4)
+    XCTAssertEqual(content.artistPortrait?.id, CatalogFixtures.artist(0).id)
+  }
+
+  @MainActor func testOverlappingAlbumLoadWaitsForCreditsBeforeRequestingPortrait() async throws {
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    let service = PagedCatalog(albumTrackGate: gate.stream)
+    let content = AlbumContent(
+      album: CatalogFixtures.album(0), library: "music", service: service, isCurrent: { true })
+    let first = Task { await content.loadWithArtistPortrait() }
+    try await waitForDetail { await service.detailLibraries.count == 1 }
+    await content.loadWithArtistPortrait()
+    let reads = await service.detailLibraries
+    XCTAssertEqual(reads, ["music"])
+    let earlyCalls = await service.artistCalls
+    XCTAssertEqual(earlyCalls, 0)
+    gate.continuation.finish()
+    await first.value
+    let calls = await service.artistCalls
+    XCTAssertEqual(calls, 1)
+    XCTAssertEqual(content.artistPortrait?.id, CatalogFixtures.artist(0).id)
+  }
+
   @MainActor func testAlbumArtistPortraitIsOwnOptionalEntityAndRetiresWithAlbum() async throws {
     let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
     let life = RenderLifetimeProbe()
@@ -3551,9 +3569,7 @@ extension CatalogTests {
   @MainActor func testHeldArtistMetadataLinkRejectsScopeSwitchAndRemovedRootReincarnation()
     async throws
   {
-    let service = PagedCatalog()
-    let parent = MusicBrowser(service: service)
-    await parent.start()
+    let (service, parent) = await startedBrowser()
     let child = try XCTUnwrap(parent.artistBrowser(CatalogFixtures.artist(0)))
     let owner = child.scope
     let library = child.authorizedLibrary
@@ -3630,7 +3646,11 @@ extension CatalogTests {
     XCTAssertFalse(plain.synchronized)
     XCTAssertNil(plain.lines.first?.seconds)
     XCTAssertNil(try MusicLyrics.decode(Data(#"{"Lyrics":[]}"#.utf8)))
-    XCTAssertThrowsError(try MusicLyrics.decode(Data(repeating: 32, count: 512_001)))
+    var padded = data
+    padded.append(Data(repeating: 32, count: 512_000 - padded.count))
+    XCTAssertEqual(try MusicLyrics.decode(padded), lyrics)
+    padded.append(32)
+    XCTAssertThrowsError(try MusicLyrics.decode(padded))
     let excessive: [String: Any] = ["Lyrics": Array(repeating: ["Text": "Invented"], count: 1_001)]
     XCTAssertThrowsError(try MusicLyrics.decode(JSONSerialization.data(withJSONObject: excessive)))
     XCTAssertThrowsError(
@@ -3638,12 +3658,8 @@ extension CatalogTests {
       "Unverified response shapes must not pretend to supply lyrics")
   }
   @MainActor func testLyricsAvailabilityIsTriStateAudioOnlyAndPayloadRemainsLazy() async throws {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Invented", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
-    let http = CatalogHTTP([
+    let roots = musicViews("Invented")
+    let http = ScriptedHTTP([
       (200, roots),
       (
         200,
@@ -3670,30 +3686,24 @@ extension CatalogTests {
     XCTAssertNil(try JSONDecoder().decode(MusicItem.self, from: old).hasLyrics)
   }
   @MainActor func testLyrics404IsOptionalAbsenceAndFreshUnknownAvoidsPayloadRead() async throws {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Invented", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
     var track = MusicItem.fixtureTracks[0]
     track.hasLyrics = true
-    for available in [true, false] {
-      let wire: [String: Any] = ["Id": track.id, "Type": "Audio", "HasLyrics": available]
-      let http = CatalogHTTP([(200, roots), (200, ["Items": [wire]]), (404, [:])])
+    for available in [true, false, nil] {
+      var wire: [String: Any] = ["Id": track.id, "Type": "Audio"]
+      if let available { wire["HasLyrics"] = available }
+      let http = ScriptedHTTP([(200, ["Items": [wire]]), (404, [:])], musicRoot: true)
       let value = try await client(http).lyrics(library: "music", track: track, isCurrent: { true })
       XCTAssertNil(value)
       let requests = await http.requests
-      XCTAssertEqual(requests.count, available ? 3 : 2)
-      XCTAssertEqual(requests.last?.url?.lastPathComponent, available ? "Lyrics" : "Items")
+      XCTAssertEqual(requests.count, available == true ? 3 : 2)
+      XCTAssertEqual(requests.last?.url?.lastPathComponent, available == true ? "Lyrics" : "Items")
     }
   }
   @MainActor func testLyricRetryKeepsPanelAvailableUntilJellyfinConfirmsAbsence() async throws {
     let track = MusicItem.fixtureTracks[0]
-    let roots: [String: Any] = [
-      "Items": [["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]]
-    ]
+    let roots = musicViews("Music")
     let metadata: [String: Any] = ["Items": [["Id": track.id, "Type": "Audio", "HasLyrics": true]]]
-    let http = CatalogHTTP([
+    let http = ScriptedHTTP([
       (200, roots), (200, metadata), (200, metadata), (500, [:]), (200, metadata), (404, [:]),
     ])
     let content = AlbumContent(album: track, library: "music", service: try client(http), isCurrent: { true })
@@ -3701,40 +3711,36 @@ extension CatalogTests {
     await content.loadLyrics()
     XCTAssertNotNil(content.lyricsError)
     XCTAssertTrue(content.offersLyrics)
-    await http.holdNextLyrics()
+    await http.holdNext("Lyrics")
     let retry = Task { await content.loadLyrics() }
-    defer { Task { await http.releaseLyrics() } }
-    try await waitForDetail { await http.lyricsWaiting }
+    defer { Task { await http.release() } }
+    try await waitForDetail { await http.waiting }
     XCTAssertTrue(content.lyricsLoading)
     XCTAssertTrue(content.offersLyrics)
-    await http.releaseLyrics()
+    await http.release()
     await retry.value
     XCTAssertNil(content.lyricsError)
     XCTAssertFalse(content.offersLyrics)
   }
 
   @MainActor func testHeldLyricsRejectRetiredOwnerBeforeMalformedPayloadDecode() async throws {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Invented", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
+    let roots = musicViews("Invented")
     var track = MusicItem.fixtureTracks[0]
     track.hasLyrics = true
-    let http = CatalogHTTP([
+    let http = ScriptedHTTP([
       (200, roots), (200, ["Items": [["Id": track.id, "Type": "Audio", "HasLyrics": true]]]),
       (200, ["Lyrics": "getter-trap"]),
     ])
     let life = RenderLifetimeProbe()
     let api = try client(http)
-    await http.holdNextLyrics()
+    await http.holdNext("Lyrics")
     let task = Task {
       try await api.lyrics(library: "music", track: track, isCurrent: { life.live })
     }
-    defer { Task { await http.releaseLyrics() } }
-    try await waitForDetail { await http.lyricsWaiting }
+    defer { Task { await http.release() } }
+    try await waitForDetail { await http.waiting }
     life.live = false
-    await http.releaseLyrics()
+    await http.release()
     do {
       _ = try await task.value
       XCTFail("Retired body was admitted")
@@ -3743,16 +3749,16 @@ extension CatalogTests {
     }
   }
   @MainActor func testHeldLyricsRootProofCancellationAdmitsNoItemOrPayloadRead() async throws {
-    let http = CatalogHTTP([])
+    let http = ScriptedHTTP([(200, musicViews("Invented"))])
     let api = try client(http)
     var track = MusicItem.fixtureTracks[0]
     track.hasLyrics = true
-    await http.holdNextRoots()
+    await http.holdNext("UserViews")
     let task = Task { try await api.lyrics(library: "music", track: track, isCurrent: { true }) }
-    defer { Task { await http.releaseRoots() } }
-    try await waitForDetail { await http.rootsWaiting }
+    defer { Task { await http.release() } }
+    try await waitForDetail { await http.waiting }
     task.cancel()
-    await http.releaseRoots()
+    await http.release()
     do {
       _ = try await task.value
       XCTFail("Canceled root proof continued")
@@ -3765,11 +3771,6 @@ extension CatalogTests {
 extension CatalogTests {
   @MainActor func testPlayerArtistShelfIsLazyEightUniqueAlbumsFromExactRootAndArtist() async throws
   {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Invented", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
     let trackWire: [String: Any] = [
       "Id": "track", "Type": "Audio", "AlbumId": "current", "HasLyrics": true,
       "ArtistItems": [
@@ -3782,7 +3783,7 @@ extension CatalogTests {
     ]
     albums += (0..<12).map { ["Id": "album-\($0)", "Type": "MusicAlbum"] }
     albums.append(["Type": "Book", "Id": ["getter-trap": true], "Name": ["getter-trap": true]])
-    let http = CatalogHTTP([(200, roots), (200, ["Items": [trackWire]]), (200, ["Items": albums])])
+    let http = ScriptedHTTP([(200, ["Items": [trackWire]]), (200, ["Items": albums])], musicRoot: true)
     let content = AlbumContent(
       album: MusicItem(
         id: "track", title: "Invented", artist: "Invented", album: "Invented", duration: 20,
@@ -3807,8 +3808,9 @@ extension CatalogTests {
     XCTAssertFalse(requests.contains { $0.url?.lastPathComponent == "Lyrics" })
   }
   @MainActor func testReopeningQueueLoadsArtistAlbumsWhileCancelledRequestDrains() async throws {
-    let http = CatalogHTTP([
-      (200, ["Items": [["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]]]),
+    let http = ScriptedHTTP([
+      (200, musicViews("Music")),
+      (200, ["Items": [["Id": "fixture-album", "Type": "MusicAlbum"]]]),
       (200, ["Items": [["Id": "new", "Name": "New", "Type": "MusicAlbum"]]]),
     ])
     let api = try client(http)
@@ -3816,25 +3818,23 @@ extension CatalogTests {
     var track = MusicItem.fixtureTracks[0]
     track.artistCredits = [MusicCredit(id: "artist", name: "Invented")]
     let content = AlbumContent(album: track, library: "music", service: api, isCurrent: { true })
-    await http.holdNextItems()
+    await http.holdNext("Items")
     let first = Task { await content.loadRelatedAlbums() }
-    defer { Task { await http.releaseItems() } }
-    try await waitForDetail { await http.itemWaiting }
+    defer { Task { await http.release() } }
+    try await waitForDetail { await http.waiting }
     first.cancel()
     await content.loadRelatedAlbums()
     XCTAssertEqual(content.relatedAlbums.map(\.id), ["new"])
-    await http.releaseItems()
+    await http.release()
     await first.value
     XCTAssertEqual(content.relatedAlbums.map(\.id), ["new"])
   }
 
   @MainActor func testRetiredPlayerShelfResponseCompletesWithoutPublishing() async throws {
-    let roots: [String: Any] = [
-      "Items": [
-        ["Id": "music", "Name": "Invented", "Type": "CollectionFolder", "CollectionType": "music"]
-      ]
-    ]
-    let http = CatalogHTTP([(200, roots)])
+    let roots = musicViews("Invented")
+    let http = ScriptedHTTP([
+      (200, roots), (200, ["Items": [["Id": "fixture-album", "Type": "MusicAlbum"]]]),
+    ])
     let api = try client(http)
     _ = try await api.musicLibraries(refresh: false)
     var track = MusicItem.fixtureTracks[0]
@@ -3842,13 +3842,16 @@ extension CatalogTests {
     let life = RenderLifetimeProbe()
     let content = AlbumContent(
       album: track, library: "music", service: api, isCurrent: { life.live })
-    await http.holdNextItems()
+    await http.holdNext("Items")
     let task = Task { await content.loadRelatedAlbums() }
-    defer { Task { await http.releaseItems() } }
-    try await waitForDetail { await http.itemWaiting }
+    defer { Task { await http.release() } }
+    try await waitForDetail { await http.waiting }
     life.live = false
-    await http.releaseItems()
+    await http.release()
     await task.value
+    XCTAssertTrue(content.relatedAlbums.isEmpty)
+    XCTAssertNil(content.relatedArtist)
+    life.live = true
     XCTAssertTrue(content.relatedAlbums.isEmpty)
     XCTAssertNil(content.relatedArtist)
   }

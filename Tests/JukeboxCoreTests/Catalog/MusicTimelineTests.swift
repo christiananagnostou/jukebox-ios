@@ -76,8 +76,7 @@ final class MusicTimelineTests: XCTestCase {
     let folder = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: folder)
     let account = String(repeating: "b", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
+    let access = await self.access(storage, account: account)
     let seed = (0..<MusicTimelineSeed.limit).map {
       item("saved-\($0)", artists: ["credit-\($0 % 40)"])
     }
@@ -99,7 +98,9 @@ final class MusicTimelineTests: XCTestCase {
         }, reject: { _ in false })
       XCTAssertEqual(model.items.count, MusicTimelineSeed.limit)
     }
-    XCTAssertEqual(samples.count, 20)
+    guard samples.count == 20 else {
+      return XCTFail("Expected 20 cached timeline samples, received \(samples.count)")
+    }
     print(
       "TIMELINE saved_records=\(seed.count) fresh_models=20 cached_release_index_p50_us=\(samples.sorted()[9]/1000) p95_us=\(samples.sorted()[18]/1000)"
     )
@@ -114,8 +115,7 @@ final class MusicTimelineTests: XCTestCase {
 
     let storage = LibraryStorage()
     let account = String(repeating: "c", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
+    let access = await self.access(storage, account: account)
     try await storage.saveTimelineSeed(valid, access: access, library: "music")
     for record in invalid {
       let malformed = valid + [record]
@@ -130,8 +130,7 @@ final class MusicTimelineTests: XCTestCase {
   @MainActor func testSavedSeedRequiresCurrentAccountLeaseAndAuthorizedRoot() async throws {
     let storage = LibraryStorage()
     let account = String(repeating: "a", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
+    let access = await self.access(storage, account: account)
     try await storage.saveTimelineSeed([item("one", artists: [])], access: access, library: "music")
     let saved = try await storage.savedTimelineSeed(access, library: "music")
     XCTAssertEqual(saved?.map(\.id), ["one"])
@@ -149,8 +148,7 @@ final class MusicTimelineTests: XCTestCase {
     let folder = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: folder)
     let account = String(repeating: "c", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
+    let access = await self.access(storage, account: account)
     let cache = folder.appendingPathComponent(account + ".playlists")
     func previous(_ root: String) -> URL { cache.appendingPathComponent(root + ".web") }
     func current(_ root: String) -> URL { cache.appendingPathComponent(root + ".timeline") }
@@ -164,8 +162,7 @@ final class MusicTimelineTests: XCTestCase {
     let marker = Data([1, 2, 3])
     try marker.write(to: other)
     let expired = access
-    let live = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
+    let live = await self.access(storage, account: account)
     let rejected = try await storage.savedTimelineSeed(expired, library: "open")
     XCTAssertNil(rejected)
     XCTAssertTrue(manager.fileExists(atPath: previous("open").path))

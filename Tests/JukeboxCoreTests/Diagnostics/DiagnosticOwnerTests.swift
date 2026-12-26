@@ -57,9 +57,7 @@ import XCTest
   }
 
   func testFailureCopyKeepsNativeEvidenceAfterContextRetirementAndAddsAcceptedClock() async throws {
-    let recorder = DiagnosticRecorder()
-    let context = try XCTUnwrap(
-      DiagnosticSession(sink: recorder.append).begin(.play, quality: .high))
+    let context = try XCTUnwrap(DiagnosticSession().begin(.play, quality: .high))
     let (storage, vault, driver) = memoryStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "invented")
     await store.enterFixture(service: ControlledCatalog())
@@ -121,7 +119,6 @@ import XCTest
     let retry = try XCTUnwrap(
       recorder.records.last { $0.actionKind == .retry && $0.facts.outcome == .accepted })
     XCTAssertNotEqual(retry.action, failedAction)
-    XCTAssertEqual(retry.actionKind, .retry)
     let occurrence = try XCTUnwrap(store.current?.id)
     let count = recorder.records.count
     for index in 0..<100 {
@@ -215,12 +212,11 @@ private final class DiagnosticHTTPProtocol: URLProtocol, @unchecked Sendable {
       self,
       didReceive: HTTPURLResponse(
         url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
-        headerFields: [
-          "Content-Type": "application/json",
-          "Content-Length": request.url?.query?.contains("failure=1") == true ? "12" : "3",
-        ])!,
+        headerFields: request.url?.query?.contains("failure=1") == true
+          ? ["Content-Length": "12"] : ["Content-Type": "application/json"])!,
       cacheStoragePolicy: .notAllowed)
-    client?.urlProtocol(self, didLoad: Data([1, 2, 3]))
+    client?.urlProtocol(self, didLoad: Data([1, 2]))
+    client?.urlProtocol(self, didLoad: Data([3]))
     if request.url?.query?.contains("failure=1") == true {
       DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(100)) {
         self.client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))

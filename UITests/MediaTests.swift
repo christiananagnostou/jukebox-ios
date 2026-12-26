@@ -41,7 +41,6 @@ extension JukeboxUITests {
   }
 
   @MainActor func testDismissAndRestoreMiniPlayerAcrossMedia() throws {
-    continueAfterFailure = false
     let app = launchPlaybackFixture()
     loadPausedFixtureAlbum(app)
     openCollection("Movies", app: app)
@@ -577,7 +576,6 @@ extension JukeboxUITests {
   }
 
   @MainActor func testReadingListsAndFavorites() {
-    continueAfterFailure = false
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Books", app: app)
     let coast = app.buttons["media-item-coast"].firstMatch
@@ -661,6 +659,11 @@ extension JukeboxUITests {
     pause.tap()
     XCTAssertTrue(pause.wait(for: \.label, toEqual: "Play", timeout: 6))
     XCTAssertLessThan(elapsed.label, "0:06")
+    app.buttons["book-forward"].tap()
+    XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:18", timeout: 3))
+    XCTAssertEqual(pause.label, "Play")
+    app.buttons["book-back"].tap()
+    XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:03", timeout: 3))
     app.buttons["book-back"].tap()
     XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:00", timeout: 3))
     pause.tap()
@@ -752,7 +755,6 @@ extension JukeboxUITests {
   }
 
   @MainActor func testMediaFiltersAndSortResetWithoutChangingLayout() throws {
-    continueAfterFailure = false
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Movies", app: app)
     app.tabBars.buttons["Library"].tap()

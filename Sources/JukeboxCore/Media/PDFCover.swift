@@ -8,10 +8,6 @@ extension LibraryMedia {
   }
 }
 
-extension MediaCatalogServing {
-  func pdfCover(_ item: LibraryMedia) async throws -> CGImage { throw ClientError.unavailable }
-}
-
 extension FixtureCatalog {
   func pdfCover(_ item: LibraryMedia) async throws -> CGImage {
     guard item.needsPDFCover else { throw ClientError.invalidResponse }

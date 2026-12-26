@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  private struct MovieLibraryPreview: View {
+  struct MediaLibraryPreview: View {
     @Bindable var space: MediaSpace
     @FocusState private var focused: Bool
 
@@ -12,6 +12,8 @@ import SwiftUI
             space: space, browser: space.library, page: .library, request: request,
             artwork: MediaArtwork(service: space.service), layout: $space.layout,
             anchor: $space.libraryAnchor, focused: $focused, open: { _ in })
+        } else if space.section == .books {
+          MediaPlaceholders(section: .books, page: .library, layout: .grid)
         }
       }.tint(AppColor.tint)
     }
@@ -23,7 +25,7 @@ import SwiftUI
         connection: Connection(server: ServerAddress("https://example.invalid"),
           userID: "preview", username: "Preview"),
         token: "preview", deviceID: "preview", transport: MoviePagePreview()))
-    MovieLibraryPreview(space: space).task {
+    MediaLibraryPreview(space: space).task {
       space.layout = .list
       await space.open()
     }
@@ -56,7 +58,7 @@ import SwiftUI
     @Previewable @State var space = MediaSpace(
       section: .movies, service: FixtureCatalog(
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
-    MovieLibraryPreview(space: space).task {
+    MediaLibraryPreview(space: space).task {
       await space.open()
       guard let library = space.selected else { return }
       space.configure(MediaQuery(

@@ -24,18 +24,18 @@ import SwiftUI
   private let profiling: ProfilingRun?
   #if DEBUG || CATALOG_SCALE_FIXTURE
     private let scaleInput: IndexedCatalogInput?
-    private let scaleWasFresh: Bool
     private let scaleRejected: Bool
     @State private var scaleCleanupComplete = false
   #endif
   #if DEBUG
     private let transportLaunch: TransportControlLaunch
+    private let artworkCheckID: UUID?
     private let disconnectOnTap: AsyncStream<Void>.Continuation?
   #endif
   private let engine: NativePlayer
   private let arguments: [String]
   private let profilingLaunch: ProfilingLaunch
-  private let profilingFresh: Bool
+  private let startupWasFresh: Bool
   private let storageForAcceptance: LibraryStorage
   private let vaultForAcceptance: any TokenVault
   @Environment(\.scenePhase) private var scenePhase
@@ -69,7 +69,17 @@ import SwiftUI
       let scaleAttempted = false
     #endif
     #if DEBUG
-      if case .run(let runID) = transport { AppLog.beginAcceptance(runID) }
+      let artworkFlags = args.filter { $0.hasPrefix("--artwork-check=") }
+      if !transportAttempted, !presentationAttempted, !scaleAttempted, !profileInput.isAttempted,
+        args.contains("--fixture"), !args.contains("--integration"), artworkFlags.count == 1,
+        let id = UUID(uuidString: String(artworkFlags[0].dropFirst("--artwork-check=".count)))
+      {
+        artworkCheckID = id
+        AppLog.beginAcceptance(id)
+      } else {
+        artworkCheckID = nil
+        if case .run(let runID) = transport { AppLog.beginAcceptance(runID) }
+      }
     #endif
     profilingLaunch = profileInput
     let profileID = profileInput.runID
@@ -79,7 +89,7 @@ import SwiftUI
     let integrationMode = args.contains("--integration")
     let transportMode: DiagnosticLaunchMode?
     #if DEBUG
-      if transport.isAttempted {
+      if transport.isAttempted || artworkCheckID != nil {
         if case .rejected = transport {
           transportMode = .rejected
         } else {
@@ -164,10 +174,7 @@ import SwiftUI
     #else
       let startup = configuredStartup()
     #endif
-    #if DEBUG || CATALOG_SCALE_FIXTURE
-      scaleWasFresh = startup.3
-    #endif
-    profilingFresh = startup.3
+    startupWasFresh = startup.3
     let storage = startup.0
     let deviceID = startup.1
     storageForAcceptance = storage
@@ -232,13 +239,16 @@ import SwiftUI
       longAlbum: fixtureMode && args.contains("--long-album"),
       readOnlyMix: fixtureMode && args.contains("--read-only-mix"))
     #if DEBUG
-      if case .interactive = transport, args.contains("--hold-library") || args.contains("--hold-home") {
-        var held = catalogFixture
-        held.listingGate = .init(args.contains("--hold-home") ? .home : .library)
-        fixture = held
-      } else {
-        fixture = catalogFixture
+      var configured = catalogFixture
+      if case .interactive = transport {
+        if args.contains("--hold-library") { configured.listingGate = .init(.library) }
+        if args.contains("--hold-home") { configured.listingGate = .init(.home) }
+        if args.contains("--retry-song-page") { configured.songPageRetry = .init() }
+        if args.contains("--hold-song") { configured.listingGate = .init(.song) }
+        if args.contains("--hold-album") { configured.listingGate = .init(.album) }
+        if catalogFixture.catalogFailure != nil { configured.libraryRetry = .init() }
       }
+      fixture = configured
     #else
       fixture = catalogFixture
     #endif
@@ -285,6 +295,7 @@ import SwiftUI
       if let gate = fixture.listingGate {
         screen.contentShape(Rectangle()).simultaneousGesture(
           TapGesture(count: 2).onEnded { gate.release() })
+          .environment(\.fixtureListingGate, gate)
       } else if let disconnectOnTap {
         screen.contentShape(Rectangle()).simultaneousGesture(
           TapGesture().onEnded { _ in disconnectOnTap.finish() })
@@ -308,7 +319,7 @@ import SwiftUI
       presentation.task {
         guard !started else { return }
         started = true
-        if profilingLaunch.isRejected || (profilingLaunch.runID != nil && !profilingFresh) {
+        if profilingLaunch.isRejected || (profilingLaunch.runID != nil && !startupWasFresh) {
           return
         }
         #if DEBUG
@@ -377,14 +388,14 @@ import SwiftUI
           if let scaleInput {
             if scaleInput.cleanup {
               scaleCleanupComplete = CatalogScaleAcceptance.cleanup(scaleInput)
-            } else if scaleInput.interactive && scaleWasFresh {
+            } else if scaleInput.interactive && startupWasFresh {
               await store.enterFixture(
                 service: IndexedCatalogFixture(
                   songCount: scaleInput.songCount,
                   source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))
             } else {
               await CatalogScaleAcceptance.run(
-                scaleInput, fresh: scaleWasFresh, store: store,
+                scaleInput, fresh: startupWasFresh, store: store,
                 source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
             }
             return
@@ -409,7 +420,8 @@ import SwiftUI
           return
         }
         if case .cleanup(let id) = profilingLaunch {
-          try? ProfilingRun.cleanup(id: id)
+          do { try ProfilingRun.cleanup(id: id) }
+          catch { store.showError("Couldn’t remove the profiling fixture.") }
           return
         }
         if arguments.contains("--fixture") {
@@ -420,17 +432,12 @@ import SwiftUI
             await store.enterFixture(service: fixture)
           }
           #if DEBUG
-            if let argument = arguments.first(where: { $0.hasPrefix("--profile-retirement-check=") }
-            ),
-              let runID = UUID(
-                uuidString: String(argument.dropFirst("--profile-retirement-check=".count)))
-            {
+            if case .retirement(let runID) = profilingLaunch {
               await ProfilingRun.checkRetirement(
                 store: store, native: engine, fixture: fixture, runID: runID)
             }
-            if let argument = arguments.first(where: { $0.hasPrefix("--artwork-check=") }),
-              let runID = UUID(uuidString: String(argument.dropFirst("--artwork-check=".count)))
-            {
+            if let runID = artworkCheckID {
+              defer { AppLog.endAcceptance(runID) }
               await DevelopmentAcceptance.runArtworkCheck(
                 store: store, native: engine, runID: runID)
             }

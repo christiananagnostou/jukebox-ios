@@ -4,11 +4,23 @@ import XCTest
 
 @testable import JukeboxCore
 
-@MainActor final class ConnectedPlayerTests: XCTestCase, StoreTestSupport {
-  private var link: DesktopInvitation {
+@MainActor extension StoreTestSupport {
+  var link: DesktopInvitation {
     DesktopInvitation("jukebox://pair?v=1&origin=https%3A%2F%2Fexample.test#" + String(repeating: "a", count: 64))!
   }
 
+  func pairedPhone(_ http: ScriptedHTTP) async -> (PlayerStore, DriverSpy, LinkedDesktop) {
+    let desktop = LinkedDesktop(account: "invented", vault: MemoryVault(), transport: http)
+    let (phone, driver) = memoryPlayer()
+    await phone.enterFixture(service: FixtureCatalog(source: temporaryFixtureURL()), desktop: desktop)
+    await phone.browser?.loadLibraries()
+    await desktop.restore()
+    await desktop.pair(link, catalog: phone.transferCatalog)
+    return (phone, driver, desktop)
+  }
+}
+
+@MainActor final class ConnectedPlayerTests: XCTestCase, StoreTestSupport {
   private func fields(_ data: Data?) throws -> [String: Any] {
     try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(data)) as? [String: Any])
   }
@@ -39,12 +51,7 @@ import XCTest
   private func setup(_ replies: [(Int, [String: Any])]) async throws -> (PlayerStore, DriverSpy, LinkedDesktop, ScriptedHTTP) {
     let values = [(200, ["deviceName": "Studio", "token": String(repeating: "b", count: 64)])] + replies
     let http = ScriptedHTTP(replies: try values.map { HTTPReply(data: try data($0.1), status: $0.0) })
-    let desktop = LinkedDesktop(account: "invented", vault: MemoryVault(), transport: http)
-    let (phone, driver) = memoryPlayer()
-    await phone.enterFixture(service: FixtureCatalog(source: temporaryFixtureURL()), desktop: desktop)
-    await phone.browser?.loadLibraries()
-    await desktop.restore()
-    await desktop.pair(link, catalog: phone.transferCatalog)
+    let (phone, driver, desktop) = await pairedPhone(http)
     return (phone, driver, desktop, http)
   }
 
@@ -119,8 +126,9 @@ import XCTest
     try await wait { !desktop.busy }
     let requests = await http.requests.filter { $0.url?.lastPathComponent == "command" }
     let commands = try requests.map { try fields($0.httpBody) }
-    XCTAssertEqual(commands.compactMap { $0["action"] as? String }, ["pause", "seek", "playItems", "playNext"])
-    guard commands.count == 4 else { return }
+    guard commands.count == 4 else { return XCTFail("Expected four commands, got \(commands.count)") }
+    XCTAssertEqual(try commands.map { try XCTUnwrap($0["action"] as? String) },
+      ["pause", "seek", "playItems", "playNext"])
     XCTAssertEqual(commands[1]["positionMs"] as? Int, 3250)
     XCTAssertEqual(commands[2]["itemIds"] as? [String], (0..<7790).map { tracks[$0 % 2].id })
     XCTAssertEqual(driver.starts, 1)
@@ -164,15 +172,10 @@ import XCTest
     }
     try update()
     let invalidations = Mutex(0)
-    var observe = true
+    _ = withObservationTracking { remote.queue } onChange: { invalidations.withLock { $0 += 1 } }
     for tick in 1...100 {
-      if observe {
-        _ = withObservationTracking { remote.queue } onChange: { invalidations.withLock { $0 += 1 } }
-      }
-      let before = invalidations.withLock { $0 }
       payload["positionMs"] = 2100 + tick
       try update()
-      observe = invalidations.withLock { $0 } != before
     }
     XCTAssertEqual(invalidations.withLock { $0 }, 0)
     XCTAssertGreaterThanOrEqual(remote.position, 2.2)
@@ -370,7 +373,8 @@ import XCTest
     let (phone, driver, desktop, _) = try await setup([(200, state), (200, ["output": "phone"])])
     let tracks = CatalogFixtures.tracks(CatalogFixtures.album(0))
     phone.playItems([tracks[0], tracks[1]], library: "fixture-music")
-    try await wait { phone.playing }
+    try await wait { phone.playing && driver.prepared.count == 2 }
+    let prepared = driver.prepared
     await desktop.refresh(player: phone)
     let access = try XCTUnwrap(desktop.access)
     for (action, items) in [(PlaybackAction.QueueEdit.append, [tracks[0], tracks[1]]), (.playNext, [tracks[2]])] {
@@ -378,6 +382,11 @@ import XCTest
         revision: access.revision, generation: access.generation, phoneState: phone.phoneState, action: action.rawValue,
         positionMs: nil, itemIds: items.map(\.id))
       try await phone.handlePhoneCommand(request, access: access)
+      if action == .append {
+        XCTAssertEqual(driver.prepared, prepared)
+      } else {
+        XCTAssertFalse(driver.hasPrepared(prepared[1]))
+      }
     }
     XCTAssertTrue(phone.playing)
     XCTAssertEqual(driver.starts, 1)
@@ -391,9 +400,10 @@ import XCTest
     await http.holdNext("command")
     phone.advanceOutput(forward: true)
     try await wait { await http.waiting }
+    let pending = try XCTUnwrap(desktop.work)
     await phone.logout()
     await http.release()
-    await Task.yield()
+    await pending.value
     XCTAssertNil(phone.outputEntry)
     XCTAssertNil(desktop.remote.current)
     XCTAssertNil(desktop.access)

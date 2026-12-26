@@ -15,11 +15,7 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")
     defer { app.terminate() }
-    func tap(_ identifier: String) {
-      let button = app.buttons[identifier].firstMatch
-      XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), identifier)
-      button.tap()
-    }
+    func tap(_ id: String) { tapControl(app.buttons[id].firstMatch, id) }
     openDownloadFixtureAlbum(in: app)
     tap("album-actions")
     XCTAssertTrue(app.buttons["Download album"].waitForExistence(timeout: 4))
@@ -317,7 +313,8 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPlaylistCreateAddRenameAndDelete() throws {
-    let app = launchPlaybackFixture()
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--retry-song-page")
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     app.buttons["playlist-create"].tap()
@@ -339,14 +336,18 @@ extension JukeboxUITests {
       NSPredicate(format: "identifier BEGINSWITH %@", "playlist-add-fixture")
     ).firstMatch
     XCTAssertTrue(song.waitForExistence(timeout: 6))
-    song.tap()
-    let saved = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "value == %@ AND enabled == true", "Added 1"), object: song)
-    XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 6), .completed)
-    song.tap()
-    let repeated = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "value == %@ AND enabled == true", "Added 2"), object: song)
-    XCTAssertEqual(XCTWaiter.wait(for: [repeated], timeout: 6), .completed)
+    for value in ["Added 1", "Added 2"] {
+      song.tap()
+      let saved = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value == %@ AND enabled == true", value), object: song)
+      XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 6), .completed)
+    }
+    let more = app.buttons["More songs"]
+    for _ in 0..<9 where !more.isHittable { app.swipeUp() }
+    tapControl(more)
+    tapControl(app.buttons["Retry"])
+    XCTAssertTrue(app.buttons["playlist-add-fixture-album-10-track-0"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["playlist-add-fixture-album-9-track-3"].exists)
     app.navigationBars.buttons["Back"].firstMatch.tap()
     name.tap()
     name.typeText(" two")
@@ -442,6 +443,7 @@ extension JukeboxUITests {
   private let listener: NWListener
   private var held: [NWConnection] = []
   private var released = false
+  private let tracks = Set((0..<4).map { "/fixture-track-\($0)" })
   private var requests = Set<String>()
   var port: UInt16? { listener.port?.rawValue }
 
@@ -450,15 +452,15 @@ extension JukeboxUITests {
     parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
     parameters.requiredInterfaceType = .loopback
     listener = try NWListener(using: parameters)
-    delivered.expectedFulfillmentCount = 4
+    delivered.expectedFulfillmentCount = tracks.count
     listener.stateUpdateHandler = { [weak self] state in
       if case .ready = state { Task { @MainActor in self?.listening.fulfill() } }
     }
     listener.newConnectionHandler = { [weak self] connection in
-      connection.start(queue: .main)
-      connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
-        guard let data else { connection.cancel(); return }
-        Task { @MainActor in self?.receive(connection, data: data) }
+      Task { @MainActor in
+        guard let self else { connection.cancel(); return }
+        connection.start(queue: .main)
+        self.receive(connection)
       }
     }
     listener.start(queue: .main)
@@ -475,11 +477,36 @@ extension JukeboxUITests {
     for connection in held { connection.cancel() }
   }
 
-  private func receive(_ connection: NWConnection, data: Data) {
-    let request = String(decoding: data, as: UTF8.self)
-    guard let line = request.components(separatedBy: "\r\n").first,
-      line.hasPrefix("GET /fixture-track-"), !request.lowercased().contains("authorization:"),
-      requests.insert(line).inserted
+  private func receive(_ connection: NWConnection, prefix: Data = Data()) {
+    let limit = 8192
+    connection.receive(minimumIncompleteLength: 1, maximumLength: limit - prefix.count) {
+      [weak self] data, _, complete, error in
+      Task { @MainActor in
+        guard let self else { connection.cancel(); return }
+        guard error == nil, let data, !data.isEmpty else {
+          connection.cancel()
+          XCTFail("Incomplete download request")
+          return
+        }
+        let bytes = prefix + data
+        if let end = bytes.range(of: Data("\r\n\r\n".utf8)) {
+          self.validate(connection, header: String(decoding: bytes[..<end.lowerBound], as: UTF8.self))
+        } else if complete || bytes.count >= limit {
+          connection.cancel()
+          XCTFail("Incomplete or oversized download headers")
+        } else {
+          self.receive(connection, prefix: bytes)
+        }
+      }
+    }
+  }
+
+  private func validate(_ connection: NWConnection, header: String) {
+    let lines = header.components(separatedBy: "\r\n")
+    guard let request = lines.first?.split(separator: " "), request.count == 3,
+      request[0] == "GET", request[2].hasPrefix("HTTP/1."),
+      !header.lowercased().contains("authorization:"),
+      tracks.contains(String(request[1])), requests.insert(String(request[1])).inserted
     else {
       connection.cancel()
       XCTFail("Expected one request per invented track without credentials")
@@ -531,9 +558,7 @@ extension JukeboxUITests {
     defer { app.terminate() }
     openDownloadFixtureAlbum(in: app)
     for label in ["album-actions", "Download album"] {
-      let button = app.buttons[label].firstMatch
-      XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), label)
-      button.tap()
+      tapControl(app.buttons[label].firstMatch, label)
     }
     wait(for: [origin.requested], timeout: 30)
     XCUIDevice.shared.press(.home)

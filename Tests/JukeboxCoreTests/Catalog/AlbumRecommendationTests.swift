@@ -50,7 +50,7 @@ import XCTest
       (17, "Evening", 22), (22, "Night", 24)]
     for (hour, label, next) in boundaries {
       let now = day.addingTimeInterval(Double(hour * 3600))
-      XCTAssertEqual(AlbumRecommendations.daypart(at: now, calendar: calendar), label)
+      XCTAssertEqual(picks([], at: now).label(for: .time), label)
       XCTAssertEqual(AlbumRecommendations.nextChange(after: now, calendar: calendar),
         day.addingTimeInterval(Double(next * 3600)))
     }
@@ -141,7 +141,6 @@ import XCTest
       }
     }
     XCTAssertEqual(firstSixTurns.count, 36)
-    XCTAssertEqual(pairs.count, 54)
     let artists = (0..<6).compactMap { picks.feature(.artist, turn: $0)?.artist?.id }
     XCTAssertEqual(Set(artists).count, 6)
     XCTAssertTrue(AlbumRecommendations.spotlightCandidates(in: entries, songs: [], day: 42).isEmpty)

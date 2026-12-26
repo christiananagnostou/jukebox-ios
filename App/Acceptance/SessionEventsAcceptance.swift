@@ -125,10 +125,19 @@
         guard store.queue.entries.count >= 4, let successor = store.queue.successor else {
           throw CheckFailure(step: "future-queue-edit-fixture")
         }
-        let distant = store.queue.entries.last!.id
+        var expected = store.queue.entries.map(\.id)
+        let distant = expected.removeLast()
         let beforeEdit = store.queue.position
         store.move(from: store.queue.entries.count - 1, to: 2)
+        expected.insert(distant, at: 2)
+        guard store.queue.entries.map(\.id) == expected else {
+          throw CheckFailure(step: "future-queue-move-order")
+        }
         store.remove([distant])
+        expected.remove(at: 2)
+        guard store.queue.entries.map(\.id) == expected else {
+          throw CheckFailure(step: "future-queue-removal-order")
+        }
         try await wait(.albumEnqueue) { store.playing && store.queue.position > beforeEdit + 0.2 }
         guard store.current?.id == enqueueOccurrence, native.nativePlayerIdentity == enqueueGraph,
           native.queueReadout.occurrence == enqueueOccurrence, native.hasPrepared(successor.id),
@@ -212,7 +221,12 @@
         let pausedEnqueueClock = store.queue.position
         let pausedEnqueueGraph = native.nativePlayerIdentity
         let pausedEnqueueObservers = native.itemObservationInstallations
+        let existing = store.queue.entries
         store.enqueueSelection(selection, next: false)
+        let appended = store.queue.entries.dropFirst(existing.count)
+        guard store.queue.entries.starts(with: existing), appended.map(\.track) == selection.items,
+          Set(store.queue.entries.map(\.id)).count == existing.count + selection.items.count
+        else { throw CheckFailure(step: "paused-album-enqueue-membership") }
         guard !store.playbackRequested, store.phase == .paused,
           store.current?.id == first, native.queueReadout.occurrence == first,
           store.queue.position == pausedEnqueueClock,

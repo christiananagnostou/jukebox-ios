@@ -31,6 +31,10 @@ struct ListeningHighlights: Sendable {
   let credits: [String: MusicCredit]
   let partial: Bool
 
+  func missingAlbums(in metadata: [String: MusicItem]) -> Set<String> {
+    Set((albums + rediscovered.prefix(6)).map(\.id).filter { metadata[$0] == nil })
+  }
+
   @concurrent static func trackIDs(_ entries: ListeningItems, window: ListeningWindow,
     known: [String: MusicItem]) async -> [String] {
     guard entries.items.contains(where: { $0.plays > 0 && window.contains($0.date) }) else { return [] }

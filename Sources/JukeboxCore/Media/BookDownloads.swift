@@ -18,15 +18,18 @@ import Observation
   private(set) var removing = Set<DownloadedBook.ID>()
   private var service: (any MediaCatalogServing)?
   private var libraries: Set<String>?
+  private var blocked: Set<DownloadedBook.ID>?
+  private var pendingRevocations = Set<DownloadedBook.ID>()
   private var retired = false
   private let expired: @MainActor () -> Void
   @ObservationIgnored private var worker: Task<Void, Never>?
 
   init(
     saved: [DownloadedBook], access: CatalogSnapshotAccess, service: (any MediaCatalogServing)?,
-    expired: @escaping @MainActor () -> Void = {}
+    blocked: Set<DownloadedBook.ID>? = nil, expired: @escaping @MainActor () -> Void = {}
   ) {
     self.saved = saved
+    self.blocked = blocked
     self.access = access
     self.service = service
     self.expired = expired
@@ -46,16 +49,29 @@ import Observation
     saved.removeAll()
   }
 
-  func retainLibraries(_ ids: Set<String>) {
+  func retainLibraries(_ ids: Set<String>) async throws {
     guard !retired, service != nil else { return }
     libraries = ids
-    for request in requests where !ids.contains(request.id.library) { cancel(request.item) }
-    let revoked = saved.compactMap { ids.contains($0.id.library) ? nil : $0.id }
-    guard !revoked.isEmpty else { return }
-    saved.removeAll { !ids.contains($0.id.library) }
-    Task { [access] in
-      for id in revoked { try? await access.storage.removeBook(id, access: access) }
+    for request in requests where !ids.contains(request.id.library) {
+      pendingRevocations.insert(request.id)
+      cancel(request.item)
     }
+    pendingRevocations.formUnion(saved.lazy.map(\.id).filter { !ids.contains($0.library) })
+    if let blocked { pendingRevocations.formUnion(blocked.filter { !ids.contains($0.library) }) }
+    saved.removeAll { !ids.contains($0.id.library) }
+    if !pendingRevocations.isEmpty {
+      let revoked = pendingRevocations
+      try await Task { [access] in
+        try await access.storage.revokeBooks(revoked, access: access)
+      }.value
+      pendingRevocations.subtract(revoked)
+    }
+    guard blocked != nil else { return }
+    let inventory = try await access.storage.retryDownloadInventory(access)
+    guard !retired, libraries == ids, blocked != nil, pendingRevocations.isEmpty else { return }
+    guard inventory.blockedBooks == nil else { throw DownloadError.storage }
+    saved = inventory.books.filter { ids.contains($0.id.library) }
+    blocked = nil
   }
 
   func contains(_ item: LibraryMedia) -> Bool {
@@ -81,8 +97,9 @@ import Observation
   }
 
   func canSave(_ item: LibraryMedia) -> Bool {
-    !retired && service != nil && DownloadedBook.supports(item)
+    !retired && blocked == nil && service != nil && DownloadedBook.supports(item)
       && libraries?.contains(item.libraryID ?? "") != false
+      && !pendingRevocations.contains(.init(item))
   }
 
   func phase(for item: LibraryMedia) -> Request.Phase? {

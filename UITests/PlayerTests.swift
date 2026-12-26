@@ -116,12 +116,7 @@ extension JukeboxUITests {
     player.tap()
     XCTAssertEqual(player.label, "Play")
     capture("reduce-motion-player-paused", app: app, screen: true)
-    let handle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
-    handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 450)))
-    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 3))
-    XCTAssertFalse(app.buttons["close-player"].exists)
-    XCTAssertEqual(app.staticTexts["mini-title"].label, identity)
-    XCTAssertEqual(toggle.label, "Play")
+    dismissPausedPlayer(app, title: identity)
     capture("reduce-motion-mini-return", app: app, screen: true)
   }
   @MainActor func testPlaybackPresenceStartsAndClears() throws {
@@ -195,9 +190,7 @@ extension JukeboxUITests {
 
   @MainActor func testQueueUndoAndPlaylistConfirmation() throws {
     let app = launchPlaybackFixture()
-    let album = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(album.waitForExistence(timeout: 8))
-    album.tap()
+    openQuietHours(app)
     let play = app.buttons["album-play"]
     XCTAssertTrue(play.wait(for: \.isEnabled, toEqual: true, timeout: 6))
     play.tap()
@@ -250,6 +243,12 @@ extension JukeboxUITests {
     for frame in frames {
       XCTAssertGreaterThanOrEqual(frame.height, 44)
       XCTAssertGreaterThanOrEqual(frame.width, 44)
+    }
+    for (button, expected) in [
+      (shuffle, "On"), (shuffle, "Off"), (repeatMode, "all"), (repeatMode, "one"), (repeatMode, "off"),
+    ] {
+      button.tap()
+      XCTAssertEqual(button.value as? String, expected)
     }
     let options = XCTMeasureOptions()
     options.iterationCount = 5
@@ -364,12 +363,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["close-player"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
     let title = currentPlayerTitle(app)
-    let handle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
-    handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 450)))
-    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 3))
-    XCTAssertFalse(app.buttons["close-player"].exists)
-    XCTAssertEqual(app.staticTexts["mini-title"].label, title)
-    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    dismissPausedPlayer(app, title: title)
   }
   @MainActor func testShortLandscapePlayerControlsAndReturn() throws {
     XCUIDevice.shared.orientation = .portrait
@@ -391,7 +385,6 @@ extension JukeboxUITests {
       }, evaluatedWith: stage)
     waitForExpectations(timeout: 8)
     capture("player-short-landscape-top", app: app, screen: true)
-    XCTAssertTrue(toggle.isHittable)
     let viewport = app.frame.insetBy(dx: -1, dy: -1)
     for control in [toggle, app.buttons["player-queue"], app.buttons["player-lyrics"]] {
       XCTAssertTrue(control.isHittable)
@@ -417,12 +410,7 @@ extension JukeboxUITests {
   }
   @MainActor func testNearEndScrubKeepsOccurrenceTiming() throws {
     let app = launchFixture()
-    let album = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(album.waitForExistence(timeout: 8))
-    album.tap()
-    let play = app.buttons["Play album"]
-    XCTAssertTrue(play.waitForExistence(timeout: 5))
-    play.tap()
+    playQuietHours(app)
     let mini = app.buttons["Open now playing"]
     XCTAssertTrue(mini.waitForExistence(timeout: 8))
     mini.tap()
@@ -434,33 +422,18 @@ extension JukeboxUITests {
     XCTAssertTrue(slider.isHittable)
     slider.adjust(toNormalizedSliderPosition: 0.9)
     let elapsed = app.staticTexts["player-elapsed"]
-    XCTAssertTrue(
-      NSPredicate(format: "label == %@", "0:16").evaluate(with: elapsed)
-        || XCTWaiter.wait(
-          for: [
-            XCTNSPredicateExpectation(
-              predicate: NSPredicate(format: "label == %@", "0:16"), object: elapsed)
-          ], timeout: 3) == .completed
-    )
+    XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:16", timeout: 3))
     XCTAssertEqual(toggle.label, "Play")
     toggle.tap()
     let title = app.buttons["player-open-album"]
-    XCTAssertEqual(
-      XCTWaiter.wait(
-        for: [
-          XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", "Open album for A place to return"), object: title)
-        ], timeout: 6), .completed)
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "Open album for A place to return", timeout: 6))
     XCTAssertTrue(elapsed.label.hasPrefix("0:0"))
     XCTAssertTrue(app.staticTexts["player-duration"].label.contains("0:18"))
     toggle.tap()
   }
   @MainActor func testExplicitTransportCaptureAndRootRetirement() throws {
     let app = launchFixture()
-    let accounts = app.buttons["Accounts"]
-    XCTAssertTrue(accounts.waitForExistence(timeout: 8))
-    accounts.tap()
-    app.buttons["Connection details"].tap()
+    openAccountAction("Connection details", in: app)
     let start = app.buttons["transport-start"]
     XCTAssertTrue(start.waitForExistence(timeout: 4))
     XCTAssertEqual(app.staticTexts["transport-state"].label, "State: idle")
@@ -472,8 +445,7 @@ extension JukeboxUITests {
     closeSettings(in: app)
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
-    accounts.tap()
-    app.buttons["Connection details"].tap()
+    openAccountAction("Connection details", in: app)
     XCTAssertEqual(app.staticTexts["transport-state"].label, "State: idle")
     start.tap()
     app.buttons["transport-clear"].tap()
@@ -486,9 +458,7 @@ extension JukeboxUITests {
   @MainActor func testLargeTextPlayerAndMiniPlayer() throws {
     continueAfterFailure = false
     let app = launchFixture("--large-text", "--appearance-dark", transportArgument)
-    let open = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(open.waitForExistence(timeout: 8))
-    open.tap()
+    openQuietHours(app)
     XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
     app.buttons["Play album"].tap()
     let mini = app.buttons["mini-toggle"]
@@ -536,12 +506,7 @@ extension JukeboxUITests {
 
   @MainActor func testPlayerSheetWidthAndInterruptedDrag() throws {
     let app = launchPlaybackFixture()
-    let album = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(album.waitForExistence(timeout: 8))
-    album.tap()
-    let play = app.buttons["Play album"]
-    XCTAssertTrue(play.waitForExistence(timeout: 5))
-    play.tap()
+    playQuietHours(app)
     let mini = app.buttons["mini-toggle"]
     XCTAssertTrue(mini.waitForExistence(timeout: 5))
     if mini.label == "Pause" { mini.tap() }
@@ -609,5 +574,14 @@ extension JukeboxUITests {
     XCTAssertTrue(mini.isHittable)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
+  }
+
+  @MainActor private func dismissPausedPlayer(_ app: XCUIApplication, title: String) {
+    let handle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+    handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 450)))
+    XCTAssertTrue(app.buttons["Open now playing"].waitForExistence(timeout: 3))
+    XCTAssertFalse(app.buttons["close-player"].exists)
+    XCTAssertEqual(app.staticTexts["mini-title"].label, title)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
   }
 }

@@ -14,11 +14,6 @@ import XCTest
     }
   }
 
-  private func access(_ storage: LibraryStorage, name: String = "reader") async -> CatalogSnapshotAccess {
-    let account = storageKey([name])
-    return CatalogSnapshotAccess(storage: storage, account: account, lease: await storage.lease(account: account))
-  }
-
   private func client(_ http: ScriptedHTTP) throws -> JellyfinClient {
     try JellyfinClient(
       connection: Connection(server: ServerAddress("https://fixture.test"), userID: "reader", username: "Demo"),
@@ -79,7 +74,7 @@ import XCTest
     let paths = await http.paths
     XCTAssertEqual(paths.filter { $0.hasSuffix("/Download") }.count, 2)
     XCTAssertEqual(paths.filter { $0.hasSuffix("/Images/Primary") }.count, 3)
-    let foreign = await access(storage, name: "other")
+    let foreign = await access(storage, account: storageKey(["other"]))
     let other = try await storage.cachedArtwork(photo.thumbnailKey, access: foreign)
     XCTAssertNil(other)
     try await storage.retainCatalogLibraries([], access: owner, section: .books)

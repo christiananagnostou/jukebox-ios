@@ -647,7 +647,7 @@ extension MediaSpace {
     savingBook = true
     defer { if owner == scope { savingBook = false } }
     do {
-      if list == .finished, adding || bookLists.shared?[item.id] != nil {
+      if list == .finished {
         if offlineBooks {
           try await updateLists(in: library) { $0.markOffline(item, finished: adding) }
         } else {
@@ -704,16 +704,15 @@ extension MediaSpace {
     guard let access else { return nil }
     let saved = try await access.storage.bookLists(in: library.id, access: access)
     for (id, mark) in saved.shared ?? [:] {
-      guard let kind = mark.pending else { continue }
+      guard let pending = mark.pending else { continue }
       try Task.checkCancellation()
-      let item = LibraryMedia(id: id, title: "", kind: kind, libraryID: library.id)
       let adding = saved.contains(id, in: .finished)
       do {
-        let date = try await service.setBookFinished(item, in: library, value: adding, at: mark.date ?? .now)
+        let date = try await service.setBookFinished(
+          id: id, kind: pending.kind, in: library, value: adding, at: mark.date)
         try Task.checkCancellation()
         try await updateLists(in: library) { lists in
-          guard lists.shared?[id] == mark else { return }
-          lists.mark(id, finished: adding, date: date)
+          lists.confirm(id, pending: mark, date: date)
         }
       } catch ClientError.forbidden {
         try Task.checkCancellation()

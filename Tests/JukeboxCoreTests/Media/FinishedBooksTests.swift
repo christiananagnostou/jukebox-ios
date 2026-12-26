@@ -131,35 +131,18 @@ import XCTest
     XCTAssertEqual(third.listeningPoint(for: resumed).seconds, sound.resume)
   }
 
-  func testReconciliationPreservesPrivateFinishedAndWantedWithoutUploadingThem() async throws {
-    let storage = LibraryStorage()
-    let account = String(repeating: "a", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
-    let coast = LibraryMedia(id: "coast", title: "Coast", kind: .book, libraryID: "demo")
-    let wanted = LibraryMedia(id: "fieldwork", title: "Fieldwork", kind: .book, libraryID: "demo")
-    _ = try await storage.toggleBook(coast, in: .finished, access: access)
-    _ = try await storage.toggleBook(wanted, in: .wanted, access: access)
-    await catalog.played.finish("crossings", on: earlier)
-    let space = await opened(access: access)
-    XCTAssertEqual(space.bookLists.finished, ["crossings", "coast"])
-    XCTAssertNil(space.finishedDate(for: coast))
-    XCTAssertEqual(space.bookLists.wanted, ["fieldwork"])
-    let audio = LibraryMedia(id: "crossings", title: "Crossings", kind: .audioBook, libraryID: "demo")
-    await space.toggleBook(audio, in: .wanted)
-    XCTAssertEqual(space.bookLists.finished, ["crossings", "coast"])
+  func testServerUndoRemovesCachedCompletionButKeepsWanted() async throws {
+    let book = LibraryMedia(id: "coast", title: "Coast", kind: .book, libraryID: "demo")
+    await catalog.played.finish(book.id, on: earlier)
+    let space = await opened()
+    await space.toggleBook(book, in: .wanted)
+    XCTAssertTrue(space.isFinishedBook(book))
     let other = await opened()
-    XCTAssertEqual(other.bookLists.finished, ["crossings"])
     XCTAssertTrue(other.bookLists.wanted.isEmpty)
-
-    await catalog.played.finish("coast", on: later)
+    await other.toggleBook(book, in: .finished)
     await refresh(space)
-    XCTAssertEqual(space.bookLists.finished, ["coast", "crossings"])
-    await catalog.played.set("coast", false)
-    await catalog.played.set("crossings", false)
-    await refresh(space)
-    XCTAssertEqual(space.bookLists.finished, ["coast"])
-    XCTAssertEqual(space.bookLists.wanted, ["crossings", "fieldwork"])
+    XCTAssertTrue(space.bookLists.finished.isEmpty)
+    XCTAssertEqual(space.bookLists.wanted, [book.id])
   }
 
   func testNewerPlayedFlagAloneCannotReplaceLocalListeningPosition() async throws {
@@ -321,6 +304,89 @@ import XCTest
     let saved = [coast, sound, fieldwork].map { DownloadedBook(item: $0, bytes: 10, saved: earlier) }
     let downloads = BookDownloads(saved: saved, access: access, service: nil)
     return await opened(access: access, service: OfflineBooksCatalog(downloads: downloads))
+  }
+
+  func testLegacyIDsJoinTheOfflineQueueAndSyncOnceWithoutInventingDates() async throws {
+    let access = await newAccess()
+    let data = Data(#"{"finished":["coast","sound","fieldwork"],"wanted":["coast"]}"#.utf8)
+    let old = try JSONDecoder().decode(BookLists.self, from: data)
+    _ = try await access.storage.updateBookLists(in: "demo", access: access) { $0 = old }
+    let local = await offline(access)
+    XCTAssertEqual(local.bookLists.shared?[coast.id]?.pending, .legacy)
+    let account = String(repeating: "b", count: 64)
+    let otherAccount = CatalogSnapshotAccess(
+      storage: access.storage, account: account, lease: await access.storage.lease(account: account))
+    let untouched = await opened(access: otherAccount)
+    XCTAssertTrue(untouched.bookLists.finished.isEmpty)
+    await catalog.played.finish(fieldwork.id, on: earlier)
+    await catalog.played.finish(sound.id, on: later)
+    await catalog.played.set(sound.id, false)
+    let synced = await opened(access: access)
+    XCTAssertFalse(synced.finishedFailed)
+    XCTAssertEqual(synced.bookLists.finished, [sound.id, fieldwork.id, coast.id])
+    XCTAssertEqual(synced.bookLists.wanted, [coast.id])
+    let other = await opened()
+    XCTAssertEqual(other.bookLists.finished, synced.bookLists.finished)
+    XCTAssertTrue(other.bookLists.wanted.isEmpty)
+    XCTAssertEqual(other.finishedDate(for: fieldwork), earlier)
+    XCTAssertEqual(other.finishedDate(for: sound), later)
+    XCTAssertNil(other.finishedDate(for: coast))
+    for book in [coast, sound, fieldwork] { await other.toggleBook(book, in: .finished) }
+    let restarted = await opened(access: access)
+    XCTAssertTrue(restarted.bookLists.finished.isEmpty)
+    XCTAssertEqual(restarted.bookLists.wanted, [coast.id])
+  }
+
+  func testFailedImportRetriesOnRelaunchAndDoesNotReplayAfterConfirmation() async throws {
+    let access = await newAccess()
+    _ = try await access.storage.toggleBook(coast, in: .finished, access: access)
+    let unread = page(coast.id, played: false)
+    let http = ScriptedHTTP([
+      (200, views), (200, unread), (503, [:]), (200, ["Items": []]),
+      (200, views), (200, unread), (200, ["Played": true]), (503, [:]),
+      (200, views), (200, ["Items": []]),
+    ])
+    let failed = try await opened(http, access: access)
+    XCTAssertTrue(failed.finishedFailed)
+    XCTAssertEqual(failed.bookLists.shared?[coast.id]?.pending, .legacy)
+    let confirmed = try await opened(http, access: access)
+    XCTAssertTrue(confirmed.finishedFailed)
+    XCTAssertTrue(confirmed.isFinishedBook(coast))
+    XCTAssertNil(confirmed.bookLists.shared?[coast.id]?.pending)
+    let undone = try await opened(http, access: access)
+    XCTAssertFalse(undone.finishedFailed)
+    XCTAssertFalse(undone.isFinishedBook(coast))
+    let writes = await http.requests.filter { $0.httpMethod == "POST" }
+    XCTAssertEqual(writes.count, 2)
+  }
+
+  func testUndoBeforeFirstSyncCancelsLegacyUpload() async throws {
+    let access = await newAccess()
+    _ = try await access.storage.toggleBook(coast, in: .finished, access: access)
+    let local = await offline(access)
+    await local.toggleBook(coast, in: .finished)
+    let http = ScriptedHTTP([(200, views), (200, ["Items": []])])
+    let online = try await opened(http, access: access)
+    XCTAssertTrue(online.bookLists.finished.isEmpty)
+    let methods = await http.requests.map(\.httpMethod)
+    XCTAssertEqual(methods, ["GET", "GET"])
+  }
+
+  func testUpgradeHonorsRemoteUndoAndPreservesQueuedChangesFromPreviousBuild() async throws {
+    let access = await newAccess()
+    let data = Data("""
+      {"finished":["coast","sound","fieldwork"],"wanted":[],
+       "shared":{"coast":{"wasPrivate":true},"sound":{"pending":"AudioBook"},
+                 "fieldwork":{"pending":"Book","date":100}}}
+      """.utf8)
+    let old = try JSONDecoder().decode(BookLists.self, from: data)
+    _ = try await access.storage.updateBookLists(in: "demo", access: access) { $0 = old }
+    let online = await opened(access: access)
+    XCTAssertFalse(online.finishedFailed)
+    XCTAssertFalse(online.isFinishedBook(coast))
+    let other = await opened()
+    XCTAssertEqual(other.bookLists.finished, [fieldwork.id, sound.id])
+    XCTAssertEqual(other.finishedDate(for: fieldwork), Date(timeIntervalSinceReferenceDate: 100))
   }
 
   func testReversingOfflineChangesBeforeSyncLeavesNewerRemoteChangesIntact() async {

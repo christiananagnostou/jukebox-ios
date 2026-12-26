@@ -274,6 +274,25 @@
         let afterUndo = try await phone.request(path, query: user)
         expected.Played = false
         XCTAssertEqual(try JSONDecoder().decode(History.self, from: afterUndo), expected)
+
+        let storage = LibraryStorage()
+        let account = String(repeating: "a", count: 64)
+        let access = CatalogSnapshotAccess(
+          storage: storage, account: account, lease: await storage.lease(account: account))
+        _ = try await storage.toggleBook(book, in: .finished, access: access)
+        let upgraded = MediaSpace(section: .books, service: phone, access: access)
+        await upgraded.open()
+        upgraded.select(root)
+        await upgraded.loadPlaces(access)
+        XCTAssertFalse(upgraded.finishedFailed)
+        XCTAssertEqual(upgraded.finishedDate(for: book), date)
+        let imported = try await other.request(path, query: user)
+        expected.Played = true
+        XCTAssertEqual(try JSONDecoder().decode(History.self, from: imported), expected)
+        _ = try await other.setBookFinished(book, in: root, value: false)
+        await upgraded.open(refresh: true)
+        await upgraded.loadPlaces(access)
+        XCTAssertFalse(upgraded.isFinishedBook(book))
         try await phone.setMediaMark(.favorite, item: book, in: root, value: book.favorite)
       }
     }

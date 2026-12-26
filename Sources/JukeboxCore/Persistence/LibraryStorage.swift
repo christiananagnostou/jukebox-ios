@@ -435,7 +435,9 @@ actor LibraryStorage {
   func bookLists(in library: String, access: CatalogSnapshotAccess) throws -> BookLists {
     let file = try listsFile(library, access: access)
     guard let data = try boundedData(file, maximum: 2_000_000) else { return BookLists() }
-    return try JSONDecoder().decode(BookLists.self, from: data)
+    var lists = try JSONDecoder().decode(BookLists.self, from: data)
+    lists.queueLegacyFinishes()
+    return lists
   }
 
   func toggleBook(

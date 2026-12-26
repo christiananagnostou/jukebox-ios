@@ -33,12 +33,23 @@ enum ReadingList: String, Codable, Sendable {
 struct BookLists: Codable, Equatable, Sendable {
   private(set) var wanted: [String] = []
   private(set) var finished: [String] = []
+  enum Pending: String, Codable, Sendable {
+    case book = "Book", audioBook = "AudioBook", legacy
+
+    var kind: LibraryMedia.Kind? { LibraryMedia.Kind(rawValue: rawValue) }
+  }
   struct Mark: Codable, Equatable, Sendable {
     let date: Date?
-    var pending: LibraryMedia.Kind?
-    var wasPrivate: Bool?
+    var pending: Pending?
   }
   private(set) var shared: [String: Mark]?
+
+  mutating func queueLegacyFinishes() {
+    for id in finished where shared?[id] == nil {
+      if shared == nil { shared = [:] }
+      shared?[id] = Mark(date: nil, pending: .legacy)
+    }
+  }
 
   func contains(_ id: String, in list: ReadingList) -> Bool {
     (list == .wanted ? wanted : finished).contains(id)
@@ -58,7 +69,7 @@ struct BookLists: Codable, Equatable, Sendable {
     }
   }
 
-  mutating func mark(_ id: String, finished value: Bool, date: Date?, pending: LibraryMedia.Kind? = nil) {
+  mutating func mark(_ id: String, finished value: Bool, date: Date?, pending: Pending? = nil) {
     if value { wanted.removeAll { $0 == id } }
     if shared == nil { shared = [:] }
     shared?[id] = value || pending != nil ? Mark(date: date, pending: pending) : nil
@@ -76,17 +87,18 @@ struct BookLists: Codable, Equatable, Sendable {
       mark(item.id, finished: value, date: previous?.date)
     } else {
       let date = value ? (item.kind == .book ? Date.now : item.lastPlayed) : previous?.date
-      mark(item.id, finished: value, date: date, pending: item.kind)
+      mark(item.id, finished: value, date: date, pending: item.kind == .book ? .book : .audioBook)
     }
+  }
+
+  mutating func confirm(_ id: String, pending: Mark, date: Date?) {
+    guard shared?[id] == pending else { return }
+    shared?[id] = finished.contains(id) ? Mark(date: date) : nil
   }
 
   mutating func reconcile(_ marks: [String: Mark], attempted: BookLists?) {
     var updated = marks
     var ids = Set(marks.keys)
-    for id in finished where shared?[id] == nil || shared?[id]?.wasPrivate == true {
-      ids.insert(id)
-      updated[id]?.wasPrivate = true
-    }
     for (id, mark) in shared ?? [:] where mark.pending != nil {
       let adding = finished.contains(id)
       if attempted?.shared?[id] == mark, attempted?.finished.contains(id) == adding,

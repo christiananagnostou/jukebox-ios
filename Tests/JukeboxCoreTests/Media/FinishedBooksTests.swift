@@ -259,6 +259,33 @@ import XCTest
     XCTAssertEqual(old.wanted, [coast.id])
   }
 
+  func testReaderCanResumeCancelledHomeScanWithoutAcceptingItsLateResults() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, ["Items": []]),
+      (200, views), (200, page(fieldwork.id)), (200, page(coast.id)),
+    ])
+    let space = try await opened(http)
+    await space.open(refresh: true)
+    await http.holdNext("Items")
+    let home = Task { await space.loadFinished() }
+    try await wait { await http.waiting }
+    home.cancel()
+    await space.loadFinished()
+    await http.release()
+    await home.value
+    XCTAssertEqual(space.bookLists.finished, [coast.id])
+    XCTAssertFalse(space.finishedFailed)
+  }
+
+  func testOfflineWriteFailureReportsLocalErrorAndKeepsThePreviousState() async throws {
+    let access = await newAccess()
+    let space = await offline(access)
+    try await access.storage.retire(account: access.account, erase: false)
+    await space.toggleBook(coast, in: .finished)
+    XCTAssertFalse(space.isFinishedBook(coast))
+    XCTAssertEqual(space.notice, "Couldn’t update your reading list on this device.")
+  }
+
   func testRejectedMarkLeavesWantedIntactAndAllowsRetry() async throws {
     let unread = page("coast", played: false)
     let http = ScriptedHTTP([

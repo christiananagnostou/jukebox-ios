@@ -8,7 +8,7 @@ struct MediaSortSheet: View {
   var body: some View {
     LibrarySortSheet(
       title: request.bookTab == .finished ? "Filter" : "Sort & filter",
-      identifier: "media-sort-sheet", closeID: "close-media-sheet", reset: reset
+      identifier: "media-sort-sheet", closeID: "close-media-sheet", reset: reset, resetTitle: request.resetTitle
     ) {
       Section {
         if space.section.kinds.count > 1, request.bookTab != .audio {
@@ -164,6 +164,8 @@ extension MediaQuery.Sort {
 }
 
 extension MediaQuery {
+  var resetTitle: String { bookTab == .finished ? "Reset filters" : "Reset filters and sort" }
+
   var summary: String {
     [
       bookTab == .finished ? nil : sort.title(for: library.section), favorites ? "Favorites" : nil, kind?.plural,

@@ -317,7 +317,7 @@ struct MediaResultsView: View {
   }
 
   private var filterBar: some View {
-    LibraryFilterBar(reset: reset) {
+    LibraryFilterBar(reset: reset, resetTitle: request.resetTitle) {
       if let format = request.bookFormat {
         chip(format.rawValue, "Format", "book-format-filter") { $0.bookFormat = nil }
       }
@@ -394,8 +394,7 @@ struct MediaResultsView: View {
       ContentUnavailableView {
         Label("No matches", systemImage: "line.3.horizontal.decrease")
       } actions: {
-        Button(finishedBooks ? "Reset filters" : "Reset filters and sort",
-          systemImage: "arrow.counterclockwise", action: reset)
+        Button(request.resetTitle, systemImage: "arrow.counterclockwise", action: reset)
       }
     } else if request.bookTab != .all {
       ContentUnavailableView(request.bookTab.emptyTitle, systemImage: "book",

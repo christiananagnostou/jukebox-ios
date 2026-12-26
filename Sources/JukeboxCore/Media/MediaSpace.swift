@@ -669,7 +669,7 @@ extension MediaSpace {
       guard owner == scope, !Task.isCancelled else { return }
       if error as? ClientError == .unauthorized { revoke() }
       else {
-        notice = list == .finished
+        notice = list == .finished && !offlineBooks
           ? "Couldn’t update Finished. Refresh Books and try again."
           : "Couldn’t update your reading list on this device."
       }
@@ -695,8 +695,9 @@ extension MediaSpace {
   }
 
   func finishedDate(for item: LibraryMedia) -> Date? {
-    guard isFinishedBook(item) else { return nil }
-    return bookLists.shared?[item.id]?.date
+    guard item.isBook, item.libraryID == selected?.id, let mark = bookLists.shared?[item.id],
+      mark.pending == nil || isFinishedBook(item) else { return nil }
+    return mark.date
   }
 
   private func sendPendingMarks(in library: MediaLibrary) async throws -> BookLists? {

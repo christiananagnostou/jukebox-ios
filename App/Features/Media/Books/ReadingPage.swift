@@ -1,6 +1,20 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — index entries and wrapped references") {
+    let entries = [
+      ReadingBlock(kind: .heading, text: "B", bounds: .zero),
+      ReadingBlock(kind: .listItem, text: "Beaches, 32, 52–53", bounds: .zero),
+      ReadingBlock(kind: .subentry, text: "at low tide, 63, 65–66, 68, 71, 103–104", bounds: .zero),
+      ReadingBlock(kind: .subentry, text: "dune grass, 121–123", bounds: .zero),
+      ReadingBlock(kind: .listItem, text: "Birds, 11–15, 57, 82", bounds: .zero),
+    ]
+    ReadingPage(
+      title: nil, content: ReaderPageContent(blocks: entries, illustrations: [:]),
+      preferences: ReaderPreferences(size: 23), interaction: ReaderInteraction(), toggleControls: {})
+      .background(ReaderPreferences.Theme.paper.paper)
+  }
+
   #Preview("Books — adjustable text on Paper") {
     let paragraph = ReadingBlock(
       kind: .paragraph,

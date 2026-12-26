@@ -8,7 +8,7 @@ extension JukeboxUITests {
     button.tap()
   }
 
-  @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() {
+  @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     defer { app.terminate() }
@@ -33,6 +33,11 @@ extension JukeboxUITests {
     center.tap()
     XCTAssertTrue(position.waitForNonExistence(timeout: 4))
     capture("original-quiet", app: app)
+    let quiet = try XCTUnwrap(app.screenshot().image.cgImage)
+    for y in [app.frame.minY + 32, app.frame.maxY - 42] {
+      let edge = try screenColor(quiet, screen: app.frame, xOffset: app.frame.width * 0.22, y: y)
+      XCTAssertTrue(edge.allSatisfy { $0 > 247 }, "No shading should remain outside the printed page")
+    }
     center.tap()
     XCTAssertTrue(position.waitForExistence(timeout: 4))
     app.swipeLeft()
@@ -60,6 +65,14 @@ extension JukeboxUITests {
     XCTAssertTrue(content.waitForExistence(timeout: 5))
     XCTAssertFalse(printed.exists)
     capture("book-reader-paper", app: app)
+    let paper = content.frame
+    center.tap()
+    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture("reader-paper-quiet", app: app)
+    XCTAssertEqual(content.frame.minY, paper.minY, accuracy: 1)
+    center.tap()
+    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    XCTAssertEqual(content.frame.minY, paper.minY, accuracy: 1)
     let top = content.coordinate(withNormalizedOffset: .zero)
     let firstWord = top.withOffset(CGVector(dx: 13, dy: 15))
     let endHandle = top.withOffset(CGVector(dx: 26, dy: 34))

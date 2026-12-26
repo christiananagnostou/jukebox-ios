@@ -3,22 +3,71 @@ import SwiftUI
 
 struct ReaderViewport<Content: View, Footer: View>: View {
   let hidden: Bool
-  @ViewBuilder let content: () -> Content
+  @ViewBuilder let content: (EdgeInsets) -> Content
   @ViewBuilder let footer: () -> Footer
-  @State private var pageFrame: CGRect = .zero
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var visibleFrame: CGRect = .zero
 
   var body: some View {
-    GeometryReader { proxy in
-      let hold = hidden && proxy.size.width == pageFrame.width && pageFrame.height > 0
-      VStack(spacing: 0) {
-        content()
-          .frame(height: hold ? pageFrame.height : nil)
-          .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-            if !hidden { pageFrame = frame }
+    GeometryReader { viewport in
+      let safe = viewport.frame(in: .global)
+      GeometryReader { canvas in
+        let bounds = canvas.frame(in: .global)
+        VStack(spacing: 0) {
+          GeometryReader { slot in
+            let current = slot.frame(in: .global)
+            let page = hidden && current.width == visibleFrame.width ? visibleFrame : current
+            let top = max(0, page.minY - bounds.minY)
+            let bottom = max(0, bounds.maxY - page.maxY)
+            content(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
+              .frame(width: slot.size.width, height: bounds.height)
+              .overlay(alignment: .top) { shade(.top, height: top) }
+              .overlay(alignment: .bottom) { shade(.bottom, height: bottom) }
+              .offset(y: bounds.minY - current.minY)
+              .onChange(of: current, initial: true) { _, frame in
+                if !hidden { visibleFrame = frame }
+              }
           }
-        if !hidden { footer() }
+          if !hidden { footer() }
+        }
+        .padding(.top, max(0, safe.minY - bounds.minY))
+        .padding(.bottom, max(0, bounds.maxY - safe.maxY))
       }
-      .offset(y: hold ? pageFrame.minY - proxy.frame(in: .global).minY : 0)
+      .ignoresSafeArea(.container, edges: .vertical)
+    }
+  }
+
+  private func shade(_ edge: VerticalEdge, height: CGFloat) -> some View {
+    ReaderShade(edge: edge)
+      .frame(height: height + AppSpacing.section)
+      .opacity(hidden ? 0 : 1)
+      .animation(reduced ? nil : AppMotion.feedback, value: hidden)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+  }
+}
+
+private struct ReaderShade: View {
+  let edge: VerticalEdge
+  @Environment(\.accessibilityReduceTransparency) private var solid
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    if solid {
+      AppColor.canvas.padding(edge == .top ? .bottom : .top, AppSpacing.section)
+    } else {
+      Rectangle()
+        .fill(.regularMaterial)
+        .overlay(AppColor.canvas.opacity(scheme == .dark ? 0.32 : 0.5))
+        .mask {
+          LinearGradient(stops: [
+            .init(color: .black, location: 0),
+            .init(color: .black, location: 0.55),
+            .init(color: .black.opacity(0.84), location: 0.72),
+            .init(color: .black.opacity(0.28), location: 0.9),
+            .init(color: .clear, location: 1),
+          ], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top)
+        }
     }
   }
 }

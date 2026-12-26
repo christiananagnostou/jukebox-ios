@@ -2005,6 +2005,18 @@ final class CatalogTests: XCTestCase {
     let count = await http.requests.count
     XCTAssertEqual(count, 1)
   }
+  @MainActor func testFirstOffsetTracksEarlierPagesAndResetsWithTheWindow() {
+    let window = CatalogWindow()
+    for (offset, expected) in [(80, 80), (120, 80), (40, 40), (80, 40), (0, 0)] {
+      window.accept([], at: offset, query: "", rawCount: 40)
+      XCTAssertEqual(window.firstOffset, expected)
+      XCTAssertEqual(window.hasEarlier, expected > 0)
+    }
+    window.accept([], at: 120, query: "", replacing: true)
+    XCTAssertEqual(window.firstOffset, 120)
+    window.accept([], at: 160, query: "new")
+    XCTAssertEqual(window.firstOffset, 160)
+  }
   @MainActor func testHundredThousandItemWindowForwardReverseAndStableVisibleAnchor() {
     let window = CatalogWindow()
     func page(_ offset: Int) -> [MusicItem] {

@@ -1,6 +1,16 @@
 import AVFoundation
 
 extension AVQueuePlayer {
+  @MainActor func resumeStalledItem(_ expected: AVPlayerItem, from local: AVPlayerItem) -> Bool {
+    guard currentItem === expected, local.status != .failed,
+      abs(expected.currentTime().seconds - local.currentTime().seconds) <= 0.01,
+      canInsert(local, after: expected)
+    else { return false }
+    insert(local, after: expected)
+    if currentItem === expected { remove(expected) }
+    return currentItem === local
+  }
+
   @MainActor func retainFuture(
     after current: AVPlayerItem, keeping keep: (AVPlayerItem) -> Bool,
     didRemove: (AVPlayerItem) -> Void

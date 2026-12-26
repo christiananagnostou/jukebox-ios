@@ -42,6 +42,8 @@ import UIKit
   private let systemCommands = SystemPlaybackCommands()
   private var progress = PlaybackProgressDeadline()
   private var watchdog: Task<Void, Never>?
+  private var streamCopy: (item: ObjectIdentifier, file: URL)?
+  private var recovery: Task<Void, Never>?
   private struct PreparedPresentation {
     let entry: QueueEntry
     let authority: PlaybackAuthority
@@ -496,23 +498,25 @@ import UIKit
       _ = try appendItem(ready)
       return
     }
-    guard let predecessor = player.currentItem, let tailFiles else { return }
+    guard let item = player.currentItem, let predecessor = entries[ObjectIdentifier(item)]?.entry.id,
+      let tailFiles
+    else { return }
     let request = revision
+    @MainActor func stillCurrent() -> Bool {
+      guard revision == request, let item = player.currentItem else { return false }
+      return entries[ObjectIdentifier(item)]?.entry.id == predecessor && isCurrent()
+    }
     let asset: AVURLAsset
     do {
       guard
         let completed = try await tailFiles.prepareQueued(
           ready.source,
-          isCurrent: {
-            isCurrent() && self.revision == request && self.player.currentItem === predecessor
-          })
+          isCurrent: { stillCurrent() })
       else { return }
       asset = completed
     } catch {
       try Task.checkCancellation()
-      guard isCurrent(), revision == request, player.currentItem === predecessor else {
-        throw CancellationError()
-      }
+      guard stillCurrent() else { throw CancellationError() }
       ready.diagnostic?.event(.network) {
         .failure(ConnectionStepError(step: .playbackSource, error: error), stage: .source)
       }
@@ -523,26 +527,26 @@ import UIKit
       if !entries.values.contains(where: { $0.source.url == file }) { tailFiles.remove(file) }
     }
     try Task.checkCancellation()
-    guard isCurrent(), revision == request, player.currentItem === predecessor else {
-      throw CancellationError()
-    }
-    let local = MediaSource(
-      url: file, quality: ready.source.quality, preferPreciseTiming: true,
-      serverDuration: ready.source.serverDuration)
+    guard stillCurrent() else { throw CancellationError() }
     _ = try appendItem(
-      PreparedEntry(
-        entry: ready.entry, source: local, authority: ready.authority, artwork: ready.artwork,
-        diagnostic: ready.diagnostic), prepared: (AVPlayerItem(asset: asset), file))
+      ready.usingLocalTranscode(file), prepared: (AVPlayerItem(asset: asset), file))
   }
   private func makeItem(_ ready: PreparedEntry) throws -> (item: AVPlayerItem, url: URL) {
-    try Self.makeItem(ready.source, bridge: mediaBridge, diagnostic: ready.diagnostic)
+    let file = try? tailFiles?.reserveStreamCopy(for: ready.source)
+    let result = try Self.makeItem(
+      ready.source, bridge: mediaBridge, diagnostic: ready.diagnostic, recoveryFile: file)
+    if let file { streamCopy = (ObjectIdentifier(result.item), file) }
+    return result
   }
-  static func makeItem(_ source: MediaSource, bridge: MediaHTTPBridge?, diagnostic: DiagnosticContext?) throws
+  static func makeItem(
+    _ source: MediaSource, bridge: MediaHTTPBridge?, diagnostic: DiagnosticContext?,
+    recoveryFile: URL? = nil
+  ) throws
     -> (item: AVPlayerItem, url: URL) {
     let url: URL
     if source.usesBridge {
       guard let bridge else { throw ClientError.unavailable }
-      url = try bridge.register(source, diagnostic: diagnostic)
+      url = try bridge.register(source, diagnostic: diagnostic, recoveryFile: recoveryFile)
     } else {
       url = source.url
     }
@@ -811,6 +815,7 @@ import UIKit
     for ready in entries.values { ready.diagnostic?.retire(.sourceRetired) }
     transport = .idle
     watchdog?.cancel()
+    retireStreamCopy()
     seekRequest = UUID()
     observedItem = nil
     endedItem = nil
@@ -914,14 +919,55 @@ import UIKit
       while !Task.isCancelled {
         do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
         guard let self, self.intent else { return }
+        let now = ProcessInfo.processInfo.systemUptime
         if self.progress.expired(
-          at: ProcessInfo.processInfo.systemUptime,
+          at: now,
           position: self.absoluteClock(player.currentItem),
           ready: self.player.currentItem?.status == .readyToPlay
         ) {
           self.failPlayback()
           return
         }
+        self.recoverCompletedStream(at: now)
+      }
+    }
+  }
+  private func retireStreamCopy() {
+    recovery?.cancel()
+    recovery = nil
+    streamCopy = nil
+  }
+  private func isStalled(_ item: AVPlayerItem) -> Bool {
+    guard case .active(requested: true) = transport, sessionState.isActive else { return false }
+    return player.currentItem === item && player.status == .readyToPlay && item.status == .readyToPlay
+      && player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+      && player.reasonForWaitingToPlay == .toMinimizeStalls
+      && item.isPlaybackBufferEmpty && !item.isPlaybackLikelyToKeepUp
+  }
+  private func recoverCompletedStream(at now: Double) {
+    guard recovery == nil, let streamCopy, let item = player.currentItem,
+      streamCopy.item == ObjectIdentifier(item), isStalled(item),
+      let position = progress.stalledCheckpoint(
+        at: now, position: absoluteClock(item), lastReported: lastClock),
+      let ready = entries[streamCopy.item], let url = bridgeURLs[streamCopy.item],
+      let completed = mediaBridge?.takeCompletedTranscode(for: url), completed.file == streamCopy.file
+    else { return }
+    let request = revision
+    recovery = Task { [weak self, weak item] in
+      guard let local = try? await completed.resumeItem(at: position, source: ready.source),
+        let self, let item, self.revision == request, self.isStalled(item),
+        self.player.resumeStalledItem(item, from: local)
+      else { return }
+      self.recovery = nil
+      self.entries.removeValue(forKey: streamCopy.item)
+      do {
+        _ = try self.appendItem(
+          ready.usingLocalTranscode(completed.file), prepared: (local, completed.file))
+        self.changedItem()
+        guard self.revision == request, self.player.currentItem === local, self.intent else { return }
+        self.player.play()
+      } catch {
+        if self.revision == request { self.failPlayback(retainPosition: true, error: error) }
       }
     }
   }
@@ -1042,7 +1088,10 @@ import UIKit
         publish()
         return
       }
-      if !preparingStart { tailFiles?.clear() }
+      if !preparingStart {
+        retireStreamCopy()
+        tailFiles?.clear()
+      }
       clearArtwork()
       MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
       if intent, let previous = retainedFailureItem,
@@ -1071,7 +1120,13 @@ import UIKit
     }
     entries = entries.filter { alive.contains($0.key) }
     sourceOrdinals = sourceOrdinals.filter { alive.contains($0.key) }
-    tailFiles?.retire(keeping: Set(entries.values.map { $0.source.url }))
+    var liveFiles = Set(entries.values.map { $0.source.url })
+    if let streamCopy, streamCopy.item == ObjectIdentifier(item) {
+      liveFiles.insert(streamCopy.file)
+    } else {
+      retireStreamCopy()
+    }
+    tailFiles?.retire(keeping: liveFiles)
     if lastID != ready.entry.id {
       seekRequest = UUID()
       if seeking { transport = .active(requested: intent) }

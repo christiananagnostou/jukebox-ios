@@ -36,6 +36,29 @@ class CoreRunnerTests(unittest.TestCase):
                 main()
                 self.assertCountEqual(expected, [name for job in execute.call_args_list for name in job.args[2]])
 
+    def test_repeat_builds_once_and_runs_every_selected_batch_each_time(self):
+        with patch("sys.argv", ["core", "--jobs", "1", "--repeat", "3"]), patch("builtins.print"), \
+                patch("tools.core.core_bundle"), patch("tools.core.run") as run, \
+                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            main()
+            build.assert_called_once()
+            self.assertEqual([job.args[2] for job in run.call_args_list], [[self.one], [self.clock]] * 3)
+
+    def test_a_failed_repeat_stops_before_the_next_iteration(self):
+        with patch("sys.argv", ["core", "ModelTests", "--repeat", "3"]), patch("builtins.print"), \
+                patch("tools.core.core_bundle"), patch("tools.core.run", side_effect=[None, ValueError]) as run, \
+                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}"):
+            with self.assertRaises(ValueError):
+                main()
+            self.assertEqual([job.args[2] for job in run.call_args_list], [[self.one]] * 2)
+
+    def test_invalid_repeat_stops_before_discovery(self):
+        for count in ("0", "-1"):
+            with patch("sys.argv", ["core", "--repeat", count]), patch("sys.stderr"), \
+                    patch("subprocess.check_output") as build, self.assertRaises(SystemExit):
+                main()
+            build.assert_not_called()
+
     def test_quick_cannot_silently_drop_an_explicit_test(self):
         with patch("sys.argv", ["core", "--quick", "StoreTests"]), patch("sys.stderr"), \
                 self.assertRaises(SystemExit):

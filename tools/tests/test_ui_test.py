@@ -8,7 +8,7 @@ from uuid import uuid4
 from tools.ui_test import (
     CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, main, selected_tests, verify, xcode,
 )
-from tools.ui_ci import FOCUSED, changes, groups, plan
+from tools.ui_ci import FOCUSED, changes, groups, plan, pr_checks
 from tools.project import check_inputs, sources
 
 
@@ -74,8 +74,34 @@ class NativeWorkflowTests(unittest.TestCase):
         self.assertGreaterEqual(len(set(extra) - set(selected_tests(CI_SUITES))), 7)
         self.assertFalse(set(extra) & SPECIAL)
 
-    def test_draft_and_tooling_only_build_both_targets_and_manual_runs_validate_names(self):
-        self.assertEqual(groups({"pull_request": {"draft": True}}), [])
+    def test_draft_previews_the_same_plan_as_ready_before_workflow_defers_the_mac(self):
+        with patch("tools.ui_ci.changes", return_value=["UITests/BookReaderTests.swift"]):
+            self.assertEqual(groups({"pull_request": {"draft": True}}), ["media"])
+            self.assertEqual(groups(self.ready), ["media"])
+
+    def test_reader_changes_keep_media_checks_and_require_a_verified_build_bump(self):
+        reader = ["App/Features/Media/Books/BookReader.swift", "Sources/JukeboxCore/Media/PDFIndex.swift",
+                  "Tests/JukeboxCoreTests/Media/PDFReadingTextTests.swift", "UITests/BookReaderTests.swift",
+                  "UITests/BookFormatTests.swift", "README.md", "App/Info.plist"]
+        old = b"<key>CFBundleVersion</key>\n  <string>152</string>"
+        bump = old.replace(b"152", b"153")
+        with patch("tools.ui_ci.changes", return_value=reader), \
+                patch("subprocess.check_output", return_value=old) as show, \
+                patch.object(Path, "read_bytes", return_value=bump) as read:
+            self.assertEqual(groups(self.ready), ["media"])
+            self.assertEqual(show.call_args.args[0][-1], "HEAD^1:App/Info.plist")
+            for extra in ("App/DesignSystem/FeaturePager.swift", "Tests/JukeboxCoreTests/Fixtures/media",
+                          "UITests/HomeTests.swift", "tools/prepare.py", "Tests/JukeboxCoreTests/Media/data"):
+                self.assertEqual(pr_checks(reader + [extra], "base"), list(CI_SUITES))
+            self.assertEqual(pr_checks(["App/Info.plist"], "base"), list(CI_SUITES))
+            self.assertEqual(pr_checks(reader), list(CI_SUITES))
+            for invalid in (old, bump + b"<key>Other</key>", bump.replace(b"153", b"1.2"), bump + bump):
+                read.return_value = invalid
+                self.assertEqual(groups(self.ready), list(CI_SUITES))
+            show.side_effect = subprocess.CalledProcessError(128, ["git", "show"])
+            self.assertEqual(groups(self.ready), list(CI_SUITES))
+
+    def test_tooling_only_builds_both_targets_and_manual_runs_validate_names(self):
         with patch("tools.ui_ci.changes", return_value=[
             "tools/ui_ci.py", "tools/core.py", "tools/ui_test.py", "tools/native_slot.py",
             "tools/tests/x.py", "README.md",

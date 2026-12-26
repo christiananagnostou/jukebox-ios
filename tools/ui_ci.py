@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 from tools.ui_test import CI_SUITES, ROOT, fixture_cases, selected_tests
@@ -9,7 +10,8 @@ from tools.ui_test import CI_SUITES, ROOT, fixture_cases, selected_tests
 FOCUSED = {
     "accounts": ("App/Features/Connection/", "App/Acceptance/QuickConnectFixtureHTTP.swift",
                  "UITests/AccountTests.swift", "Sources/JukeboxCore/Connection/"),
-    "media": ("App/Features/Media/", "UITests/MediaTests.swift", "Sources/JukeboxCore/Media/"),
+    "media": ("App/Features/Media/", "UITests/MediaTests.swift", "Sources/JukeboxCore/Media/",
+              "UITests/BookDownloadTests.swift", "UITests/BookFormatTests.swift", "UITests/BookReaderTests.swift"),
     "catalog": ("App/Features/Library/", "UITests/LibraryTests.swift", "UITests/TimelineTests.swift"),
     "playback": ("App/Features/Player/", "UITests/PlayerTests.swift", "UITests/QueueAndLyricsTests.swift",
                  "tools/session_check.py"),
@@ -69,12 +71,31 @@ def groups(payload):
                 raise ValueError("Batch exceeds the largest CI group. Split it or leave check empty for full CI.")
             return [" ".join(checks)]
         return list(CI_SUITES)
-    if pr["draft"]:
-        return []
-    return pr_checks(changes(pr.get("head", {}).get("sha")))
+    return pr_checks(changes(pr.get("head", {}).get("sha")), base="HEAD^1")
 
 
-def pr_checks(paths):
+def build_number_only(base):
+    path = ROOT / "App/Info.plist"
+    if not base or path.is_symlink() or not path.is_file():
+        return False
+    try:
+        old = subprocess.check_output(["git", "show", f"{base}:App/Info.plist"], cwd=ROOT, stderr=subprocess.DEVNULL)
+        new = path.read_bytes()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    version = rb"(<key>CFBundleVersion</key>\s*<string>)[0-9]+</string>"
+    before, count = re.subn(version, rb"\1</string>", old)
+    after, updated = re.subn(version, rb"\1</string>", new)
+    return count == updated == 1 and old != new and before == after
+
+
+def owned_by(suite, path):
+    if suite == "media" and path.parent == Path("Tests/JukeboxCoreTests/Media"):
+        return path.suffix == ".swift"
+    return any(path.is_relative_to(owner) for owner in FOCUSED[suite])
+
+
+def pr_checks(paths, base=None):
     tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/core.py", "tools/verify.py", "tools/ci_plan.py",
                ".github/workflows/library-timeline.yml", ".github/workflows/core-tests.yml"}
     if not paths:
@@ -86,8 +107,10 @@ def pr_checks(paths):
     ]
     if not changed:
         return []
-    for suite, owners in FOCUSED.items():
-        if all(any(path.is_relative_to(owner) for owner in owners) for path in changed):
+    if len(changed) > 1 and Path("App/Info.plist") in changed and build_number_only(base):
+        changed.remove(Path("App/Info.plist"))
+    for suite in FOCUSED:
+        if all(owned_by(suite, path) for path in changed):
             return focused_checks(suite, changed)
     return list(CI_SUITES)
 
@@ -97,7 +120,11 @@ def plan(checks):
 
 
 if __name__ == "__main__":
-    checks = plan(groups(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())))
-    print("Simulator selection:", ", ".join(checks))
+    payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    checks = plan(groups(payload))
+    if payload.get("pull_request", {}).get("draft"):
+        print("Draft. Simulator checks deferred until ready:", ", ".join(checks))
+    else:
+        print("Simulator selection:", ", ".join(checks))
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"checks={json.dumps(checks)}", file=output)

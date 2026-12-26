@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.ci_plan import jobs, local_changes
+from tools.ci_plan import ROOT, jobs, local_changes
 
 
 class PlanTests(unittest.TestCase):
@@ -14,10 +14,19 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(jobs(["Tests/JukeboxCoreTests/Example.swift"])), 1)
         for path in ("App/Info.plist", "App/Resources/Example.plist", "Package.swift"):
             self.assertEqual(len(jobs([path])), 5)
-            self.assertEqual(len(jobs([path], draft=True)), 2)
+            self.assertEqual(jobs([path], draft=True), [])
         self.assertEqual(len(jobs(["UITests/HomeTests.swift"])), 2)
         self.assertEqual(len(jobs(["App/Features/Library/Timeline.swift"])), 1)
         self.assertEqual(len(jobs(["App/Features/Library/Timeline.swift", "App/Shared.swift"])), 4)
+
+    def test_both_workflows_defer_macs_on_draft_and_wake_on_ready(self):
+        for name, job in (("core-tests", "core"), ("library-timeline", "simulator")):
+            workflow = (ROOT / ".github/workflows" / (name + ".yml")).read_text()
+            self.assertIn("types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]", workflow)
+            self.assertIn(f"  {job}:\n    if: github.event_name != 'pull_request' || "
+                          "github.event.pull_request.draft != true\n", workflow)
+        self.assertEqual(jobs(["Tests/JukeboxCoreTests/Example.swift"], draft=True), [])
+        self.assertEqual(jobs(["App/JukeboxApp.swift"], draft=True), [])
 
     def test_includes_committed_staged_unstaged_and_new_files_without_changing_the_index(self):
         with TemporaryDirectory() as tmp, patch("tools.ci_plan.ROOT", Path(tmp)):
@@ -42,6 +51,7 @@ class PlanTests(unittest.TestCase):
             (root / ".gitignore").write_text("ignored\nignored2\n")
             (root / "ignored").touch()
             status = git("status", "--porcelain")
-            self.assertEqual(local_changes("baseline"),
-                             [".gitignore", "after", "before", "committed", "space here"])
+            common, paths = local_changes("baseline")
+            self.assertEqual(common, git("rev-parse", "baseline").decode().strip())
+            self.assertEqual(paths, [".gitignore", "after", "before", "committed", "space here"])
             self.assertEqual(git("status", "--porcelain"), status)

@@ -711,7 +711,7 @@ extension JukeboxUITests {
     XCTAssertTrue(hasValue("Grid", in: mode))
     XCTAssertGreaterThan(cover.frame.width, width)
     capture("photo-covers", app: app)
-    sheet.pinch(withScale: 0.55, velocity: -2)
+    cover.pinch(withScale: 0.55, velocity: -2)
     XCTAssertTrue(hasValue("Contact sheet", in: mode))
     XCTAssertEqual(cover.frame.width, width, accuracy: 1)
     openCollection("Movies", app: app)

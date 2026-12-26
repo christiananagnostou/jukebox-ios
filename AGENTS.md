@@ -32,3 +32,9 @@ Keep one owner for a query, selection or navigation path. Check the existing bro
 In a UI pull request, name the fixture, the before-and-after observation, and the check that established it. When a finding applies to another screen, update the shared preview or add a regression assertion near its owner. For example, playlist skeletons can use the same row insets and cover slot as a real track, with a cold and populated capture proving the alignment. Check the trailing duration too. In the playlist study, the covers stayed in place while a leading-aligned duration moved as its text appeared. Giving the placeholder and time the same trailing alignment fixed that shift. Keep personal screenshots, media and account details out of fixtures.
 
 Use Xcode Previews by default. If restoring an interactive position still dominates editing time, evaluate a simulator-only reload tool separately. Compare time from save to the visible edit across repeated changes, and count missed renders and lost positions before adopting it. [Working with the Xcode canvas](https://developer.apple.com/documentation/xcode/interacting-with-previews-in-the-canvas)
+
+## Watch pull request checks
+
+When waiting on hosted checks, confirm that the expected workflows have started for the current head. Run one `gh pr checks NUMBER --watch --fail-fast --interval 30` and keep its process handle while doing independent work. The CLI polls GitHub. Reuse that process across waits to avoid repeated sleeps, job listings and duplicate watchers.
+
+A failure can return while other jobs are still running. Inspect the failing job first. Before reporting a clean result, recheck the head and the full selection with `gh pr view NUMBER --json headRefOid` and `gh pr checks NUMBER`. A push, rerun or change in draft status can replace the checks. Missing or pending jobs leave verification open.

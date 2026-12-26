@@ -1,4 +1,5 @@
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -27,34 +28,6 @@ class CoreRunnerTests(unittest.TestCase):
             workers.assert_called_once_with(max_workers=1)
             self.assertEqual(workers.return_value.__enter__.return_value.submit.call_count, 2)
 
-    def test_repetitions_share_discovery_and_verify_each_fresh_process(self):
-        result = "Test Case '-[JukeboxCoreTests.ModelTests testOne]' passed (0.010 seconds).\n"
-        with patch("sys.argv", ["core", "testOne", "--repeat", "3"]), patch("builtins.print"), \
-                patch("tools.core.core_bundle", return_value=Path("suite.xctest")), \
-                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build, \
-                patch("subprocess.run") as execute:
-            execute.return_value.returncode = 0
-            execute.return_value.stdout = result
-            main()
-            build.assert_called_once()
-            self.assertEqual(execute.call_count, 3)
-            for call in execute.call_args_list:
-                self.assertEqual(call.args[0], ["xcrun", "xctest", "-XCTest", self.one, "suite.xctest"])
-
-    def test_invalid_repeat_and_missing_pass_stop_before_next_run(self):
-        with patch("sys.argv", ["core", "--repeat", "0"]), patch("sys.stderr"), \
-                patch("subprocess.check_output") as build, self.assertRaises(SystemExit):
-            main()
-        build.assert_not_called()
-        with patch("sys.argv", ["core", "--repeat", "3"]), patch("builtins.print"), \
-                patch("tools.core.core_bundle"), patch("subprocess.check_output", return_value=self.one), \
-                patch("subprocess.run") as execute:
-            execute.return_value.returncode = 0
-            execute.return_value.stdout = ""
-            with self.assertRaisesRegex(ValueError, "Missing"):
-                main()
-            execute.assert_called_once()
-
     def test_quick_is_explicit_and_every_clock_still_runs_once_by_default(self):
         names = [self.one, *(f"JukeboxCoreTests.Audio/{case}" for case in CLOCK_TESTS)]
         for flags, expected in (([], names), (["--quick"], [self.one])):
@@ -63,6 +36,35 @@ class CoreRunnerTests(unittest.TestCase):
                     patch("subprocess.check_output", return_value="\n".join(names)):
                 main()
                 self.assertCountEqual(expected, [name for job in execute.call_args_list for name in job.args[2]])
+
+    def test_repeat_builds_once_and_runs_every_selected_batch_each_time(self):
+        with patch("sys.argv", ["core", "--jobs", "1", "--repeat", "3"]), patch("builtins.print"), \
+                patch("tools.core.core_bundle"), patch("tools.core.run") as run, \
+                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            main()
+            build.assert_called_once()
+            self.assertEqual([job.args[2] for job in run.call_args_list], [[self.one], [self.clock]] * 3)
+
+    def test_missing_pass_in_second_xctest_process_stops_before_third(self):
+        passed = "Test Case '-[JukeboxCoreTests.ModelTests testOne]' passed (0.010 seconds).\n"
+        results = [CompletedProcess([], 0, stdout=output) for output in (passed, "")]
+        with patch("sys.argv", ["core", "ModelTests", "--repeat", "3"]), patch("builtins.print"), \
+                patch("tools.core.core_bundle", return_value=Path("suite.xctest")), \
+                patch("subprocess.run", side_effect=results) as execute, \
+                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            with self.assertRaisesRegex(ValueError, "Missing"):
+                main()
+            build.assert_called_once()
+            self.assertEqual(execute.call_count, 2)
+            for call in execute.call_args_list:
+                self.assertEqual(call.args[0], ["xcrun", "xctest", "-XCTest", self.one, "suite.xctest"])
+
+    def test_invalid_repeat_stops_before_discovery(self):
+        for count in ("0", "-1"):
+            with patch("sys.argv", ["core", "--repeat", count]), patch("sys.stderr"), \
+                    patch("subprocess.check_output") as build, self.assertRaises(SystemExit):
+                main()
+            build.assert_not_called()
 
     def test_quick_cannot_silently_drop_an_explicit_test(self):
         with patch("sys.argv", ["core", "--quick", "StoreTests"]), patch("sys.stderr"), \

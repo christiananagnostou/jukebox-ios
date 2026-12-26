@@ -77,8 +77,7 @@ def main():
     parser.add_argument("match", nargs="*", help="Test class or method substring")
     parser.add_argument("--quick", action="store_true", help="Local iteration without the long playback and network clocks")
     parser.add_argument("--jobs", type=int, default=3, help="Maximum concurrent compiler jobs or XCTest processes")
-    parser.add_argument("--repeat", type=int, default=1,
-                        help="Run the selection N times in fresh processes after one build")
+    parser.add_argument("--repeat", type=int, default=1, help="Repeat the selection in fresh processes after one build")
     parser.add_argument("--scratch-path", type=Path, default=ROOT / ".build/core")
     args = parser.parse_args()
     if args.jobs < 1:

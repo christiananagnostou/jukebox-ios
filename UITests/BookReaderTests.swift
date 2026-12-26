@@ -65,7 +65,7 @@ extension JukeboxUITests {
     tap(app.tabBars.buttons["Library"])
     let shelf = app.buttons["book-tab-Finished"]
     XCTAssertTrue(app.buttons["book-tab-All"].waitForExistence(timeout: 5))
-    if !shelf.isHittable { app.buttons["book-tab-Reading"].swipeLeft() }
+    revealBookTab(shelf, in: app)
     tap(shelf)
     XCTAssertTrue(shelf.wait(for: \.isSelected, toEqual: true, timeout: 4))
     XCTAssertTrue(book.waitForExistence(timeout: 6))

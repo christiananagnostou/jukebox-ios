@@ -25,6 +25,21 @@ extension JukeboxUITests {
     XCTAssertFalse(app.navigationBars.buttons["Back"].exists)
   }
 
+  @MainActor func revealBookTab(
+    _ tab: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let strip = app.descendants(matching: .any).matching(identifier: "book-category-tabs").firstMatch
+    XCTAssertTrue(strip.waitForExistence(timeout: 5), file: file, line: line)
+    for _ in 0..<5 {
+      if tab.isHittable { return }
+      let forward = tab.frame.midX > strip.frame.midX
+      let from = strip.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.82 : 0.18, dy: 0.5))
+      let to = strip.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.18 : 0.82, dy: 0.5))
+      from.press(forDuration: 0.08, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    XCTAssertTrue(tab.isHittable, file: file, line: line)
+  }
+
   @MainActor func testDismissAndRestoreMiniPlayerAcrossMedia() throws {
     continueAfterFailure = false
     let app = launchPlaybackFixture()
@@ -415,27 +430,32 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = makeApp()
     defer { app.terminate() }
-    app.launchArguments = heldHomeArguments
+    app.launchArguments = heldHomeArguments + ["--single-library"]
     app.launch()
     openCollection("Books", app: app)
     let loading = app.descendants(matching: .any).matching(identifier: "book-feature-loading").firstMatch
     let feature = try visibleFrame(loading, timeout: 6)
     let audio = try visibleFrame(
       app.descendants(matching: .any).matching(identifier: "book-audio-loading").firstMatch, timeout: 6)
+    let shelf = try visibleFrame(
+      app.descendants(matching: .any).matching(identifier: "book-home-loading").firstMatch, timeout: 6)
     XCTAssertFalse(app.buttons["book-continue"].exists)
     capture("book-home-loading", app: app)
     releaseListing(loading)
     let read = app.buttons["book-continue"]
     let play = app.buttons["book-continue-audio"]
-    let cover = try visibleFrame(app.buttons["media-item-coast"], timeout: 8)
+    let cover = try visibleFrame(app.buttons["media-item-coast"].firstMatch, timeout: 8)
     XCTAssertEqual(cover.midY, feature.midY, accuracy: 1)
     XCTAssertEqual(try visibleFrame(play, timeout: 6).midY, audio.midY, accuracy: 1)
+    let recordings = app.buttons["media-all-recordings"]
+    XCTAssertEqual(try visibleFrame(recordings, timeout: 6).minY, shelf.minY, accuracy: 1)
     XCTAssertGreaterThanOrEqual(read.frame.height, 44)
     XCTAssertGreaterThanOrEqual(play.frame.height, 44)
     capture("book-home-populated", app: app)
     openCollection("Music", app: app)
     openCollection("Books", app: app)
     XCTAssertEqual(try visibleFrame(play, timeout: 5).midY, audio.midY, accuracy: 1)
+    XCTAssertEqual(try visibleFrame(recordings, timeout: 5).minY, shelf.minY, accuracy: 1)
     XCTAssertFalse(loading.exists)
   }
 
@@ -466,11 +486,9 @@ extension JukeboxUITests {
     openCollection("Music", app: app)
     capture("switch-back-library", app: app)
     openCollection("Books", app: app)
-    let strip = app.descendants(matching: .any).matching(identifier: "book-category-tabs").firstMatch
     let years = app.buttons["book-tab-Years"]
     let genres = app.buttons["book-tab-Genres"]
-    XCTAssertTrue(strip.waitForExistence(timeout: 5))
-    for _ in 0..<3 where !genres.isHittable { strip.swipeLeft() }
+    revealBookTab(years, in: app)
     years.tap()
     let year = app.buttons["media-year-2024"]
     let travel = app.buttons["media-genre-Travel"]
@@ -478,6 +496,7 @@ extension JukeboxUITests {
     XCTAssertFalse(travel.exists)
     XCTAssertFalse(app.buttons["Authors"].exists)
     capture("books-years", app: app)
+    revealBookTab(genres, in: app)
     genres.tap()
     XCTAssertTrue(travel.waitForExistence(timeout: 5))
     XCTAssertFalse(year.exists)
@@ -584,7 +603,7 @@ extension JukeboxUITests {
     capture("books-wanted", app: app)
     app.buttons["media-favorites"].tap()
     let first = app.buttons["book-tab-All"]
-    if !first.isHittable { app.buttons["book-tab-Want to read"].swipeRight() }
+    revealBookTab(first, in: app)
     first.tap()
     XCTAssertTrue(coast.waitForExistence(timeout: 6))
     XCTAssertFalse(app.buttons["media-item-sound"].exists)
@@ -689,11 +708,11 @@ extension JukeboxUITests {
     let cover = app.buttons["media-item-light"]
     let width = cover.frame.width
     sheet.pinch(withScale: 1.7, velocity: 2)
-    XCTAssertEqual(mode.value as? String, "Grid")
+    XCTAssertTrue(hasValue("Grid", in: mode))
     XCTAssertGreaterThan(cover.frame.width, width)
     capture("photo-covers", app: app)
     sheet.pinch(withScale: 0.55, velocity: -2)
-    XCTAssertEqual(mode.value as? String, "Contact sheet")
+    XCTAssertTrue(hasValue("Contact sheet", in: mode))
     XCTAssertEqual(cover.frame.width, width, accuracy: 1)
     openCollection("Movies", app: app)
     XCTAssertTrue(app.tabBars.buttons["Library"].isSelected)

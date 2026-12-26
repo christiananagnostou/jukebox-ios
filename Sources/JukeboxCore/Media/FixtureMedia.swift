@@ -39,18 +39,34 @@ extension FixtureCatalog: MediaCatalogServing {
     await (mark == .favorite ? favorites : played).set(item.id, value)
   }
 
+  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool) async throws -> Date? {
+    guard item.isBook, item.libraryID == library.id, library.section == .books,
+      samples(library).contains(where: { $0.id == item.id && $0.kind == item.kind })
+    else { throw ClientError.forbidden }
+    if !value {
+      await played.set(item.id, false)
+      return nil
+    }
+    if await played.snapshot()[item.id] == true { return await played.dates[item.id] }
+    let date = item.kind == .book ? Date.now : item.lastPlayed
+    await played.finish(item.id, on: date)
+    return date
+  }
+
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
     #if DEBUG
       if query.library.section == .books { try await listingGate?.wait(for: .home) }
     #endif
     let marked = await favorites.snapshot()
     let watched = await played.snapshot()
+    let dates = await played.dates
     let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
     var items = samples(query.library).compactMap { sample -> LibraryMedia? in
       var item = sample
       item.libraryID = query.library.id
       item.favorite = marked[item.id] ?? item.favorite
       item.played = watched[item.id] ?? item.played
+      item.lastPlayed = dates[item.id] ?? item.lastPlayed
       guard query.kinds.contains(item.kind),
         query.ids.isEmpty || query.ids.contains(item.id),
         !query.favorites || item.favorite, query.year == nil || query.year == item.year,

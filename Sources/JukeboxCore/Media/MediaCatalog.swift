@@ -248,6 +248,7 @@ protocol MediaCatalogServing: Sendable {
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws
+  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool) async throws -> Date?
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data
   func stream(_ item: LibraryMedia, transcode: Bool) async throws -> MediaSource

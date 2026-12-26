@@ -344,18 +344,43 @@ extension JellyfinClient: MediaCatalogServing {
     throw ClientError.invalidResponse
   }
 
-  func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
-    async throws
-  {
-    guard mark.allows(item.kind), library.id == item.libraryID,
+  private func checkedItem(_ item: LibraryMedia, in library: MediaLibrary) async throws -> LibraryMedia {
+    try Task.checkCancellation()
+    guard library.id == item.libraryID,
       library.section.kinds.contains(item.kind),
       JellyfinID.valid(item.id), JellyfinID.valid(library.id)
     else { throw ClientError.forbidden }
     let query = MediaQuery(library: library, kind: item.kind, ids: [item.id], limit: 1)
-    guard try await mediaPage(query, offset: 0).items.first?.id == item.id else {
+    guard let current = try await mediaPage(query, offset: 0).items.first,
+      current.id == item.id, current.kind == item.kind, current.libraryID == library.id else {
       throw ClientError.forbidden
     }
     try Task.checkCancellation()
+    return current
+  }
+
+  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool) async throws -> Date? {
+    guard item.isBook else { throw ClientError.forbidden }
+    let current = try await checkedItem(item, in: library)
+    if value, current.played { return current.lastPlayed }
+
+    var body: [String: Any] = ["Played": value]
+    if value, current.kind == .book { body["LastPlayedDate"] = Date.now.ISO8601Format() }
+    let data = try await request(
+      "UserItems/\(current.id)/UserData", query: [.init(name: "UserId", value: connection.userID)],
+      body: body)
+    let saved = try JSONDecoder().decode(MediaDTO.User.self, from: data)
+    guard saved.played == value else { throw ClientError.invalidResponse }
+    guard value, let date = saved.lastPlayed else { return nil }
+    guard let confirmed = mediaDate(date) else { throw ClientError.invalidResponse }
+    return confirmed
+  }
+
+  func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
+    async throws
+  {
+    guard mark.allows(item.kind) else { throw ClientError.forbidden }
+    _ = try await checkedItem(item, in: library)
     let path = mark == .favorite ? "UserFavoriteItems/" : "UserPlayedItems/"
     let data = try await request(
       path + item.id,

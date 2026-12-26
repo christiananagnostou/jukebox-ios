@@ -77,7 +77,7 @@ extension JukeboxUITests {
   }
 
   @MainActor private func swipeReadingCards(_ app: XCUIApplication) throws {
-    let cards = app.scrollViews["book-reading-cards"]
+    let cards = app.descendants(matching: .any)["book-reading-cards"].firstMatch
     let signal = cards.buttons["media-item-signal"].firstMatch
     let fieldwork = cards.buttons["media-item-fieldwork"].firstMatch
     let play = app.buttons["book-continue-audio"]

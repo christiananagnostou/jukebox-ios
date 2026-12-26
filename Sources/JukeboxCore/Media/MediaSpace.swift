@@ -442,13 +442,13 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func configure(_ query: MediaQuery, on page: MediaTab) {
     guard query.library == selected else { return }
+    var scoped = query
+    scoped.selection = nil
     if page == .search {
-      searchOptions = query
+      searchOptions = scoped
       searchAnchor = nil
     } else {
-      var scoped = query
       scoped.sources = []
-      scoped.selection = nil
       libraryOptions = scoped
       libraryAnchor = nil
       if layout == .index { layout = .grid }

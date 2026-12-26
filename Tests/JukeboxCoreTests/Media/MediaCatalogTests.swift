@@ -1278,6 +1278,25 @@ extension MediaCatalogTests {
     XCTAssertEqual(empty, BookLists())
   }
 
+  func testRemovingBookSearchCreditRestoresTitlesByOtherAuthors() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/invented"), singleLibrary: true)
+    let space = MediaSpace(section: .books, service: fixture)
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    await space.loadBookDirectory()
+    let author = BookCredit(role: .author, name: "A. Rowan")
+    space.configure(MediaQuery(library: root, credit: author), on: .search)
+    await space.search.prepare(try XCTUnwrap(space.request(for: .search)))
+    XCTAssertEqual(Set(space.search.items.map(\.id)), ["coast", "fieldwork"])
+
+    space.editFilters(in: root, on: .search) { $0.credit = nil }
+    space.searchText = "Signal"
+    let query = try XCTUnwrap(space.request(for: .search))
+    XCTAssertNil(query.selection)
+    await space.search.prepare(query)
+    XCTAssertEqual(space.search.items.map(\.id), ["signal"])
+  }
+
   func testReadingAndCreditFiltersIntersectInTheRegularLibrary() async throws {
     let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/invented"), singleLibrary: true)
     let space = MediaSpace(section: .books, service: fixture)

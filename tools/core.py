@@ -77,10 +77,14 @@ def main():
     parser.add_argument("match", nargs="*", help="Test class or method substring")
     parser.add_argument("--quick", action="store_true", help="Local iteration without the long playback and network clocks")
     parser.add_argument("--jobs", type=int, default=3, help="Maximum concurrent compiler jobs or XCTest processes")
+    parser.add_argument("--repeat", type=int, default=1,
+                        help="Run the selection N times in fresh processes after one build")
     parser.add_argument("--scratch-path", type=Path, default=ROOT / ".build/core")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("Expected positive --jobs")
+    if args.repeat < 1:
+        parser.error("Expected positive --repeat")
     if args.quick and args.match:
         parser.error("Use --quick or explicit test names")
     start = time.monotonic()
@@ -107,10 +111,13 @@ def main():
         groups = {"core": tests}
     print(f"Running {len(tests)}/{len(names)} tests in {len(groups)} processes", flush=True)
     with ThreadPoolExecutor(max_workers=min(args.jobs, len(groups))) as workers:
-        jobs = [workers.submit(run, bundle, group, cases) for group, cases in groups.items()]
-        for job in jobs:
-            job.result()
-    print(f"All {len(tests)} Core tests passed in {time.monotonic() - start:.2f}s including build.")
+        for index in range(args.repeat):
+            if args.repeat > 1:
+                print(f"Run {index + 1} of {args.repeat}", flush=True)
+            jobs = [workers.submit(run, bundle, group, cases) for group, cases in groups.items()]
+            for job in jobs:
+                job.result()
+    print(f"All {len(tests) * args.repeat} Core tests passed in {time.monotonic() - start:.2f}s including build.")
 
 
 if __name__ == "__main__":

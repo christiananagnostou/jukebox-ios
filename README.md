@@ -139,6 +139,7 @@ Run these commands from the repository root on a Mac. No phone or server account
 | What to check | Command |
 | --- | --- |
 | One Core area (or a single test name) | `python3 -B -m tools.core MediaCatalogTests` |
+| Repeat a Core check in fresh processes with one build | `python3 -B -m tools.core testBadHostOriginMethodAndPipelineNeverReachUpstream --repeat 20` |
 | Quick local pass, deferring 11 long audio and network tests | `python3 -B -m tools.core --quick --jobs 1` |
 | All Core tests | `python3 -B -m tools.core` |
 | Filters, account haptics and playlist controls | `python3 -B -m tools.ui_test library-controls` |

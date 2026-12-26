@@ -69,7 +69,7 @@ struct PlaylistLibraryView: View {
         .accessibilityIdentifier("playlist-index-loading")
       }
     }
-    .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
+    .pageMargins(insets)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .revealAfterLoading(
       waiting: index.items == nil && !index.restoring && index.error == nil,
@@ -236,7 +236,6 @@ struct PlaylistDetailView: View {
         .safeAreaPadding(.top, insets.top)
         .contentMargins(.bottom, insets.bottom + AppSpacing.block, for: .scrollContent)
         .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
         .accessibilityIdentifier("playlist-detail-songs")
     }.background(AppColor.canvas)
       .navigationTitle(current.title).navigationBarTitleDisplayMode(.inline)

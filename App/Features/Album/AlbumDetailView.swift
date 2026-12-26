@@ -39,7 +39,6 @@ struct CatalogAlbumView: View {
         }.padding(.bottom, insets.bottom + AppSpacing.block)
       }
       .browseScrollMargins(insets)
-      .scrollEdgeEffectStyle(.soft, for: .vertical)
       .accessibilityIdentifier("album-scroll")
     }
     .background(AppColor.canvas)

@@ -241,6 +241,7 @@ extension JukeboxUITests {
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
     XCTAssertTrue(heading.waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["home-heading-favorites"].waitForExistence(timeout: 3))
+    revealInBrowse(heading, app: app)
     XCTAssertTrue(heading.isHittable)
     XCTAssertFalse(app.staticTexts["Recently added"].exists)
     capture("home-live-root", app: app)
@@ -295,16 +296,9 @@ extension JukeboxUITests {
     XCTAssertLessThanOrEqual(heading.frame.maxY, app.scrollViews["home-rail-discover"].frame.minY)
     capture("home-accessibility-growth", app: app)
     app.tabBars.buttons["Library"].tap()
-    let categoryStrip = app.descendants(matching: .any).matching(
-      identifier: "music-category-tabs"
-    ).firstMatch
-    XCTAssertTrue(categoryStrip.waitForExistence(timeout: 3))
     let largeSongs = app.buttons["music-category-Songs"]
-    if !largeSongs.isHittable { categoryStrip.swipeLeft() }
-    XCTAssertTrue(largeSongs.isHittable)
+    selectLibraryTab(largeSongs, in: app, strip: "music-category-tabs")
     XCTAssertGreaterThanOrEqual(largeSongs.frame.height, 44)
-    largeSongs.tap()
-    XCTAssertTrue(largeSongs.isSelected)
     XCTAssertTrue(app.buttons["Play First light"].firstMatch.waitForExistence(timeout: 5))
     capture("music-categories-accessibility", app: app)
   }

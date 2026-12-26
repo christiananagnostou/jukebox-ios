@@ -77,7 +77,7 @@ struct PlayerLyricLines: View {
         }.lyricsColumn().padding(.vertical, AppSpacing.section)
           .accessibilityIdentifier("player-lyric-lines")
       }
-      .scrollEdgeEffectStyle(.soft, for: .vertical)
+      .pageScrollEdges()
       .onScrollPhaseChange { _, phase in
         if phase == .interacting { following = false }
       }

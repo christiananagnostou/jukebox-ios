@@ -372,6 +372,34 @@ final class JukeboxUITests: XCTestCase {
       withVelocity: .slow, thenHoldForDuration: 0.18)
   }
 
+  @MainActor func selectLibraryTab(
+    _ tab: XCUIElement, in app: XCUIApplication, strip identifier: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let strip = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    guard strip.waitForExistence(timeout: 5), tab.waitForExistence(timeout: 5) else {
+      return XCTFail("Missing category in \(identifier)", file: file, line: line)
+    }
+    for _ in 0...5 {
+      let frame = tab.frame
+      let bounds = strip.frame.intersection(app.frame)
+      let target = frame.intersection(bounds)
+      if min(target.width, target.height) + 1e-6 >= 44 {
+        XCTAssertTrue(tab.isEnabled, file: file, line: line)
+        let point = CGVector(dx: target.midX - app.frame.minX, dy: target.midY - app.frame.minY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
+        XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 4),
+          "Tap on \(tab.identifier) at \(point) did not select it", file: file, line: line)
+        return
+      }
+      let forward = frame.midX > bounds.midX
+      let from = strip.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.82 : 0.18, dy: 0.5))
+      let to = strip.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.18 : 0.82, dy: 0.5))
+      from.press(forDuration: 0.08, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    XCTFail("Could not expose a 44 pt target for \(tab.identifier) in \(strip.frame)", file: file, line: line)
+  }
+
   @MainActor func revealInBrowse(
     _ element: XCUIElement, app: XCUIApplication, up: Bool = true
   ) {

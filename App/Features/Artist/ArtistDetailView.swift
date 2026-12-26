@@ -267,7 +267,6 @@ private struct ArtistOverview: View {
         }
       }
       .browseScrollMargins(insets)
-      .scrollEdgeEffectStyle(.soft, for: .vertical)
       .scrollPosition($position)
       .onAppear { if distance > 0 { position.scrollTo(y: distance) } }
       .onScrollPhaseChange { old, new, context in

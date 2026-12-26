@@ -87,8 +87,7 @@ enum DiscoveryAnchor: String, Hashable {
     self.show = show
     let origin = store.playbackOrigin(library: browser.authorizedLibrary)
     self.origin = origin
-    let feature = picks.feature(in: recommendations, for: picks.topic) ?? recommendations.feature(.time)
-    var used = Set((feature?.albums ?? []).map(\.id))
+    var used = Set(DiscoveryTopic.allCases.flatMap { recommendations.feature($0)?.albums.map(\.id) ?? [] })
     if let current = store.outputEntry?.track.albumID { used.insert(current) }
     if let next = store.albumBoundary(origin: origin, recommendations: recommendations)?.queued {
       used.insert(next.id)

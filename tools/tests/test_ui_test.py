@@ -19,7 +19,8 @@ class NativeWorkflowTests(unittest.TestCase):
                      "Jukebox.xcodeproj/project.pbxproj", "Tests/JukeboxCoreTests/Fixtures/media",
                      "tools/prepare.py", "UITests/JukeboxUITests.swift", "App/JukeboxApp.swift",
                      "UITests/PlayerTests.swift.old", "unknown"):
-            with self.subTest(path=path), patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", path]):
+            changes = ["tools/ui_capture.py", "tools/ui_test.py", path]
+            with self.subTest(path=path), patch("tools.ui_ci.changes", return_value=changes):
                 self.assertEqual(groups(self.ready), list(CI_SUITES))
 
     def test_only_one_known_area_runs_inline_and_mixed_changes_run_in_full(self):
@@ -48,7 +49,8 @@ class NativeWorkflowTests(unittest.TestCase):
 
     def test_draft_and_tooling_only_build_both_targets_and_manual_runs_validate_names(self):
         self.assertEqual(groups({"pull_request": {"draft": True}}), [])
-        with patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", "tools/tests/x.py", "README.md"]):
+        paths = ["tools/ui_test.py", "tools/ui_capture.py", "tools/tests/x.py", "README.md"]
+        with patch("tools.ui_ci.changes", return_value=paths):
             self.assertEqual(groups(self.ready), [])
         self.assertEqual(groups({"inputs": {"check": ""}}), list(CI_SUITES))
         for name in ("player", SUITES["opening"][0]):

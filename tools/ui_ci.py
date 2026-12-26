@@ -43,7 +43,7 @@ def groups(payload):
     if pr["draft"]:
         return []
     paths = changes(pr["base"]["sha"])
-    tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/core.py",
+    tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/ui_capture.py", "tools/core.py",
                ".github/workflows/library-timeline.yml", ".github/workflows/core-tests.yml"}
     if not paths:
         return list(CI_SUITES)

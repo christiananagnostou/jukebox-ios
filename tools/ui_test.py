@@ -10,6 +10,7 @@ import sys
 import time
 from uuid import UUID, uuid4
 
+from tools.native_slot import native_slot
 from tools.project import ROOT, check_build
 from tools.session_check import run_session_check
 
@@ -319,6 +320,11 @@ def main():
         tests = selected_tests(args.checks)
     except ValueError as error:
         parser.error(str(error))
+    with native_slot():
+        execute(args, tests)
+
+
+def execute(args, tests):
     derived = args.derived_data.resolve()
     derived.mkdir(exist_ok=True, parents=True)
     if args.build_only:

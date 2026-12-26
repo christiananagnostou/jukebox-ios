@@ -79,8 +79,11 @@ def pr_checks(paths):
                ".github/workflows/library-timeline.yml", ".github/workflows/core-tests.yml"}
     if not paths:
         return list(CI_SUITES)
-    changed = [Path(p) for p in paths if p not in tooling and not p.startswith("tools/tests/")
-               and not p.endswith(".md")]
+    changed = [
+        Path(p) for p in paths
+        if p not in tooling and p != "tools/native_slot.py"
+        and not p.startswith("tools/tests/") and not p.endswith(".md")
+    ]
     if not changed:
         return []
     for suite, owners in FOCUSED.items():

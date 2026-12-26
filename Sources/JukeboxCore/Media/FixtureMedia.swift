@@ -98,11 +98,31 @@ extension FixtureCatalog: MediaCatalogServing {
       items = [
         LibraryMedia(
           id: "coast", title: "On distant shores", kind: .book,
-          format: "pdf", authors: ["A. Rowan"], genres: ["Travel"]),
+          format: "pdf", authors: ["A. Rowan"], genres: ["Travel"],
+          series: singleLibrary ? "Coastlines" : nil, volume: singleLibrary ? 1 : nil),
         LibraryMedia(
           id: "sound", title: "A field recording", kind: .audioBook,
-          duration: 18, imageTag: "portrait", format: "wav", resume: 6),
+          duration: 18, imageTag: "portrait", format: "wav", resume: 6,
+          narrators: ["K. Avery"], chapters: [
+            .init(start: 0, title: "The jetty"), .init(start: 6, title: "Open water"),
+            .init(start: 12, title: "The crossing"),
+          ]),
       ]
+      if singleLibrary {
+        items += [
+          LibraryMedia(
+            id: "fieldwork", title: "Fieldwork", kind: .book, year: 2024,
+            overview: "A spring notebook from the meadows above the harbour.",
+            imageTag: "print", format: "epub", authors: ["A. Rowan"], genres: ["Nature"]),
+          LibraryMedia(
+            id: "signal", title: "Signal 29", kind: .book, year: 2025,
+            imageTag: "square", format: "cbz", authors: ["R. Park"], genres: ["Comics"]),
+          LibraryMedia(
+            id: "crossings", title: "Long crossings", kind: .audioBook, year: 2025,
+            duration: 18, imageTag: "wide", format: "wav", authors: ["M. Reed"], genres: ["Travel"],
+            narrators: ["K. Avery"], series: "Coastlines", volume: 2),
+        ]
+      }
     case .photos:
       items = [
         LibraryMedia(
@@ -146,9 +166,14 @@ extension FixtureCatalog: MediaCatalogServing {
   }
 
   func document(_ item: LibraryMedia) async throws -> URL {
-    let book = source.deletingLastPathComponent().appendingPathComponent("shores.pdf")
+    let name = switch item.id {
+    case "fieldwork" where singleLibrary: "fieldwork.epub"
+    case "signal" where singleLibrary: "signal.cbz"
+    default: "shores.pdf"
+    }
+    let book = source.deletingLastPathComponent().appendingPathComponent(name)
     let copy = FileManager.default.temporaryDirectory
-      .appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf")
+      .appendingPathComponent(UUID().uuidString).appendingPathExtension(book.pathExtension)
     try FileManager.default.copyItem(at: book, to: copy)
     return copy
   }

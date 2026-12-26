@@ -89,18 +89,20 @@ extension MediaCatalogServing {
   func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder] { [] }
 }
 
+extension LibraryMedia {
+  func precedes(_ rhs: LibraryMedia) -> Bool {
+    if self.sortDate != rhs.sortDate {
+      return (self.sortDate ?? .distantPast) > (rhs.sortDate ?? .distantPast)
+    }
+    let order = (self.sortName ?? self.title).localizedStandardCompare(rhs.sortName ?? rhs.title)
+    return order == .orderedSame ? self.id < rhs.id : order == .orderedAscending
+  }
+}
+
 struct CombinedPhotoPage {
   var offsets: [String: Int] = [:]
   private var counts: [String: Int] = [:]
   private var buffers: [String: ArraySlice<LibraryMedia>] = [:]
-
-  private static func precedes(_ lhs: LibraryMedia, _ rhs: LibraryMedia) -> Bool {
-    if lhs.sortDate != rhs.sortDate {
-      return (lhs.sortDate ?? .distantPast) > (rhs.sortDate ?? .distantPast)
-    }
-    let order = (lhs.sortName ?? lhs.title).localizedStandardCompare(rhs.sortName ?? rhs.title)
-    return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
-  }
 
   mutating func load(
     _ query: MediaQuery, service: any MediaCatalogServing, offset: Int
@@ -146,7 +148,7 @@ struct CombinedPhotoPage {
       buffers.removeAll()
     } else {
       while items.count < query.limit,
-        let first = buffers.values.lazy.compactMap(\.first).min(by: Self.precedes),
+        let first = buffers.values.lazy.compactMap(\.first).min(by: { $0.precedes($1) }),
         let id = first.libraryID
       {
         items.append(first)

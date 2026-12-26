@@ -5,6 +5,7 @@ import Observation
   enum State { case preparing, ready, failed }
   private(set) var state = State.preparing
   private(set) var player = AVPlayer()
+  private(set) var chapterEnd: Double?
   private var bookRemote: AudiobookRemote?
   private var bridge: MediaHTTPBridge?
   private var status: NSKeyValueObservation?
@@ -17,6 +18,7 @@ import Observation
   private var isSeeking = false
   private var checkpoint: Double?
   private var pendingWrite: Task<Void, Never>?
+  private var lease: UUID?
   private var generation = UUID()
   private var startup: Task<Void, Never>?
 
@@ -28,6 +30,8 @@ import Observation
     stop()
     let owner = generation
     let access = store.mediaStorage
+    lease = access?.lease
+    let downloads = item.kind == .audioBook ? store.bookDownloads : nil
     if player.status == .failed { player = AVPlayer() }
     player.isMuted = store.isFixture
     state = .preparing
@@ -35,19 +39,25 @@ import Observation
       guard let self else { return }
       guard generation == owner, !Task.isCancelled else { return }
       store.yieldToMedia()
-      reports = store.playbackReports
       do {
         try await MusicAudioSession.shared.activate(owner: owner)
         guard owner == generation, !Task.isCancelled else {
           await MusicAudioSession.shared.deactivate(owner: owner)
           return
         }
+        let local = try await downloads?.file(for: item)
+        guard owner == generation, !Task.isCancelled, access?.lease == store.mediaStorage?.lease
+        else {
+          await MusicAudioSession.shared.deactivate(owner: owner)
+          return
+        }
+        reports = local == nil ? store.playbackReports : nil
         let transcode =
           item.kind != .audioBook
           && ["mkv", "avi", "webm", "wmv", "flv"].contains(item.format ?? "")
         try await prepare(
           item, service: service, access: access, at: position,
-          transcode: transcode, owner: owner)
+          transcode: transcode, owner: owner, local: local)
       } catch {
         if generation == owner, !Task.isCancelled { state = .failed }
       }
@@ -56,9 +66,15 @@ import Observation
 
   private func prepare(
     _ item: LibraryMedia, service: any MediaCatalogServing, access: CatalogSnapshotAccess?,
-    at position: Double, transcode: Bool, owner: UUID
+    at position: Double, transcode: Bool, owner: UUID, local: URL? = nil
   ) async throws {
-    let source = try await service.stream(item, transcode: transcode)
+    let source: MediaSource
+    if let local {
+      source = MediaSource(
+        url: local, quality: .original, preferPreciseTiming: true, serverDuration: item.duration)
+    } else {
+      source = try await service.stream(item, transcode: transcode)
+    }
     try Task.checkCancellation()
     guard owner == generation else { return }
     let url: URL
@@ -108,6 +124,12 @@ import Observation
       Task { @MainActor in
         guard let self, let nativeItem, self.generation == owner,
           self.player.currentItem === nativeItem else { return }
+        if self.chapterEnd != nil {
+          self.player.pause()
+          self.cancelChapterTimer()
+          self.recordPosition(item, access: access)
+          return
+        }
         let end = nativeItem.duration.seconds
         self.reports?.stop(owner, at: end.isFinite ? end : item.duration)
         self.checkpoint = 0
@@ -164,7 +186,9 @@ import Observation
         ) { [weak self] _ in
           Task { @MainActor in
             guard let self, self.generation == owner else { return }
-            self.reports?.observe(owner, at: self.player.currentTime().seconds, seek: true)
+            let position = self.player.currentTime().seconds
+            if let end = self.chapterEnd, position > end + 0.05 { self.cancelChapterTimer() }
+            self.reports?.observe(owner, at: position, seek: true)
           }
         }
         self.observer = self.player.addPeriodicTimeObserver(
@@ -191,13 +215,15 @@ import Observation
     pendingWrite?.cancel()
     pendingWrite = Task {
       guard !Task.isCancelled else { return }
-      try? await access.storage.saveMediaPosition(checkpoint, item: item.id, library: item.libraryID, access: access)
+      try? await access.storage.saveMediaPosition(
+        checkpoint, item: item.id, library: item.libraryID,
+        audiobook: item.kind == .audioBook, access: access)
     }
   }
 
   func recordPosition(_ item: LibraryMedia, access: CatalogSnapshotAccess?) {
     let seconds = player.currentTime().seconds
-    guard state == .ready, seconds.isFinite, seconds >= 0 else { return }
+    guard state == .ready, lease == access?.lease, seconds.isFinite, seconds >= 0 else { return }
     reports?.observe(generation, at: seconds)
     let duration = player.currentItem?.duration.seconds
     let point = MediaResumePoint(
@@ -210,10 +236,25 @@ import Observation
   func close(_ item: LibraryMedia, access: CatalogSnapshotAccess?) -> Double? {
     recordPosition(item, access: access)
     stop()
-    return checkpoint
+    return lease == access?.lease ? checkpoint : nil
+  }
+
+  func pauseAtChapterEnd(_ chapters: [AudioChapter]) {
+    guard state == .ready, let current = player.currentItem,
+      let end = chapters.ending(after: player.currentTime().seconds, duration: nil),
+      !current.duration.seconds.isFinite || end < current.duration.seconds else { return }
+    chapterEnd = end
+    current.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
+  }
+
+  func cancelChapterTimer() {
+    guard chapterEnd != nil else { return }
+    player.currentItem?.forwardPlaybackEndTime = .invalid
+    chapterEnd = nil
   }
 
   private func resetPlayer() {
+    cancelChapterTimer()
     isSeeking = false
     activity?.invalidate()
     activity = nil

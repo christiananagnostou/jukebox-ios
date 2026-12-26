@@ -7,7 +7,7 @@ struct AccountSettings: View {
   let openListening: () -> Void
 
   private enum Destination: Hashable {
-    case details(Connection), quickConnect, devices, playerAppearance, home(UUID)
+    case details(Connection), quickConnect, devices, playerAppearance, books, home(UUID)
   }
 
   @State private var destination: Destination?
@@ -38,7 +38,7 @@ struct AccountSettings: View {
               detail: desktop.deviceName, target: .devices)
           }
         } header: {
-          Text("Playback")
+          Text("Music")
         } footer: {
           if store.desktop?.pairing != nil { Text("Manage listening history in Playback devices.") }
         }
@@ -47,6 +47,8 @@ struct AccountSettings: View {
             row("Customize Home", symbol: "slider.horizontal.3", target: .home(browser.scope))
               .accessibilityIdentifier("settings-customize-home")
           }
+          row("Books", symbol: "book", target: .books)
+            .accessibilityIdentifier("settings-books")
           Toggle(isOn: $browser.selectionHapticsEnabled) {
             Label("Haptic feedback", systemImage: "hand.tap").foregroundStyle(.primary)
           }
@@ -60,7 +62,9 @@ struct AccountSettings: View {
         }
         Section {
           Button(role: .destructive) {
-            if store.downloads?.collections.isEmpty == false { confirmingSignOut = true }
+            if store.downloads?.collections.isEmpty == false || store.bookDownloads?.saved.isEmpty == false {
+              confirmingSignOut = true
+            }
             else { signOut() }
           } label: {
             Label("Sign out", systemImage: "arrow.right.circle").foregroundStyle(.red)
@@ -72,7 +76,7 @@ struct AccountSettings: View {
           ) {
             Button("Sign out and remove downloads", role: .destructive) { signOut() }
           } message: {
-            Text("This account’s downloaded music will be removed from this device. Your Jellyfin library stays intact.")
+            Text("This account’s downloaded music and books will be removed from this device. Your Jellyfin library stays intact.")
           }
         }
       }
@@ -106,6 +110,7 @@ struct AccountSettings: View {
         store.cover(entry.track, origin: store.playbackOrigin(library: entry.libraryID))
       }
       PlayerAppearanceChoices(selection: $appearance, artwork: artwork)
+    case .books: ReaderSettings(access: store.mediaStorage)
     case .devices:
       if let desktop = store.desktop {
         DesktopConnectionView(desktop: desktop, store: store,

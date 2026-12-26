@@ -7,7 +7,6 @@ struct MediaDetail: View {
   let access: CatalogSnapshotAccess?
   let store: PlayerStore
   var space: MediaSpace?
-  @State private var selection: MediaResumePoint?
   @State private var resume: Double?
   @State private var tone: ArtworkTone?
   @State private var film: ViewingSession?
@@ -21,31 +20,7 @@ struct MediaDetail: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: AppSpacing.block) {
-        let hero =
-          size.isAccessibilitySize
-          ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.group))
-          : AnyLayout(HStackLayout(alignment: .center, spacing: AppSpacing.block))
-        hero {
-          MediaCover(
-            item: item, artwork: artwork, aspect: item.kind == .audioBook ? 1 : 2.0 / 3.0,
-            radius: 12
-          ) { tone = $0 }
-          .frame(width: size.isAccessibilitySize ? 108 : 128)
-          .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
-          VStack(alignment: .leading, spacing: AppSpacing.compact) {
-            Text(item.title).font(AppType.identity).accessibilityAddTraits(.isHeader)
-            if !item.subtitle.isEmpty {
-              Text(item.subtitle).font(AppType.primary).foregroundStyle(.secondary)
-            }
-            if let rating = item.rating, rating > 0 {
-              MediaRating(rating: rating)
-            }
-            if !item.genres.isEmpty {
-              Text(item.genres.prefix(3).joined(separator: " · "))
-                .font(AppType.primary).foregroundStyle(.secondary)
-            }
-          }.frame(maxWidth: .infinity, alignment: .leading)
-        }
+        MediaDetailHero(item: item, artwork: artwork, tone: $tone)
         if let fraction = point.fraction, fraction > 0 {
           Gauge(value: fraction) { Text("Progress") }.gaugeStyle(.linearCapacity).labelsHidden()
             .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
@@ -73,9 +48,6 @@ struct MediaDetail: View {
     }
     .background { ArtworkToneGradient(tone: tone).background(AppColor.canvas).ignoresSafeArea() }
     .navigationBarTitleDisplayMode(.inline)
-    .fullScreenCover(item: $selection) { start in
-      ListeningView(item: item, artwork: artwork, store: store, start: start, finish: update)
-    }
     .background {
       if let film, film.state == .ready {
         FullScreenFilm(session: film) {
@@ -129,13 +101,7 @@ struct MediaDetail: View {
         Button("Cancel", systemImage: "xmark", action: closeFilm)
           .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
       } else {
-        Button {
-          play(point)
-        } label: {
-          Label(film?.state == .failed ? "Retry playback" : playTitle, systemImage: "play.fill")
-            .frame(maxWidth: .infinity).font(AppType.section)
-        }.buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(AppColor.onTint)
-          .accessibilityIdentifier("media-play")
+        MediaStartButton(title: film?.state == .failed ? "Retry playback" : playTitle) { play(point) }
         if point.seconds > 0 {
           Button("Start over", systemImage: "arrow.counterclockwise") {
             play(MediaResumePoint(0, duration: item.duration))
@@ -161,14 +127,10 @@ struct MediaDetail: View {
 
   private var playTitle: String {
     if point.seconds > 0 { return "Resume at " + musicClockText(point.seconds) }
-    return item.kind == .audioBook ? "Listen" : "Play"
+    return "Play"
   }
 
   private func play(_ start: MediaResumePoint) {
-    if item.kind == .audioBook {
-      selection = start
-      return
-    }
     closeFilm()
     let session = ViewingSession()
     film = session
@@ -254,7 +216,7 @@ private struct FullScreenFilm: UIViewControllerRepresentable {
   }
 }
 
-private struct ListeningView: View {
+struct ListeningView: View {
   let item: LibraryMedia
   let artwork: MediaArtwork
   let store: PlayerStore
@@ -288,7 +250,7 @@ private struct ListeningView: View {
             }
           }
         case .ready:
-          AudiobookPlayer(item: item, artwork: artwork, player: session.player)
+          AudiobookPlayer(item: item, artwork: artwork, session: session)
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }

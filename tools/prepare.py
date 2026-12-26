@@ -3,7 +3,9 @@ import math
 import struct
 import subprocess
 import wave
+import zipfile
 import zlib
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -59,6 +61,50 @@ def update(path, data):
         path.write_bytes(data)
 
 
+def book_archive(path, entries):
+    output = BytesIO()
+    with zipfile.ZipFile(output, 'w') as archive:
+        for name, data in entries.items():
+            compression = zipfile.ZIP_STORED if name == 'mimetype' else zipfile.ZIP_DEFLATED
+            archive.writestr(zipfile.ZipInfo(name), data, compress_type=compression)
+    update(path, output.getvalue())
+
+
+def books(folder):
+    def chapter(title, text):
+        return f"""<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+            <head><title>{title}</title></head>
+            <body><h1>{title}</h1><p>{text}</p></body></html>"""
+
+    book_archive(folder / 'fieldwork.epub', {
+        'mimetype': 'application/epub+zip',
+        'META-INF/container.xml': """<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0">
+            <rootfiles><rootfile full-path="Text/book.opf" media-type="application/oebps-package+xml"/>
+            </rootfiles></container>""",
+        'Text/book.opf': """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="id">urn:jukebox:fieldwork</dc:identifier><dc:title>Fieldwork</dc:title>
+            <dc:language>en</dc:language><dc:creator>A. Rowan</dc:creator>
+            <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>
+            <manifest><item id="nav" properties="nav" href="nav.xhtml" media-type="application/xhtml+xml"/>
+            <item id="gate" href="gate.xhtml" media-type="application/xhtml+xml"/>
+            <item id="field" href="field.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="field"/><itemref idref="gate"/></spine></package>""",
+        'Text/nav.xhtml': """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+            <head><title>Contents</title></head><body><nav epub:type="toc"><ol>
+            <li><a href="field.xhtml">The lower meadow</a></li><li><a href="gate.xhtml">At the gate</a></li>
+            </ol></nav></body></html>""",
+        'Text/field.xhtml': chapter('The lower meadow', 'A single poppy opened before the sun cleared the hill. '
+                                   'I unfolded my stool in the wet grass and began to draw.'),
+        'Text/gate.xhtml': chapter('At the gate', 'When I walked back through the gate, a small black beetle '
+                                  'sat on my sleeve, looking for the way home.'),
+    })
+    book_archive(folder / 'signal.cbz', {
+        name: (folder / f'{sample}.png').read_bytes()
+        for name, sample in [('10.png', 'square'), ('2.png', 'portrait'), ('1.png', 'print')]
+    })
+
+
 def main(arguments=None):
     argparse.ArgumentParser(description='Generate demo fixtures.').parse_args(arguments)
     folder = ROOT / 'Resources/Fixtures'
@@ -78,6 +124,7 @@ def main(arguments=None):
     ]:
         update(folder / (name + '.png'), png(width, height, *palette))
 
+    books(folder)
     fixtures = ROOT / 'Tests/JukeboxCoreTests/Fixtures'
     for name in ('tide.mp4', 'shores.pdf'):
         update(folder / name, (fixtures / name).read_bytes())

@@ -69,6 +69,10 @@ struct MediaItemButton<Content: View>: View {
     .contextMenu {
       Button("Open", systemImage: "arrow.up.right", action: select)
       MediaFavoriteButton(item: item, space: space)
+      if item.isBook {
+        BookListAction(item: item, space: space, list: .wanted)
+        BookListAction(item: item, space: space, list: .finished)
+      }
       if MediaMark.played.allows(item.kind) { MediaWatchedButton(item: item, space: space) }
     } preview: {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
@@ -172,7 +176,10 @@ struct MediaTile: View {
       }
     }
     .overlay(alignment: .topTrailing) {
-      if MediaMark.played.allows(item.kind), space.has(.played, on: item) {
+      if item.isBook, space.has(.favorite, on: item) {
+        Image(systemName: "heart.fill").font(AppType.secondary).foregroundStyle(.white)
+          .padding(6).background(.black.opacity(0.6), in: .circle).padding(5)
+      } else if MediaMark.played.allows(item.kind), space.has(.played, on: item) {
         Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
           .foregroundStyle(.white, .black.opacity(0.6)).padding(6)
       }
@@ -203,6 +210,9 @@ struct MediaTile: View {
       Text(item.title).font(AppType.section).lineLimit(2).fixedSize(horizontal: false, vertical: true)
       if !item.subtitle.isEmpty {
         Text(item.subtitle).font(AppType.secondary).foregroundStyle(.secondary).lineLimit(2)
+      }
+      if let bookProgress {
+        Text(bookProgress.pageLabel).font(AppType.secondary).foregroundStyle(.secondary)
       }
       HStack {
         if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
@@ -292,7 +302,7 @@ struct MediaPlaceholders: View {
   private var library: some View {
     VStack(alignment: .leading, spacing: 0) {
       if page == .home {
-        if section != .photos {
+        if section == .movies {
           HStack(spacing: AppSpacing.compact) {
             ForEach(0..<3) { _ in
               Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)

@@ -124,17 +124,46 @@ final class MediaDownload: NSObject, URLSessionDownloadDelegate, Sendable {
     "pdf", "epub", "cbz", "cbr", "cb7", "cbt", "mobi", "azw", "azw3", "zip", "rar", "7z",
   ]
 
-  static func book(_ request: URLRequest) async throws -> URL {
+  static func bookFormat(_ response: HTTPURLResponse, hint: String? = nil) throws -> String {
+    let suffix = (response.suggestedFilename as NSString?)?.pathExtension.lowercased() ?? ""
+    switch response.mimeType?.lowercased() {
+    case "application/pdf": return "pdf"
+    case "application/epub+zip": return "epub"
+    case "application/vnd.comicbook+zip", "application/x-cbz": return "cbz"
+    case "text/html", "application/json": throw ClientError.invalidResponse
+    default:
+      let hasName = response.value(forHTTPHeaderField: "Content-Disposition") != nil
+      let format = hasName && !suffix.isEmpty ? suffix : hint?.lowercased() ?? suffix
+      guard bookFormats.contains(format) else { throw ClientError.invalidResponse }
+      return format
+    }
+  }
+
+  static func book(_ request: URLRequest, format hint: String? = nil) async throws -> URL {
+    try await fetch(request) { url, response in
+      try stage(url, format: bookFormat(response, hint: hint))
+    }
+  }
+
+  static func audiobook(_ request: URLRequest, format: String?) async throws -> URL {
     try await fetch(request) { url, response in
       let suffix = (response.suggestedFilename as NSString?)?.pathExtension.lowercased() ?? ""
-      let format = response.mimeType == "application/pdf" ? "pdf" : suffix
-      guard bookFormats.contains(format) else { throw ClientError.invalidResponse }
-      let target = FileManager.default.temporaryDirectory.appendingPathComponent(
-        UUID().uuidString
-      ).appendingPathExtension(format)
-      try FileManager.default.moveItem(at: url, to: target)
-      return target
+      let container = format?.lowercased() ?? suffix
+      if DownloadedBook.audioFormats.contains(container),
+        response.mimeType == "application/octet-stream" || response.mimeType?.hasPrefix("audio/") == true
+      {
+        return try stage(url, format: container)
+      }
+      return try stage(url, format: SongExport.format(response))
     }
+  }
+
+  private static func stage(_ url: URL, format: String) throws -> URL {
+    let target = FileManager.default.temporaryDirectory.appendingPathComponent(
+      UUID().uuidString
+    ).appendingPathExtension(format)
+    try FileManager.default.moveItem(at: url, to: target)
+    return target
   }
 
   static func checkSize(_ url: URL) throws {

@@ -2,6 +2,23 @@
 
 Start visual changes with a named SwiftUI preview of the screen state you want to improve. A contributor should be able to see the same problem again without an account or a remembered sequence of taps.
 
+## Compose shared UI
+
+Use atomic design to decide where a change belongs. Trace a similar screen in another collection before adding a component.
+
+- Start with [AppTheme](App/DesignSystem/AppTheme.swift) for semantic type, colors, spacing, radii and touch targets. Use Dynamic Type for controls and captions. Reader font and page appearance preferences apply to the document only.
+- Build from the smallest existing parts. Look in [DesignSystem](App/DesignSystem) for artwork, labels, actions, loading states, shelf headings and [Library controls](App/DesignSystem/LibraryControls.swift). A shared interaction should have one implementation, including accessibility, motion and hit testing.
+- Compose repeated arrangements into reusable views. For example, a detail header can place artwork, identity and actions while each feature supplies the content and behavior. Keep media-specific decisions such as page navigation, album playback and photo zoom in their features. Prefer a small view builder over a growing list of flags or a dependency on an unrelated feature store.
+- Keep feature-only views beside their screen in `App/Features`. Promote a pattern to `App/DesignSystem` when it has real consumers across features. Exercise representative callers together when changing a shared component.
+
+## Own state and resource lifetimes
+
+Keep one owner for a query, selection or navigation path. Check the existing browser, artwork and storage code before adding state or another fetch. Keep loading and cache policy out of individual tiles.
+
+- Scope reusable results to the active account, library, resource identity and relevant request parameters. Invalidate changed content, reject stale completions after a switch, and clear private state on loss of access. Share identical in-flight work while consumers remain.
+- Reserve the final layout on a cold load. Show valid cached content immediately through refresh. Keep thumbnail work bounded and separate from original files, offline downloads and durable reading or playback positions. Preserve supplied book art and the PDF first-page fallback.
+- For loading changes, compare request counts, bytes and visible layout on cold open, warm return and relaunch. Include cancellation, an unavailable server and account switching. Use deterministic fixtures and report measured results separately from targets.
+
 ## Edit and inspect
 
 1. Prepare the demo media with `python3 -B -m tools.prepare`. Open the Jukebox scheme in Xcode and the canvas for [CatalogPreview.swift](App/Acceptance/CatalogPreview.swift). **Invented catalog — memory only** opens the app shell. The shared component previews cover both appearances and large right-to-left text.

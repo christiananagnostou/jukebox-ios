@@ -1,5 +1,10 @@
-import ImageIO
 import SwiftUI
+
+private extension ArtworkCache.Key {
+  var memoryKey: NSString {
+    "\(section?.rawValue ?? ""):\(library ?? ""):\(image):\(tag ?? "")" as NSString
+  }
+}
 
 @MainActor final class MediaArtwork {
   private let cache = NSCache<NSString, UIImage>()
@@ -8,23 +13,34 @@ import SwiftUI
     let task: Task<UIImage, Error>
     var consumers = Set<UUID>()
   }
-  private var pending: [String: Request] = [:]
+  private var pending: [ArtworkCache.Key: Request] = [:]
   let service: any MediaCatalogServing
+  private let access: CatalogSnapshotAccess?
 
-  init(service: any MediaCatalogServing) {
+  init(service: any MediaCatalogServing, access: CatalogSnapshotAccess? = nil) {
     self.service = service
+    self.access = access
     cache.totalCostLimit = 24 * 1024 * 1024
     cache.countLimit = 80
     retryAfter.countLimit = 128
   }
 
-  static func thumbnailKey(_ item: LibraryMedia) -> String {
-    let source = item.needsPDFCover ? "page" : "image"
-    return "\(source):\(item.libraryID ?? ""):\(item.id):\(item.imageTag ?? "")"
+  func retire(_ libraries: Set<String>, in section: MediaSection) {
+    for key in pending.keys where key.section == section && libraries.contains(key.library ?? "") {
+      pending.removeValue(forKey: key)?.task.cancel()
+    }
+    cache.removeAllObjects()
+    retryAfter.removeAllObjects()
+  }
+
+  func rememberFirstPage(_ comic: ComicBook, for item: LibraryMedia) async {
+    guard item.needsComicCover, thumbnail(for: item) == nil,
+      let page = await comic.thumbnail(at: 0), !Task.isCancelled else { return }
+    await remember(page, for: item)
   }
 
   func thumbnail(for item: LibraryMedia) -> UIImage? {
-    cache.object(forKey: Self.thumbnailKey(item) as NSString)
+    cache.object(forKey: item.thumbnailKey.memoryKey)
   }
 
   private func store(_ bitmap: CGImage, for key: NSString) -> UIImage {
@@ -35,11 +51,17 @@ import SwiftUI
   }
 
   func rememberFirstPage(_ url: URL, for item: LibraryMedia) async {
-    let key = Self.thumbnailKey(item) as NSString
-    guard item.needsPDFCover, cache.object(forKey: key) == nil,
+    guard item.needsPDFCover, thumbnail(for: item) == nil,
       let page = try? await PDFCover.file(url).image(), !Task.isCancelled
     else { return }
-    _ = store(page, for: key)
+    await remember(page, for: item)
+  }
+
+  private func remember(_ page: CGImage, for item: LibraryMedia) async {
+    do {
+      try await MediaThumbnail(item: item, access: access).rememberFirstPage(page)
+      if !Task.isCancelled { _ = store(page, for: item.thumbnailKey.memoryKey) }
+    } catch { return }
   }
 
   func image(for item: LibraryMedia, fullSize: Bool = false) async throws -> UIImage {
@@ -47,14 +69,14 @@ import SwiftUI
     if fullSize {
       let data = try await service.mediaImage(item, fullSize: true)
       try Task.checkCancellation()
-      let bitmap = try await Self.decode(data, edge: 3072)
+      let bitmap = try await MediaThumbnail.decode(data, edge: 3072)
       try Task.checkCancellation()
       return UIImage(cgImage: bitmap)
     }
-    let key = Self.thumbnailKey(item)
-    if let image = cache.object(forKey: key as NSString) { return image }
+    let key = item.thumbnailKey
+    if let image = cache.object(forKey: key.memoryKey) { return image }
     let consumer = UUID()
-    let task = pending[key]?.task ?? Task { try await loadThumbnail(item, key: key as NSString) }
+    let task = pending[key]?.task ?? Task { try await loadThumbnail(item, key: key.memoryKey) }
     pending[key, default: Request(task: task)].consumers.insert(consumer)
     defer { release(consumer, key: key) }
     return try await withTaskCancellationHandler {
@@ -66,45 +88,25 @@ import SwiftUI
     }
   }
 
-  private func release(_ consumer: UUID, key: String) {
+  private func release(_ consumer: UUID, key: ArtworkCache.Key) {
     guard pending[key]?.consumers.remove(consumer) != nil,
       pending[key]?.consumers.isEmpty == true else { return }
     pending.removeValue(forKey: key)?.task.cancel()
   }
 
   private func loadThumbnail(_ item: LibraryMedia, key: NSString) async throws -> UIImage {
-    try Task.checkCancellation()
-    if item.needsPDFCover {
-      guard (retryAfter.object(forKey: key)?.timeIntervalSinceNow ?? 0) <= 0 else {
-        throw ClientError.unavailable
+    let remote = (retryAfter.object(forKey: key)?.timeIntervalSinceNow ?? 0) <= 0
+    do {
+      let request = MediaThumbnail(item: item, access: access)
+      let bitmap = try await request.load(from: service, remotePDF: remote)
+      try Task.checkCancellation()
+      return store(bitmap, for: key)
+    } catch {
+      if item.needsPDFCover, remote, !Task.isCancelled, !(error is CancellationError) {
+        retryAfter.setObject(NSDate(timeIntervalSinceNow: 120), forKey: key)
       }
-      do {
-        let page = try await service.pdfCover(item)
-        try Task.checkCancellation()
-        return store(page, for: key)
-      } catch {
-        if !Task.isCancelled { retryAfter.setObject(NSDate(timeIntervalSinceNow: 120), forKey: key) }
-        throw error
-      }
+      throw error
     }
-    let data = try await service.mediaImage(item, fullSize: false)
-    try Task.checkCancellation()
-    let bitmap = try await Self.decode(data, edge: 480)
-    try Task.checkCancellation()
-    return store(bitmap, for: key)
-  }
-
-  @concurrent private static func decode(_ data: Data, edge: Int) async throws -> CGImage {
-    let options: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: edge,
-      kCGImageSourceShouldCacheImmediately: true,
-    ]
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    else { throw ClientError.invalidResponse }
-    return image
   }
 }
 
@@ -121,12 +123,16 @@ extension LibraryMedia.Kind {
 }
 
 struct MediaCover: View {
+  private struct Slot: Equatable {
+    let owner: ObjectIdentifier
+    let key: ArtworkCache.Key
+  }
   let item: LibraryMedia
   let artwork: MediaArtwork
   let aspect: CGFloat
   var radius: CGFloat = AppRadius.artwork
   var onTone: ((ArtworkTone?) -> Void)?
-  @State private var image: UIImage?
+  @State private var displayed: (slot: Slot, image: UIImage)?
   @Environment(\.photoViewer) private var viewer
   @Environment(\.photoFeed) private var feed
 
@@ -139,10 +145,11 @@ struct MediaCover: View {
   }
 
   private var cover: some View {
-    Rectangle().fill(AppColor.quiet)
+    let slot = Slot(owner: ObjectIdentifier(artwork), key: item.thumbnailKey)
+    return Rectangle().fill(AppColor.quiet)
       .aspectRatio(aspect, contentMode: .fit)
       .overlay {
-        if let image {
+        if let image = displayed?.slot == slot ? displayed?.image : artwork.thumbnail(for: item) {
           GeometryReader { proxy in
             Image(uiImage: image).resizable().scaledToFill()
               .frame(width: proxy.size.width, height: proxy.size.height)
@@ -156,13 +163,13 @@ struct MediaCover: View {
       .clipShape(.rect(cornerRadius: radius))
       .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(0.08)) }
       .accessibilityHidden(true)
-      .onDisappear { image = nil }
-      .task(id: MediaArtwork.thumbnailKey(item)) {
-        image = nil
-        onTone?(nil)
-        guard item.imageTag != nil || item.kind == .photo || item.needsPDFCover else { return }
+      .onDisappear { displayed = nil }
+      .task(id: slot) {
+        if displayed?.slot != slot { onTone?(nil) }
+        guard item.imageTag != nil || item.kind == .photo || item.needsPDFCover || item.needsComicCover
+        else { return }
         if let result = try? await artwork.image(for: item), !Task.isCancelled {
-          image = result
+          displayed = (slot, result)
           if let onTone, let source = result.cgImage {
             let tone = await ArtworkTone.extract(from: source)
             if !Task.isCancelled { onTone(tone) }

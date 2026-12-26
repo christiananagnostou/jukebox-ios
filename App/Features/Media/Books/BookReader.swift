@@ -1,81 +1,57 @@
 import PDFKit
 import SwiftUI
 
-private final class ReadingCopy: Sendable {
-  let url: URL
-  init(_ url: URL) { self.url = url }
-  deinit { try? FileManager.default.removeItem(at: url) }
-}
+#if DEBUG
+  #Preview("Books — restored PDF, page two") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    NavigationStack {
+      BookReader(
+        item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
+        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog),
+        initialPage: 1)
+    }.tint(AppColor.tint)
+  }
+#endif
 
 struct BookReader: View {
   let item: LibraryMedia
   let artwork: MediaArtwork
   let space: MediaSpace
-  @State private var attempt = 0
-  @State private var state = ReadingState.loading
-  @State private var page = 0
-  @State private var scrubPage: Int?
-  @State private var pendingSave: Task<Void, Never>?
-  @Environment(\.scenePhase) private var scene
-  private var displayedPage: Int { scrubPage ?? page }
-  @State private var panel: Panel?
+  var initialPage: Int?
 
   private enum Panel: Int, Identifiable {
-    case pages, information
+    case pages, information, appearance
     var id: Int { rawValue }
   }
 
   private enum ReadingState {
     case loading
-    case document(ReadingCopy, PDFDocument?)
+    case ready(ReadingCopy, BookPublication)
+    case handoff(ReadingCopy)
     case failed(String)
   }
 
-  private func finishScrub() {
-    guard let scrubPage else { return }
-    page = scrubPage
-    self.scrubPage = nil
-  }
-
-  private func flushPage() {
-    guard scrubPage != nil || pendingSave != nil else { return }
-    finishScrub()
-    savePage(deferred: false)
-  }
-
-  private func savePage(deferred: Bool) {
-    guard let access = space.access, case .document(_, let document?) = state else { return }
-    let pageCount = document.pageCount
-    pendingSave?.cancel()
-    pendingSave = Task { [page] in
-      if deferred { try? await Task.sleep(for: .milliseconds(250)) }
-      guard !Task.isCancelled else { return }
-      defer { if !Task.isCancelled { pendingSave = nil } }
-      do {
-        try await access.storage.saveMediaPosition(
-          Double(page), item: item.id, library: item.libraryID, pageCount: pageCount, access: access)
-        if !Task.isCancelled {
-          space.setLocalPosition(Double(page), for: item, pageCount: pageCount)
-        }
-      } catch is CancellationError {
-        return
-      } catch {
-        if !Task.isCancelled { space.notice = "Couldn’t save your reading position." }
-      }
-    }
-  }
+  @State private var attempt = 0
+  @State private var state = ReadingState.loading
+  @State private var style = ReaderStyle()
+  @State private var panel: Panel?
+  @State private var guide = BookGuide()
+  @State private var page = 0
+  @State private var scrubPage: Int?
+  @State private var scheduledPage: Int?
+  @State private var savingMark = false
+  @State private var quiet = false
+  @State private var extracted: (page: Int, text: String?)?
+  @Environment(\.scenePhase) private var scene
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
     Group {
       switch state {
-      case .loading:
-        VStack(alignment: .leading, spacing: AppSpacing.block) {
-          Skeleton().frame(width: 146, height: 26).padding(.bottom)
-          ForEach(0..<9) { line in
-            Skeleton().frame(height: 12).padding(.trailing, line == 8 ? 90 : 0)
-          }
-          Spacer()
-        }.padding(30).accessibilityElement(children: .ignore).accessibilityLabel("Opening book")
+      case .loading: opening
       case .failed(let message):
         ContentUnavailableView {
           Label("Couldn’t open book", systemImage: "book.closed")
@@ -84,91 +60,263 @@ struct BookReader: View {
         } actions: {
           Button("Try again") { attempt += 1 }
         }
-      case .document(let copy, let document):
-        if let document, document.pageCount > 0, !document.isLocked {
-          PDFPages(document: document, page: $page)
-            .accessibilityIdentifier("book-reader")
-            .safeAreaInset(edge: .bottom) {
-              HStack {
-                Text("\(displayedPage + 1) of \(document.pageCount)").monospacedDigit()
-                  .accessibilityIdentifier("book-position")
-                if document.pageCount > 1 {
-                  Slider(
-                    value: Binding(get: { Double(displayedPage) }, set: {
-                      if scrubPage != nil { scrubPage = Int($0) } else { page = Int($0) }
-                    }),
-                    in: 0...Double(document.pageCount - 1), step: 1
-                  ) { editing in
-                    if editing { scrubPage = page } else { finishScrub() }
-                  }
-                  .accessibilityLabel("Page").accessibilityValue(String(displayedPage + 1))
-                }
-              }.font(AppType.primary).padding(.horizontal, 18).frame(height: 46)
-                .glassEffect().padding(.horizontal, 20)
-            }
-            .onChange(of: page) { _, _ in savePage(deferred: scene == .active) }
-            .onChange(of: scene) { _, phase in
-              if phase != .active { flushPage() }
-            }
-            .onDisappear { flushPage() }
-            .sheet(item: $panel) { selection in
-              switch selection {
-              case .pages:
-                BookPages(url: copy.url, count: document.pageCount, current: page) { page = $0 }
-              case .information:
-                BookInformation(
-                  item: item, pages: document.pageCount, attributes: document.documentAttributes ?? [:])
-              }
-            }
-            .toolbar {
-              Button("Browse pages", systemImage: "rectangle.grid.2x2") { panel = .pages }
-                .accessibilityIdentifier("book-pages")
-              Button("Book information", systemImage: "info.circle") { panel = .information }
-                .accessibilityIdentifier("book-info")
-              ShareLink(
-                item: copy.url, preview: SharePreview(item.title, image: Image(systemName: "book")))
-            }
-        } else {
-          ContentUnavailableView {
-            Label(item.title, systemImage: "book")
-          } description: {
-            Text(
-              "Open this \(copy.url.pathExtension.uppercased()) in Books or another compatible reader."
-            )
-          } actions: {
-            ShareLink(item: copy.url) { Label("Open in…", systemImage: "square.and.arrow.up") }
-              .buttonStyle(.glassProminent).foregroundStyle(AppColor.onTint)
-          }
+      case .handoff(let copy):
+        ContentUnavailableView {
+          Label(item.title, systemImage: "book")
+        } description: {
+          Text("Open this \(copy.url.pathExtension.uppercased()) in Books or another compatible reader.")
+        } actions: {
+          ShareLink(item: copy.url) { Label("Open in…", systemImage: "square.and.arrow.up") }
+            .buttonStyle(.glassProminent).foregroundStyle(AppColor.onTint)
         }
+      case .ready(let copy, let book):
+        reader(book, copy: copy)
       }
     }
     .background(AppColor.canvas)
     .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
-    .toolbar(.hidden, for: .tabBar)
-    .task(id: attempt) {
-      state = .loading
+    .toolbarVisibility(.hidden, for: .tabBar)
+    .task(id: attempt) { await open() }
+  }
+
+  private var opening: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.block) {
+      Skeleton().frame(width: 146, height: 26).padding(.bottom)
+      ForEach(0..<9) { line in
+        Skeleton().frame(height: 12).padding(.trailing, line == 8 ? 90 : 0)
+      }
+      Spacer()
+    }.padding(AppSpacing.section).accessibilityElement(children: .ignore)
+      .accessibilityLabel("Opening book")
+  }
+
+  private func reader(_ book: BookPublication, copy: ReadingCopy) -> some View {
+    let adjustable = usesType(book)
+    let mode = adjustable ? style.value.theme.scheme(following: scheme) : scheme
+    let paper = adjustable ? style.value.theme.paper : AppColor.canvas
+    let hidden = quiet && !voiceOver
+    return VStack(spacing: 0) {
+      pageView(book, copy: copy)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      if !hidden {
+        if page + 1 == guide.pageCount { FinishBookButton(item: item, space: space) }
+        ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage,
+          pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil)
+      }
+    }
+    .background(paper.ignoresSafeArea())
+    .toolbarVisibility(hidden ? .hidden : .visible, for: .navigationBar)
+    .toolbarBackground(paper, for: .navigationBar)
+    .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+    .toolbarColorScheme(mode, for: .navigationBar)
+    .toolbar {
+      if case .pdf = book, extracted?.text != nil {
+        ToolbarItem(placement: .principal) {
+          ReaderModePicker(mode: $style.value.mode)
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(extracted?.page != page)
+        }
+      }
+      ToolbarItemGroup(placement: .topBarTrailing) {
+        Button("Book information", systemImage: "info.circle") { panel = .information }
+          .accessibilityIdentifier("book-info")
+        let marked = guide.marks.contains(page)
+        Button(marked ? "Remove bookmark" : "Bookmark page",
+          systemImage: marked ? "bookmark.fill" : "bookmark", action: bookmark)
+          .accessibilityIdentifier("book-bookmark").disabled(savingMark)
+          .accessibilityAddTraits(marked ? .isSelected : [])
+      }
+    }
+    .environment(\.colorScheme, mode)
+    .sheet(item: $panel) { selection in
+      switch selection {
+      case .pages:
+        BookPages(publication: book, guide: guide, current: page) { page = $0 }
+      case .information:
+        BookInformation(item: item, pages: guide.pageCount,
+          attributes: copy.original?.documentAttributes ?? [:], file: copy.url, space: space,
+          originalOnly: extracted?.page == page && extracted?.text == nil)
+      case .appearance:
+        NavigationStack {
+          ReaderOptions(style: style).navigationTitle("Reading appearance")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+              ToolbarItem(placement: .confirmationAction) {
+                MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "reader-style-done")
+              }.sharedBackgroundVisibility(.hidden)
+            }
+        }.modifier(LibrarySheetPresentation())
+      }
+    }
+    .task(id: page) {
+      if case .pdf(let index) = book, extracted?.page != page {
+        let result = await index.text(page)
+        if !Task.isCancelled { extracted = (page, result) }
+      }
+    }
+    .task(id: page) { [page] in
+      guard page != scheduledPage else { return }
+      if scene == .active { try? await Task.sleep(for: .milliseconds(250)) }
+      guard !Task.isCancelled, page == self.page else { return }
+      savePage(page)
+    }
+    .onChange(of: scene) { _, phase in
+      if phase != .active { flushPage() }
+    }
+    .onDisappear { flushPage() }
+  }
+
+  private func usesType(_ book: BookPublication) -> Bool {
+    switch book {
+    case .pdf: style.value.mode == .reader && (extracted?.page != page || extracted?.text != nil)
+    case .epub: true
+    case .comic: false
+    }
+  }
+
+  @ViewBuilder private func pageView(_ book: BookPublication, copy: ReadingCopy) -> some View {
+    switch book {
+    case .pdf:
+      if usesType(book) {
+        if extracted?.page == page, let text = extracted?.text {
+          reading(text)
+        } else { opening }
+      } else if let document = copy.original {
+        PDFPages(document: document, page: $page)
+          .simultaneousGesture(
+            TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+              if case .second = gesture { toggleControls() }
+            })
+      } else {
+        ContentUnavailableView("Couldn’t display this page", systemImage: "doc")
+      }
+    case .epub(let publication):
+      reading(publication.pages[page].text)
+    case .comic(let comic):
+      ComicPages(book: comic, page: $page, toggleControls: toggleControls)
+    }
+  }
+
+  private func reading(_ text: String) -> some View {
+    ReadingPage(title: guide.chapters.first { $0.page == page }?.title,
+      text: text, preferences: style.value,
+      turn: { step in
+        let target = page + step
+        if (0..<guide.pageCount).contains(target) { page = target }
+      }, toggleControls: toggleControls)
+      .id(page)
+  }
+
+  private func toggleControls() {
+    guard !voiceOver else { return }
+    withAnimation(reduced ? nil : AppMotion.selection) { quiet.toggle() }
+  }
+
+  private func bookmark() {
+    let saved = page
+    guide.toggle(saved)
+    guard let access = space.access else { return }
+    savingMark = true
+    Task {
+      defer { savingMark = false }
       do {
-        let copy = try await ReadingCopy(artwork.service.document(item))
-        try Task.checkCancellation()
-        let document = copy.url.pathExtension == "pdf" ? PDFDocument(url: copy.url) : nil
-        if let document, !document.isLocked, let access = space.access {
-          page = (try? await access.storage.restoreBookPage(
-            item, pageCount: document.pageCount, access: access)) ?? 0
-        }
-        try Task.checkCancellation()
-        state = .document(copy, document)
-        if let document, !document.isLocked {
-          await artwork.rememberFirstPage(copy.url, for: item)
-        }
+        try await access.storage.saveBookGuide(guide, for: item, access: access)
+      } catch is CancellationError {
       } catch {
-        guard !Task.isCancelled else { return }
-        if (error as? URLError)?.code == .dataLengthExceedsMaximum {
-          state = .failed("This book exceeds the 512 MB reading limit.")
-        } else if error as? ClientError == .forbidden {
-          state = .failed("This account may not have download access to the book.")
-        } else {
-          state = .failed("Check the connection and try again.")
+        guard space.selected?.id == item.libraryID, space.access?.lease == access.lease else { return }
+        guide.toggle(saved)
+        space.notice = "Couldn’t save bookmarks."
+      }
+    }
+  }
+
+  private func flushPage() {
+    let target = scrubPage ?? page
+    if scrubPage != nil {
+      page = target
+      scrubPage = nil
+    }
+    savePage(target)
+  }
+
+  private func savePage(_ target: Int) {
+    guard let access = space.access, target != scheduledPage,
+      (0..<guide.pageCount).contains(target) else { return }
+    let pageCount = guide.pageCount
+    let previous = space.pendingBookSave
+    scheduledPage = target
+    space.pendingBookSave = Task { @MainActor [weak space, item, scheduled = $scheduledPage] in
+      await previous?.value
+      do {
+        try await access.storage.saveMediaPosition(
+          Double(target), item: item.id, library: item.libraryID, pageCount: pageCount, access: access)
+        guard !Task.isCancelled, let space, space.selected?.id == item.libraryID,
+          space.access?.lease == access.lease else { return }
+        space.setLocalPosition(Double(target), for: item, pageCount: pageCount)
+      } catch is CancellationError {
+        return
+      } catch {
+        guard !Task.isCancelled, let space, space.selected?.id == item.libraryID,
+          space.access?.lease == access.lease, scheduled.wrappedValue == target else { return }
+        scheduled.wrappedValue = nil
+        space.notice = "Couldn’t save your reading position."
+      }
+    }
+  }
+
+  private func open() async {
+    if case .ready = state { return }
+    state = .loading
+    do {
+      let copy = try await ReadingCopy.open(item, in: space)
+      try Task.checkCancellation()
+      await style.load(space.access)
+      let previous = await BookGuide.load(item, access: space.access)
+      let book: BookPublication
+      let updated: BookGuide
+      do {
+        book = try await BookPublication.open(copy.url)
+        updated = try await book.guide(updating: previous)
+      } catch {
+        if !Task.isCancelled { state = .handoff(copy) }
+        return
+      }
+      try Task.checkCancellation()
+      var saved = 0
+      if let access = space.access {
+        await space.pendingBookSave?.value
+        try Task.checkCancellation()
+        guard space.selected?.id == item.libraryID else { return }
+        do {
+          saved = try await access.storage.restoreBookPage(
+            item, pageCount: updated.pageCount, access: access)
+        } catch is CancellationError {
+          return
+        } catch {
+          guard !Task.isCancelled, space.selected?.id == item.libraryID else { return }
+          space.notice = "Couldn’t restore your reading position."
         }
+        if previous != updated && (!updated.chapters.isEmpty || previous.pageCount > 0) {
+          try? await access.storage.saveBookGuide(updated, for: item, access: access)
+        }
+      }
+      try Task.checkCancellation()
+      page = initialPage.flatMap { (0..<updated.pageCount).contains($0) ? $0 : nil } ?? saved
+      scheduledPage = saved
+      guide = updated
+      state = .ready(copy, book)
+      if page != saved { savePage(page) }
+      guard copy.temporary else { return }
+      if case .pdf = book { await artwork.rememberFirstPage(copy.url, for: item) }
+      if case .comic(let comic) = book { await artwork.rememberFirstPage(comic, for: item) }
+    } catch {
+      guard !Task.isCancelled else { return }
+      if (error as? URLError)?.code == .dataLengthExceedsMaximum {
+        state = .failed("This book exceeds the 512 MB reading limit.")
+      } else if error as? ClientError == .forbidden {
+        state = .failed("This account may not have download access to the book.")
+      } else {
+        state = .failed("Check the connection and try again.")
       }
     }
   }
@@ -178,6 +326,9 @@ struct BookInformation: View {
   let item: LibraryMedia
   let pages: Int
   let attributes: [AnyHashable: Any]
+  var file: URL?
+  var space: MediaSpace?
+  var originalOnly = false
 
   private func embedded(_ key: PDFDocumentAttribute) -> String? {
     guard let value = attributes[key] as? String else { return nil }
@@ -187,7 +338,8 @@ struct BookInformation: View {
 
   private var facts: [MusicFact] {
     var facts = [
-      MusicFact(title: "Format", value: "PDF"), MusicFact(title: "Pages", value: pages.formatted()),
+      MusicFact(title: "Format", value: file?.pathExtension.uppercased() ?? "PDF"),
+      MusicFact(title: "Pages", value: pages.formatted()),
     ]
     if let year = item.year { facts.append(.init(title: "Year", value: String(year))) }
     let authors = item.authors.joined(separator: ", ")
@@ -209,7 +361,37 @@ struct BookInformation: View {
       Text(item.title).font(AppType.identity).textSelection(.enabled)
       MusicMetadataContent(
         details: MusicDetails(genres: item.genres, overview: item.overview), kind: "Book", facts: facts)
+      if originalOnly {
+        Text("Reader needs selectable text. This page keeps its original layout.")
+          .font(AppType.notice).foregroundStyle(.secondary)
+      }
+      if let space { FinishBookButton(item: item, space: space) }
+      if let file {
+        ShareLink(item: file, preview: SharePreview(item.title, image: Image(systemName: "book"))) {
+          Label("Share book", systemImage: "square.and.arrow.up")
+        }
+      }
     }
+  }
+}
+
+private struct FinishBookButton: View {
+  let item: LibraryMedia
+  let space: MediaSpace
+
+  var body: some View {
+    let done = space.bookLists.contains(item.id, in: .finished)
+    Button {
+      Task { await space.toggleBook(item, in: .finished) }
+    } label: {
+      Label(done ? "Finished" : "Mark finished",
+        systemImage: done ? "checkmark.circle.fill" : "checkmark.circle")
+        .font(AppType.control).frame(minHeight: AppSize.target).contentShape(.rect)
+    }
+    .accessibilityHint(done ? "Undo finished" : "Add to Finished")
+    .accessibilityIdentifier("book-mark-finished")
+    .accessibilityAddTraits(done ? .isSelected : [])
+    .disabled(space.savingBook)
   }
 }
 

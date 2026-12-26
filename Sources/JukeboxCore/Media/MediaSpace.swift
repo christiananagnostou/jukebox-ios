@@ -103,15 +103,25 @@ enum MediaLayout: String, CaseIterable, Sendable {
 }
 
 enum MediaShelf: CaseIterable, Identifiable, Sendable {
-  case local, resume, newest, favorites, unwatched, recordings, videos, rediscover
+  case local, resume, newest, favorites, unwatched, recordings, videos, rediscover, wanted, finished
 
   var id: Self { self }
 
-  func request(in library: MediaLibrary, places: [MediaPlace]) -> MediaQuery? {
+  func request(in library: MediaLibrary, places: [MediaPlace], lists: BookLists = .init()) -> MediaQuery? {
     var query = MediaQuery(library: library, sort: .newest, limit: FavoriteShelf.limit)
     switch self {
     case .local:
-      query.ids = places.filter { $0.position > 0 }.prefix(query.limit).map(\.id)
+      var pending = places.filter { $0.position > 0 }
+      if library.section == .books {
+        let finished = Set(lists.finished)
+        pending.removeAll { finished.contains($0.id) }
+        pending = pending.filter { $0.bookProgress?.fraction != 1 } + pending.filter { $0.bookProgress?.fraction == 1 }
+      }
+      query.ids = pending.prefix(query.limit).map(\.id)
+      if query.ids.isEmpty { return nil }
+    case .wanted, .finished:
+      guard library.section == .books else { return nil }
+      query.ids = Array((self == .wanted ? lists.wanted : lists.finished).prefix(query.limit))
       if query.ids.isEmpty { return nil }
     case .resume:
       guard library.section != .photos else { return nil }
@@ -147,6 +157,16 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   let section: MediaSection
   let service: any MediaCatalogServing
   let access: CatalogSnapshotAccess?
+  let bookDownloads: BookDownloads?
+  private(set) var bookLists = BookLists()
+  private(set) var bookDirectory: BookDirectory?
+  private(set) var directoryFailed = false
+  private(set) var savingBook = false
+  private let directoryRequest = MediaRead()
+  private let readingRequest = MediaRead()
+  private var serverReading: [String]?
+  private(set) var readingFailed = false
+  var offlineBooks: Bool { service is OfflineBooksCatalog }
   let library: MediaBrowser
   let search: MediaBrowser
   let homeShelves: [MediaShelf]
@@ -181,17 +201,24 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   @ObservationIgnored private var scope = UUID()
   private let indexRequest = MediaRead()
   @ObservationIgnored private var placeRequest: UUID?
+  @ObservationIgnored private var listRequest: UUID?
+  @ObservationIgnored var pendingBookSave: Task<Void, Never>?
+  @ObservationIgnored var onArtworkRevoked: ((Set<String>) -> Void)?
 
-  init(section: MediaSection, service: any MediaCatalogServing, access: CatalogSnapshotAccess? = nil) {
+  init(
+    section: MediaSection, service: any MediaCatalogServing, access: CatalogSnapshotAccess? = nil,
+    bookDownloads: BookDownloads? = nil
+  ) {
     self.section = section
     self.service = service
     self.access = access
+    self.bookDownloads = bookDownloads
     if section == .photos { searchLayout = .grid }
     library = MediaBrowser(section: section, service: service)
     search = MediaBrowser(section: section, service: service)
     homeShelves = switch section {
     case .movies: [.local, .resume, .newest, .favorites, .unwatched]
-    case .books: [.local, .resume, .rediscover, .favorites, .newest, .recordings]
+    case .books: [.local, .resume, .wanted, .rediscover, .favorites, .recordings, .newest, .finished]
     case .photos: [.rediscover, .local, .favorites, .videos]
     case .games: []
     }
@@ -229,7 +256,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       guard !Task.isCancelled else { return }
       let previous = selected
       let previousRoots = libraries
-      libraries = available.filter { $0.section == section }
+      replaceLibraries(available.filter { $0.section == section })
+      if section == .books, !offlineBooks { bookDownloads?.retainLibraries(Set(libraries.map(\.id))) }
       guard let next = libraries.first(where: { $0.id == previous?.id }) ?? libraries.first else {
         reset()
         phase = .empty
@@ -239,6 +267,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         select(next)
       } else {
         changes.removeAll()
+        invalidateBooks()
         invalidateFolders(clear: previousRoots != libraries)
         for group in groups.allObjects {
           if let root = group.query?.library, !libraries.contains(root) || previousRoots != libraries {
@@ -273,8 +302,12 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     scope = UUID()
     invalidateIndex()
     placeRequest = nil
+    listRequest = nil
     selected = target
     places = []
+    bookLists = BookLists()
+    savingBook = false
+    invalidateBooks()
     pinnedFolderIDs = []
     savingPin = false
     photoTab = .all
@@ -296,17 +329,31 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     error as? ClientError == .forbidden || error as? ClientError == .unauthorized
   }
 
+  private func replaceLibraries(_ next: [MediaLibrary]) {
+    let previous = Set(libraries.map(\.id))
+    libraries = next
+    guard !offlineBooks else { return }
+    let ids = Set(next.map(\.id))
+    let revoked = previous.subtracting(ids)
+    if !revoked.isEmpty { onArtworkRevoked?(revoked) }
+    if let access, previous.isEmpty || previous != ids {
+      Task { [section] in
+        try? await access.storage.retainCatalogLibraries(ids, access: access, section: section)
+      }
+    }
+  }
+
   private func revoke() {
-    libraries = []
+    replaceLibraries([])
     reset()
     phase = .failed("This library is unavailable. Check your account and try again.")
   }
 
   func request(for page: MediaTab) -> MediaQuery? {
     guard page != .home else { return nil }
-    if page == .library { return libraryOptions.map(acrossPhotos) }
-    guard var request = searchOptions else { return nil }
-    request.text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard var request = page == .library ? libraryOptions : searchOptions else { return nil }
+    if page == .search { request.text = searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    if section == .books { selectBooks(&request) }
     return acrossPhotos(request)
   }
 
@@ -319,7 +366,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   func homeQuery(_ shelf: MediaShelf) -> MediaQuery? {
-    guard let selected, let request = shelf.request(in: selected, places: places) else {
+    guard let selected, let request = shelf.request(in: selected, places: places, lists: bookLists) else {
       return nil
     }
     return shelf == .local ? request : acrossPhotos(request)
@@ -382,7 +429,10 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     guard let current = request(for: page), current.library == library else { return }
     var updated = current
     change(&updated)
-    if current.kind != updated.kind { updated.playback = .any }
+    if current.kind != updated.kind {
+      updated.playback = .any
+      if updated.kind == .audioBook { updated.bookFormat = nil }
+    }
     if updated != current { configure(updated, on: page) }
   }
 
@@ -394,6 +444,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     } else {
       var scoped = query
       scoped.sources = []
+      scoped.selection = nil
       libraryOptions = scoped
       libraryAnchor = nil
       if layout == .index { layout = .grid }
@@ -431,10 +482,17 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   func loadPlaces(_ access: CatalogSnapshotAccess?) async {
-    guard let access, let selected else { return }
+    await pendingBookSave?.value
+    guard !Task.isCancelled, let access, let selected else { return }
     let ticket = UUID()
     placeRequest = ticket
+    listRequest = ticket
     let values = try? await access.storage.mediaPlaces(in: selected.id, access: access)
+    if section == .books,
+      let lists = try? await access.storage.bookLists(in: selected.id, access: access),
+      !Task.isCancelled, ticket == listRequest, !savingBook, lists != bookLists {
+      bookLists = lists
+    }
     guard !Task.isCancelled, ticket == placeRequest, let values else { return }
     if places != values { places = values }
   }
@@ -444,6 +502,16 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     placeRequest = nil
     places.removeAll { $0.id == item.id }
     places.insert(MediaPlace(id: item.id, position: position, savedAt: .now, pageCount: pageCount), at: 0)
+    if item.isBook {
+      serverReading?.removeAll { $0 == item.id }
+      if position > 0, bookLists.contains(item.id, in: .wanted) {
+        let owner = scope
+        Task { [weak self] in
+          guard let self, owner == self.scope else { return }
+          await self.toggleBook(item, in: .wanted, removingOnly: true)
+        }
+      }
+    }
   }
 
   func localPlace(for item: LibraryMedia) -> MediaPlace? {
@@ -453,7 +521,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   func homeRows(_ target: MediaShelf) -> [LibraryMedia] {
-    if section == .photos || target == .favorites {
+    if section == .photos || target == .favorites || target == .wanted || target == .finished {
       guard let query = homeQuery(target), let feed = shelves[target], feed.query == query else {
         return []
       }
@@ -465,6 +533,10 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         feed.query == query
       else { continue }
       var items = Array(feed.items.prefix(query.limit))
+      if shelf == .wanted || shelf == .finished { continue }
+      if section == .books, shelf == .resume || shelf == .rediscover {
+        items.removeAll { bookLists.finished.contains($0.id) }
+      }
       if shelf == .local {
         items = query.ids.compactMap { id in items.first { $0.id == id } }
         items.removeAll { localPlace(for: $0) == nil }
@@ -510,6 +582,107 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         revoke()
       } else {
         notice = "Jellyfin couldn’t save this change. Check your access and try again."
+      }
+    }
+  }
+}
+
+extension MediaSpace {
+  private func invalidateBooks() {
+    directoryRequest.cancel()
+    readingRequest.cancel()
+    bookDirectory = nil
+    directoryFailed = false
+    serverReading = nil
+    readingFailed = false
+  }
+
+  func toggleBook(_ item: LibraryMedia, in list: ReadingList, removingOnly: Bool = false) async {
+    guard !savingBook, section == .books, item.isBook, let library = item.libraryID,
+      selected?.id == library, !removingOnly || bookLists.contains(item.id, in: list) else { return }
+    let owner = scope
+    savingBook = true
+    defer { if owner == scope { savingBook = false } }
+    do {
+      var value = bookLists
+      if let access {
+        value = try await access.storage.toggleBook(item, in: list, removingOnly: removingOnly, access: access)
+      } else {
+        value.toggle(item.id, in: list)
+      }
+      guard owner == scope else { return }
+      listRequest = nil
+      bookLists = value
+    } catch {
+      if owner == scope { notice = "Couldn’t update your reading list on this device." }
+    }
+  }
+
+  func loadBookDirectory() async {
+    guard section == .books, !offlineBooks, let selected, bookDirectory == nil else { return }
+    await directoryRequest.run { [self] in
+      directoryFailed = false
+      do {
+        let value = try await BookDirectory.load(selected, from: service)
+        if !Task.isCancelled { bookDirectory = value }
+      } catch {
+        guard !Task.isCancelled else { return }
+        if denied(error) { revoke() } else { directoryFailed = true }
+      }
+    }
+  }
+
+  func loadReading() async {
+    guard section == .books, let selected, serverReading == nil else { return }
+    await readingRequest.run { [self] in
+      readingFailed = false
+      do {
+        let request = MediaQuery(library: selected, sort: .recent, kind: .audioBook, playback: .resume)
+        var result: [String] = []
+        var offset = 0
+        while true {
+          try Task.checkCancellation()
+          let page = try await service.mediaPage(request, offset: offset)
+          result += page.items.filter { localPlace(for: $0) == nil }.map(\.id)
+          guard let next = page.next else { break }
+          guard next > offset, !page.items.isEmpty else { throw ClientError.invalidResponse }
+          offset = next
+        }
+        if !Task.isCancelled { serverReading = result }
+      } catch {
+        guard !Task.isCancelled else { return }
+        if denied(error) { revoke() } else { readingFailed = true }
+      }
+    }
+  }
+
+  private func selectBooks(_ query: inout MediaQuery) {
+    switch query.bookTab {
+    case .reading:
+      var excluded = Set(bookLists.finished)
+      let local = places.filter { $0.position > 0 }.map(\.id)
+      let remote = serverReading ?? shelves[.resume]?.items.map(\.id) ?? []
+      query.selection = (local + remote).filter { excluded.insert($0).inserted }
+    case .wanted: query.selection = bookLists.wanted
+    case .finished: query.selection = bookLists.finished
+    case .all, .audio: break
+    }
+    if let format = query.bookFormat {
+      let matches = bookDirectory?.formats[format] ?? []
+      if let selection = query.selection {
+        let included = Set(matches)
+        query.selection = selection.filter(included.contains)
+      } else {
+        query.selection = matches
+      }
+    }
+    if let credit = query.credit {
+      let matches = bookDirectory?.ids(for: credit) ?? []
+      if let selection = query.selection {
+        let included = Set(selection)
+        query.selection = matches.filter(included.contains)
+      } else {
+        query.selection = matches
       }
     }
   }

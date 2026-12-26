@@ -18,11 +18,7 @@ struct MediaShortcuts: View {
           shortcut("Unwatched", "eye.slash") { $0.playback = .unplayed }
           shortcut("Top rated", "star") { $0.sort = .rating }
           shortcut("Watched", "checkmark.circle") { $0.playback = .played }
-        case .books:
-          ForEach(space.section.kinds, id: \.self) { kind in
-            shortcut(kind.plural, kind.symbol) { $0.kind = kind }
-          }
-        case .photos, .games: EmptyView()
+        case .books, .photos, .games: EmptyView()
         }
       }.pagePadding()
     }.scrollIndicators(.hidden)
@@ -95,10 +91,17 @@ struct MediaIndexView: View {
                 ], spacing: AppSpacing.compact) {
                   ForEach(decade.years, id: \.self) { year in
                     let query = MediaQuery(library: request.library, sort: .released, year: year)
-                    NavigationLink(value: MediaGroup(title: String(year), request: space.acrossPhotos(query))) {
-                      Text(String(year)).font(AppType.control.monospacedDigit())
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(AppColor.tint.opacity(0.12), in: .rect(cornerRadius: AppRadius.panel))
+                    let title = Text(String(year)).font(AppType.control.monospacedDigit())
+                      .frame(maxWidth: .infinity, minHeight: 48)
+                      .background(AppColor.tint.opacity(0.12), in: .rect(cornerRadius: AppRadius.panel))
+                    Group {
+                      if space.section == .books {
+                        Button { apply(query) } label: { title }
+                      } else {
+                        NavigationLink(value: MediaGroup(title: String(year), request: space.acrossPhotos(query))) {
+                          title
+                        }
+                      }
                     }.buttonStyle(.plain).accessibilityIdentifier("media-year-\(year)")
                   }
                 }
@@ -133,7 +136,7 @@ struct MediaIndexView: View {
       ForEach(index.genres) { genre in
         let query = MediaQuery(library: request.library, genre: genre)
         Group {
-          if search {
+          if search || space.section == .books {
             Button {
               apply(query)
             } label: {

@@ -1,42 +1,4 @@
-import PDFKit
 import SwiftUI
-
-private actor PageIndex {
-  private let url: URL
-  private lazy var document = PDFDocument(url: url)
-  private let thumbnails = NSCache<NSNumber, UIImage>()
-
-  init(url: URL) {
-    self.url = url
-    thumbnails.totalCostLimit = 8 * 1024 * 1024
-  }
-
-  func thumbnail(_ page: Int) -> CGImage? {
-    guard !Task.isCancelled else { return nil }
-    let key = NSNumber(value: page)
-    if let thumbnail = thumbnails.object(forKey: key) { return thumbnail.cgImage }
-    guard let page = document?.page(at: page) else { return nil }
-    let preview = page.thumbnail(of: CGSize(width: 126, height: 178), for: .cropBox)
-    if let image = preview.cgImage {
-      thumbnails.setObject(preview, forKey: key, cost: image.bytesPerRow * image.height)
-    }
-    return preview.cgImage
-  }
-
-  func matches(_ text: String) async throws -> [Int] {
-    guard let document, !document.isLocked else { throw ClientError.invalidResponse }
-    var matches: [Int] = []
-    for page in 0..<document.pageCount {
-      try Task.checkCancellation()
-      let contains = autoreleasepool {
-        document.page(at: page)?.string?.localizedStandardContains(text) ?? false
-      }
-      if contains { matches.append(page) }
-      if page.isMultiple(of: 16) { await Task.yield() }
-    }
-    return matches
-  }
-}
 
 struct BookPages: View {
   private enum Result {
@@ -45,58 +7,99 @@ struct BookPages: View {
     case unavailable
   }
 
-  let count: Int
+  private enum Mode: String { case pages = "Pages", chapters = "Contents", marks = "Bookmarks" }
+  let publication: BookPublication
+  let guide: BookGuide
   let current: Int
   let choose: (Int) -> Void
-  @State private var index: PageIndex
   @State private var text: String
+  @State private var mode = Mode.pages
   @State private var result = Result.all
   @Environment(\.dismiss) private var dismiss
   @ScaledMetric private var columnWidth = 96.0
 
-  init(url: URL, count: Int, current: Int, text: String = "", choose: @escaping (Int) -> Void) {
-    self.count = count
+  init(publication: BookPublication, guide: BookGuide, current: Int, text: String = "",
+    choose: @escaping (Int) -> Void) {
+    self.publication = publication
+    self.guide = guide
     self.current = current
     self.choose = choose
     _text = State(initialValue: text)
-    _index = State(initialValue: PageIndex(url: url))
+  }
+
+  #if DEBUG
+    init(url: URL, count: Int, current: Int, text: String = "", choose: @escaping (Int) -> Void) {
+      var guide = BookGuide()
+      guide.update(count: count, chapters: [])
+      self.init(publication: .pdf(PDFPageIndex(url: url)), guide: guide, current: current,
+        text: text, choose: choose)
+    }
+  #endif
+
+  private func jump(_ selected: Int) {
+    choose(selected)
+    dismiss()
+  }
+
+  private var modes: [Mode] {
+    [.pages] + (guide.chapters.isEmpty ? [] : [.chapters]) + (guide.marks.isEmpty ? [] : [.marks])
+  }
+
+  @ViewBuilder private var pages: some View {
+    switch result {
+    case .all:
+      VStack(spacing: 0) {
+        if modes.count > 1 {
+          LibraryCategoryTabs(choices: modes, selection: mode, idPrefix: "book-pages-",
+            title: { $0.rawValue }, select: { mode = $0 }).pagePadding()
+        }
+        switch mode {
+        case .pages:
+          grid(0..<guide.pageCount, focus: current)
+        case .chapters, .marks:
+          ScrollView {
+            BookGuideRows(chapters: mode == .chapters ? guide.chapters : guide.bookmarks,
+              current: current, choose: jump).pagePadding()
+          }
+        }
+      }
+    case .searching:
+      VStack(spacing: AppSpacing.group) {
+        Skeleton(radius: AppRadius.tile).frame(width: 96, height: 135)
+        Text("Finding pages…").font(AppType.primary).foregroundStyle(.secondary)
+      }
+    case .matches(let matches):
+      if matches.isEmpty {
+        ContentUnavailableView(
+          "No matching pages", systemImage: "text.magnifyingglass",
+          description: Text("Search finds selectable text in this book."))
+      } else {
+        grid(matches, focus: nil)
+      }
+    case .unavailable:
+      ContentUnavailableView(
+        "Search unavailable", systemImage: "text.magnifyingglass",
+        description: Text("Clear the search to browse by page."))
+    }
   }
 
   var body: some View {
     NavigationStack {
       Group {
-        switch result {
-        case .all:
-          grid(0..<count, focus: current)
-        case .searching:
-          VStack(spacing: AppSpacing.group) {
-            Skeleton(radius: AppRadius.tile).frame(width: 96, height: 135)
-            Text("Finding pages…").font(AppType.primary).foregroundStyle(.secondary)
-          }
-        case .matches(let pages):
-          if pages.isEmpty {
-            ContentUnavailableView(
-              "No matching pages", systemImage: "text.magnifyingglass",
-              description: Text("Search finds selectable text in this PDF."))
-          } else {
-            grid(pages, focus: nil)
-          }
-        case .unavailable:
-          ContentUnavailableView(
-            "Search unavailable", systemImage: "text.magnifyingglass",
-            description: Text("Clear the search to browse by page."))
+        if case .comic = publication {
+          pages
+        } else {
+          pages.searchable(
+            text: $text, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Find text in this book")
         }
       }
       .navigationTitle("Pages")
       .navigationBarTitleDisplayMode(.inline)
-      .searchable(
-        text: $text, placement: .navigationBarDrawer(displayMode: .always),
-        prompt: "Find text in this book"
-      )
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
-        }
+          MusicSheetClose(title: "Close pages", symbol: "xmark", identifier: "close-book-pages")
+        }.sharedBackgroundVisibility(.hidden)
       }
     }
     .task(id: text) {
@@ -108,7 +111,7 @@ struct BookPages: View {
       result = .searching
       do {
         try await Task.sleep(for: .milliseconds(220))
-        let pages = try await index.matches(query)
+        let pages = try await publication.matches(query)
         if !Task.isCancelled { result = .matches(pages) }
       } catch {
         if !Task.isCancelled { result = .unavailable }
@@ -120,21 +123,19 @@ struct BookPages: View {
     ScrollViewReader { proxy in
       ScrollView {
         LazyVGrid(
-          columns: [.init(.adaptive(minimum: min(columnWidth, 170)), spacing: AppSpacing.block)], spacing: 20
+          columns: [.init(.adaptive(minimum: min(columnWidth, 170)), spacing: AppSpacing.block)],
+          spacing: AppSpacing.section
         ) {
           ForEach(pages, id: \.self) { page in
-            Button {
-              choose(page)
-              dismiss()
-            } label: {
-              PageThumbnail(index: index, page: page, selected: page == current)
+            Button { jump(page) } label: {
+              PageThumbnail(publication: publication, page: page, selected: page == current)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Page \(page + 1)")
             .accessibilityAddTraits(page == current ? .isSelected : [])
             .accessibilityIdentifier("book-page-\(page + 1)")
           }
-        }.padding(18)
+        }.pagePadding().padding(.vertical, AppSpacing.block)
       }
       .scrollDismissesKeyboard(.interactively)
       .onAppear {
@@ -145,7 +146,7 @@ struct BookPages: View {
 }
 
 private struct PageThumbnail: View {
-  let index: PageIndex
+  let publication: BookPublication
   let page: Int
   let selected: Bool
   @State private var image: CGImage?
@@ -156,21 +157,26 @@ private struct PageThumbnail: View {
         .fill(AppColor.quiet)
         .aspectRatio(0.708, contentMode: .fit)
         .overlay {
-          if let image {
+          if case .epub(let book) = publication {
+            Text(book.pages[page].text.prefix(350))
+              .font(AppType.support).multilineTextAlignment(.leading)
+              .padding(AppSpacing.compact)
+          } else if let image {
             Image(decorative: image, scale: 1).resizable().scaledToFit()
           }
         }
         .clipShape(.rect(cornerRadius: AppRadius.artwork))
         .overlay {
           if selected {
-            RoundedRectangle(cornerRadius: 9).strokeBorder(AppColor.tint, lineWidth: 2.5).padding(-4)
+            RoundedRectangle(cornerRadius: AppRadius.tile)
+              .strokeBorder(AppColor.tint, lineWidth: 2.5).padding(-AppSpacing.detail)
           }
         }
       Text("\(page + 1)").font(AppType.control.monospacedDigit())
         .foregroundStyle(selected ? AppColor.tint : Color.secondary)
     }.contentShape(.rect)
       .task(id: page) {
-        let value = await index.thumbnail(page)
+        let value = await publication.thumbnail(page)
         if !Task.isCancelled { image = value }
       }
   }

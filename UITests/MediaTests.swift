@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  @MainActor private func openCollection(
+  @MainActor func openCollection(
     _ title: String, app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
   ) {
     let picker = app.buttons["media-picker"]
@@ -421,6 +421,10 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["media-reshuffle"].isHittable)
     capture("book-shelf", app: app)
     book.tap()
+    let read = app.buttons["book-read"]
+    XCTAssertTrue(read.waitForExistence(timeout: 6))
+    capture("book-detail", app: app)
+    read.tap()
     let position = app.staticTexts["book-position"]
     XCTAssertTrue(position.waitForExistence(timeout: 6))
     XCTAssertEqual(position.label, "1 of 3")
@@ -453,11 +457,13 @@ extension JukeboxUITests {
     second.tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(read.waitForExistence(timeout: 5))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
     XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 4))
-    let shelf = app.staticTexts["media-shelf-local"]
+    let shelf = app.buttons["media-all-local"]
     XCTAssertTrue(shelf.waitForExistence(timeout: 6))
-    XCTAssertEqual(shelf.label, "Continue reading")
+    XCTAssertEqual(shelf.label, "See all continue reading")
     XCTAssertEqual(book.value as? String, "A. Rowan, Page 2 of 3 - 67%")
     capture("book-continue", app: app)
     book.tap()
@@ -470,6 +476,40 @@ extension JukeboxUITests {
     XCTAssertEqual(book.value as? String, "A. Rowan")
   }
 
+  @MainActor func testReadingListsAndFavorites() {
+    continueAfterFailure = false
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    openCollection("Books", app: app)
+    let coast = app.buttons["media-item-coast"].firstMatch
+    XCTAssertTrue(coast.waitForExistence(timeout: 6))
+    revealInBrowse(coast, app: app)
+    coast.tap()
+    let wanted = app.buttons["book-list-wanted"]
+    XCTAssertTrue(wanted.waitForExistence(timeout: 5))
+    wanted.tap()
+    XCTAssertTrue(wanted.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    let favorite = app.buttons["media-favorite"]
+    favorite.tap()
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'media-favorite' AND value == 'Favorite'")).firstMatch.waitForExistence(timeout: 5))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    let all = app.buttons["media-all-wanted"]
+    XCTAssertTrue(all.waitForExistence(timeout: 5))
+    revealInBrowse(all, app: app)
+    all.tap()
+    XCTAssertTrue(app.tabBars.buttons["Library"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertTrue(app.buttons["book-tab-Want to read"].isSelected)
+    XCTAssertTrue(coast.waitForExistence(timeout: 6))
+    XCTAssertFalse(app.buttons["media-item-sound"].exists)
+    capture("books-wanted", app: app)
+    app.buttons["media-favorites"].tap()
+    let first = app.buttons["book-tab-All"]
+    if !first.isHittable { app.buttons["book-tab-Want to read"].swipeRight() }
+    first.tap()
+    XCTAssertTrue(coast.waitForExistence(timeout: 6))
+    XCTAssertFalse(app.buttons["media-item-sound"].exists)
+    capture("books-library", app: app)
+  }
+
   @MainActor func testBookProgressAtLargeTypeAfterImmediateBack() {
     continueAfterFailure = false
     let app = launchFixture("--large-text", "--appearance-dark", transportArgument)
@@ -478,11 +518,17 @@ extension JukeboxUITests {
     XCTAssertTrue(book.waitForExistence(timeout: 6))
     revealInBrowse(book, app: app)
     book.tap()
+    let read = app.buttons["book-read"]
+    XCTAssertTrue(read.waitForExistence(timeout: 6))
+    revealInBrowse(read, app: app)
+    read.tap()
     let slider = app.sliders["Page"]
     XCTAssertTrue(slider.waitForExistence(timeout: 6))
     slider.adjust(toNormalizedSliderPosition: 1)
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(app.staticTexts["media-shelf-local"].waitForExistence(timeout: 6))
+    XCTAssertTrue(read.waitForExistence(timeout: 5))
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["media-all-local"].waitForExistence(timeout: 6))
     XCTAssertEqual(book.value as? String, "A. Rowan, Page 3 of 3 - 100%")
     capture("book-continue-large", app: app)
   }

@@ -38,7 +38,19 @@ Jellyfin receives online playback progress and decides which items qualify for r
 
 In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use the overview to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
 
-Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. Books includes PDF reading, handoff to other readers for formats such as EPUB, and audiobook playback with adjustable speed. Use the player or system controls to go back 15 seconds or forward 30 seconds. Open the page grid in a PDF to jump to a page or search its selectable text. PDF pages and playback positions are saved on this device for each account. Movies and audiobooks offer **Resume** and **Start over** when you return. Use **… → Clear progress** to remove a local resume point without changing your watched status.
+Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. Movies and audiobooks offer **Resume** and **Start over**. Use **… → Clear progress** to remove a local resume point without changing your watched status.
+
+### Books
+
+Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Long-press a title to save it to your reading list or mark it finished. The reading list, finished status, bookmarks and page positions are private to this account on this device. Reaching the last page keeps your place until you decide to mark the book finished. You can undo that choice.
+
+Tap an author, series or narrator on a book to see their titles in Library. Search also offers these groups when Jellyfin supplies the credits. A book without cover art can use its first PDF page. Open **Settings → Books** to choose a default reading appearance.
+
+- For a PDF, switch between **Original** and **Reader**. Reader adjusts selectable text to the screen. A scan without usable text keeps its original layout. Open the page grid for thumbnails, text search or bookmarks.
+- EPUB uses chapter order and adjustable text. In text view, swipe sideways to turn pages and tap the center to hide or restore controls. For CBZ comics, swipe between pages and pinch to zoom. The built-in readers handle unencrypted text EPUB and standard ZIP-based comics. Complex layouts and embedded media may need another reader.
+- Audiobooks support speed changes, 15-second rewind and 30-second skip. With chapters supplied by Jellyfin, pick a chapter or pause at the end of the current chapter.
+- Tap the download arrow on a book or audiobook and keep Jukebox open while it saves. Jellyfin must allow the download. Files can be up to 512 MiB each. Look under **Books → Downloads** or open Books from the offline Downloads screen. Retry interrupted downloads from there. Removing a copy keeps your progress. Signing out removes the account’s downloads.
+
 
 ## Photos
 

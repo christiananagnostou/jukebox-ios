@@ -158,6 +158,7 @@ struct PlaybackClock: Sendable {
   var transferCatalog: (any TransferCatalog)? { service as? any TransferCatalog }
   private var service: (any MusicCatalogServing)? {
     didSet {
+      bookDownloads?.connected(to: service as? any MediaCatalogServing)
       desktop?.retire()
       desktop = nil
       playbackReports?.retire()
@@ -165,6 +166,7 @@ struct PlaybackClock: Sendable {
     }
   }
   private(set) var downloads: MusicDownloads?
+  private(set) var bookDownloads: BookDownloads?
   @ObservationIgnored var musicTransfers: MusicTransferSession?
   var isOffline: Bool { service is OfflineCatalog }
   var mediaCatalog: (any MediaCatalogServing)? { service as? any MediaCatalogServing }
@@ -324,6 +326,8 @@ struct PlaybackClock: Sendable {
   private func retire() {
     downloads?.retire()
     downloads = nil
+    bookDownloads?.retire()
+    bookDownloads = nil
     offlineQueue = nil
     cancelQueueRestoration()
     cancelSleepTimer()
@@ -535,7 +539,7 @@ struct PlaybackClock: Sendable {
         inventory = await inventoryRead
       } catch {
         guard restoringAtLaunch, OfflineCatalog.allowsFallback(error),
-          let saved = await inventoryRead, !saved.collections.isEmpty
+          let saved = await inventoryRead, !saved.isEmpty
         else { throw error }
         inventory = saved
         api = OfflineCatalog(saved.collections)
@@ -917,6 +921,13 @@ struct PlaybackClock: Sendable {
     if let snapshot = catalogAccess(connection), let inventory,
       service is any OriginalSongDownloading || service is OfflineCatalog
     {
+      let expired: @MainActor () -> Void = { [weak self] in
+        guard let self, self.epoch == generation else { return }
+        Task(operation: self.authorizationLogoutOperation())
+      }
+      bookDownloads = BookDownloads(
+        saved: inventory.books, access: snapshot, service: service as? any MediaCatalogServing,
+        expired: expired)
       let library = MusicDownloads(
         inventory: inventory, access: snapshot, service: service as? any OriginalSongDownloading,
         transfers: musicTransfers,
@@ -924,14 +935,12 @@ struct PlaybackClock: Sendable {
           self?.epoch == generation && self?.playbackOrigin(library: library) != nil
         }, cover: { [weak self] item, library in
           self?.cover(item, library: library)
-        }, expired: { [weak self] in
-          guard let self, self.epoch == generation else { return }
-          Task(operation: self.authorizationLogoutOperation())
-        })
+        }, expired: expired)
       downloads = library
-      if restoringAtLaunch, !(service is OfflineCatalog), !inventory.collections.isEmpty {
+      if restoringAtLaunch, !(service is OfflineCatalog), !inventory.isEmpty {
         model.initialOfflineFallback = { [weak self, weak library] in
-          guard let self, self.epoch == generation, let offline = library?.offlineCatalog()
+          guard let self, self.epoch == generation,
+            let offline = library?.offlineCatalog(hasBooks: self.bookDownloads?.saved.isEmpty == false)
           else { return nil }
           self.service = offline
           return offline

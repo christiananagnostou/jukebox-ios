@@ -9,6 +9,7 @@ struct MediaLibraryScreen: View {
   let showLibrary: () -> Void
   @Binding var route: LibraryMedia?
   var player: MiniPlayer?
+  @State private var continuation: LibraryMedia?
 
   private var browser: MediaBrowser { page == .search ? space.search : space.library }
 
@@ -42,7 +43,7 @@ struct MediaLibraryScreen: View {
             if page == .home {
               MediaHome(
                 space: space, library: library, artwork: artwork, access: store.mediaStorage,
-                showLibrary: showLibrary
+                showLibrary: showLibrary, resume: { continuation = $0 }
               ) { route = $0 }
             } else if let request = space.request(for: page) {
               MediaResultsView(
@@ -62,7 +63,15 @@ struct MediaLibraryScreen: View {
     .background(AppColor.canvas)
     .navigationBarTitleDisplayMode(.inline)
     .task { await space.open() }
-    .onChange(of: space.selected) { route = nil }
+    .onChange(of: space.selected) {
+      route = nil
+      continuation = nil
+    }
+    .navigationDestination(item: $continuation) { item in
+      if item.kind == .book, item.libraryID == space.selected?.id {
+        BookReader(item: item, artwork: artwork, space: space)
+      }
+    }
     .navigationDestination(item: $route) { item in
       if space.libraries.contains(where: { $0.id == item.libraryID }) {
         detail(item)
@@ -87,9 +96,8 @@ struct MediaLibraryScreen: View {
     }
   }
   @ViewBuilder private func detail(_ item: LibraryMedia) -> some View {
-    if item.kind == .book {
-      BookReader(item: item, artwork: artwork, space: space)
-        .toolbar { MediaFavoriteAction(item: item, space: space) }
+    if item.isBook {
+      BookDetail(item: item, artwork: artwork, store: store, space: space, showLibrary: showLibrary)
     } else {
       MediaDetail(
         item: item, artwork: artwork, access: store.mediaStorage, store: store, space: space)

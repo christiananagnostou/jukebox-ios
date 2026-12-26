@@ -102,7 +102,9 @@ private final class BridgeFixtureState: @unchecked Sendable {
     if url != selected.url { unexpected += 1 }
     if let url, valuesByURL[url] != nil { requestsByURL[url, default: 0] += 1 }
     let hold = BridgeFixtureHold(owner: generation)
-    if selected.mode == .prefixHeld || selected.mode == .prefixFailure { holds[hold.id] = hold }
+    if selected.mode == .held || selected.mode == .prefixHeld || selected.mode == .prefixFailure {
+      holds[hold.id] = hold
+    }
     return (selected, hold)
   }
   func count(for url: URL) -> Int { lock.withLock { requestsByURL[url, default: 0] } }
@@ -195,7 +197,13 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
       client?.urlProtocol(self, didFailWithError: ClientError.forbidden)
       return
     }
-    if value.mode == .held { Thread.sleep(forTimeInterval: 1) }
+    if value.mode == .held {
+      _ = hold.register { [weak self] in self?.respond(value, hold: hold) }
+      return
+    }
+    respond(value, hold: hold)
+  }
+  private func respond(_ value: BridgeFixtureState.Value, hold: BridgeFixtureHold) {
     guard !cancelled else { return }
     var status = value.status
     var data = value.data
@@ -1411,6 +1419,8 @@ private final class BridgeHeldSocket: Sendable {
     let recorder = DiagnosticRecorder()
     let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
     let source = try fixture("mp3", ranged: true, mode: .held)
+    let owner = BridgeFixtureProtocol.state.owner
+    defer { BridgeFixtureProtocol.state.releaseHeldCompletion(owner) }
     let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
     try await bridge.start()
     let url = try bridge.register(source, diagnostic: context)
@@ -1420,13 +1430,15 @@ private final class BridgeHeldSocket: Sendable {
       client.invalidateAndCancel()
     }
     let pending = Task { try await client.data(from: url) }
-    try await wait { BridgeFixtureProtocol.state.count == 1 }
+    try await wait { BridgeFixtureProtocol.state.hasHeldCompletion(owner) }
     bridge.retire(url)
     do {
       _ = try await pending.value
       XCTFail("retired request must not publish")
     } catch {}
     try await wait { BridgeFixtureProtocol.state.cancelledCount > 0 }
+    XCTAssertFalse(BridgeFixtureProtocol.state.hasHeldCompletion(owner))
+    XCTAssertFalse(BridgeFixtureProtocol.state.ended)
     let active = await bridge.activeCount
     XCTAssertEqual(active, 0)
     XCTAssertEqual(BridgeFixtureProtocol.state.count, 1)

@@ -343,10 +343,16 @@ extension JukeboxUITests {
         predicate: NSPredicate(format: "value == %@ AND enabled == true", value), object: song)
       XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 6), .completed)
     }
-    let more = app.buttons["More songs"]
-    for _ in 0..<9 where !more.isHittable { app.swipeUp() }
-    tapControl(more)
-    tapControl(app.buttons["Retry"])
+    let search = app.searchFields["Search this library"]
+    for label in ["More songs", "Retry"] {
+      let button = app.buttons[label]
+      for _ in 0..<9 {
+        if button.isHittable, button.frame.maxY < search.frame.minY { break }
+        app.swipeUp()
+      }
+      XCTAssertLessThan(button.frame.maxY, search.frame.minY, label)
+      tapControl(button)
+    }
     XCTAssertTrue(app.buttons["playlist-add-fixture-album-10-track-0"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["playlist-add-fixture-album-9-track-3"].exists)
     app.navigationBars.buttons["Back"].firstMatch.tap()

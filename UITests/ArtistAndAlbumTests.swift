@@ -429,10 +429,26 @@ extension JukeboxUITests {
     XCTAssertEqual(app.staticTexts["mini-title"].label, title)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play", "Enqueue preserves explicit pause")
     let queue = openPlayerQueue(app)
+    let summary = queue.descendants(matching: .any).matching(identifier: "queue-summary").firstMatch
+    XCTAssertTrue(summary.waitForExistence(timeout: 5))
+    XCTAssertTrue(summary.label.contains("Song 1 of 8"), summary.label)
+    capture("album-enqueued", app: app)
+    let find = app.buttons["queue-search"]
+    XCTAssertTrue(find.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    find.tap()
+    let query = app.textFields["queue-search-field"]
     for track in ["First light", "A place to return", "Slow current", "Still here"] {
-      XCTAssertGreaterThanOrEqual(
-        queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", track)).count, 2)
+      XCTAssertTrue(query.wait(for: \.isHittable, toEqual: true, timeout: 4))
+      XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+      query.typeText(track + "\n")
+      XCTAssertTrue(summary.wait(for: \.label, toEqual: "2 matches", timeout: 5), track)
+      let copies = queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", track))
+      XCTAssertTrue(copies.element(boundBy: 1).waitForExistence(timeout: 4), track)
+      XCTAssertEqual(copies.count, 2, track)
+      if track != "Still here" { app.buttons["Clear search"].tap() }
     }
+    app.buttons["queue-search-close"].tap()
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
     closePlayerQueue(app)
     app.buttons["North Window"].tap()
     let information = app.buttons["artist-information"]

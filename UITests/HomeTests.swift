@@ -137,7 +137,16 @@ extension JukeboxUITests {
     let summary = queue.descendants(matching: .any)["queue-summary"].firstMatch
     XCTAssertTrue(summary.label.contains("Song 1 of \(expected.count)"), summary.label)
     let songs = queue.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'queue-song-'"))
-    XCTAssertEqual(songs.allElementsBoundByIndex.map(\.identifier), expected)
+    var ordered: [String] = []
+    for _ in expected {
+      let page = songs.allElementsBoundByIndex.map(\.identifier)
+      let extra = page.filter { !ordered.contains($0) }
+      guard !extra.isEmpty else { break }
+      ordered += extra
+      if ordered.count >= expected.count { break }
+      queue.swipeUp(velocity: .slow)
+    }
+    XCTAssertEqual(ordered, expected)
     closePlayerQueue(app)
     XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()

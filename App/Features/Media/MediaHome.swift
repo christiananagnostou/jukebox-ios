@@ -20,7 +20,7 @@ struct MediaHome: View {
         }
         if space.section == .books {
           BookHomeView(
-            space: space, library: library, artwork: artwork, access: access,
+            space: space, library: library, artwork: artwork,
             showLibrary: showLibrary, resume: resume, open: open)
         } else {
           ForEach(space.homeShelves) { shelf in

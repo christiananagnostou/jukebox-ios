@@ -102,15 +102,50 @@ extension MediaSpace {
   func prepareBooks(_ requests: [BookRequest]) async {
     await withTaskGroup(of: Void.self) { group in
       for request in requests {
-        guard let feed = shelves[request.shelf] else { continue }
-        group.addTask { await feed.prepare(request.query) }
+        group.addTask { await self.prepareBookShelf(request) }
       }
     }
   }
 
-  func bookHome(in library: MediaLibrary, pending: Set<MediaShelf> = []) -> BookHome {
-    let rows = Dictionary(uniqueKeysWithValues: homeShelves.map { ($0, shelfItems($0)) })
+  private func prepareBookShelf(_ request: BookRequest) async {
+    guard !Task.isCancelled, let feed = shelves[request.shelf],
+      feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query
+    else { return }
+    await feed.prepare(request.query)
+  }
+
+  func bookHome(in library: MediaLibrary) -> BookHome {
+    guard library == selected else { return BookHome(library: library, rows: [:], lists: .init()) }
+    var pending = Set<MediaShelf>()
+    var rows: [MediaShelf: [LibraryMedia]] = [:]
+    for request in bookRequests {
+      guard let feed = shelves[request.shelf] else { continue }
+      let matches = feed.query == request.query
+      if matches, feed.hasPage {
+        rows[request.shelf] = shelfItems(request.shelf)
+      } else if let cached = cachedBooks(for: request.query) {
+        rows[request.shelf] = request.shelf == .local ? cached.filter { localPlace(for: $0) != nil } : cached
+      } else if matches, case .failed = feed.phase {
+        continue
+      } else {
+        pending.insert(request.shelf)
+      }
+    }
     return BookHome(library: library, rows: rows, lists: bookLists, pending: pending)
+  }
+
+  private func cachedBooks(for query: MediaQuery) -> [LibraryMedia]? {
+    guard !query.ids.isEmpty else { return nil }
+    var missing = Set(query.ids)
+    var found: [String: LibraryMedia] = [:]
+    for shelf in homeShelves {
+      guard let feed = shelves[shelf], feed.query?.library == query.library else { continue }
+      for item in feed.items where item.libraryID == query.library.id && missing.remove(item.id) != nil {
+        found[item.id] = item
+      }
+      if missing.isEmpty { return query.ids.compactMap { found[$0] } }
+    }
+    return nil
   }
 
   func listeningPoint(for item: LibraryMedia) -> MediaResumePoint {

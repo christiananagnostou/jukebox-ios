@@ -296,6 +296,7 @@ struct PhotoSequence: Sendable {
   private(set) var items: [LibraryMedia] = []
   private(set) var photos = PhotoSequence()
   private(set) var phase = Phase.opening
+  private(set) var hasPage = false
   private(set) var nextOffset: Int?
   private(set) var total: Int?
   @ObservationIgnored var revoked: (() -> Void)?
@@ -327,6 +328,21 @@ struct PhotoSequence: Sendable {
     if section == .photos {
       photos = PhotoSequence()
       photos.append(items)
+    }
+  }
+
+  func preserveMarks(_ changes: [MediaMark: [String: Bool]]) {
+    guard changes.values.contains(where: { !seen.isDisjoint(with: $0.keys) }) else { return }
+    var cached = items
+    for index in cached.indices {
+      let id = cached[index].id
+      if let favorite = changes[.favorite]?[id] { cached[index].favorite = favorite }
+      if let played = changes[.played]?[id] { cached[index].played = played }
+    }
+    items = cached
+    if section == .photos {
+      photos = PhotoSequence()
+      photos.append(cached)
     }
   }
 
@@ -397,6 +413,7 @@ struct PhotoSequence: Sendable {
   }
 
   private func resetItems() {
+    hasPage = false
     items = []
     total = nil
     photos = PhotoSequence()
@@ -455,6 +472,7 @@ struct PhotoSequence: Sendable {
     selectionCursor = books
     nextOffset = request.sort == .random ? nil : result.next
     total = result.total
+    hasPage = true
     needsRefresh = false
     phase = .ready
   }

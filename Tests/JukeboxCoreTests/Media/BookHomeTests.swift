@@ -74,8 +74,17 @@ import XCTest
     XCTAssertEqual(fresh.shelves.first?.query.bookTab, .audio)
   }
 
+  private func opened(_ http: ScriptedHTTP) async throws -> MediaSpace {
+    let catalog = try JellyfinClient(
+      connection: Connection(server: ServerAddress("https://example.test"), userID: "test", username: "Sample"),
+      token: "fixture", deviceID: "demo", transport: http)
+    let space = MediaSpace(section: .books, service: catalog)
+    await space.open()
+    return space
+  }
+
   func testWarmHomeReusesAllFourPagesAndLocalProgressOnlyFetchesTheChangedList() async throws {
-    let http = ScriptedHTTP { request in
+    let respond: @Sendable (URLRequest) -> HTTPReply = { request in
       if request.url?.lastPathComponent == "UserViews" {
         return HTTPReply(data: Data(#"{"Items":[{"Id":"shelf","Type":"UserView","CollectionType":"books","Name":"Books"}]}"#.utf8), status: 200)
       }
@@ -85,27 +94,127 @@ import XCTest
       }
       return HTTPReply(data: Data(#"{"Items":[],"TotalRecordCount":0}"#.utf8), status: 200)
     }
-    let catalog = try JellyfinClient(
-      connection: Connection(server: ServerAddress("https://example.test"), userID: "test", username: "Sample"),
-      token: "fixture", deviceID: "demo", transport: http)
-    let space = MediaSpace(section: .books, service: catalog)
-    await space.open()
+    let http = ScriptedHTTP(respond: respond)
+    let space = try await opened(http)
     let root = try XCTUnwrap(space.selected)
     XCTAssertEqual(space.bookRequests.map(\.shelf), [.resume, .favorites, .recordings, .newest])
     await space.prepareBooks(space.bookRequests)
     let page = space.bookHome(in: root)
     let book = try XCTUnwrap(page.book)
-    let cold = await http.requests.count
-    XCTAssertEqual(cold, 5)
+    let cold = await http.requests
+    XCTAssertEqual(cold.count, 5)
+    let bytes = cold.reduce(0) { $0 + respond($1).data.count }
     await space.prepareBooks(space.bookRequests)
     let warm = await http.requests.count
-    XCTAssertEqual(warm, cold)
+    XCTAssertEqual(warm, cold.count)
     XCTAssertEqual(space.bookHome(in: root), page)
     space.setLocalPosition(7, for: book, pageCount: 33)
     await space.prepareBooks(space.bookRequests)
     let changed = await http.requests.count
-    XCTAssertEqual(changed, cold + 1)
+    XCTAssertEqual(changed, cold.count + 1)
     XCTAssertEqual(space.shelfItems(.local).map(\.id), [book.id])
     XCTAssertEqual(space.localPlace(for: book)?.bookProgress?.pageLabel, "Page 8 of 33")
+
+    let relaunch = try await opened(http)
+    await relaunch.prepareBooks(relaunch.bookRequests)
+    let fresh = await http.requests.dropFirst(changed)
+    XCTAssertEqual(fresh.count, cold.count)
+    XCTAssertEqual(fresh.reduce(0) { $0 + respond($1).data.count }, bytes)
+    XCTAssertEqual(relaunch.bookHome(in: root), page)
+  }
+
+  private func roots(_ ids: [String] = ["shelf"]) -> [String: Any] {
+    ["Items": ids.map { ["Id": $0, "Type": "UserView", "CollectionType": "books", "Name": $0] }]
+  }
+
+  private func books(_ ids: [String]) -> [String: Any] {
+    ["Items": ids.map { ["Id": $0, "Name": $0, "Type": "Book"] }, "TotalRecordCount": ids.count]
+  }
+
+  private func hold(
+    _ request: MediaSpace.BookRequest, in space: MediaSpace, on http: ScriptedHTTP
+  ) async -> Task<Void, Never> {
+    await http.holdNext("Items")
+    let read = Task { await space.prepareBooks([request]) }
+    for _ in 0..<1_000 {
+      if await http.waiting { return read }
+      await Task.yield()
+    }
+    XCTFail("Book request did not start")
+    return read
+  }
+
+  func testChangedHeroUsesKnownTitleThenWaitsForUnseenTitleInsteadOfOfferingWrongBook() async throws {
+    let http = ScriptedHTTP([
+      (200, roots()), (200, books(["first", "second"])), (503, [:]), (200, books(["second", "third"])),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    let newest = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    await space.prepareBooks([newest])
+    let item = try XCTUnwrap(space.shelfItems(.newest).last)
+    space.setLocalPosition(1, for: item)
+    let local = try XCTUnwrap(space.bookRequests.first { $0.shelf == .local })
+    let delayed = await hold(local, in: space, on: http)
+    XCTAssertEqual(space.bookHome(in: root).book?.id, "second")
+    await http.release()
+    await delayed.value
+    XCTAssertEqual(space.bookHome(in: root).book?.id, "second")
+
+    space.setLocalPosition(7, for: LibraryMedia(id: "third", title: "Third", kind: .book, libraryID: root.id))
+    let updated = try XCTUnwrap(space.bookRequests.first { $0.shelf == .local })
+    let waiting = await hold(updated, in: space, on: http)
+    XCTAssertTrue(space.bookHome(in: root).loading.contains(.reader))
+    XCTAssertNil(space.bookHome(in: root).book)
+    await space.prepareBooks([local])
+    await http.release()
+    await waiting.value
+    XCTAssertEqual(space.bookHome(in: root).book?.id, "third")
+  }
+
+  func testFavoriteRemainsOnCachedRefreshFailureUntilRevoked() async throws {
+    let http = ScriptedHTTP([
+      (200, roots()), (200, books(["a"])), (200, books(["a"])), (200, ["IsFavorite": true]),
+      (200, roots()), (503, [:]), (403, [:]),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    let initial = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    await space.prepareBooks([initial])
+    let book = try XCTUnwrap(space.bookHome(in: root).book)
+    await space.toggle(.favorite, on: book)
+    await space.open(refresh: true)
+    let refresh = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    XCTAssertNotEqual(initial.refresh, refresh.refresh)
+    XCTAssertEqual(space.bookHome(in: root).book?.favorite, true)
+    let waiting = await hold(refresh, in: space, on: http)
+    await space.prepareBooks([initial])
+    XCTAssertEqual(space.bookHome(in: root).book?.favorite, true)
+    await http.release()
+    await waiting.value
+    XCTAssertEqual(space.bookHome(in: root).book?.favorite, true)
+    await space.prepareBooks([refresh])
+    XCTAssertNil(space.selected)
+    XCTAssertTrue(space.bookHome(in: root).isEmpty)
+    XCTAssertTrue(space.shelves.values.allSatisfy { $0.items.isEmpty && !$0.hasPage })
+  }
+
+  func testCancelledLibraryCannotPublishOverCurrentHome() async throws {
+    let http = ScriptedHTTP([
+      (200, roots(["first", "second"])), (200, books(["old"])), (200, books(["new"])),
+    ])
+    let space = try await opened(http)
+    let first = try XCTUnwrap(space.selected)
+    let second = try XCTUnwrap(space.libraries.first { $0 != first })
+    let stale = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    let delayed = await hold(stale, in: space, on: http)
+    delayed.cancel()
+    space.select(second)
+    let fresh = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    await space.prepareBooks([fresh])
+    await http.release()
+    await delayed.value
+    XCTAssertTrue(space.bookHome(in: first).isEmpty)
+    XCTAssertEqual(space.bookHome(in: second).book?.id, "new")
   }
 }

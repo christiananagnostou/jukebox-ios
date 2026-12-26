@@ -33,26 +33,19 @@ struct BookHomeView: View {
   let space: MediaSpace
   let library: MediaLibrary
   let artwork: MediaArtwork
-  let access: CatalogSnapshotAccess?
   let showLibrary: () -> Void
   let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
-  private enum Opening { case places, shelves, ready }
-  @State private var opening = Opening.places
+  @State private var placesLoaded = false
   @State private var tone: ArtworkTone?
 
   var body: some View {
     let requests = space.bookRequests
-    let pending = requests.compactMap { request -> MediaShelf? in
-      guard let feed = space.shelves[request.shelf] else { return nil }
-      if feed.query != request.query { return request.shelf }
-      return opening != .ready && feed.phase == .opening && feed.items.isEmpty ? request.shelf : nil
-    }
     let failures = requests.filter {
       if case .failed = space.shelves[$0.shelf]?.phase { return true }
       return false
     }
-    let page = space.bookHome(in: library, pending: Set(pending))
+    let page = space.bookHome(in: library)
     VStack(alignment: .leading, spacing: AppSpacing.block) {
       if page.loading.contains(.reader) {
         BookHomeLoading.reader
@@ -91,13 +84,12 @@ struct BookHomeView: View {
     .padding(.bottom, AppSpacing.block)
     .revealAfterLoading(waiting: page.loading.contains(.reader), populated: page.book != nil)
     .task {
-      await space.loadPlaces(access)
-      if !Task.isCancelled, opening == .places { opening = .shelves }
+      await space.loadPlaces(space.access)
+      if !Task.isCancelled { placesLoaded = true }
     }
-    .task(id: opening == .places ? [] : requests) {
-      guard opening != .places else { return }
+    .task(id: placesLoaded ? requests : []) {
+      guard placesLoaded else { return }
       await space.prepareBooks(requests)
-      if !Task.isCancelled { opening = .ready }
     }
   }
 

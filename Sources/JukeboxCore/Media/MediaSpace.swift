@@ -267,6 +267,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       if previous != next {
         select(next)
       } else {
+        if !changes.isEmpty {
+          for feed in feeds + groups.allObjects { feed.preserveMarks(changes) }
+        }
         changes.removeAll()
         invalidateBooks()
         invalidateFolders(clear: previousRoots != libraries)

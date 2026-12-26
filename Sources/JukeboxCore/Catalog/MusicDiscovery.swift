@@ -15,6 +15,9 @@ protocol DiscoveryServing: MusicCatalogServing {
   func discoveryAlbums(
     library: String, ids: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> [DiscoveryAlbum]
+  func spotlightAlbums(
+    library: String, artistIDs: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [DiscoveryAlbum]
 }
 
 extension DiscoveryServing {
@@ -22,6 +25,12 @@ extension DiscoveryServing {
     library: String, ids: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> [DiscoveryAlbum] {
     try await catalog(CatalogQuery(library: library, ids: ids)).map { DiscoveryAlbum(item: $0) }
+  }
+
+  func spotlightAlbums(
+    library: String, artistIDs: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [DiscoveryAlbum] {
+    []
   }
 }
 
@@ -99,6 +108,20 @@ struct MusicDiscovery: Sendable {
       try await check()
       let allowed = Set(ids)
       entries = result.filter { $0.item.kind == "MusicAlbum" && allowed.contains($0.item.id) }
+    }
+    let artists = AlbumRecommendations.spotlightCandidates(in: entries, songs: ranked, day: day)
+    if !artists.isEmpty {
+      do {
+        try await check()
+        let more = try await service.spotlightAlbums(library: library, artistIDs: artists, isCurrent: isCurrent)
+        var known = Set(entries.map(\.item.id))
+        entries += more.filter { known.insert($0.item.id).inserted }
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        if let error = error as? ClientError, [.unauthorized, .forbidden].contains(error) { throw error }
+      }
+      try await check()
     }
     let albums = Dictionary(entries.map { ($0.item.id, $0.item) }, uniquingKeysWith: { first, _ in first })
     for album in entries {

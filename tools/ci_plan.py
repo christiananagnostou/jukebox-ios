@@ -38,9 +38,14 @@ def inputs(workflow):
 
 
 def triggered(workflow, paths):
-    return any(fnmatch.fnmatchcase(path, pattern) or
-               ("/**/" in pattern and fnmatch.fnmatchcase(path, pattern.replace("/**/", "/")))
-               for pattern in inputs(workflow) for path in paths)
+    def matches(path, pattern):
+        if "**" not in pattern and path.count("/") != pattern.count("/"):
+            return False
+        return fnmatch.fnmatchcase(path, pattern) or (
+            "/**/" in pattern and fnmatch.fnmatchcase(path, pattern.replace("/**/", "/"))
+        )
+
+    return any(matches(path, pattern) for pattern in inputs(workflow) for path in paths)
 
 
 def jobs(paths, draft=False, base=None):

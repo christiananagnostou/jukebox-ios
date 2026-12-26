@@ -30,7 +30,7 @@ def supported(name):
 
 
 def python_ranges(source):
-    lines = source.splitlines(keepends=True)
+    lines = io.StringIO(source).readlines()
     offsets = [0]
     for line in lines:
         offsets.append(offsets[-1] + len(line.encode()))
@@ -118,6 +118,8 @@ def inventory(blobs):
     result = {}
     for key, data in blobs.items():
         name = key[1]
+        if name.endswith('.py') and b'\r' in data:
+            data = re.sub(rb'\r\n?', b'\n', data)
         ranges = parsed.get(key, ()) if name.endswith('.swift') else other_ranges(name, data)
         rows = []
         for start, end in sorted(ranges):

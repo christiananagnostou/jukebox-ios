@@ -9,6 +9,9 @@ from tools.ci_plan import ROOT, jobs, local_changes
 
 class PlanTests(unittest.TestCase):
     def test_workflow_triggers_and_counts(self):
+        self.assertEqual(jobs(["Package.docs/x"]), [])
+        self.assertEqual(len(jobs(["Package.resolved"])), 1)
+        self.assertEqual(len(jobs(["App/One/Two/Nested.plist"])), 5)
         self.assertEqual(jobs(["README.md", "tools/tests/test_ci_plan.py"]), [])
         self.assertEqual(jobs(["tools/ui_ci.py", "tools/verify.py", "tools/ci_plan.py"]), ["Simulator build only"])
         self.assertEqual(len(jobs(["Tests/JukeboxCoreTests/Example.swift"])), 1)

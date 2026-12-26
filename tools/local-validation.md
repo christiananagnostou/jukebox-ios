@@ -1,0 +1,36 @@
+# Local validation for Jukebox agents
+
+Develop in a separate checkout. Keep the worktree with the task until it lands. Run the narrowest check that can expose the issue during iteration. Keep changes local until the result needs review or independent validation.
+
+| Task | Local command or evidence |
+| --- | --- |
+| Syntax or source paths | `python3 -B -m tools.verify --syntax-only` |
+| Fast project checks while editing | `python3 -B -m tools.verify` |
+| Core regression | `python3 -B -m tools.core BookGuideTests --jobs 1` |
+| Repeated Core regression | Add `--repeat 5` to run five fresh processes after one build |
+| UI change | Capture the named preview before and after. Choose a journey with `python3 -B -m tools.ui_test --list` and run it on a simulator you own. |
+| Clean, committed revision | `python3 -B -m tools.verify --ready` |
+
+## One Mac, many worktrees
+
+Use `python3 -B -m tools.native_slot status` before planning an interactive session. If busy, continue non-native work. The Core and UI runners take the shared lock automatically. Queue a single focused command and let it wait. For a direct foreground build, use `python3 -B -m tools.native_slot xcodebuild` with your normal arguments and `-jobs 1`. Keep DerivedData in your worktree. Coordinate the lifetime of any simulator outside the command. Shut down only the simulator you created. Never point a test at someone else's device.
+
+## Before publishing
+
+Use a current local `origin/main`. The command does no fetching, pushing, dispatching or merging. It compares your commit with the merge base, checks whitespace, previews the ready PR jobs, and runs the local syntax and tooling checks. On macOS it checks the project and app transport settings too. Local changes at either boundary or a changed HEAD invalidate the result.
+
+Choose the applicable checks. Replace the example class, journey and device ID with your own.
+
+```sh
+python3 -B -m tools.verify --ready
+python3 -B -m tools.verify --ready --core BookGuideTests
+python3 -B -m tools.verify --ready --ui testListeningDashboard --simulator "$SIMULATOR_UDID"
+```
+
+Combine the two flags to do both in a single invocation. With no names, `--core` runs the quick suite and prints the deferred clock tests. Without either flag the command starts no Core or simulator tests. A Swift parse alone cannot check types. Run native tests for changed behavior and record any checks you could not run. Reuse relevant evidence from the same revision. After changing code, repeat affected checks.
+
+## On GitHub
+
+Publish once per reviewable revision. Reserve hosted Macs for required native checks, full integration and cases needing a clean runner. Check the actual plan for the current head. Earlier branches can request Macs even in draft. Keep incomplete edits local unless collaboration needs a draft.
+
+Use one watch for the PR once the expected checks appear. When a test fails, inspect the failing case and reproduce it locally before another hosted run. For runner assignment failures, `python3 -B -m tools.ci_retry RUN_ID` previews eligible work. Use `--retry` once the workflow finishes and only for a confirmed missing runner. Never cancel another agent's work to make room. A changed revision needs new validation. A green local report, an older commit or a skipped draft check cannot replace the ready revision's required checks.

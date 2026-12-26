@@ -2,6 +2,12 @@
 
 Start visual changes with a named SwiftUI preview of the screen state you want to improve. A contributor should be able to see the same problem again without an account or a remembered sequence of taps.
 
+## Validate locally first
+
+1. Use a separate worktree per agent. Keep experiments and fixups local. Check the affected behavior with the smallest relevant test. Run `python3 -B -m tools.verify` while editing for quick cross-project checks. No GitHub request is needed.
+2. Commit related edits together. Run `python3 -B -m tools.verify --ready` on the clean commit. Add `--core BookGuideTests` for a matching Core test or `--ui testListeningDashboard --simulator UUID` for a focused journey on your own simulator. Use the actual tests for your change. The [local validation guide](tools/local-validation.md) covers shared Mac use, failures and which checks belong on GitHub.
+3. Publish one tested revision when ready. Record the commit and checks in the PR. Use GitHub for independent integration, platform coverage and required checks. Reuse the current run and avoid a second manual matrix. Confirm the current head and every expected result before an authorized merge. A local pass or skipped job cannot authorize a merge.
+
 ## Before pushing
 
 Run `python3 -B -m tools.ci_plan` to estimate the Mac jobs for a ready PR. It uses your local `origin/main`, includes uncommitted and new nonignored files, and makes no network calls. Use `--draft` to check a draft. Inspect unexpected shared changes and keep unrelated edits separate. Run focused checks before pushing related fixes together. Reuse the current head’s CI run while it is pending. A local plan does not establish that a test passed.

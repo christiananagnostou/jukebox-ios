@@ -17,55 +17,87 @@ import SwiftUI
   }
 #endif
 
-struct FeaturePager<Item: Identifiable, Content: View>: View where Item.ID: Sendable {
+struct FeaturePager<Item: Identifiable, Content: View>: View {
   let items: [Item]
   @Binding var selection: Item.ID?
   @ViewBuilder let content: (Item) -> Content
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.layoutDirection) private var direction
-  @State private var position = ScrollPosition(idType: Item.ID.self)
+  @State private var width: CGFloat = 0
+  @State private var translation: CGFloat = 0
 
   var body: some View {
     let index = items.firstIndex { $0.id == selection } ?? 0
-    ScrollView(.horizontal) {
-      LazyHStack(alignment: .top, spacing: 0) {
-        ForEach(items) { item in
-          let visible = item.id == items[index].id
-          VStack(spacing: 0) { content(item) }
-            .containerRelativeFrame(.horizontal)
-            .accessibilityElement(children: visible ? .contain : .ignore)
-            .accessibilityHidden(!visible)
-            .allowsHitTesting(visible)
-            .id(item.id)
+    let sign: CGFloat = direction == .rightToLeft ? -1 : 1
+    let pages = items[max(0, index - 1)..<min(items.count, index + 2)]
+    ZStack(alignment: .top) {
+      ForEach(pages) { item in
+        let page = pages.firstIndex { $0.id == item.id } ?? index
+        let current = page == index
+        content(item)
+          .frame(maxWidth: .infinity)
+          .offset(x: CGFloat(page - index) * width * sign + translation)
+          .opacity(current || (!reduced && width > 0) ? 1 : 0)
+          .accessibilityHidden(!current)
+          .allowsHitTesting(current)
+          .transition(.opacity)
+      }
+    }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    .clipped()
+    .contentShape(.rect)
+    .accessibilityElement(children: .contain)
+    .accessibilityScrollAction { edge in
+      guard edge == .trailing || edge == .leading else { return }
+      settle(at: index + (edge == .trailing ? 1 : -1))
+    }
+    .gesture(FeatureSwipe { pan in
+      let delta = pan.translation(in: pan.view).x
+      let target = index + (delta * sign < 0 ? 1 : -1)
+      switch pan.state {
+      case .changed:
+        if !reduced {
+          translation = min(width, max(-width, delta)) * (items.indices.contains(target) ? 1 : 0.2)
         }
+      case .ended:
+        let projected = delta + 0.14 * pan.velocity(in: pan.view).x
+        let advance = abs(projected) >= width * 0.25 && projected * delta > 0
+        settle(at: advance ? target : index)
+      case .cancelled, .failed: settle(at: index)
+      default: break
       }
-      .scrollTargetLayout()
+    })
+  }
+
+  private func settle(at index: Int) {
+    withAnimation(reduced ? nil : AppMotion.selection) {
+      translation = 0
+      if items.indices.contains(index) { selection = items[index].id }
     }
-    .scrollBounceBehavior(.basedOnSize)
-    .scrollTargetBehavior(.paging)
-    .scrollIndicators(.hidden)
-    .scrollPosition($position)
-    .onScrollGeometryChange(for: CGFloat.self) { geometry in
-      geometry.contentSize.width >= geometry.containerSize.width ? geometry.containerSize.width : 0
-    } action: { _, width in
-      guard width > 0, items.indices.contains(index) else { return }
-      let offset = direction == .rightToLeft ? items.count - 1 - index : index
-      withAnimation(nil) { position.scrollTo(x: CGFloat(offset) * width) }
-    }
-    .onChange(of: index) { _, target in
-      guard items.indices.contains(target) else { return }
-      withAnimation(reduced ? nil : AppMotion.selection) {
-        position.scrollTo(id: items[target].id, anchor: .center)
-      }
-    }
-    .onScrollPhaseChange { previous, phase, context in
-      let bounds = context.geometry
-      guard phase == .idle, previous == .interacting || previous == .decelerating,
-        bounds.containerSize.width > 0 else { return }
-      let x = bounds.contentOffset.x + bounds.contentInsets.leading
-      let offset = Int((x / bounds.containerSize.width).rounded())
-      let visible = direction == .rightToLeft ? items.count - 1 - offset : offset
-      if items.indices.contains(visible), visible != index { selection = items[visible].id }
+  }
+}
+
+private struct FeatureSwipe: UIGestureRecognizerRepresentable {
+  let action: (UIPanGestureRecognizer) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Axis { Axis() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
+    pan.delegate = context.coordinator
+    return pan
+  }
+
+  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+    action(pan)
+  }
+
+  final class Axis: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+      guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+      let velocity = pan.velocity(in: pan.view)
+      return abs(velocity.x) > abs(velocity.y)
     }
   }
 }

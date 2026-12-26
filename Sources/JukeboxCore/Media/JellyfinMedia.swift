@@ -359,13 +359,15 @@ extension JellyfinClient: MediaCatalogServing {
     return current
   }
 
-  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool) async throws -> Date? {
+  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool, at date: Date = .now)
+    async throws -> Date?
+  {
     guard item.isBook else { throw ClientError.forbidden }
     let current = try await checkedItem(item, in: library)
     if value, current.played { return current.lastPlayed }
 
     var body: [String: Any] = ["Played": value]
-    if value, current.kind == .book { body["LastPlayedDate"] = Date.now.ISO8601Format() }
+    if value, current.kind == .book { body["LastPlayedDate"] = date.ISO8601Format() }
     let data = try await request(
       "UserItems/\(current.id)/UserData", query: [.init(name: "UserId", value: connection.userID)],
       body: body)

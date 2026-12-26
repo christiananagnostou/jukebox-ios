@@ -11,7 +11,7 @@ from tools import verify
 
 
 class VerifyTests(unittest.TestCase):
-    def test_parses_both_targets_and_core_tests_without_launching_other_checks(self):
+    def test_parses_all_targets_and_core_tests_without_launching_other_checks(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tests = root / "Tests/JukeboxCoreTests/Examples"
@@ -26,7 +26,8 @@ class VerifyTests(unittest.TestCase):
             command = run.call_args.args[0]
             self.assertEqual(command[:3], ["swiftc", "-frontend", "-parse"])
             self.assertTrue(run.call_args.kwargs["check"])
-            self.assertCountEqual(command[-3:], [root / "Jukebox.swift", root / "JukeboxUITests.swift", case])
+            expected = [root / f"{target}.swift" for target in verify.TARGETS] + [case]
+            self.assertCountEqual(command[-len(expected):], expected)
 
     def test_syntax_error_prevents_native_work(self):
         with patch.object(verify.sys, "platform", "darwin"), patch.object(verify, "run") as run, \

@@ -176,6 +176,7 @@ private struct MediaBridgeBody {
   var received: Int64 = 0
   var delivered: Int64 = 0
   var progressive: ProgressiveMP3?
+  var recording: QueuedTranscode.Writer?
 
   mutating func forward(
     _ bytes: URLSession.AsyncBytes, plan: MediaBridgeResponse,
@@ -211,6 +212,7 @@ private struct MediaBridgeBody {
       if !accepted.isEmpty {
         try await deliver(plan.frame(accepted), plan.bodyLength == received)
         delivered += Int64(accepted.count)
+        do { try recording?.append(accepted) } catch { recording = nil }
         note(received, delivered, false)
       }
       if byte == nil { return }
@@ -359,8 +361,10 @@ actor MediaHTTPBridge {
     let playlist: VideoPlaylist?
     let content: MediaBridgeResponse.Content
     let progressiveTranscode: Bool
+    let recoveryFile: URL?
     let diagnostic: DiagnosticContext?
     var streamOwner: UUID?
+    var completed: QueuedTranscode.Completed?
     var requestOrdinal = 0
     var transfers: [UUID: Transfer] = [:]
   }
@@ -440,7 +444,7 @@ actor MediaHTTPBridge {
   }
   nonisolated func register(
     _ source: MediaSource, diagnostic: DiagnosticContext? = nil,
-    content: MediaBridgeResponse.Content = .audio
+    content: MediaBridgeResponse.Content = .audio, recoveryFile: URL? = nil
   ) throws
     -> URL
   {
@@ -459,9 +463,20 @@ actor MediaHTTPBridge {
       state.sources[token] = Source(
         upstream: source.upstreamRequest, playlist: source.playlist, content: content,
         progressiveTranscode: source.serverTimeSeek && source.quality != .original,
+        recoveryFile: content == .audio && QueuedTranscode.canPrepare(source) ? recoveryFile : nil,
         diagnostic: diagnostic)
       let resource = source.playlist == nil ? "" : "/index.m3u8"
       return URL(string: "http://127.0.0.1:\(port)/m/\(token)\(resource)")!
+    }
+  }
+  nonisolated func takeCompletedTranscode(for url: URL) -> QueuedTranscode.Completed? {
+    catalog.withLock { state in
+      let token = String(url.path.dropFirst(3).prefix(64))
+      guard !state.stopped, state.matches(url, token: token),
+        let completed = state.sources[token]?.completed
+      else { return nil }
+      state.sources[token]?.completed = nil
+      return completed
     }
   }
   nonisolated func retire(_ url: URL) {
@@ -757,7 +772,12 @@ actor MediaHTTPBridge {
                 return true
               }
               guard authorized == true else { throw CancellationError() }
-              if plan.lengthlessMP3 { body.progressive = ProgressiveMP3() }
+              if plan.lengthlessMP3 {
+                body.progressive = ProgressiveMP3()
+                if !plan.ignoresTwoByteProbe, let file = source.recoveryFile {
+                  body.recording = try? QueuedTranscode.Writer(file: file)
+                }
+              }
             }
             try await deliver(plan.header, plan.noBody || plan.bodyLength == 0)
           } else {
@@ -794,6 +814,12 @@ actor MediaHTTPBridge {
             $0.evidence.received = body.received
             $0.evidence.delivered = body.delivered
             $0.evidence.state = plan.status == 200 || plan.status == 206 ? .completed : .failed
+          }
+          if let recording = try? body.recording?.finish(expected: body.delivered) {
+            self?.catalog.withLock { state in
+              guard state.sources[token]?.streamOwner == id else { return }
+              state.sources[token]?.completed = recording
+            }
           }
           break
         }

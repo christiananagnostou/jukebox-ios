@@ -20,42 +20,111 @@ enum QueuedTranscode {
       throw ClientError.unavailable
     }
     try Task.checkCancellation()
-    let handle = try FileHandle(forWritingTo: file)
-    defer { try? handle.close() }
     var request = source.upstreamRequest
     request.networkServiceType = .background
     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
     configuration.urlCredentialStorage = nil
-    let encodedDuration: Double = try await withCancellableDataTask { completion in
-      let sink = FileReceiver(file: handle, completion: completion)
+    let recording: Completed = try await withCancellableDataTask { completion in
+      let sink = FileReceiver(file: file, completion: completion)
       let session = URLSession(configuration: configuration, delegate: sink, delegateQueue: nil)
       let task = session.dataTask(with: request)
       task.priority = URLSessionTask.lowPriority
       return task
     }
-    let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-    let duration = try await asset.load(.duration).seconds
-    try Task.checkCancellation()
-    guard duration.isFinite, duration > 0, abs(encodedDuration - expectedDuration) <= 0.25,
-      abs(encodedDuration - duration) <= 0.25
-    else {
-      throw ClientError.invalidResponse
+    return try await recording.asset(expectedDuration: expectedDuration)
+  }
+
+  struct Completed: Sendable {
+    let file: URL
+    let encodedDuration: Double
+
+    func asset(expectedDuration: Double) async throws -> AVURLAsset {
+      try Task.checkCancellation()
+      guard abs(encodedDuration - expectedDuration) <= 0.25 else { throw ClientError.invalidResponse }
+      let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+      let duration = try await asset.load(.duration).seconds
+      try Task.checkCancellation()
+      guard duration.isFinite, duration > 0, abs(encodedDuration - duration) <= 0.25 else {
+        throw ClientError.invalidResponse
+      }
+      return asset
     }
-    return asset
+
+    @MainActor func resumeItem(at seconds: Double, source: MediaSource) async throws -> AVPlayerItem {
+      guard QueuedTranscode.canPrepare(source), let duration = source.serverDuration,
+        seconds > 0, seconds < duration - 0.5
+      else { throw PlaybackProblem.seek }
+      let local = AVPlayerItem(asset: try await asset(expectedDuration: duration))
+      let time = CMTime(seconds: seconds, preferredTimescale: 48_000)
+      guard await local.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero),
+        abs(local.currentTime().seconds - seconds) <= 0.001
+      else { throw PlaybackProblem.seek }
+      try Task.checkCancellation()
+      return local
+    }
+  }
+
+  final class Writer {
+    private let file: URL
+    private let handle: FileHandle
+    private var parser: AudioFileStreamID?
+    private var packets: UInt64 = 0
+    private var count = 0
+
+    init(file: URL) throws {
+      self.file = file
+      handle = try FileHandle(forWritingTo: file)
+      guard try handle.seekToEnd() == 0,
+        AudioFileStreamOpen(
+          Unmanaged.passUnretained(self).toOpaque(), { _, _, _, _ in },
+          { context, _, packetCount, _, _ in
+            Unmanaged<Writer>.fromOpaque(context).takeUnretainedValue().packets += UInt64(packetCount)
+          }, kAudioFileMP3Type, &parser) == noErr
+      else { throw ClientError.invalidResponse }
+    }
+
+    deinit {
+      if let parser { AudioFileStreamClose(parser) }
+    }
+
+    func append(_ data: Data) throws {
+      guard !data.isEmpty else { return }
+      guard data.count <= maximumBytes - count, let parser,
+        data.withUnsafeBytes({
+          AudioFileStreamParseBytes(parser, UInt32($0.count), $0.baseAddress, [])
+        }) == noErr
+      else { throw ClientError.invalidResponse }
+      try handle.write(contentsOf: data)
+      count += data.count
+    }
+
+    func finish(expected: Int64?) throws -> Completed {
+      try handle.close()
+      guard count > 0, expected.map({ $0 == Int64(count) }) ?? true, let parser,
+        AudioFileStreamParseBytes(parser, 0, nil, []) == noErr
+      else { throw ClientError.invalidResponse }
+      var format = AudioStreamBasicDescription()
+      var size = UInt32(MemoryLayout.size(ofValue: format))
+      guard
+        AudioFileStreamGetProperty(parser, kAudioFileStreamProperty_DataFormat, &size, &format) == noErr,
+        format.mFormatID == kAudioFormatMPEGLayer3, format.mSampleRate > 0,
+        format.mFramesPerPacket > 0, packets > 0
+      else { throw ClientError.invalidResponse }
+      return Completed(
+        file: file, encodedDuration: Double(packets) * Double(format.mFramesPerPacket) / format.mSampleRate)
+    }
   }
 
   private final class FileReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    let file: FileHandle
-    let completion: CheckedContinuation<Double, any Error>
-    var parser: AudioFileStreamID?
-    var packets: UInt64 = 0
+    let file: URL
+    let completion: CheckedContinuation<Completed, any Error>
+    var writer: Writer?
     var expected: Int64?
-    var count = 0
     var failure: (any Error)?
 
-    init(file: FileHandle, completion: CheckedContinuation<Double, any Error>) {
+    init(file: URL, completion: CheckedContinuation<Completed, any Error>) {
       self.file = file
       self.completion = completion
     }
@@ -83,14 +152,8 @@ enum QueuedTranscode {
         guard expected.map({ $0 > 0 && $0 <= maximumBytes }) ?? true else {
           throw ClientError.invalidResponse
         }
-        guard parser == nil,
-          AudioFileStreamOpen(
-            Unmanaged.passUnretained(self).toOpaque(), { _, _, _, _ in },
-            { context, _, packetCount, _, _ in
-              Unmanaged<FileReceiver>.fromOpaque(context).takeUnretainedValue().packets += UInt64(
-                packetCount)
-            }, kAudioFileMP3Type, &parser) == noErr
-        else { throw ClientError.invalidResponse }
+        guard writer == nil else { throw ClientError.invalidResponse }
+        writer = try Writer(file: file)
         completionHandler(.allow)
       } catch {
         failure = error
@@ -101,14 +164,8 @@ enum QueuedTranscode {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
       guard failure == nil else { return }
       do {
-        guard !data.isEmpty else { return }
-        guard data.count <= maximumBytes - count, let parser,
-          data.withUnsafeBytes({
-            AudioFileStreamParseBytes(parser, UInt32($0.count), $0.baseAddress, [])
-          }) == noErr
-        else { throw ClientError.invalidResponse }
-        try file.write(contentsOf: data)
-        count += data.count
+        guard let writer else { throw ClientError.invalidResponse }
+        try writer.append(data)
       } catch {
         failure = error
         dataTask.cancel()
@@ -117,27 +174,11 @@ enum QueuedTranscode {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?)
     {
-      defer {
-        if let parser { AudioFileStreamClose(parser) }
-        session.finishTasksAndInvalidate()
-      }
+      defer { session.finishTasksAndInvalidate() }
       do {
         if let error = failure ?? error { throw error }
-        guard count > 0, expected.map({ $0 == Int64(count) }) ?? true, let parser,
-          AudioFileStreamParseBytes(parser, 0, nil, []) == noErr
-        else {
-          throw ClientError.invalidResponse
-        }
-        var format = AudioStreamBasicDescription()
-        var size = UInt32(MemoryLayout.size(ofValue: format))
-        guard
-          AudioFileStreamGetProperty(parser, kAudioFileStreamProperty_DataFormat, &size, &format)
-            == noErr,
-          format.mFormatID == kAudioFormatMPEGLayer3, format.mSampleRate > 0,
-          format.mFramesPerPacket > 0, packets > 0
-        else { throw ClientError.invalidResponse }
-        completion.resume(
-          returning: Double(packets) * Double(format.mFramesPerPacket) / format.mSampleRate)
+        guard let writer else { throw ClientError.invalidResponse }
+        completion.resume(returning: try writer.finish(expected: expected))
       } catch {
         completion.resume(throwing: error)
       }

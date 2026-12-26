@@ -66,6 +66,12 @@ import Foundation
     owned.insert(path)
     return path
   }
+  func reserveStreamCopy(for source: MediaSource) throws -> URL? {
+    guard source.usesBridge, QueuedTranscode.canPrepare(source) else { return nil }
+    let path = try createFile(Data())
+    owned.insert(path)
+    return path
+  }
   func prepareQueued(
     _ source: MediaSource, isCurrent: @MainActor @Sendable () -> Bool
   ) async throws -> AVURLAsset? {

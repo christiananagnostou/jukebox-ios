@@ -2190,6 +2190,96 @@ private final class BridgeHeldSocket: Sendable {
     }
     return data
   }
+  func testCompletedHighStreamResumesFromExactClockAndRetainsSuccessorWithoutAnotherRequest()
+    async throws
+  {
+    var data = Data([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 16, 5])
+    data.append(Data(count: 2053))
+    data.append(highStream().prefix(11_681 * 576))
+    XCTAssertEqual(data.count, 6_730_319)
+    let state = BridgeFixtureProtocol.state
+    state.reset(.init(url: progressiveURL, data: data, mime: "audio/mpeg", ranged: false))
+    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
+    try await bridge.start()
+    defer { bridge.stop() }
+    let source = MediaSource(
+      url: progressiveURL, quality: .high, serverTimeSeek: true, serverDuration: 280.333)
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+    try Data().write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let url = try bridge.register(source, recoveryFile: file)
+    XCTAssertNil(bridge.takeCompletedTranscode(for: url))
+    let client = URLSession(configuration: .ephemeral)
+    defer { client.invalidateAndCancel() }
+    let (body, _) = try await client.data(from: url)
+    try await wait { await bridge.activeCount == 0 }
+    XCTAssertEqual(body, data)
+    let copy = try XCTUnwrap(bridge.takeCompletedTranscode(for: url))
+    XCTAssertNil(bridge.takeCompletedTranscode(for: url))
+    bridge.retire(url)
+    XCTAssertEqual(try Data(contentsOf: copy.file), body)
+    XCTAssertEqual(copy.encodedDuration, 280.333, accuracy: 0.1)
+
+    let position = 225.820
+    let replacement = try await copy.resumeItem(at: position, source: source)
+    let stalled = AVPlayerItem(url: file)
+    let successor = AVPlayerItem(url: file)
+    let queue = AVQueuePlayer(items: [stalled, successor])
+    queue.isMuted = true
+    queue.allowsExternalPlayback = false
+    defer {
+      queue.pause()
+      queue.removeAllItems()
+    }
+    XCTAssertFalse(queue.resumeStalledItem(stalled, from: replacement), "The clock must still match")
+    let sought: Bool = await queue.seek(
+      to: CMTime(seconds: position, preferredTimescale: 48_000), toleranceBefore: .zero,
+      toleranceAfter: .zero)
+    XCTAssertTrue(sought)
+    XCTAssertTrue(queue.resumeStalledItem(stalled, from: replacement))
+    XCTAssertFalse(queue.resumeStalledItem(stalled, from: replacement), "A stale item cannot replace the new one")
+    XCTAssertTrue(queue.currentItem === replacement)
+    XCTAssertTrue(queue.items().last === successor)
+    XCTAssertEqual(queue.items().count, 2)
+    XCTAssertEqual(queue.currentTime().seconds, position, accuracy: 0.001)
+    XCTAssertEqual(queue.rate, 0)
+    queue.play()
+    try await wait(attempts: 500) { queue.currentTime().seconds > position + 0.1 }
+    XCTAssertTrue(queue.currentItem === replacement)
+    XCTAssertEqual(state.count, 1)
+  }
+
+  func testCompletedStreamRequiresVerifiedDurationAndAnOwnedNonProbeBody() async throws {
+    let template = try fixture("mp3", ranged: false)
+    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
+    try await bridge.start()
+    defer { bridge.stop() }
+    let source = MediaSource(
+      url: template.url, quality: .compact, serverTimeSeek: true, serverDuration: 180)
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+    try Data().write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let url = try bridge.register(source, recoveryFile: file)
+    let client = client()
+    defer { client.invalidateAndCancel() }
+    var probe = URLRequest(url: url)
+    probe.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+    _ = try await client.data(for: probe)
+    try await wait { await bridge.activeCount == 0 }
+    XCTAssertNil(bridge.takeCompletedTranscode(for: url))
+    XCTAssertEqual(try Data(contentsOf: file).count, 0)
+    _ = try await client.data(from: url)
+    try await wait { await bridge.activeCount == 0 }
+    let copy = try XCTUnwrap(bridge.takeCompletedTranscode(for: url))
+    do {
+      _ = try await copy.resumeItem(at: 4, source: source)
+      XCTFail("An eight-second body must never resume a three-minute stream")
+    } catch {
+      XCTAssertEqual(error as? ClientError, .invalidResponse)
+    }
+    XCTAssertEqual(BridgeFixtureProtocol.state.count, 2)
+  }
+
   func testHighQualityProbeResumesAtFourMinutesWithoutReplayingTheOpening() async throws {
     let cut = 240 * StreamQuality.high.bitrate / 8
     XCTAssertGreaterThan(cut, 4 * 1024 * 1024)

@@ -121,6 +121,29 @@
         XCTFail("Invalid canonical item accepted")
       } catch { XCTAssertEqual(error as? ClientError, .forbidden) }
     }
+    private func encodedArraySize(_ rows: CatalogRows) throws -> Int {
+      let encoder = JSONEncoder()
+      let batchSize = 256
+      let brackets = 2
+      var bytes = brackets
+      for start in stride(from: 0, to: rows.count, by: batchSize) {
+        let end = min(start + batchSize, rows.count)
+        if start > 0 { bytes += 1 }
+        bytes += try encoder.encode(Array(rows[start..<end])).count - brackets
+      }
+      return bytes
+    }
+    func testBatchedPayloadSizeMatchesWholeArrayIncludingSeparators() async throws {
+      let service = IndexedCatalogFixture(songCount: 50_000, source: source)
+      var rows = CatalogRows()
+      XCTAssertEqual(try encodedArraySize(rows), 2)
+      for offset in stride(from: 0, to: 600, by: 40) {
+        let page = try await service.catalog(
+          CatalogQuery(library: IndexedCatalogFixture.library, category: .songs, offset: offset))
+        rows.insert(page, at: offset)
+      }
+      XCTAssertEqual(try encodedArraySize(rows), try JSONEncoder().encode(Array(rows)).count)
+    }
     @MainActor func testFiftyThousandVisitedMetadataBackscrollAndChildRetirement() async throws {
       let service = IndexedCatalogFixture(songCount: 50_000, source: source)
       let browser = MusicBrowser(service: service)
@@ -146,7 +169,7 @@
       }
       let after = await service.snapshot()["queries"]
       XCTAssertEqual(count, after, "Visited backscroll issues zero catalog requests")
-      let bytes = try JSONEncoder().encode(Array(browser.window.items)).count
+      let bytes = try encodedArraySize(browser.window.items)
       XCTAssertLessThan(bytes, 40_000_000, "Invented lean encoded payload budget, not a RAM claim")
       let artist = try await service.catalog(
         CatalogQuery(

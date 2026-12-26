@@ -285,7 +285,7 @@ def build(derived, jobs):
     print(f"Both simulator targets built and checked in {time.monotonic() - start:.1f}s.", flush=True)
 
 
-def main():
+def main(arguments=None):
     parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
     parser.add_argument("checks", nargs="*", help="Suite (" + ", ".join(SUITES) + ") or fixture case")
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
@@ -300,7 +300,7 @@ def main():
     modes.add_argument("--list", action="store_true", help="Show runnable fixture checks")
     modes.add_argument("--build-only", action="store_true", help="Build for the host simulator architecture")
     modes.add_argument("--xctestrun", type=Path, help="Run the supplied build without recompiling")
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
     if args.repeat < 1 or (args.repeat != 1 and (args.list or args.build_only)):
         parser.error("--repeat requires a positive run count and selected tests")
     if args.list:
@@ -353,6 +353,7 @@ def main():
         app = args.xctestrun.parent / "Debug-iphonesimulator/Jukebox.app"
         run_session_check(udid, app, disposable=args.prepare_ci_simulator)
     print(f"All {len(tests) * args.repeat} simulator checks passed in {time.monotonic() - start:.1f}s.")
+    return result
 
 
 if __name__ == "__main__":

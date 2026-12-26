@@ -7,7 +7,7 @@ from uuid import uuid4
 from tools.ui_test import (
     CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, main, selected_tests, verify, xcode,
 )
-from tools.ui_ci import changes, groups, plan
+from tools.ui_ci import FOCUSED, changes, groups, plan
 from tools.project import check_inputs, sources
 
 
@@ -26,10 +26,10 @@ class NativeWorkflowTests(unittest.TestCase):
         for suite, paths in {
             "accounts": ["App/Acceptance/QuickConnectFixtureHTTP.swift", "UITests/AccountTests.swift"],
             "catalog": ["App/Features/Library/Timeline.swift", "UITests/LibraryTests.swift"],
-            "media": ["Sources/JukeboxCore/Media/Book.swift", "UITests/MediaTests.swift"],
+            "media": ["Sources/JukeboxCore/Media/Book.swift"],
             "playback": ["App/Features/Player/Player.swift", "UITests/QueueAndLyricsTests.swift",
                          "tools/session_check.py"],
-            "launch": ["App/Features/Dashboard/Home.swift", "UITests/HomeTests.swift"],
+            "launch": ["App/Features/Dashboard/Home.swift"],
         }.items():
             with self.subTest(suite=suite), patch("tools.ui_ci.changes", return_value=paths + ["README.md"]):
                 self.assertEqual(plan(groups(self.ready)), [suite])
@@ -40,6 +40,30 @@ class NativeWorkflowTests(unittest.TestCase):
         with patch("tools.ui_ci.changes", return_value=["UITests/AccountTests.swift", "UITests/MediaTests.swift"]):
             self.assertEqual(plan(groups(self.ready)), list(CI_SUITES))
         self.assertEqual(plan([]), ["build"])
+
+    def test_focused_file_includes_its_cases_from_other_ci_groups_exactly_once(self):
+        full = set(selected_tests(CI_SUITES))
+        for suite, paths in FOCUSED.items():
+            for path in paths:
+                if not path.startswith("UITests/"):
+                    continue
+                with self.subTest(path=path), patch("tools.ui_ci.changes", return_value=[path]):
+                    source = (ROOT / path).read_text()
+                    required = {case for case in full if f"func {case}(" in source}
+                    jobs = [selected_tests(check.split()) for check in groups(self.ready)]
+                    self.assertCountEqual([case for job in jobs for case in job], required | set(SUITES[suite]))
+                    self.assertTrue(all(len(job) <= max(map(len, CI_SUITES.values())) for job in jobs))
+
+    def test_home_and_media_regressions_run_with_their_own_files(self):
+        for file, case in (("HomeTests", "testAlbumArtworkReturnsToShelfGridAndList"),
+                           ("MediaTests", "testMiniPlayerParksOnEitherSideAndKeepsItsSong")):
+            with patch("tools.ui_ci.changes", return_value=[f"UITests/{file}.swift", "README.md"]):
+                self.assertIn(case, selected_tests(" ".join(groups(self.ready)).split()))
+
+    def test_missing_focused_file_uses_full_matrix(self):
+        with TemporaryDirectory() as directory, patch("tools.ui_ci.ROOT", Path(directory)), \
+                patch("tools.ui_ci.changes", return_value=["UITests/HomeTests.swift"]):
+            self.assertEqual(groups(self.ready), list(CI_SUITES))
 
     def test_weekly_checks_extend_the_pr_suites_with_invented_data(self):
         batch, = groups({"schedule": "23 9 * * 2"})

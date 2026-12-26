@@ -47,11 +47,24 @@ struct ReadingPage: View {
       .scrollBounceBehavior(.basedOnSize)
       .contentShape(.rect)
       .accessibilityIdentifier("book-reader-text")
-      .simultaneousGesture(
-        TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-          if case .second = gesture, !interaction.selecting { toggleControls() }
-        })
+      .gesture(ReaderControlTap(interaction: interaction, action: toggleControls))
     }
+  }
+}
+
+private struct ReaderControlTap: UIGestureRecognizerRepresentable {
+  let interaction: ReaderInteraction
+  let action: () -> Void
+
+  func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+    let tap = UITapGestureRecognizer()
+    tap.cancelsTouchesInView = false
+    tap.delegate = interaction
+    return tap
+  }
+
+  func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) {
+    if tap.state == .ended, !interaction.selecting { action() }
   }
 }
 

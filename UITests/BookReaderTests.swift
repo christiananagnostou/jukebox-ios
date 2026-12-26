@@ -72,6 +72,8 @@ extension JukeboxUITests {
     capture("book-selection", app: app)
     top.withOffset(CGVector(dx: 271, dy: 15)).tap()
     XCTAssertTrue(copy.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(position.exists, "Dismissing a selection must leave the page controls visible")
+    capture("reader-selection-cleared", app: app)
     tap(appearance)
     tap(dark)
     XCTAssertTrue(dark.isSelected)

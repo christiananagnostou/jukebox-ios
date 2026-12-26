@@ -66,9 +66,23 @@ import SwiftUI
   }
 }
 
-@MainActor final class ReaderInteraction {
+@MainActor final class ReaderInteraction: NSObject, UIGestureRecognizerDelegate {
   weak var textView: UITextView?
   var selecting: Bool { (textView?.selectedRange.length ?? 0) > 0 }
+
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    !selecting
+  }
+
+  func gestureRecognizer(
+    _ gesture: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer
+  ) -> Bool {
+    ((other as? UITapGestureRecognizer)?.numberOfTapsRequired ?? 0) > 1
+  }
+
+  func gestureRecognizer(
+    _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+  ) -> Bool { true }
 }
 
 struct ReaderDocument: UIViewRepresentable {

@@ -249,20 +249,22 @@ class SimulatorTests(unittest.TestCase):
     def test_ci_shards_preserve_the_entire_local_run_once(self):
         local = selected_tests(["opening", "library", "media", "player"])
         self.assertCountEqual(local, [name for cases in CI_SUITES.values() for name in cases])
-        self.assertLessEqual(len(CI_SUITES), 4)
+        self.assertEqual(len(CI_SUITES), 3)
+        self.assertCountEqual(local, selected_tests(["launch", "catalog", "now-playing", "media"]))
+        self.assertEqual(set(CI_SUITES) & {"playback", "now-playing"}, {"playback"})
         self.assertGreaterEqual(len(local), 33)
         self.assertIn("testRootHeaderNativeEdgesAndMenus", selected_tests(["library"]))
         self.assertIn("testSearchDarkLargeFocusAndOrigin", local)
         self.assertIn("testOverflowTextMotionLifecycleAndStableActions", local)
 
     def test_focused_playback_keeps_the_file_checks_shared_with_media(self):
-        files = set(CI_SUITES["media"]).intersection(SUITES["player"])
+        files = set(SUITES["media"]).intersection(SUITES["player"])
         self.assertEqual(files, {
             "testOriginalAudioExportOffersFilesWithoutStartingPlayback",
             "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs",
             "testAlbumDownloadsWhileAppIsInBackground",
         })
-        self.assertCountEqual(SUITES["playback"], [*CI_SUITES["now-playing"], *files])
+        self.assertCountEqual(SUITES["playback"], [*SUITES["now-playing"], *files])
 
     def test_focused_fixtures_do_not_admit_special_device_checks(self):
         extra = "testHomeReordersHidesAndRestoresSections"

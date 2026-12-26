@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,7 +13,7 @@ from tools.project import check_inputs, sources
 
 
 class NativeWorkflowTests(unittest.TestCase):
-    ready = {"pull_request": {"base": {"sha": "base"}, "draft": False}}
+    ready = {"pull_request": {"base": {"sha": "old"}, "head": {"sha": "topic"}, "draft": False}}
 
     def test_shared_or_unrecognized_changes_run_all_groups_even_with_tool_edits(self):
         for path in ("App/Home.swift", "Sources/JukeboxCore/Playback.swift", "Package.swift",
@@ -96,16 +97,30 @@ class NativeWorkflowTests(unittest.TestCase):
             groups({"inputs": {"check": " ".join(CI_SUITES)}})
         self.assertEqual(groups({"inputs": {"check": "  "}}), list(CI_SUITES))
 
-    def test_compare_the_merge_tree_with_the_base_and_fall_back_to_full(self):
-        with patch("subprocess.run") as run:
-            run.return_value.returncode = 0
-            run.return_value.stdout = b"UITests/A.swift\0App/Old name.swift\0"
-            self.assertEqual(changes("base"), ["UITests/A.swift", "App/Old name.swift"])
-            self.assertEqual(run.call_args.args[0][-3:], ["base", "HEAD", "--"])
-            run.return_value.returncode = 128
-            with patch("builtins.print"):
+    def test_preflight_edits_preserve_the_existing_build_or_feature_check(self):
+        tooling = [".github/workflows/library-timeline.yml", "tools/verify.py",
+                   "tools/tests/test_verify.py", "README.md"]
+        for extra, expected in [([], ["build"]), (["App/Features/Media/Books.swift"], ["media"]),
+                                (["App/JukeboxApp.swift"], list(CI_SUITES)),
+                                (["tools/verify.py.old"], list(CI_SUITES))]:
+            with self.subTest(extra=extra), patch("tools.ui_ci.changes", return_value=tooling + extra):
+                self.assertEqual(plan(groups(self.ready)), expected)
+
+    def test_diff_uses_the_actual_merge_parent_when_the_event_base_has_moved(self):
+        parents = subprocess.CompletedProcess([], 0, "merge current topic\n")
+        diff = subprocess.CompletedProcess([], 0, b"UITests/A.swift\0App/Old name.swift\0")
+        with patch("subprocess.run", side_effect=[parents, diff]) as run:
+            self.assertEqual(changes("topic"), ["UITests/A.swift", "App/Old name.swift"])
+            self.assertEqual(run.call_args.args[0][-3:], ["current", "merge", "--"])
+
+    def test_unverified_tree_and_unavailable_diff_run_all_groups(self):
+        failure = subprocess.CompletedProcess([], 128, "")
+        for results in ([failure], [subprocess.CompletedProcess([], 0, "tip parent")],
+                        [subprocess.CompletedProcess([], 0, "merge current other")],
+                        [subprocess.CompletedProcess([], 0, "merge current topic"), failure]):
+            with patch("subprocess.run", side_effect=results), patch("builtins.print"):
                 self.assertEqual(groups(self.ready), list(CI_SUITES))
-            self.assertEqual(changes(None), [])
+        self.assertEqual(changes(None), [])
 
 
 class SimulatorTests(unittest.TestCase):

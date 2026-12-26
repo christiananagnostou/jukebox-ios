@@ -77,7 +77,7 @@ def check_build(derived):
         generated = target / "DerivedSources/GeneratedAssetSymbols.swift"
         folder = target / "Objects-normal" / platform.machine()
         lines = (folder / f"{name}.SwiftFileList").read_text().splitlines()
-        paths = [Path(line.replace("\\ ", " ")) for line in lines]
+        paths = [Path(line.replace("\\ ", " ")).resolve() for line in lines]
         check_inputs(name, [path for path in paths if path != generated])
 
 

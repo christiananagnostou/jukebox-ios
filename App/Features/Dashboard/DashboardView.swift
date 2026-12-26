@@ -324,11 +324,11 @@ struct DashboardView: View {
       empty: "Albums with a genre appear here.", current: current
     ) { genre in
       HomeTile(
-        title: genre.name, subtitle: nil, actionLabel: "Open genre " + genre.name,
+        title: genre.name.genreTitle, subtitle: nil, actionLabel: "Open genre " + genre.name.genreTitle,
         action: { if current() { openGenre(genre) } }
       ) {
         HomeCollectionArt(
-          store: store, origin: origin, covers: genre.covers, fallbackTitle: genre.name)
+          store: store, origin: origin, covers: genre.covers, fallbackTitle: genre.name.genreTitle)
       }
     }
   }

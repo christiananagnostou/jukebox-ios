@@ -557,7 +557,7 @@
       self.page = page
       let service = FixtureCatalog(
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-        longAlbum: section == .photos)
+        singleLibrary: section == .books, longAlbum: section == .photos)
       _space = State(initialValue: MediaSpace(section: section, service: service))
       _artwork = State(initialValue: MediaArtwork(service: service))
     }
@@ -657,6 +657,10 @@
           id: "photo", title: "A coastline", kind: .book, imageTag: "portrait", format: "pdf"),
         artwork: artwork, aspect: 2.0 / 3.0)
     }.padding()
+  }
+
+  #Preview("Books — refresh below category tabs") {
+    CollectionPreview(section: .books, page: .library).preferredColorScheme(.dark)
   }
 
   #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }

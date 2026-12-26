@@ -14,13 +14,23 @@ private struct ShellMenuIdentity: Hashable {
   let mode: MediaMode
 }
 
-private struct BrowseStep: Hashable {
-  let route: BrowseRoute
-  let artwork: Namespace.ID?
+struct BrowseStep: Hashable {
+  fileprivate let route: BrowseRoute
+  fileprivate let artwork: Namespace.ID?
+
+  static func group(title: String, request: MediaQuery) -> Self {
+    BrowseStep(route: .group(MediaGroup(title: title, request: request)), artwork: nil)
+  }
+
+  var group: MediaGroup? {
+    if case .group(let group) = route { return group }
+    return nil
+  }
 }
 
 private enum BrowseRoute: Hashable {
   case downloads
+  case group(MediaGroup)
   case discovery(scope: UUID, page: DiscoveryView.Page)
   case item(MusicItem)
   case scopedItem(CatalogResultRoute)
@@ -34,7 +44,7 @@ private enum BrowseRoute: Hashable {
     case .scopedItem(let route): route.item.kind == "MusicAlbum" || route.item.kind == "MusicArtist"
     case .artistCatalog, .playlist, .downloads: true
     case .discovery(_, let page): page != .listening
-    case .genre: false
+    case .genre, .group: false
     }
   }
 }
@@ -68,7 +78,6 @@ struct BrowserShell: View {
   @State private var artwork: MediaArtwork?
   @State private var games = GameCollection()
   @State private var mediaRoutes: [MediaTab: LibraryMedia] = [:]
-  @State private var groupPaths: [MediaTab: [MediaGroup]] = [:]
   @State private var hasPlayback = false
   @State private var dashboardPath: [BrowseStep] = []
   @State private var musicPath: [BrowseStep] = []
@@ -124,10 +133,11 @@ struct BrowserShell: View {
         DesktopMonitor(desktop: desktop, store: store).id(ObjectIdentifier(desktop))
       }
     }
-    .onChange(of: mode, initial: true) { _, next in
-      if !store.isOffline { prepareCollection(next) }
+    .task(id: mode) {
+      guard !store.isOffline else { return }
+      if case .collection(let section) = mode, spaces[section] == nil { prepareCollection(mode) }
+      await browser.start()
     }
-    .task(id: mode) { if !store.isOffline { await browser.start() } }
   }
   private var tabs: some View {
     GeometryReader { shell in
@@ -338,35 +348,7 @@ struct BrowserShell: View {
     _ page: MediaTab, path: Binding<[BrowseStep]>, canvas: CGRect, @ViewBuilder content: () -> Content
   ) -> some View {
     Group {
-      if case .collection(let section) = mode {
-        NavigationStack(path: Binding(
-          get: { groupPaths[page] ?? [] }, set: { groupPaths[page] = $0 }
-        )) {
-          Group {
-            if section == .games {
-              GamesView(model: games, page: page, access: store.mediaStorage,
-                sample: store.isFixture, focused: $headerSearchFocused)
-            } else if let space = spaces[section], let artwork {
-              MediaLibraryScreen(
-                space: space, page: page, store: store, artwork: artwork,
-                focused: $headerSearchFocused, showLibrary: {
-                  mediaRoutes[.library] = nil
-                  groupPaths[.library] = []
-                  tab = .library
-                }, route: $mediaRoutes[page], player: player)
-            } else {
-              if section != .games, store.mediaCatalog != nil {
-                MediaPlaceholders(section: section, page: page, layout: .grid)
-              } else {
-                ContentUnavailableView("Library unavailable", systemImage: section.symbol)
-              }
-            }
-          }
-          .toolbar { controls() }
-          .modifier(MusicNavigationChrome(glass: true))
-          .modifier(PlaybackInset(player: player))
-        }.id(section)
-      } else if sizeClass == .regular {
+      if sizeClass == .regular, mode == .music {
         NavigationSplitView {
           content().toolbar { controls() }.modifier(MusicNavigationChrome(glass: true))
             .navigationSplitViewColumnWidth(
@@ -386,8 +368,17 @@ struct BrowserShell: View {
         }
       } else {
         NavigationStack(path: path) {
-          content().toolbar { controls() }.modifier(MusicNavigationChrome(glass: true))
-            .navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
+          Group {
+            if case .collection(let section) = mode {
+              collection(section, page: page)
+                .id(section)
+                .modifier(PlaybackInset(player: player))
+            } else {
+              content().navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
+            }
+          }
+          .toolbar { controls() }
+          .modifier(MusicNavigationChrome(glass: true))
         }
       }
     }
@@ -397,6 +388,27 @@ struct BrowserShell: View {
       }
     }
     .modifier(PlaybackInset(player: mode == .music ? player : nil))
+  }
+
+  @ViewBuilder private func collection(_ section: MediaSection, page: MediaTab) -> some View {
+    if section == .games {
+      GamesView(model: games, page: page, access: store.mediaStorage,
+        sample: store.isFixture, focused: $headerSearchFocused)
+    } else if let space = spaces[section], let artwork {
+      MediaLibraryScreen(
+        space: space, page: page, store: store, artwork: artwork,
+        focused: $headerSearchFocused, showLibrary: {
+          mediaRoutes[.library] = nil
+          musicPath = []
+          tab = .library
+        }, route: $mediaRoutes[page], player: player)
+    } else {
+      if section != .games, store.mediaCatalog != nil {
+        MediaPlaceholders(section: section, page: page, layout: .grid)
+      } else {
+        ContentUnavailableView("Library unavailable", systemImage: section.symbol)
+      }
+    }
   }
 
   private var player: MiniPlayer? {
@@ -484,6 +496,7 @@ struct BrowserShell: View {
     let sourceScope = browser.scope
     Group {
       switch route {
+      case .group: EmptyView()
       case .downloads:
         if let downloads = store.downloads {
           DownloadsView(store: store, downloads: downloads)
@@ -611,14 +624,18 @@ struct BrowserShell: View {
   }
   private func switchMedia(to next: MediaMode) {
     guard next != mode else { return }
-    headerSearchFocused = false
-    dashboardPath = []
-    searchPath = []
-    musicPath = []
-    pendingRoute = nil
-    mediaRoutes.removeAll()
-    groupPaths.removeAll()
-    browser.mediaMode = next
+    var transaction = Transaction(animation: nil)
+    transaction.disablesAnimations = true
+    withTransaction(transaction) {
+      headerSearchFocused = false
+      dashboardPath = []
+      searchPath = []
+      musicPath = []
+      pendingRoute = nil
+      mediaRoutes.removeAll()
+      prepareCollection(next)
+      browser.mediaMode = next
+    }
   }
 
   private func prepareCollection(_ next: MediaMode) {
@@ -636,7 +653,7 @@ struct BrowserShell: View {
   private func openSearch() {
     guard mode != .music || ensureSearch() != nil else { return }
     mediaRoutes[.search] = nil
-    groupPaths[.search] = []
+    if mode != .music { searchPath = [] }
     tab = .search
     headerSearchFocused = searchPath.isEmpty
   }

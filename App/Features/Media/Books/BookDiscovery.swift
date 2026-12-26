@@ -7,6 +7,8 @@ extension BookTab {
     case .wanted: "Save a book for later"
     case .finished: "No finished books yet"
     case .audio: "No audiobooks"
+    case .years: "No years available"
+    case .genres: "No genres available"
     case .all: "Library empty"
     }
   }
@@ -17,7 +19,7 @@ extension BookTab {
     case .wanted: "Choose Want to read on a book to keep it here."
     case .finished: "Choose Mark finished on a book when you’re done."
     case .audio: "Audiobooks from this Jellyfin library appear here."
-    case .all: "Pull down to refresh."
+    case .all, .years, .genres: "Pull down to refresh."
     }
   }
 }
@@ -69,6 +71,14 @@ struct BookCreditLinks: View {
               }
             }
           }
+        }
+      } else if space.directoryFailed {
+        RetryNotice(message: "Couldn’t load authors, narrators and series.") {
+          Task { await space.loadBookDirectory() }
+        }
+      } else if text.isEmpty {
+        ForEach(BookCredit.Role.allCases, id: \.self) { _ in
+          Skeleton().frame(height: AppSize.target)
         }
       }
     }

@@ -6,6 +6,8 @@ enum BookTab: String, CaseIterable, Sendable {
   case wanted = "Want to read"
   case finished = "Finished"
   case audio = "Audiobooks"
+  case years = "Years"
+  case genres = "Genres"
 }
 
 enum BookFormat: String, CaseIterable, Sendable {

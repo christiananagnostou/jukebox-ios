@@ -50,7 +50,7 @@ struct GenreAlbumsView: View {
       }.pagePadding().padding(.vertical)
     }
     .id(offset)
-    .navigationTitle(genre.name).navigationBarTitleDisplayMode(.inline)
+    .navigationTitle(genre.name.genreTitle).navigationBarTitleDisplayMode(.inline)
     .task(id: [offset, retry]) {
       albums = .loading
       do {

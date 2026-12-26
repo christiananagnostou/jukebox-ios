@@ -126,7 +126,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     case .resume:
       guard library.section != .photos else { return nil }
       query.playback = .resume
-    case .newest: break
+    case .newest:
+      if library.section == .books { query.kind = .book }
     case .favorites: query.favorites = true
     case .unwatched:
       guard library.section == .movies else { return nil }
@@ -136,9 +137,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       guard library.section == .books else { return nil }
       query.kind = .audioBook
     case .rediscover:
-      guard library.section == .photos || library.section == .books else { return nil }
+      guard library.section == .photos else { return nil }
       query.sort = .random
-      query.kind = library.section == .books ? .book : .photo
+      query.kind = .photo
       query.limit = 10
     case .videos:
       guard library.section == .photos else { return nil }
@@ -218,7 +219,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     search = MediaBrowser(section: section, service: service)
     homeShelves = switch section {
     case .movies: [.local, .resume, .newest, .favorites, .unwatched]
-    case .books: [.local, .resume, .wanted, .rediscover, .favorites, .recordings, .newest, .finished]
+    case .books: [.local, .resume, .wanted, .favorites, .recordings, .newest, .finished]
     case .photos: [.rediscover, .local, .favorites, .videos]
     case .games: []
     }
@@ -520,34 +521,32 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     return place
   }
 
+  func shelfItems(_ shelf: MediaShelf) -> [LibraryMedia] {
+    guard let query = homeQuery(shelf), let feed = shelves[shelf], feed.query == query else {
+      return []
+    }
+    var items = Array(feed.items.prefix(query.limit))
+    if section == .photos { return items }
+    if !query.ids.isEmpty {
+      let indexed = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+      items = query.ids.compactMap { indexed[$0] }
+    }
+    if shelf == .local {
+      items.removeAll { localPlace(for: $0) == nil }
+    } else if shelf == .resume {
+      items.removeAll { localPlace(for: $0) != nil }
+      if section == .books { items.removeAll { bookLists.finished.contains($0.id) } }
+    }
+    return items
+  }
+
   func homeRows(_ target: MediaShelf) -> [LibraryMedia] {
     if section == .photos || target == .favorites || target == .wanted || target == .finished {
-      guard let query = homeQuery(target), let feed = shelves[target], feed.query == query else {
-        return []
-      }
-      return Array(feed.items.prefix(query.limit))
+      return shelfItems(target)
     }
     var seen = Set<String>()
-    for shelf in homeShelves {
-      guard let query = homeQuery(shelf), let feed = shelves[shelf],
-        feed.query == query
-      else { continue }
-      var items = Array(feed.items.prefix(query.limit))
-      if shelf == .wanted || shelf == .finished { continue }
-      if section == .books, shelf == .resume || shelf == .rediscover {
-        items.removeAll { bookLists.finished.contains($0.id) }
-      }
-      if shelf == .local {
-        items = query.ids.compactMap { id in items.first { $0.id == id } }
-        items.removeAll { localPlace(for: $0) == nil }
-      } else if shelf == .resume {
-        items.removeAll { localPlace(for: $0) != nil }
-      }
-      var rows: [LibraryMedia] = []
-      for item in items where seen.insert(item.id).inserted {
-        rows.append(item)
-        if shelf == .rediscover && section == .books { break }
-      }
+    for shelf in homeShelves where shelf != .wanted && shelf != .finished {
+      let rows = shelfItems(shelf).filter { seen.insert($0.id).inserted }
       if shelf == target { return rows }
     }
     return []
@@ -665,7 +664,7 @@ extension MediaSpace {
       query.selection = (local + remote).filter { excluded.insert($0).inserted }
     case .wanted: query.selection = bookLists.wanted
     case .finished: query.selection = bookLists.finished
-    case .all, .audio: break
+    case .all, .audio, .years, .genres: break
     }
     if let format = query.bookFormat {
       let matches = bookDirectory?.formats[format] ?? []

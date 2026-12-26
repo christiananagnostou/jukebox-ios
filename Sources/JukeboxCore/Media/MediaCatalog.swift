@@ -2,6 +2,16 @@ import CoreGraphics
 import Foundation
 import Observation
 
+extension String {
+  var genreTitle: String {
+    let title = trimmingCharacters(in: .whitespacesAndNewlines)
+    switch title.uppercased() {
+    case "R&B", "EDM", "IDM", "TV", "DIY", "LGBTQ", "LGBTQ+": return title.uppercased()
+    default: return title.prefix(1).uppercased() + title.dropFirst().lowercased()
+    }
+  }
+}
+
 enum MediaMode: Hashable, Sendable {
   case music
   case collection(MediaSection)

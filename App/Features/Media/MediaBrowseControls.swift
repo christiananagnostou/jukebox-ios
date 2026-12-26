@@ -77,14 +77,14 @@ struct MediaSortSheet: View {
 
   private var genres: some View {
     indexedFilter(
-      "Genre", symbol: "tag", value: request.genre?.name ?? "All genres", id: "genre"
+      "Genre", symbol: "tag", value: request.genre?.name.genreTitle ?? "All genres", id: "genre"
     ) { index in
       LibrarySortChoice(
         title: "All genres", symbol: nil, selected: request.genre == nil, identifier: "media-genre-all"
       ) { update { $0.genre = nil } }
       ForEach(index.genres) { genre in
         LibrarySortChoice(
-          title: genre.name, symbol: nil, selected: genre.id == request.genre?.id,
+          title: genre.name.genreTitle, symbol: nil, selected: genre.id == request.genre?.id,
           identifier: "media-filter-genre-" + genre.id
         ) { update { $0.genre = genre } }
       }
@@ -164,7 +164,7 @@ extension MediaQuery {
   var summary: String {
     [
       sort.title(for: library.section), favorites ? "Favorites" : nil, kind?.plural,
-      playback == .any ? nil : playback.rawValue, year.map(String.init), genre?.name,
+      playback == .any ? nil : playback.rawValue, year.map(String.init), genre?.name.genreTitle,
     ].compactMap { $0 }.joined(separator: ", ")
   }
 }

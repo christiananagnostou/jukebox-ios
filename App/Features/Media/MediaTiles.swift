@@ -216,7 +216,7 @@ struct MediaTile: View {
       }
       HStack {
         if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
-        if let genre = item.genres.first { Text(genre).lineLimit(1) }
+        if let genre = item.genres.first { Text(genre.genreTitle).lineLimit(1) }
       }.font(AppType.secondary).foregroundStyle(.secondary)
     }.multilineTextAlignment(.leading)
   }
@@ -294,6 +294,11 @@ struct MediaPlaceholders: View {
   var body: some View {
     if section == .games {
       GameShelfPlaceholder(page: page)
+    } else if section == .books, page == .home {
+      ScrollView {
+        BookHomeLoading().padding(.top, AppSpacing.detail)
+      }
+      .scrollDisabled(true)
     } else {
       library
     }

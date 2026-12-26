@@ -20,14 +20,14 @@ Open **Music → Home → Listening** for this week’s breakdown. Use **Customi
 
 Paired devices share daily Jellyfin time. Local files stay on Desktop. A play counts after 30 seconds or half of a shorter song. On iPhone, the rankings use the selected music library. New artists are those first heard in the available history. Back in rotation shows albums you played again after at least 30 days.
 
-When you pair, review **Include song history** on iPhone. Leave it on for combined rankings or turn it off for daily totals only. Change it later in **Settings → Playback devices** or tap the sync status beside your total. Existing pairings keep their choices. For an older pairing, you may also need to turn on **Share rankings** on Desktop.
+When you pair, review **Include song history** on iPhone. Leave it on for combined rankings or turn it off for daily totals only. Change it later in **Settings → Music → Playback devices** or tap the sync status beside your total. Existing pairings keep their choices. For an older pairing, you may also need to turn on **Share rankings** on Desktop.
 
 Participating devices on the same account exchange up to 10,000 daily song records per device from the last 365 days. Each record contains a Jellyfin item ID, day, listening time and play count. Turning sharing off removes the phone’s shared records on the next successful connection. Daily totals continue to sync.
 
 ### Listening on another device
 
 1. Sign in to the same Jellyfin account on both devices. In Jukebox on your Mac, open **Settings → Playback devices → Pair iPhone**.
-2. On iPhone, tap your profile to open **Settings → Playback devices → Scan QR code**. If you copied the invitation instead, tap **Paste**. Check the address against the one beside the code on your Mac, review **Include song history** and tap **Pair**. The invitation lasts two minutes.
+2. On iPhone, tap your profile to open **Settings → Music → Playback devices → Scan QR code**. If you copied the invitation instead, tap **Paste**. Check the address against the one beside the code on your Mac, review **Include song history** and tap **Pair**. The invitation lasts two minutes.
 3. Choose an output in **Now Playing → Playback devices** on either device. While the Mac is selected, the iPhone shows the Mac’s song, progress and queue. Choosing a song, skipping, pausing or seeking controls the Mac.
 
 Keep Jukebox open on your Mac and in the foreground on iPhone for remote control. Both devices need access to the Mac’s private HTTPS address and the same Jellyfin server. Pairing verifies your account through Jellyfin’s WebSocket endpoint. Each device keeps its own Jellyfin credentials. Use **Playback devices → … → Unpair Mac** on iPhone to disconnect.
@@ -36,13 +36,17 @@ A move preserves the playhead, pause state and up to 99 following songs in order
 
 Jellyfin receives online playback progress and decides which items qualify for resume. A newer server position can replace an older movie or audiobook bookmark.
 
-In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use the overview to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
+In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use **Years** in Books or the overview in Movies to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
 
 Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. Movies and audiobooks offer **Resume** and **Start over**. Use **… → Clear progress** to remove a local resume point without changing your watched status.
 
 ### Books
 
+On Books Home, tap the cover for details or **Resume** to go straight to your page. The audiobook row has a separate play button. An unfinished book takes priority over your reading list and recent additions.
+
 Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Long-press a title to save it to your reading list or mark it finished. The reading list, finished status, bookmarks and page positions are private to this account on this device. Reaching the last page keeps your place until you decide to mark the book finished. You can undo that choice.
+
+Scroll the category bar sideways to **Years** or **Genres** and choose a value to filter All. Pull down on the titles to refresh. Grid, List and Bookshelf change how those results appear.
 
 Tap an author, series or narrator on a book to see their titles in Library. Search also offers these groups when Jellyfin supplies the credits. A book without cover art can use its first PDF page. Open **Settings → Books** to choose a default reading appearance.
 
@@ -110,7 +114,9 @@ Scroll below the playback controls to explore related albums or choose what play
 
 When a song has lyrics, tap **Lyrics** in Now Playing. Timed lyrics follow the music. Tap a line to seek, scroll to read ahead, or tap **Follow** to return to the current line. Untimed lyrics remain selectable text.
 
-If a song unexpectedly repeats or stalls, open **Settings → Connection details → Copy playback report**. The report includes the local player clock, buffering state and up to 24 recent events. It excludes song names, server addresses and account details. The copy expires after ten minutes on this device. Nothing is sent automatically.
+For eligible High and Data saver streams, Jukebox keeps a temporary protected copy of up to 16 MiB while the song plays. If the player stalls after the full stream arrives, Jukebox can use the verified copy to resume once at the same position. The copy is excluded from backups and removed when the player releases it.
+
+If a song unexpectedly repeats or stalls, open **Settings → Connection details → Copy playback report**. The report includes the local player clock, buffering state, up to 24 recent events and the latest error for this account and library, if any. It excludes song names, server addresses and account details. The copy expires after ten minutes on this device. Nothing is sent automatically.
 
 ## Playlists
 

@@ -32,13 +32,15 @@ def changes(base):
 
 def groups(payload):
     if "schedule" in payload:
-        return ["settings-listening", "library-controls"]
+        return ["settings-listening library-controls"]
     pr = payload.get("pull_request")
     if not pr:
-        check = payload.get("inputs", {}).get("check", "").strip()
-        if check:
-            selected_tests([check])
-            return [check]
+        checks = list(dict.fromkeys(payload.get("inputs", {}).get("check", "").split()))
+        if checks:
+            tests = selected_tests(checks)
+            if len(checks) > 1 and len(tests) > max(map(len, CI_SUITES.values())):
+                raise ValueError("Batch exceeds the largest CI group. Split it or leave check empty for full CI.")
+            return [" ".join(checks)]
         return list(CI_SUITES)
     if pr["draft"]:
         return []

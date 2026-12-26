@@ -107,14 +107,21 @@ VIEWERS = (
     "testAudiobookPauseSkipAndResume",
 )
 
-CI_SUITES = {
+FEATURE_SUITES = {
     "launch": (HEADER_MENUS, *OPENING, MOTION),
     "catalog": BROWSE + TIMELINE,
     "now-playing": (*NOW_PLAYING, MUSIC_SEARCH),
     "media": COLLECTIONS + VIEWERS + AUDIO_FILES,
 }
 
+CI_SUITES = {
+    "launch-and-browse": FEATURE_SUITES["launch"] + BROWSE,
+    "playback": FEATURE_SUITES["now-playing"] + AUDIO_FILES,
+    "viewers-and-timeline": COLLECTIONS + VIEWERS + TIMELINE,
+}
+
 SUITES = {
+    **FEATURE_SUITES,
     **CI_SUITES,
     "accounts": ACCOUNTS,
     "settings-listening": (
@@ -134,7 +141,6 @@ SUITES = {
     "browsing": (MOTION, *BROWSE, *COLLECTIONS),
     "timeline": TIMELINE,
     "player": NOW_PLAYING + AUDIO_FILES,
-    "playback": CI_SUITES["now-playing"] + AUDIO_FILES,
     "viewers": VIEWERS,
     "library": (HEADER_MENUS, MOTION, *BROWSE, *TIMELINE),
 }

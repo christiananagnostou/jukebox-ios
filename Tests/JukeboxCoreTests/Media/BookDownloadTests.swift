@@ -184,7 +184,9 @@ import XCTest
     let inventory = try await fresh.downloadInventory(account: owner.account)
     XCTAssertTrue(inventory.books.isEmpty)
     XCTAssertEqual(inventory.collections.map(\.id), [shared.id])
-    XCTAssertEqual(inventory.audio[group.key(song)]?.url, audio)
+    let retained = try XCTUnwrap(inventory.audio[shared.key(song)]?.url)
+    XCTAssertEqual(retained.resolvingSymlinksInPath(), audio.resolvingSymlinksInPath())
+    XCTAssertEqual(try Data(contentsOf: retained), Data([1]))
     try await storage.revokeDownloads([shared.id], access: owner)
     XCTAssertTrue(try files.contentsOfDirectory(atPath: folder.path).isEmpty)
   }

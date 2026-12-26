@@ -811,8 +811,8 @@ import XCTest
       }
     }
     XCTAssertEqual(space.homeRows(.resume).map(\.id), ["sound"])
-    XCTAssertEqual(space.bookHome(in: root).book?.id, "coast")
-    XCTAssertEqual(space.bookHome(in: root).audio?.id, "sound")
+    XCTAssertEqual(space.bookHome(in: root).books.map(\.id), ["coast"])
+    XCTAssertEqual(space.bookHome(in: root).audiobooks.map(\.id), ["sound"])
     XCTAssertTrue(space.bookHome(in: root).shelves.isEmpty)
     XCTAssertTrue(space.homeRows(.recordings).isEmpty)
     XCTAssertEqual(space.shelves[.newest]?.items.map(\.id), ["coast"])
@@ -1211,8 +1211,10 @@ extension MediaCatalogTests {
     let root = MediaLibrary(id: "shelf", title: "Books", section: .books)
     let ongoing = MediaPlace(id: "coast", position: 41, pageCount: 180)
     let done = (0..<12).map { MediaPlace(id: "end\($0)", position: 179, pageCount: 180) }
-    let ids = try XCTUnwrap(MediaShelf.local.request(in: root, places: done + [ongoing])).ids
-    XCTAssertEqual(ids.count, 12)
+    let request = try XCTUnwrap(MediaShelf.local.request(in: root, places: done + [ongoing]))
+    let ids = try XCTUnwrap(request.selection)
+    XCTAssertEqual(request.limit, 12)
+    XCTAssertEqual(ids.count, 13)
     XCTAssertEqual(ids.first, ongoing.id)
     XCTAssertTrue(done.allSatisfy { $0.bookProgress?.fraction == 1 })
   }

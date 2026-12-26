@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 struct EPUBBook: Sendable {
@@ -5,9 +6,34 @@ struct EPUBBook: Sendable {
     let chapter: Int
     let title: String
     let text: String
+    fileprivate let blocks: [ReadingBlock]
+    fileprivate let pictures: [Int: String]
   }
 
   let pages: [Page]
+  private let archive: BookArchive
+
+  @concurrent func content(at page: Int) async -> ReaderPageContent {
+    guard pages.indices.contains(page), !Task.isCancelled else {
+      return ReaderPageContent(blocks: [], illustrations: [:])
+    }
+    let source = pages[page]
+    var bytes = 8 * 1024 * 1024
+    var pixels = ReaderPageContent.pixelBudget
+    var images: [Int: CGImage] = [:]
+    for index in source.pictures.keys.sorted() {
+      guard !Task.isCancelled, pixels > 0, bytes > 0 else { break }
+      guard let path = source.pictures[index],
+        let data = try? archive.data(path, limit: min(bytes, 4 * 1024 * 1024)) else { continue }
+      bytes -= data.count
+      let edge = min(ReaderPageContent.maximumEdge, Int(Double(pixels).squareRoot()))
+      guard let image = try? ComicBook.decode(data, edge: edge),
+        image.width * image.height <= pixels else { continue }
+      pixels -= image.width * image.height
+      images[index] = image
+    }
+    return ReaderPageContent(blocks: source.blocks, illustrations: images)
+  }
 
   @concurrent static func open(_ url: URL) async throws -> Self {
     try read(BookArchive(url))
@@ -27,7 +53,7 @@ struct EPUBBook: Sendable {
       let entry = try resolve(href, relativeTo: path)
       let data = try archive.data(entry, limit: min(remaining, 2 * 1024 * 1024))
       remaining -= data.count
-      let body = ChapterText()
+      let body = ChapterText(path: entry)
       try body.parse(data)
       let start = pages.count
       try body.appendPages(chapter: chapter, to: &pages)
@@ -37,12 +63,12 @@ struct EPUBBook: Sendable {
       }
     }
     guard !pages.isEmpty else { throw ClientError.invalidResponse }
-    return Self(pages: pages)
+    return Self(pages: pages, archive: archive)
   }
 
-  private static func resolve(_ href: String, relativeTo path: String) throws -> String {
+  fileprivate static func resolve(_ href: String, relativeTo path: String) throws -> String {
     guard let file = String(href.prefix(while: { $0 != "#" && $0 != "?" })).removingPercentEncoding,
-      !file.isEmpty, !file.hasPrefix("/"), !file.contains(":"), !file.contains("\\")
+      !file.isEmpty, !file.hasPrefix("/"), !file.contains(":"), !file.contains("\\"), !file.contains("\0")
     else { throw ClientError.invalidResponse }
     var parts = Array(path.split(separator: "/").dropLast())
     for component in file.split(separator: "/") where component != "." {
@@ -116,9 +142,24 @@ private final class ChapterText: NSObject, XMLParserDelegate {
   private var title = ""
   private var heading = ""
   private var text = ""
+  private let path: String
+  private var lists: [Int?] = []
+  private enum Mark {
+    case style(ReadingBlock.Kind, String)
+    case lineBreak
+    case image(String?, String)
+  }
+  private var marks: [(offset: Int, mark: Mark)] = []
+
+  init(path: String) { self.path = path }
+
+  private func mark(_ change: Mark) {
+    marks.append((text.utf8.count, change))
+  }
 
   func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
     qualifiedName: String?, attributes: [String: String] = [:]) {
+    guard marks.count < 65_536, lists.count < 128 else { parser.abortParsing(); return }
     if hidden > 0 || ["script", "style", "iframe", "object", "svg", "audio", "video"].contains(name)
       || attributes["hidden"] != nil || attributes["aria-hidden"] == "true" {
       hidden += 1
@@ -128,8 +169,30 @@ private final class ChapterText: NSObject, XMLParserDelegate {
       inTitle = name == "title"
     } else if ["h1", "h2", "h3"].contains(name), heading.isEmpty, !hasText {
       inHeading = true
+    } else if name == "img" {
+      let alt = (attributes["alt"] ?? "").prefix(320).split(whereSeparator: \.isWhitespace)
+        .joined(separator: " ")
+      let src = attributes["src"] ?? ""
+      let image = src.utf8.count <= 3072 ? (try? EPUBBook.resolve(src, relativeTo: path)) : nil
+      if image != nil || !alt.isEmpty { mark(.image(image, alt)) }
+    } else if name == "ol" || name == "ul" {
+      let start = Int(attributes["start"] ?? "") ?? 1
+      lists.append(name == "ol" ? min(start, 100_000) : nil)
     } else if Self.blocks.contains(name) {
       text.append("\u{2029}")
+      switch name {
+      case "h1", "h2", "h3", "h4", "h5", "h6": mark(.style(.heading, ""))
+      case "figcaption": mark(.style(.caption, ""))
+      case "br": mark(.lineBreak)
+      case "li":
+        if let number = lists.last ?? nil {
+          mark(.style(.listItem, "\(number). "))
+          lists[lists.count - 1] = number + 1
+        } else {
+          mark(.style(.listItem, "• "))
+        }
+      default: break
+      }
     }
   }
 
@@ -143,8 +206,13 @@ private final class ChapterText: NSObject, XMLParserDelegate {
       inTitle = false
     } else if inHeading, ["h1", "h2", "h3"].contains(name) {
       inHeading = false
+    } else if body && (name == "ol" || name == "ul") {
+      _ = lists.popLast()
     } else if body && Self.blocks.contains(name) {
       text.append("\u{2029}")
+      if ["h1", "h2", "h3", "h4", "h5", "h6", "li", "figcaption"].contains(name) {
+        mark(.style(.paragraph, ""))
+      }
     }
   }
 
@@ -168,32 +236,101 @@ private final class ChapterText: NSObject, XMLParserDelegate {
     let label = name.isEmpty ? "Chapter \(chapter + 1)" : name
     var page = ""
     var length = 0
+    var layout = Layout()
+    var pending = marks[...]
+    var offset = 0
+    var separator = Separator.paragraph
+
+    func applyMarks() {
+      while let event = pending.first, event.offset <= offset {
+        layout.apply(event.mark)
+        pending.removeFirst()
+      }
+    }
+
     func flush() throws {
       guard !page.isEmpty else { return }
       try Task.checkCancellation()
       guard pages.count < 10_000 else { throw ClientError.invalidResponse }
-      pages.append(.init(chapter: chapter, title: label, text: page))
+      pages.append(layout.finish(chapter: chapter, title: label, text: page))
       page = ""
       length = 0
     }
-    for line in text.split(separator: "\u{2029}") {
-      try Task.checkCancellation()
-      var space = false
-      var newParagraph = true
-      for character in line {
-        if character.isWhitespace { space = true; continue }
-        if length >= 1_800 || (length >= 1_400 && (newParagraph || space)) { try flush() }
-        if !page.isEmpty {
-          if newParagraph { page += "\n\n" }
-          else if space { page.append(" ") }
-        }
-        page.append(character)
-        length += 1
-        space = false
-        newParagraph = false
+
+    for character in text {
+      defer { offset += character.utf8.count }
+      if character == "\u{2029}" {
+        try Task.checkCancellation()
+        separator = .paragraph
+        continue
       }
+      if character.isWhitespace {
+        if separator == .none { separator = .space }
+        continue
+      }
+      if length >= 1_800 || (length >= 1_400 && separator != .none) { try flush() }
+      if !page.isEmpty { page += separator.rawValue }
+      if !marks.isEmpty {
+        applyMarks()
+        layout.append(character, after: separator)
+      }
+      page.append(character)
+      length += 1
+      separator = .none
     }
+    applyMarks()
     if page.isEmpty && !heading.isEmpty { page = name }
     try flush()
+  }
+
+  private enum Separator: String {
+    case none = "", space = " ", paragraph = "\n\n"
+  }
+
+  private struct Layout {
+    var blocks: [ReadingBlock] = []
+    var pictures: [Int: String] = [:]
+    var pictureCount = 0
+    var role = ReadingBlock.Kind.paragraph
+    var prefix = ""
+    var hardBreak = false
+
+    mutating func apply(_ change: Mark) {
+      switch change {
+      case .style(let kind, let marker):
+        role = kind
+        prefix = marker
+        hardBreak = false
+      case .lineBreak: hardBreak = true
+      case .image(let path, let alt):
+        guard pictureCount < ReaderPageContent.imageLimit else { return }
+        pictures[blocks.count] = path
+        blocks.append(ReadingBlock(kind: .image, text: alt, bounds: .zero))
+        pictureCount += 1
+      }
+    }
+
+    mutating func append(_ character: Character, after separator: Separator) {
+      if hardBreak && blocks.last?.kind == role {
+        blocks[blocks.count - 1].text += "\n"
+      } else if separator == .paragraph || blocks.isEmpty || blocks.last?.kind == .image {
+        blocks.append(ReadingBlock(kind: role, text: prefix, bounds: .zero))
+      } else if separator == .space {
+        blocks[blocks.count - 1].text.append(" ")
+      }
+      blocks[blocks.count - 1].text.append(character)
+      prefix = ""
+      hardBreak = false
+    }
+
+    mutating func finish(chapter: Int, title: String, text: String) -> EPUBBook.Page {
+      defer {
+        blocks = []
+        pictures = [:]
+        pictureCount = 0
+      }
+      if blocks.isEmpty { blocks.append(ReadingBlock(kind: .paragraph, text: text, bounds: .zero)) }
+      return EPUBBook.Page(chapter: chapter, title: title, text: text, blocks: blocks, pictures: pictures)
+    }
   }
 }

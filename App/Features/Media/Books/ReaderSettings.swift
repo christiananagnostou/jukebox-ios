@@ -62,19 +62,11 @@ struct ReaderText: View {
   let preferences: ReaderPreferences
   @ScaledMetric(relativeTo: .body) private var base: CGFloat = 17
 
-  private var size: CGFloat { base * CGFloat(preferences.size) / 17 }
-  private var leading: CGFloat {
-    switch preferences.spacing {
-    case .tight: size * 0.08
-    case .standard: size * 0.26
-    case .open: size * 0.5
-    }
-  }
-
   var body: some View {
+    let type = ReaderTypography(preferences: preferences, base: base)
     Text(verbatim: text)
-      .font(.system(size: size, design: preferences.face == .serif ? .serif : .default))
-      .lineSpacing(leading)
+      .font(.system(size: type.size, design: preferences.face == .serif ? .serif : .default))
+      .lineSpacing(type.leading)
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)
       .foregroundStyle(preferences.theme.ink)
@@ -107,7 +99,7 @@ struct ReaderOptions: View {
         } header: {
           Text("Default PDF view")
         } footer: {
-          Text("Reader adjusts selectable text. Scans and comics keep their original pages.")
+          Text("Reader adapts text and illustrations. Scans, complex pages and comics keep their original layout.")
         }
       }
       Section {

@@ -42,7 +42,7 @@ Movies and home videos use the original stream when possible and Jellyfin’s H.
 
 ### Books
 
-On Books Home, tap the cover for details or **Resume** to go straight to your page. The audiobook row has a separate play button. An unfinished book takes priority over your reading list and recent additions.
+On Books Home, swipe through **Continue reading** to find an unfinished book. Tap its cover for details or **Resume** to go straight to your page. Tap **Continue reading** to see the full list in Library. Audiobooks have their own row and play button.
 
 Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Long-press a title to save it to your reading list or mark it finished. The reading list, finished status, bookmarks and page positions are private to this account on this device. Reaching the last page keeps your place until you decide to mark the book finished. You can undo that choice.
 
@@ -50,8 +50,9 @@ Scroll the category bar sideways to **Years** or **Genres** and choose a value t
 
 Tap an author, series or narrator on a book to see their titles in Library. Search also offers these groups when Jellyfin supplies the credits. A book without cover art can use its first PDF page. Open **Settings → Books** to choose a default reading appearance.
 
-- For a PDF, switch between **Original** and **Reader**. Reader adjusts selectable text to the screen. A scan without usable text keeps its original layout. Open the page grid for thumbnails, text search or bookmarks.
-- EPUB uses chapter order and adjustable text. In text view, swipe sideways to turn pages and tap the center to hide or restore controls. For CBZ comics, swipe between pages and pinch to zoom. The built-in readers handle unencrypted text EPUB and standard ZIP-based comics. Complex layouts and embedded media may need another reader.
+- For a PDF, switch between **Original** and **Reader**. Reader uses line spacing, indentation and font size to reflow text. It keeps illustrations and recognized equations as images. Scans without selectable text and pages with ambiguous reading order can open in Original. Use Original to check exact formatting. The page grid offers thumbnails, text search and bookmarks.
+- In Reader or a text EPUB, touch and hold a word, then drag to extend the selection. Clear the selection to swipe sideways between pages. Tap the center to hide or restore controls.
+- EPUB follows chapter order and shows supported illustrations from inside the book. It skips image-only chapters and does not fetch remote images. For CBZ comics, swipe between pages and pinch to zoom. The built-in readers support unencrypted text EPUB and standard ZIP-based comics.
 - Audiobooks support speed changes, 15-second rewind and 30-second skip. With chapters supplied by Jellyfin, pick a chapter or pause at the end of the current chapter.
 - Tap the download arrow on a book or audiobook and keep Jukebox open while it saves. Jellyfin must allow the download. Files can be up to 512 MiB each. Look under **Books → Downloads** or open Books from the offline Downloads screen. Retry interrupted downloads from there. Removing a copy keeps your progress. Signing out removes the account’s downloads.
 

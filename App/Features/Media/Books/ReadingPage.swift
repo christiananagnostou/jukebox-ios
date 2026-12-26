@@ -2,9 +2,17 @@ import SwiftUI
 
 #if DEBUG
   #Preview("Books — adjustable text on Paper") {
+    let paragraph = ReadingBlock(
+      kind: .paragraph,
+      text: "The tide had taken all the footprints but one. It pointed out to sea from the last dry step of the landing.",
+      bounds: .zero)
+    let second = ReadingBlock(
+      kind: .paragraph,
+      text: "At the bend in the harbour wall, the keeper turned a brass key around a length of faded string.",
+      bounds: .zero)
     ReadingPage(
       title: "The sea wall",
-      text: "The tide had taken all the footprints but one. It pointed out to sea from the last dry step of the landing.\n\nAt the bend in the harbour wall, the keeper turned a brass key around a length of faded string.",
+      content: ReaderPageContent(blocks: [paragraph, second], illustrations: [:]),
       preferences: ReaderPreferences(), turn: { _ in }, toggleControls: {})
       .background(ReaderPreferences.Theme.paper.paper)
   }
@@ -12,39 +20,83 @@ import SwiftUI
 
 struct ReadingPage: View {
   let title: String?
-  let text: String
+  let content: ReaderPageContent
   let preferences: ReaderPreferences
   let turn: (Int) -> Void
   let toggleControls: () -> Void
   @Environment(\.layoutDirection) private var direction
+  @ScaledMetric(relativeTo: .body) private var base: CGFloat = 17
+  @State private var interaction = ReaderInteraction()
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: AppSpacing.section) {
-        if let title {
-          Text(title).font(.system(.title, design: preferences.face == .serif ? .serif : .default,
-            weight: .semibold))
-            .foregroundStyle(preferences.theme.ink)
-            .accessibilityAddTraits(.isHeader)
+    GeometryReader { proxy in
+      let width = max(1, min(650, proxy.size.width - 2 * AppSpacing.section))
+      let typography = ReaderTypography(preferences: preferences, base: base)
+      ScrollView {
+        VStack(alignment: .leading, spacing: AppSpacing.section) {
+          if let title {
+            Text(title).font(.system(.title, design: preferences.face == .serif ? .serif : .default,
+              weight: .semibold))
+              .foregroundStyle(preferences.theme.ink)
+              .accessibilityAddTraits(.isHeader)
+          }
+          ReaderDocument(content: content, typography: typography, width: width, interaction: interaction)
         }
-        ReaderText(text: text, preferences: preferences)
+        .frame(width: width, alignment: .leading)
+        .padding(.vertical, AppSpacing.section)
+        .frame(maxWidth: .infinity)
       }
-      .textSelection(.enabled)
-      .frame(maxWidth: 650, alignment: .leading)
-      .padding(AppSpacing.section)
-      .frame(maxWidth: .infinity)
-    }
-    .scrollBounceBehavior(.basedOnSize)
-    .contentShape(.rect)
-    .accessibilityIdentifier("book-reader-text")
-    .onTapGesture(perform: toggleControls)
-    .simultaneousGesture(
-      DragGesture(minimumDistance: 24).onEnded { event in
-        let delta = event.translation
-        guard abs(delta.width) > max(44, abs(delta.height) * 1.5) else { return }
-        let advance = direction == .rightToLeft ? delta.width > 0 : delta.width < 0
+      .scrollBounceBehavior(.basedOnSize)
+      .contentShape(.rect)
+      .accessibilityIdentifier("book-reader-text")
+      .simultaneousGesture(
+        TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+          if case .second = gesture, !interaction.selecting { toggleControls() }
+        })
+      .gesture(ReaderPageTurn(interaction: interaction) { distance in
+        let advance = direction == .rightToLeft ? distance > 0 : distance < 0
         turn(advance ? 1 : -1)
       })
+    }
+  }
+}
+
+private struct ReaderPageTurn: UIGestureRecognizerRepresentable {
+  let interaction: ReaderInteraction
+  let turn: (CGFloat) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Intent {
+    Intent(interaction: interaction)
+  }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
+    pan.cancelsTouchesInView = false
+    pan.delegate = context.coordinator
+    return pan
+  }
+
+  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+    guard pan.state == .ended, !interaction.selecting else { return }
+    let delta = pan.translation(in: pan.view?.window)
+    guard abs(delta.x) > max(44, abs(delta.y) * 1.5) else { return }
+    turn(delta.x)
+  }
+
+  final class Intent: NSObject, UIGestureRecognizerDelegate {
+    let interaction: ReaderInteraction
+    init(interaction: ReaderInteraction) { self.interaction = interaction }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      !interaction.selecting
+    }
+
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+      guard !interaction.selecting, let pan = gesture as? UIPanGestureRecognizer else { return false }
+      let velocity = pan.velocity(in: pan.view?.window)
+      return abs(velocity.x) > 1.5 * abs(velocity.y)
+    }
   }
 }
 

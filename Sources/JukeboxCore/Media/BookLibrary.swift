@@ -148,8 +148,9 @@ struct SelectedBooks {
       (1...MediaPage.size).contains(query.limit) else { throw ClientError.invalidResponse }
     var request = query
     request.selection = nil
-    let volumeOrder = query.credit?.role == .series && query.sort == .title
-    if selection.count > query.limit, !volumeOrder, sorted == nil {
+    let preserveOrder = (query.credit?.role == .series && query.sort == .title)
+      || (query.bookTab == .reading && query.sort == .recent)
+    if selection.count > query.limit, !preserveOrder, sorted == nil {
       sorted = try await ordered(selection, query: request, from: service)
     }
     let ids = sorted ?? selection
@@ -163,7 +164,7 @@ struct SelectedBooks {
       let matches = try await service.mediaPage(request, offset: 0).items
       let byID = Dictionary(matches.filter { $0.libraryID == query.library.id }.map { ($0.id, $0) },
         uniquingKeysWith: { first, _ in first })
-      if volumeOrder || sorted != nil {
+      if preserveOrder || sorted != nil {
         rows += request.ids.compactMap { byID[$0] }
       } else {
         let requested = Set(request.ids)

@@ -46,6 +46,7 @@ extension JukeboxUITests {
     app.buttons["Next page"].tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
     XCTAssertTrue(app.staticTexts["At the gate"].waitForExistence(timeout: 3))
+    capture("book-epub-illustrated", app: app)
     let back = app.navigationBars.buttons["Back"].firstMatch
     back.tap()
     XCTAssertTrue(read.waitForExistence(timeout: 6))
@@ -61,5 +62,42 @@ extension JukeboxUITests {
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     let second = app.descendants(matching: .any)["comic-page-2"].firstMatch
     XCTAssertTrue(second.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    back.tap()
+    let options = app.buttons["progress-options"]
+    XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    options.tap()
+    let clear = app.buttons["Clear progress"]
+    XCTAssertTrue(clear.waitForExistence(timeout: 5))
+    capture("book-clear-progress", app: app)
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.8)).tap()
+    XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+    back.tap()
+    app.tabBars.buttons["Home"].tap()
+    try swipeReadingCards(app)
+  }
+
+  @MainActor private func swipeReadingCards(_ app: XCUIApplication) throws {
+    let cards = app.descendants(matching: .any)["book-reading-cards"].firstMatch
+    let signal = cards.buttons["media-item-signal"].firstMatch
+    let fieldwork = cards.buttons["media-item-fieldwork"].firstMatch
+    let play = app.buttons["book-continue-audio"]
+    XCTAssertTrue(signal.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    let initial = try visibleFrame(signal, timeout: 6)
+    let audio = try visibleFrame(play, timeout: 6)
+    capture("book-first-resume", app: app)
+    XCTAssertFalse(app.buttons["media-all-also-reading"].exists)
+    XCTAssertFalse(fieldwork.exists && fieldwork.isHittable)
+    let line = initial.midY / app.frame.height
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: line))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: line))
+    start.press(forDuration: 0.08, thenDragTo: end)
+    XCTAssertTrue(fieldwork.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    XCTAssertEqual(fieldwork.frame.midX, initial.midX, accuracy: 1)
+    XCTAssertEqual(fieldwork.frame.midY, initial.midY, accuracy: 1)
+    XCTAssertEqual(play.frame.midY, audio.midY, accuracy: 1)
+    capture("book-second-resume", app: app)
+    let actions = cards.buttons.matching(identifier: "book-continue")
+    try XCTUnwrap(actions.allElementsBoundByIndex.first { $0.isHittable }).tap()
+    XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "2 of 2", timeout: 6))
   }
 }

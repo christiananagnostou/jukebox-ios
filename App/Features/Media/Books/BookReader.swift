@@ -22,6 +22,17 @@ import SwiftUI
         initialPage: 1)
     }.tint(AppColor.tint)
   }
+
+  #Preview("Books — selectable text and illustration, printed folio 02") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    NavigationStack {
+      BookReader(
+        item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
+        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog),
+        initialPage: 1, initialMode: .reader)
+    }.preferredColorScheme(.dark).tint(AppColor.tint)
+  }
 #endif
 
 struct BookReader: View {
@@ -29,6 +40,9 @@ struct BookReader: View {
   let artwork: MediaArtwork
   let space: MediaSpace
   var initialPage: Int?
+  #if DEBUG
+    var initialMode: ReaderPreferences.Mode?
+  #endif
 
   private enum Panel: Int, Identifiable {
     case pages, information, appearance
@@ -52,7 +66,17 @@ struct BookReader: View {
   @State private var scheduledPage: Int?
   @State private var savingMark = false
   @State private var quiet = false
-  @State private var extracted: (page: Int, text: String?)?
+  private struct PageRequest: Equatable {
+    let page: Int
+    let mode: ReaderPreferences.Mode
+  }
+
+  @State private var extracted: (page: Int, presentation: BookPublication.Presentation)?
+
+  private var originalOnly: Bool {
+    guard extracted?.page == page, case .originalOnly = extracted?.presentation else { return false }
+    return true
+  }
   @Environment(\.scenePhase) private var scene
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -123,7 +147,7 @@ struct BookReader: View {
     .statusBarHidden(hidden)
     .toolbarVisibility(hidden ? .hidden : .visible, for: .navigationBar)
     .toolbar {
-      if case .pdf = book, extracted?.text != nil {
+      if case .pdf = book, extracted != nil, !originalOnly {
         ToolbarItem(placement: .principal) {
           ReaderModePicker(mode: $style.value.mode)
             .fixedSize(horizontal: true, vertical: false)
@@ -147,7 +171,7 @@ struct BookReader: View {
       case .information:
         BookInformation(item: item, pages: guide.pageCount,
           attributes: copy.original?.documentAttributes ?? [:], file: copy.url, space: space,
-          originalOnly: extracted?.page == page && extracted?.text == nil)
+          originalOnly: originalOnly)
       case .appearance:
         NavigationStack {
           ReaderOptions(style: style).navigationTitle("Reading appearance")
@@ -160,11 +184,15 @@ struct BookReader: View {
         }.modifier(LibrarySheetPresentation())
       }
     }
-    .task(id: page) {
-      if case .pdf(let index) = book, extracted?.page != page {
-        let result = await index.text(page)
-        if !Task.isCancelled { extracted = (page, result) }
+    .task(id: PageRequest(page: page, mode: style.value.mode)) { [page, mode = style.value.mode] in
+      if case .comic = book { return }
+      if extracted?.page == page {
+        if mode == .original { return }
+        if case .reader = extracted?.presentation { return }
       }
+      let result = await book.presentation(page, mode: mode)
+      guard !Task.isCancelled, page == self.page else { return }
+      extracted = (page, result)
     }
     .task(id: page) { [page] in
       guard page != scheduledPage else { return }
@@ -180,38 +208,33 @@ struct BookReader: View {
 
   private func usesType(_ book: BookPublication) -> Bool {
     switch book {
-    case .pdf: style.value.mode == .reader && (extracted?.page != page || extracted?.text != nil)
+    case .pdf: style.value.mode == .reader && !originalOnly
     case .epub: true
     case .comic: false
     }
   }
 
   @ViewBuilder private func pageView(_ book: BookPublication, copy: ReadingCopy) -> some View {
-    switch book {
-    case .pdf:
-      if usesType(book) {
-        if extracted?.page == page, let text = extracted?.text {
-          reading(text)
-        } else { opening }
-      } else if let document = copy.original {
-        PDFPages(document: document, page: $page)
-          .simultaneousGesture(
-            TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-              if case .second = gesture { toggleControls() }
-            })
-      } else {
-        ContentUnavailableView("Couldn’t display this page", systemImage: "doc")
-      }
-    case .epub(let publication):
-      reading(publication.pages[page].text)
-    case .comic(let comic):
+    if usesType(book) {
+      if extracted?.page == page, case .reader(let content) = extracted?.presentation {
+        let title: String? = if case .epub = book { guide.chapters.first { $0.page == page }?.title } else { nil }
+        reading(content, title: title)
+      } else { opening }
+    } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls)
+    } else if let document = copy.original {
+      PDFPages(document: document, page: $page)
+        .simultaneousGesture(
+          TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+            if case .second = gesture { toggleControls() }
+          })
+    } else {
+      ContentUnavailableView("Couldn’t display this page", systemImage: "doc")
     }
   }
 
-  private func reading(_ text: String) -> some View {
-    ReadingPage(title: guide.chapters.first { $0.page == page }?.title,
-      text: text, preferences: style.value,
+  private func reading(_ content: ReaderPageContent, title: String?) -> some View {
+    ReadingPage(title: title, content: content, preferences: style.value,
       turn: { step in
         let target = page + step
         if (0..<guide.pageCount).contains(target) { page = target }
@@ -283,6 +306,9 @@ struct BookReader: View {
       let copy = try await ReadingCopy.open(item, in: space)
       try Task.checkCancellation()
       await style.load(space.access)
+      #if DEBUG
+        if let initialMode { style.value.mode = initialMode }
+      #endif
       let previous = await BookGuide.load(item, access: space.access)
       let book: BookPublication
       let updated: BookGuide
@@ -374,7 +400,7 @@ struct BookInformation: View {
       MusicMetadataContent(
         details: MusicDetails(genres: item.genres, overview: item.overview), kind: "Book", facts: facts)
       if originalOnly {
-        Text("Reader needs selectable text. This page keeps its original layout.")
+        Text("This page needs its original layout. Reader works on pages with selectable text in a clear reading order.")
           .font(AppType.notice).foregroundStyle(.secondary)
       }
       if let space { FinishBookButton(item: item, space: space) }

@@ -300,7 +300,7 @@ struct MediaPicker: View {
         set: { if isCurrent() { select($0) } }
       )) {
         ForEach([MediaMode.music] + MediaSection.allCases.map(MediaMode.collection), id: \.self) { option in
-          Label(option.title, systemImage: symbol(option))
+          Label(option.title, systemImage: option.symbol)
             .tag(option)
         }
       }.pickerStyle(.inline)
@@ -340,13 +340,6 @@ struct MediaPicker: View {
     guard mode == .music, let browser, browser.metadataIsCurrent, browser.libraries.count > 1
     else { return mode.title }
     return browser.libraries.first { $0.id == browser.libraryID }?.title ?? mode.title
-  }
-
-  private func symbol(_ mode: MediaMode) -> String {
-    switch mode {
-    case .music: "music.note"
-    case .collection(let section): section.symbol
-    }
   }
 }
 

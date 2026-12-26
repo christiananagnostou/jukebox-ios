@@ -44,7 +44,7 @@ struct BookDetail: View {
           BookListAction(item: item, space: space, list: .finished)
           BookListAction(item: item, space: space, list: .wanted)
           if started {
-            Button("Clear progress", systemImage: "gobackward", role: .destructive) { confirmClear = true }
+            ClearProgressButton { confirmClear = true }
           }
         } label: {
           MusicUtilityLabel(title: "Book options", symbol: "ellipsis")

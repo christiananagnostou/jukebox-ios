@@ -73,6 +73,18 @@ enum BookPublication: Sendable {
     }
   }
 
+  enum Presentation: Sendable {
+    case originalOnly, selectable, reader(ReaderPageContent)
+  }
+
+  func presentation(_ index: Int, mode: ReaderPreferences.Mode) async -> Presentation {
+    switch self {
+    case .pdf(let pdf): return await pdf.presentation(index, mode: mode)
+    case .epub(let book): return .reader(await book.content(at: index))
+    case .comic: return .originalOnly
+    }
+  }
+
   func thumbnail(_ page: Int) async -> CGImage? {
     switch self {
     case .pdf(let index): await index.thumbnail(page)
@@ -114,9 +126,13 @@ actor PDFPageIndex {
     return (document.pageCount, chapters)
   }
 
-  func text(_ page: Int) -> String? {
-    guard !Task.isCancelled else { return nil }
-    return PDFReadingText.reflow(document?.page(at: page)?.string)
+  func presentation(_ index: Int, mode: ReaderPreferences.Mode) -> BookPublication.Presentation {
+    guard !Task.isCancelled, let page = document?.page(at: index) else { return .originalOnly }
+    if mode == .original {
+      return PDFReadingText.canRead(page) ? .selectable : .originalOnly
+    }
+    guard let content = ReaderPageContent(page) else { return .originalOnly }
+    return .reader(content)
   }
 
   func thumbnail(_ page: Int) -> CGImage? {

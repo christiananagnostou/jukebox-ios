@@ -108,9 +108,7 @@ struct MediaDetail: View {
           }.labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
             .accessibilityIdentifier("media-restart")
           Menu {
-            Button("Clear progress", systemImage: "gobackward", role: .destructive) {
-              confirmClear = true
-            }
+            ClearProgressButton { confirmClear = true }
           } label: {
             MusicUtilityLabel(title: "Progress options", symbol: "ellipsis")
           }.accessibilityIdentifier("progress-options")

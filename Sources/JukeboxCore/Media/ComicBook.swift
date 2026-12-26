@@ -63,7 +63,7 @@ actor ComicBook {
     return try Self.decode(archive.data(files[page], limit: Self.maximumPageBytes), edge: edge)
   }
 
-  private static func decode(_ data: Data, edge: Int) throws -> CGImage {
+  static func decode(_ data: Data, edge: Int) throws -> CGImage {
     try Task.checkCancellation()
     guard let source = CGImageSourceCreateWithData(
       data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),

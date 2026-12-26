@@ -52,8 +52,9 @@ struct BookDetail: View {
       }
     }
     .task(id: item.id) {
-      await space.loadPlaces(space.access)
+      await space.loadPlaces(space.access, sync: false)
       if reading { guide = await BookGuide.load(item, access: space.access) }
+      await space.loadFinished()
     }
     .task(id: item.libraryID) {
       if showLibrary != nil, !item.bookCredits.isEmpty { await space.loadBookDirectory() }
@@ -86,7 +87,7 @@ struct BookDetail: View {
         if let value = reading ? progress?.fraction : point.fraction {
           ProgressView(value: value).tint(AppColor.tint).accessibilityLabel("Progress")
         }
-        if let label = progress?.pageLabel { Text(label).font(AppType.notice).foregroundStyle(.secondary) }
+        if let progress { BookPageLabel(progress: progress).font(AppType.notice).foregroundStyle(.secondary) }
       }
       actions
       if let overview = item.overview, !overview.isEmpty {

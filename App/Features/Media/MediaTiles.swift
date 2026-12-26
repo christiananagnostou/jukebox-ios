@@ -53,6 +53,13 @@ struct MediaItemButton<Content: View>: View {
     }
   }
 
+  private var bookStatus: String {
+    guard space.isFinishedBook(item) else { return bookProgress?.accessibilityValue ?? "" }
+    guard let date = space.finishedDate(for: item) else { return "Finished, date unknown" }
+    let day = date.formatted(date: .long, time: .omitted)
+    return item.kind == .audioBook ? "Finished, last played \(day)" : "Finished, \(day)"
+  }
+
   var body: some View {
     Button(action: select) {
       content().contentShape(.rect)
@@ -61,7 +68,7 @@ struct MediaItemButton<Content: View>: View {
     .buttonStyle(.plain)
     .accessibilityLabel(item.title)
     .accessibilityValue(
-      [item.subtitle, bookProgress?.accessibilityValue ?? "",
+      [item.kind == .audioBook ? "Audiobook" : "", item.subtitle, bookStatus,
        space.has(.favorite, on: item) ? "Favorite" : ""]
         .filter { !$0.isEmpty }.joined(separator: ", ")
     )
@@ -107,6 +114,19 @@ struct MediaRating: View {
   }
 }
 
+struct BookPageLabel: View {
+  let progress: BookProgress
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      Text(progress.pageLabel)
+      if let count = progress.pageCount { Text("\(progress.page)/\(count)") }
+    }
+    .lineLimit(1).minimumScaleFactor(0.8)
+    .accessibilityElement(children: .ignore).accessibilityLabel(progress.pageLabel)
+  }
+}
+
 struct MediaCardCaption: View {
   let title: String
   let subtitle: String
@@ -116,13 +136,7 @@ struct MediaCardCaption: View {
     VStack(alignment: .leading, spacing: bookProgress == nil ? AppSpacing.detail : 2) {
       Text(title).font(AppType.control).truncationMode(.tail)
       if let bookProgress {
-        ViewThatFits(in: .horizontal) {
-          Text(bookProgress.pageLabel)
-          if let count = bookProgress.pageCount {
-            Text("\(bookProgress.page)/\(count)")
-          }
-        }
-        .font(AppType.secondary).foregroundStyle(AppColor.tint).minimumScaleFactor(0.8)
+        BookPageLabel(progress: bookProgress).font(AppType.secondary).foregroundStyle(AppColor.tint)
       }
       HStack(spacing: AppSpacing.compact) {
         if bookProgress == nil, let rating, rating > 0 {
@@ -144,6 +158,7 @@ struct MediaTile: View {
   private var section: MediaSection { space.section }
   var position: Double?
   var bookProgress: BookProgress?
+  private var finished: Bool { space.isFinishedBook(item) }
 
   var body: some View {
     if layout == .list {
@@ -158,7 +173,7 @@ struct MediaTile: View {
         cover.fixedSize(horizontal: false, vertical: true)
         if layout != .wall && (section != .photos || position != nil) {
           MediaCardCaption(
-            title: item.title, subtitle: item.subtitle, bookProgress: bookProgress, rating: item.rating)
+            title: item.title, subtitle: item.subtitle, bookProgress: finished ? nil : bookProgress, rating: item.rating)
         }
       }
     }
@@ -175,18 +190,22 @@ struct MediaTile: View {
           .padding(6).background(.black.opacity(0.65), in: .circle).padding(5)
       }
     }
-    .overlay(alignment: .topTrailing) {
+    .overlay(alignment: finished ? .topLeading : .topTrailing) {
       if item.isBook, space.has(.favorite, on: item) {
         Image(systemName: "heart.fill").font(AppType.secondary).foregroundStyle(.white)
           .padding(6).background(.black.opacity(0.6), in: .circle).padding(5)
-      } else if MediaMark.played.allows(item.kind), space.has(.played, on: item) {
+      }
+    }
+    .overlay(alignment: .topTrailing) {
+      if finished || (MediaMark.played.allows(item.kind) && space.has(.played, on: item)) {
         Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
           .foregroundStyle(.white, .black.opacity(0.6)).padding(6)
+          .accessibilityLabel(finished ? "Finished" : "Watched")
       }
     }
     .overlay(alignment: .bottom) {
       if item.kind == .book {
-        if let fraction = bookProgress?.fraction {
+        if !finished, let fraction = bookProgress?.fraction {
           ProgressView(value: fraction)
             .progressViewStyle(.linear)
             .tint(AppColor.tint.opacity(0.85))
@@ -195,7 +214,7 @@ struct MediaTile: View {
             .padding(6)
             .accessibilityHidden(true)
         }
-      } else if let fraction = MediaResumePoint(position ?? item.resume, duration: item.duration).fraction,
+      } else if !finished, let fraction = MediaResumePoint(position ?? item.resume, duration: item.duration).fraction,
         fraction > 0
       {
         GeometryReader { frame in
@@ -211,8 +230,8 @@ struct MediaTile: View {
       if !item.subtitle.isEmpty {
         Text(item.subtitle).font(AppType.secondary).foregroundStyle(.secondary).lineLimit(2)
       }
-      if let bookProgress {
-        Text(bookProgress.pageLabel).font(AppType.secondary).foregroundStyle(.secondary)
+      if !finished, let bookProgress {
+        BookPageLabel(progress: bookProgress).font(AppType.secondary).foregroundStyle(.secondary)
       }
       HStack {
         if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }

@@ -1,7 +1,8 @@
+import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  @MainActor func testReadEPUBAndComicInLibrary() {
+  @MainActor func testReadEPUBAndComicInLibrary() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     defer { app.terminate() }
@@ -24,6 +25,14 @@ extension JukeboxUITests {
     XCTAssertTrue(app.staticTexts["The lower meadow"].waitForExistence(timeout: 3))
     XCTAssertTrue(appearance.exists)
     capture("book-epub", app: app)
+    let bar = app.navigationBars.firstMatch
+    let image = try XCTUnwrap(bar.screenshot().image.cgImage)
+    let bounds = CGRect(origin: .zero, size: bar.frame.size)
+    let values = try stride(from: bounds.midX - 48, through: bounds.midX + 48, by: 1).map {
+      try screenColor(image, screen: bounds, xOffset: $0, y: bounds.midY)[1]
+    }
+    XCTAssertGreaterThan((values.max() ?? 0) - (values.min() ?? 255), 100,
+      "The book title must remain readable on Paper in dark mode")
     app.buttons["Next page"].tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
     XCTAssertTrue(app.staticTexts["At the gate"].waitForExistence(timeout: 3))

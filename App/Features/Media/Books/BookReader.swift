@@ -2,6 +2,16 @@ import PDFKit
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — Paper EPUB in dark mode") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true)
+    NavigationStack {
+      BookReader(
+        item: LibraryMedia(id: "fieldwork", title: "Fieldwork", kind: .book, format: "epub"),
+        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog))
+    }.preferredColorScheme(.dark).tint(AppColor.tint)
+  }
+
   #Preview("Books — restored PDF, page two") {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
@@ -94,21 +104,24 @@ struct BookReader: View {
     let adjustable = usesType(book)
     let mode = adjustable ? style.value.theme.scheme(following: scheme) : scheme
     let paper = adjustable ? style.value.theme.paper : AppColor.canvas
+    let controls = mode == scheme ? paper : AppColor.canvas
     let hidden = quiet && !voiceOver
     return VStack(spacing: 0) {
       pageView(book, copy: copy)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(paper, ignoresSafeAreaEdges: hidden ? .all : [])
+        .environment(\.colorScheme, mode)
       if !hidden {
         if page + 1 == guide.pageCount { FinishBookButton(item: item, space: space) }
         ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage,
           pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil)
       }
     }
-    .background(paper.ignoresSafeArea())
+    .background(controls.ignoresSafeArea())
+    .statusBarHidden(hidden)
     .toolbarVisibility(hidden ? .hidden : .visible, for: .navigationBar)
-    .toolbarBackground(paper, for: .navigationBar)
+    .toolbarBackground(controls, for: .navigationBar)
     .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-    .toolbarColorScheme(mode, for: .navigationBar)
     .toolbar {
       if case .pdf = book, extracted?.text != nil {
         ToolbarItem(placement: .principal) {
@@ -127,7 +140,6 @@ struct BookReader: View {
           .accessibilityAddTraits(marked ? .isSelected : [])
       }
     }
-    .environment(\.colorScheme, mode)
     .sheet(item: $panel) { selection in
       switch selection {
       case .pages:

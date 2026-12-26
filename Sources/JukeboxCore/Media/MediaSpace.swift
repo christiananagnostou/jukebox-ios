@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import Synchronization
 
-@MainActor private final class MediaRead {
+@MainActor final class MediaRead {
   private final class Request: Sendable {
     let work: Task<Void, Never>
     private let readers = Mutex(1)
@@ -165,6 +165,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   let service: any MediaCatalogServing
   let access: CatalogSnapshotAccess?
   let bookDownloads: BookDownloads?
+  let readingFiles = ReadingFiles()
   private(set) var bookLists = BookLists()
   private(set) var bookDirectory: BookDirectory?
   private(set) var directoryFailed = false
@@ -598,6 +599,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
 extension MediaSpace {
   private func invalidateBooks() {
+    readingFiles.invalidate()
     directoryRequest.cancel()
     readingRequest.cancel()
     bookDirectory = nil

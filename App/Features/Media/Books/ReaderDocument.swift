@@ -14,6 +14,7 @@ import SwiftUI
   }
 
   private func font(_ role: ReadingBlock.Kind) -> UIFont {
+    if role == .code { return .monospacedSystemFont(ofSize: size * 0.86, weight: .regular) }
     let scale: CGFloat = role == .heading ? 1.32 : (role == .caption ? 0.87 : 1)
     let font = UIFont.systemFont(ofSize: size * scale, weight: role == .heading ? .semibold : .regular)
     guard preferences.face == .serif, let descriptor = font.fontDescriptor.withDesign(.serif)
@@ -27,6 +28,10 @@ import SwiftUI
     style.paragraphSpacing = size * (role == .listItem ? 0.32 : 0.75)
     if role == .image || role == .equation { style.alignment = .center }
     if role == .listItem { style.headIndent = size * 1.15 }
+    if role == .code {
+      style.paragraphSpacing = size * 0.1
+      style.headIndent = size * 1.5
+    }
     if role == .image { style.paragraphSpacing = size * 0.38 }
     let ink = UIColor(preferences.theme.ink)
     var values: [NSAttributedString.Key: Any] = [

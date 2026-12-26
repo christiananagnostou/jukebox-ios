@@ -2,7 +2,9 @@ import XCTest
 
 extension JukeboxUITests {
   @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() {
-    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
     func tap(_ button: XCUIElement) {
       XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6))
       button.tap()
@@ -23,13 +25,37 @@ extension JukeboxUITests {
     tap(read)
     XCTAssertTrue(position.waitForExistence(timeout: 8))
     XCTAssertFalse(appearance.exists)
-    app.sliders["Page"].adjust(toNormalizedSliderPosition: 0.5)
+    let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    capture("original-controls", app: app)
+    center.tap()
+    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture("original-quiet", app: app)
+    center.tap()
+    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     capture("book-original-folio", app: app)
-    tap(app.segmentedControls["book-mode"].buttons.element(boundBy: 1))
+    let modes = app.segmentedControls["book-mode"].buttons
+    let reader = modes.element(boundBy: 1)
+    tap(reader)
     XCTAssertTrue(appearance.waitForExistence(timeout: 6))
     let content = app.descendants(matching: .any).matching(identifier: "reader-content").firstMatch
     XCTAssertTrue(content.waitForExistence(timeout: 5))
+    app.swipeRight()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    XCTAssertTrue(reader.isSelected)
+    let printed = app.staticTexts["book-printed-label"]
+    XCTAssertTrue(printed.waitForExistence(timeout: 3))
+    capture("reader-printed", app: app)
+    tap(modes.element(boundBy: 0))
+    XCTAssertTrue(appearance.waitForNonExistence(timeout: 4))
+    tap(reader)
+    XCTAssertTrue(appearance.waitForExistence(timeout: 4))
+    app.swipeLeft()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    XCTAssertTrue(reader.isSelected)
+    XCTAssertTrue(content.waitForExistence(timeout: 5))
+    XCTAssertFalse(printed.exists)
     capture("book-reader-paper", app: app)
     let top = content.coordinate(withNormalizedOffset: .zero)
     let firstWord = top.withOffset(CGVector(dx: 13, dy: 15))
@@ -54,11 +80,15 @@ extension JukeboxUITests {
     tap(mark)
     XCTAssertTrue(mark.wait(for: \.isSelected, toEqual: true, timeout: 4))
     capture("book-reader-dark", app: app)
-    let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let start = content.frame
     center.tap()
     XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture("reader-quiet", app: app)
+    XCTAssertEqual(content.frame.minY, start.minY, accuracy: 1)
+    XCTAssertEqual(content.frame.width, start.width, accuracy: 1)
     center.tap()
     XCTAssertTrue(position.waitForExistence(timeout: 4))
+    XCTAssertEqual(content.frame.minY, start.minY, accuracy: 1)
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
     XCTAssertFalse(mark.isSelected)

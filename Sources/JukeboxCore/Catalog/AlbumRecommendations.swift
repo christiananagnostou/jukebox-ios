@@ -85,22 +85,22 @@ struct AlbumRecommendations: Sendable {
     let groups = Exposure.allCases.compactMap { byExposure[$0] }
     let taste = anchor.map(Self.tags) ?? []
     let artists = groups.flatMap { Self.rotated($0, by: day) }
-    var features: [DiscoveryTopic: [AlbumFeature]] = [.artist: Self.spotlights(in: artists)]
-    func add(_ topic: DiscoveryTopic, _ title: String, _ genres: Set<String>, offset: Int) {
-      let choices = groups.map { group in
-        Self.ranked(group, genres: genres, taste: taste, seed: 2 * day + offset)
-      }
-      let pairs = Self.pairs(in: choices, title: title)
-      if topic == .time { features[topic] = pairs; return }
-      let used = features.values.compactMap { $0.first.map { Set($0.albums.map(\.id)) } }
-      if let first = pairs.firstIndex(where: { !used.contains(Set($0.albums.map(\.id))) }) {
-        features[topic] = Self.rotated(pairs, by: first)
+    var features = Self.doubleFeatures(in: groups, taste: taste, period: period, day: day)
+    features[.artist] = Self.spotlights(in: artists)
+    self.features = features
+  }
+
+  static func spotlightCandidates(in entries: [DiscoveryAlbum], songs: [DiscoverySong], day: Int) -> [String] {
+    let samples = Dictionary(grouping: songs, by: \.item.albumID)
+    var releases: [String: Set<String>] = [:]
+    for album in entries.map(\.item) where isRecord(album, sample: samples[album.id] ?? []) {
+      for credit in credits(album) where !credit.name.isEmpty && JellyfinID.valid(credit.id) {
+        releases[credit.id, default: []].insert(album.id)
       }
     }
-    add(.time, period.title, period.genres, offset: period.rawValue)
-    add(.focus, "Quiet hours", ["ambient", "classical", "instrumental", "chamber", "piano"], offset: 4)
-    add(.move, "In motion", ["dance", "rock", "funk", "electronic", "pop", "hip hop"], offset: 5)
-    self.features = features
+    guard releases.values.count(where: { $0.count > 1 }) < 6 else { return [] }
+    let singles = releases.compactMap { $0.value.count == 1 ? $0.key : nil }.sorted()
+    return Array(rotated(singles, by: day).prefix(CatalogQuery.batchSize / 2))
   }
 
   func label(for topic: DiscoveryTopic) -> String {
@@ -293,21 +293,62 @@ private extension AlbumRecommendations {
     return scores.keys.sorted(by: >).flatMap { rotated(scores[$0] ?? [], by: seed) }
   }
 
-  static func pairs(in groups: [[MusicItem]], title: String) -> [AlbumFeature] {
-    var remaining: [MusicItem] = []
-    var features: [AlbumFeature] = []
-    for group in groups {
-      remaining.append(contentsOf: group)
-      while remaining.count >= 2 {
-        let first = remaining.removeFirst()
-        let index = remaining.firstIndex { !sameArtist(first, $0) } ?? 0
-        let second = remaining.remove(at: index)
-        let seconds = first.duration + second.duration
-        let hasTime = first.duration > 0 && second.duration > 0 && seconds < 86400
-        let caption = hasTime ? "2 albums · \(max(1, Int((seconds / 60).rounded()))) min" : "2 albums"
-        features.append(AlbumFeature(title: title, caption: caption, albums: [first, second]))
+  static func doubleFeatures(
+    in groups: [[MusicItem]], taste: Set<String>, period: Daypart, day: Int
+  ) -> [DiscoveryTopic: [AlbumFeature]] {
+    let topics: [(DiscoveryTopic, String, Set<String>, Int)] = [
+      (.time, period.title, period.genres, period.rawValue),
+      (.focus, "Quiet hours", ["ambient", "classical", "instrumental", "chamber", "piano"], 4),
+      (.move, "In motion", ["dance", "rock", "funk", "electronic", "pop", "hip hop"], 5),
+    ]
+    let exposure = Dictionary(uniqueKeysWithValues: groups.enumerated().flatMap { rank, group in
+      group.map { ($0.id, rank) }
+    })
+    var rotation = PairRotation(exposure: exposure)
+    var features: [DiscoveryTopic: [AlbumFeature]] = [:]
+    let leadCount = max(1, exposure.count / (2 * topics.count))
+    for (topic, title, genres, offset) in topics {
+      let ordered = groups.flatMap { ranked($0, genres: genres, taste: taste, seed: 2 * day + offset) }
+      let pairs = rotation.deal(ordered, title: title)
+      features[topic] = pairs
+      for pair in pairs.prefix(leadCount) {
+        for album in pair.albums { rotation.shown[album.id, default: 0] += 1 }
       }
     }
     return features
+  }
+
+  struct PairRotation {
+    let exposure: [String: Int]
+    var shown: [String: Int] = [:]
+    var pairs = Set<Set<String>>()
+
+    mutating func deal(_ records: [MusicItem], title: String) -> [AlbumFeature] {
+      var remaining = records.sorted { shown[$0.id, default: 0] < shown[$1.id, default: 0] }
+      var result: [AlbumFeature] = []
+      while remaining.count >= 2 {
+        let first = remaining.removeFirst()
+        guard let index = partner(for: first, in: remaining) else { continue }
+        let second = remaining.remove(at: index)
+        pairs.insert([first.id, second.id])
+        let seconds = first.duration + second.duration
+        let hasTime = first.duration > 0 && second.duration > 0 && seconds < 86400
+        let caption = hasTime ? "2 albums · \(max(1, Int((seconds / 60).rounded()))) min" : "2 albums"
+        result.append(AlbumFeature(title: title, caption: caption, albums: [first, second]))
+      }
+      return result
+    }
+
+    func partner(for first: MusicItem, in choices: [MusicItem]) -> Int? {
+      let group = choices.prefix { shown[$0.id] == shown[first.id] }
+      let finalThree = group.count == 3 ? Set(group.map(\.id)) : nil
+      func priority(_ other: MusicItem) -> (Int, Int, Int, Int) {
+        let repeatsLastPair = finalThree.map { pairs.contains($0.subtracting([other.id])) } == true
+        return (shown[other.id, default: 0], repeatsLastPair ? 1 : 0,
+          exposure[other.id, default: 0], sameArtist(first, other) ? 1 : 0)
+      }
+      return choices.indices.filter { !pairs.contains([first.id, choices[$0].id]) }
+        .min { priority(choices[$0]) < priority(choices[$1]) }
+    }
   }
 }

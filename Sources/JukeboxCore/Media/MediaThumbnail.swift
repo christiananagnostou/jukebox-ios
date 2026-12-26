@@ -38,7 +38,11 @@ struct MediaThumbnail: Sendable {
     try await checkAccess()
     let image = try await read(from: service, remotePDF: remotePDF)
     try await checkAccess()
-    return image
+    return displayImage(image)
+  }
+
+  private func displayImage(_ image: CGImage) -> CGImage {
+    item.kind == .book && !item.needsComicCover ? BookCoverFrame.display(image) : image
   }
 
   private func read(from service: any MediaCatalogServing, remotePDF: Bool) async throws -> CGImage {
@@ -66,7 +70,7 @@ struct MediaThumbnail: Sendable {
         guard item.needsPDFCover, remotePDF else { throw ClientError.unavailable }
         bitmap = try await service.pdfCover(item)
       }
-      try await rememberFirstPage(bitmap)
+      try await cacheFirstPage(bitmap)
       return bitmap
     }
     let data = try await service.mediaImage(item, fullSize: false)
@@ -77,7 +81,12 @@ struct MediaThumbnail: Sendable {
     return bitmap
   }
 
-  @concurrent func rememberFirstPage(_ image: CGImage) async throws {
+  @concurrent func rememberFirstPage(_ image: CGImage) async throws -> CGImage {
+    try await cacheFirstPage(image)
+    return displayImage(image)
+  }
+
+  private func cacheFirstPage(_ image: CGImage) async throws {
     guard item.needsPDFCover || item.needsComicCover else { return }
     if let access, key.tag != nil, let bytes = artworkPNG(image) {
       try? await access.storage.cacheArtwork(bytes, key: key, access: access)

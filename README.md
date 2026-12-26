@@ -42,7 +42,7 @@ Movies and home videos use the original stream when possible and Jellyfin’s H.
 
 ### Books
 
-On Books Home, tap the cover for details or **Resume** to go straight to your page. The audiobook row has a separate play button. An unfinished book takes priority over your reading list and recent additions.
+On Books Home, swipe through **Continue reading** to find an unfinished book. Tap its cover for details or **Resume** to go straight to your page. Tap **Continue reading** to see the full list in Library. Audiobooks have their own row and play button.
 
 Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Long-press a title to save it to your reading list or mark it finished. The reading list, finished status, bookmarks and page positions are private to this account on this device. Reaching the last page keeps your place until you decide to mark the book finished. You can undo that choice.
 
@@ -50,8 +50,9 @@ Scroll the category bar sideways to **Years** or **Genres** and choose a value t
 
 Tap an author, series or narrator on a book to see their titles in Library. Search also offers these groups when Jellyfin supplies the credits. A book without cover art can use its first PDF page. Open **Settings → Books** to choose a default reading appearance.
 
-- For a PDF, switch between **Original** and **Reader**. Reader adjusts selectable text to the screen. A scan without usable text keeps its original layout. Open the page grid for thumbnails, text search or bookmarks.
-- EPUB uses chapter order and adjustable text. In text view, swipe sideways to turn pages and tap the center to hide or restore controls. For CBZ comics, swipe between pages and pinch to zoom. The built-in readers handle unencrypted text EPUB and standard ZIP-based comics. Complex layouts and embedded media may need another reader.
+- For a PDF, switch between **Original** and **Reader**. Reader reflows embedded text, preserves code indentation and keeps figures and recognized equations as images. On supported two-column index pages it reads down the left column first, then the right, keeping subentries indented. **Printed layout** preserves pages such as scans or illustrated chapter openers. Reader stays selected and resumes adjustable text on the next suitable page. Use Original to check exact formatting. The page grid offers thumbnails, text search and bookmarks.
+- Tap the center of the page to hide or restore the controls and their shading without losing your place. In Reader or a text EPUB, touch and hold a word, then drag to extend the selection. Clear the selection to swipe sideways between pages.
+- EPUB follows chapter order and shows supported illustrations from inside the book. It skips image-only chapters and does not fetch remote images. For CBZ comics, swipe between pages and pinch to zoom. The built-in readers support unencrypted text EPUB and standard ZIP-based comics.
 - Audiobooks support speed changes, 15-second rewind and 30-second skip. With chapters supplied by Jellyfin, pick a chapter or pause at the end of the current chapter.
 - Tap the download arrow on a book or audiobook and keep Jukebox open while it saves. Jellyfin must allow the download. Files can be up to 512 MiB each. Look under **Books → Downloads** or open Books from the offline Downloads screen. Retry interrupted downloads from there. Removing a copy keeps your progress. Signing out removes the account’s downloads.
 
@@ -128,6 +129,12 @@ On Jellyfin 12.4.0, check that an imported M3U shows the expected tracks in Jell
 
 ## Checks
 
+To check two to five reviewed changes together, choose **Actions → Combined checks → Run workflow** on `main`. Enter space-separated full commit IDs from branches in this repository, oldest dependency first. For a local conflict check, run `python3 -B -m tools.ci_batch SHA1 SHA2` on the intended base. This writes temporary Git objects and leaves the working tree and branches alone.
+
+The manual workflow checks one combined tree. Conflicts and failed Linux checks stop it before it requests Macs. Core and each full simulator group reproduce that tree independently, including one native audio check across the groups. Use it in place of multiple manual integration runs. It consumes standard public runner capacity and can queue behind other jobs.
+
+The result covers only the base, ordered heads and tree printed in the log. A changed head or base needs a fresh check. For a failure, try each half separately and keep the combination blocked if only the combination fails. The workflow cannot merge changes or satisfy individual PR checks.
+
 For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fixtures, rendering, device checks and how to record reusable findings.
 
 For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
@@ -154,11 +161,15 @@ For local native checks, add `--core` for the quick Core suite or `--ui testList
 
 Core uses incremental SwiftPM builds and runs long playback checks in separate processes. Use `swift test` for a conventional serial run. Both Python runners accept `--jobs 1` to limit compilation and keep Core test processes serial. Pass `--simulator UUID` to target a specific iPhone simulator. Live-account, hardware, Settings and iPad checks require their own setup.
 
-For a single hosted check, use **Actions → Native UI → Run workflow** and enter a fixture test or suite such as `accounts`. Leave it empty for all four groups. Drafts and runner-only edits compile both targets. A ready PR confined to [one mapped area](tools/ui_ci.py) runs its checks on one Mac. Shared, mixed or unknown changes start four independent jobs. Each Mac builds and verifies both targets before booting its simulator to keep peak resource use down. Weekly runs add Settings, Listening and Library controls. Repository checks run on Linux. The macOS Core job runs when the package, tests, project, transport settings or their verification tools change.
+For a single hosted check, use **Actions → Native UI → Run workflow** and enter a fixture test or suite such as `accounts`. Leave it empty for all four groups. Drafts and runner-only edits compile both targets. A ready PR confined to [one mapped area](tools/ui_ci.py) runs its feature checks. When a changed test file also contains cases from other PR groups, the planner includes those cases once, using another Mac if they exceed the largest group size. Shared, mixed or unknown changes start four independent jobs. Each Mac builds and verifies both targets before booting its simulator to keep peak resource use down. Weekly runs add Settings, Listening and Library controls. Repository checks run on Linux. The macOS Core job runs when the package, tests, project, transport settings or their verification tools change.
+
+On a shared Mac, `tools.core` and `tools.ui_test` take turns automatically across worktrees for the same user. Run `python3 -B -m tools.native_slot status` to check availability or `python3 -B -m tools.native_slot xcodebuild …` for a foreground build. Add `--no-wait` before `xcodebuild` to return immediately with status 75 if busy. The system releases the lock on process exit. Independent Xcode, Swift and Simulator launches are outside the lock. Coordinate those separately and shut down only your own idle simulators.
 
 For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
 
 To share a hosted build and simulator, enter several names separated by spaces in the Native UI **check** field, for example `testAudiobookPauseSkipAndResume testAudiobookChapterTimer`. The workflow validates every name before requesting a Mac and runs overlapping tests once. A batch of multiple selections must fit within the case count of the largest CI group. The weekly Settings, Listening and Library checks also share one Mac.
+
+If GitHub could not assign a hosted Mac, run `python3 -B -m tools.ci_retry RUN_ID` with the number after `/actions/runs/` in the run URL. This uses the signed-in GitHub CLI and previews the affected jobs. Add `--wait 120 --retry` to wait up to two hours and request one retry on a current, ready Core or Native UI PR. Every unsuccessful job must have zero steps and GitHub’s runner shortage annotation. A test failure, manual cancellation or new commit stops the retry. Check the resulting run before merging.
 
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
 

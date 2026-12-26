@@ -2,6 +2,10 @@
 
 Start visual changes with a named SwiftUI preview of the screen state you want to improve. A contributor should be able to see the same problem again without an account or a remembered sequence of taps.
 
+## Before pushing
+
+Run `python3 -B -m tools.ci_plan` to estimate the Mac jobs for a ready PR. It uses your local `origin/main`, includes uncommitted and new nonignored files, and makes no network calls. Use `--draft` to check a draft. Inspect unexpected shared changes and keep unrelated edits separate. Run focused checks before pushing related fixes together. Reuse the current head’s CI run while it is pending. A local plan does not establish that a test passed.
+
 ## Compose shared UI
 
 Use atomic design to decide where a change belongs. Trace a similar screen in another collection before adding a component.
@@ -26,6 +30,8 @@ Keep one owner for a query, selection or navigation path. Check the existing bro
 3. Capture the starting state. Edit, render the same preview again, and inspect the image at the same size. Xcode's preview capture is available to agents with an Xcode connection. The live canvas also supports interaction. Check that the intended edit is visible. A successful compilation alone gives no pixel or interaction evidence.
 4. Exercise the variants that affect the change. For a content reveal, compare the bounds of the same artwork, labels and row in the cold and populated states. Check a warm return, Reduce Motion, and a narrow or large-text layout. Compare the real Play hit target when its visible symbol gets smaller. If a preview draws example chrome or content, label it as a design study.
 5. Rebuild and relaunch for type or initializer changes, stored state, launch logic, assets, or persistence. Use the normal app and the relevant UI or device checks for navigation restoration, keyboard and audio routes, physical scroll performance, and release verification. A queue restoration check starts in a fresh process.
+
+On a shared Mac, use `python3 -B -m tools.ui_test` and `python3 -B -m tools.core` with `--jobs 1` for local checks. They share a native job slot across worktrees. For a direct command, prefix `xcodebuild` with `python3 -B -m tools.native_slot`. Coordinate any separate simulator sessions with other agents. Shut down only a simulator you created when you finish.
 
 ## Keep what you learn
 

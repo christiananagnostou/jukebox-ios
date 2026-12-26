@@ -37,9 +37,9 @@ struct AccountSettings: View {
           .accessibilityHint("Feel a light tap when you mark a favorite, change a filter or scrub through years.")
         }
         Section("Media") {
-          row("Music", symbol: "headphones", target: .music)
+          mediaRow(.music, target: .music)
             .accessibilityIdentifier("settings-music")
-          row("Books", symbol: "book", target: .books)
+          mediaRow(.collection(.books), target: .books)
             .accessibilityIdentifier("settings-books")
         }
         Section {
@@ -148,6 +148,10 @@ struct AccountSettings: View {
     .privacySensitive()
     .accessibilityLabel("Switch account").accessibilityValue(account.username)
     .accessibilityIdentifier("switch-account")
+  }
+
+  private func mediaRow(_ mode: MediaMode, target: Destination) -> some View {
+    row(mode.title, symbol: mode.symbol, target: target)
   }
 
   private func row(_ title: String, symbol: String, detail: String? = nil, target: Destination) -> some View {

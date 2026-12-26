@@ -122,6 +122,48 @@ import XCTest
     XCTAssertFalse(small.canShuffle(.time))
   }
 
+  func testThreeTopicsRotateThroughFreshRecordsBeforeReusingAnyInAnUntaggedLibrary() throws {
+    let now = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    let entries = (0..<36).map { index in
+      var album = CatalogFixtures.album(index)
+      album.details = nil
+      return DiscoveryAlbum(item: album)
+    }
+    let picks = AlbumRecommendations(entries: entries, songs: [], recent: [], lastPlayed: [:],
+      now: now, calendar: calendar)
+    var pairs = Set<Set<String>>()
+    var firstSixTurns = Set<String>()
+    for turn in 0..<18 {
+      for topic in [DiscoveryTopic.time, .focus, .move] {
+        let albums = try XCTUnwrap(picks.feature(topic, turn: turn)?.albums)
+        XCTAssertTrue(pairs.insert(Set(albums.map(\.id))).inserted)
+        if turn < 6 { firstSixTurns.formUnion(albums.map(\.id)) }
+      }
+    }
+    XCTAssertEqual(firstSixTurns.count, 36)
+    XCTAssertEqual(pairs.count, 54)
+    let artists = (0..<6).compactMap { picks.feature(.artist, turn: $0)?.artist?.id }
+    XCTAssertEqual(Set(artists).count, 6)
+    XCTAssertTrue(AlbumRecommendations.spotlightCandidates(in: entries, songs: [], day: 42).isEmpty)
+  }
+
+  func testSmallLibrariesShowAllDistinctPairsWithoutOfferingAnEmptyShuffle() throws {
+    for count in 2...4 {
+      let records = (0..<count).map { DiscoveryAlbum(item: CatalogFixtures.album($0), plays: $0 < 2 ? 0 : 4) }
+      let picks = AlbumRecommendations(entries: records, songs: [], recent: [], lastPlayed: [:])
+      var pairs = Set<Set<String>>()
+      for topic in [DiscoveryTopic.time, .focus, .move] {
+        XCTAssertEqual(picks.canShuffle(topic), count == 4)
+        for turn in 0..<(count / 2) {
+          if let feature = picks.feature(topic, turn: turn) {
+            XCTAssertTrue(pairs.insert(Set(feature.albums.map(\.id))).inserted)
+          }
+        }
+      }
+      XCTAssertEqual(pairs.count, count * (count - 1) / 2)
+    }
+  }
+
   func testStandaloneIncludesKnownFragmentsAndOrphansButNeverTreatsASampleAsTheTotal() {
     let record = CatalogFixtures.album(1)
     var unknown = CatalogFixtures.album(2)

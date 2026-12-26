@@ -46,6 +46,38 @@ final class PDFReadingTextTests: XCTestCase {
     .init(text: text, bounds: CGRect(x: x, y: y, width: width, height: size))
   }
 
+  func testPrintedIndexKeepsReferencesInColumnOrderAndSubentriesIndented() throws {
+    let entries = [
+      "Beaches, 32, 32", "at dusk, 36", "Clouds, 51,", "52–53", "Ferries, 71", "Foam, 72",
+      "Islands, 81", "Mist, 90", "Sand, 115", "Shells, 125", "Tides, 131", "Zephyrs, 152",
+    ]
+    var lines = [row("Index", 650, size: 26)]
+    for (offset, text) in entries.enumerated() {
+      let indent: CGFloat = [1, 3].contains(offset) ? 20 : 0
+      let x: CGFloat = offset < 6 ? 50 : 257
+      lines.append(row(text, 570 - 20 * CGFloat(offset % 6), x: x + indent))
+    }
+    lines.append(row("185", 25, size: 10))
+    let book = try document([lines])
+    let page = try XCTUnwrap(book.page(at: 0))
+    let content = try XCTUnwrap(ReaderPageContent(page))
+    let expected = ["Index", "Beaches, 32, 32", "at dusk, 36", "Clouds, 51, 52–53"] + entries.dropFirst(4)
+    XCTAssertEqual(content.blocks.map(\.text), Array(expected))
+    XCTAssertEqual(content.blocks.prefix(3).map(\.kind), [.heading, .listItem, .subentry])
+    XCTAssertTrue(content.illustrations.isEmpty)
+  }
+
+  func testIndexRequiresTwoClearColumnsOfReferences() throws {
+    let left = (0..<6).map { row("Rock, 8", 550 - 18 * CGFloat($0), width: 135) }
+    let right = (0..<6).map { row("Some prose", 550 - 18 * CGFloat($0), x: 250, width: 135) }
+    XCTAssertNil(PDFReadingText.indexColumns(left + right))
+    let entries = right.map { row("Sand, 11", $0.bounds.minY, x: 250, width: 130) }
+    XCTAssertNotNil(PDFReadingText.indexColumns(left + entries))
+    XCTAssertNil(PDFReadingText.indexColumns(left + entries + [row("Spanning, 10", 420)]))
+    XCTAssertNil(PDFReadingText.indexColumns(left + entries + [row("Hidden, 9", 459, width: 135)]))
+    XCTAssertNil(PDFReadingText.indexColumns(left + entries + [row("", 420, width: 110)]))
+  }
+
   func testPrintedFolioIsNotAppendedToTheLastSentence() throws {
     let url = try XCTUnwrap(Bundle.module.url(
       forResource: "shores", withExtension: "pdf", subdirectory: "Fixtures"))

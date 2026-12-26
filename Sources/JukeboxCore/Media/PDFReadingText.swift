@@ -41,6 +41,7 @@ enum PDFReadingText {
     }
     guard !Task.isCancelled, extracted == raw.filter({ !$0.isWhitespace }),
       let pictures = images(rows.map(\.bounds)), pictures.count <= ReaderPageContent.imageLimit else { return nil }
+    if pictures.isEmpty, let index = indexBlocks(rows, page: page, crop: crop) { return index }
     for image in pictures {
       let bounds = image.intersection(crop)
       guard bounds.isUsable else { return nil }
@@ -146,7 +147,7 @@ enum PDFReadingText {
     return value == page.label && value.wholeMatch(of: /\d{4,5}|[ivxlcIVXLC]{2,9}/) != nil
   }
 
-  private static func repeats(_ line: Line, on page: PDFPage, top: Bool) -> Bool {
+  static func repeats(_ line: Line, on page: PDFPage, top: Bool) -> Bool {
     guard line.text.count > 3, line.text.contains(where: \.isLetter),
       let document = page.document else { return false }
     let index = document.index(for: page)

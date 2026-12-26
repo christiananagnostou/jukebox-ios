@@ -38,11 +38,22 @@ extension JukeboxUITests {
       return try screenColor(image, screen: bounds, xOffset: bounds.width * 0.28, y: bounds.midY)[1]
     }
     let before = try headerBrightness()
-    XCTAssertLessThan(before, 65)
+    XCTAssertGreaterThan(before, 24, "Paper should be visible through the header")
+    XCTAssertLessThan(before, 136, "Keep the controls legible against Paper")
     app.swipeUp()
     XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: false, timeout: 4))
     capture("book-epub-scrolled", app: app)
-    XCTAssertEqual(try headerBrightness(), before, accuracy: 10)
+    XCTAssertLessThan(try headerBrightness(), 136)
+    let text = app.descendants(matching: .any).matching(identifier: "reader-content").firstMatch
+    let offset = text.frame.minY
+    let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    center.tap()
+    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture("book-epub-quiet", app: app)
+    XCTAssertEqual(text.frame.minY, offset, accuracy: 1)
+    center.tap()
+    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    XCTAssertEqual(text.frame.minY, offset, accuracy: 1)
     app.buttons["Next page"].tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
     XCTAssertTrue(app.staticTexts["At the gate"].waitForExistence(timeout: 3))

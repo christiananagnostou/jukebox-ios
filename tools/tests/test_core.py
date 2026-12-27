@@ -27,7 +27,13 @@ class CoreRunnerTests(unittest.TestCase):
         with patch("sys.argv", ["core", "--jobs", "1"]), patch("builtins.print"), \
                 patch("tools.core.core_bundle"), patch("tools.core.ThreadPoolExecutor") as workers, \
                 patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            order = []
+            self.slot.return_value.__enter__.side_effect = lambda: order.append("enter")
+            self.slot.return_value.__exit__.side_effect = lambda *_: order.append("exit")
+            build.side_effect = lambda *_args, **_kwargs: order.append("build") or build.return_value
+            workers.return_value.__exit__.side_effect = lambda *_: order.append("finished")
             main()
+            self.assertEqual(order, ["enter", "build", "finished", "exit"])
             command = build.call_args.args[0]
             self.slot.assert_called_once_with()
             self.assertEqual(command[command.index("--jobs") + 1], "1")

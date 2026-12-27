@@ -13,10 +13,14 @@ class CommentTests(unittest.TestCase):
         source = ('#!/usr/bin/env python3\n"""module\ndocs"""\n'
                   'def demo():\n    """function docs"""\n'
                   '    return "é #not a comment"  # inline\n'
+                  'value = "x\u2028y" # note\n'
                   'payload = """# literal\n// literal"""\n')
         key = ('', 'demo.py')
         self.assertEqual(comments.inventory({key: source.encode()})[key], [
-            (2, '"""module\ndocs"""'), (5, '"""function docs"""'), (6, '# inline')])
+            (2, '"""module\ndocs"""'), (5, '"""function docs"""'), (6, '# inline'), (7, '# note')])
+
+        mixed = b'x=1\rdef f():\r    """doc"""\r\n    pass  # inline\n'
+        self.assertEqual(comments.inventory({key: mixed})[key], [(3, '"""doc"""'), (4, '# inline')])
 
     def test_xml_and_xcode_strings_are_data_and_directives_are_exact(self):
         xml = ('<?xml version="1.0"?><root label="&lt;!--x--&gt;">'

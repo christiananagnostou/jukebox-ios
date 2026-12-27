@@ -10,6 +10,8 @@ Start visual changes with a named SwiftUI preview of the screen state you want t
 
 ## Before pushing
 
+Keep a PR in draft while you expect more pushes. Drafts run Linux checks and defer Macs. Mark it ready when the change is complete, then verify the new native results for that revision. A skipped draft job provides no merge evidence.
+
 Run `python3 -B -m tools.ci_plan` to estimate the Mac jobs for a ready PR. It uses your local `origin/main`, includes uncommitted and new nonignored files, and makes no network calls. Use `--draft` to check a draft. Inspect unexpected shared changes and keep unrelated edits separate. Run focused checks before pushing related fixes together. Reuse the current head’s CI run while it is pending. A local plan does not establish that a test passed.
 
 ## Compose shared UI

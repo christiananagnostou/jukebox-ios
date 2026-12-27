@@ -2,6 +2,7 @@ name: Core tests
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths: &core-inputs
       - 'Sources/**'
       - 'Tests/**'
@@ -25,6 +26,7 @@ permissions:
 
 jobs:
   core:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     steps:

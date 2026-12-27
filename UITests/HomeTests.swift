@@ -210,8 +210,8 @@ extension JukeboxUITests {
   @MainActor func testHomeFavoritesFiltersTheRegularMusicLibrary() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let shortcut = app.buttons["home-heading-favorites"]
-    XCTAssertTrue(shortcut.waitForExistence(timeout: 8))
-    XCTAssertTrue(app.buttons["music-discovery"].waitForExistence(timeout: 8))
+    XCTAssertTrue(shortcut.appears(within: 8))
+    XCTAssertTrue(app.buttons["music-discovery"].appears(within: 8))
     XCTAssertEqual(shortcut.label, "View all favorites")
     revealInBrowse(shortcut, app: app)
     let before = shortcut.frame
@@ -221,7 +221,7 @@ extension JukeboxUITests {
 
     let collection = app.collectionViews["music-collection"]
     let album = collection.buttons["Open A field guide to distant weather"]
-    XCTAssertTrue(album.waitForExistence(timeout: 8))
+    XCTAssertTrue(album.appears(within: 8))
     XCTAssertTrue(app.tabBars.buttons["Library"].isSelected)
     XCTAssertTrue(app.buttons["music-category-Albums"].isSelected)
     XCTAssertFalse(app.navigationBars["Favorites"].exists)
@@ -231,13 +231,13 @@ extension JukeboxUITests {
     XCTAssertTrue((app.buttons["music-sort-filter"].value as? String ?? "").contains("Favorites"))
     capture("library-favorites", app: app)
     app.buttons["music-category-Songs"].tap()
-    XCTAssertTrue(collection.buttons["song-fixture-album-1-track-0"].waitForExistence(timeout: 6))
+    XCTAssertTrue(collection.buttons["song-fixture-album-1-track-0"].appears(within: 6))
     XCTAssertTrue(heart.isSelected)
     heart.tap()
-    XCTAssertTrue(collection.buttons["song-fixture-track-0"].waitForExistence(timeout: 6))
+    XCTAssertTrue(collection.buttons["song-fixture-track-0"].appears(within: 6))
     XCTAssertFalse(heart.isSelected)
     app.tabBars.buttons["Home"].tap()
-    XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
+    XCTAssertTrue(shortcut.appears(within: 5))
     XCTAssertEqual(shortcut.frame.minY, before.minY, accuracy: 2)
   }
 
@@ -654,43 +654,43 @@ extension JukeboxUITests {
   @MainActor func testListeningDashboard() throws {
     let app = launchFixture("--listening-sample", "--appearance-dark")
     let mac = app.buttons["Mac"].firstMatch
-    XCTAssertTrue(mac.waitForExistence(timeout: 10))
+    XCTAssertTrue(mac.appears(within: 10))
     XCTAssertTrue(app.buttons["Previous week"].exists)
     capture("listening-week", app: app)
     app.buttons["listening-period"].tap()
     app.buttons["Month"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["Previous month"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Previous month"].appears(within: 5))
     let headline = app.staticTexts["listening-total"].firstMatch
     let total = headline.label
     XCTAssertFalse(total.isEmpty)
     capture("listening-month", app: app)
     app.buttons["listening-peak"].tap()
-    XCTAssertTrue(app.staticTexts["listening-bucket"].firstMatch.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["listening-bucket"].firstMatch.appears(within: 4))
     XCTAssertEqual(headline.label, total)
     capture("listening-day", app: app)
     app.buttons["listening-overview"].tap()
     mac.tap()
     XCTAssertTrue(mac.isSelected)
     XCTAssertFalse(app.staticTexts["On this iPhone"].exists)
-    XCTAssertTrue(app.staticTexts["Top days"].firstMatch.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Top days"].firstMatch.appears(within: 4))
     capture("listening-mac", app: app)
     mac.tap()
     XCTAssertFalse(mac.isSelected)
     XCTAssertEqual(headline.label, total)
     app.buttons["listening-recap"].tap()
     let close = app.buttons["listening-recap-close"]
-    XCTAssertTrue(close.waitForExistence(timeout: 5))
+    XCTAssertTrue(close.appears(within: 5))
     capture("listening-recap", app: app)
     close.tap()
     app.buttons["listening-sync"].tap()
     let sharing = app.switches["listening-share"].firstMatch
-    XCTAssertTrue(sharing.waitForExistence(timeout: 4))
+    XCTAssertTrue(sharing.appears(within: 4))
     XCTAssertEqual(sharing.value as? String, "0")
     capture("listening-sync", app: app)
     app.buttons["close-devices"].tap()
     app.buttons["listening-period"].tap()
     app.buttons["Year"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["Previous year"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["Previous year"].appears(within: 4))
     capture("listening-year", app: app)
   }
 

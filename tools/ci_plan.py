@@ -17,7 +17,8 @@ def local_changes(base):
     common = git("merge-base", revision, "HEAD").strip()
     tracked = git("diff", "--name-only", "--no-renames", "-z", common, "--")
     new = git("ls-files", "--others", "--exclude-standard", "-z")
-    return sorted({os.fsdecode(name) for name in (tracked + new).split(b"\0") if name})
+    paths = sorted({os.fsdecode(name) for name in (tracked + new).split(b"\0") if name})
+    return common.decode(), paths
 
 
 def inputs(workflow):
@@ -37,17 +38,24 @@ def inputs(workflow):
 
 
 def triggered(workflow, paths):
-    return any(fnmatch.fnmatchcase(path, pattern) or
-               ("/**/" in pattern and fnmatch.fnmatchcase(path, pattern.replace("/**/", "/")))
-               for pattern in inputs(workflow) for path in paths)
+    def matches(path, pattern):
+        if "**" not in pattern and path.count("/") != pattern.count("/"):
+            return False
+        return fnmatch.fnmatchcase(path, pattern) or (
+            "/**/" in pattern and fnmatch.fnmatchcase(path, pattern.replace("/**/", "/"))
+        )
+
+    return any(matches(path, pattern) for pattern in inputs(workflow) for path in paths)
 
 
-def jobs(paths, draft=False):
+def jobs(paths, draft=False, base=None):
+    if draft:
+        return []
     result = []
     if triggered("core-tests.yml", paths):
         result.append("Core (includes transport validation)")
     if triggered("library-timeline.yml", paths):
-        for check in plan([] if draft else pr_checks(paths)):
+        for check in plan(pr_checks(paths, base)):
             if check == "build":
                 result.append("Simulator build only")
             else:
@@ -61,11 +69,13 @@ def main():
     parser.add_argument("--draft", action="store_true", help="Preview draft routing")
     args = parser.parse_args()
     try:
-        paths = local_changes(args.base)
-        checks = jobs(paths, args.draft)
+        base, paths = local_changes(args.base)
+        checks = jobs(paths, args.draft, base)
     except (subprocess.CalledProcessError, ValueError) as error:
         parser.error(str(error))
     print(f"Estimated Mac jobs against {args.base} including uncommitted files: {len(checks)}")
+    if args.draft:
+        print("Drafts defer native checks. Run without --draft to preview the ready PR.")
     for check in checks:
         print(f"  {check}")
 

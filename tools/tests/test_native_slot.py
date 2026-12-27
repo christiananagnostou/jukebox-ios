@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import select
 import subprocess
@@ -62,6 +63,12 @@ class NativeSlotTests(unittest.TestCase):
         with patch("sys.argv", ["native_slot", "xcodebuild", "-jobs", "1", "a b"]), \
                 patch("tools.native_slot.native_slot", return_value=native_slot(path=self.path)), \
                 patch("os.set_inheritable") as inherit, patch("os.execvp") as execute:
+            def check_descriptor(*_):
+                inherit.assert_called_once()
+                fd, enabled = inherit.call_args.args
+                self.assertIs(enabled, True)
+                self.assertTrue(os.path.samestat(os.fstat(fd), self.path.stat()))
+
+            execute.side_effect = check_descriptor
             main()
-            self.assertTrue(inherit.call_args.args[1])
             execute.assert_called_once_with("xcodebuild", ["xcodebuild", "-jobs", "1", "a b"])

@@ -16,6 +16,12 @@ Keep a PR in draft while you expect more pushes. Drafts run Linux checks and def
 
 Run `python3 -B -m tools.ci_plan` to estimate the Mac jobs for a ready PR. It uses your local `origin/main`, includes uncommitted and new nonignored files, and makes no network calls. Use `--draft` to check a draft. Inspect unexpected shared changes and keep unrelated edits separate. Run focused checks before pushing related fixes together. Reuse the current head’s CI run while it is pending. A local plan does not establish that a test passed.
 
+## Watch pull request checks
+
+Once the expected jobs appear on the current head, start one `gh pr checks NUMBER --watch --fail-fast --interval 30`. Keep the process handle and work on independent tasks while it polls. Inspect the first failure promptly. Other jobs may still be running.
+
+After a push, rerun or draft change, check which jobs apply again. Before merging, compare `gh pr view NUMBER --json headRefOid` with the tested commit and `gh pr checks NUMBER` with the expected job list. A missing or pending job leaves verification open.
+
 ## Compose shared UI
 
 Use atomic design to decide where a change belongs. Trace a similar screen in another collection before adding a component.

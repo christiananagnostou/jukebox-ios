@@ -5,19 +5,42 @@ enum PDFReadingText {
   private static let byteLimit = 65_536
   private static let lineLimit = 512
 
-  private static func source(_ page: PDFPage) -> String? {
-    guard !Task.isCancelled, page.rotation == 0, page.document?.allowsCopying != false,
-      page.bounds(for: .cropBox).isUsable, page.numberOfCharacters <= byteLimit,
-      let raw = page.string, raw.utf8.count <= byteLimit,
+  private struct Source {
+    let text: String
+    let crop: CGRect
+    let characterCount: Int
+  }
+
+  private static func source(_ page: PDFPage) -> Source? {
+    guard !Task.isCancelled, page.rotation == 0, page.document?.allowsCopying != false else { return nil }
+    let crop = page.bounds(for: .cropBox)
+    guard crop.isUsable else { return nil }
+    let count = page.numberOfCharacters
+    guard count <= byteLimit, let raw = page.string, raw.utf8.count <= byteLimit,
       raw.contains(where: \.isLetter) else { return nil }
-    return raw
+    return Source(text: raw, crop: crop, characterCount: count)
   }
 
   static func blocks(
     on page: PDFPage, images: ([CGRect]) -> [CGRect]? = { _ in [] }
   ) -> [ReadingBlock]? {
-    let crop = page.bounds(for: .cropBox)
-    guard let raw = source(page), let selection = page.selection(for: crop) else { return nil }
+    blocks(on: page, images: images, withoutBorder: { _ in nil })
+  }
+
+  static func blocks(
+    on page: PDFPage, images: ([CGRect]) -> [CGRect]?, withoutBorder: ([CGRect]) -> [CGRect]?
+  ) -> [ReadingBlock]? {
+    guard let source = source(page), let rows = extract(page, source: source) else { return nil }
+    let masks = rows.map(\.bounds)
+    if let regular = layout(rows, on: page, source: source, pictures: images(masks)) { return regular }
+    guard !Task.isCancelled,
+      let recovered = layout(rows, on: page, source: source, pictures: withoutBorder(masks)),
+      ReaderPageContent.retainsBody(recovered, of: source.text) else { return nil }
+    return recovered
+  }
+
+  private static func extract(_ page: PDFPage, source: Source) -> [Line]? {
+    guard let selection = page.selection(for: source.crop) else { return nil }
     let lines = selection.selectionsByLine()
     guard lines.count <= lineLimit else { return nil }
     let styled = page.attributedString
@@ -29,16 +52,25 @@ enum PDFReadingText {
       let text = code ? value.trimmingCharacters(in: .whitespacesAndNewlines)
         : value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
       if text.isEmpty { continue }
-      let bounds = line.bounds(for: page).intersection(crop)
+      let bounds = line.bounds(for: page).intersection(source.crop)
       guard bounds.isUsable else { return nil }
       let numbered = code && text.starts(with: /^\d{1,5}(?:\s|$)/)
-      let gutter = !numbered && crossesGutter(page, line: line, value: value, height: bounds.height)
+      let gutter = !numbered && crossesGutter(page, line: line, value: value,
+        height: bounds.height, characterCount: source.characterCount)
       rows.append(Line(text: text, bounds: bounds, crossesGutter: gutter, code: code))
       extracted += text.filter { !$0.isWhitespace }
     }
-    guard !Task.isCancelled, extracted == raw.filter({ !$0.isWhitespace }),
-      let pictures = images(rows.map(\.bounds)), pictures.count <= ReaderPageContent.imageLimit else { return nil }
-    if pictures.isEmpty, canRead(raw) {
+    guard !Task.isCancelled, extracted == source.text.filter({ !$0.isWhitespace }) else { return nil }
+    return rows
+  }
+
+  private static func layout(
+    _ lines: [Line], on page: PDFPage, source: Source, pictures: [CGRect]?
+  ) -> [ReadingBlock]? {
+    guard !Task.isCancelled, let pictures, pictures.count <= ReaderPageContent.imageLimit else { return nil }
+    let crop = source.crop
+    var rows = lines
+    if pictures.isEmpty, canRead(source.text) {
       if let index = indexBlocks(rows, page: page, crop: crop) { return index }
       if let columns = proseColumns(rows, crop: crop) { return columns }
     }
@@ -81,13 +113,13 @@ enum PDFReadingText {
   }
 
   private static func crossesGutter(
-    _ page: PDFPage, line: PDFSelection, value: String, height: CGFloat
+    _ page: PDFPage, line: PDFSelection, value: String, height: CGFloat, characterCount: Int
   ) -> Bool {
     guard line.numberOfTextRanges(on: page) == 1 else { return true }
     let range = line.range(at: 0, on: page)
     let length = value.utf16.count
     guard (length...length + 1).contains(range.length), range.location >= 0,
-      range.location <= page.numberOfCharacters - range.length else { return false }
+      range.location <= characterCount - range.length else { return false }
     return value.utf16.enumerated().contains { offset, code in
       (code == 32 || code == 9 || code == 160)
         && page.characterBounds(at: range.location + offset).width > 1.8 * height

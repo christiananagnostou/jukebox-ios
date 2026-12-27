@@ -1976,15 +1976,18 @@ final class CatalogTests: XCTestCase {
     }
     window.accept([], at: 100_000, query: "")
     XCTAssertFalse(window.hasNext)
-    for offset in stride(from: 99_880, through: 0, by: -40) {
-      window.anchor = window.items.first?.id
-      window.accept(page(offset), at: offset, query: "")
+    for offset in stride(from: 99_960, through: 0, by: -40) {
+      guard let cached = window.pages[offset] else { return XCTFail("Missing page at \(offset)") }
+      window.anchor = cached.first?.id
+      window.accept(cached, at: offset, query: "")
+      XCTAssertEqual(window.requestedOffset, offset)
+      XCTAssertEqual(window.anchor.flatMap { window.index(of: $0) }, offset)
       XCTAssertEqual(window.items.count, 100_000)
       XCTAssertEqual(window.firstOffset, 0)
     }
     XCTAssertFalse(window.hasEarlier)
     XCTAssertEqual(window.items.first?.id, "0")
-    XCTAssertEqual(Set(window.items.map(\.id)).count, 100_000)
+    XCTAssertEqual(Set(window.items.lazy.map(\.id)).count, 100_000)
     XCTAssertEqual(window.items.last?.id, "99999")
     window.accept([], at: 0, query: "new")
     XCTAssertTrue(window.items.isEmpty, "A retired query releases every visited metadata block")

@@ -6,14 +6,14 @@ import XCTest
 actor ScriptedHTTP: HTTPTransport {
   var replies: [HTTPReply]
   private var respond: (@Sendable (URLRequest) -> HTTPReply)?
-  private var heldPath: String?
+  private var heldRequest: (path: String, offset: Int?)?
   private var pending: (HTTPReply, CheckedContinuation<HTTPReply, Error>)?
   private var rootsOverride: HTTPReply?
   var waiting: Bool { pending != nil }
-  func holdNext(_ path: String) { heldPath = path }
+  func holdNext(_ path: String, at offset: Int? = nil) { heldRequest = (path, offset) }
   func replaceRoots(_ reply: HTTPReply) { rootsOverride = reply }
   func release(error: (any Error)? = nil) {
-    heldPath = nil
+    heldRequest = nil
     guard let (reply, continuation) = pending else { return }
     pending = nil
     if let error {
@@ -49,8 +49,9 @@ actor ScriptedHTTP: HTTPTransport {
       guard !replies.isEmpty else { throw ClientError.invalidResponse }
       reply = replies.removeFirst()
     }
-    if request.url?.lastPathComponent == heldPath {
-      heldPath = nil
+    if let heldRequest, request.url?.lastPathComponent == heldRequest.path,
+      heldRequest.offset.map({ query(request)["StartIndex"] == String($0) }) ?? true {
+      self.heldRequest = nil
       return try await withCheckedThrowingContinuation { pending = (reply, $0) }
     }
     return reply

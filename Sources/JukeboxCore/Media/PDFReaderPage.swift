@@ -4,15 +4,8 @@ extension ReaderPageContent {
   init?(_ page: PDFPage) {
     guard let source = page.pageRef else { return nil }
     let artwork = PDFArtwork(source: source, crop: page.bounds(for: .cropBox))
-    let rows: [ReadingBlock]
-    if let regular = PDFReadingText.blocks(on: page, images: artwork.figures) {
-      rows = regular
-    } else {
-      guard !Task.isCancelled, artwork.hasBorder, let text = page.string,
-        let recovered = PDFReadingText.blocks(on: page, images: artwork.withoutBorder),
-        Self.retainsBody(recovered, of: text) else { return nil }
-      rows = recovered
-    }
+    guard let rows = PDFReadingText.blocks(on: page, images: artwork.figures,
+      withoutBorder: artwork.withoutBorder) else { return nil }
     blocks = rows
     var images: [Int: CGImage] = [:]
     var pixelsLeft = Self.pixelBudget
@@ -35,7 +28,7 @@ extension ReaderPageContent {
 private final class PDFArtwork {
   let source: CGPDFPage
   let crop: CGRect
-  private(set) var hasBorder = false
+  private var hasBorder = false
 
   init(source: CGPDFPage, crop: CGRect) {
     self.source = source
@@ -47,7 +40,8 @@ private final class PDFArtwork {
   }
 
   func withoutBorder(excluding text: [CGRect]) -> [CGRect]? {
-    detect(text, removeBorder: true)
+    guard hasBorder else { return nil }
+    return detect(text, removeBorder: true)
   }
 
   private func detect(_ text: [CGRect], removeBorder: Bool) -> [CGRect]? {

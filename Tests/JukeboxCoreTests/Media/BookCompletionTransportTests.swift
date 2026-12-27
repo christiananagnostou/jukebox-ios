@@ -34,10 +34,11 @@ import XCTest
     let args = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
     for (name, value) in [
       "ParentId": library.id, "Ids": "a", "IncludeItemTypes": kind.rawValue,
-      "UserId": "listener", "EnableUserData": "true",
+      "UserId": "listener", "EnableUserData": "true", "EnableImages": "false",
     ] {
       XCTAssertTrue(args.contains(.init(name: name, value: value)), name)
     }
+    XCTAssertFalse(args.contains { $0.name == "Fields" })
     let write = try XCTUnwrap(requests.last)
     XCTAssertEqual(write.url?.path, "/base/UserItems/a/UserData")
     XCTAssertEqual(write.url?.query, "UserId=listener")

@@ -17,12 +17,13 @@ def tone(path):
     rate = 48_000
     fade = rate // 10
     frames = 18 * rate
-    params = (2, 2, rate, frames, 'NONE', 'not compressed')
+    sample = struct.Struct('<h')
+    params = (1, sample.size, rate, frames, 'NONE', 'not compressed')
     try:
         with wave.open(str(path), 'rb') as stream:
             if stream.getparams() == params:
                 stream.setpos(frames - 1)
-                if len(stream.readframes(1)) == 4:
+                if len(stream.readframes(1)) == sample.size:
                     return
     except (FileNotFoundError, EOFError, RuntimeError, wave.Error, struct.error):
         pass
@@ -32,7 +33,7 @@ def tone(path):
         for i in range(start, end):
             gain = min(1, i / fade, (frames - i) / fade)
             value = round(600 * gain * math.sin(2 * math.pi * 220 * i / rate))
-            data.extend(struct.pack('<hh', value, value))
+            data.extend(sample.pack(value))
         return data
 
     with TemporaryDirectory(dir=path.parent) as folder:

@@ -141,9 +141,9 @@ extension StoreTests {
     let directory = temporaryFixtureURL()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let files = (0..<4).map { directory.appendingPathComponent("\($0).cover") }
-    var cache = try ArtworkFolder(at: directory, byteLimit: 6, countLimit: 2)
+    var cache = MediaCacheFolder(at: directory, kind: .covers, limits: (6, 2))
     for file in files.prefix(2) { try cache.store(Data([1, 2]), at: file) }
-    cache = try ArtworkFolder(at: directory, byteLimit: 6, countLimit: 2)
+    cache = MediaCacheFolder(at: directory, kind: .covers, limits: (6, 2))
     cache.touch(files[0])
     try cache.store(Data([3, 4]), at: files[2])
     XCTAssertTrue(FileManager.default.fileExists(atPath: files[0].path))

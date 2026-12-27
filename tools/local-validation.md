@@ -31,6 +31,26 @@ python3 -B -m tools.verify --ready --ui testListeningDashboard --simulator "$SIM
 
 Combine the two flags to do both in a single invocation. With no names, `--core` runs the quick suite and prints the deferred clock tests. Without either flag the command starts no Core or simulator tests. A Swift parse alone cannot check types. Run native tests for changed behavior and record any checks you could not run. Reuse relevant evidence from the same revision. After changing code, repeat affected checks.
 
+## Measure a device Release build
+
+For app size comparisons, keep the SDK, destination, fixture generator and packaging options identical. Use a fresh worktree per revision. Run this unsigned check in each one.
+
+```sh
+python3 -B -m tools.prepare
+python3 -B -m tools.native_slot xcodebuild -quiet -project Jukebox.xcodeproj \
+  -scheme Jukebox -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath "$PWD/.build/device" -jobs 1 CODE_SIGNING_ALLOWED=NO \
+  DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=all \
+  DEBUG_INFORMATION_FORMAT=dwarf-with-dsym build
+products=.build/device/Build/Products/Release-iphoneos
+find "$products/Jukebox.app" -type f -exec stat -f %z {} + | awk '{bytes += $1} END {print bytes}'
+xcrun dwarfdump --uuid "$products/Jukebox.app/Jukebox" "$products/Jukebox.app.dSYM"
+```
+
+The byte count covers the local app bundle. For App Store estimates use an [app thinning size report](https://developer.apple.com/documentation/xcode/reducing-your-app-s-size).
+
+For an authorized signed device build, use the same four packaging settings with your usual signing configuration. Xcode separates symbols before signing. Keep the matching dSYM outside the app, indexed by the UUID printed for both files. Leave these overrides off for normal debugging and profiling.
+
 ## Reproduce failed simulator cases
 
 Run `python3 -B -m tools.ui_failed PATH.xcresult` with the failing result bundle, or replace the path with the numeric **job ID** after `/job/` in a GitHub Actions URL. The GitHub option reads that exact job with the signed-in `gh` CLI. The preview lists only cases whose last recorded outcome was a failure.

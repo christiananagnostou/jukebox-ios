@@ -181,7 +181,7 @@ struct BookDirectory: Sendable {
   @concurrent static func load(_ library: MediaLibrary, from service: any MediaCatalogServing)
     async throws -> Self
   {
-    let request = MediaQuery(library: library, creditsOnly: true)
+    let request = MediaQuery(library: library, projection: .credits)
     var index = Self()
     var volumes: [String: Int] = [:]
     var seen = Set<String>()
@@ -229,46 +229,66 @@ struct SelectedBooks {
     let ids = sorted ?? selection
     var cursor = offset
     var rows: [LibraryMedia] = []
-    while cursor < ids.count, rows.count < query.limit {
+    while cursor < ids.count, rows.isEmpty {
       try Task.checkCancellation()
-      let count = min(query.limit - rows.count, ids.count - cursor)
+      let count = min(query.limit, ids.count - cursor)
       request.ids = Array(ids[cursor..<(cursor + count)])
       request.limit = count
-      let matches = try await service.mediaPage(request, offset: 0).items
-      let byID = Dictionary(matches.filter { $0.libraryID == query.library.id }.map { ($0.id, $0) },
-        uniquingKeysWith: { first, _ in first })
+      let matches = try await Self.readBatch(request, from: service)
       if preserveOrder || sorted != nil {
-        rows += request.ids.compactMap { byID[$0] }
+        let byID = Dictionary(uniqueKeysWithValues: matches.lazy.map { ($0.id, $0) })
+        rows = request.ids.compactMap { byID[$0] }
+      } else if query.sort == .released, matches.contains(where: { $0.sortDate == nil }) {
+        let keys = matches.map { MediaSortKey($0, by: .released) }
+        rows = matches.indices.sorted { keys[$0] < keys[$1] }.map { matches[$0] }
       } else {
-        let requested = Set(request.ids)
-        rows += matches.filter { $0.libraryID == query.library.id && requested.contains($0.id) }
+        rows = matches
       }
       cursor += count
     }
     return MediaPage(items: rows, next: cursor < ids.count ? cursor : nil)
   }
 
+  private static func readBatch(
+    _ request: MediaQuery, from service: any MediaCatalogServing
+  ) async throws -> [LibraryMedia] {
+    var remaining = Set(request.ids)
+    var rows: [LibraryMedia] = []
+    var offset = 0
+    while !remaining.isEmpty {
+      try Task.checkCancellation()
+      let page = try await service.mediaPage(request, offset: offset)
+      try Task.checkCancellation()
+      for item in page.items {
+        guard item.libraryID == request.library.id, remaining.remove(item.id) != nil else {
+          throw ClientError.invalidResponse
+        }
+        rows.append(item)
+      }
+      guard let next = page.next else { break }
+      guard next > offset, next == rows.count else { throw ClientError.invalidResponse }
+      offset = next
+    }
+    return rows
+  }
+
   @concurrent private func ordered(
     _ ids: [String], query: MediaQuery, from service: any MediaCatalogServing
   ) async throws -> [String] {
     var lookup = query
-    lookup.creditsOnly = true
-    var matches: [LibraryMedia] = []
+    lookup.projection = .sortKeys
+    var matches: [MediaSortKey] = []
     for start in stride(from: 0, to: ids.count, by: MediaPage.size) {
       try Task.checkCancellation()
       lookup.ids = Array(ids[start...].prefix(MediaPage.size))
       lookup.limit = lookup.ids.count
-      let chunk = try await service.mediaPage(lookup, offset: 0)
-      let requested = Set(lookup.ids)
-      matches += chunk.items.filter { $0.libraryID == query.library.id && requested.contains($0.id) }
+      let chunk = try await Self.readBatch(lookup, from: service)
+      for item in chunk {
+        matches.append(MediaSortKey(item, by: query.sort))
+      }
     }
     try Task.checkCancellation()
-    return matches.sorted { a, b in
-      switch query.sort {
-      case .rating where a.rating != b.rating: return (a.rating ?? -1) > (b.rating ?? -1)
-      case .released where a.year != b.year: return (a.year ?? 0) > (b.year ?? 0)
-      default: return a.precedes(b)
-      }
-    }.map(\.id)
+    matches.sort()
+    return matches.map(\.id)
   }
 }

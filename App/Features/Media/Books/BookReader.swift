@@ -342,8 +342,10 @@ struct BookReader: View {
       let book: BookPublication
       let updated: BookGuide
       do {
-        book = try await BookPublication.open(copy.url, scans: ScanCache(item, access: space.access))
+        book = try await BookPublication.open(copy.url, access: ReaderAccess(item, access: space.access))
         updated = try await book.guide(updating: previous ?? BookGuide())
+      } catch is CancellationError {
+        throw ClientError.forbidden
       } catch {
         if !Task.isCancelled {
           if copy.temporary { space.readingFiles.discard(copy.url) }

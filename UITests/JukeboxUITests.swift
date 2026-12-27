@@ -104,16 +104,21 @@ final class JukeboxUITests: XCTestCase {
     _ app: XCUIApplication, returningTo destination: XCUIElement,
     file: StaticString = #filePath, line: UInt = #line
   ) {
+    let back = app.navigationBars.buttons.element(boundBy: 0)
+    guard waitForToolbarButton(back, in: app, timeout: 5) else {
+      return XCTFail("Navigation bar was not ready for a back swipe", file: file, line: line)
+    }
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.45))
     start.press(
       forDuration: 0.12,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
       withVelocity: .fast, thenHoldForDuration: 0.15)
-    guard destination.waitForExistence(timeout: 5) else {
-      return XCTFail("Back did not restore the previous view", file: file, line: line)
+    guard destination.exists || destination.waitForExistence(timeout: 5) else {
+      let state = back.exists ? "Back button still visible (\(back.label))" : "No back button"
+      return XCTFail("Swipe did not restore the previous view. \(state)", file: file, line: line)
     }
     XCTAssertTrue(
-      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      destination.isHittable || destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
       "Back did not reach \(destination.identifier)", file: file, line: line)
   }
 

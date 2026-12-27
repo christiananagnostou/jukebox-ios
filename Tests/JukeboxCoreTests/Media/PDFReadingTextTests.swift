@@ -81,6 +81,32 @@ final class PDFReadingTextTests: XCTestCase {
     XCTAssertFalse(result.illustrations.isEmpty)
   }
 
+  func testBorderRecoveryReusesVerifiedTextAndStillRequiresTheCompleteBody() throws {
+    let lines = (1...9).map { row("Marker \($0) is visible from the pier at low tide.", CGFloat(550 - $0 * 26)) }
+    let pdf = try document([lines, [row("Short page.", 500)]])
+    let page = try XCTUnwrap(pdf.page(at: 0))
+    var attempts: [[CGRect]] = []
+    let blocks = PDFReadingText.blocks(on: page, images: { masks in
+      attempts.append(masks)
+      return [self.crop]
+    }, withoutBorder: { masks in
+      attempts.append(masks)
+      return []
+    })
+    XCTAssertEqual(attempts.count, 2)
+    XCTAssertEqual(attempts.first?.count, lines.count)
+    XCTAssertEqual(attempts.first, attempts.last)
+    let recovered = try XCTUnwrap(blocks)
+    XCTAssertEqual(recovered, try XCTUnwrap(PDFReadingText.blocks(on: page)))
+    XCTAssertTrue(ReaderPageContent.retainsBody(recovered, of: lines.map(\.text).joined()))
+    let short = try XCTUnwrap(pdf.page(at: 1))
+    XCTAssertNil(PDFReadingText.blocks(on: short, images: { _ in [self.crop] }, withoutBorder: { _ in [] }))
+    XCTAssertNotNil(PDFReadingText.blocks(on: short, images: { _ in [] }, withoutBorder: { _ in
+      XCTFail("Ordinary text should only need one artwork pass")
+      return []
+    }))
+  }
+
   func testLinkedContentsUseOnlyLocalPDFPageDestinations() throws {
     let pdf = try document([[row("Harbour", 610), row("Lighthouse", 560)], [], []])
     let page = try XCTUnwrap(pdf.page(at: 0))

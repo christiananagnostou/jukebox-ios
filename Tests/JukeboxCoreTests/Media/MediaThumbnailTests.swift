@@ -115,6 +115,67 @@ import XCTest
     }
   }
 
+  func testRevokedThumbnailResponseIsDiscardedBeforeDecoding() async throws {
+    let (storage, _, _) = try diskStoreContext()
+    let owner = await access(storage)
+    let http = ScriptedHTTP { _ in HTTPReply(data: Data("Not an image".utf8), status: 200) }
+    let catalog = try client(http)
+    var item = pdf
+    item.imageTag = "cover"
+    let request = MediaThumbnail(item: item, access: owner)
+    await http.holdNext("Primary")
+    let pending = Task { try await request.load(from: catalog) }
+    try await wait { await http.waiting }
+    try await storage.retainCatalogLibraries([], access: owner, section: .books)
+    await http.release()
+    do {
+      _ = try await pending.value
+      XCTFail("A cover from the previous selection was displayed")
+    } catch is CancellationError {}
+    do {
+      _ = try await request.load(from: catalog)
+      XCTFail("A second request escaped the old selection")
+    } catch is CancellationError {}
+    let requests = await http.paths
+    XCTAssertEqual(requests.count, 1)
+  }
+
+  func testFullSizePhotoRequiresAccessBothBeforeAndAfterTransfer() async throws {
+    let (storage, _, _) = try diskStoreContext()
+    let photo = LibraryMedia(id: "coast", title: "Scene", kind: .photo, imageTag: "front", libraryID: "shelf")
+    let bitmap = try await PDFCover.file(sample).image()
+    let bytes = try XCTUnwrap(artworkPNG(bitmap))
+    let http = ScriptedHTTP { _ in HTTPReply(data: bytes, status: 200) }
+    let catalog = try client(http)
+    let owner = await access(storage)
+    let request = MediaThumbnail(item: photo, access: owner)
+    await http.holdNext("Primary")
+    let pending = Task { try await request.fullSize(from: catalog) }
+    try await wait { await http.waiting }
+    try await storage.retainCatalogLibraries([], access: owner, section: .photos)
+    await http.release()
+    do {
+      _ = try await pending.value
+      XCTFail("A photo arrived after access was revoked")
+    } catch is CancellationError {}
+    do {
+      _ = try await request.fullSize(from: catalog)
+      XCTFail("A revoked photo was requested")
+    } catch is CancellationError {}
+    let denied = await http.paths
+    XCTAssertEqual(denied.count, 1)
+    try await storage.retainCatalogLibraries(["shelf"], access: owner, section: .photos)
+    let photoImage = try await request.fullSize(from: catalog)
+    XCTAssertEqual(photoImage.width, bitmap.width)
+    try await storage.retire(account: owner.account, erase: false)
+    do {
+      _ = try await request.fullSize(from: catalog)
+      XCTFail("A retired account requested a photo")
+    } catch is CancellationError {}
+    let total = await http.paths
+    XCTAssertEqual(total.count, 2)
+  }
+
   func testDownloadedPDFDoesNotNeedServerAndUnknownRevisionIsMemoryOnly() async throws {
     let (storage, _, _) = try diskStoreContext()
     let owner = await access(storage)

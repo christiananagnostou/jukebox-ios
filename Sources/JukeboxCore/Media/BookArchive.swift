@@ -18,7 +18,7 @@ struct BookArchive: Sendable {
   static func validate(_ url: URL, format: String) throws {
     let archive = try Self(url)
     switch format.lowercased() {
-    case "epub": _ = try EPUBBook.read(archive)
+    case "epub": try EPUBBook.validate(archive)
     case "cbz", "zip": try ComicBook.validate(archive)
     default: throw ClientError.invalidResponse
     }

@@ -144,7 +144,9 @@ extension JukeboxUITests {
       guard !extra.isEmpty else { break }
       ordered += extra
       if ordered.count >= expected.count { break }
-      queue.swipeUp(velocity: .slow)
+      let start = queue.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+      let end = queue.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+      start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
     XCTAssertEqual(ordered, expected)
     closePlayerQueue(app)
@@ -183,13 +185,14 @@ extension JukeboxUITests {
       let before = marker.frame.minY
       XCTAssertGreaterThanOrEqual(before, header)
       capture(name + "-before", app: app)
-      let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.32))
+      let start = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       start.press(
-        forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.48)),
+        forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.4)),
         withVelocity: .slow, thenHoldForDuration: 1)
       let refreshed = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "value BEGINSWITH 'Revision ' AND value != %@", revision), object: list)
-      XCTAssertEqual(XCTWaiter.wait(for: [refreshed], timeout: 6), .completed)
+      XCTAssertEqual(XCTWaiter.wait(for: [refreshed], timeout: 6), .completed,
+        "\(name) did not refresh from \(revision), now \(String(describing: list.value))")
       XCTAssertEqual(marker.frame.minY, before, accuracy: 2)
       capture(name + "-after", app: app)
     }

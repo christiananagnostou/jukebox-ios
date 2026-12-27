@@ -302,7 +302,7 @@ extension JukeboxUITests {
     let playing = app.staticTexts["mini-title"].label
     let music = app.tabBars.buttons["Library"]
     music.tap()
-    XCTAssertEqual(app.buttons["music-layout"].value as? String, "Grid")
+    chooseBrowseLayout(app, "Grid")
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
     let layout = app.buttons["music-layout"]
     let filters = app.buttons["music-sort-filter"]

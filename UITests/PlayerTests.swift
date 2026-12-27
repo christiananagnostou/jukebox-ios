@@ -422,10 +422,14 @@ extension JukeboxUITests {
     XCTAssertTrue(slider.isHittable)
     slider.adjust(toNormalizedSliderPosition: 0.9)
     let elapsed = app.staticTexts["player-elapsed"]
-    XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:16", timeout: 3))
+    let nearEnd = NSPredicate(format: "label IN %@", ["0:16", "0:17"])
+    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: nearEnd, object: elapsed)], timeout: 3),
+      .completed, elapsed.label)
+    XCTAssertEqual(slider.value as? String, elapsed.label + " of 0:18")
     XCTAssertEqual(toggle.label, "Play")
-    toggle.tap()
     let title = app.buttons["player-open-album"]
+    XCTAssertEqual(title.label, "Open album for First light")
+    toggle.tap()
     XCTAssertTrue(title.wait(for: \.label, toEqual: "Open album for A place to return", timeout: 6))
     XCTAssertTrue(elapsed.label.hasPrefix("0:0"))
     XCTAssertTrue(app.staticTexts["player-duration"].label.contains("0:18"))

@@ -154,7 +154,9 @@ extension JukeboxUITests {
       if large { revealInBrowse(details, app: app, up: false) }
       details.tap()
       XCTAssertTrue(app.staticTexts["music-overview"].waitForNonExistence(timeout: 3))
-      app.buttons["North Window"].tap()
+      let artist = app.buttons["North Window"]
+      if large { revealInBrowse(artist, app: app, up: false) }
+      artist.tap()
       let about = app.buttons["artist-information"]
       XCTAssertTrue(about.waitForExistence(timeout: 5))
       about.tap()

@@ -848,20 +848,25 @@ extension JukeboxUITests {
     app.buttons["search-filter-Artists"].tap()
     field.tap()
     field.typeText("Mira Sol")
-    XCTAssertTrue(app.buttons["Open artist Mira Sol"].waitForExistence(timeout: 6))
+    let mira = app.buttons["Open artist Mira Sol"]
+    XCTAssertTrue(mira.waitForExistence(timeout: 6))
     selectMusicLibrary("Live recordings", in: app)
-    XCTAssertTrue(app.buttons["Open artist Mira Sol"].waitForExistence(timeout: 6))
-    app.buttons["Open artist Mira Sol"].tap()
+    tapControl(mira)
     XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Open After the last train"].firstMatch.waitForExistence(timeout: 6))
     let aOnly = "Open A field guide to distant weather"
     XCTAssertFalse(app.buttons[aOnly].exists, "This album must be absent from accepted root B")
+    app.navigationBars.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(field.waitForExistence(timeout: 3))
     selectMusicLibrary("Music", in: app)
     XCTAssertTrue(app.buttons["media-picker"].value as? String == "Music")
+    tapControl(mira)
+    XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
     let openAlbum = app.buttons[aOnly].firstMatch
     XCTAssertTrue(
       openAlbum.waitForExistence(timeout: 6),
       "The accepted artist child A must expose its A-only album")
+    revealInBrowse(openAlbum, app: app)
     capture("search-artist-child-root-a", app: app, screen: true)
     openAlbum.tap()
     XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 6))

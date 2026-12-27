@@ -80,6 +80,7 @@ struct PDFPages: UIViewRepresentable {
   let document: PDFDocument
   @Binding var page: Int
   var fixed: ReaderLeaf?
+  var zoom: Binding<PDFZoom>?
 
   func makeCoordinator() -> Coordinator { Coordinator(page: $page) }
 
@@ -95,6 +96,12 @@ struct PDFPages: UIViewRepresentable {
     if let fixed {
       fixed.printed = view
     } else {
+      view.zoom = zoom
+      if zoom != nil {
+        NotificationCenter.default.addObserver(
+          view, selector: #selector(ReadingPDFView.scaleChanged),
+          name: .PDFViewScaleChanged, object: view)
+      }
       NotificationCenter.default.addObserver(
         context.coordinator, selector: #selector(Coordinator.changed),
         name: .PDFViewPageChanged, object: view)
@@ -103,10 +110,12 @@ struct PDFPages: UIViewRepresentable {
   }
 
   func updateUIView(_ view: PDFView, context: Context) {
+    (view as? ReadingPDFView)?.zoom = zoom
     guard fixed == nil, let target = document.page(at: page), view.currentPage !== target else { return }
     context.coordinator.updating = true
     defer { context.coordinator.updating = false }
     view.go(to: target)
+    view.setNeedsLayout()
   }
 
   @MainActor final class Coordinator: NSObject {
@@ -118,15 +127,89 @@ struct PDFPages: UIViewRepresentable {
       guard !updating, let view = note.object as? PDFView, let doc = view.document,
         let current = view.currentPage else { return }
       let index = doc.index(for: current)
+      view.setNeedsLayout()
       if index < doc.pageCount, index != page.wrappedValue { page.wrappedValue = index }
     }
   }
 }
 
 private final class ReadingPDFView: PDFView {
+  var zoom: Binding<PDFZoom>? {
+    didSet {
+      if zoom?.wrappedValue != applied { setNeedsLayout() }
+    }
+  }
+  private var applied: PDFZoom?
+  private weak var displayedPage: PDFPage?
+  private var size: CGSize = .zero
+  private var pendingScale: Task<Void, Never>?
+  private var pendingFit: Task<Void, Never>?
+
   override func layoutSubviews() {
     super.layoutSubviews()
     hideIndicators(in: self)
+    guard let choice = zoom?.wrappedValue, let page = currentPage,
+      displayedPage !== page || size != bounds.size || applied != choice,
+      bounds.width > 0, bounds.height > 0 else { return }
+    pendingScale?.cancel()
+    pendingFit?.cancel()
+    size = bounds.size
+    displayedPage = page
+    applied = choice
+    pendingFit = Task { [weak self] in
+      guard !Task.isCancelled, let self, currentPage === page else { return }
+      layoutIfNeeded()
+      guard !Task.isCancelled, let scales = scales(for: page) else { return }
+      apply(choice, fit: scales.fit, width: scales.width)
+      pendingFit = nil
+    }
+  }
+
+  private func scales(for page: PDFPage) -> (fit: CGFloat, width: CGFloat)? {
+    let box = page.bounds(for: displayBox)
+    let width = page.rotation.isMultiple(of: 180) ? box.width : box.height
+    let fit = scaleFactorForSizeToFit
+    guard width.isFinite, width > 0, fit.isFinite, fit > 0 else { return nil }
+    return (fit, bounds.width / width)
+  }
+
+  private func apply(_ choice: PDFZoom, fit: CGFloat, width: CGFloat) {
+    autoScales = false
+    minScaleFactor = fit
+    maxScaleFactor = max(fit * 8, width)
+    scaleFactor = choice.scale(fit: fit, width: width, maximum: maxScaleFactor)
+    guard scaleFactor > fit * 1.01 else { return }
+    layoutIfNeeded()
+    moveToStart(in: self)
+  }
+
+  private func moveToStart(in parent: UIView) {
+    for child in parent.subviews {
+      if let scroll = child as? UIScrollView, scroll.maximumZoomScale > scroll.minimumZoomScale,
+        scroll.convert(scroll.bounds, to: self).contains(CGPoint(x: bounds.midX, y: bounds.midY)) {
+        let inset = scroll.adjustedContentInset
+        scroll.setContentOffset(CGPoint(x: -inset.left, y: -inset.top), animated: false)
+      } else {
+        moveToStart(in: child)
+      }
+    }
+  }
+
+  @objc func scaleChanged() {
+    pendingScale?.cancel()
+    guard pendingFit == nil, let zoom, size == bounds.size, let page = currentPage,
+      displayedPage === page else { return }
+    pendingScale = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(180))
+      guard !Task.isCancelled, let self, window != nil, displayedPage === page,
+        currentPage === page, size == bounds.size, applied == zoom.wrappedValue else { return }
+      guard let (fit, width) = scales(for: page), scaleFactor.isFinite else { return }
+      let expected = zoom.wrappedValue.scale(fit: fit, width: width, maximum: maxScaleFactor)
+      guard abs(scaleFactor - expected) > fit * 0.01 else { return }
+      let choice: PDFZoom = scaleFactor <= fit * 1.01 ? .page : .magnification(scaleFactor / fit)
+      applied = choice
+      zoom.wrappedValue = choice
+    }
   }
 
   private func hideIndicators(in parent: UIView) {

@@ -89,6 +89,19 @@ import XCTest
     }
   }
 
+  func testOriginalZoomScalesWithViewportAndLoadsPreZoomBookmarks() throws {
+    let data = Data(#"{"pageCount":3,"marks":[1],"chapters":[]}"#.utf8)
+    let old = try JSONDecoder().decode(BookGuide.self, from: data)
+    XCTAssertNil(old.pdfZoom)
+    XCTAssertEqual(old.marks, [1])
+    XCTAssertEqual(PDFZoom.page.scale(fit: 0.5, width: 1.5, maximum: 4), 0.5)
+    XCTAssertEqual(PDFZoom.width.scale(fit: 0.5, width: 1.5, maximum: 4), 1.5)
+    XCTAssertEqual(PDFZoom.magnification(2).scale(fit: 0.5, width: 1.5, maximum: 4), 1)
+    XCTAssertEqual(PDFZoom.magnification(2).scale(fit: 1.25, width: 1.5, maximum: 4), 2.5)
+    XCTAssertEqual(PDFZoom.magnification(20).scale(fit: 1, width: 2, maximum: 4), 4)
+    XCTAssertEqual(PDFZoom.magnification(-1).scale(fit: 1, width: 2, maximum: 4), 1)
+  }
+
   func testGuideAndAppearanceSurviveRelaunchWithAccountAndLibraryIsolation() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -97,6 +110,7 @@ import XCTest
     var guide = BookGuide()
     guide.update(count: 42, chapters: [.init(page: 2, title: "Chapter one")])
     guide.toggle(41)
+    guide.pdfZoom = .width
     let preference = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
     try await storage.saveBookGuide(guide, for: book(), access: first)
     try await storage.saveReaderPreferences(preference, access: first)

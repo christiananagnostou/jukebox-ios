@@ -6,6 +6,88 @@ extension JukeboxUITests {
     button.tap()
   }
 
+  @MainActor func testOriginalPDFZoomFollowsBook() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      app.terminate()
+    }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    let read = app.buttons["book-read"]
+    tap(read)
+    let zoom = app.buttons["book-pdf-zoom"]
+    let position = app.staticTexts["book-position"]
+    XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+    XCTAssertEqual(zoom.value as? String, "Fit Page")
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
+    XCUIDevice.shared.orientation = .landscapeLeft
+    XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    capture("pdf-fit-page", app: app, screen: true)
+    tap(zoom)
+    XCTAssertTrue(app.buttons["Fit Width"].waitForExistence(timeout: 4))
+    capture("pdf-zoom-choices", app: app, screen: true)
+    tap(app.buttons["Fit Width"])
+    XCTAssertTrue(hasValue("Fit Width", in: zoom))
+    capture("pdf-fit-width", app: app, screen: true)
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
+    XCTAssertTrue(hasValue("Fit Width", in: zoom))
+    capture("pdf-width-next", app: app, screen: true)
+    XCUIDevice.shared.orientation = .portrait
+    tap(zoom)
+    tap(app.buttons["200% of page"])
+    tap(app.buttons["Previous page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
+    XCTAssertTrue(hasValue("200% of page", in: zoom))
+    capture("pdf-enlarged", app: app)
+    let enlarged = try XCTUnwrap(app.screenshot().image.cgImage)
+    let modes = app.segmentedControls["book-mode"].buttons
+    tap(modes.element(boundBy: 1))
+    XCTAssertTrue(zoom.waitForNonExistence(timeout: 4))
+    tap(modes.element(boundBy: 0))
+    XCTAssertTrue(zoom.waitForExistence(timeout: 5))
+    XCTAssertEqual(zoom.value as? String, "200% of page")
+    tap(app.navigationBars.buttons["Back"].firstMatch)
+    tap(read)
+    XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+    XCTAssertEqual(zoom.value as? String, "200% of page")
+    capture("pdf-restored", app: app)
+    let restored = try XCTUnwrap(app.screenshot().image.cgImage)
+    tap(zoom)
+    tap(app.buttons["Fit Page"])
+    XCTAssertEqual(zoom.value as? String, "Fit Page")
+    capture("pdf-reset", app: app)
+    let reset = try XCTUnwrap(app.screenshot().image.cgImage)
+    let frame = app.frame
+    func samples(_ image: CGImage) throws -> [Int] {
+      try (3...7).flatMap { y in
+        try (1...9).flatMap { x in
+          try screenColor(image, screen: frame, xOffset: CGFloat(x) * frame.width / 10,
+            y: CGFloat(y) * frame.height / 10)
+        }
+      }
+    }
+    let whole = try samples(reset)
+    for image in [enlarged, restored] {
+      let changed = zip(whole, try samples(image)).filter { abs($0 - $1) > 40 }
+      XCTAssertGreaterThan(changed.count, 12, "The illustration should visibly enlarge after a turn or reopen")
+    }
+    app.pinch(withScale: 1.6, velocity: 1.2)
+    XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    capture("pdf-pinch", app: app)
+    let custom = try XCTUnwrap(zoom.value as? String)
+    XCTAssertTrue(custom.hasSuffix("% of page"), custom)
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
+    XCTAssertTrue(hasValue(custom, in: zoom))
+    capture("pdf-pinch-next", app: app)
+  }
+
   @MainActor func testSearchScannedPageOnDevice() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)

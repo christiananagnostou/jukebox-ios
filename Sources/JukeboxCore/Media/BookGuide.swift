@@ -18,6 +18,19 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
   var size = 19
 }
 
+enum PDFZoom: Codable, Hashable, Sendable {
+  case page, width, magnification(Double)
+
+  func scale(fit: Double, width: Double, maximum: Double) -> Double {
+    let desired = switch self {
+    case .page: fit
+    case .width: width
+    case .magnification(let factor): fit * factor
+    }
+    return desired.isFinite ? max(fit, min(maximum, desired)) : fit
+  }
+}
+
 struct BookGuide: Codable, Equatable, Sendable {
   struct Chapter: Codable, Equatable, Identifiable, Sendable {
     let page: Int
@@ -29,6 +42,7 @@ struct BookGuide: Codable, Equatable, Sendable {
   private(set) var pageCount = 0
   private(set) var chapters: [Chapter] = []
   private(set) var marks: Set<Int> = []
+  var pdfZoom: PDFZoom?
 
   static func load(_ item: LibraryMedia, access: CatalogSnapshotAccess?) async -> BookGuide {
     guard let access else { return BookGuide() }

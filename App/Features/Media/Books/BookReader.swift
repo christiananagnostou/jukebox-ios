@@ -19,6 +19,10 @@ import SwiftUI
     bookReaderPreview(singleLibrary: true, page: 0, mode: .original).preferredColorScheme(.dark)
   }
 
+  #Preview("Books — Original PDF zoom controls in landscape", traits: .landscapeLeft) {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .original)
+  }
+
   #Preview("Books — opening a long PDF") {
     NavigationStack {
       BookOpening().navigationTitle("On distant shores").navigationBarTitleDisplayMode(.inline)
@@ -144,6 +148,9 @@ struct BookReader: View {
     } footer: {
       ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage, leaf: leaf,
         pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil) {
+          if case .pdf = book, !adjustable {
+            PDFZoomMenu(zoom: pdfZoom)
+          }
           if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
             copy.original?.allowsCopying == true {
             ScanAction(leaf: leaf, pdf: pdf).id(leaf.id)
@@ -247,7 +254,7 @@ struct BookReader: View {
     } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls).padding(margins)
     } else if let document = copy.original {
-      PDFPages(document: document, page: $page)
+      PDFPages(document: document, page: $page, zoom: usesType(book) ? nil : pdfZoom)
         .padding(margins)
         .simultaneousGesture(tapToToggle)
     } else {
@@ -264,6 +271,23 @@ struct BookReader: View {
   private func toggleControls() {
     guard !voiceOver else { return }
     quiet.toggle()
+  }
+
+  private var pdfZoom: Binding<PDFZoom> {
+    Binding(get: { guide.pdfZoom ?? .page }, set: { zoom in
+      guard zoom != (guide.pdfZoom ?? .page) else { return }
+      guide.pdfZoom = zoom
+      guard let access = space.access else { return }
+      Task {
+        do {
+          try await access.storage.saveBookGuide(guide, for: item, access: access)
+        } catch is CancellationError {
+        } catch {
+          guard space.selected?.id == item.libraryID, space.access?.lease == access.lease else { return }
+          space.notice = "Couldn’t save PDF zoom."
+        }
+      }
+    })
   }
 
   private func bookmark() {

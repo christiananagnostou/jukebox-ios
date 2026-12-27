@@ -19,15 +19,43 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
 }
 
 enum PDFZoom: Codable, Hashable, Sendable {
-  case page, width, magnification(Double)
+  case page, width, trim, magnification(Double)
 
   func scale(fit: Double, width: Double, maximum: Double) -> Double {
     let desired = switch self {
     case .page: fit
-    case .width: width
+    case .width, .trim: width
     case .magnification(let factor): fit * factor
     }
     return desired.isFinite ? max(fit, min(maximum, desired)) : fit
+  }
+}
+
+struct PDFColors: Codable, Equatable, Sendable {
+  var paper: UInt32 = 0xffffff
+  var ink: UInt32 = 0
+  var dim = 0.0
+
+  static let original = PDFColors()
+  static let parchment = PDFColors(paper: 0xf6e7c7, ink: 0x37281e)
+  static let dusk = PDFColors(paper: 0x302a26, ink: 0xeee1cc)
+  static let night = PDFColors(paper: 0x19120e, ink: 0xf6c48a, dim: 0.14)
+
+  func channel(_ rgb: UInt32, _ shift: Int) -> Double {
+    Double((rgb >> shift) & 255) / 255 * (1 - min(0.45, max(0, dim)))
+  }
+
+  func luminance(_ rgb: UInt32) -> Double {
+    func linear(_ shift: Int) -> Double {
+      let c = channel(rgb, shift)
+      return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+  }
+
+  var contrast: Double {
+    let a = luminance(ink), b = luminance(paper)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
   }
 }
 
@@ -43,6 +71,7 @@ struct BookGuide: Codable, Equatable, Sendable {
   private(set) var chapters: [Chapter] = []
   private(set) var marks: Set<Int> = []
   var pdfZoom: PDFZoom?
+  var pdfColors: PDFColors?
 
   static func load(_ item: LibraryMedia, access: CatalogSnapshotAccess?) async -> BookGuide {
     guard let access else { return BookGuide() }

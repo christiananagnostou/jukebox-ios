@@ -81,6 +81,8 @@ struct PDFPages: UIViewRepresentable {
   @Binding var page: Int
   var fixed: ReaderLeaf?
   var zoom: Binding<PDFZoom>?
+  var index: PDFPageIndex?
+  var factor: Binding<Double>?
 
   func makeCoordinator() -> Coordinator { Coordinator(page: $page) }
 
@@ -96,6 +98,8 @@ struct PDFPages: UIViewRepresentable {
     if let fixed {
       fixed.printed = view
     } else {
+      view.index = index
+      view.factor = factor
       view.zoom = zoom
       if zoom != nil {
         NotificationCenter.default.addObserver(
@@ -134,6 +138,8 @@ struct PDFPages: UIViewRepresentable {
 }
 
 private final class ReadingPDFView: PDFView {
+  var index: PDFPageIndex?
+  var factor: Binding<Double>?
   var zoom: Binding<PDFZoom>? {
     didSet {
       if zoom?.wrappedValue != applied { setNeedsLayout() }
@@ -144,6 +150,7 @@ private final class ReadingPDFView: PDFView {
   private var size: CGSize = .zero
   private var pendingScale: Task<Void, Never>?
   private var pendingFit: Task<Void, Never>?
+  private var content = CGRect.unitPage
 
   override func layoutSubviews() {
     super.layoutSubviews()
@@ -153,15 +160,25 @@ private final class ReadingPDFView: PDFView {
       bounds.width > 0, bounds.height > 0 else { return }
     pendingScale?.cancel()
     pendingFit?.cancel()
+    let preserveCenter: Bool = if case .magnification = choice {
+      displayedPage === page && size == bounds.size
+    } else { false }
     size = bounds.size
     displayedPage = page
     applied = choice
+    let number = document?.index(for: page)
+    let source = index
     pendingFit = Task { [weak self] in
-      guard !Task.isCancelled, let self, currentPage === page else { return }
+      let rect: CGRect = if choice == .trim, let number, let source {
+        await source.margins(at: number)
+      } else { .unitPage }
+      guard !Task.isCancelled, let self else { return }
+      defer { if !Task.isCancelled { pendingFit = nil } }
+      guard currentPage === page else { return }
+      content = rect
       layoutIfNeeded()
       guard !Task.isCancelled, let scales = scales(for: page) else { return }
-      apply(choice, fit: scales.fit, width: scales.width)
-      pendingFit = nil
+      apply(choice, page: page, fit: scales.fit, width: scales.width, preserveCenter: preserveCenter)
     }
   }
 
@@ -170,29 +187,40 @@ private final class ReadingPDFView: PDFView {
     let width = page.rotation.isMultiple(of: 180) ? box.width : box.height
     let fit = scaleFactorForSizeToFit
     guard width.isFinite, width > 0, fit.isFinite, fit > 0 else { return nil }
-    return (fit, bounds.width / width)
+    return (fit, bounds.width / width / content.width)
   }
 
-  private func apply(_ choice: PDFZoom, fit: CGFloat, width: CGFloat) {
+  private func apply(_ choice: PDFZoom, page: PDFPage, fit: CGFloat, width: CGFloat, preserveCenter: Bool) {
+    let center = CGPoint(x: bounds.midX, y: bounds.midY)
+    let anchor = convert(center, to: page)
     autoScales = false
     minScaleFactor = fit
     maxScaleFactor = max(fit * 8, width)
     scaleFactor = choice.scale(fit: fit, width: width, maximum: maxScaleFactor)
+    factor?.wrappedValue = scaleFactor / fit
     guard scaleFactor > fit * 1.01 else { return }
     layoutIfNeeded()
-    moveToStart(in: self)
+    guard let scroll = zoomScroll(in: self, center: center) else { return }
+    let inset = scroll.adjustedContentInset
+    let size = scroll.contentSize
+    var offset = CGPoint(x: size.width * content.minX - inset.left, y: size.height * content.minY - inset.top)
+    if preserveCenter {
+      let location = convert(anchor, from: page)
+      offset.x = scroll.contentOffset.x + location.x - center.x
+      offset.y = scroll.contentOffset.y + location.y - center.y
+    }
+    offset.x = max(-inset.left, min(offset.x, size.width - scroll.bounds.width + inset.right))
+    offset.y = max(-inset.top, min(offset.y, size.height - scroll.bounds.height + inset.bottom))
+    scroll.setContentOffset(offset, animated: false)
   }
 
-  private func moveToStart(in parent: UIView) {
+  private func zoomScroll(in parent: UIView, center: CGPoint) -> UIScrollView? {
     for child in parent.subviews {
       if let scroll = child as? UIScrollView, scroll.maximumZoomScale > scroll.minimumZoomScale,
-        scroll.convert(scroll.bounds, to: self).contains(CGPoint(x: bounds.midX, y: bounds.midY)) {
-        let inset = scroll.adjustedContentInset
-        scroll.setContentOffset(CGPoint(x: -inset.left, y: -inset.top), animated: false)
-      } else {
-        moveToStart(in: child)
-      }
+        scroll.convert(scroll.bounds, to: self).contains(center) { return scroll }
+      if let nested = zoomScroll(in: child, center: center) { return nested }
     }
+    return nil
   }
 
   @objc func scaleChanged() {
@@ -208,6 +236,7 @@ private final class ReadingPDFView: PDFView {
       guard abs(scaleFactor - expected) > fit * 0.01 else { return }
       let choice: PDFZoom = scaleFactor <= fit * 1.01 ? .page : .magnification(scaleFactor / fit)
       applied = choice
+      factor?.wrappedValue = scaleFactor / fit
       zoom.wrappedValue = choice
     }
   }

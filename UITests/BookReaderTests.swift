@@ -6,6 +6,80 @@ extension JukeboxUITests {
     button.tap()
   }
 
+  @MainActor func testPDFTrimNightColorsAndPageJump() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+    let zoom = app.buttons["book-pdf-zoom"]
+    let position = app.staticTexts["book-position"]
+    tap(zoom)
+    tap(app.buttons["Go to Page…"])
+    let jump = app.alerts.firstMatch
+    let number = jump.textFields.firstMatch
+    tap(number)
+    number.typeText("2")
+    tap(jump.buttons["Go"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
+    let frame = app.frame
+    func edge(_ image: CGImage) throws -> Int {
+      try screenColor(image, screen: frame, xOffset: frame.width * 0.055, y: frame.height * 0.5)[0]
+    }
+    func paper(_ image: CGImage) throws -> [Int] {
+      try screenColor(image, screen: frame, xOffset: frame.width / 2, y: frame.height * 0.37)
+    }
+    capture("pdf-whole", app: app)
+    let whole = try XCTUnwrap(app.screenshot().image.cgImage)
+    XCTAssertGreaterThan(try edge(whole), 200)
+    tap(zoom)
+    capture("pdf-tools", app: app, screen: true)
+    tap(app.buttons["Zoom In"])
+    XCTAssertTrue(hasValue("125% of page", in: zoom))
+    tap(zoom)
+    tap(app.buttons["Zoom Out"])
+    XCTAssertTrue(hasValue("Fit Page", in: zoom))
+    tap(zoom)
+    tap(app.buttons["Trim Margins"])
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom))
+    capture("pdf-trim", app: app)
+    let trimmed = try XCTUnwrap(app.screenshot().image.cgImage)
+    XCTAssertLessThan(try edge(trimmed), 170, "Trimming should expand the illustration toward the left edge")
+    XCTAssertGreaterThan(try paper(trimmed)[0], 200)
+    tap(zoom)
+    tap(app.buttons["PDF Colors"])
+    tap(app.buttons["pdf-theme-Night"])
+    let done = app.buttons["pdf-colors-done"]
+    XCTAssertTrue(done.isEnabled)
+    capture("pdf-color-panel", app: app)
+    tap(done)
+    XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+    capture("pdf-night", app: app)
+    let night = try XCTUnwrap(app.screenshot().image.cgImage)
+    tap(zoom)
+    tap(app.buttons["Back to page 1"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 4))
+    tap(app.navigationBars.buttons["Back"].firstMatch)
+    tap(app.buttons["book-read"])
+    XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom))
+    capture("pdf-night-reopen", app: app)
+    let reopened = try XCTUnwrap(app.screenshot().image.cgImage)
+    tap(zoom)
+    tap(app.buttons["PDF Colors"])
+    tap(app.buttons["pdf-theme-Original"])
+    tap(done)
+    XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+    XCTAssertGreaterThan(try paper(XCTUnwrap(app.screenshot().image.cgImage))[0], 200)
+    for image in [night, reopened] {
+      let dark = try paper(image)
+      XCTAssertLessThan(dark.max() ?? 255, 90, "The PDF itself should be dark")
+    }
+  }
+
   @MainActor func testOriginalPDFZoomFollowsBook() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)

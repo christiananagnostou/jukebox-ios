@@ -103,6 +103,7 @@ actor PDFPageIndex {
   private let url: URL
   private lazy var document = PDFDocument(url: url)
   private let thumbnails = NSCache<NSNumber, UIImage>()
+  private var contentBounds: [Int: CGRect] = [:]
   private let cache: ScanCache?
   private var scans: [Int: ScannedPage] = [:]
   private var restored = false
@@ -198,6 +199,17 @@ actor PDFPageIndex {
     if let scan = await cached(index, rotation: page.rotation),
       scan.readerPreferred, !scan.paragraphs.isEmpty { return .recognized(scan.content) }
     return .printed
+  }
+
+  func margins(at index: Int) -> CGRect {
+    if let result = contentBounds[index] { return result }
+    guard !Task.isCancelled, let page = document?.page(at: index),
+      let image = page.thumbnail(of: CGSize(width: 480, height: 640), for: .cropBox).cgImage
+    else { return .unitPage }
+    let rect = PDFMargins.content(in: image)
+    if contentBounds.count >= 128 { contentBounds.removeAll(keepingCapacity: true) }
+    contentBounds[index] = rect
+    return rect
   }
 
   func thumbnail(_ page: Int) -> CGImage? {

@@ -93,6 +93,7 @@ import XCTest
     let data = Data(#"{"pageCount":3,"marks":[1],"chapters":[]}"#.utf8)
     let old = try JSONDecoder().decode(BookGuide.self, from: data)
     XCTAssertNil(old.pdfZoom)
+    XCTAssertNil(old.pdfColors)
     XCTAssertEqual(old.marks, [1])
     XCTAssertEqual(PDFZoom.page.scale(fit: 0.5, width: 1.5, maximum: 4), 0.5)
     XCTAssertEqual(PDFZoom.width.scale(fit: 0.5, width: 1.5, maximum: 4), 1.5)
@@ -100,6 +101,37 @@ import XCTest
     XCTAssertEqual(PDFZoom.magnification(2).scale(fit: 1.25, width: 1.5, maximum: 4), 2.5)
     XCTAssertEqual(PDFZoom.magnification(20).scale(fit: 1, width: 2, maximum: 4), 4)
     XCTAssertEqual(PDFZoom.magnification(-1).scale(fit: 1, width: 2, maximum: 4), 1)
+  }
+
+  func testPDFMarginFitRetainsFoliosAndIgnoresBlankOrDarkPages() {
+    func detect(_ pixels: [UInt8]) -> CGRect {
+      pixels.withUnsafeBufferPointer { PDFMargins.content($0, width: 100, height: 120) }
+    }
+    var pixels = [UInt8](repeating: 238, count: 12_000)
+    XCTAssertEqual(detect(pixels), .unitPage)
+    XCTAssertEqual(detect([UInt8](repeating: 44, count: pixels.count)), .unitPage)
+    for y in 20..<95 {
+      for x in 16..<91 { pixels[y * 100 + x] = 50 }
+    }
+    pixels[114 * 100 + 50] = 73
+    let rect = detect(pixels)
+    XCTAssertEqual(rect.minX, 0.142, accuracy: 0.001)
+    XCTAssertEqual(rect.maxX, 0.928, accuracy: 0.001)
+    XCTAssertLessThan(rect.minY, 20.0 / 120)
+    XCTAssertGreaterThan(rect.maxY, 115.0 / 120)
+    XCTAssertGreaterThan(PDFZoom.trim.scale(fit: 1, width: 1 / rect.width, maximum: 8), 1.2)
+    pixels[0] = 0
+    XCTAssertEqual(detect(pixels).origin, .zero)
+  }
+
+  func testPDFColorContrastAndNightBrightness() {
+    for palette in [PDFColors.original, .parchment, .dusk, .night] {
+      XCTAssertGreaterThanOrEqual(palette.contrast, 4.5)
+    }
+    XCTAssertLessThan(PDFColors.night.luminance(PDFColors.night.paper), 0.02)
+    XCTAssertLessThan(PDFColors.night.channel(PDFColors.night.ink, 0),
+      PDFColors.night.channel(PDFColors.night.ink, 16))
+    XCTAssertEqual(PDFColors(paper: 0x443322, ink: 0x443322).contrast, 1)
   }
 
   func testGuideAndAppearanceSurviveRelaunchWithAccountAndLibraryIsolation() async throws {
@@ -111,6 +143,7 @@ import XCTest
     guide.update(count: 42, chapters: [.init(page: 2, title: "Chapter one")])
     guide.toggle(41)
     guide.pdfZoom = .width
+    guide.pdfColors = .night
     let preference = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
     try await storage.saveBookGuide(guide, for: book(), access: first)
     try await storage.saveReaderPreferences(preference, access: first)

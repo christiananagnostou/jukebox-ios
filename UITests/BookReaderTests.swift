@@ -1,6 +1,11 @@
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor private func tap(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), file: file, line: line)
+    button.tap()
+  }
+
   @MainActor func testSearchScannedPageOnDevice() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
@@ -9,18 +14,18 @@ extension JukeboxUITests {
     let book = app.buttons["media-item-coast"].firstMatch
     XCTAssertTrue(book.waitForExistence(timeout: 6))
     revealInBrowse(book, app: app)
-    tapControl(book)
-    tapControl(app.buttons["book-read"])
-    tapControl(app.buttons["book-pages"])
+    tap(book)
+    tap(app.buttons["book-read"])
+    tap(app.buttons["book-pages"])
     let field = app.searchFields.firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
     field.typeText("distant")
     let scan = app.buttons["book-scan-search"]
-    tapControl(scan)
+    tap(scan)
     let match = app.buttons["book-page-1"]
     XCTAssertTrue(match.waitForExistence(timeout: 20))
-    tapControl(match)
+    tap(match)
     let result = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'distant'")).firstMatch
     XCTAssertTrue(result.waitForExistence(timeout: 4))
     capture("reader-search-scan", app: app)
@@ -36,7 +41,7 @@ extension JukeboxUITests {
     XCTAssertTrue(pixels.contains { $0.allSatisfy { $0 > 190 } }, "Expected light fill")
     open.tap()
     XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "1 of 3", timeout: 5))
-    tapControl(app.buttons["book-pages"])
+    tap(app.buttons["book-pages"])
     field.tap()
     field.typeText("distant")
     XCTAssertTrue(app.buttons["book-page-2"].waitForNonExistence(timeout: 5))
@@ -48,10 +53,6 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     defer { app.terminate() }
-    func tap(_ button: XCUIElement) {
-      XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6))
-      button.tap()
-    }
     let position = app.staticTexts["book-position"]
     let read = app.buttons["book-read"]
     let appearance = app.buttons["book-appearance"]

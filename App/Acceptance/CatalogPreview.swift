@@ -430,7 +430,7 @@
                 store: store, parent: browser, artist: CatalogFixtures.artist(0),
                 canvas: canvas.frame(in: .global), open: { _, _, _ in }, page: .profile { _, _ in },
                 shellSheet: .constant(nil), isCurrent: { true }, search: { _, _, _ in })
-                .modifier(MusicNavigationChrome(glass: true))
+                .modifier(PageNavigation.scrolling)
             }
             .modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
           }.tint(AppColor.tint)
@@ -661,6 +661,13 @@
 
   #Preview("Books — refresh below category tabs") {
     CollectionPreview(section: .books, page: .library).preferredColorScheme(.dark)
+  }
+
+  #Preview("Books — Library header, large type and RTL") {
+    CollectionPreview(section: .books, page: .library)
+      .environment(\.layoutDirection, .rightToLeft)
+      .dynamicTypeSize(.accessibility1)
+      .preferredColorScheme(.light)
   }
 
   #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }

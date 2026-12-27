@@ -30,6 +30,7 @@ Use atomic design to decide where a change belongs. Trace a similar screen in an
 - Build from the smallest existing parts. Look in [DesignSystem](App/DesignSystem) for artwork, labels, actions, loading states, shelf headings and [Library controls](App/DesignSystem/LibraryControls.swift). A shared interaction should have one implementation, including accessibility, motion and hit testing.
 - Compose repeated arrangements into reusable views. For example, a detail header can place artwork, identity and actions while each feature supplies the content and behavior. Keep media-specific decisions such as page navigation, album playback and photo zoom in their features. Prefer a small view builder over a growing list of flags or a dependency on an unrelated feature store.
 - Keep feature-only views beside their screen in `App/Features`. Promote a pattern to `App/DesignSystem` when it has real consumers across features. Exercise representative callers together when changing a shared component.
+- Use [PageChrome](App/DesignSystem/PageChrome.swift) for pinned controls. Add `.pageBar(.top)` or `.pageBar(.bottom)` to the page and place Library choices in `LibraryControlRow`. A standalone scroll view uses `.pageScrollEdges()`. `BrowseScrollViewport` already provides it. For a mix of scrolling and fixed pages, `PagedViewport` keeps the document in place when the controls hide. Check both edges with the mini player and check that hiding the controls leaves no tint.
 
 ## Own state and resource lifetimes
 

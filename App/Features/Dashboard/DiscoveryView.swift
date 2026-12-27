@@ -200,7 +200,6 @@ struct DiscoveryView: View {
           .padding(.top, AppSpacing.compact)
           .padding(.bottom, insets.bottom + AppSpacing.section)
         }
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
         .onChange(of: feed.content.loaded, initial: true) { _, ready in
           guard ready, !positioned, case .music(let anchor) = page, anchor != .top else { return }
           positioned = true

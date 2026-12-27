@@ -88,12 +88,10 @@ struct DashboardView: View {
           }
         }
       }
-      .contentMargins(.top, insets.top)
-      .contentMargins(.bottom, insets.bottom)
+      .pageMargins(insets)
       .background(alignment: .top) {
         HomeArtworkWash(store: store, browser: browser, sections: sections).frame(height: 300)
       }
-      .scrollEdgeEffectStyle(.soft, for: .vertical)
       .modifier(HomeScrollRestoration(positions: positions, section: nil, isCurrent: current))
       .accessibilityIdentifier("home-scroll")
       .refreshable {

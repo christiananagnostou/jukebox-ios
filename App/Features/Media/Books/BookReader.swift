@@ -126,8 +126,6 @@ struct BookReader: View {
     }
     .background(AppColor.canvas)
     .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
-    .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-    .scrollEdgeEffectHidden(true, for: .vertical)
     .toolbarColorScheme(scheme, for: .navigationBar)
     .toolbarVisibility(.hidden, for: .tabBar)
     .task(id: attempt) { await open() }
@@ -141,7 +139,7 @@ struct BookReader: View {
       style.value.theme.paper
     } else if case .pdf = book { .white } else { AppColor.canvas }
     let hidden = quiet && !voiceOver
-    return ReaderViewport(hidden: hidden) { margins in
+    return PagedViewport(hidden: hidden) { margins in
       pageView(book, copy: copy, margins: margins)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
@@ -156,8 +154,6 @@ struct BookReader: View {
         }
     }
     .background { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
-    .statusBarHidden(hidden)
-    .toolbarVisibility(hidden ? .hidden : .visible, for: .navigationBar)
     .toolbar {
       if case .pdf = book {
         ToolbarItem(placement: .principal) {
@@ -231,8 +227,7 @@ struct BookReader: View {
             } else { nil }
             ReadingPage(title: title, content: content, preferences: style.value,
               interaction: leaf.interaction, toggleControls: toggleControls)
-              .contentMargins(.top, margins.top)
-              .contentMargins(.bottom, margins.bottom)
+              .pageMargins(margins)
           } else if let document = copy.original {
             PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
               .padding(margins)

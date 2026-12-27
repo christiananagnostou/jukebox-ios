@@ -4,7 +4,6 @@ struct LibraryBrowseControls<Utilities: View>: View {
   let browser: MusicBrowser
   let artist: Bool
   @ViewBuilder let utilities: Utilities
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
   private enum Choice: Hashable {
     case category(MusicCategory)
@@ -29,7 +28,7 @@ struct LibraryBrowseControls<Utilities: View>: View {
   }
 
   var body: some View {
-    HStack(spacing: AppSpacing.compact) {
+    LibraryControlRow {
       LibraryCategoryTabs(
         choices: choices, selection: selection, idPrefix: "music-category-", title: \.title
       ) { choice in
@@ -41,8 +40,6 @@ struct LibraryBrowseControls<Utilities: View>: View {
         .accessibilityIdentifier("music-category-tabs")
       LibraryControlGroup { utilities }
     }
-    .pagePadding().padding(.top, AppSpacing.detail)
-    .background(reduceTransparency ? AppColor.canvas : .clear)
     .accessibilityElement(children: .contain).accessibilityIdentifier("music-browse-controls")
   }
 }

@@ -454,8 +454,7 @@ extension JukeboxUITests {
     let clear = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6)
     try await enterText(clear + "246810", into: field, in: app, expecting: "246810")
     XCTAssertTrue(approve.isEnabled)
-    let success = app.descendants(matching: .any).matching(identifier: "quick-connect-approved")
-      .firstMatch
+    let success = app.staticTexts["quick-connect-approved"].firstMatch
     XCTAssertFalse(success.exists)
     approve.tap()
     XCTAssertTrue(success.waitForExistence(timeout: 5))

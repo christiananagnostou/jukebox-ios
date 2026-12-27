@@ -203,7 +203,7 @@ extension JukeboxUITests {
     try pull(playlist, in: app.scrollViews["playlist-collection"], name: "playlists")
     playlist.tap()
     let songs = app.descendants(matching: .any)["playlist-detail-songs"].firstMatch
-    try pull(app.buttons["playlist-actions"], in: songs, name: "playlist-detail")
+    try pull(app.staticTexts["playlist-heading"], in: songs, name: "playlist-detail")
   }
 
   @MainActor func testFavoriteAlbumAppearsFirstOnHomeAndCanBeRemovedThere() throws {

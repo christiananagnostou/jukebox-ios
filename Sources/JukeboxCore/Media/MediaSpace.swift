@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import Synchronization
 
-@MainActor private final class MediaRead {
+@MainActor final class MediaRead {
   private final class Request: Sendable {
     let work: Task<Void, Never>
     private let readers = Mutex(1)
@@ -117,8 +117,14 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         pending.removeAll { finished.contains($0.id) }
         pending = pending.filter { $0.bookProgress?.fraction != 1 } + pending.filter { $0.bookProgress?.fraction == 1 }
       }
-      query.ids = pending.prefix(query.limit).map(\.id)
-      if query.ids.isEmpty { return nil }
+      guard !pending.isEmpty else { return nil }
+      if library.section == .books, pending.count > query.limit {
+        query.bookTab = .reading
+        query.sort = .recent
+        query.selection = pending.map(\.id)
+      } else {
+        query.ids = pending.prefix(query.limit).map(\.id)
+      }
     case .wanted, .finished:
       guard library.section == .books else { return nil }
       query.ids = Array((self == .wanted ? lists.wanted : lists.finished).prefix(query.limit))
@@ -159,6 +165,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   let service: any MediaCatalogServing
   let access: CatalogSnapshotAccess?
   let bookDownloads: BookDownloads?
+  let readingFiles = ReadingFiles()
   private(set) var bookLists = BookLists()
   private(set) var bookDirectory: BookDirectory?
   private(set) var directoryFailed = false
@@ -528,7 +535,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     guard let query = homeQuery(shelf), let feed = shelves[shelf], feed.query == query else {
       return []
     }
-    var items = Array(feed.items.prefix(query.limit))
+    let paged = section == .books && (shelf == .local || shelf == .resume)
+    var items = paged ? feed.items : Array(feed.items.prefix(query.limit))
     if section == .photos { return items }
     if !query.ids.isEmpty {
       let indexed = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
@@ -591,6 +599,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
 extension MediaSpace {
   private func invalidateBooks() {
+    readingFiles.invalidate()
     directoryRequest.cancel()
     readingRequest.cancel()
     bookDirectory = nil

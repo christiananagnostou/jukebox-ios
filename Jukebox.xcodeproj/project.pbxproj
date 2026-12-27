@@ -18,11 +18,19 @@
 			remoteGlobalIDString = 34A04005BCAF206EEC990BD9;
 			remoteInfo = Jukebox;
 		};
+		3B1FF046CE0C4466A6C937EC = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702;
+			proxyType = 1;
+			remoteGlobalIDString = 34A04005BCAF206EEC990BD9;
+			remoteInfo = Jukebox;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		6ED8919CE20490A5E3AD8630 /* Resources/Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/Fixtures; sourceTree = "<group>"; };
 		93E46A602338E07A8524AEF6 /* JukeboxUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = JukeboxUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF7EFAA2E4864660AEC87C69 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = JukeboxAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A8792157CB4F27FB949C035F /* Jukebox.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Jukebox.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -57,9 +65,23 @@
 			path = UITests;
 			sourceTree = "<group>";
 		};
+		93F964E854F14956B3552162 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {};
+			explicitFolders = ();
+			path = AppTests;
+			sourceTree = "<group>";
+		};
 
 /* Begin PBXFrameworksBuildPhase section */
 		5571A8135AC78D6956901922 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		382804AF56B845EDB5D15781 = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -81,6 +103,7 @@
 			children = (
 				A8792157CB4F27FB949C035F /* Jukebox.app */,
 				93E46A602338E07A8524AEF6 /* JukeboxUITests.xctest */,
+				DF7EFAA2E4864660AEC87C69,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -91,6 +114,7 @@
 				0D04BFEB7D64B71C74FC925C,
 				ACA359780D4E10386FA1B5A7,
 				791C91B03E2E5042A74623CE,
+				93F964E854F14956B3552162,
 				6ED8919CE20490A5E3AD8630 /* Resources/Fixtures */,
 				0A3E27B8CA818264D75C8D81 /* Products */,
 			);
@@ -140,6 +164,26 @@
 			productReference = 93E46A602338E07A8524AEF6 /* JukeboxUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		55111E8F4C9F4CEBA3ACCEC6 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D2EB91D9647F44D390466770;
+			buildPhases = (
+				CAF7630038B64802A2DB6225,
+				382804AF56B845EDB5D15781,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				016260D7B14544A880AA73CF,
+			);
+			fileSystemSynchronizedGroups = (
+				93F964E854F14956B3552162,
+			);
+			name = JukeboxAppTests;
+			productName = JukeboxAppTests;
+			productReference = DF7EFAA2E4864660AEC87C69;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -164,6 +208,7 @@
 			targets = (
 				34A04005BCAF206EEC990BD9 /* Jukebox */,
 				4EA0BBFB4641B4E941FBF077 /* JukeboxUITests */,
+				55111E8F4C9F4CEBA3ACCEC6,
 			);
 		};
 /* End PBXProject section */
@@ -187,6 +232,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CAF7630038B64802A2DB6225 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		878A52FC5FF6A57D50B7B870 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -201,6 +253,11 @@
 			isa = PBXTargetDependency;
 			target = 34A04005BCAF206EEC990BD9 /* Jukebox */;
 			targetProxy = AA776CB3308834D900A2ECE0 /* PBXContainerItemProxy */;
+		};
+		016260D7B14544A880AA73CF = {
+			isa = PBXTargetDependency;
+			target = 34A04005BCAF206EEC990BD9;
+			targetProxy = 3B1FF046CE0C4466A6C937EC;
 		};
 /* End PBXTargetDependency section */
 
@@ -299,6 +356,24 @@
 			};
 			name = Debug;
 		};
+		076063548B984B008F60F905 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.jukebox.iosAppTests;
+				PRODUCT_NAME = JukeboxAppTests;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Jukebox.app/Jukebox";
+			};
+			name = Debug;
+		};
 		952548237D7F645F11D1E7B6 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -336,6 +411,24 @@
 			};
 			name = Release;
 		};
+		20FC8EDD7554438DA6A04EA7 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.jukebox.iosAppTests;
+				PRODUCT_NAME = JukeboxAppTests;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Jukebox.app/Jukebox";
+			};
+			name = Release;
+		};
 		E2D3A31BEAA1368FC62DA77A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -363,6 +456,15 @@
 			buildConfigurations = (
 				529836CB67897D5EB3992509 /* Debug */,
 				C47A50CDFED4402F09C67EE8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D2EB91D9647F44D390466770 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				076063548B984B008F60F905,
+				20FC8EDD7554438DA6A04EA7,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -10,6 +10,9 @@ import SwiftUI
   #Preview("For you — album pair and daily mix") {
     DiscoveryPreview()
   }
+  #Preview("For You — opened from Artist on Home") {
+    DiscoveryPreview(initialTopic: .artist).preferredColorScheme(.dark)
+  }
   #Preview("For you — large text and RTL") {
     DiscoveryPreview()
       .environment(\.dynamicTypeSize, .accessibility1)
@@ -35,6 +38,7 @@ import SwiftUI
     var paired = true
     var home = false
     var multipleLibraries = false
+    var initialTopic: DiscoveryTopic = .time
     @State private var seeded = false
     @State private var feed = DiscoveryFeed()
     @State private var store = PlayerStore(
@@ -88,6 +92,7 @@ import SwiftUI
             play, occurrence: UUID(), start: .new, in: library, access: access)
         }
         _ = try? await access.storage.listeningTime(access, adding: Self.sampleDays(125), now: .now)
+        feed.picks.topic = initialTopic
         seeded = true
       }
     }

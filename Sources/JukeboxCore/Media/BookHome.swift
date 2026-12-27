@@ -1,6 +1,6 @@
 struct BookHome: Equatable {
   struct Shelf: Identifiable, Equatable {
-    enum ID: String { case local = "also-reading", wanted, favorites, recordings, series, finished, newest }
+    enum ID: String { case wanted, favorites, recordings, series, finished, newest }
 
     let id: ID
     let title: String
@@ -8,66 +8,65 @@ struct BookHome: Equatable {
     let query: MediaQuery
   }
 
-  let book: LibraryMedia?
-  let audio: LibraryMedia?
+  let books: [LibraryMedia]
+  let audiobooks: [LibraryMedia]
   let shelves: [Shelf]
   enum Slot: Hashable { case reader, audio, shelves }
   private(set) var loading = Set<Slot>()
 
-  var isEmpty: Bool { loading.isEmpty && book == nil && audio == nil && shelves.isEmpty }
+  var isEmpty: Bool { loading.isEmpty && books.isEmpty && audiobooks.isEmpty && shelves.isEmpty }
 
   init(
     library: MediaLibrary, rows: [MediaShelf: [LibraryMedia]], lists: BookLists,
     pending: Set<MediaShelf> = []
   ) {
     let finished = Set(lists.finished)
+    var inProgress = finished
+    let reading = pending.contains(.local) ? [] : ((rows[.local] ?? []) + (rows[.resume] ?? [])).filter {
+      inProgress.insert($0.id).inserted
+    }
+    audiobooks = reading.filter { $0.kind == .audioBook }
+    var titles = reading.filter { $0.kind == .book }
     var waiting: Set<Slot> = []
-    func first(_ kind: LibraryMedia.Kind, in priority: [MediaShelf]) -> LibraryMedia? {
-      for source in priority {
+    if pending.contains(.local) {
+      waiting = [.reader, .audio]
+    } else {
+      if audiobooks.isEmpty, pending.contains(.resume) { waiting.insert(.audio) }
+      for source in [MediaShelf.wanted, .newest, .favorites] where titles.isEmpty {
         if pending.contains(source) {
-          waiting.insert(kind == .book ? .reader : .audio)
-          return nil
+          waiting.insert(.reader)
+          break
         }
-        if let item = rows[source]?.first(where: { $0.kind == kind && !finished.contains($0.id) }) {
-          return item
+        if let item = rows[source]?.first(where: { $0.kind == .book && !finished.contains($0.id) }) {
+          titles.append(item)
         }
       }
-      return nil
     }
-    let hero = first(.book, in: [.local, .wanted, .newest, .favorites])
-    let listening = first(.audioBook, in: [.local, .resume])
-    book = hero
-    audio = listening
+    books = titles
     if !pending.isEmpty {
       shelves = []
       loading = waiting.union([.shelves])
       return
-    }
-    var inProgress = Set<String>()
-    let reading = ((rows[.local] ?? []) + (rows[.resume] ?? [])).filter {
-      !finished.contains($0.id) && inProgress.insert($0.id).inserted
     }
     let saved = rows[.wanted] ?? []
     let latest = rows[.newest] ?? []
     let favorites = rows[.favorites] ?? []
     let recordings = rows[.recordings] ?? []
     var result: [Shelf] = []
-    var shown = Set([hero?.id, listening?.id].compactMap { $0 })
+    var shown = Set((books + audiobooks).map(\.id))
     func add(_ id: Shelf.ID, _ title: String, _ items: [LibraryMedia], _ query: MediaQuery) {
       guard !items.isEmpty else { return }
       result.append(Shelf(id: id, title: title, items: items, query: query))
       shown.formUnion(items.map(\.id))
     }
 
-    add(.local, "Also reading", reading.filter { !shown.contains($0.id) },
-      MediaQuery(library: library, bookTab: .reading))
     add(.wanted, BookTab.wanted.rawValue, saved.filter { !shown.contains($0.id) },
       MediaQuery(library: library, bookTab: .wanted))
     add(.favorites, "Favorites", favorites, MediaQuery(library: library, favorites: true))
     add(.recordings, BookTab.audio.rawValue, recordings.filter { !shown.contains($0.id) },
       MediaQuery(library: library, bookTab: .audio))
 
-    if let name = hero?.series, !name.isEmpty {
+    if let name = books.first?.series, !name.isEmpty {
       var seen = Set<String>()
       let candidates = (reading + saved) + (latest + favorites) + recordings
       let volumes = candidates
@@ -111,7 +110,24 @@ extension MediaSpace {
     guard !Task.isCancelled, let feed = shelves[request.shelf],
       feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query
     else { return }
-    await feed.prepare(request.query)
+    if feed.query == request.query, case .retryMore = feed.pageAction {
+      await feed.retry()
+    } else {
+      await feed.prepare(request.query)
+    }
+  }
+
+  func moreBookProgress(after item: LibraryMedia) async {
+    guard !Task.isCancelled, section == .books, let selected, item.libraryID == selected.id else { return }
+    let localEnd = shelfItems(.local).last { $0.kind == item.kind }
+    for shelf in [MediaShelf.local, .resume] {
+      guard let feed = shelves[shelf], feed.phase == .ready, feed.nextOffset != nil,
+        feed.query == homeQuery(shelf) else { continue }
+      let end = shelf == .local ? localEnd : shelfItems(.resume).last { $0.kind == item.kind } ?? localEnd
+      guard end?.id == item.id else { continue }
+      await feed.more()
+      return
+    }
   }
 
   func bookHome(in library: MediaLibrary) -> BookHome {
@@ -131,19 +147,24 @@ extension MediaSpace {
         pending.insert(request.shelf)
       }
     }
+    if shelves[.local]?.nextOffset != nil, let local = rows[.local] {
+      let kinds = Set(local.map(\.kind))
+      rows[.resume]?.removeAll { kinds.contains($0.kind) }
+    }
     return BookHome(library: library, rows: rows, lists: bookLists, pending: pending)
   }
 
   private func cachedBooks(for query: MediaQuery) -> [LibraryMedia]? {
-    guard !query.ids.isEmpty else { return nil }
-    var missing = Set(query.ids)
+    let ids = query.selection?.prefix(query.limit) ?? query.ids[...]
+    guard !ids.isEmpty else { return nil }
+    var missing = Set(ids)
     var found: [String: LibraryMedia] = [:]
     for shelf in homeShelves {
       guard let feed = shelves[shelf], feed.query?.library == query.library else { continue }
       for item in feed.items where item.libraryID == query.library.id && missing.remove(item.id) != nil {
         found[item.id] = item
       }
-      if missing.isEmpty { return query.ids.compactMap { found[$0] } }
+      if missing.isEmpty { return ids.compactMap { found[$0] } }
     }
     return nil
   }

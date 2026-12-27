@@ -54,32 +54,3 @@ struct BookGuide: Codable, Equatable, Sendable {
     if !marks.insert(page).inserted { marks.remove(page) }
   }
 }
-
-enum PDFReadingText {
-  static func reflow(_ raw: String?) -> String? {
-    guard let raw, raw.utf8.count <= 65_536, !raw.contains("\u{fffd}"),
-      raw.contains(where: \.isLetter)
-    else { return nil }
-    var text = ""
-    var paragraph = false
-    for row in raw.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-      let words = row.split(whereSeparator: \.isWhitespace)
-      guard !words.isEmpty else {
-        paragraph = true
-        continue
-      }
-      if !text.isEmpty {
-        if paragraph || row.first?.isWhitespace == true {
-          text += "\n\n"
-        } else if text.last == "\u{00ad}" {
-          text.removeLast()
-        } else if text.last != "-" {
-          text += " "
-        }
-      }
-      text += words.joined(separator: " ")
-      paragraph = false
-    }
-    return text
-  }
-}

@@ -14,15 +14,6 @@ import XCTest
     CatalogSnapshotAccess(storage: storage, account: account, lease: await storage.lease(account: account))
   }
 
-  func testTextPreservesParagraphsAndHyphensAndDeclinesUnusablePages() {
-    XCTAssertEqual(PDFReadingText.reflow("The  sea\nwall.\n\nA \t long-\nlived  sea\u{00ad}\nbird.\n  Wind."),
-      "The sea wall.\n\nA long-lived seabird.\n\nWind.")
-    XCTAssertEqual(PDFReadingText.reflow("潮水"), "潮水")
-    for value in [nil, "", "\n42", "bad\u{fffd} text", String(repeating: "a", count: 65_537)] {
-      XCTAssertNil(PDFReadingText.reflow(value))
-    }
-  }
-
   func testGuideKeepsValidUniqueDestinationsAndRevalidatesMarks() {
     var guide = BookGuide()
     guide.update(count: 10, chapters: [

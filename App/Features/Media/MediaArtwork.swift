@@ -59,8 +59,8 @@ private extension ArtworkCache.Key {
 
   private func remember(_ page: CGImage, for item: LibraryMedia) async {
     do {
-      try await MediaThumbnail(item: item, access: access).rememberFirstPage(page)
-      if !Task.isCancelled { _ = store(page, for: item.thumbnailKey.memoryKey) }
+      let thumbnail = try await MediaThumbnail(item: item, access: access).rememberFirstPage(page)
+      if !Task.isCancelled { _ = store(thumbnail, for: item.thumbnailKey.memoryKey) }
     } catch { return }
   }
 

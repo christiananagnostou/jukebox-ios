@@ -61,14 +61,26 @@ def directory(path):
         os.close(fd)
 
 
+def items(reply):
+    rows = reply["Items"]
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid Jellyfin items")
+    return rows
+
+
 def destination(auth, library, folder, config, get):
     if not auth.startswith("MediaBrowser ") or len(auth) > 4096:
         raise Refused(401)
     user = get(auth, "Users/Me")
+    if not isinstance(user, dict) or not isinstance(user.get("Policy", {}), dict):
+        raise ValueError("Invalid Jellyfin user")
     uid = user.get("Id")
     if not uid or uid not in config["users"] or user.get("Policy", {}).get("IsDisabled"):
         raise Refused(403)
-    views = get(auth, "UserViews", userId=uid, includeExternalContent="false")["Items"]
+    views = items(get(auth, "UserViews", userId=uid, includeExternalContent="false"))
+    if any(view.get("CollectionType") is not None and not isinstance(view["CollectionType"], str)
+           for view in views):
+        raise ValueError("Invalid Jellyfin view")
     roots = {view["Id"] for view in views
              if (view.get("CollectionType") or "").lower() in ("homevideos", "photos")}
     allowed = config["libraries"]
@@ -81,8 +93,8 @@ def destination(auth, library, folder, config, get):
         raise Refused(403)
     path = root
     if folder != library:
-        entries = get(auth, "Items", userId=uid, ids=folder, parentId=library, recursive="true",
-                      fields="Path", includeItemTypes="Folder,PhotoAlbum", limit=2)["Items"]
+        entries = items(get(auth, "Items", userId=uid, ids=folder, parentId=library, recursive="true",
+                      fields="Path", includeItemTypes="Folder,PhotoAlbum", limit=2))
         if len(entries) != 1 or entries[0]["Id"] != folder or entries[0]["Type"] not in ("Folder", "PhotoAlbum"):
             raise Refused(409)
         path = Path(entries[0].get("Path") or "")

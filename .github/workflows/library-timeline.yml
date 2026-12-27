@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       check:
-        description: 'Suite or fixture test name (empty runs all four groups)'
+        description: 'Space-separated suites or fixture names on one Mac (empty runs the full matrix)'
         type: string
         required: false
 
@@ -43,10 +43,13 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Check Swift syntax before requesting simulators
+        run: python3 -B -m tools.verify --syntax-only
       - id: plan
         run: python3 -B -m tools.ui_ci
 
   simulator:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     needs: plan
     strategy:
       fail-fast: false
@@ -65,5 +68,6 @@ jobs:
           if [[ "$SUITE" == build ]]; then
             python3 -B -m tools.ui_test --build-only --derived-data "$RUNNER_TEMP/Jukebox"
           else
-            python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --derived-data "$RUNNER_TEMP/Jukebox"
+            read -r -a checks <<< "$SUITE"
+            python3 -B -m tools.ui_test "${checks[@]}" --prepare-ci-simulator --derived-data "$RUNNER_TEMP/Jukebox"
           fi

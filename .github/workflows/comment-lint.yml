@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: false
       - name: Check source membership and test repository tools
         run: |
@@ -27,9 +27,11 @@ jobs:
           python3 -B -m unittest tools.lint.test_swift_comments
       - name: Check new comments
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.before }}
         run: |
-          if [[ "$BASE_SHA" =~ ^0+$ || -z "$BASE_SHA" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            BASE_SHA=$(git rev-parse --verify "$GITHUB_SHA^1")
+          elif [[ "$BASE_SHA" =~ ^0+$ || -z "$BASE_SHA" ]]; then
             BASE_SHA=$(git rev-list --max-parents=0 "$GITHUB_SHA")
           fi
           python3 -B -m tools.comments --base "$BASE_SHA"

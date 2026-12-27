@@ -2,24 +2,22 @@ import PDFKit
 import UIKit
 
 @MainActor final class ReadingCopy {
-  let url: URL
-  let temporary: Bool
+  private let file: ReadingFile
+  var url: URL { file.url }
+  var temporary: Bool { file.temporary }
   lazy var original = url.pathExtension.lowercased() == "pdf" ? PDFDocument(url: url) : nil
 
-  private init(_ url: URL, temporary: Bool) {
-    self.url = url
-    self.temporary = temporary
-  }
+  private init(_ file: ReadingFile) { self.file = file }
 
   static func open(_ item: LibraryMedia, in space: MediaSpace) async throws -> ReadingCopy {
     if let url = try await space.bookDownloads?.file(for: item) {
-      return ReadingCopy(url, temporary: false)
+      return ReadingCopy(ReadingFile(url, temporary: false))
     }
-    try Task.checkCancellation()
-    return try await ReadingCopy(space.service.document(item), temporary: true)
+    let file = try await space.readingFiles.open(item) { [service = space.service] in
+      try await service.document(item)
+    }
+    return ReadingCopy(file)
   }
-
-  deinit { if temporary { try? FileManager.default.removeItem(at: url) } }
 }
 
 enum BookPublication: Sendable {
@@ -73,6 +71,14 @@ enum BookPublication: Sendable {
     }
   }
 
+  func readingPage(_ index: Int) async -> ReaderPageContent? {
+    switch self {
+    case .pdf(let pdf): await pdf.content(at: index)
+    case .epub(let book): await book.content(at: index)
+    case .comic: nil
+    }
+  }
+
   func thumbnail(_ page: Int) async -> CGImage? {
     switch self {
     case .pdf(let index): await index.thumbnail(page)
@@ -114,9 +120,9 @@ actor PDFPageIndex {
     return (document.pageCount, chapters)
   }
 
-  func text(_ page: Int) -> String? {
-    guard !Task.isCancelled else { return nil }
-    return PDFReadingText.reflow(document?.page(at: page)?.string)
+  func content(at index: Int) -> ReaderPageContent? {
+    guard !Task.isCancelled, let page = document?.page(at: index) else { return nil }
+    return ReaderPageContent(page)
   }
 
   func thumbnail(_ page: Int) -> CGImage? {

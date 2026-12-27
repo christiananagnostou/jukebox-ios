@@ -357,6 +357,13 @@ final class JukeboxUITests: XCTestCase {
     return app
   }
 
+  @MainActor func swipeFeaturedCardLeft(_ app: XCUIApplication, frame: CGRect) {
+    let line = frame.midY / app.frame.height
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: line))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: line))
+    start.press(forDuration: 0.08, thenDragTo: end)
+  }
+
   @MainActor func dragBrowsePage(_ app: XCUIApplication, points: CGFloat) {
     let start = app.coordinate(
       withNormalizedOffset: CGVector(dx: 0.48, dy: points < 0 ? 0.71 : 0.34))

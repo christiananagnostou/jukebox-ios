@@ -300,6 +300,8 @@ extension StoreTests {
     let first = AVPlayerItem(url: url)
     let next = AVPlayerItem(url: url)
     let obsolete = AVPlayerItem(url: url)
+    first.forwardPlaybackEndTime = CMTime(value: 6, timescale: 10)
+    next.forwardPlaybackEndTime = CMTime(value: 4, timescale: 10)
     let player = AVQueuePlayer(items: [first, next, obsolete])
     player.isMuted = true
     defer {

@@ -1,4 +1,5 @@
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -7,6 +8,11 @@ from tools.core import CLOCK_TESTS, batches, core_bundle, main, select, verify
 
 
 class CoreRunnerTests(unittest.TestCase):
+    def setUp(self):
+        slot = patch("tools.core.native_slot")
+        self.slot = slot.start()
+        self.addCleanup(slot.stop)
+
     one = "JukeboxCoreTests.ModelTests/testOne"
     clock = "JukeboxCoreTests.StoreTests/testNativeQueueEditKeepsThePlayingAndNextItemsThroughNaturalHandoff"
 
@@ -21,8 +27,15 @@ class CoreRunnerTests(unittest.TestCase):
         with patch("sys.argv", ["core", "--jobs", "1"]), patch("builtins.print"), \
                 patch("tools.core.core_bundle"), patch("tools.core.ThreadPoolExecutor") as workers, \
                 patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            order = []
+            self.slot.return_value.__enter__.side_effect = lambda: order.append("enter")
+            self.slot.return_value.__exit__.side_effect = lambda *_: order.append("exit")
+            build.side_effect = lambda *_args, **_kwargs: order.append("build") or build.return_value
+            workers.return_value.__exit__.side_effect = lambda *_: order.append("finished")
             main()
+            self.assertEqual(order, ["enter", "build", "finished", "exit"])
             command = build.call_args.args[0]
+            self.slot.assert_called_once_with()
             self.assertEqual(command[command.index("--jobs") + 1], "1")
             workers.assert_called_once_with(max_workers=1)
             self.assertEqual(workers.return_value.__enter__.return_value.submit.call_count, 2)
@@ -35,6 +48,35 @@ class CoreRunnerTests(unittest.TestCase):
                     patch("subprocess.check_output", return_value="\n".join(names)):
                 main()
                 self.assertCountEqual(expected, [name for job in execute.call_args_list for name in job.args[2]])
+
+    def test_repeat_builds_once_and_runs_every_selected_batch_each_time(self):
+        with patch("sys.argv", ["core", "--jobs", "1", "--repeat", "3"]), patch("builtins.print"), \
+                patch("tools.core.core_bundle"), patch("tools.core.run") as run, \
+                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            main()
+            build.assert_called_once()
+            self.assertEqual([job.args[2] for job in run.call_args_list], [[self.one], [self.clock]] * 3)
+
+    def test_missing_pass_in_second_xctest_process_stops_before_third(self):
+        passed = "Test Case '-[JukeboxCoreTests.ModelTests testOne]' passed (0.010 seconds).\n"
+        results = [CompletedProcess([], 0, stdout=output) for output in (passed, "")]
+        with patch("sys.argv", ["core", "ModelTests", "--repeat", "3"]), patch("builtins.print"), \
+                patch("tools.core.core_bundle", return_value=Path("suite.xctest")), \
+                patch("subprocess.run", side_effect=results) as execute, \
+                patch("subprocess.check_output", return_value=f"{self.one}\n{self.clock}") as build:
+            with self.assertRaisesRegex(ValueError, "Missing"):
+                main()
+            build.assert_called_once()
+            self.assertEqual(execute.call_count, 2)
+            for call in execute.call_args_list:
+                self.assertEqual(call.args[0], ["xcrun", "xctest", "-XCTest", self.one, "suite.xctest"])
+
+    def test_invalid_repeat_stops_before_discovery(self):
+        for count in ("0", "-1"):
+            with patch("sys.argv", ["core", "--repeat", count]), patch("sys.stderr"), \
+                    patch("subprocess.check_output") as build, self.assertRaises(SystemExit):
+                main()
+            build.assert_not_called()
 
     def test_quick_cannot_silently_drop_an_explicit_test(self):
         with patch("sys.argv", ["core", "--quick", "StoreTests"]), patch("sys.stderr"), \

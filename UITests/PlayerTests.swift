@@ -487,9 +487,9 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = launchFixture("--large-text", "--appearance-dark", transportArgument)
     let open = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(open.waitForExistence(timeout: 8))
+    XCTAssertTrue(open.appears(within: 8))
     open.tap()
-    XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Play First light"].appears(within: 5))
     app.buttons["Play album"].tap()
     let mini = app.buttons["mini-toggle"]
     XCTAssertTrue(mini.wait(for: \.label, toEqual: "Pause", timeout: 8))
@@ -508,7 +508,7 @@ extension JukeboxUITests {
     capture("mini-dark-large-text", app: app)
     app.buttons["Open now playing"].tap()
     let title = app.buttons["player-open-album"]
-    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    XCTAssertTrue(title.appears(within: 5))
     XCTAssertEqual(title.label, "Open album for First light")
     XCTAssertGreaterThanOrEqual(title.frame.height, 44)
     XCTAssertLessThanOrEqual(title.frame.maxX, app.frame.maxX)
@@ -561,12 +561,16 @@ extension JukeboxUITests {
     let end = start.withOffset(CGVector(dx: 0, dy: min(24, bar.frame.height / 2)))
     start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
     let settled = NSPredicate { _, _ in
-      stage.exists && abs(stage.frame.minY - before.minY) <= 2
-        && abs(stage.frame.height - before.height) <= 2
+      MainActor.assumeIsolated {
+        guard let frame = try? stage.snapshot().frame, !frame.isEmpty else { return false }
+        return abs(frame.minY - before.minY) <= 2 && abs(frame.height - before.height) <= 2
+      }
     }
-    XCTAssertEqual(
-      XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 3),
-      .completed, "An interrupted downward drag returns to the same resting sheet")
+    if !settled.evaluate(with: nil) {
+      XCTAssertEqual(
+        XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 3),
+        .completed, "An interrupted downward drag returns to the same resting sheet")
+    }
     XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 3))
     print("PLAYER_SHEET_AFTER app=\(app.frame) stage=\(stage.frame)")
     XCTAssertTrue(app.scrollViews["player-scroll"].exists)

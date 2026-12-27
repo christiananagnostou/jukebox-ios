@@ -2,6 +2,26 @@
 
 Start visual changes with a named SwiftUI preview of the screen state you want to improve. A contributor should be able to see the same problem again without an account or a remembered sequence of taps.
 
+## Validate locally first
+
+For multiple changes, follow the [shared development and release workflow](CONTRIBUTING.md). Assign one integration owner per batch, combine trusted commits with `tools.local_batch`, and run the union of focused checks once on the candidate. Share the ordered commit IDs and tree ID when dividing work across Macs.
+
+1. Use a separate worktree per agent. Keep experiments and fixups local. Check the affected behavior with the smallest relevant test. Run `python3 -B -m tools.verify` while editing for quick cross-project checks. No GitHub request is needed.
+2. Commit related edits together. Run `python3 -B -m tools.verify --ready` on the clean commit. Add `--core BookGuideTests` for a matching Core test or `--ui testListeningDashboard --simulator UUID` for a focused journey on your own simulator. Use the actual tests for your change. The [local validation guide](tools/local-validation.md) covers shared Mac use, failures and which checks belong on GitHub.
+3. Publish one tested revision when ready. Record the commit and checks in the PR. Use GitHub for independent integration, platform coverage and required checks. Reuse the current run and avoid a second manual matrix. Confirm the current head and every expected result before an authorized merge. A local pass or skipped job cannot authorize a merge.
+
+## Before pushing
+
+Keep a PR in draft while you expect more pushes. Drafts run Linux checks and defer Macs. Mark it ready when the change is complete, then verify the new native results for that revision. A skipped draft job provides no merge evidence.
+
+Run `python3 -B -m tools.ci_plan` to estimate the Mac jobs for a ready PR. It uses your local `origin/main`, includes uncommitted and new nonignored files, and makes no network calls. Use `--draft` to check a draft. Inspect unexpected shared changes and keep unrelated edits separate. Run focused checks before pushing related fixes together. Reuse the current head’s CI run while it is pending. A local plan does not establish that a test passed.
+
+## Watch pull request checks
+
+Once the expected jobs appear on the current head, start one `gh pr checks NUMBER --watch --fail-fast --interval 30`. Keep the process handle and work on independent tasks while it polls. Inspect the first failure promptly. Other jobs may still be running.
+
+After a push, rerun or draft change, check which jobs apply again. Before merging, compare `gh pr view NUMBER --json headRefOid` with the tested commit and `gh pr checks NUMBER` with the expected job list. A missing or pending job leaves verification open.
+
 ## Compose shared UI
 
 Use atomic design to decide where a change belongs. Trace a similar screen in another collection before adding a component.
@@ -27,14 +47,10 @@ Keep one owner for a query, selection or navigation path. Check the existing bro
 4. Exercise the variants that affect the change. For a content reveal, compare the bounds of the same artwork, labels and row in the cold and populated states. Check a warm return, Reduce Motion, and a narrow or large-text layout. Compare the real Play hit target when its visible symbol gets smaller. If a preview draws example chrome or content, label it as a design study.
 5. Rebuild and relaunch for type or initializer changes, stored state, launch logic, assets, or persistence. Use the normal app and the relevant UI or device checks for navigation restoration, keyboard and audio routes, physical scroll performance, and release verification. A queue restoration check starts in a fresh process.
 
+On a shared Mac, use `python3 -B -m tools.ui_test` and `python3 -B -m tools.core` with `--jobs 1` for local checks. They share a native job slot across worktrees. For a direct command, prefix `xcodebuild` with `python3 -B -m tools.native_slot`. Coordinate any separate simulator sessions with other agents. Shut down only a simulator you created when you finish.
+
 ## Keep what you learn
 
 In a UI pull request, name the fixture, the before-and-after observation, and the check that established it. When a finding applies to another screen, update the shared preview or add a regression assertion near its owner. For example, playlist skeletons can use the same row insets and cover slot as a real track, with a cold and populated capture proving the alignment. Check the trailing duration too. In the playlist study, the covers stayed in place while a leading-aligned duration moved as its text appeared. Giving the placeholder and time the same trailing alignment fixed that shift. Keep personal screenshots, media and account details out of fixtures.
 
 Use Xcode Previews by default. If restoring an interactive position still dominates editing time, evaluate a simulator-only reload tool separately. Compare time from save to the visible edit across repeated changes, and count missed renders and lost positions before adopting it. [Working with the Xcode canvas](https://developer.apple.com/documentation/xcode/interacting-with-previews-in-the-canvas)
-
-## Watch pull request checks
-
-When waiting on hosted checks, confirm that the expected workflows have started for the current head. Run one `gh pr checks NUMBER --watch --fail-fast --interval 30` and keep its process handle while doing independent work. The CLI polls GitHub. Reuse that process across waits to avoid repeated sleeps, job listings and duplicate watchers.
-
-A failure can return while other jobs are still running. Inspect the failing job first. Before reporting a clean result, recheck the head and the full selection with `gh pr view NUMBER --json headRefOid` and `gh pr checks NUMBER`. A push, rerun or change in draft status can replace the checks. Missing or pending jobs leave verification open.

@@ -22,6 +22,13 @@ enum MediaMode: Hashable, Sendable {
     case .collection(let section): section.rawValue
     }
   }
+
+  var symbol: String {
+    switch self {
+    case .music: "music.note"
+    case .collection(let section): section.symbol
+    }
+  }
 }
 
 enum MediaTab: Hashable, Sendable {

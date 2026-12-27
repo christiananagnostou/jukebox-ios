@@ -217,9 +217,8 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
-    XCTAssertTrue(heading.waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["home-heading-favorites"].waitForExistence(timeout: 3))
-    XCTAssertTrue(heading.isHittable)
+    revealInBrowse(heading, app: app)
     XCTAssertFalse(app.staticTexts["Recently added"].exists)
     capture("home-live-root", app: app)
     openSearch(app)
@@ -278,7 +277,11 @@ extension JukeboxUITests {
     ).firstMatch
     XCTAssertTrue(categoryStrip.waitForExistence(timeout: 3))
     let largeSongs = app.buttons["music-category-Songs"]
-    if !largeSongs.isHittable { categoryStrip.swipeLeft() }
+    for _ in 0..<3 where !largeSongs.isHittable {
+      let start = categoryStrip.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+      let end = categoryStrip.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+      start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
     XCTAssertTrue(largeSongs.isHittable)
     XCTAssertGreaterThanOrEqual(largeSongs.frame.height, 44)
     largeSongs.tap()

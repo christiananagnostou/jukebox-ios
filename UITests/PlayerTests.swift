@@ -433,10 +433,14 @@ extension JukeboxUITests {
   }
   @MainActor func testExplicitTransportCaptureAndRootRetirement() throws {
     let app = launchFixture()
-    openAccountAction("Connection details", in: app)
+    func openCapture() {
+      openAccountAction("Connection details", in: app)
+      app.swipeUp()
+      XCTAssertTrue(app.buttons["transport-clear"].wait(for: \.isHittable, toEqual: true, timeout: 4))
+      XCTAssertEqual(app.staticTexts["transport-state"].label, "State: idle")
+    }
+    openCapture()
     let start = app.buttons["transport-start"]
-    XCTAssertTrue(start.waitForExistence(timeout: 4))
-    XCTAssertEqual(app.staticTexts["transport-state"].label, "State: idle")
     start.tap()
     XCTAssertEqual(app.staticTexts["transport-state"].label, "State: recording")
     app.buttons["transport-copy"].tap()
@@ -445,8 +449,7 @@ extension JukeboxUITests {
     closeSettings(in: app)
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
-    openAccountAction("Connection details", in: app)
-    XCTAssertEqual(app.staticTexts["transport-state"].label, "State: idle")
+    openCapture()
     start.tap()
     app.buttons["transport-clear"].tap()
     XCTAssertEqual(app.staticTexts["transport-state"].label, "State: idle")

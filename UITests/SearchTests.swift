@@ -717,9 +717,9 @@ extension JukeboxUITests {
     XCTAssertTrue(field.waitForExistence(timeout: 3))
     XCTAssertTrue(app.staticTexts["Search your music"].exists)
     XCTAssertFalse(app.buttons["Close search"].exists)
-    app.buttons["search-filter-Songs"].tap()
     field.tap()
     field.typeText("Marchand\n")
+    tapControl(app.buttons["search-filter-Songs"])
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(app.buttons["Play First light"].firstMatch.waitForExistence(timeout: 5))
     let collection = app.scrollViews["music-collection"]

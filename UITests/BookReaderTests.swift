@@ -26,13 +26,14 @@ extension JukeboxUITests {
     XCTAssertTrue(position.waitForExistence(timeout: 8))
     XCTAssertFalse(appearance.exists)
     let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let barCenters = [back.frame.midY, position.frame.midY]
     capture("original-controls", app: app)
     let shaded = try XCTUnwrap(app.screenshot().image.cgImage)
     center.tap()
     XCTAssertTrue(position.waitForNonExistence(timeout: 4))
     capture("original-quiet", app: app)
     let quiet = try XCTUnwrap(app.screenshot().image.cgImage)
-    for y in [app.frame.minY + 32, app.frame.maxY - 42] {
+    for y in barCenters {
       let visible = try screenColor(shaded, screen: app.frame, xOffset: app.frame.width * 0.22, y: y)
       XCTAssertTrue(visible.allSatisfy { $0 < 170 }, "Both bars must contrast with the white PDF")
       let edge = try screenColor(quiet, screen: app.frame, xOffset: app.frame.width * 0.22, y: y)

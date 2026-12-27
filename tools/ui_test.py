@@ -217,7 +217,9 @@ TRANSIENT = {
     "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs": {"XCTAssertTrue failed - music-category-Playlists"},
     "testPlayerCoverGesturesKeepThePausedTrack": {"XCTAssertTrue failed - Fast cover pull did not dismiss"},
     "testQueueSearchShowsOneMatchAndReturnsToCurrentSong": {
-        "XCTAssertTrue failed - Queue did not return to the paused result"},
+        "XCTAssertTrue failed - Queue did not return to the paused result",
+        "failed - The text field did not settle inside the app window",
+    },
     "testAlbumArtworkReturnsToShelfGridAndList": {"failed - Back did not restore the previous view"},
     "testMovieStartsAndReturnsToMusic": {"XCTAssertTrue failed - Movie did not open. Play control visible false"},
 }

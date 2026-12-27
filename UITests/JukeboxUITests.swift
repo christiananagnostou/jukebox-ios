@@ -193,16 +193,16 @@ final class JukeboxUITests: XCTestCase {
     _ field: XCUIElement, in app: XCUIApplication
   ) async throws -> CGRect {
     let window = app.frame
+    var previousFrame = (try? field.snapshot().frame) ?? .null
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: .seconds(8))
-    var previousFrame = CGRect.null
     repeat {
+      try await Task.sleep(for: .milliseconds(100))
       let frame = (try? field.snapshot().frame) ?? .null
       if !frame.isEmpty, window.contains(frame), frame == previousFrame, field.isHittable {
         return frame
       }
       previousFrame = frame
-      try await Task.sleep(for: .milliseconds(100))
     } while clock.now < deadline
     XCTFail("The text field did not settle inside the app window")
     throw URLError(.timedOut)

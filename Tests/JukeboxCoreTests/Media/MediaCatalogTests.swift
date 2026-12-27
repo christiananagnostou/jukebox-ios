@@ -751,6 +751,41 @@ import XCTest
     XCTAssertFalse(space.indexFailed)
   }
 
+  func testOverlappingPreparesShareOnlyTheCurrentRead() async throws {
+    let http = ScriptedHTTP([(200, page(["a"])), (200, page(["b"])), (200, page(["c"]))])
+    let feed = MediaBrowser(section: .movies, service: try client(http))
+    let library = MediaLibrary(id: "films", title: "Films", section: .movies)
+    let query = MediaQuery(library: library)
+    feed.connect(library)
+    let first = await hold("Items", on: http) { await feed.prepare(query) }
+    Task { @MainActor in await http.release() }
+    await feed.prepare(query)
+    await first.value
+    let reads = await http.requests.count
+    XCTAssertEqual(reads, 1)
+    XCTAssertEqual(feed.items.map(\.id), ["a"])
+    let stale = await hold("Items", on: http) { await feed.reload(query) }
+    feed.markForRefresh()
+    await feed.prepare(query)
+    await http.release()
+    await stale.value
+    XCTAssertEqual(feed.items.map(\.id), ["c"])
+  }
+
+  func testCancelledFirstPageCanBeRequestedAgainBeforeItsResponseArrives() async throws {
+    let http = ScriptedHTTP([(200, page(["stale"])), (200, page(["current"]))])
+    let feed = MediaBrowser(section: .movies, service: try client(http))
+    let library = MediaLibrary(id: "films", title: "Films", section: .movies)
+    let query = MediaQuery(library: library)
+    feed.connect(library)
+    let first = await hold("Items", on: http) { await feed.prepare(query) }
+    first.cancel()
+    await feed.prepare(query)
+    await http.release()
+    await first.value
+    XCTAssertEqual(feed.items.map(\.id), ["current"])
+  }
+
   func testFavoriteChangesOnlyAfterServerAcceptanceAndNeverForAnotherLibrary() async throws {
     let http = ScriptedHTTP([
       (200, views), (200, page(["a"])),
@@ -1284,6 +1319,52 @@ import XCTest
     XCTAssertFalse(space.has(.played, on: title))
   }
 
+  func testReadingReconcilesAClearWhileTheSecondRemotePageIsPending() async throws {
+    func page(_ id: String) -> [String: Any] {
+      ["Items": [["Id": id, "Type": "AudioBook", "Name": id]], "TotalRecordCount": 2]
+    }
+    let http = ScriptedHTTP([(200, views), (200, page("first")), (200, page("second"))])
+    let space = MediaSpace(section: .books, service: try client(http))
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    space.configure(MediaQuery(library: root, bookTab: .reading), on: .library)
+    await http.holdNext("Items", at: 1)
+    let reading = Task { await space.loadReading() }
+    try await waitForCatalogHold(attempts: 500) { await http.waiting }
+    let first = LibraryMedia(id: "first", title: "First", kind: .audioBook, libraryID: root.id)
+    await space.clearBookProgress(first)
+    await http.release()
+    await reading.value
+    XCTAssertFalse(space.readingFailed)
+    XCTAssertEqual(space.request(for: .library)?.selection, ["second"])
+    space.setLocalPosition(40, for: first)
+    XCTAssertEqual(space.request(for: .library)?.selection, ["first", "second"])
+  }
+
+  func testRestoringLocalClearsAfterRemoteReadingKeepsOnlyNewerServerProgress() async throws {
+    func entry(_ id: String, _ date: String) -> [String: Any] {
+      ["Id": id, "Type": "AudioBook", "Name": id,
+        "UserData": ["PlaybackPositionTicks": 95_000_000, "LastPlayedDate": date]]
+    }
+    let items = [entry("old", "2019-12-01T00:00:00Z"), entry("new", "2099-12-01T00:00:00Z")]
+    let http = ScriptedHTTP([(200, views), (200, ["Items": items, "TotalRecordCount": 2])])
+    let store = LibraryStorage()
+    let owner = await access(store)
+    let space = MediaSpace(section: .books, service: try client(http), access: owner)
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    space.configure(MediaQuery(library: root, bookTab: .reading), on: .library)
+    for id in ["old", "new"] {
+      try await store.saveMediaPosition(0, item: id, library: root.id, audiobook: true, access: owner)
+    }
+    await space.loadReading()
+    XCTAssertEqual(space.request(for: .library)?.selection, ["old", "new"])
+    await space.loadPlaces(owner, sync: false)
+    XCTAssertEqual(space.request(for: .library)?.selection, ["new"])
+    let count = await http.requests.count
+    XCTAssertEqual(count, 2)
+  }
+
   func testCatalogContainsNoLocalLaunchURLsAndIsRemovedWithItsAccount() async throws {
     let entry = GameCatalog.Entry(
       title: "Cloud Relay", system: "Console", format: "iso", bytes: 1024)
@@ -1511,17 +1592,288 @@ extension MediaCatalogTests {
     XCTAssertEqual(calls.count, 3)
     let fields = calls.last?.url?.absoluteString ?? ""
     XCTAssertTrue(fields.contains("People"))
+    XCTAssertTrue(fields.contains("EnableImages=false"))
     XCTAssertFalse(fields.contains("Chapters"))
     XCTAssertFalse(fields.contains("Overview"))
   }
 }
 
 extension MediaCatalogTests {
+  func testBookDirectoryAcceptsBothContainerLocationsInASingleCreditRequest() async throws {
+    let items: [[String: Any]] = [
+      ["Id": "paper", "Type": "Book", "Name": "Paper", "Container": "PDF"],
+      ["Id": "ink", "Type": "Book", "Name": "Ink", "MediaSources": [["Container": "EPUB"]]],
+      ["Id": "voice", "Type": "AudioBook", "Name": "Voice", "Container": "mp3"],
+    ]
+    let http = ScriptedHTTP([(200, ["Items": items, "TotalRecordCount": 3])])
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let directory = try await BookDirectory.load(library, from: client(http))
+    XCTAssertEqual(directory.formats, [.pdf: ["paper"], .epub: ["ink"]])
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 1)
+    let fields = query(try XCTUnwrap(requests.first))
+    XCTAssertEqual(fields["Fields"], "People,Tags")
+    XCTAssertEqual(fields["EnableImages"], "false")
+  }
+
+  func testBookProgressScansSkipDisplayMetadataButKeepScopeAndUserData() async throws {
+    let response: [String: Any] = ["Items": [], "TotalRecordCount": 0]
+    let http = ScriptedHTTP([(200, views), (200, response), (200, response)])
+    let space = MediaSpace(section: .books, service: try client(http))
+    await space.open()
+    await space.loadReading()
+    await space.loadFinished()
+    let reads = await http.requests.dropFirst()
+    XCTAssertEqual(reads.count, 2)
+    for read in reads {
+      let params = query(read)
+      XCTAssertEqual(params["ParentId"], "shelf")
+      XCTAssertEqual(params["UserId"], "listener")
+      XCTAssertEqual(params["EnableUserData"], "true")
+      XCTAssertEqual(params["EnableImages"], "false")
+      XCTAssertNil(params["Fields"])
+    }
+  }
+
+  func testNonAdvancingResumeResultsStopAndRetryFromTheFirstPage() async throws {
+    func result(_ id: String, total: Int) -> [String: Any] {
+      ["Items": [["Type": "AudioBook", "Name": id, "Id": id]], "TotalRecordCount": total]
+    }
+    let repeated = result("same", total: 10)
+    let http = ScriptedHTTP([(200, views), (200, repeated), (200, repeated), (200, result("fresh", total: 1))])
+    let space = MediaSpace(section: .books, service: try client(http))
+    await space.open()
+    await space.loadReading()
+    XCTAssertTrue(space.readingFailed)
+    let calls = await http.requests.count
+    XCTAssertEqual(calls, 3)
+    await space.loadReading()
+    XCTAssertFalse(space.readingFailed)
+    let root = try XCTUnwrap(space.selected)
+    space.configure(MediaQuery(library: root, bookTab: .reading), on: .library)
+    XCTAssertEqual(space.request(for: .library)?.selection, ["fresh"])
+  }
+
+  func testPositionsAreScopedAndNewestFirstEvenAfterRepeatedPageChanges() async throws {
+    let space = MediaSpace(section: .books, service: try client(ScriptedHTTP([(200, views)])))
+    await space.open()
+    let library = try XCTUnwrap(space.selected)
+    let items = (1...70).map { LibraryMedia(id: "b\($0)", title: "A", kind: .book, libraryID: library.id) }
+    for item in items { space.setLocalPosition(5, for: item) }
+    let first = items[0]
+    space.setLocalPosition(6, for: first)
+    space.setLocalPosition(7, for: first)
+    XCTAssertEqual(space.places.map(\.id), [first.id] + items.dropFirst().reversed().map(\.id))
+    XCTAssertEqual(space.localPlace(for: first)?.position, 7)
+    for item in items.dropFirst() { XCTAssertEqual(space.localPlace(for: item)?.position, 5) }
+    var elsewhere = first
+    elsewhere.libraryID = "other"
+    XCTAssertNil(space.localPlace(for: elsewhere))
+    space.setLocalPosition(0, for: elsewhere)
+    for invalid in [Double.nan, .infinity, -1] { space.setLocalPosition(invalid, for: first) }
+    XCTAssertEqual(space.localPlace(for: first)?.position, 7)
+  }
+
+  private nonisolated static func requestedIDs(_ request: URLRequest) -> [String] {
+    query(request)["Ids"]?.split(separator: ",").map(String.init) ?? []
+  }
+
+  private func bookPage(_ ids: [String], start: Int = 0, total: Int? = nil) -> [String: Any] {
+    var result: [String: Any] = [
+      "Items": ids.map { ["Type": "Book", "Name": $0, "Id": $0] }, "StartIndex": start,
+    ]
+    if let total { result["TotalRecordCount"] = total }
+    return result
+  }
+
+  func testSelectedBooksFinishTheFilteredIDBatchBeforeMovingToTheNextBatch() async throws {
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let http = ScriptedHTTP([
+      (200, bookPage(["a"], total: 2)), (200, bookPage(["c"], start: 1, total: 2)),
+      (200, bookPage(["d"])),
+    ])
+    let feed = MediaBrowser(section: .books, service: try client(http))
+    feed.connect(library)
+    await feed.prepare(MediaQuery(library: library, favorites: true, bookTab: .finished,
+      selection: ["c", "b", "a", "d"], limit: 3))
+    XCTAssertEqual(feed.items.map(\.id), ["c", "a"])
+    XCTAssertEqual(feed.nextOffset, 3)
+    await feed.more()
+    XCTAssertNil(feed.nextOffset)
+    XCTAssertEqual(feed.items.map(\.id), ["c", "a", "d"])
+    let calls = await http.requests.map(query)
+    XCTAssertEqual(calls.compactMap { $0["Ids"] }, ["c,b,a", "c,b,a", "d"])
+    XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "1", "0"])
+    XCTAssertEqual(calls.compactMap { $0["Limit"] }, ["3", "3", "1"])
+    XCTAssertTrue(calls.allSatisfy { $0["ParentId"] == library.id && $0["IsFavorite"] == "true" })
+  }
+
+  func testSelectedBooksDrainSortKeysAndDisplayPagesWithoutRepeatingTheSort() async throws {
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let http = ScriptedHTTP([
+      (200, bookPage(["a"], total: 3)), (200, bookPage(["b", "c"], start: 1, total: 3)),
+      (200, bookPage(["a"], total: 2)), (200, bookPage(["b"], start: 1, total: 2)),
+      (200, bookPage(["c"], total: 1)),
+    ])
+    let feed = MediaBrowser(section: .books, service: try client(http))
+    feed.connect(library)
+    await feed.prepare(MediaQuery(library: library, bookTab: .wanted, selection: ["c", "b", "a"], limit: 2))
+    XCTAssertEqual(feed.items.map(\.id), ["a", "b"])
+    XCTAssertEqual(feed.nextOffset, 2)
+    await feed.more()
+    XCTAssertEqual(feed.items.map(\.id), ["a", "b", "c"])
+    XCTAssertNil(feed.nextOffset)
+    let calls = await http.requests.map(query)
+    XCTAssertEqual(calls.compactMap { $0["Ids"] }, ["c,b,a", "c,b,a", "a,b", "a,b", "c"])
+    XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "1", "0", "1", "0"])
+    XCTAssertTrue(calls.prefix(2).allSatisfy { $0["Fields"] == "SortName,DateCreated" && $0["EnableImages"] == "false" })
+    XCTAssertTrue(calls.dropFirst(2).allSatisfy { $0["Fields"]?.contains("Chapters") == true })
+  }
+
+  func testSelectedBooksRejectStalledOrFailedContinuationsAndRetryTheSameBatch() async throws {
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let ids = ["a", "b", "c"]
+    let failures: [(Int, [String: Any])] = [
+      (200, bookPage([], start: 1, total: 3)), (200, bookPage(["a"], start: 1, total: 3)), (503, [:]),
+    ]
+    for failure in failures {
+      let http = ScriptedHTTP([(200, bookPage(["a"], total: 3)), failure, (200, bookPage(ids, total: 3))])
+      let feed = MediaBrowser(section: .books, service: try client(http))
+      feed.connect(library)
+      await feed.prepare(MediaQuery(library: library, bookTab: .finished, selection: ids))
+      guard case .retryFirst = feed.pageAction else { return XCTFail("Expected a retry for an incomplete batch") }
+      XCTAssertTrue(feed.items.isEmpty)
+      await feed.retry()
+      XCTAssertEqual(feed.items.map(\.id), ids)
+      let calls = await http.requests.map(query)
+      XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "1", "0"])
+    }
+  }
+
+  func testCancelledSelectedBooksReadDoesNotStartAnotherPage() async throws {
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let http = ScriptedHTTP([(200, bookPage(["a"], total: 2))])
+    let feed = MediaBrowser(section: .books, service: try client(http))
+    feed.connect(library)
+    let request = MediaQuery(library: library, bookTab: .finished, selection: ["a", "b"])
+    let task = await hold("Items", on: http) { await feed.prepare(request) }
+    task.cancel()
+    await http.release()
+    await task.value
+    let calls = await http.requests.count
+    XCTAssertEqual(calls, 1)
+    XCTAssertTrue(feed.items.isEmpty)
+  }
+
+  func testSparseFinishedFilterPublishesMatchesWithoutSingleIDRequests() async throws {
+    let ids = (1...600).map { String(format: "%032x", $0) }
+    let matches = Array(ids.prefix(59)) + Array(ids.suffix(3))
+    let visible = Set(matches)
+    let http = ScriptedHTTP { request in
+      let ids = Self.requestedIDs(request)
+      let rows = ids.reversed().filter(visible.contains).map { ["Type": "Book", "Name": $0, "Id": $0] }
+      let data = try! JSONSerialization.data(withJSONObject: ["Items": rows, "TotalRecordCount": rows.count])
+      return HTTPReply(data: data, status: 200)
+    }
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let feed = MediaBrowser(section: .books, service: try client(http))
+    feed.connect(library)
+    await feed.prepare(MediaQuery(library: library, favorites: true, bookTab: .finished, selection: ids))
+    let initial = await http.requests.count
+    XCTAssertEqual(initial, 1)
+    XCTAssertEqual(feed.items.map(\.id), Array(matches.prefix(59)))
+    await feed.more()
+    XCTAssertEqual(feed.items.map(\.id), matches)
+    XCTAssertNil(feed.nextOffset)
+    let calls = await http.requests
+    XCTAssertEqual(calls.count, 10)
+    XCTAssertEqual(calls.flatMap(Self.requestedIDs), ids)
+  }
+
+  func testMediaSortKeysKeepRatingsReleaseDatesAndTiesWithoutRetainingWholeBooks() {
+    let older = Date(timeIntervalSince1970: 1)
+    let later = Date(timeIntervalSince1970: 2)
+    let books = [
+      LibraryMedia(id: "c", title: "Volume 10", kind: .book, year: 2025, rating: 4),
+      LibraryMedia(id: "b", title: "Part II", kind: .audioBook, year: 2024, rating: 5, sortName: "Volume 2"),
+      LibraryMedia(id: "a", title: "Volume 2", kind: .book, year: 2024, rating: 0),
+      LibraryMedia(id: "d", title: "Volume 3", kind: .book),
+    ]
+    func order(_ sort: MediaQuery.Sort) -> [String] {
+      books.map { MediaSortKey($0, by: sort) }.sorted().map(\.id)
+    }
+    XCTAssertEqual(order(.title), ["a", "b", "d", "c"])
+    XCTAssertEqual(order(.rating), ["b", "c", "a", "d"])
+    XCTAssertEqual(order(.released), ["c", "a", "b", "d"])
+    let photos = [
+      LibraryMedia(id: "a", title: "A", kind: .photo, year: 2025, sortDate: older),
+      LibraryMedia(id: "b", title: "B", kind: .photo, year: 2024, sortDate: later),
+    ]
+    XCTAssertEqual(photos.map { MediaSortKey($0, by: .released) }.sorted().map(\.id), ["b", "a"])
+    XCTAssertLessThan(MemoryLayout<MediaSortKey>.stride, MemoryLayout<LibraryMedia>.stride / 2)
+  }
+
+  func testSelectedBooksUsePremiereDateAcrossTheGlobalSortThreshold() async throws {
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    for count in [MediaPage.size, MediaPage.size + 1] {
+      let ids = (0..<count).map { String(format: "b%02d", $0) }
+      let http = ScriptedHTTP { request in
+        let rows = Self.requestedIDs(request).sorted().map { id -> [String: Any] in
+          var row: [String: Any] = ["Type": "Book", "Id": id, "Name": id, "SortName": id]
+          row["PremiereDate"] = id == "b00" ? "2025-01-01T00:00:00Z" : "2020-01-01T00:00:00Z"
+          if id != "b00" { row["ProductionYear"] = id == "b02" ? 2026 : 2020 }
+          return row
+        }
+        let data = try! JSONSerialization.data(withJSONObject: ["Items": rows, "TotalRecordCount": rows.count])
+        return HTTPReply(data: data, status: 200)
+      }
+      let feed = MediaBrowser(section: .books, service: try client(http))
+      feed.connect(library)
+      await feed.prepare(MediaQuery(library: library, sort: .released, bookTab: .wanted,
+        selection: Array(ids.reversed())))
+      await feed.more()
+      XCTAssertEqual(feed.items.map(\.id), ids)
+      XCTAssertNil(feed.nextOffset)
+      let calls = await http.requests.map(query)
+      XCTAssertEqual(calls.count, count == MediaPage.size ? 1 : 4)
+      for call in calls {
+        XCTAssertEqual(call["SortBy"], "PremiereDate,SortName")
+        XCTAssertEqual(call["SortOrder"], "Descending,Ascending")
+        XCTAssertEqual(call["ParentId"], library.id)
+        XCTAssertEqual(call["StartIndex"], "0")
+      }
+    }
+  }
+
+  func testSelectedBooksUseTheSameYearFallbackAndSortNamesOnShortAndLongLists() async throws {
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let ids = ["a", "b", "c", "d"]
+    for limit in [4, 3] {
+      let http = ScriptedHTTP { request in
+        let rows = Self.requestedIDs(request).sorted().map { id -> [String: Any] in
+          var row: [String: Any] = ["Type": "Book", "Id": id, "Name": id == "c" ? "Zulu" : "Alpha", "SortName": id]
+          if id == "a" { row["PremiereDate"] = "2020-01-01T00:00:00Z" }
+          else { row["ProductionYear"] = id == "b" ? 2021 : 2024 }
+          return row
+        }
+        let data = try! JSONSerialization.data(withJSONObject: ["Items": rows, "TotalRecordCount": rows.count])
+        return HTTPReply(data: data, status: 200)
+      }
+      let feed = MediaBrowser(section: .books, service: try client(http))
+      feed.connect(library)
+      await feed.prepare(MediaQuery(library: library, sort: .released, bookTab: .wanted, selection: ids, limit: limit))
+      await feed.more()
+      XCTAssertEqual(feed.items.map(\.id), ["a", "c", "d", "b"])
+      let calls = await http.requests.map(query)
+      XCTAssertEqual(calls.count, limit == 4 ? 1 : 3)
+      XCTAssertTrue(calls.allSatisfy { $0["Fields"]?.split(separator: ",").contains("SortName") == true })
+    }
+  }
+
   func testLongReadingListsSortGloballyWithBoundedRequestsAndNoRescan() async throws {
     let ids = (1...125).map { "book\($0)" }
     let api = ScriptedHTTP { request in
-      let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems
-      let values = query?.first { $0.name == "Ids" }?.value?.split(separator: ",").map(String.init) ?? []
+      let values = Self.requestedIDs(request)
       let rows = values.map { ["Type": "Book", "Name": $0, "Id": $0] }
       let data = try! JSONSerialization.data(withJSONObject: ["Items": rows, "TotalRecordCount": rows.count])
       return HTTPReply(data: data, status: 200)

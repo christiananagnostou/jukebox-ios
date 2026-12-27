@@ -1,5 +1,7 @@
 # Jukebox for iOS
 
+[Build, test and contribute](CONTRIBUTING.md) · [Local checks for agents](tools/local-validation.md)
+
 Jukebox is a native iPhone and iPad music player for stock Jellyfin servers in the 12.1, 12.2 and 12.4 release families. Browse albums, artists, songs and playlists, search your music library, and control playback from the app or the Lock Screen.
 
 Use the menu in the upper left of **Home**, **Search** or **Library** to switch between Music, Movies, Photos, Books and Games. Switching keeps you on the same tab. On launch, each account returns to its last collection. Each collection keeps its own search and layout during the session. Inside an item, tap Back to return to the collection.

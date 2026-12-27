@@ -215,7 +215,7 @@ struct MediaResultsView: View {
     .selectionHaptic(trigger: pinched)
     .scrollPosition(id: showingIndex ? .constant(nil) : $anchor, anchor: .top)
     .scrollDismissesKeyboard(.interactively)
-    .scrollEdgeEffectStyle(.soft, for: .vertical)
+    .pageScrollEdges()
     .revealAfterLoading(
       waiting: !showingIndex && waiting, populated: !showingIndex && !browser.items.isEmpty)
     .refreshable {
@@ -228,34 +228,32 @@ struct MediaResultsView: View {
       }
       if showingIndex, !photoLibrary || space.photoTab == .years { await space.loadIndex() }
     }
-    .safeAreaInset(edge: .top, spacing: 0) { header }
+    .pageBar(.top) { header }
+    .sheet(isPresented: $showingOptions) {
+      MediaSortSheet(
+        space: space, request: request, reset: request.filtered || changedOrder ? { reset() } : nil)
+    }
     .onChange(of: space.searchText) {
       if page == .search { anchor = nil }
     }
   }
 
-  private var header: some View {
-    VStack(spacing: 0) {
-      if page == .search {
-        MediaSearchField(
-          title: "Search \(section.rawValue.lowercased())", text: $space.searchText,
-          focused: focused
-        ).pagePadding().padding(.top, AppSpacing.detail)
-      }
-      if page == .library, section == .books, space.libraries.count > 1 {
-        MediaLibraryName(space: space, title: request.library.title).pagePadding()
-      }
-      if !discovering { controls }
-      if !showingIndex && (request.hasFacetFilters || changedOrder) { filterBar }
-    }.padding(.bottom, AppSpacing.compact)
-      .sheet(isPresented: $showingOptions) {
-        MediaSortSheet(
-          space: space, request: request, reset: request.filtered || changedOrder ? { reset() } : nil)
-      }
+  @ViewBuilder private var header: some View {
+    if page == .search {
+      MediaSearchField(
+        title: "Search \(section.rawValue.lowercased())", text: $space.searchText,
+        focused: focused
+      ).pagePadding().padding(.top, AppSpacing.compact)
+    }
+    if page == .library, section == .books, space.libraries.count > 1 {
+      MediaLibraryName(space: space, title: request.library.title).pagePadding()
+    }
+    if !discovering { controls }
+    if !showingIndex && (request.hasFacetFilters || changedOrder) { filterBar }
   }
 
   private var controls: some View {
-    HStack(spacing: AppSpacing.compact) {
+    LibraryControlRow {
       if section == .books, page == .library {
         LibraryCategoryTabs(choices: BookTab.allCases, selection: request.bookTab,
           idPrefix: "book-tab-", title: \.rawValue) { tab in
@@ -313,7 +311,7 @@ struct MediaResultsView: View {
           }
         }
       }
-    }.pagePadding().padding(.top, AppSpacing.detail)
+    }
   }
 
   private var filterBar: some View {

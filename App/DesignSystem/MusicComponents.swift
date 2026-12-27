@@ -96,20 +96,6 @@ struct MusicFocusDismissal: ViewModifier {
   }
 }
 
-struct MusicNavigationChrome: ViewModifier {
-  var glass = false
-  @ViewBuilder func body(content: Content) -> some View {
-    if glass {
-      content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
-    } else {
-      content
-        .toolbarBackground(AppColor.canvas, for: .navigationBar)
-        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-        .scrollEdgeEffectHidden(true, for: .top)
-    }
-  }
-}
-
 struct BrowseControlGlass: ViewModifier {
   @Environment(\.accessibilityReduceTransparency) private var solid
   @ViewBuilder func body(content: Content) -> some View {
@@ -117,26 +103,6 @@ struct BrowseControlGlass: ViewModifier {
       content.background(AppColor.panel, in: .capsule)
     } else {
       content.glassEffect(.regular, in: .capsule)
-    }
-  }
-}
-
-struct BrowseScrollViewport<Content: View>: View {
-  var canvas: CGRect?
-  @ViewBuilder let content: (EdgeInsets, CGFloat) -> Content
-  @Environment(\.miniPlayerTop) private var miniPlayerTop
-
-  var body: some View {
-    GeometryReader { viewport in
-      let readable = viewport.frame(in: .global)
-      let canvas = canvas ?? readable
-      let bottom = min(readable.maxY, miniPlayerTop ?? readable.maxY)
-      let insets = EdgeInsets(
-        top: max(0, readable.minY - canvas.minY), leading: 0,
-        bottom: max(0, canvas.maxY - bottom), trailing: 0)
-      content(insets, max(0, bottom - readable.minY))
-        .frame(width: viewport.size.width, height: canvas.height)
-        .offset(y: -insets.top)
     }
   }
 }

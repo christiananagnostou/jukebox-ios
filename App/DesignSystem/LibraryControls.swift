@@ -27,6 +27,15 @@ struct LibraryGenreLabel: View {
   }
 }
 
+struct LibraryControlRow<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    HStack(spacing: AppSpacing.compact) { content }
+      .pagePadding().padding(.top, AppSpacing.detail)
+  }
+}
+
 struct LibraryCategoryTabs<Choice: Hashable>: View {
   let choices: [Choice]
   let selection: Choice
@@ -38,33 +47,31 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
   @State private var activation = false
 
   var body: some View {
-    ViewThatFits(in: .horizontal) {
-      tabs.fixedSize(horizontal: true, vertical: false)
-      ScrollViewReader { proxy in
-        ScrollView(.horizontal) { tabs.scrollTargetLayout() }
-          .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-          .scrollIndicators(.hidden)
-          .contentShape(.rect)
-          .onScrollTargetVisibilityChange(idType: Choice.self, threshold: 0.99) {
-            fullyVisible = Set($0)
+    ScrollViewReader { proxy in
+      ScrollView(.horizontal) { tabs.scrollTargetLayout() }
+        .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+        .scrollIndicators(.hidden)
+        .contentShape(.rect)
+        .onScrollTargetVisibilityChange(idType: Choice.self, threshold: 0.99) {
+          fullyVisible = Set($0)
+        }
+        .mask {
+          HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+              .frame(width: AppSpacing.compact)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+              .frame(width: AppSpacing.compact)
           }
-          .mask {
-            HStack(spacing: 0) {
-              LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                .frame(width: AppSpacing.compact)
-              Color.black
-              LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: AppSpacing.compact)
-            }
+        }
+        .onChange(of: selection, initial: true) { prior, choice in
+          guard !fullyVisible.contains(choice) else { return }
+          withAnimation(reduceMotion || prior == choice ? nil : AppMotion.selection) {
+            proxy.scrollTo(choice, anchor: .center)
           }
-          .onChange(of: selection, initial: true) { prior, choice in
-            guard !fullyVisible.contains(choice) else { return }
-            withAnimation(reduceMotion || prior == choice ? nil : AppMotion.selection) {
-              proxy.scrollTo(choice, anchor: .center)
-            }
-          }
-      }
+        }
     }
+    .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
     .selectionHaptic(trigger: activation)
   }

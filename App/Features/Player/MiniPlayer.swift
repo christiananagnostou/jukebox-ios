@@ -1,17 +1,13 @@
 import SwiftUI
 
-extension EnvironmentValues {
-  @Entry var miniPlayerTop: CGFloat? = nil
-}
-
 struct PlaybackInset: ViewModifier {
   let player: MiniPlayer?
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var playerTop: CGFloat?
 
   func body(content: Content) -> some View {
-    content.environment(\.miniPlayerTop, player == nil ? nil : playerTop)
-      .safeAreaInset(edge: .bottom, spacing: 0) {
+    content.environment(\.pageFooterTop, player == nil ? nil : playerTop)
+      .pageBar(.bottom) {
         ZStack {
           if let player {
             player

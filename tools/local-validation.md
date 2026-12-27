@@ -29,6 +29,12 @@ python3 -B -m tools.verify --ready --ui testListeningDashboard --simulator "$SIM
 
 Combine the two flags to do both in a single invocation. With no names, `--core` runs the quick suite and prints the deferred clock tests. Without either flag the command starts no Core or simulator tests. A Swift parse alone cannot check types. Run native tests for changed behavior and record any checks you could not run. Reuse relevant evidence from the same revision. After changing code, repeat affected checks.
 
+## Reproduce failed simulator cases
+
+Run `python3 -B -m tools.ui_failed PATH.xcresult` with the failing result bundle, or replace the path with the numeric **job ID** after `/job/` in a GitHub Actions URL. The GitHub option reads that exact job with the signed-in `gh` CLI. The preview lists only cases whose last recorded outcome was a failure.
+
+Add `--simulator UUID` to run that selection locally with one worker. To reuse an existing build, append `--xctestrun PATH.xctestrun` only when it matches the revision under investigation. After editing code, omit that option to rebuild. This command reproduces failures for diagnosis. It cannot establish that the full suite passed or update a GitHub check.
+
 ## On GitHub
 
 Publish once per reviewable revision. Reserve hosted Macs for required native checks, full integration and cases needing a clean runner. Check the actual plan for the current head. Earlier branches can request Macs even in draft. Keep incomplete edits local unless collaboration needs a draft.

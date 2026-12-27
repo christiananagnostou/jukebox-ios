@@ -2,6 +2,16 @@ import CoreGraphics
 import Foundation
 import Observation
 
+extension String {
+  var genreTitle: String {
+    let title = trimmingCharacters(in: .whitespacesAndNewlines)
+    switch title.uppercased() {
+    case "R&B", "EDM", "IDM", "TV", "DIY", "LGBTQ", "LGBTQ+": return title.uppercased()
+    default: return title.prefix(1).uppercased() + title.dropFirst().lowercased()
+    }
+  }
+}
+
 enum MediaMode: Hashable, Sendable {
   case music
   case collection(MediaSection)
@@ -10,6 +20,13 @@ enum MediaMode: Hashable, Sendable {
     switch self {
     case .music: "Music"
     case .collection(let section): section.rawValue
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .music: "music.note"
+    case .collection(let section): section.symbol
     }
   }
 }
@@ -46,7 +63,7 @@ struct MediaLibrary: Identifiable, Hashable, Sendable {
   let section: MediaSection
 }
 
-struct PhotoInfo: Hashable, Sendable {
+struct PhotoInfo: Hashable, Codable, Sendable {
   var date: Date?
   var width: Int?
   var height: Int?
@@ -58,8 +75,8 @@ struct PhotoInfo: Hashable, Sendable {
   var focalLength: Double?
 }
 
-struct LibraryMedia: Identifiable, Hashable, Sendable {
-  enum Kind: String, Sendable, CaseIterable {
+struct LibraryMedia: Identifiable, Hashable, Codable, Sendable {
+  enum Kind: String, Codable, Sendable, CaseIterable {
     case movie = "Movie"
     case video = "Video"
     case photo = "Photo"
@@ -87,6 +104,15 @@ struct LibraryMedia: Identifiable, Hashable, Sendable {
   var sortName: String?
   var sortDate: Date?
   var photoInfo: PhotoInfo?
+  var canDownload: Bool?
+  var fileSize: Int64?
+  var revision: String?
+  var narrators: [String] = []
+  var series: String?
+  var volume: Int?
+  var chapters: [AudioChapter] = []
+
+  var isBook: Bool { kind == .book || kind == .audioBook }
 
   var subtitle: String {
     var parts: [String] = []
@@ -179,27 +205,33 @@ struct MediaQuery: Hashable, Sendable {
   var year: Int?
   var genre: MediaIndex.Genre?
   var ids: [String] = []
+  var bookTab = BookTab.all
+  var credit: BookCredit?
+  var bookFormat: BookFormat?
+  var selection: [String]?
+  var creditsOnly = false
   var limit = MediaPage.size
 
   var kinds: [LibraryMedia.Kind] {
+    if library.section == .books, bookTab == .audio { return [.audioBook] }
     guard let kind else { return library.section.kinds }
     return library.section.kinds.contains(kind) ? [kind] : []
   }
 
   var hasFacetFilters: Bool {
-    kind != nil || playback != .any || year != nil || genre != nil
+    credit != nil || bookFormat != nil || kind != nil || playback != .any || year != nil || genre != nil
   }
 
   var filtered: Bool { favorites || hasFacetFilters }
 
   var supportsPlaybackFilter: Bool {
-    library.section == .movies || kind == .audioBook || kind == .video
+    library.section == .movies || bookTab == .audio || kind == .audioBook || kind == .video
   }
 
   func resettingFilters(on page: MediaTab) -> MediaQuery {
     MediaQuery(
       library: library, sources: sources, folder: folder, text: text,
-      sort: library.section.defaultSort(on: page), ids: ids, limit: limit)
+      sort: library.section.defaultSort(on: page), ids: ids, bookTab: bookTab, limit: limit)
   }
 }
 
@@ -216,11 +248,22 @@ protocol MediaCatalogServing: Sendable {
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws
+  func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
+    async throws -> Date?
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data
   func stream(_ item: LibraryMedia, transcode: Bool) async throws -> MediaSource
   func document(_ item: LibraryMedia) async throws -> URL
   func pdfCover(_ item: LibraryMedia) async throws -> CGImage
+}
+
+extension MediaCatalogServing {
+  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool, at date: Date = .now)
+    async throws -> Date?
+  {
+    guard item.isBook, library.id == item.libraryID else { throw ClientError.forbidden }
+    return try await setBookFinished(id: item.id, kind: item.kind, in: library, value: value, at: date)
+  }
 }
 
 struct PhotoSequence: Sendable {
@@ -271,6 +314,7 @@ struct PhotoSequence: Sendable {
   private(set) var items: [LibraryMedia] = []
   private(set) var photos = PhotoSequence()
   private(set) var phase = Phase.opening
+  private(set) var hasPage = false
   private(set) var nextOffset: Int?
   private(set) var total: Int?
   @ObservationIgnored var revoked: (() -> Void)?
@@ -278,6 +322,7 @@ struct PhotoSequence: Sendable {
   @ObservationIgnored private var generation = UUID()
   @ObservationIgnored private var seen = Set<String>()
   @ObservationIgnored private var combined = CombinedPhotoPage()
+  @ObservationIgnored private var selectionCursor = SelectedBooks()
   private(set) var refreshToken = 0
 
   private let favoriteShelf: FavoriteShelf?
@@ -301,6 +346,21 @@ struct PhotoSequence: Sendable {
     if section == .photos {
       photos = PhotoSequence()
       photos.append(items)
+    }
+  }
+
+  func preserveMarks(_ changes: [MediaMark: [String: Bool]]) {
+    guard changes.values.contains(where: { !seen.isDisjoint(with: $0.keys) }) else { return }
+    var cached = items
+    for index in cached.indices {
+      let id = cached[index].id
+      if let favorite = changes[.favorite]?[id] { cached[index].favorite = favorite }
+      if let played = changes[.played]?[id] { cached[index].played = played }
+    }
+    items = cached
+    if section == .photos {
+      photos = PhotoSequence()
+      photos.append(cached)
     }
   }
 
@@ -371,10 +431,12 @@ struct PhotoSequence: Sendable {
   }
 
   private func resetItems() {
+    hasPage = false
     items = []
     total = nil
     photos = PhotoSequence()
     combined = CombinedPhotoPage()
+    selectionCursor = SelectedBooks()
     seen.removeAll()
     nextOffset = nil
   }
@@ -383,8 +445,11 @@ struct PhotoSequence: Sendable {
     guard ticket == generation else { return }
     try Task.checkCancellation()
     var cursor = offset == 0 ? CombinedPhotoPage() : combined
+    var books = offset == 0 ? SelectedBooks() : selectionCursor
     let result: MediaPage
-    if request.sources.isEmpty {
+    if let selection = request.selection {
+      result = try await books.load(selection, matching: request, offset: offset, from: service)
+    } else if request.sources.isEmpty {
       result = try await service.mediaPage(request, offset: offset)
     } else {
       result = try await cursor.load(request, service: service, offset: offset)
@@ -422,8 +487,10 @@ struct PhotoSequence: Sendable {
     items.append(contentsOf: additions)
     if section == .photos { photos.append(additions) }
     combined = cursor
+    selectionCursor = books
     nextOffset = request.sort == .random ? nil : result.next
     total = result.total
+    hasPage = true
     needsRefresh = false
     phase = .ready
   }

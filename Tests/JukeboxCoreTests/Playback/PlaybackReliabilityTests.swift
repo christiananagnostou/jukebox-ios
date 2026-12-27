@@ -6,6 +6,24 @@ import XCTest
   private let networkLoss = ConnectionStepError(
     step: .playbackAudio, error: URLError(.networkConnectionLost))
 
+  func testStallRecoveryRequiresAStableForwardClockInsideTheExistingDeadline() {
+    var progress = PlaybackProgressDeadline()
+    let position = 225.820
+    progress.reset(at: 0)
+    XCTAssertNil(progress.stalledCheckpoint(at: 3, position: 0, lastReported: 0))
+    XCTAssertFalse(progress.expired(at: 226, position: position, ready: true))
+    XCTAssertNil(progress.stalledCheckpoint(at: 227.99, position: position, lastReported: position))
+    XCTAssertEqual(progress.stalledCheckpoint(at: 228, position: position, lastReported: position), position)
+    XCTAssertNil(progress.stalledCheckpoint(at: 228, position: position, lastReported: position + 1))
+    XCTAssertNil(progress.stalledCheckpoint(at: 228, position: 0, lastReported: position))
+    XCTAssertNil(progress.stalledCheckpoint(at: 228, position: .nan, lastReported: position))
+    XCTAssertNil(progress.stalledCheckpoint(at: 228, position: position + 1, lastReported: position))
+    XCTAssertTrue(progress.expired(at: 241, position: position, ready: true))
+    XCTAssertNil(progress.stalledCheckpoint(at: 241, position: position, lastReported: position))
+    XCTAssertFalse(progress.expired(at: 242, position: position + 1, ready: true))
+    XCTAssertNil(progress.stalledCheckpoint(at: 243, position: position + 1, lastReported: position))
+  }
+
   func testRetryAndReplayDiscardAReplacementSeekThatNeverReportedAPosition() async throws {
     for failure in [true, false] {
       let (store, driver) = memoryPlayer()

@@ -20,14 +20,14 @@ Open **Music → Home → Listening** for this week’s breakdown. Use **Customi
 
 Paired devices share daily Jellyfin time. Local files stay on Desktop. A play counts after 30 seconds or half of a shorter song. On iPhone, the rankings use the selected music library. New artists are those first heard in the available history. Back in rotation shows albums you played again after at least 30 days.
 
-When you pair, review **Include song history** on iPhone. Leave it on for combined rankings or turn it off for daily totals only. Change it later in **Settings → Playback devices** or tap the sync status beside your total. Existing pairings keep their choices. For an older pairing, you may also need to turn on **Share rankings** on Desktop.
+When you pair, review **Include song history** on iPhone. Leave it on for combined rankings or turn it off for daily totals only. Change it later in **Settings → Music → Playback devices** or tap the sync status beside your total. Existing pairings keep their choices. For an older pairing, you may also need to turn on **Share rankings** on Desktop.
 
 Participating devices on the same account exchange up to 10,000 daily song records per device from the last 365 days. Each record contains a Jellyfin item ID, day, listening time and play count. Turning sharing off removes the phone’s shared records on the next successful connection. Daily totals continue to sync.
 
 ### Listening on another device
 
 1. Sign in to the same Jellyfin account on both devices. In Jukebox on your Mac, open **Settings → Playback devices → Pair iPhone**.
-2. On iPhone, tap your profile to open **Settings → Playback devices → Scan QR code**. If you copied the invitation instead, tap **Paste**. Check the address against the one beside the code on your Mac, review **Include song history** and tap **Pair**. The invitation lasts two minutes.
+2. On iPhone, tap your profile to open **Settings → Music → Playback devices → Scan QR code**. If you copied the invitation instead, tap **Paste**. Check the address against the one beside the code on your Mac, review **Include song history** and tap **Pair**. The invitation lasts two minutes.
 3. Choose an output in **Now Playing → Playback devices** on either device. While the Mac is selected, the iPhone shows the Mac’s song, progress and queue. Choosing a song, skipping, pausing or seeking controls the Mac.
 
 Keep Jukebox open on your Mac and in the foreground on iPhone for remote control. Both devices need access to the Mac’s private HTTPS address and the same Jellyfin server. Pairing verifies your account through Jellyfin’s WebSocket endpoint. Each device keeps its own Jellyfin credentials. Use **Playback devices → … → Unpair Mac** on iPhone to disconnect.
@@ -36,9 +36,34 @@ A move preserves the playhead, pause state and up to 99 following songs in order
 
 Jellyfin receives online playback progress and decides which items qualify for resume. A newer server position can replace an older movie or audiobook bookmark.
 
-In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use the overview to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
+In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use **Years** in Books or the overview in Movies to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
 
-Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. Books includes PDF reading, handoff to other readers for formats such as EPUB, and audiobook playback with adjustable speed. Use the player or system controls to go back 15 seconds or forward 30 seconds. Open the page grid in a PDF to jump to a page or search its selectable text. PDF pages and playback positions are saved on this device for each account. Movies and audiobooks offer **Resume** and **Start over** when you return. Use **… → Clear progress** to remove a local resume point without changing your watched status.
+Movies and home videos use the original stream when possible and Jellyfin’s H.264/AAC HLS output when conversion is needed. Movies and audiobooks offer **Resume** and **Start over**. Use **… → Clear progress** to remove a local resume point without changing your watched status.
+
+### Books
+
+On Books Home, swipe through **Continue reading** to find an unfinished book. Tap its cover for details or **Resume** to go straight to your page. Tap **Continue reading** to see the full list in Library. Audiobooks have their own row and play button.
+
+Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Reaching the last page saves your place, even at 100%. Tap **Mark finished** there or use a book or audiobook’s menu. **Undo finished** keeps your saved place.
+
+Open **Finished** from Home or Library. Timeline groups titles by year, with **Date Unknown** at the end. Switch to Grid for a cover view. Both show one entry per item, newest first, and Jukebox remembers your view on this device.
+
+Finished uses your Jellyfin account’s played status. When you first open a Books library online after upgrading, Jukebox also sends any older finishes saved only on this device to that account. They become visible to other clients. Jukebox keeps Jellyfin’s existing activity dates for those titles. Titles without a date appear under **Date Unknown**.
+
+Timeline dates can change. Marking a document finished records the time you tapped **Mark finished** as its Jellyfin activity date. Undo clears the played flag and leaves that date in place. Audiobooks keep their last playback date. Listening again or using another client can change the date, and Jellyfin can automatically mark an audiobook played near the end.
+
+Pull down to refresh after a change on another device. Changes made in offline Downloads sync when you next open the same Books library online. An offline change can replace a change made on another device in the meantime. **Want to read**, bookmarks and page positions stay private to this account on this device.
+
+Scroll the category bar sideways to **Years** or **Genres** and choose a value to filter All. Pull down on the titles to refresh. Grid, List and Bookshelf change how those results appear.
+
+Tap an author, series or narrator on a book to see their titles in Library. Search also offers these groups when Jellyfin supplies the credits. A book without cover art can use its first PDF page. Open **Settings → Books** to choose a default reading appearance.
+
+- For a PDF, switch between **Original** and **Reader**. Reader reflows embedded text, preserves code indentation and keeps figures and recognized equations as images. On supported two-column index pages it reads down the left column first, then the right, keeping subentries indented. **Printed layout** preserves pages such as scans or illustrated chapter openers. Reader stays selected and resumes adjustable text on the next suitable page. Use Original to check exact formatting. The page grid offers thumbnails, text search and bookmarks.
+- Tap the center of the page to hide or restore the controls and their shading without losing your place. In Reader or a text EPUB, touch and hold a word, then drag to extend the selection. Clear the selection to swipe sideways between pages.
+- EPUB follows chapter order and shows supported illustrations from inside the book. It skips image-only chapters and does not fetch remote images. For CBZ comics, swipe between pages and pinch to zoom. The built-in readers support unencrypted text EPUB and standard ZIP-based comics.
+- Audiobooks support speed changes, 15-second rewind and 30-second skip. With chapters supplied by Jellyfin, pick a chapter or pause at the end of the current chapter.
+- Tap the download arrow on a book or audiobook and keep Jukebox open while it saves. Jellyfin must allow the download. Files can be up to 512 MiB each. Look under **Books → Downloads** or open Books from the offline Downloads screen. Retry interrupted downloads from there. Removing a copy keeps your progress. Signing out removes the account’s downloads.
+
 
 ## Photos
 
@@ -98,7 +123,9 @@ Scroll below the playback controls to explore related albums or choose what play
 
 When a song has lyrics, tap **Lyrics** in Now Playing. Timed lyrics follow the music. Tap a line to seek, scroll to read ahead, or tap **Follow** to return to the current line. Untimed lyrics remain selectable text.
 
-If a song unexpectedly repeats or stalls, open **Settings → Connection details → Copy playback report**. The report includes the local player clock, buffering state and up to 24 recent events. It excludes song names, server addresses and account details. The copy expires after ten minutes on this device. Nothing is sent automatically.
+For eligible High and Data saver streams, Jukebox keeps a temporary protected copy of up to 16 MiB while the song plays. If the player stalls after the full stream arrives, Jukebox can use the verified copy to resume once at the same position. The copy is excluded from backups and removed when the player releases it.
+
+If a song unexpectedly repeats or stalls, open **Settings → Connection details → Copy playback report**. The report includes the local player clock, buffering state, up to 24 recent events and the latest error for this account and library, if any. It excludes song names, server addresses and account details. The copy expires after ten minutes on this device. Nothing is sent automatically.
 
 ## Playlists
 
@@ -110,17 +137,26 @@ On Jellyfin 12.4.0, check that an imported M3U shows the expected tracks in Jell
 
 ## Checks
 
+To check two to five reviewed changes together, choose **Actions → Combined checks → Run workflow** on `main`. Enter space-separated full commit IDs from branches in this repository, oldest dependency first. For a local conflict check, run `python3 -B -m tools.ci_batch SHA1 SHA2` on the intended base. This writes temporary Git objects and leaves the working tree and branches alone.
+
+The manual workflow checks one combined tree. Conflicts and failed Linux checks stop it before it requests Macs. Core and each full simulator group reproduce that tree independently, including one native audio check across the groups. Use it in place of multiple manual integration runs. It consumes standard public runner capacity and can queue behind other jobs.
+
+The result covers only the base, ordered heads and tree printed in the log. A changed head or base needs a fresh check. For a failure, try each half separately and keep the combination blocked if only the combination fails. The workflow cannot merge changes or satisfy individual PR checks.
+
 For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fixtures, rendering, device checks and how to record reusable findings.
 
 For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
 
 Xcode tracks `App`, `Sources/JukeboxCore` and `UITests` as folders. Add or move Swift files directly in those folders. The simulator build checks both compiler file lists against the files on disk.
 
+For quick Library filter checks, prepare the demo media and run **Test** in the **JukeboxAppTests** scheme on an iPhone simulator. Its `AppTests` folder contains in-process tests that use the invented catalog and measure the production filter bar at 320 points. The host launches with `--fixture --muted`. The normal Jukebox scheme retains its full UI journeys for navigation, gestures and restoration. The separate scheme adds no hosted job.
+
 Run these commands from the repository root on a Mac. No phone or server account is needed.
 
 | What to check | Command |
 | --- | --- |
 | One Core area (or a single test name) | `python3 -B -m tools.core MediaCatalogTests` |
+| Repeat a Core selection in fresh XCTest processes after one build | `python3 -B -m tools.core MediaCatalogTests --repeat 3 --jobs 1` |
 | Quick local pass, deferring 11 long audio and network tests | `python3 -B -m tools.core --quick --jobs 1` |
 | All Core tests | `python3 -B -m tools.core` |
 | Filters, account haptics and playlist controls | `python3 -B -m tools.ui_test library-controls` |
@@ -129,11 +165,23 @@ Run these commands from the repository root on a Mac. No phone or server account
 | Full CI simulator selection | `python3 -B -m tools.ui_test opening library media player` |
 | Repository checks | `python3 -B -m unittest discover -s tools/tests`, `python3 -B -m tools.project`, `python3 -B -m tools.app_transport` and `python3 -B -m tools.comments` |
 
+Run `python3 -B -m tools.verify` before pushing. It parses the app, Core and test sources in the working tree, checks source paths and comments, and runs the tooling tests. On a Mac it also checks project membership and transport settings. Use `--syntax-only` for the same quick Swift parse that runs on Linux before CI requests simulators. A parse catches syntax errors but cannot establish type correctness.
+
+For local native checks, add `--core` for the quick Core suite or `--ui testListeningDashboard` for a named simulator journey. Both use one job. Use `--simulator UUID` to select an isolated device. The default command starts no simulator and sends nothing to GitHub.
+
 Core uses incremental SwiftPM builds and runs long playback checks in separate processes. Use `swift test` for a conventional serial run. Both Python runners accept `--jobs 1` to limit compilation and keep Core test processes serial. Pass `--simulator UUID` to target a specific iPhone simulator. Live-account, hardware, Settings and iPad checks require their own setup.
 
-For a single hosted check, use **Actions → Native UI → Run workflow** and enter a fixture test or suite such as `accounts`. Leave it empty for all four groups. Drafts and runner-only edits compile both targets. A ready PR confined to [one mapped area](tools/ui_ci.py) runs its checks on one Mac. Shared, mixed or unknown changes start four independent jobs. Each Mac builds and verifies both targets before booting its simulator to keep peak resource use down. Weekly runs add Settings, Listening and Library controls. Repository checks run on Linux. The macOS Core job runs when the package, tests, project, transport settings or their verification tools change.
+For a single hosted check, use **Actions → Native UI → Run workflow** and enter a fixture test or suite such as `accounts`. Leave it empty for all four groups. Drafts run Linux checks and defer Macs until ready for review. Marking a PR ready triggers the applicable native workflows even without another push. Check the new results before merging.
+
+Ready runner-only edits compile both targets. A ready PR confined to [one mapped area](tools/ui_ci.py) runs its feature checks. Book UI tests and Media Core tests belong to Media. A numeric build-number bump alone in an otherwise unchanged App/Info.plist can accompany a feature edit. Transport checks still run. When a changed test file also contains cases from other PR groups, the planner includes those cases once, using another Mac if they exceed the largest group size. Shared, mixed or unknown changes start four independent jobs. Each Mac builds and verifies both targets before booting its simulator to keep peak resource use down. Weekly runs add Settings, Listening and Library controls. Repository checks run on Linux. The macOS Core job runs when the package, tests, project, transport settings or their verification tools change.
+
+On a shared Mac, `tools.core` and `tools.ui_test` take turns automatically across worktrees for the same user. Run `python3 -B -m tools.native_slot status` to check availability or `python3 -B -m tools.native_slot xcodebuild …` for a foreground build. Add `--no-wait` before `xcodebuild` to return immediately with status 75 if busy. The system releases the lock on process exit. Independent Xcode, Swift and Simulator launches are outside the lock. Coordinate those separately and shut down only your own idle simulators.
 
 For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
+
+To share a hosted build and simulator, enter several names separated by spaces in the Native UI **check** field, for example `testAudiobookPauseSkipAndResume testAudiobookChapterTimer`. The workflow validates every name before requesting a Mac and runs overlapping tests once. A batch of multiple selections must fit within the case count of the largest CI group. The weekly Settings, Listening and Library checks also share one Mac.
+
+If GitHub could not assign a hosted Mac, run `python3 -B -m tools.ci_retry RUN_ID` with the number after `/actions/runs/` in the run URL. This uses the signed-in GitHub CLI and previews the affected jobs. Add `--wait 120 --retry` to wait up to two hours and request one retry on a current, ready Core or Native UI PR. Every unsuccessful job must have zero steps and GitHub’s runner shortage annotation. A test failure, manual cancellation or new commit stops the retry. Check the resulting run before merging.
 
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
 
@@ -145,4 +193,4 @@ python3 -B -m tools.stock_test --scratch-path .build/stock \
   --jellyfin /path/to/jellyfin --ffmpeg /path/to/ffmpeg
 ```
 
-The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, a second client observing a pause and resuming an audiobook, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. It removes the fixture server and accounts when it finishes.
+The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, a second client observing a pause and resuming an audiobook, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. Two clients mark and undo Finished on a book and an audiobook and verify that resume positions, play counts and favorites survive. The check removes the fixture server and accounts when it finishes.

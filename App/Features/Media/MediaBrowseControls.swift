@@ -7,10 +7,11 @@ struct MediaSortSheet: View {
 
   var body: some View {
     LibrarySortSheet(
-      title: "Sort & filter", identifier: "media-sort-sheet", closeID: "close-media-sheet", reset: reset
+      title: request.bookTab == .finished ? "Filter" : "Sort & filter",
+      identifier: "media-sort-sheet", closeID: "close-media-sheet", reset: reset, resetTitle: request.resetTitle
     ) {
       Section {
-        if space.section.kinds.count > 1 {
+        if space.section.kinds.count > 1, request.bookTab != .audio {
           Picker(selection: selection(\.kind)) {
             Text("All types").tag(LibraryMedia.Kind?.none)
             ForEach(space.section.kinds, id: \.self) { kind in
@@ -20,7 +21,17 @@ struct MediaSortSheet: View {
             Label("Type", systemImage: "square.stack")
           }.pickerStyle(.navigationLink).accessibilityIdentifier("media-filter-type")
         }
-        if request.supportsPlaybackFilter || request.playback != .any {
+        if space.section == .books, request.bookTab != .audio, request.kind != .audioBook {
+          Picker(selection: selection(\.bookFormat)) {
+            Text("All formats").tag(BookFormat?.none)
+            ForEach(BookFormat.allCases, id: \.self) { format in
+              Text(format.rawValue).tag(Optional(format))
+            }
+          } label: {
+            Label("Format", systemImage: "doc.text")
+          }.pickerStyle(.navigationLink).accessibilityIdentifier("book-format")
+        }
+        if request.bookTab != .finished, request.supportsPlaybackFilter || request.playback != .any {
           Picker(selection: selection(\.playback)) {
             ForEach(MediaQuery.Playback.allCases, id: \.self) { state in
               Text(state.rawValue).tag(state)
@@ -32,12 +43,14 @@ struct MediaSortSheet: View {
         years
         if space.section != .photos { genres }
       }
-      Section("Sort by") {
-        ForEach(space.section.sortOptions, id: \.self) { sort in
-          LibrarySortChoice(
-            title: sort.title(for: space.section), symbol: sort.symbol, selected: request.sort == sort,
-            identifier: "media-sort-\(sort)"
-          ) { update { $0.sort = sort } }
+      if request.bookTab != .finished {
+        Section("Sort by") {
+          ForEach(space.section.sortOptions, id: \.self) { sort in
+            LibrarySortChoice(
+              title: sort.title(for: space.section), symbol: sort.symbol, selected: request.sort == sort,
+              identifier: "media-sort-\(sort)"
+            ) { update { $0.sort = sort } }
+          }
         }
       }
     }
@@ -67,14 +80,14 @@ struct MediaSortSheet: View {
 
   private var genres: some View {
     indexedFilter(
-      "Genre", symbol: "tag", value: request.genre?.name ?? "All genres", id: "genre"
+      "Genre", symbol: "tag", value: request.genre?.name.genreTitle ?? "All genres", id: "genre"
     ) { index in
       LibrarySortChoice(
         title: "All genres", symbol: nil, selected: request.genre == nil, identifier: "media-genre-all"
       ) { update { $0.genre = nil } }
       ForEach(index.genres) { genre in
         LibrarySortChoice(
-          title: genre.name, symbol: nil, selected: genre.id == request.genre?.id,
+          title: genre.name.genreTitle, symbol: nil, selected: genre.id == request.genre?.id,
           identifier: "media-filter-genre-" + genre.id
         ) { update { $0.genre = genre } }
       }
@@ -151,10 +164,13 @@ extension MediaQuery.Sort {
 }
 
 extension MediaQuery {
+  var resetTitle: String { bookTab == .finished ? "Reset filters" : "Reset filters and sort" }
+
   var summary: String {
     [
-      sort.title(for: library.section), favorites ? "Favorites" : nil, kind?.plural,
-      playback == .any ? nil : playback.rawValue, year.map(String.init), genre?.name,
+      bookTab == .finished ? nil : sort.title(for: library.section), favorites ? "Favorites" : nil, kind?.plural,
+      bookTab == .finished ? bookFormat?.rawValue : nil,
+      playback == .any ? nil : playback.rawValue, year.map(String.init), genre?.name.genreTitle,
     ].compactMap { $0 }.joined(separator: ", ")
   }
 }

@@ -7,10 +7,10 @@ struct AccountSettings: View {
   let openListening: () -> Void
 
   private enum Destination: Hashable {
-    case details(Connection), quickConnect, devices, playerAppearance, home(UUID)
+    case details(Connection), quickConnect, music, books, devices, playerAppearance, home(UUID)
   }
 
-  @State private var destination: Destination?
+  @State private var path: [Destination] = []
   @State private var confirmingSignOut = false
   @AppStorage(PlayerAppearance.storageKey) private var appearance: PlayerAppearance = .sleeve
   @Environment(\.dynamicTypeSize) private var type
@@ -20,7 +20,7 @@ struct AccountSettings: View {
   private var current: Bool { store.active?.id == account.id && store.browser === browser }
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       Form {
         Section("Account") {
           switcher
@@ -28,39 +28,25 @@ struct AccountSettings: View {
           if store.canApproveQuickConnect {
             row("Quick Connect", symbol: "number.square", target: .quickConnect)
           }
-        }
-        Section {
-          row("Player appearance", symbol: "rectangle.portrait", detail: appearance.title,
-            target: .playerAppearance)
-            .accessibilityIdentifier("settings-player-appearance")
-          if let desktop = store.desktop {
-            row("Playback devices", symbol: "laptopcomputer.and.iphone",
-              detail: desktop.deviceName, target: .devices)
-          }
-        } header: {
-          Text("Playback")
-        } footer: {
-          if store.desktop?.pairing != nil { Text("Manage listening history in Playback devices.") }
-        }
-        Section {
-          if browser.mediaMode == .music, browser.authorizedLibrary != nil {
-            row("Customize Home", symbol: "slider.horizontal.3", target: .home(browser.scope))
-              .accessibilityIdentifier("settings-customize-home")
-          }
           Toggle(isOn: $browser.selectionHapticsEnabled) {
             Label("Haptic feedback", systemImage: "hand.tap").foregroundStyle(.primary)
           }
           .tint(AppColor.switchOn)
           .frame(minHeight: AppSize.target).listRowInsets(insets)
           .accessibilityIdentifier("account-haptics")
-        } header: {
-          Text("Preferences")
-        } footer: {
-          Text("Feel a light tap when you mark a favorite, change a filter or scrub through years.")
+          .accessibilityHint("Feel a light tap when you mark a favorite, change a filter or scrub through years.")
+        }
+        Section("Media") {
+          mediaRow(.music, target: .music)
+            .accessibilityIdentifier("settings-music")
+          mediaRow(.collection(.books), target: .books)
+            .accessibilityIdentifier("settings-books")
         }
         Section {
           Button(role: .destructive) {
-            if store.downloads?.collections.isEmpty == false { confirmingSignOut = true }
+            if store.downloads?.collections.isEmpty == false || store.bookDownloads?.saved.isEmpty == false {
+              confirmingSignOut = true
+            }
             else { signOut() }
           } label: {
             Label("Sign out", systemImage: "arrow.right.circle").foregroundStyle(.red)
@@ -72,7 +58,7 @@ struct AccountSettings: View {
           ) {
             Button("Sign out and remove downloads", role: .destructive) { signOut() }
           } message: {
-            Text("This account’s downloaded music will be removed from this device. Your Jellyfin library stays intact.")
+            Text("This account’s downloaded music and books will be removed from this device. Your Jellyfin library stays intact.")
           }
         }
       }
@@ -83,7 +69,7 @@ struct AccountSettings: View {
           MusicSheetClose(title: "Close settings", symbol: "xmark", identifier: "account-settings-done")
         }
       }
-      .navigationDestination(item: $destination) { page in
+      .navigationDestination(for: Destination.self) { page in
         if current { detail(page) }
       }
     }
@@ -101,17 +87,41 @@ struct AccountSettings: View {
       }
     case .quickConnect:
       QuickConnectApproval(store: store, account: account)
+    case .music: music
     case .playerAppearance:
       let artwork = store.outputEntry.flatMap { entry in
         store.cover(entry.track, origin: store.playbackOrigin(library: entry.libraryID))
       }
       PlayerAppearanceChoices(selection: $appearance, artwork: artwork)
+    case .books: ReaderSettings(access: store.mediaStorage)
     case .devices:
       if let desktop = store.desktop {
         DesktopConnectionView(desktop: desktop, store: store,
           context: .settings(browser.authorizedLibrary == nil ? nil : openListening))
       }
     }
+  }
+
+  private var music: some View {
+    Form {
+      Section {
+        row("Player appearance", symbol: "rectangle.portrait", detail: appearance.title,
+          target: .playerAppearance)
+          .accessibilityIdentifier("settings-player-appearance")
+        if let desktop = store.desktop {
+          row("Playback devices", symbol: "laptopcomputer.and.iphone",
+            detail: desktop.deviceName, target: .devices)
+        }
+        if browser.authorizedLibrary != nil {
+          row("Customize Home", symbol: "slider.horizontal.3", target: .home(browser.scope))
+            .accessibilityIdentifier("settings-customize-home")
+        }
+      } footer: {
+        if store.desktop?.pairing != nil { Text("Manage listening history in Playback devices.") }
+      }
+    }
+    .modifier(MusicFormSurface())
+    .navigationTitle("Music").navigationBarTitleDisplayMode(.inline)
   }
 
   private func signOut() {
@@ -122,7 +132,7 @@ struct AccountSettings: View {
     Menu {
       ForEach(store.connections) { saved in
         Button {
-          if current { destination = .details(saved) }
+          if current { path.append(.details(saved)) }
         } label: {
           Label(saved.username, systemImage: saved.id == account.id ? "checkmark" : "person")
           if let detail = saved.menuDetail(in: store.connections) { Text(verbatim: detail) }
@@ -140,9 +150,13 @@ struct AccountSettings: View {
     .accessibilityIdentifier("switch-account")
   }
 
+  private func mediaRow(_ mode: MediaMode, target: Destination) -> some View {
+    row(mode.title, symbol: mode.symbol, target: target)
+  }
+
   private func row(_ title: String, symbol: String, detail: String? = nil, target: Destination) -> some View {
     Button {
-      if current { destination = target }
+      if current { path.append(target) }
     } label: {
       label(title, symbol: symbol, detail: detail, indicator: "chevron.forward")
     }

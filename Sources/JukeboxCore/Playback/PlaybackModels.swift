@@ -279,6 +279,12 @@ struct PlaybackProgressDeadline: Sendable {
   func evidence(at now: Double) -> (noProgress: Double, preparing: Double?) {
     (max(0, now - lastAdvance), preparationStartedAt.map { max(0, now - $0) })
   }
+  func stalledCheckpoint(at now: Double, position: Double, lastReported: Double) -> Double? {
+    guard preparationStartedAt == nil, now - lastAdvance >= 2, now - lastAdvance < timeout,
+      position > 0, position >= lastReported, abs(position - clock) <= 0.01
+    else { return nil }
+    return position
+  }
   mutating func expired(at now: Double, position: Double, ready: Bool = false) -> Bool {
     let advanced = position.isFinite && position > clock + 0.01
     if ready || advanced { markReady(at: now) }

@@ -29,7 +29,7 @@ struct DownloadKey: Hashable, Sendable {
   var stem: String { storageKey([library, track]) }
 }
 
-struct DownloadAudio: Sendable {
+struct DownloadedFile: Sendable {
   let url: URL
   let bytes: Int64
 
@@ -45,8 +45,11 @@ struct DownloadAudio: Sendable {
 
 struct DownloadInventory: Sendable {
   var collections: [DownloadCollection] = []
-  var audio: [DownloadKey: DownloadAudio] = [:]
+  var audio: [DownloadKey: DownloadedFile] = [:]
   var jobs: [MusicDownloadJob] = []
+  var books: [DownloadedBook] = []
+
+  var isEmpty: Bool { collections.isEmpty && books.isEmpty }
 }
 
 struct MusicDownloadJob: Codable, Equatable, Sendable {
@@ -100,6 +103,7 @@ extension LibraryStorage {
       at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
       options: [.skipsHiddenFiles])
     var inventory = DownloadInventory()
+    inventory.books = try bookInventory(files)
     var keys: [String: DownloadKey] = [:]
     let decoder = JSONDecoder()
     for file in files where file.pathExtension == "json" {
@@ -121,7 +125,7 @@ extension LibraryStorage {
         let bytes = Int64(parts[1]), (1...MediaDownload.maximumBytes).contains(bytes),
         SongExport.supportsFormat(String(parts[2]))
       else { continue }
-      let audio = DownloadAudio(url: file, bytes: bytes)
+      let audio = DownloadedFile(url: file, bytes: bytes)
       if audio.available() { inventory.audio[key] = audio }
     }
     inventory.collections.sort { $0.saved > $1.saved }
@@ -180,7 +184,7 @@ extension LibraryStorage {
   }
 
   func installDownload(_ song: SongExport, key: DownloadKey, access: CatalogSnapshotAccess) throws
-    -> DownloadAudio
+    -> DownloadedFile
   {
     let folder = try checkedDownloadDirectory(access)
     let format = song.url.pathExtension.lowercased()
@@ -200,10 +204,10 @@ extension LibraryStorage {
     } else {
       try files.moveItem(at: song.url, to: url)
     }
-    return DownloadAudio(url: url, bytes: Int64(size))
+    return DownloadedFile(url: url, bytes: Int64(size))
   }
 
-  func localSource(_ audio: DownloadAudio, duration: Double, access: CatalogSnapshotAccess) throws
+  func localSource(_ audio: DownloadedFile, duration: Double, access: CatalogSnapshotAccess) throws
     -> MediaSource?
   {
     _ = try checkedDownloadDirectory(access)
@@ -214,7 +218,7 @@ extension LibraryStorage {
   }
 
   func removeDownload(
-    _ id: DownloadCollection.ID, discarding audio: [DownloadAudio],
+    _ id: DownloadCollection.ID, discarding audio: [DownloadedFile],
     covers: [MusicItem], access: CatalogSnapshotAccess
   ) throws {
     let folder = try checkedDownloadDirectory(access)

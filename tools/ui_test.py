@@ -10,6 +10,7 @@ import sys
 import time
 from uuid import UUID, uuid4
 
+from tools.native_slot import native_slot
 from tools.project import ROOT, check_build
 from tools.session_check import run_session_check
 
@@ -95,7 +96,16 @@ VIEWERS = (
     "testMovieStartsAndReturnsToMusic",
     "testPhotoPagingAndGamesFolderChoice",
     "testPhotoDashboardPinsFoldersAndOffersAnExplicitImport",
+    "testBooksHomeReservesTheReaderAndAudioRow",
+    "testBooksMediaPickerTabsAndSeparateIndexes",
     "testPDFReaderFollowsPageNavigation",
+    "testReaderAppearanceBookmarksAndFinishedShelf",
+    "testFinishedBooksTimelineGridAndUndoPreserveResume",
+    "testReadEPUBAndComicInLibrary",
+    "testBookDownloadOpenAndRemove",
+    "testAudiobookChapterTimer",
+    "testReadingListsAndFavorites",
+    "testBookProgressAtLargeTypeAfterImmediateBack",
     "testAudiobookPauseSkipAndResume",
 )
 
@@ -137,9 +147,12 @@ SPECIAL = {
 }
 
 
+def fixture_cases(path):
+    return set(re.findall(r"\bfunc\s+(test\w+)\s*\(\s*\)", path.read_text())) - SPECIAL
+
+
 def simulator_cases():
-    return {name for path in (ROOT / "UITests").glob("*.swift")
-            for name in re.findall(r"\bfunc (test\w+)\(\)", path.read_text())} - SPECIAL
+    return {name for path in (ROOT / "UITests").glob("*.swift") for name in fixture_cases(path)}
 
 
 def selected_tests(names):
@@ -308,6 +321,11 @@ def main():
         tests = selected_tests(args.checks)
     except ValueError as error:
         parser.error(str(error))
+    with native_slot():
+        execute(args, tests)
+
+
+def execute(args, tests):
     derived = args.derived_data.resolve()
     derived.mkdir(exist_ok=True, parents=True)
     if args.build_only:

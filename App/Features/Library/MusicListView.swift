@@ -332,8 +332,8 @@ private struct LibraryGenreIndex: View {
           LibraryGenreGrid(layout: layout) {
             ForEach(index.items) { genre in
               Button { open(genre) } label: {
-                LibraryGenreLabel(title: genre.name)
-              }.buttonStyle(.plain).accessibilityLabel(genre.name)
+                LibraryGenreLabel(title: genre.name.genreTitle)
+              }.buttonStyle(.plain).accessibilityLabel(genre.name.genreTitle)
             }
           }
         }

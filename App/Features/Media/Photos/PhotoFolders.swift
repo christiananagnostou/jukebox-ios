@@ -51,7 +51,7 @@ struct PhotoFolderLink<Content: View>: View {
 
   var body: some View {
     let query = MediaQuery(library: folder.library, folder: folder, sort: .newest)
-    NavigationLink(value: MediaGroup(title: folder.name, request: query)) {
+    NavigationLink(value: BrowseStep.group(title: folder.name, request: query)) {
       content().multilineTextAlignment(.leading).contentShape(.rect)
     }.buttonStyle(.plain)
       .accessibilityIdentifier("media-folder-" + folder.id)

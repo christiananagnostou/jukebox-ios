@@ -1,0 +1,274 @@
+import Foundation
+
+enum BookTab: String, CaseIterable, Sendable {
+  case all = "All"
+  case reading = "Reading"
+  case wanted = "Want to read"
+  case finished = "Finished"
+  case audio = "Audiobooks"
+  case years = "Years"
+  case genres = "Genres"
+}
+
+enum BookFormat: String, CaseIterable, Sendable {
+  case pdf = "PDF"
+  case epub = "EPUB"
+  case comic = "Comics"
+
+  init?(_ item: LibraryMedia) {
+    guard item.kind == .book else { return nil }
+    switch item.format?.lowercased() {
+    case "pdf": self = .pdf
+    case "epub": self = .epub
+    case "cbz", "zip", "cbr": self = .comic
+    default: return nil
+    }
+  }
+}
+
+enum ReadingList: String, Codable, Sendable {
+  case wanted, finished
+}
+
+struct BookLists: Codable, Equatable, Sendable {
+  private(set) var wanted: [String] = []
+  private(set) var finished: [String] = []
+  enum Pending: String, Codable, Sendable {
+    case book = "Book", audioBook = "AudioBook", legacy
+
+    var kind: LibraryMedia.Kind? { LibraryMedia.Kind(rawValue: rawValue) }
+  }
+  struct Mark: Codable, Equatable, Sendable {
+    let date: Date?
+    var pending: Pending?
+  }
+  private(set) var shared: [String: Mark]?
+
+  mutating func queueLegacyFinishes() {
+    for id in finished where shared?[id] == nil {
+      if shared == nil { shared = [:] }
+      shared?[id] = Mark(date: nil, pending: .legacy)
+    }
+  }
+
+  func contains(_ id: String, in list: ReadingList) -> Bool {
+    (list == .wanted ? wanted : finished).contains(id)
+  }
+
+  mutating func toggle(_ id: String, in list: ReadingList) {
+    switch list {
+    case .wanted:
+      if wanted.contains(id) { wanted.removeAll { $0 == id } }
+      else { wanted.insert(id, at: 0) }
+    case .finished:
+      if finished.contains(id) { finished.removeAll { $0 == id } }
+      else {
+        wanted.removeAll { $0 == id }
+        finished.append(id)
+      }
+    }
+  }
+
+  mutating func mark(_ id: String, finished value: Bool, date: Date?, pending: Pending? = nil) {
+    if value { wanted.removeAll { $0 == id } }
+    if shared == nil { shared = [:] }
+    shared?[id] = value || pending != nil ? Mark(date: date, pending: pending) : nil
+    finished.removeAll { $0 == id }
+    if value {
+      finished.append(id)
+      orderFinished()
+    }
+  }
+
+  mutating func markOffline(_ item: LibraryMedia, finished value: Bool) {
+    guard contains(item.id, in: .finished) != value else { return }
+    let previous = shared?[item.id]
+    if previous?.pending != nil {
+      mark(item.id, finished: value, date: previous?.date)
+    } else {
+      let date = value ? (item.kind == .book ? Date.now : item.lastPlayed) : previous?.date
+      mark(item.id, finished: value, date: date, pending: item.kind == .book ? .book : .audioBook)
+    }
+  }
+
+  mutating func confirm(_ id: String, pending: Mark, date: Date?) {
+    guard shared?[id] == pending else { return }
+    shared?[id] = finished.contains(id) ? Mark(date: date) : nil
+  }
+
+  mutating func reconcile(_ marks: [String: Mark], attempted: BookLists?) {
+    var updated = marks
+    var ids = Set(marks.keys)
+    for (id, mark) in shared ?? [:] where mark.pending != nil {
+      let adding = finished.contains(id)
+      if attempted?.shared?[id] == mark, attempted?.finished.contains(id) == adding,
+        adding == (marks[id] != nil) { continue }
+      updated[id] = mark
+      if adding { ids.insert(id) } else { ids.remove(id) }
+    }
+    shared = updated
+    finished = Array(ids)
+    orderFinished()
+  }
+
+  private mutating func orderFinished() {
+    let dates = shared
+    finished.sort {
+      let a = dates?[$0]?.date ?? .distantPast
+      let b = dates?[$1]?.date ?? .distantPast
+      return a == b ? $0 < $1 : a > b
+    }
+  }
+}
+
+struct AudioChapter: Identifiable, Codable, Hashable, Sendable {
+  let start: Double
+  let title: String
+  var id: Double { start }
+
+  static func normalized(_ input: [Self], duration: Double?) -> [Self] {
+    var seen = Set<Double>()
+    let ordered = input.filter {
+      $0.start.isFinite && $0.start >= 0 && $0.start < (duration ?? .infinity)
+        && seen.insert($0.start).inserted
+    }.sorted { $0.start < $1.start }
+    return ordered.enumerated().map { index, chapter in
+      let name = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
+      return Self(start: chapter.start, title: name.isEmpty ? "Chapter \(index + 1)" : name)
+    }
+  }
+}
+
+extension Array where Element == AudioChapter {
+  func ending(after position: Double, duration: Double?) -> Double? {
+    first { $0.start > position }?.start ?? duration.flatMap { $0.isFinite && $0 > position ? $0 : nil }
+  }
+}
+
+struct BookCredit: Hashable, Identifiable, Sendable {
+  enum Role: String, CaseIterable, Sendable {
+    case author = "Authors", narrator = "Narrators", series = "Series"
+  }
+  let role: Role
+  let name: String
+  var id: Self { self }
+  var heading: String {
+    switch role {
+    case .author: "More from \(name)"
+    case .narrator: "Read by \(name)"
+    case .series: "More in \(name)"
+    }
+  }
+}
+
+extension LibraryMedia {
+  var bookCredits: [BookCredit] {
+    var credits = authors.map { BookCredit(role: .author, name: $0) }
+    credits += narrators.map { BookCredit(role: .narrator, name: $0) }
+    if let series { credits.append(BookCredit(role: .series, name: series)) }
+    var seen = Set<BookCredit>()
+    return credits.filter { !$0.name.isEmpty && seen.insert($0).inserted }
+  }
+}
+
+struct BookDirectory: Sendable {
+  private(set) var formats: [BookFormat: [String]] = [:]
+  private var members: [BookCredit: [String]] = [:]
+  private(set) var groups: [BookCredit.Role: [BookCredit]] = [:]
+
+  func ids(for credit: BookCredit) -> [String] { members[credit] ?? [] }
+
+  @concurrent static func load(_ library: MediaLibrary, from service: any MediaCatalogServing)
+    async throws -> Self
+  {
+    let request = MediaQuery(library: library, creditsOnly: true)
+    var index = Self()
+    var volumes: [String: Int] = [:]
+    var seen = Set<String>()
+    var offset = 0
+    while true {
+      try Task.checkCancellation()
+      let page = try await service.mediaPage(request, offset: offset)
+      let initial = seen.count
+      for item in page.items where item.libraryID == library.id && seen.insert(item.id).inserted {
+        volumes[item.id] = item.volume
+        if let format = BookFormat(item) { index.formats[format, default: []].append(item.id) }
+        for credit in item.bookCredits { index.members[credit, default: []].append(item.id) }
+      }
+      guard let next = page.next else { break }
+      guard next > offset, seen.count > initial else { throw ClientError.invalidResponse }
+      offset = next
+    }
+    try Task.checkCancellation()
+    for credit in index.members.keys where credit.role == .series {
+      index.members[credit]?.sort { (volumes[$0] ?? .max) < (volumes[$1] ?? .max) }
+    }
+    index.groups = Dictionary(grouping: index.members.keys.sorted {
+      $0.name.localizedStandardCompare($1.name) == .orderedAscending
+    }, by: \.role)
+    return index
+  }
+}
+
+struct SelectedBooks {
+  private var sorted: [String]?
+
+  mutating func load(
+    _ selection: [String], matching query: MediaQuery, offset: Int, from service: any MediaCatalogServing
+  ) async throws -> MediaPage {
+    guard query.library.section == .books, offset >= 0, offset <= selection.count,
+      (1...MediaPage.size).contains(query.limit) else { throw ClientError.invalidResponse }
+    var request = query
+    request.selection = nil
+    let preserveOrder = (query.credit?.role == .series && query.sort == .title)
+      || query.bookTab == .finished
+      || (query.bookTab == .reading && query.sort == .recent)
+    if selection.count > query.limit, !preserveOrder, sorted == nil {
+      sorted = try await ordered(selection, query: request, from: service)
+    }
+    let ids = sorted ?? selection
+    var cursor = offset
+    var rows: [LibraryMedia] = []
+    while cursor < ids.count, rows.count < query.limit {
+      try Task.checkCancellation()
+      let count = min(query.limit - rows.count, ids.count - cursor)
+      request.ids = Array(ids[cursor..<(cursor + count)])
+      request.limit = count
+      let matches = try await service.mediaPage(request, offset: 0).items
+      let byID = Dictionary(matches.filter { $0.libraryID == query.library.id }.map { ($0.id, $0) },
+        uniquingKeysWith: { first, _ in first })
+      if preserveOrder || sorted != nil {
+        rows += request.ids.compactMap { byID[$0] }
+      } else {
+        let requested = Set(request.ids)
+        rows += matches.filter { $0.libraryID == query.library.id && requested.contains($0.id) }
+      }
+      cursor += count
+    }
+    return MediaPage(items: rows, next: cursor < ids.count ? cursor : nil)
+  }
+
+  @concurrent private func ordered(
+    _ ids: [String], query: MediaQuery, from service: any MediaCatalogServing
+  ) async throws -> [String] {
+    var lookup = query
+    lookup.creditsOnly = true
+    var matches: [LibraryMedia] = []
+    for start in stride(from: 0, to: ids.count, by: MediaPage.size) {
+      try Task.checkCancellation()
+      lookup.ids = Array(ids[start...].prefix(MediaPage.size))
+      lookup.limit = lookup.ids.count
+      let chunk = try await service.mediaPage(lookup, offset: 0)
+      let requested = Set(lookup.ids)
+      matches += chunk.items.filter { $0.libraryID == query.library.id && requested.contains($0.id) }
+    }
+    try Task.checkCancellation()
+    return matches.sorted { a, b in
+      switch query.sort {
+      case .rating where a.rating != b.rating: return (a.rating ?? -1) > (b.rating ?? -1)
+      case .released where a.year != b.year: return (a.year ?? 0) > (b.year ?? 0)
+      default: return a.precedes(b)
+      }
+    }.map(\.id)
+  }
+}

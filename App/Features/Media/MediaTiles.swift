@@ -1,6 +1,31 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — Continue reading progress") {
+    let catalog = FixtureCatalog(
+      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
+    let books = MediaSpace(section: .books, service: catalog)
+    let artwork = MediaArtwork(service: catalog)
+    let short = LibraryMedia(id: "coast", title: "On distant shores", kind: .book,
+      format: "pdf", authors: ["A. Rowan"])
+    let long = LibraryMedia(id: "crossings", title: "Long crossings", kind: .book,
+      imageTag: "wide", authors: ["M. Reed"])
+    VStack(alignment: .leading, spacing: AppSpacing.block) {
+      ForEach([DynamicTypeSize.large, .accessibility3], id: \.self) { type in
+        HStack(alignment: .top, spacing: AppSpacing.group) {
+          MediaTile(
+            item: short, space: books, layout: .grid, artwork: artwork,
+            bookProgress: MediaPlace(id: short.id, position: 11, pageCount: 48).bookProgress)
+            .frame(width: MediaSection.books.shelfWidth(type))
+          MediaTile(
+            item: long, space: books, layout: .grid, artwork: artwork,
+            bookProgress: MediaPlace(id: long.id, position: 1031, pageCount: 1420).bookProgress)
+            .frame(width: MediaSection.books.shelfWidth(type))
+        }
+        .environment(\.dynamicTypeSize, type)
+      }
+    }
+  }
   #Preview("Books — opening Home at large type") {
     MediaPlaceholders(section: .books, page: .home, layout: .grid)
       .environment(\.dynamicTypeSize, .accessibility1)
@@ -16,6 +41,7 @@ struct MediaItemButton<Content: View>: View {
   let space: MediaSpace
   let source: MediaBrowser
   let open: (LibraryMedia) -> Void
+  var bookProgress: BookProgress?
   @ViewBuilder let content: () -> Content
   @Environment(\.photoViewer) private var viewer
 
@@ -27,6 +53,13 @@ struct MediaItemButton<Content: View>: View {
     }
   }
 
+  private var bookStatus: String {
+    guard space.isFinishedBook(item) else { return bookProgress?.accessibilityValue ?? "" }
+    guard let date = space.finishedDate(for: item) else { return "Finished, date unknown" }
+    let day = date.formatted(date: .long, time: .omitted)
+    return item.kind == .audioBook ? "Finished, last played \(day)" : "Finished, \(day)"
+  }
+
   var body: some View {
     Button(action: select) {
       content().contentShape(.rect)
@@ -35,13 +68,18 @@ struct MediaItemButton<Content: View>: View {
     .buttonStyle(.plain)
     .accessibilityLabel(item.title)
     .accessibilityValue(
-      [item.subtitle, space.has(.favorite, on: item) ? "Favorite" : ""]
+      [item.kind == .audioBook ? "Audiobook" : "", item.subtitle, bookStatus,
+       space.has(.favorite, on: item) ? "Favorite" : ""]
         .filter { !$0.isEmpty }.joined(separator: ", ")
     )
     .accessibilityIdentifier("media-item-" + item.id)
     .contextMenu {
       Button("Open", systemImage: "arrow.up.right", action: select)
       MediaFavoriteButton(item: item, space: space)
+      if item.isBook {
+        BookListAction(item: item, space: space, list: .wanted)
+        BookListAction(item: item, space: space, list: .finished)
+      }
       if MediaMark.played.allows(item.kind) { MediaWatchedButton(item: item, space: space) }
     } preview: {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
@@ -76,18 +114,32 @@ struct MediaRating: View {
   }
 }
 
+struct BookPageLabel: View {
+  let progress: BookProgress
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      Text(progress.pageLabel)
+      if let count = progress.pageCount { Text("\(progress.page)/\(count)") }
+    }
+    .lineLimit(1).minimumScaleFactor(0.8)
+    .accessibilityElement(children: .ignore).accessibilityLabel(progress.pageLabel)
+  }
+}
+
 struct MediaCardCaption: View {
   let title: String
   let subtitle: String
-  var page: Int?
+  var bookProgress: BookProgress?
   var rating: Double?
   var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+    VStack(alignment: .leading, spacing: bookProgress == nil ? AppSpacing.detail : 2) {
       Text(title).font(AppType.control).truncationMode(.tail)
+      if let bookProgress {
+        BookPageLabel(progress: bookProgress).font(AppType.secondary).foregroundStyle(AppColor.tint)
+      }
       HStack(spacing: AppSpacing.compact) {
-        if let page {
-          Text("Page \(page)").foregroundStyle(AppColor.tint).layoutPriority(1)
-        } else if let rating, rating > 0 {
+        if bookProgress == nil, let rating, rating > 0 {
           MediaRating(rating: rating).layoutPriority(1)
         }
         Text(subtitle)
@@ -105,6 +157,8 @@ struct MediaTile: View {
   let artwork: MediaArtwork
   private var section: MediaSection { space.section }
   var position: Double?
+  var bookProgress: BookProgress?
+  private var finished: Bool { space.isFinishedBook(item) }
 
   var body: some View {
     if layout == .list {
@@ -119,7 +173,7 @@ struct MediaTile: View {
         cover.fixedSize(horizontal: false, vertical: true)
         if layout != .wall && (section != .photos || position != nil) {
           MediaCardCaption(
-            title: item.title, subtitle: item.subtitle, page: page, rating: item.rating)
+            title: item.title, subtitle: item.subtitle, bookProgress: finished ? nil : bookProgress, rating: item.rating)
         }
       }
     }
@@ -136,14 +190,31 @@ struct MediaTile: View {
           .padding(6).background(.black.opacity(0.65), in: .circle).padding(5)
       }
     }
+    .overlay(alignment: finished ? .topLeading : .topTrailing) {
+      if item.isBook, space.has(.favorite, on: item) {
+        Image(systemName: "heart.fill").font(AppType.secondary).foregroundStyle(.white)
+          .padding(6).background(.black.opacity(0.6), in: .circle).padding(5)
+      }
+    }
     .overlay(alignment: .topTrailing) {
-      if MediaMark.played.allows(item.kind), space.has(.played, on: item) {
+      if finished || (MediaMark.played.allows(item.kind) && space.has(.played, on: item)) {
         Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
           .foregroundStyle(.white, .black.opacity(0.6)).padding(6)
+          .accessibilityLabel(finished ? "Finished" : "Watched")
       }
     }
     .overlay(alignment: .bottom) {
-      if let fraction = MediaResumePoint(position ?? item.resume, duration: item.duration).fraction,
+      if item.kind == .book {
+        if !finished, let fraction = bookProgress?.fraction {
+          ProgressView(value: fraction)
+            .progressViewStyle(.linear)
+            .tint(AppColor.tint.opacity(0.85))
+            .background(.regularMaterial, in: .capsule)
+            .environment(\.colorScheme, .light)
+            .padding(6)
+            .accessibilityHidden(true)
+        }
+      } else if !finished, let fraction = MediaResumePoint(position ?? item.resume, duration: item.duration).fraction,
         fraction > 0
       {
         GeometryReader { frame in
@@ -153,22 +224,18 @@ struct MediaTile: View {
     }
   }
 
-  private var page: Int? {
-    guard item.kind == .book, let position, position > 0, position < Double(Int.max) else {
-      return nil
-    }
-    return Int(position) + 1
-  }
-
   private var listCaption: some View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
       Text(item.title).font(AppType.section).lineLimit(2).fixedSize(horizontal: false, vertical: true)
       if !item.subtitle.isEmpty {
         Text(item.subtitle).font(AppType.secondary).foregroundStyle(.secondary).lineLimit(2)
       }
+      if !finished, let bookProgress {
+        BookPageLabel(progress: bookProgress).font(AppType.secondary).foregroundStyle(.secondary)
+      }
       HStack {
         if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
-        if let genre = item.genres.first { Text(genre).lineLimit(1) }
+        if let genre = item.genres.first { Text(genre.genreTitle).lineLimit(1) }
       }.font(AppType.secondary).foregroundStyle(.secondary)
     }.multilineTextAlignment(.leading)
   }
@@ -246,6 +313,11 @@ struct MediaPlaceholders: View {
   var body: some View {
     if section == .games {
       GameShelfPlaceholder(page: page)
+    } else if section == .books, page == .home {
+      ScrollView {
+        BookHomeLoading().padding(.top, AppSpacing.detail)
+      }
+      .scrollDisabled(true)
     } else {
       library
     }
@@ -254,7 +326,7 @@ struct MediaPlaceholders: View {
   private var library: some View {
     VStack(alignment: .leading, spacing: 0) {
       if page == .home {
-        if section != .photos {
+        if section == .movies {
           HStack(spacing: AppSpacing.compact) {
             ForEach(0..<3) { _ in
               Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)

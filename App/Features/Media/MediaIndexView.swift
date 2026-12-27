@@ -18,11 +18,7 @@ struct MediaShortcuts: View {
           shortcut("Unwatched", "eye.slash") { $0.playback = .unplayed }
           shortcut("Top rated", "star") { $0.sort = .rating }
           shortcut("Watched", "checkmark.circle") { $0.playback = .played }
-        case .books:
-          ForEach(space.section.kinds, id: \.self) { kind in
-            shortcut(kind.plural, kind.symbol) { $0.kind = kind }
-          }
-        case .photos, .games: EmptyView()
+        case .books, .photos, .games: EmptyView()
         }
       }.pagePadding()
     }.scrollIndicators(.hidden)
@@ -33,10 +29,20 @@ struct MediaShortcuts: View {
   {
     var query = MediaQuery(library: library)
     change(&query)
-    return NavigationLink(value: MediaGroup(title: title, request: query)) {
+    return NavigationLink(value: BrowseStep.group(title: title, request: query)) {
       Label(title, systemImage: symbol).font(AppType.control)
         .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target).background(AppColor.panel, in: .capsule)
     }.buttonStyle(.plain)
+  }
+}
+
+extension BookTab {
+  var facet: MediaIndexView.Facet? {
+    switch self {
+    case .years: .years
+    case .genres: .genres
+    case .all, .reading, .wanted, .finished, .audio: nil
+    }
   }
 }
 
@@ -49,7 +55,7 @@ struct MediaIndexView: View {
   @State private var selection: Facet?
   @Environment(\.dynamicTypeSize) private var type
 
-  private enum Facet: String {
+  enum Facet: String {
     case years = "Years"
     case genres = "Genres"
   }
@@ -63,7 +69,8 @@ struct MediaIndexView: View {
 
   var body: some View {
     let options = facets
-    let active = selection.flatMap { options.contains($0) ? $0 : nil } ?? options.first
+    let fixed = request.bookTab.facet
+    let active = fixed ?? selection.flatMap { options.contains($0) ? $0 : nil } ?? options.first
     LazyVStack(alignment: .leading, spacing: AppSpacing.block) {
       if search {
         if space.section == .photos {
@@ -78,13 +85,16 @@ struct MediaIndexView: View {
           Text("Find a title in your library").foregroundStyle(.secondary)
         }
       } else {
-        if options.count > 1, let active {
+        if fixed == nil, options.count > 1, let active {
           Picker("Browse by", selection: Binding(get: { active }, set: { selection = $0 })) {
             ForEach(options, id: \.self) { Text($0.rawValue).tag($0) }
           }.pickerStyle(.segmented)
         }
         if let index = space.index {
-          if active == .genres {
+          if let fixed, !options.contains(fixed) {
+            ContentUnavailableView(request.bookTab.emptyTitle,
+              systemImage: fixed == .years ? "calendar" : "tag")
+          } else if active == .genres {
             genres(index)
           } else if active == .years {
             ForEach(index.decades, id: \.start) { decade in
@@ -95,10 +105,17 @@ struct MediaIndexView: View {
                 ], spacing: AppSpacing.compact) {
                   ForEach(decade.years, id: \.self) { year in
                     let query = MediaQuery(library: request.library, sort: .released, year: year)
-                    NavigationLink(value: MediaGroup(title: String(year), request: space.acrossPhotos(query))) {
-                      Text(String(year)).font(AppType.control.monospacedDigit())
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(AppColor.tint.opacity(0.12), in: .rect(cornerRadius: AppRadius.panel))
+                    let title = Text(String(year)).font(AppType.control.monospacedDigit())
+                      .frame(maxWidth: .infinity, minHeight: 48)
+                      .background(AppColor.tint.opacity(0.12), in: .rect(cornerRadius: AppRadius.panel))
+                    Group {
+                      if space.section == .books {
+                        Button { apply(query) } label: { title }
+                      } else {
+                        NavigationLink(value: BrowseStep.group(title: String(year), request: space.acrossPhotos(query))) {
+                          title
+                        }
+                      }
                     }.buttonStyle(.plain).accessibilityIdentifier("media-year-\(year)")
                   }
                 }
@@ -116,11 +133,14 @@ struct MediaIndexView: View {
       }
       if !search || space.section != .photos {
         if space.indexFailed {
-          RetryNotice(message: space.section == .photos ? "Couldn’t load years." : "Couldn’t load dates and genres.") {
+          let subject = fixed?.rawValue.lowercased() ?? (space.section == .photos ? "years" : "dates and genres")
+          RetryNotice(message: "Couldn’t load \(subject).") {
             Task { await space.loadIndex() }
           }
         } else if space.index == nil {
-          Skeleton().frame(height: AppSize.target)
+          LibraryGenreGrid {
+            ForEach(0..<6) { _ in Skeleton().frame(height: 48) }
+          }.accessibilityHidden(true)
         }
       }
     }
@@ -133,15 +153,15 @@ struct MediaIndexView: View {
       ForEach(index.genres) { genre in
         let query = MediaQuery(library: request.library, genre: genre)
         Group {
-          if search {
+          if search || space.section == .books {
             Button {
               apply(query)
             } label: {
-              LibraryGenreLabel(title: genre.name, search: true)
+              LibraryGenreLabel(title: genre.name.genreTitle, search: true)
             }
           } else {
-            NavigationLink(value: MediaGroup(title: genre.name, request: query)) {
-              LibraryGenreLabel(title: genre.name)
+            NavigationLink(value: BrowseStep.group(title: genre.name.genreTitle, request: query)) {
+              LibraryGenreLabel(title: genre.name.genreTitle)
             }
           }
         }.buttonStyle(.plain).accessibilityIdentifier("media-genre-" + genre.id)

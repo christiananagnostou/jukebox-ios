@@ -23,7 +23,7 @@ import Observation
   private(set) var activity: [ID: Activity] = [:]
   private(set) var completed: [ID: Int] = [:]
   private(set) var failure: String?
-  private var audio: [DownloadKey: DownloadAudio]
+  private var audio: [DownloadKey: DownloadedFile]
   @ObservationIgnored private var references: [DownloadKey: [ID: Int]] = [:]
   @ObservationIgnored private var totals: [ID: Int] = [:]
   @ObservationIgnored private var pending: [ID] = []
@@ -55,8 +55,8 @@ import Observation
   var songCount: Int { audio.count }
   func clearFailure() { failure = nil }
 
-  func offlineCatalog() -> OfflineCatalog? {
-    guard !retired, !collections.isEmpty, worker == nil else { return nil }
+  func offlineCatalog(hasBooks: Bool = false) -> OfflineCatalog? {
+    guard !retired, hasBooks || !collections.isEmpty, worker == nil else { return nil }
     service = nil
     return OfflineCatalog(collections)
   }

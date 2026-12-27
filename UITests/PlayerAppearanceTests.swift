@@ -9,6 +9,7 @@ extension JukeboxUITests {
     let settings = app.buttons["Accounts"]
     XCTAssertTrue(waitForToolbarButton(settings, in: app, timeout: 10))
     settings.tap()
+    openMusicSettings(in: app)
     let row = app.buttons["settings-player-appearance"]
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     let initial = try XCTUnwrap(row.value as? String)
@@ -21,8 +22,9 @@ extension JukeboxUITests {
     choice.tap()
     XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 3))
     capture("player-appearance-settings", app: app)
-    returnToSettings(in: app)
+    returnToMusicSettings(in: app)
     XCTAssertTrue(hasValue(other, in: row))
+    returnToSettings(in: app)
     closeSettings(in: app)
 
     app.terminate()

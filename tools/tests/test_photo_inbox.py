@@ -1,12 +1,13 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from io import BytesIO
 import json
 import os
 from pathlib import Path
 import tempfile
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools import photo_inbox as inbox
 
@@ -51,6 +52,20 @@ class PhotoInboxTests(TestCase):
                    CONTENT_LENGTH=str(len(data)), HTTP_X_JUKEBOX_FILENAME=base64.b64encode(name.encode()).decode())
         env["wsgi.input"] = BytesIO(data)
         return inbox.handle(env | headers, self.config, self.get)
+
+    def test_invalid_upstream_replies_return_bad_gateway(self):
+        config = self.base / "config.json"
+        config.write_text(json.dumps(self.config))
+        env = dict(PATH_INFO="/v1/target", REQUEST_METHOD="GET", HTTP_AUTHORIZATION=AUTH)
+        user = {"Id": PERSON}
+        for replies in ([None], [[]], [dict(user, Policy=None)], [user, {"Items": [None]}],
+                        [user, {"Items": {}}], [user, {"Items": [{"CollectionType": 4}]}]):
+            statuses = []
+            handle = partial(inbox.handle, request=Mock(side_effect=replies))
+            with patch.dict(os.environ, PHOTO_INBOX_CONFIG=str(config)), patch.object(inbox, "handle", handle):
+                result = inbox.application(env, lambda status, _: statuses.append(status))
+            self.assertEqual(statuses, ["502 Bad Gateway"])
+            self.assertEqual(result, [b""])
 
     def test_targets_show_only_resolved_identifiers(self):
         for path, folder in [("/jukebox-photos/v1/target", ROOT), (f"/v1/target/{ROOT}/{FOLDER}", FOLDER)]:

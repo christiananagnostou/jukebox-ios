@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 extension FixtureCatalog: MediaCatalogServing {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary] {
@@ -38,15 +39,37 @@ extension FixtureCatalog: MediaCatalogServing {
     await (mark == .favorite ? favorites : played).set(item.id, value)
   }
 
+  func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at time: Date?)
+    async throws -> Date?
+  {
+    guard library.section == .books, let item = samples(library).first(where: { $0.id == id }),
+      item.isBook, kind == nil || kind == item.kind
+    else { throw ClientError.forbidden }
+    if !value {
+      await played.set(item.id, false)
+      return nil
+    }
+    let previous = await played.dates[id] ?? item.lastPlayed
+    if await played.snapshot()[id] ?? item.played { return previous }
+    let date = item.kind == .book ? time ?? previous : previous
+    await played.finish(item.id, on: date)
+    return date
+  }
+
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
+    #if DEBUG
+      if query.library.section == .books { try await listingGate?.wait(for: .home) }
+    #endif
     let marked = await favorites.snapshot()
     let watched = await played.snapshot()
+    let dates = await played.dates
     let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
     var items = samples(query.library).compactMap { sample -> LibraryMedia? in
       var item = sample
       item.libraryID = query.library.id
       item.favorite = marked[item.id] ?? item.favorite
       item.played = watched[item.id] ?? item.played
+      item.lastPlayed = dates[item.id] ?? item.lastPlayed
       guard query.kinds.contains(item.kind),
         query.ids.isEmpty || query.ids.contains(item.id),
         !query.favorites || item.favorite, query.year == nil || query.year == item.year,
@@ -98,11 +121,31 @@ extension FixtureCatalog: MediaCatalogServing {
       items = [
         LibraryMedia(
           id: "coast", title: "On distant shores", kind: .book,
-          format: "pdf", authors: ["A. Rowan"], genres: ["Travel"]),
+          format: "pdf", authors: ["A. Rowan"], genres: ["Travel"],
+          series: singleLibrary ? "Coastlines" : nil, volume: singleLibrary ? 1 : nil),
         LibraryMedia(
           id: "sound", title: "A field recording", kind: .audioBook,
-          duration: 18, imageTag: "portrait", format: "wav", resume: 6),
+          duration: 18, imageTag: "portrait", format: "wav", resume: 6,
+          narrators: ["K. Avery"], chapters: [
+            .init(start: 0, title: "The jetty"), .init(start: 6, title: "Open water"),
+            .init(start: 12, title: "The crossing"),
+          ]),
       ]
+      if singleLibrary {
+        items += [
+          LibraryMedia(
+            id: "fieldwork", title: "Fieldwork", kind: .book, year: 2024,
+            overview: "A spring notebook from the meadows above the harbour.",
+            imageTag: "print", format: "epub", authors: ["A. Rowan"], genres: ["Nature"]),
+          LibraryMedia(
+            id: "signal", title: "Signal 29", kind: .book, year: 2025,
+            imageTag: "square", format: "cbz", authors: ["R. Park"], genres: ["Comics"]),
+          LibraryMedia(
+            id: "crossings", title: "Long crossings", kind: .audioBook, year: 2025,
+            duration: 18, imageTag: "wide", format: "wav", authors: ["M. Reed"], genres: ["Travel"],
+            narrators: ["K. Avery"], series: "Coastlines", volume: 2),
+        ]
+      }
     case .photos:
       items = [
         LibraryMedia(
@@ -146,10 +189,23 @@ extension FixtureCatalog: MediaCatalogServing {
   }
 
   func document(_ item: LibraryMedia) async throws -> URL {
-    let book = source.deletingLastPathComponent().appendingPathComponent("shores.pdf")
+    let name = switch item.id {
+    case "fieldwork" where singleLibrary: "fieldwork.epub"
+    case "signal" where singleLibrary: "signal.cbz"
+    default: "shores.pdf"
+    }
+    let book = source.deletingLastPathComponent().appendingPathComponent(name)
     let copy = FileManager.default.temporaryDirectory
-      .appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf")
-    try FileManager.default.copyItem(at: book, to: copy)
+      .appendingPathComponent(UUID().uuidString).appendingPathExtension(book.pathExtension)
+    if singleLibrary, item.id == "coast", let pdf = PDFDocument(url: book), let page = pdf.page(at: 0),
+      let cover = PDFPage(image: page.thumbnail(of: CGSize(width: 900, height: 1300), for: .cropBox))
+    {
+      pdf.removePage(at: 0)
+      pdf.insert(cover, at: 0)
+      guard pdf.write(to: copy) else { throw ClientError.unavailable }
+    } else {
+      try FileManager.default.copyItem(at: book, to: copy)
+    }
     return copy
   }
 }

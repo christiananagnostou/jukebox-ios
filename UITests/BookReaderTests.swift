@@ -1,0 +1,219 @@
+import XCTest
+
+extension JukeboxUITests {
+  @MainActor private func tap(
+    _ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), file: file, line: line)
+    button.tap()
+  }
+
+  @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    let position = app.staticTexts["book-position"]
+    let read = app.buttons["book-read"]
+    let appearance = app.buttons["book-appearance"]
+    let dark = app.buttons["reader-theme-Dark"]
+    let mark = app.buttons["book-bookmark"]
+    let finished = app.buttons["book-mark-finished"]
+    let back = app.navigationBars.buttons["Back"].firstMatch
+    let book = app.buttons["media-item-coast"].firstMatch
+
+    openCollection("Books", app: app)
+    XCTAssertTrue(book.waitForExistence(timeout: 6))
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(read)
+    XCTAssertTrue(position.waitForExistence(timeout: 8))
+    XCTAssertFalse(appearance.exists)
+    let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    capture("original-controls", app: app)
+    center.tap()
+    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture("original-quiet", app: app)
+    let quiet = try XCTUnwrap(app.screenshot().image.cgImage)
+    for y in [app.frame.minY + 32, app.frame.maxY - 42] {
+      let edge = try screenColor(quiet, screen: app.frame, xOffset: app.frame.width * 0.22, y: y)
+      XCTAssertTrue(edge.allSatisfy { $0 > 247 }, "No shading should remain outside the printed page")
+    }
+    center.tap()
+    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    app.swipeLeft()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    capture("book-original-folio", app: app)
+    let modes = app.segmentedControls["book-mode"].buttons
+    let reader = modes.element(boundBy: 1)
+    tap(reader)
+    XCTAssertTrue(appearance.waitForExistence(timeout: 6))
+    let content = app.descendants(matching: .any).matching(identifier: "reader-content").firstMatch
+    XCTAssertTrue(content.waitForExistence(timeout: 5))
+    app.swipeRight()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    XCTAssertTrue(reader.isSelected)
+    let printed = app.staticTexts["book-printed-label"]
+    XCTAssertTrue(printed.waitForExistence(timeout: 3))
+    capture("reader-printed", app: app)
+    tap(modes.element(boundBy: 0))
+    XCTAssertTrue(appearance.waitForNonExistence(timeout: 4))
+    tap(reader)
+    XCTAssertTrue(appearance.waitForExistence(timeout: 4))
+    app.swipeLeft()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    XCTAssertTrue(reader.isSelected)
+    XCTAssertTrue(content.waitForExistence(timeout: 5))
+    XCTAssertFalse(printed.exists)
+    capture("book-reader-paper", app: app)
+    let paper = content.frame
+    center.tap()
+    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture("reader-paper-quiet", app: app)
+    XCTAssertEqual(content.frame.minY, paper.minY, accuracy: 1)
+    center.tap()
+    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    XCTAssertEqual(content.frame.minY, paper.minY, accuracy: 1)
+    let top = content.coordinate(withNormalizedOffset: .zero)
+    let firstWord = top.withOffset(CGVector(dx: 13, dy: 15))
+    let endHandle = top.withOffset(CGVector(dx: 26, dy: 34))
+    let lastWord = top.withOffset(CGVector(dx: 225, dy: 15))
+    firstWord.press(forDuration: 0.8)
+    let copy = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label == 'Copy'")).firstMatch
+    XCTAssertTrue(copy.waitForExistence(timeout: 4))
+    capture("book-selected-word", app: app)
+    endHandle.press(forDuration: 0.15, thenDragTo: lastWord)
+    XCTAssertTrue(copy.waitForExistence(timeout: 4))
+    XCTAssertEqual(position.label, "2 of 3")
+    capture("book-selection", app: app)
+    top.withOffset(CGVector(dx: 271, dy: 15)).tap()
+    XCTAssertTrue(copy.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(position.exists, "Dismissing a selection must leave the page controls visible")
+    capture("reader-selection-cleared", app: app)
+    tap(appearance)
+    tap(dark)
+    XCTAssertTrue(dark.isSelected)
+    capture("book-reader-appearance", app: app)
+    tap(app.buttons["reader-style-done"])
+    tap(mark)
+    XCTAssertTrue(mark.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    capture("book-reader-dark", app: app)
+    let start = content.frame
+    center.tap()
+    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture("reader-quiet", app: app)
+    XCTAssertEqual(content.frame.minY, start.minY, accuracy: 1)
+    XCTAssertEqual(content.frame.width, start.width, accuracy: 1)
+    center.tap()
+    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    XCTAssertEqual(content.frame.minY, start.minY, accuracy: 1)
+    app.swipeLeft()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    XCTAssertFalse(mark.isSelected)
+    tap(finished)
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    tap(app.buttons["book-pages"])
+    tap(app.buttons["book-pages-Bookmarks"])
+    tap(app.buttons["book-jump-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    tap(back)
+    tap(app.buttons["book-saved-pages"])
+    tap(app.buttons["book-jump-2"])
+    XCTAssertTrue(appearance.waitForExistence(timeout: 8))
+    XCTAssertEqual(position.label, "2 of 3")
+    XCTAssertTrue(mark.isSelected)
+    tap(appearance)
+    XCTAssertTrue(dark.wait(for: \.isSelected, toEqual: true, timeout: 6))
+    tap(app.buttons["reader-style-done"])
+    tap(back)
+    XCTAssertTrue(read.waitForExistence(timeout: 5))
+    tap(back)
+    tap(app.tabBars.buttons["Library"])
+    let shelf = app.buttons["book-tab-Finished"]
+    XCTAssertTrue(app.buttons["book-tab-All"].waitForExistence(timeout: 5))
+    revealBookTab(shelf, in: app)
+    tap(shelf)
+    XCTAssertTrue(shelf.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    XCTAssertTrue(book.waitForExistence(timeout: 6))
+  }
+
+  @MainActor func testFinishedBooksTimelineGridAndUndoPreserveResume() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    let book = app.buttons["media-item-coast"].firstMatch
+    let audio = app.buttons["media-item-sound"].firstMatch
+    let read = app.buttons["book-read"]
+    let position = app.staticTexts["book-position"]
+    let back = app.navigationBars.buttons["Back"].firstMatch
+    let finished = app.buttons["book-list-finished"]
+
+    let tablet = UIDevice.current.userInterfaceIdiom == .pad
+    if tablet {
+      let picker = app.buttons["media-picker"]
+      if !picker.waitForExistence(timeout: 3) { tap(app.buttons["Show Sidebar"].firstMatch) }
+      tap(picker)
+      tap(app.buttons["Books"])
+    } else {
+      openCollection("Books", app: app)
+    }
+    tap(book)
+    tap(read)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 8))
+    app.swipeLeft()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    tap(back)
+    tap(app.buttons["progress-options"])
+    tap(finished)
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(back)
+
+    XCTAssertTrue(audio.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    audio.press(forDuration: 0.8)
+    tap(finished)
+    XCTAssertTrue(app.buttons["book-continue-audio"].waitForNonExistence(timeout: 5))
+    let shelf = app.buttons["media-all-finished"]
+    XCTAssertTrue(shelf.waitForExistence(timeout: 6))
+    if !shelf.isHittable { revealInBrowse(shelf, app: app) }
+    tap(shelf)
+    let library = tablet ? app.buttons["Library"].firstMatch : app.tabBars.buttons["Library"]
+    XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertTrue(app.buttons["book-tab-Finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+
+    let layout = app.buttons["finished-layout"]
+    XCTAssertTrue(hasValue("Timeline", in: layout))
+    let undated = app.staticTexts["finished-year-unknown"]
+    XCTAssertTrue(undated.waitForExistence(timeout: 6))
+    XCTAssertTrue(book.exists)
+    XCTAssertTrue(audio.exists)
+    XCTAssertLessThan(book.frame.midY, undated.frame.midY)
+    XCTAssertLessThan(undated.frame.midY, audio.frame.midY)
+    capture("books-finished-timeline", app: app)
+
+    tap(layout)
+    tap(app.buttons["Grid"])
+    XCTAssertTrue(hasValue("Grid", in: layout))
+    XCTAssertTrue(undated.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(book.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(audio.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertNotEqual(book.frame.midX, audio.frame.midX)
+    capture("books-finished-grid", app: app)
+
+    for item in [audio, book] {
+      XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      item.press(forDuration: 0.8)
+      XCTAssertTrue(finished.wait(for: \.label, toEqual: "Undo finished", timeout: 5))
+      tap(finished)
+      XCTAssertTrue(item.waitForNonExistence(timeout: 5))
+    }
+    let reading = app.buttons["book-tab-Reading"]
+    revealBookTab(reading, in: app)
+    tap(reading)
+    tap(audio)
+    XCTAssertTrue(app.buttons["media-play"].wait(for: \.label, toEqual: "Resume at 0:06", timeout: 5))
+    tap(back)
+    tap(book)
+    tap(read)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 8))
+  }
+}

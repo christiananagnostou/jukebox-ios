@@ -208,6 +208,95 @@
       }
     }
 
+    func testBookFinishAndUndoPreserveHistoryBetweenClients() async throws {
+      struct History: Decodable, Equatable {
+        var Played: Bool
+        var LastPlayedDate: String
+        let PlaybackPositionTicks: Int64
+        let PlayCount: Int
+        let IsFavorite: Bool
+      }
+      let (phone, _) = try await signedIn()
+      let (other, _) = try await signedIn()
+      let libraries = try await phone.mediaLibraries(for: .books)
+      let root = try XCTUnwrap(libraries.first)
+      let page = try await phone.mediaPage(MediaQuery(library: root), offset: 0)
+      let user = [URLQueryItem(name: "UserId", value: await phone.connection.userID)]
+      for kind in [LibraryMedia.Kind.book, .audioBook] {
+        let book = try XCTUnwrap(page.items.first { $0.kind == kind })
+        let query = MediaQuery(library: root, kind: kind, ids: [book.id])
+        let path = "UserItems/\(book.id)/UserData"
+        let prior = Date(timeIntervalSince1970: 1_600_000_000)
+        let ticks: Int64 = kind == .book ? 20_000_001 : 1_234_567_891
+        let seed = try await phone.request(path, query: user, body: [
+          "Played": false, "LastPlayedDate": prior.ISO8601Format(),
+          "PlaybackPositionTicks": ticks, "PlayCount": 3, "IsFavorite": true,
+        ])
+        var expected = try JSONDecoder().decode(History.self, from: seed)
+        XCTAssertFalse(expected.Played)
+        XCTAssertEqual(mediaDate(expected.LastPlayedDate), prior)
+        XCTAssertEqual(expected.PlaybackPositionTicks, ticks)
+        XCTAssertEqual(expected.PlayCount, 3)
+        XCTAssertTrue(expected.IsFavorite)
+
+        let action = Date(timeIntervalSince1970: 1_760_000_000)
+        let date = try await phone.setBookFinished(book, in: root, value: true, at: action)
+        let books = MediaSpace(section: .books, service: other)
+        await books.open()
+        books.select(root)
+        await books.loadPlaces(nil)
+        XCTAssertFalse(books.finishedFailed)
+        XCTAssertTrue(books.isFinishedBook(book))
+        XCTAssertEqual(books.finishedDate(for: book), kind == .book ? action : prior)
+        let marked = try await other.mediaPage(query, offset: 0)
+        let finished = try XCTUnwrap(marked.items.first)
+        XCTAssertTrue(finished.played)
+        XCTAssertEqual(finished.lastPlayed, date)
+        let afterMark = try await other.request(path, query: user)
+        let saved = try JSONDecoder().decode(History.self, from: afterMark)
+        expected.Played = true
+        if kind == .book {
+          XCTAssertGreaterThan(try XCTUnwrap(date), prior)
+          expected.LastPlayedDate = saved.LastPlayedDate
+        }
+        XCTAssertEqual(mediaDate(saved.LastPlayedDate), date)
+        XCTAssertEqual(saved, expected)
+
+        let undone = try await other.setBookFinished(finished, in: root, value: false)
+        XCTAssertNil(undone)
+        await books.open(refresh: true)
+        await books.loadPlaces(nil)
+        XCTAssertFalse(books.finishedFailed)
+        XCTAssertFalse(books.isFinishedBook(book))
+        let restored = try await phone.mediaPage(query, offset: 0)
+        XCTAssertEqual(restored.items.first?.played, false)
+        XCTAssertEqual(restored.items.first?.lastPlayed, date)
+        let afterUndo = try await phone.request(path, query: user)
+        expected.Played = false
+        XCTAssertEqual(try JSONDecoder().decode(History.self, from: afterUndo), expected)
+
+        let storage = LibraryStorage()
+        let account = String(repeating: "a", count: 64)
+        let access = CatalogSnapshotAccess(
+          storage: storage, account: account, lease: await storage.lease(account: account))
+        _ = try await storage.toggleBook(book, in: .finished, access: access)
+        let upgraded = MediaSpace(section: .books, service: phone, access: access)
+        await upgraded.open()
+        upgraded.select(root)
+        await upgraded.loadPlaces(access)
+        XCTAssertFalse(upgraded.finishedFailed)
+        XCTAssertEqual(upgraded.finishedDate(for: book), date)
+        let imported = try await other.request(path, query: user)
+        expected.Played = true
+        XCTAssertEqual(try JSONDecoder().decode(History.self, from: imported), expected)
+        _ = try await other.setBookFinished(book, in: root, value: false)
+        await upgraded.open(refresh: true)
+        await upgraded.loadPlaces(access)
+        XCTAssertFalse(upgraded.isFinishedBook(book))
+        try await phone.setMediaMark(.favorite, item: book, in: root, value: book.favorite)
+      }
+    }
+
     func testAdditionalLibraries() async throws {
       let (client, token) = try await signedIn()
       for section in [MediaSection.movies, .photos, .books] {

@@ -1,0 +1,71 @@
+name: Combined checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      heads:
+        description: Two to five full commit IDs from this repository, in integration order
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  HEADS: ${{ inputs.heads }}
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tree: ${{ steps.combine.outputs.tree }}
+      checks: ${{ steps.combine.outputs.checks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: combine
+        run: |
+          set -f
+          python3 -B -m tools.ci_batch --checkout -- $HEADS
+      - name: Check the combined tree before requesting Macs
+        run: |
+          python3 -B -m tools.project
+          python3 -B -m unittest discover -s tools/tests
+          python3 -B -m unittest tools.lint.test_swift_comments
+          python3 -B -m tools.comments --base "$GITHUB_SHA"
+
+  verify:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.checks) }}
+        include:
+          - suite: core
+    runs-on: ${{ matrix.suite == 'core' && 'macos-26-intel' || 'xcode-27' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce the Linux job's combined tree
+        env:
+          TREE: ${{ needs.plan.outputs.tree }}
+        run: |
+          set -f
+          python3 -B -m tools.ci_batch --checkout --expect-tree "$TREE" -- $HEADS
+      - name: Run the full group
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          if [[ "$SUITE" == core ]]; then
+            python3 -B -m tools.app_transport
+            python3 -B -m tools.core --jobs 4
+          else
+            python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --derived-data "$RUNNER_TEMP/Jukebox"
+          fi

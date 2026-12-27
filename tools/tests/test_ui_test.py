@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,12 +8,12 @@ from uuid import uuid4
 from tools.ui_test import (
     CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, main, selected_tests, verify, xcode,
 )
-from tools.ui_ci import changes, groups, plan
+from tools.ui_ci import FOCUSED, changes, groups, plan, pr_checks
 from tools.project import check_inputs, sources
 
 
 class NativeWorkflowTests(unittest.TestCase):
-    ready = {"pull_request": {"base": {"sha": "base"}, "draft": False}}
+    ready = {"pull_request": {"base": {"sha": "old"}, "head": {"sha": "topic"}, "draft": False}}
 
     def test_shared_or_unrecognized_changes_run_all_groups_even_with_tool_edits(self):
         for path in ("App/Home.swift", "Sources/JukeboxCore/Playback.swift", "Package.swift",
@@ -26,10 +27,10 @@ class NativeWorkflowTests(unittest.TestCase):
         for suite, paths in {
             "accounts": ["App/Acceptance/QuickConnectFixtureHTTP.swift", "UITests/AccountTests.swift"],
             "catalog": ["App/Features/Library/Timeline.swift", "UITests/LibraryTests.swift"],
-            "media": ["Sources/JukeboxCore/Media/Book.swift", "UITests/MediaTests.swift"],
+            "media": ["Sources/JukeboxCore/Media/Book.swift"],
             "playback": ["App/Features/Player/Player.swift", "UITests/QueueAndLyricsTests.swift",
                          "tools/session_check.py"],
-            "launch": ["App/Features/Dashboard/Home.swift", "UITests/HomeTests.swift"],
+            "launch": ["App/Features/Dashboard/Home.swift"],
         }.items():
             with self.subTest(suite=suite), patch("tools.ui_ci.changes", return_value=paths + ["README.md"]):
                 self.assertEqual(plan(groups(self.ready)), [suite])
@@ -41,14 +42,70 @@ class NativeWorkflowTests(unittest.TestCase):
             self.assertEqual(plan(groups(self.ready)), list(CI_SUITES))
         self.assertEqual(plan([]), ["build"])
 
+    def test_focused_file_includes_its_cases_from_other_ci_groups_exactly_once(self):
+        full = set(selected_tests(CI_SUITES))
+        for suite, paths in FOCUSED.items():
+            for path in paths:
+                if not path.startswith("UITests/"):
+                    continue
+                with self.subTest(path=path), patch("tools.ui_ci.changes", return_value=[path]):
+                    source = (ROOT / path).read_text()
+                    required = {case for case in full if f"func {case}(" in source}
+                    jobs = [selected_tests(check.split()) for check in groups(self.ready)]
+                    self.assertCountEqual([case for job in jobs for case in job], required | set(SUITES[suite]))
+                    self.assertTrue(all(len(job) <= max(map(len, CI_SUITES.values())) for job in jobs))
+
+    def test_home_and_media_regressions_run_with_their_own_files(self):
+        for file, case in (("HomeTests", "testAlbumArtworkReturnsToShelfGridAndList"),
+                           ("MediaTests", "testMiniPlayerParksOnEitherSideAndKeepsItsSong")):
+            with patch("tools.ui_ci.changes", return_value=[f"UITests/{file}.swift", "README.md"]):
+                self.assertIn(case, selected_tests(" ".join(groups(self.ready)).split()))
+
+    def test_missing_focused_file_uses_full_matrix(self):
+        with TemporaryDirectory() as directory, patch("tools.ui_ci.ROOT", Path(directory)), \
+                patch("tools.ui_ci.changes", return_value=["UITests/HomeTests.swift"]):
+            self.assertEqual(groups(self.ready), list(CI_SUITES))
+
     def test_weekly_checks_extend_the_pr_suites_with_invented_data(self):
-        extra = selected_tests(groups({"schedule": "23 9 * * 2"}))
+        batch, = groups({"schedule": "23 9 * * 2"})
+        extra = selected_tests(batch.split())
+        self.assertEqual(extra, selected_tests(["settings-listening", "library-controls"]))
+        self.assertEqual(len(extra), 9)
         self.assertGreaterEqual(len(set(extra) - set(selected_tests(CI_SUITES))), 7)
         self.assertFalse(set(extra) & SPECIAL)
 
-    def test_draft_and_tooling_only_build_both_targets_and_manual_runs_validate_names(self):
-        self.assertEqual(groups({"pull_request": {"draft": True}}), [])
-        with patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", "tools/tests/x.py", "README.md"]):
+    def test_draft_previews_the_same_plan_as_ready_before_workflow_defers_the_mac(self):
+        with patch("tools.ui_ci.changes", return_value=["UITests/BookReaderTests.swift"]):
+            self.assertEqual(groups({"pull_request": {"draft": True}}), ["media"])
+            self.assertEqual(groups(self.ready), ["media"])
+
+    def test_reader_changes_keep_media_checks_and_require_a_verified_build_bump(self):
+        reader = ["App/Features/Media/Books/BookReader.swift", "Sources/JukeboxCore/Media/PDFIndex.swift",
+                  "Tests/JukeboxCoreTests/Media/PDFReadingTextTests.swift", "UITests/BookReaderTests.swift",
+                  "UITests/BookFormatTests.swift", "README.md", "App/Info.plist"]
+        old = b"<key>CFBundleVersion</key>\n  <string>152</string>"
+        bump = old.replace(b"152", b"153")
+        with patch("tools.ui_ci.changes", return_value=reader), \
+                patch("subprocess.check_output", return_value=old) as show, \
+                patch.object(Path, "read_bytes", return_value=bump) as read:
+            self.assertEqual(groups(self.ready), ["media"])
+            self.assertEqual(show.call_args.args[0][-1], "HEAD^1:App/Info.plist")
+            for extra in ("App/DesignSystem/FeaturePager.swift", "Tests/JukeboxCoreTests/Fixtures/media",
+                          "UITests/HomeTests.swift", "tools/prepare.py", "Tests/JukeboxCoreTests/Media/data"):
+                self.assertEqual(pr_checks(reader + [extra], "base"), list(CI_SUITES))
+            self.assertEqual(pr_checks(["App/Info.plist"], "base"), list(CI_SUITES))
+            self.assertEqual(pr_checks(reader), list(CI_SUITES))
+            for invalid in (old, bump + b"<key>Other</key>", bump.replace(b"153", b"1.2"), bump + bump):
+                read.return_value = invalid
+                self.assertEqual(groups(self.ready), list(CI_SUITES))
+            show.side_effect = subprocess.CalledProcessError(128, ["git", "show"])
+            self.assertEqual(groups(self.ready), list(CI_SUITES))
+
+    def test_tooling_only_builds_both_targets_and_manual_runs_validate_names(self):
+        with patch("tools.ui_ci.changes", return_value=[
+            "tools/ui_ci.py", "tools/core.py", "tools/ui_test.py", "tools/native_slot.py",
+            "tools/tests/x.py", "README.md",
+        ]):
             self.assertEqual(groups(self.ready), [])
         self.assertEqual(groups({"inputs": {"check": ""}}), list(CI_SUITES))
         for name in ("player", SUITES["opening"][0]):
@@ -57,19 +114,50 @@ class NativeWorkflowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 groups({"inputs": {"check": invalid}})
 
-    def test_compare_the_merge_tree_with_the_base_and_fall_back_to_full(self):
-        with patch("subprocess.run") as run:
-            run.return_value.returncode = 0
-            run.return_value.stdout = b"UITests/A.swift\0App/Old name.swift\0"
-            self.assertEqual(changes("base"), ["UITests/A.swift", "App/Old name.swift"])
-            self.assertEqual(run.call_args.args[0][-3:], ["base", "HEAD", "--"])
-            run.return_value.returncode = 128
-            with patch("builtins.print"):
+    def test_manual_batch_is_one_validated_job_with_unique_cases(self):
+        one, two = SUITES["accounts"][:2]
+        batch, = groups({"inputs": {"check": f"  {one}\n{two}  {one}  accounts "}})
+        self.assertEqual(batch, f"{one} {two} accounts")
+        self.assertEqual(selected_tests(batch.split()), list(SUITES["accounts"]))
+        for invalid in ("--jobs 4", "missing", "$(echo)", *SPECIAL):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                groups({"inputs": {"check": f"{one} {invalid}"}})
+        with self.assertRaisesRegex(ValueError, "largest CI group"):
+            groups({"inputs": {"check": " ".join(CI_SUITES)}})
+        self.assertEqual(groups({"inputs": {"check": "  "}}), list(CI_SUITES))
+
+    def test_preflight_edits_preserve_the_existing_build_or_feature_check(self):
+        tooling = [".github/workflows/library-timeline.yml", "tools/verify.py",
+                   "tools/tests/test_verify.py", "README.md"]
+        for extra, expected in [([], ["build"]), (["App/Features/Media/Books.swift"], ["media"]),
+                                (["App/JukeboxApp.swift"], list(CI_SUITES)),
+                                (["tools/verify.py.old"], list(CI_SUITES))]:
+            with self.subTest(extra=extra), patch("tools.ui_ci.changes", return_value=tooling + extra):
+                self.assertEqual(plan(groups(self.ready)), expected)
+
+    def test_diff_uses_the_actual_merge_parent_when_the_event_base_has_moved(self):
+        parents = subprocess.CompletedProcess([], 0, "merge current topic\n")
+        diff = subprocess.CompletedProcess([], 0, b"UITests/A.swift\0App/Old name.swift\0")
+        with patch("subprocess.run", side_effect=[parents, diff]) as run:
+            self.assertEqual(changes("topic"), ["UITests/A.swift", "App/Old name.swift"])
+            self.assertEqual(run.call_args.args[0][-3:], ["current", "merge", "--"])
+
+    def test_unverified_tree_and_unavailable_diff_run_all_groups(self):
+        failure = subprocess.CompletedProcess([], 128, "")
+        for results in ([failure], [subprocess.CompletedProcess([], 0, "tip parent")],
+                        [subprocess.CompletedProcess([], 0, "merge current other")],
+                        [subprocess.CompletedProcess([], 0, "merge current topic"), failure]):
+            with patch("subprocess.run", side_effect=results), patch("builtins.print"):
                 self.assertEqual(groups(self.ready), list(CI_SUITES))
-            self.assertEqual(changes(None), [])
+        self.assertEqual(changes(None), [])
 
 
 class SimulatorTests(unittest.TestCase):
+    def setUp(self):
+        slot = patch("tools.ui_test.native_slot")
+        self.slot = slot.start()
+        self.addCleanup(slot.stop)
+
     def test_ci_boots_after_build_and_runs_only_after_both_pass(self):
         for suite, error in (("now-playing", None), ("playback", None), ("now-playing", RuntimeError("boot failed"))):
             result = [{"nodeType": "Test Case", "name": name, "result": "Passed"}
@@ -104,6 +192,7 @@ class SimulatorTests(unittest.TestCase):
                     session.assert_not_called()
                 else:
                     main()
+                    self.assertTrue(self.slot.called)
                     self.assertEqual(order, ["build", "boot", "xctest", "audio"])
                     session.assert_called_once_with(
                         "phone", Path(root).resolve() / "Build/Products/Debug-iphonesimulator/Jukebox.app",

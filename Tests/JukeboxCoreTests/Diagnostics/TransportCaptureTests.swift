@@ -296,6 +296,7 @@ final class TransportControlEntryTests: XCTestCase {
     let base = ["--fixture", "--muted", "--transport-ui=" + id.uuidString]
     for options in [
       ["--large-text", "--appearance-dark"], ["--paused-album"],
+      ["--single-library", "--appearance-dark"],
       ["--hold-library"], ["--hold-library", "--large-text", "--appearance-dark"],
       ["--desktop-fixture"], ["--transfer-fixture"],
       ["--desktop-fixture", "--desktop-revoked", "--large-text", "--appearance-dark"],
@@ -356,6 +357,7 @@ final class TransportControlEntryTests: XCTestCase {
       for variant in [
         slow, TransportControlLaunch(arguments: arguments + ["--long-album"]),
         TransportControlLaunch(arguments: arguments + ["--hold-home"]),
+        TransportControlLaunch(arguments: arguments + ["--hold-home", "--single-library"]),
         TransportControlLaunch(arguments: arguments + ["--hold-home", "--large-text", "--appearance-dark"]),
         TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-light"]),
         TransportControlLaunch(arguments: arguments + ["--long-album", "--appearance-dark"]),

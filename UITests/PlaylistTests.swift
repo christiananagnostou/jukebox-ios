@@ -6,7 +6,9 @@ extension JukeboxUITests {
   @MainActor func openDownloadFixtureAlbum(in app: XCUIApplication) {
     let shelf = app.scrollViews["home-rail-discover"]
     let album = shelf.buttons["Open The quiet hours"].firstMatch
-    XCTAssertTrue(album.waitForExistence(timeout: 8))
+    guard album.appears(within: 30) else {
+      return XCTFail("Download fixture album missing on Home. Discover shelf present: \(shelf.exists)")
+    }
     revealInBrowse(album, app: app)
     album.tap()
   }
@@ -537,14 +539,30 @@ extension JukeboxUITests {
     }
     wait(for: [origin.requested], timeout: 30)
     XCUIDevice.shared.press(.home)
-    XCTAssertTrue(
-      app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended)
+    let background = NSPredicate { _, _ in
+      MainActor.assumeIsolated {
+        let state = app.state
+        return state == .runningBackground || state == .runningBackgroundSuspended
+      }
+    }
+    if !background.evaluate(with: nil) {
+      let transition = XCTNSPredicateExpectation(predicate: background, object: nil)
+      guard XCTWaiter.wait(for: [transition], timeout: 15) == .completed else {
+        return XCTFail("App did not enter the background after Home. State: \(app.state)")
+      }
+    }
     origin.release()
     wait(for: [origin.delivered], timeout: 50)
-    XCTAssertTrue(app.state == .runningBackground || app.state == .runningBackgroundSuspended)
+    XCTAssertTrue(background.evaluate(with: nil), "App left the background during delivery. State: \(app.state)")
     app.activate()
-    app.tabBars.buttons["Library"].tap()
-    app.buttons["music-downloads"].tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    let library = app.tabBars.buttons["Library"]
+    XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    library.tap()
+    XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 8))
+    let downloads = app.buttons["music-downloads"]
+    XCTAssertTrue(downloads.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    downloads.tap()
     XCTAssertTrue(
       app.staticTexts.matching(
         NSPredicate(format: "label BEGINSWITH %@", "4 songs on this device")

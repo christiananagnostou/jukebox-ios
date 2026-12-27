@@ -61,6 +61,13 @@ struct PreparedEntry: Sendable {
     self.artwork = artwork
     self.diagnostic = diagnostic
   }
+  func usingLocalTranscode(_ file: URL) -> PreparedEntry {
+    let local = MediaSource(
+      url: file, quality: source.quality, preferPreciseTiming: true,
+      serverDuration: source.serverDuration)
+    return PreparedEntry(
+      entry: entry, source: local, authority: authority, artwork: artwork, diagnostic: diagnostic)
+  }
 }
 @MainActor protocol PlaybackDriving: AnyObject {
   var onEvent: (@MainActor (DriverEvent) -> Void)? { get set }

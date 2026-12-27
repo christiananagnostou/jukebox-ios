@@ -71,6 +71,24 @@ struct MediaLoad: Equatable {
   let refresh: Int
 }
 
+struct MediaNextPage: View {
+  let browser: MediaBrowser
+  let offset: Int
+
+  var body: some View {
+    Skeleton().frame(height: 56).task(id: offset) {
+      if let query = browser.query, query.bookTab == .finished {
+        Task {
+          guard browser.query == query, browser.nextOffset == offset, browser.phase == .ready else { return }
+          await browser.more()
+        }
+      } else {
+        await browser.more()
+      }
+    }
+  }
+}
+
 struct MediaPagedGrid: View {
   let space: MediaSpace
   let browser: MediaBrowser
@@ -84,12 +102,15 @@ struct MediaPagedGrid: View {
     if !browser.items.isEmpty {
       MediaGrid(section: space.section, layout: layout) {
         ForEach(browser.items) { item in
-          MediaItemButton(item: item, space: space, source: browser, open: open) {
-            MediaTile(item: item, space: space, layout: layout, artwork: artwork)
+          let place = item.isBook ? space.localPlace(for: item) : nil
+          let progress = item.kind == .book ? place?.bookProgress : nil
+          MediaItemButton(item: item, space: space, source: browser, open: open, bookProgress: progress) {
+            MediaTile(item: item, space: space, layout: layout, artwork: artwork,
+              position: place?.position, bookProgress: progress)
           }
         }
         if case .loadMore(let next) = action {
-          Skeleton().frame(height: 56).task(id: next) { await browser.more() }
+          MediaNextPage(browser: browser, offset: next)
         }
       }
     }
@@ -113,21 +134,39 @@ struct MediaResultsView: View {
   let open: (LibraryMedia) -> Void
   @State private var pinched = false
   @State private var showingOptions = false
+  @State private var loadedBookLibrary: String?
 
   private var discovering: Bool {
     page == .search && request.text.isEmpty && !request.filtered
   }
   private var photoLibrary: Bool { page == .library && section == .photos }
+  private var finishedBooks: Bool {
+    page == .library && section == .books && request.bookTab == .finished
+  }
+  private var showingTimeline: Bool { finishedBooks && space.finishedTimeline }
+  private var gridLayout: MediaLayout { finishedBooks ? .grid : layout }
   private var showingIndex: Bool {
-    discovering || (photoLibrary ? space.photoTab != .all : layout == .index)
+    if discovering { return true }
+    if photoLibrary { return space.photoTab != .all }
+    if section == .books { return request.bookTab.facet != nil }
+    return layout == .index
   }
   private var section: MediaSection { space.section }
+  private var needsDirectory: Bool { request.credit != nil || request.bookFormat != nil }
   private var waiting: Bool {
     browser.query != request || (browser.items.isEmpty && browser.phase == .opening)
+      || (finishedBooks && browser.items.isEmpty && !space.finishedFailed && loadedBookLibrary != request.library.id)
   }
 
   var body: some View {
     ScrollView {
+      if section == .books, page == .search, !request.filtered {
+        BookCreditLinks(space: space, text: request.text) { credit in
+          focused.wrappedValue = false
+          space.searchText = ""
+          space.configure(MediaQuery(library: request.library, credit: credit), on: page)
+        }
+      }
       if photoLibrary && space.photoTab == .folders {
         FolderLinks(space: space, artwork: artwork).pagePadding()
       } else if showingIndex {
@@ -146,6 +185,18 @@ struct MediaResultsView: View {
       guard !showingIndex else { return }
       await browser.prepare(request, debounce: page == .search && !request.text.isEmpty)
     }
+    .task(id: request.library.id) {
+      if section == .books {
+        await space.loadPlaces(space.access)
+        if !Task.isCancelled { loadedBookLibrary = request.library.id }
+      }
+    }
+    .task(id: request.bookTab) {
+      if request.bookTab == .reading { await space.loadReading() }
+    }
+    .task(id: needsDirectory) {
+      if needsDirectory { await space.loadBookDirectory() }
+    }
     .accessibilityIdentifier("media-results")
     .simultaneousGesture(
       MagnifyGesture(minimumScaleDelta: 0.15)
@@ -159,7 +210,7 @@ struct MediaResultsView: View {
           }
           pinched.toggle()
         },
-      isEnabled: !showingIndex && (layout == .grid || layout == .wall)
+      isEnabled: !showingIndex && !finishedBooks && (layout == .grid || layout == .wall)
     )
     .selectionHaptic(trigger: pinched)
     .scrollPosition(id: showingIndex ? .constant(nil) : $anchor, anchor: .top)
@@ -167,12 +218,17 @@ struct MediaResultsView: View {
     .scrollEdgeEffectStyle(.soft, for: .vertical)
     .revealAfterLoading(
       waiting: !showingIndex && waiting, populated: !showingIndex && !browser.items.isEmpty)
-    .safeAreaInset(edge: .top, spacing: 0) { header }
     .refreshable {
       await space.open(refresh: true)
       guard space.selected == request.library else { return }
+      if section == .books {
+        await space.loadPlaces(space.access)
+        if request.bookTab == .reading { await space.loadReading() }
+        if needsDirectory || page == .search { await space.loadBookDirectory() }
+      }
       if showingIndex, !photoLibrary || space.photoTab == .years { await space.loadIndex() }
     }
+    .safeAreaInset(edge: .top, spacing: 0) { header }
     .onChange(of: space.searchText) {
       if page == .search { anchor = nil }
     }
@@ -186,6 +242,9 @@ struct MediaResultsView: View {
           focused: focused
         ).pagePadding().padding(.top, AppSpacing.detail)
       }
+      if page == .library, section == .books, space.libraries.count > 1 {
+        MediaLibraryName(space: space, title: request.library.title).pagePadding()
+      }
       if !discovering { controls }
       if !showingIndex && (request.hasFacetFilters || changedOrder) { filterBar }
     }.padding(.bottom, AppSpacing.compact)
@@ -197,7 +256,22 @@ struct MediaResultsView: View {
 
   private var controls: some View {
     HStack(spacing: AppSpacing.compact) {
-      if photoLibrary {
+      if section == .books, page == .library {
+        LibraryCategoryTabs(choices: BookTab.allCases, selection: request.bookTab,
+          idPrefix: "book-tab-", title: \.rawValue) { tab in
+          update {
+            $0.bookTab = tab
+            if tab == .audio { $0.bookFormat = nil }
+            if tab == .finished { $0.playback = .any }
+            if tab == .audio || request.bookTab == .audio {
+              $0.kind = nil
+              $0.playback = .any
+            }
+          }
+        }
+        .accessibilityElement(children: .contain).accessibilityLabel("Browse books")
+        .accessibilityIdentifier("book-category-tabs")
+      } else if photoLibrary {
         LibraryCategoryTabs(
           choices: PhotoTab.allCases, selection: space.photoTab, idPrefix: "photo-tab-",
           title: \.rawValue
@@ -215,31 +289,47 @@ struct MediaResultsView: View {
         }
         Spacer(minLength: 0)
       }
-      if !photoLibrary || !showingIndex {
+      if !showingIndex || (section != .books && !photoLibrary) {
         LibraryControlGroup {
           if !showingIndex, page == .library {
             LibraryFavoriteToggle(selected: request.favorites, identifier: "media-favorites") {
               update { $0.favorites.toggle() }
             }
             LibraryFilterButton(
-              active: request.hasFacetFilters, title: "Sort and filter",
+              active: request.hasFacetFilters, title: finishedBooks ? "Filter" : "Sort and filter",
               value: request.summary, identifier: "media-options"
             ) { showingOptions = true }
           }
-          MediaLayoutControl(
-            layout: $layout, section: section, allowsIndex: page == .library && !photoLibrary)
+          if finishedBooks {
+            LibraryLayoutPicker(
+              selection: space.finishedTimeline, choices: [true, false],
+              title: { $0 ? "Timeline" : "Grid" },
+              symbol: { $0 ? "list.bullet" : "square.grid.2x2" }
+            ) { space.finishedTimeline = $0 }
+              .accessibilityIdentifier("finished-layout")
+          } else {
+            MediaLayoutControl(
+              layout: $layout, section: section, allowsIndex: page == .library && !photoLibrary && section != .books)
+          }
         }
       }
     }.pagePadding().padding(.top, AppSpacing.detail)
   }
 
   private var filterBar: some View {
-    LibraryFilterBar(reset: reset) {
+    LibraryFilterBar(reset: reset, resetTitle: request.resetTitle) {
+      if let format = request.bookFormat {
+        chip(format.rawValue, "Format", "book-format-filter") { $0.bookFormat = nil }
+      }
+      if let credit = request.credit {
+        LibraryFilterChip(title: credit.name, label: credit.role.rawValue,
+          identifier: "book-credit-filter", edit: nil, remove: { update { $0.credit = nil } })
+      }
       if let year = request.year {
         chip(String(year), "Year", "media-year-filter") { $0.year = nil }
       }
       if let genre = request.genre {
-        chip(genre.name, "Genre", "media-genre-filter") { $0.genre = nil }
+        chip(genre.name.genreTitle, "Genre", "media-genre-filter") { $0.genre = nil }
       }
       if let kind = request.kind {
         chip(kind.plural, "Type", "media-type-filter") { $0.kind = nil }
@@ -264,37 +354,69 @@ struct MediaResultsView: View {
   }
 
   private var changedOrder: Bool {
-    page == .library && request.sort != section.defaultSort(on: page)
+    page == .library && !finishedBooks && request.sort != section.defaultSort(on: page)
   }
 
   @ViewBuilder private var results: some View {
-    if waiting {
-      MediaGridPlaceholder(section: section, layout: layout)
-    } else if browser.items.isEmpty && browser.phase == .ready {
-      if request.filtered {
-        ContentUnavailableView {
-          Label("No matches", systemImage: "line.3.horizontal.decrease")
-        } actions: {
-          Button("Reset filters and sort", systemImage: "arrow.counterclockwise", action: reset)
-        }
-      } else if page == .search {
-        if section == .photos {
-          Text("No matching photos or videos").font(AppType.primary).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity).padding(.vertical, AppSpacing.section)
-        } else {
-          ContentUnavailableView.search(text: request.text)
-        }
+    if finishedBooks, space.finishedFailed {
+      RetryNotice(message: "Couldn’t refresh finished books.") {
+        Task { await space.loadFinished() }
+      }.pagePadding()
+    }
+    if request.bookTab == .reading, space.readingFailed {
+      RetryNotice(message: "Couldn’t check audiobook progress.") {
+        Task { await space.loadReading() }
+      }.pagePadding()
+    }
+    if needsDirectory, space.directoryFailed {
+      RetryNotice(message: "Couldn’t check book details.") {
+        Task { await space.loadBookDirectory() }
+      }.pagePadding()
+    } else if waiting || (needsDirectory && space.bookDirectory == nil) {
+      if showingTimeline {
+        FinishedTimelinePlaceholder()
       } else {
-        ContentUnavailableView("Library empty", systemImage: section.symbol)
+        MediaGridPlaceholder(section: section, layout: gridLayout)
       }
+    } else if browser.items.isEmpty && browser.phase == .ready {
+      if !finishedBooks || !space.finishedFailed { emptyResults }
+    } else if showingTimeline {
+      FinishedTimeline(space: space, browser: browser, artwork: artwork, open: open)
+        .padding(.bottom, AppSpacing.block)
     } else {
-      MediaPagedGrid(space: space, browser: browser, layout: layout, artwork: artwork, open: open)
+      MediaPagedGrid(space: space, browser: browser, layout: gridLayout, artwork: artwork, open: open)
         .padding(.bottom, AppSpacing.block)
     }
   }
 
+  @ViewBuilder private var emptyResults: some View {
+    if request.filtered {
+      ContentUnavailableView {
+        Label("No matches", systemImage: "line.3.horizontal.decrease")
+      } actions: {
+        Button(request.resetTitle, systemImage: "arrow.counterclockwise", action: reset)
+      }
+    } else if request.bookTab != .all {
+      ContentUnavailableView(request.bookTab.emptyTitle, systemImage: "book",
+        description: Text(request.bookTab.hint))
+    } else if page == .search {
+      if section == .photos {
+        Text("No matching photos or videos").font(AppType.primary).foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity).padding(.vertical, AppSpacing.section)
+      } else {
+        ContentUnavailableView.search(text: request.text)
+      }
+    } else {
+      ContentUnavailableView("Library empty", systemImage: section.symbol)
+    }
+  }
+
   private func reset() {
-    update { $0 = $0.resettingFilters(on: page) }
+    update {
+      let sort = $0.sort
+      $0 = $0.resettingFilters(on: page)
+      if finishedBooks { $0.sort = sort }
+    }
   }
 
   private func update(_ change: (inout MediaQuery) -> Void) {

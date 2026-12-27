@@ -557,7 +557,7 @@
       self.page = page
       let service = FixtureCatalog(
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-        longAlbum: section == .photos)
+        singleLibrary: section == .books, longAlbum: section == .photos)
       _space = State(initialValue: MediaSpace(section: section, service: service))
       _artwork = State(initialValue: MediaArtwork(service: service))
     }
@@ -623,7 +623,7 @@
     NavigationStack {
       BookReader(
         item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
-        artwork: MediaArtwork(service: catalog), access: nil)
+        artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog))
     }.tint(AppColor.tint)
   }
 
@@ -659,6 +659,10 @@
     }.padding()
   }
 
+  #Preview("Books — refresh below category tabs") {
+    CollectionPreview(section: .books, page: .library).preferredColorScheme(.dark)
+  }
+
   #Preview("Books — documents and audiobooks") { CollectionPreview(section: .books) }
   #Preview("Home — opening featured and regular shelves") {
     ScrollView {
@@ -681,7 +685,7 @@
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
     AudiobookPlayer(item: LibraryMedia(id: "story", title: "Between two shores",
       kind: .audioBook, duration: 8703, imageTag: "square", authors: ["R. Newell"]),
-      artwork: MediaArtwork(service: catalog), player: .init())
+      artwork: MediaArtwork(service: catalog), session: .init())
       .preferredColorScheme(.dark)
   }
   #Preview("Movies — Home shelves") { CollectionPreview(section: .movies) }
@@ -807,7 +811,9 @@
               LibraryMedia(id: "b", title: "A survey of the islands off the western coast",
                 kind: .book, authors: ["The Birdwatching Collective", "A. Rowan"]),
             ]) { book in
-              MediaTile(item: book, space: books, layout: .grid, artwork: artwork, position: 17)
+              MediaTile(
+                item: book, space: books, layout: .grid, artwork: artwork,
+                bookProgress: MediaPlace(id: book.id, position: 17, pageCount: 180).bookProgress)
                 .frame(width: MediaSection.books.shelfWidth(type))
             }
           }.pagePadding()

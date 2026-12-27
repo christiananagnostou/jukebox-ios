@@ -107,6 +107,50 @@ private struct MediaDTO: Decodable {
   let ticks: Int64?
   let overview: String?
   let artists: [String]?
+  let people: [Credit]?
+  let series: String?
+  let volume: Int?
+  let canDownload: Bool?
+  let revision: String?
+  let chapters: [Chapter]?
+  let tags: [String]?
+
+  struct Credit: Decodable {
+    let name: String?
+    let type: String?
+    let role: String?
+    enum CodingKeys: String, CodingKey {
+      case name = "Name", type = "Type", role = "Role"
+    }
+  }
+
+  struct Chapter: Decodable {
+    let StartPositionTicks: Int64?
+    let Name: String?
+  }
+
+  private func credits(_ kind: String) -> [String] {
+    var seen = Set<String>()
+    let names = (people ?? []).compactMap { person -> String? in
+      guard [person.type, person.role].contains(where: { $0?.lowercased() == kind }) else { return nil }
+      return person.name
+    }
+    return names.compactMap { name in
+      let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+      return !value.isEmpty && seen.insert(value.lowercased()).inserted ? value : nil
+    }
+  }
+
+  private func tagged(_ role: String) -> String? {
+    for tag in tags ?? [] {
+      let parts = tag.split(separator: ":", maxSplits: 1)
+      if parts.count == 2, parts[0].lowercased() == role {
+        let value = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+        if !value.isEmpty { return value }
+      }
+    }
+    return nil
+  }
   let user: User?
   let sources: [Source]?
   let container: String?
@@ -149,6 +193,13 @@ private struct MediaDTO: Decodable {
     case ticks = "RunTimeTicks"
     case overview = "Overview"
     case artists = "Artists"
+    case people = "People"
+    case series = "SeriesName"
+    case volume = "IndexNumber"
+    case revision = "Etag"
+    case canDownload = "CanDownload"
+    case chapters = "Chapters"
+    case tags = "Tags"
     case user = "UserData"
     case sources = "MediaSources"
     case container = "Container"
@@ -171,15 +222,26 @@ private struct MediaDTO: Decodable {
     case .released: photoInfo?.date ?? mediaDate(released)
     default: nil
     }
+    let isBook = query.library.section == .books
+    let authors = isBook ? credits("author") : []
+    let narrators = isBook ? credits("narrator") : []
+    let cues = kind == .audioBook ? (chapters ?? []).compactMap { chapter -> AudioChapter? in
+      guard let ticks = chapter.StartPositionTicks else { return nil }
+      return AudioChapter(start: Double(ticks) / 10_000_000, title: chapter.Name ?? "")
+    } : []
     return LibraryMedia(
       id: id, title: title.isEmpty ? "Untitled" : title, kind: kind, year: year,
       duration: duration, overview: overview, imageTag: images?["Primary"],
-      format: (sources?.first?.container ?? container)?.lowercased(), authors: artists ?? [],
+      format: (sources?.first?.container ?? container)?.lowercased(), authors: authors.isEmpty ? (artists ?? []) : authors,
       resume: position < (duration ?? .infinity) ? position : 0,
       lastPlayed: mediaDate(user?.lastPlayed), sourceID: sources?.first?.id,
       libraryID: query.library.id, favorite: user?.favorite == true, played: user?.played == true,
       genres: genres ?? [], rating: rating.flatMap { (0...10).contains($0) ? $0 : nil },
-      sortName: sortName, sortDate: date, photoInfo: photoInfo)
+      sortName: sortName, sortDate: date, photoInfo: photoInfo,
+      canDownload: canDownload, fileSize: sources?.first?.size, revision: revision,
+      narrators: narrators.isEmpty ? (tagged("narrator").map { [$0] } ?? []) : narrators,
+      series: isBook ? (series ?? tagged("series")) : nil, volume: isBook ? volume : nil,
+      chapters: AudioChapter.normalized(cues, duration: duration))
   }
 }
 
@@ -282,18 +344,44 @@ extension JellyfinClient: MediaCatalogServing {
     throw ClientError.invalidResponse
   }
 
-  func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
-    async throws
-  {
-    guard mark.allows(item.kind), library.id == item.libraryID,
-      library.section.kinds.contains(item.kind),
-      JellyfinID.valid(item.id), JellyfinID.valid(library.id)
+  private func checkedItem(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary) async throws -> LibraryMedia {
+    try Task.checkCancellation()
+    guard kind.map(library.section.kinds.contains) ?? true,
+      JellyfinID.valid(id), JellyfinID.valid(library.id)
     else { throw ClientError.forbidden }
-    let query = MediaQuery(library: library, kind: item.kind, ids: [item.id], limit: 1)
-    guard try await mediaPage(query, offset: 0).items.first?.id == item.id else {
+    let query = MediaQuery(library: library, kind: kind, ids: [id], limit: 1)
+    guard let current = try await mediaPage(query, offset: 0).items.first,
+      current.id == id, query.kinds.contains(current.kind), current.libraryID == library.id else {
       throw ClientError.forbidden
     }
     try Task.checkCancellation()
+    return current
+  }
+
+  func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
+    async throws -> Date?
+  {
+    guard library.section == .books else { throw ClientError.forbidden }
+    let current = try await checkedItem(id: id, kind: kind, in: library)
+    if value, current.played { return current.lastPlayed }
+
+    var body: [String: Any] = ["Played": value]
+    if value, current.kind == .book, let date { body["LastPlayedDate"] = date.ISO8601Format() }
+    let data = try await request(
+      "UserItems/\(current.id)/UserData", query: [.init(name: "UserId", value: connection.userID)],
+      body: body)
+    let saved = try JSONDecoder().decode(MediaDTO.User.self, from: data)
+    guard saved.played == value else { throw ClientError.invalidResponse }
+    guard value, let date = saved.lastPlayed else { return nil }
+    guard let confirmed = mediaDate(date) else { throw ClientError.invalidResponse }
+    return confirmed
+  }
+
+  func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
+    async throws
+  {
+    guard mark.allows(item.kind), library.id == item.libraryID else { throw ClientError.forbidden }
+    _ = try await checkedItem(id: item.id, kind: item.kind, in: library)
     let path = mark == .favorite ? "UserFavoriteItems/" : "UserPlayedItems/"
     let data = try await request(
       path + item.id,
@@ -316,13 +404,18 @@ extension JellyfinClient: MediaCatalogServing {
     guard !kinds.isEmpty, JellyfinID.valid(query.library.id), (0...Int(Int32.max)).contains(offset)
     else { throw ClientError.invalidResponse }
     let sort = query.sort.fields
+    let fields: String = switch query.library.section {
+    case .photos: "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height"
+    case .books where query.creditsOnly: query.ids.isEmpty ? "People,Tags" : "SortName,DateCreated"
+    case .books: "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated"
+    default: "Overview,MediaSources,Genres"
+    }
     var params = [
       URLQueryItem(name: "UserId", value: connection.userID),
       .init(name: "ParentId", value: query.folder?.id ?? query.library.id),
       .init(name: "Recursive", value: "true"),
       .init(name: "IncludeItemTypes", value: kinds.map(\.rawValue).joined(separator: ",")),
-      .init(name: "Fields", value: query.library.section == .photos
-        ? "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height" : "Overview,MediaSources,Genres"),
+      .init(name: "Fields", value: fields),
       .init(name: "EnableUserData", value: "true"),
       .init(name: "EnableImageTypes", value: "Primary"),
       .init(name: "StartIndex", value: String(offset)),
@@ -414,6 +507,6 @@ extension JellyfinClient: MediaCatalogServing {
   func document(_ item: LibraryMedia) async throws -> URL {
     guard item.kind == .book, JellyfinID.valid(item.id) else { throw ClientError.invalidResponse }
     let request = try authorizedRequest("Items/\(item.id)/Download")
-    return try await MediaDownload.book(request)
+    return try await MediaDownload.book(request, format: item.format)
   }
 }

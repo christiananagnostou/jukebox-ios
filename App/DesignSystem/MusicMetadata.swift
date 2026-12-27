@@ -52,7 +52,7 @@ struct MusicMetadataContent: View {
         }
       }
       if let genres = details?.genres, !genres.isEmpty {
-        textSection("Genres", value: genres.joined(separator: ", "))
+        textSection("Genres", value: genres.map(\.genreTitle).joined(separator: ", "))
       }
       if let labels = details?.labels, !labels.isEmpty {
         textSection(labels.count == 1 ? "Label" : "Labels", value: labels.joined(separator: ", "))

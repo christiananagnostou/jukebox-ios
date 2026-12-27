@@ -42,6 +42,7 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
       tabs.fixedSize(horizontal: true, vertical: false)
       ScrollViewReader { proxy in
         ScrollView(.horizontal) { tabs.scrollTargetLayout() }
+          .scrollBounceBehavior(.basedOnSize, axes: .vertical)
           .scrollIndicators(.hidden)
           .contentShape(.rect)
           .onScrollTargetVisibilityChange(idType: Choice.self, threshold: 0.99) {

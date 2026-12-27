@@ -47,7 +47,7 @@ struct PDFColorsView: View {
 
   private var choices: [(String, PDFColors)] {
     [(forEPUB ? "White" : "Original", .original), ("Paper", .parchment), ("Sage", .sage), ("Mist", .mist),
-      ("Slate", .slate), ("Dusk", .dusk), ("Night", .night), ("Black", .black)]
+      ("Slate", .slate), ("Dusk", .dusk), ("Night", .night), ("Amber", .amber), ("Black", .black)]
   }
 
   private var preview: some View {
@@ -71,7 +71,7 @@ struct PDFColorsView: View {
           preview.listRowInsets(EdgeInsets())
         }
         Section {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 110 : 62))],
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 110 : 86))],
             spacing: AppSpacing.block) {
             ForEach(choices, id: \.0) { title, option in
               let selected = colors.paper == option.paper && colors.ink == option.ink
@@ -88,12 +88,15 @@ struct PDFColorsView: View {
                   Text(title).font(AppType.secondary).fontWeight(selected ? .semibold : .regular)
                 }
               }
-              .buttonStyle(.plain).accessibilityLabel(title)
+              .buttonStyle(.plain).accessibilityLabel(option == .amber ? "Amber, low blue" : title)
               .accessibilityIdentifier("pdf-theme-\(title)")
               .accessibilityAddTraits(selected ? .isSelected : [])
             }
           }
           .padding(.vertical, AppSpacing.compact)
+          if colors.paper == PDFColors.amber.paper && colors.ink == PDFColors.amber.ink {
+            Text("Amber uses warm ink on a dark page to reduce blue light.").font(AppType.secondary).foregroundStyle(.secondary)
+          }
           ColorPicker("Page", selection: picker(\.paper), supportsOpacity: false)
           ColorPicker("Ink", selection: picker(\.ink), supportsOpacity: false)
         }
@@ -174,6 +177,10 @@ struct PDFColorsView: View {
 }
 
 #if DEBUG
+  #Preview("Books — low-blue amber reading") {
+    PDFColorsView(colors: .amber) { _ in }
+  }
+
   #Preview("Books — custom PDF ink and warmth") {
     PDFColorsView(colors: .parchment) { _ in }
   }

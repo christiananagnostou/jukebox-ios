@@ -3,7 +3,7 @@ import Foundation
 struct ReaderPreferences: Codable, Equatable, Sendable {
   enum Mode: String, CaseIterable, Codable { case original = "Original", reader = "Reader" }
   enum Theme: String, CaseIterable, Codable {
-    case system = "System", light = "Light", paper = "Paper", dark = "Dark"
+    case system = "System", light = "Light", paper = "Paper", dark = "Dark", amber = "Amber"
   }
   enum Face: String, CaseIterable, Codable { case serif = "Serif", sans = "Sans" }
   enum Spacing: String, CaseIterable, Codable {
@@ -70,6 +70,7 @@ struct PDFColors: Codable, Equatable, Sendable {
   static let slate = PDFColors(paper: 0x202833, ink: 0xd3e2ed)
   static let dusk = PDFColors(paper: 0x302a26, ink: 0xeee1cc)
   static let night = PDFColors(paper: 0x19120e, ink: 0xf6c48a, dim: 0.14)
+  static let amber = PDFColors(paper: 0x120800, ink: 0xffad00, dim: 0.12)
   static let black = PDFColors(paper: 0, ink: 0xd6d6d6)
 
   func channel(_ rgb: UInt32, _ shift: Int) -> Double {

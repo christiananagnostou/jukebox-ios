@@ -82,7 +82,7 @@ import SwiftUI
   func showOriginal() { display = .printed }
 }
 
-struct TrimmedPDF: View {
+struct OriginalPDF: View {
   let document: PDFDocument
   let index: PDFPageIndex
   @Binding var page: Int
@@ -94,18 +94,22 @@ struct TrimmedPDF: View {
   var body: some View {
     let selection = Binding<Int?>(get: { page }, set: { if let value = $0 { page = value } })
     FeaturePager(items: pages, selection: selection, canSwipe: {
-      guard zoom == .trim, let view = pages.first(where: { $0.id == page })?.printed else { return false }
-      return view.currentSelection == nil
+      guard let view = pages.first(where: { $0.id == page })?.printed as? ReadingPDFView else { return false }
+      return view.canTurn(at: zoom)
     }, prioritizeHorizontalSwipe: true) { leaf in
-      if let cropped {
+      if !zoom.trimmed {
+        PDFPages(document: document, leaf: leaf, zoom: $zoom, jump: jump)
+      } else if let cropped {
         CroppedPage(document: cropped, index: index, leaf: leaf, zoom: $zoom, jump: jump)
       }
     }
     .task(id: page) {
-      if cropped == nil, let url = document.documentURL, let copy = PDFDocument(url: url), !copy.isLocked {
+      guard !Task.isCancelled, (0..<document.pageCount).contains(page) else { return }
+      if zoom.trimmed, cropped == nil {
+        guard let url = document.documentURL, let copy = PDFDocument(url: url), !copy.isLocked
+        else { zoom = .width; return }
         cropped = copy
       }
-      guard cropped != nil, (0..<document.pageCount).contains(page) else { zoom = .width; return }
       pages = (max(0, page - 1)...min(document.pageCount - 1, page + 1)).map { number in
         pages.first { $0.id == number } ?? ReaderLeaf(number)
       }
@@ -124,7 +128,7 @@ private struct CroppedPage: View {
   var body: some View {
     Group {
       if ready {
-        PDFPages(document: document, page: .constant(leaf.id), fixed: leaf, zoom: $zoom, jump: jump)
+        PDFPages(document: document, leaf: leaf, zoom: $zoom, jump: jump)
       } else {
         Color.clear
       }
@@ -140,71 +144,41 @@ private struct CroppedPage: View {
 
 struct PDFPages: UIViewRepresentable {
   let document: PDFDocument
-  @Binding var page: Int
-  var fixed: ReaderLeaf?
+  let leaf: ReaderLeaf
   var zoom: Binding<PDFZoom>?
-  var linkOrigin: ((Int) -> Void)?
   var jump: ((Int) -> Void)?
-
-  func makeCoordinator() -> Coordinator { Coordinator(page: $page) }
 
   func makeUIView(context: Context) -> PDFView {
     let view = ReadingPDFView()
     view.backgroundColor = .clear
     view.displayMode = .singlePage
     view.displayDirection = .horizontal
-    if zoom?.wrappedValue.trimmed == true {
+    if zoom != nil {
       view.displaysPageBreaks = false
       view.pageShadowsEnabled = false
     }
-    if fixed == nil { view.usePageViewController(true) }
     view.document = document
     view.autoScales = true
-    if let initial = document.page(at: page) { view.go(to: initial) }
+    if let initial = document.page(at: leaf.id) { view.go(to: initial) }
     if zoom != nil {
       view.zoom = zoom
-      view.linkOrigin = linkOrigin
       view.jump = jump
       NotificationCenter.default.addObserver(
         view, selector: #selector(ReadingPDFView.scaleChanged),
         name: .PDFViewScaleChanged, object: view)
     }
-    if let fixed {
-      fixed.printed = view
-    } else {
-      NotificationCenter.default.addObserver(
-        context.coordinator, selector: #selector(Coordinator.changed),
-        name: .PDFViewPageChanged, object: view)
-    }
+    leaf.printed = view
     return view
   }
 
   func updateUIView(_ view: PDFView, context: Context) {
-    (view as? ReadingPDFView)?.zoom = zoom
-    guard fixed == nil, let target = document.page(at: page), view.currentPage !== target else { return }
-    context.coordinator.updating = true
-    defer { context.coordinator.updating = false }
-    view.go(to: target)
-    view.setNeedsLayout()
-  }
-
-  @MainActor final class Coordinator: NSObject {
-    let page: Binding<Int>
-    var updating = false
-    init(page: Binding<Int>) { self.page = page }
-
-    @objc func changed(_ note: Notification) {
-      guard !updating, let view = note.object as? PDFView, let doc = view.document,
-        let current = view.currentPage else { return }
-      let index = doc.index(for: current)
-      view.setNeedsLayout()
-      if index < doc.pageCount, index != page.wrappedValue { page.wrappedValue = index }
-    }
+    guard let view = view as? ReadingPDFView else { return }
+    view.zoom = zoom
+    view.jump = jump
   }
 }
 
 private final class ReadingPDFView: PDFView {
-  var linkOrigin: ((Int) -> Void)?
   var jump: ((Int) -> Void)?
   var zoom: Binding<PDFZoom>? {
     didSet {
@@ -218,12 +192,22 @@ private final class ReadingPDFView: PDFView {
   private var pendingFit: Task<Void, Never>?
 
   override func perform(_ action: PDFAction) {
-    if let link = action as? PDFActionGoTo, let document, let from = currentPage,
+    if let jump, let link = action as? PDFActionGoTo, let document, let from = currentPage,
       let to = link.destination.page, to.document === document, from !== to {
-      if let jump { return jump(document.index(for: to)) }
-      linkOrigin?(document.index(for: from))
+      return jump(document.index(for: to))
     }
     super.perform(action)
+  }
+
+  func canTurn(at choice: PDFZoom) -> Bool {
+    guard currentSelection == nil, let page = currentPage, let scales = scales(for: page) else { return false }
+    switch choice {
+    case .page, .width, .trim:
+      let fitted = choice == .page ? scales.fit : scales.width
+      return scaleFactor <= fitted * 1.01
+    case .magnification, .trimmedMagnification:
+      return false
+    }
   }
 
   override func layoutSubviews() {

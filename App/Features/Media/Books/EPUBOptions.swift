@@ -1,6 +1,10 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — EPUB without inline emphasis") {
+    EPUBOptions(settings: EPUBSettings(layout: .simple), defaults: ReaderPreferences()) { _ in }
+  }
+
   #Preview("Books — EPUB typography and layout") {
     EPUBOptions(settings: EPUBSettings(), defaults: ReaderPreferences()) { _ in }
   }
@@ -22,6 +26,7 @@ extension EPUBSettings {
 
   func palette(_ system: ColorScheme) -> PDFColors {
     if let colors { return colors }
+    if type.theme == .amber { return .amber }
     if type.theme == .paper { return .parchment }
     return scheme(system) == .dark ? .black : .original
   }
@@ -52,8 +57,9 @@ struct EPUBOptions: View {
       "The tide had taken all the footprints but one.",
       "It pointed out to sea from the last dry step of the landing.",
     ]
-    let sample = ReaderPageContent(blocks: lines.map { ReadingBlock(kind: .paragraph, text: $0, bounds: .zero) },
-      illustrations: [:])
+    var blocks = lines.map { ReadingBlock(kind: .paragraph, text: $0, bounds: .zero) }
+    blocks[0].emphasis = [.init(range: NSRange(location: 0, length: lines[0].utf16.count), style: .italic)]
+    let sample = ReaderPageContent(blocks: blocks, illustrations: [:])
     return ReaderDocument(content: sample, typography: ReaderTypography(preferences: settings.type,
       base: base, epub: settings), width: previewWidth, interaction: interaction)
       .frame(maxWidth: .infinity)
@@ -80,7 +86,7 @@ struct EPUBOptions: View {
           .modifier(LayoutPickerStyle(large: type.isAccessibilitySize))
           .accessibilityIdentifier("epub-layout")
         } footer: {
-          Text("Simple shows text and image descriptions. Covers and image-only pages stay visible.")
+          Text("Simple removes bold and italics and replaces inline pictures with descriptions when available. Image-only pages keep their pictures.")
         }
         Section {
           Button { showColors = true } label: {

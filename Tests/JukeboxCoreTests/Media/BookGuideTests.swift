@@ -154,9 +154,11 @@ import XCTest
   }
 
   func testPDFColorContrastAndNightBrightness() throws {
-    for palette in [PDFColors.original, .parchment, .sage, .mist, .slate, .dusk, .night, .black] {
+    for palette in [PDFColors.original, .parchment, .sage, .mist, .slate, .dusk, .night, .amber, .black] {
       XCTAssertGreaterThanOrEqual(palette.contrast, 4.5)
     }
+    XCTAssertEqual(PDFColors.amber.channel(PDFColors.amber.paper, 0), 0)
+    XCTAssertEqual(PDFColors.amber.channel(PDFColors.amber.ink, 0), 0)
     let old = try JSONDecoder().decode(PDFColors.self, from: Data(#"{"paper":16777215,"ink":0,"dim":0}"#.utf8))
     XCTAssertEqual(old, .original)
     var warmed = PDFColors.sage

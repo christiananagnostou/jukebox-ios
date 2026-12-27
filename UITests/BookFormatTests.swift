@@ -8,6 +8,7 @@ extension JukeboxUITests {
     defer { app.terminate() }
     let appearance = app.buttons["book-appearance"]
     XCTAssertTrue(appearance.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    XCTAssertEqual(appearance.label, "Reading settings")
     appearance.tap()
     let layout = app.buttons["epub-layout"].firstMatch
     XCTAssertTrue(layout.waitForExistence(timeout: 5))
@@ -142,6 +143,10 @@ extension JukeboxUITests {
     capture("book-epub-note", app: app)
     closeNote.tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
+    let finished = app.buttons["book-mark-finished"]
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    finished.tap()
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: false, timeout: 5))
     let back = app.navigationBars.buttons["Back"].firstMatch
     back.tap()
     XCTAssertTrue(read.waitForExistence(timeout: 6))
@@ -191,5 +196,6 @@ extension JukeboxUITests {
     let actions = cards.buttons.matching(identifier: "book-continue")
     try XCTUnwrap(actions.allElementsBoundByIndex.first { $0.isHittable }).tap()
     XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "2 of 2", timeout: 6))
+    XCTAssertTrue(app.buttons["book-mark-finished"].wait(for: \.isSelected, toEqual: false, timeout: 5))
   }
 }

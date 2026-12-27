@@ -33,9 +33,9 @@ struct PDFZoomMenu: View {
         }
       }
     } label: {
-      MusicUtilityLabel(title: "PDF zoom", symbol: zoom == .page ? "magnifyingglass" : "plus.magnifyingglass")
+      ReadingSettingsLabel()
     }
-    .accessibilityLabel("PDF zoom")
+    .accessibilityLabel("Reading settings")
     .accessibilityValue(value)
     .accessibilityIdentifier("book-pdf-zoom")
   }

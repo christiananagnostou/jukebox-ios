@@ -103,6 +103,12 @@ private struct ReaderControlTap: UIGestureRecognizerRepresentable {
   }
 }
 
+struct ReadingSettingsLabel: View {
+  var body: some View {
+    MusicUtilityLabel(title: "Reading settings", symbol: "slider.horizontal.3")
+  }
+}
+
 struct ReaderFooter<Finish: View>: View {
   let count: Int
   @Binding var page: Int
@@ -142,9 +148,8 @@ struct ReaderFooter<Finish: View>: View {
         }
         finish()
         if let appearance {
-          Button(action: appearance) {
-            MusicUtilityLabel(title: "Reading appearance", symbol: "textformat")
-          }.accessibilityIdentifier("book-appearance")
+          Button(action: appearance) { ReadingSettingsLabel() }
+            .accessibilityLabel("Reading settings").accessibilityIdentifier("book-appearance")
         }
       }
       .buttonStyle(MusicButtonStyle())

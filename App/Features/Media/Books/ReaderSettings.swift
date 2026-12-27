@@ -1,6 +1,12 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — Reader in Amber") {
+    let style = ReaderStyle()
+    let _ = style.value.theme = .amber
+    NavigationStack { ReaderOptions(style: style) }
+  }
+
   #Preview("Books — reading appearance, Paper") {
     NavigationStack { ReaderSettings(access: nil) }.preferredColorScheme(.dark)
   }
@@ -43,17 +49,19 @@ extension ReaderPreferences.Theme {
   func scheme(following system: ColorScheme) -> ColorScheme {
     switch self {
     case .light, .paper: .light
-    case .dark: .dark
+    case .dark, .amber: .dark
     case .system: system
     }
   }
 
   var paper: Color {
-    self == .paper ? Color(red: 0.972, green: 0.948, blue: 0.877) : AppColor.canvas
+    if self == .amber { return PDFColors.amber.background }
+    return self == .paper ? Color(red: 0.972, green: 0.948, blue: 0.877) : AppColor.canvas
   }
 
   var ink: Color {
-    self == .paper ? Color(red: 0.2, green: 0.175, blue: 0.137) : .primary
+    if self == .amber { return PDFColors.amber.foreground }
+    return self == .paper ? Color(red: 0.2, green: 0.175, blue: 0.137) : .primary
   }
 }
 

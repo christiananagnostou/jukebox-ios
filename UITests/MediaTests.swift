@@ -543,6 +543,10 @@ extension JukeboxUITests {
     capture("book-information", app: app)
     close.tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
+    let finished = app.buttons["book-mark-finished"]
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    finished.tap()
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: false, timeout: 5))
     app.buttons["book-pages"].tap()
     let second = app.buttons["book-page-2"]
     XCTAssertTrue(second.waitForExistence(timeout: 4))
@@ -629,9 +633,9 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(read.waitForExistence(timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["media-all-local"].waitForExistence(timeout: 6))
-    XCTAssertEqual(book.value as? String, "A. Rowan, Page 3 of 3 - 100%")
-    capture("book-continue-large", app: app)
+    XCTAssertTrue(app.buttons["media-all-finished"].waitForExistence(timeout: 6))
+    XCTAssertFalse(app.buttons["media-all-local"].exists)
+    capture("book-finished-large", app: app)
   }
 
   @MainActor func testAudiobookPauseSkipAndResume() throws {

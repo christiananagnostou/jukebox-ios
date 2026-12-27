@@ -32,6 +32,16 @@ import SwiftUI
     bookReaderPreview(singleLibrary: true, page: 1, mode: .original, zoom: .trim)
   }
 
+  #Preview("Books — PDF reading settings on the last page") {
+    bookReaderPreview(singleLibrary: true, page: 2, mode: .original)
+  }
+
+  #Preview("Books — EPUB reading settings") {
+    bookReaderPreview(
+      item: LibraryMedia(id: "fieldwork", title: "Fieldwork", kind: .book, format: "epub"),
+      singleLibrary: true, page: 0)
+  }
+
   #Preview("Books — opening a long PDF") {
     NavigationStack {
       BookOpening().navigationTitle("On distant shores").navigationBarTitleDisplayMode(.inline)
@@ -191,7 +201,7 @@ struct BookReader: View {
             ScanAction(leaf: leaf, pdf: pdf).id(leaf.id)
           }
           if page + 1 == guide.pageCount {
-            FinishBookButton(item: item, space: space).labelStyle(.iconOnly).frame(minWidth: AppSize.target)
+            FinishBookButton(item: item, space: space).labelStyle(.iconOnly)
           }
         }
     }
@@ -253,6 +263,9 @@ struct BookReader: View {
       await window.show(page, in: book, count: guide.pageCount, simple: simple)
       await window.prepareNeighbors(in: book)
     }
+    .onChange(of: page) { _, target in
+      checkCompletion(target, in: book)
+    }
     .task(id: page) { [page] in
       guard page != scheduledPage else { return }
       if scene == .active { try? await Task.sleep(for: .milliseconds(250)) }
@@ -289,7 +302,7 @@ struct BookReader: View {
               .pageMargins(margins)
           } else if let document = copy.original {
             if leaf.isFixed || leaf.id == page {
-              PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
+              PDFPages(document: document, leaf: leaf)
                 .padding(margins)
                 .accessibilityIdentifier("book-printed-page")
                 .simultaneousGesture(tapToToggle)
@@ -305,18 +318,10 @@ struct BookReader: View {
         }
     } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls).padding(margins)
-    } else if case .pdf(let index) = book, let document = copy.original {
-      let original = !usesType(book)
-      let trimmed = original && pdfZoom.wrappedValue.trimmed
-      Group {
-        if trimmed {
-          TrimmedPDF(document: document, index: index, page: $page, zoom: pdfZoom, jump: jump)
-        } else {
-          PDFPages(document: document, page: $page, zoom: original ? pdfZoom : nil,
-            linkOrigin: original ? { history.record($0) } : nil)
-        }
-      }
-        .modifier(PDFPageColors(colors: usesType(book) ? .original : guide.pdfColors ?? .original))
+    } else if case .pdf(let index) = book, let document = copy.original, !usesType(book) {
+      OriginalPDF(document: document, index: index, page: $page, zoom: pdfZoom, jump: jump)
+        .id(pdfZoom.wrappedValue.trimmed)
+        .modifier(PDFPageColors(colors: guide.pdfColors ?? .original))
         .padding(margins)
         .simultaneousGesture(tapToToggle)
     } else {
@@ -387,6 +392,13 @@ struct BookReader: View {
       scrubPage = nil
     }
     savePage(target)
+  }
+
+  private func checkCompletion(_ target: Int, in book: BookPublication) {
+    if case .comic = book { return }
+    let count = guide.pageCount
+    guard target == count - 1 else { return }
+    Task { [space, item] in await space.reachedBookPage(target, count: count, for: item) }
   }
 
   private func savePage(_ target: Int) {
@@ -479,7 +491,10 @@ struct BookReader: View {
         if let initialZoom { guide.pdfZoom = initialZoom }
       #endif
       state = .ready(copy, book)
-      if page != saved { savePage(page) }
+      if page != saved {
+        savePage(page)
+        checkCompletion(page, in: book)
+      }
       guard copy.temporary else { return }
       if case .pdf = book { await artwork.rememberFirstPage(copy.url, for: item) }
       if case .comic(let comic) = book { await artwork.rememberFirstPage(comic, for: item) }
@@ -584,11 +599,12 @@ private struct FinishBookButton: View {
     } label: {
       Label(done ? "Finished" : "Mark finished",
         systemImage: done ? "checkmark.circle.fill" : "checkmark.circle")
-        .font(AppType.control).frame(minHeight: AppSize.target).contentShape(.rect)
+        .font(AppType.control).frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
     }
     .accessibilityHint(done ? "Undo finished" : "Add to Finished")
     .accessibilityIdentifier("book-mark-finished")
     .accessibilityAddTraits(done ? .isSelected : [])
+    .accessibilityRemoveTraits(done ? [] : .isSelected)
     .disabled(space.savingBook)
   }
 }

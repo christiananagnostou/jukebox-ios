@@ -178,6 +178,11 @@ private struct MediaBridgeBody {
   var progressive: ProgressiveMP3?
   var recording: QueuedTranscode.Writer?
 
+  mutating func discardRecording() {
+    recording?.discard()
+    recording = nil
+  }
+
   mutating func forward(
     _ bytes: URLSession.AsyncBytes, plan: MediaBridgeResponse,
     deadline: MediaBridgeReadDeadline,
@@ -212,7 +217,7 @@ private struct MediaBridgeBody {
       if !accepted.isEmpty {
         try await deliver(plan.frame(accepted), plan.bodyLength == received)
         delivered += Int64(accepted.count)
-        do { try recording?.append(accepted) } catch { recording = nil }
+        do { try recording?.append(accepted) } catch { discardRecording() }
         note(received, delivered, false)
       }
       if byte == nil { return }
@@ -820,11 +825,14 @@ actor MediaHTTPBridge {
               guard state.sources[token]?.streamOwner == id else { return }
               state.sources[token]?.completed = recording
             }
+          } else {
+            body.discardRecording()
           }
           break
         }
         await self?.close(id)
       } catch {
+        body.discardRecording()
         let error: any Error = deadline?.timedOut == true ? URLError(.timedOut) : error
         let cancelled = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
         if body.progressive != nil {

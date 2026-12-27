@@ -2266,6 +2266,25 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertEqual(BridgeFixtureProtocol.state.count, 2)
   }
 
+  func testDiscardingIncompleteRecordingLeavesAReplacementFileUntouched() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("recovery.mp3")
+    let retired = folder.appendingPathComponent("retired.mp3")
+    try Data().write(to: file)
+    let writer = try QueuedTranscode.Writer(file: file)
+    let payload = try progressiveMP3().data
+    try writer.append(payload)
+    XCTAssertThrowsError(try writer.finish(expected: Int64(payload.count + 1)))
+    try FileManager.default.moveItem(at: file, to: retired)
+    let replacement = Data([1, 2, 3])
+    try replacement.write(to: file)
+    writer.discard()
+    XCTAssertTrue(try Data(contentsOf: retired).isEmpty)
+    XCTAssertEqual(try Data(contentsOf: file), replacement)
+  }
+
   func testHighQualityProbeResumesAtFourMinutesWithoutReplayingTheOpening() async throws {
     let cut = 240 * StreamQuality.high.bitrate / 8
     XCTAssertGreaterThan(cut, 4 * 1024 * 1024)
@@ -2282,12 +2301,16 @@ private final class BridgeHeldSocket: Sendable {
         .init(
           url: progressiveURL, data: data, mime: "audio/mpeg",
           ranged: false, mode: .prefixFailure, secondBody: second, failureAfter: failureAfter))
+      let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+      try Data().write(to: file)
+      defer { try? FileManager.default.removeItem(at: file) }
       let owner = BridgeFixtureProtocol.state.owner
       let context = try XCTUnwrap(DiagnosticSession().begin(.play))
       let bridge = try await startedFixtureBridge()
       let url = try bridge.register(
-        MediaSource(url: progressiveURL, quality: .high, serverTimeSeek: true),
-        diagnostic: context)
+        MediaSource(url: progressiveURL, quality: .high, serverTimeSeek: true,
+          serverDuration: range == nil ? 8 : 304),
+        diagnostic: context, recoveryFile: file)
       let consumer = URLSession(configuration: .ephemeral)
       var download = URLRequest(url: url)
       download.setValue(range, forHTTPHeaderField: "Range")
@@ -2301,11 +2324,24 @@ private final class BridgeHeldSocket: Sendable {
         BridgeFixtureProtocol.state.hasHeldCompletion(owner)
           && bridge.evidence(for: url, at: 0).last?.delivered == Int64(committed)
       }
+      func recordedBytes() throws -> Int {
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        return try XCTUnwrap(attributes[.size] as? Int)
+      }
+      XCTAssertEqual(try recordedBytes(), range == nil ? committed : 0)
       BridgeFixtureProtocol.state.releaseHeldCompletion(owner)
       let result = await request.result
       try await wait { await bridge.activeCount == 0 }
       let evidence = try XCTUnwrap(bridge.evidence(for: url, at: 0).last)
       XCTAssertEqual(BridgeFixtureProtocol.state.count, 2)
+      let completed = bridge.takeCompletedTranscode(for: url)
+      if mismatch || range != nil {
+        XCTAssertNil(completed)
+        XCTAssertEqual(try recordedBytes(), 0)
+      } else {
+        XCTAssertEqual(completed?.file, file)
+        XCTAssertEqual(try Data(contentsOf: file), data)
+      }
       if mismatch {
         XCTAssertThrowsError(try result.get())
         XCTAssertEqual(evidence.state, .failed)

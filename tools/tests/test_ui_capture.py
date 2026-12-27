@@ -13,7 +13,7 @@ class CaptureTests(unittest.TestCase):
 
     def test_resolves_direct_calls_and_rejects_helpers_special_and_ambiguous_captures(self):
         self.assertEqual(capture_case("book-home-loading"), self.case)
-        self.assertEqual(capture_case("photo-grid"), "testPhotoPagingAndGamesFolderChoice")
+        self.assertEqual(capture_case("movie-detail"), "testMovieStartsAndReturnsToMusic")
         for name in ("no-such-capture", "media-menu", "tablet-player", "photo*", "../file"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 capture_case(name)
@@ -24,6 +24,25 @@ class CaptureTests(unittest.TestCase):
                 f'  func test{i}() {{\n    capture("both", app: app)\n  }}\n' for i in range(2)))
             with self.assertRaises(ValueError):
                 capture_case("both")
+
+    @patch.dict(os.environ, GITHUB_ACTIONS="false")
+    def test_fresh_capture_exports_only_the_verified_bundle_returned_through_the_shared_slot(self):
+        result = Path("Checks-fresh.xcresult")
+        case = {"nodeType": "Test Case", "name": self.case, "result": "Passed"}
+        with patch("tools.ui_test.native_slot") as slot, patch("tools.ui_test.destination", return_value="phone"), \
+                patch("tools.ui_test.xcode", return_value=result) as launch, patch("subprocess.run"), \
+                patch("tools.ui_test.output", side_effect=[{"devices": {}}, [], {"devices": {}}, [case]]), \
+                patch("tools.ui_capture.export") as extract, patch("builtins.print"):
+            with self.assertRaisesRegex(RuntimeError, "Missing"):
+                main(["book-home-loading"])
+            extract.assert_not_called()
+            main(["book-home-loading"])
+            self.assertEqual(slot.return_value.__enter__.call_count, 2)
+            command = launch.call_args.args[0]
+            self.assertEqual(command[command.index("-jobs") + 1], "1")
+            self.assertEqual([arg for arg in command if arg.startswith("-only-testing:")],
+                             [f"-only-testing:JukeboxUITests/JukeboxUITests/{self.case}"])
+            extract.assert_called_once_with(result, self.case, "book-home-loading")
 
     @patch.dict(os.environ, GITHUB_ACTIONS="false")
     def test_new_run_verifies_one_case_and_saved_result_never_launches(self):

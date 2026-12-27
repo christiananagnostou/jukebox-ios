@@ -36,28 +36,17 @@ struct DiscoveryHero: View {
     if let first = topics.first {
       let active = topics.contains(discovery.picks.topic) ? discovery.picks.topic : first
       let selection = Binding<DiscoveryTopic?>(
-        get: { active },
+        get: { discovery.picks.topic },
         set: { topic in
           guard let topic, topic != discovery.picks.topic, discovery.isCurrent() else { return }
           discovery.picks.topic = topic
         })
       VStack(spacing: AppSpacing.detail) {
-        ScrollView(.horizontal) {
-          HStack(alignment: .top, spacing: 0) {
-            ForEach(topics) { topic in
-              if let feature = discovery.picks.feature(in: recommendations, for: topic) {
-                DiscoveryFeatureCard(discovery: discovery, topic: topic, feature: feature)
-                  .containerRelativeFrame(.horizontal)
-                  .accessibilityHidden(topic != active)
-                  .id(topic)
-              }
-            }
+        FeaturePager(items: topics, selection: selection) { topic in
+          if let feature = discovery.picks.feature(in: recommendations, for: topic) {
+            DiscoveryFeatureCard(discovery: discovery, topic: topic, feature: feature)
           }
-          .scrollTargetLayout()
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollTargetBehavior(.paging).scrollIndicators(.hidden)
-        .scrollPosition(id: selection, anchor: .center)
         if topics.count > 1 {
           TopicGrid(count: topics.count) {
             ForEach(topics) { topic in
@@ -115,24 +104,28 @@ private struct BannerIntro<Artwork: View>: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let stack = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) :
-      AnyLayout(HStackLayout(spacing: AppSpacing.compact))
-    stack {
-      VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        HStack(spacing: AppSpacing.detail) {
-          Text("For You")
-          Image(systemName: "chevron.forward").font(AppType.support)
-        }.font(AppType.primary.weight(.semibold))
-        Text(title).font(.title2.bold()).lineLimit(type.isAccessibilitySize ? nil : 1)
-          .minimumScaleFactor(0.85).padding(.top, AppSpacing.compact)
-        Text(caption).font(AppType.notice).foregroundStyle(.white.opacity(0.87))
-          .lineLimit(type.isAccessibilitySize ? nil : 1)
-        if !type.isAccessibilitySize { Spacer(minLength: AppSize.target + AppSpacing.compact) }
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+      HStack(spacing: AppSpacing.detail) {
+        Text("For You")
+        Image(systemName: "chevron.forward").font(AppType.support)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .multilineTextAlignment(.leading)
-      artwork().frame(maxWidth: AppSize.musicShelfItem, minHeight: AppSize.musicShelfItem - AppSpacing.compact)
+      .font(AppType.primary.weight(.semibold))
+      .padding(.trailing, AppSize.target * 2)
+      .frame(minHeight: AppSize.target)
+      let stack = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) :
+        AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+      stack {
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text(title).font(AppType.identity).lineLimit(type.isAccessibilitySize ? nil : 1)
+            .minimumScaleFactor(0.85)
+          Text(caption).font(AppType.notice).foregroundStyle(.white.opacity(0.87))
+            .lineLimit(type.isAccessibilitySize ? nil : 1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        artwork().frame(width: AppSize.sheetTarget * 2, height: AppSize.musicShelfItem / 2)
+      }
     }
+    .multilineTextAlignment(.leading)
     .contentShape(.rect)
   }
 }
@@ -146,7 +139,8 @@ private struct FeatureHeading: View {
       Text(notice ?? (feature?.artist == nil ? "Double feature" : "Artist spotlight"))
         .textCase(notice == nil ? .uppercase : nil).font(AppType.secondary.bold())
         .foregroundStyle(AppColor.supporting).lineLimit(notice == nil ? nil : 1)
-      Text(feature?.title ?? "After sunset").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+      Text(feature?.title ?? "After sunset").font(AppType.identity).accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("discovery-heading")
     }
     .redacted(reason: feature == nil ? .placeholder : [])
   }
@@ -174,7 +168,8 @@ private struct DiscoveryFeatureCard: View {
         detail
       }
     }
-    .padding(AppSpacing.block)
+    .padding(.horizontal, AppSpacing.block)
+    .padding(.vertical, AppSpacing.group)
     .frame(maxWidth: .infinity, alignment: .leading)
     .environment(\.colorScheme, .dark)
     .background { colors }
@@ -200,12 +195,12 @@ private struct DiscoveryFeatureCard: View {
   }
 
   private func banner(_ show: @escaping (DiscoveryAnchor) -> Void) -> some View {
-    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) :
-      AnyLayout(ZStackLayout(alignment: .bottomLeading))
     let caption = playback.notice ?? feature.caption
-    return layout {
+    return ZStack(alignment: .topTrailing) {
       Button {
-        if discovery.isCurrent() { show(.top) }
+        guard discovery.isCurrent() else { return }
+        discovery.picks.topic = topic
+        show(.top)
       } label: {
         BannerIntro(title: feature.title, caption: caption) {
           FeatureArtwork(discovery: discovery, feature: feature)
@@ -214,36 +209,38 @@ private struct DiscoveryFeatureCard: View {
       .buttonStyle(.plain).accessibilityLabel("For you")
       .accessibilityValue(feature.title + ", " + caption)
       .accessibilityIdentifier("music-discovery")
-      primaryAction
+      controls
     }
   }
 
   private var detail: some View {
     VStack(alignment: .leading, spacing: AppSpacing.group) {
-      FeatureHeading(feature: feature, notice: playback.notice)
-      DiscoveryCovers(discovery: discovery, albums: feature.albums, featured: true)
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: AppSpacing.compact) { controls }.fixedSize(horizontal: true, vertical: false)
-        VStack(alignment: .leading, spacing: AppSpacing.compact) { controls }
+      let stack = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) :
+        AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+      stack {
+        FeatureHeading(feature: feature, notice: playback.notice)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        controls
       }
+      DiscoveryCovers(discovery: discovery, albums: feature.albums, featured: true)
     }
   }
 
-  @ViewBuilder private var controls: some View {
-    primaryAction
-    if discovery.recommendations.canShuffle(topic) {
-      Button {
-        guard discovery.isCurrent() else { return }
-        withAnimation(reduced ? nil : AppMotion.feedback) { discovery.picks.shuffle(topic) }
-      } label: {
-        Label(feature.artist == nil ? "New pair" : "Next artist", systemImage: "arrow.triangle.2.circlepath")
-          .font(AppType.control).padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target)
-          .background(.black.opacity(0.22), in: .capsule)
-          .overlay { Capsule().strokeBorder(.white.opacity(0.28)) }
+  private var controls: some View {
+    HStack(spacing: 0) {
+      if discovery.recommendations.canShuffle(topic) {
+        Button {
+          guard discovery.isCurrent() else { return }
+          withAnimation(reduced ? nil : AppMotion.feedback) { discovery.picks.shuffle(topic) }
+        } label: {
+          MusicUtilityLabel(title: feature.artist == nil ? "New pair" : "Next artist",
+            symbol: "arrow.triangle.2.circlepath")
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows two different albums without changing playback.")
+        .accessibilityIdentifier(feature.artist == nil ? "discovery-new-pair" : "discovery-next-artist")
       }
-      .buttonStyle(.plain)
-      .accessibilityHint("Shows two different albums without changing playback.")
-      .accessibilityIdentifier(feature.artist == nil ? "discovery-new-pair" : "discovery-next-artist")
+      primaryAction
     }
   }
 
@@ -252,9 +249,9 @@ private struct DiscoveryFeatureCard: View {
       Button {
         if discovery.isCurrent() { discovery.open(artist, nil) }
       } label: {
-        Label("View artist", systemImage: "person.fill").featureAction()
+        Image(systemName: "person.fill").featureAction()
       }
-      .buttonStyle(.plain).accessibilityIdentifier("discovery-view-artist")
+      .buttonStyle(.plain).accessibilityLabel("View artist").accessibilityIdentifier("discovery-view-artist")
     } else {
       let origin = discovery.origin
       PairButton(state: playback) {
@@ -287,20 +284,13 @@ private struct PairButton: View {
 
   var body: some View {
     Button(action: action) {
-      HStack(spacing: AppSpacing.compact) {
-        Group {
-          if state == .loading {
-            ProgressView().controlSize(.mini).tint(.black)
-          } else {
-            Image(systemName: state == .playing ? "pause.fill" : "play.fill")
-              .font(AppType.secondary)
-          }
-        }
-        .frame(width: AppSpacing.block, height: AppSpacing.block)
-        ZStack {
-          Text("Play both").hidden()
-          Text("Try again").hidden()
-          Text(state.actionTitle)
+      Group {
+        if state == .loading {
+          ProgressView().controlSize(.mini).tint(.black)
+        } else if state.notice != nil {
+          Image(systemName: "arrow.clockwise")
+        } else {
+          Image(systemName: state == .playing ? "pause.fill" : "play.fill")
         }
       }.featureAction()
     }
@@ -313,8 +303,10 @@ private struct PairButton: View {
 
 private extension View {
   func featureAction() -> some View {
-    font(AppType.control.weight(.semibold)).padding(.horizontal, AppSpacing.block)
-      .frame(minHeight: AppSize.target).foregroundStyle(.black).background(.white, in: .capsule)
+    font(AppType.primary.weight(.semibold)).foregroundStyle(.black)
+      .frame(width: AppSize.target - AppSpacing.compact, height: AppSize.target - AppSpacing.compact)
+      .background(.white, in: .circle)
+      .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
   }
 }
 
@@ -372,24 +364,20 @@ struct DiscoveryHeroSkeleton: View {
   var body: some View {
     VStack(spacing: AppSpacing.detail) {
       if home {
-        VStack(alignment: .leading) {
-          BannerIntro(title: "For You", caption: "Two albums") { Color.clear }
-          if type.isAccessibilitySize { Text("Play both").featureAction() }
-        }
-        .padding(AppSpacing.block).hidden().overlay { Skeleton(radius: AppRadius.feature) }
+        BannerIntro(title: "For You", caption: "Two albums") { Color.clear }
+          .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.group)
+          .hidden().overlay { Skeleton(radius: AppRadius.feature) }
       } else {
         VStack(alignment: .leading, spacing: AppSpacing.group) {
-          FeatureHeading(feature: nil)
+          FeatureHeading(feature: nil).frame(minHeight: AppSize.target)
+          if type.isAccessibilitySize { Color.clear.frame(height: AppSize.target) }
           DiscoveryGrid(total: 2) {
             AlbumCardSkeleton()
             AlbumCardSkeleton()
           }
-          HStack(spacing: AppSpacing.compact) {
-            Skeleton(radius: AppSize.target / 2)
-            Skeleton(radius: AppSize.target / 2)
-          }.frame(height: AppSize.target)
         }
-        .padding(AppSpacing.block).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
+        .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.group)
+        .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
       }
       TopicGrid(count: DiscoveryTopic.allCases.count) {
         ForEach(DiscoveryTopic.allCases) { _ in

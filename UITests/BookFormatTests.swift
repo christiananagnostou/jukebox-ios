@@ -38,14 +38,26 @@ extension JukeboxUITests {
       return try screenColor(image, screen: bounds, xOffset: bounds.width * 0.28, y: bounds.midY)[1]
     }
     let before = try headerBrightness()
-    XCTAssertLessThan(before, 65)
+    XCTAssertGreaterThan(before, 24, "Paper should be visible through the header")
+    XCTAssertLessThan(before, 136, "Keep the controls legible against Paper")
     app.swipeUp()
     XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: false, timeout: 4))
     capture("book-epub-scrolled", app: app)
-    XCTAssertEqual(try headerBrightness(), before, accuracy: 10)
+    XCTAssertLessThan(try headerBrightness(), 136)
+    let text = app.descendants(matching: .any).matching(identifier: "reader-content").firstMatch
+    let offset = text.frame.minY
+    let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    center.tap()
+    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture("book-epub-quiet", app: app)
+    XCTAssertEqual(text.frame.minY, offset, accuracy: 1)
+    center.tap()
+    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    XCTAssertEqual(text.frame.minY, offset, accuracy: 1)
     app.buttons["Next page"].tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
     XCTAssertTrue(app.staticTexts["At the gate"].waitForExistence(timeout: 3))
+    capture("book-epub-illustrated", app: app)
     let back = app.navigationBars.buttons["Back"].firstMatch
     back.tap()
     XCTAssertTrue(read.waitForExistence(timeout: 6))
@@ -61,5 +73,39 @@ extension JukeboxUITests {
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     let second = app.descendants(matching: .any)["comic-page-2"].firstMatch
     XCTAssertTrue(second.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    back.tap()
+    let options = app.buttons["progress-options"]
+    XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    options.tap()
+    let clear = app.buttons["Clear progress"]
+    XCTAssertTrue(clear.waitForExistence(timeout: 5))
+    capture("book-clear-progress", app: app)
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.8)).tap()
+    XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+    back.tap()
+    app.tabBars.buttons["Home"].tap()
+    try swipeReadingCards(app)
+  }
+
+  @MainActor private func swipeReadingCards(_ app: XCUIApplication) throws {
+    let cards = app.descendants(matching: .any)["book-reading-cards"].firstMatch
+    let signal = cards.buttons["media-item-signal"].firstMatch
+    let fieldwork = cards.buttons["media-item-fieldwork"].firstMatch
+    let play = app.buttons["book-continue-audio"]
+    XCTAssertTrue(signal.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    let initial = try visibleFrame(signal, timeout: 6)
+    let audio = try visibleFrame(play, timeout: 6)
+    capture("book-first-resume", app: app)
+    XCTAssertFalse(app.buttons["media-all-also-reading"].exists)
+    XCTAssertFalse(fieldwork.exists && fieldwork.isHittable)
+    swipeFeaturedCardLeft(app, frame: initial)
+    XCTAssertTrue(fieldwork.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    XCTAssertEqual(fieldwork.frame.midX, initial.midX, accuracy: 1)
+    XCTAssertEqual(fieldwork.frame.midY, initial.midY, accuracy: 1)
+    XCTAssertEqual(play.frame.midY, audio.midY, accuracy: 1)
+    capture("book-second-resume", app: app)
+    let actions = cards.buttons.matching(identifier: "book-continue")
+    try XCTUnwrap(actions.allElementsBoundByIndex.first { $0.isHittable }).tap()
+    XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "2 of 2", timeout: 6))
   }
 }

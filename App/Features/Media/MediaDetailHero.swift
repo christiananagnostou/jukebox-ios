@@ -61,6 +61,18 @@ struct MediaDetailHero: View {
   }
 }
 
+struct ClearProgressButton: View {
+  let action: () -> Void
+
+  var body: some View {
+    Button(role: .destructive, action: action) {
+      Label("Clear progress", systemImage: "gobackward")
+        .symbolRenderingMode(.palette).foregroundStyle(.red)
+    }
+    .tint(.red)
+  }
+}
+
 struct MediaStartButton: View {
   let title: String
   var reading = false

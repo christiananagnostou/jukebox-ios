@@ -61,6 +61,51 @@ import zlib
     XCTAssertEqual(reopened.pages.map(\.text), book.pages.map(\.text))
   }
 
+  func testEPUBKeepsStructureAndLoadsLocalImagesOnlyWhenReadingThePage() async throws {
+    let chapter = """
+      <html><body><h1>Morning</h1><p>First light<br/>on the water.</p>
+      <h2>The harbour</h2><figure><img src="../Images/Fog%20line.png" alt="Mist over water"/>
+      <figcaption>Taken at dawn.</figcaption></figure>
+      <ol start="2"><li>Boats</li><li>Ships</li></ol><ul><li>Birds</li></ul></body></html>
+      """
+    let url = try publication(chapter, images: [("Images/Fog line.png", try png())])
+    let book = try await EPUBBook.open(url)
+    XCTAssertEqual(book.pages.map(\.title), ["Morning", "Second"])
+    XCTAssertEqual(book.pages[0].text,
+      "First light\n\non the water.\n\nThe harbour\n\nTaken at dawn.\n\nBoats\n\nShips\n\nBirds")
+    let page = await book.content(at: 0)
+    XCTAssertEqual(page.blocks.map(\.kind), [.paragraph, .heading, .image, .caption,
+      .listItem, .listItem, .listItem])
+    XCTAssertEqual(page.blocks.map(\.text), ["First light\non the water.", "The harbour",
+      "Mist over water", "Taken at dawn.", "2. Boats", "3. Ships", "• Birds"])
+    XCTAssertEqual(page.illustrations[2]?.width, 1_152)
+    try Data().write(to: url)
+    let missing = await book.content(at: 0)
+    XCTAssertTrue(missing.illustrations.isEmpty)
+    XCTAssertEqual(missing.blocks, page.blocks)
+  }
+
+  func testEPUBRejectsUnsafeIllustrationsAndBoundsPageDecodesWithoutMovingBookmarks() async throws {
+    let images = String(repeating: "<img src='art.png' alt='Sea'/>", count: 20)
+    let prefix = String(repeating: "水", count: 1_500)
+    let body = """
+      <html><body><p>\(prefix)</p><p>Evening</p>
+      <img src='https://invalid.example/art.png' alt='Remote'/>
+      <img src='../../Texts/art.png' alt='Traversal'/>
+      <img src='bad.png' alt='Corrupt'/>
+      <div hidden='hidden'><img src='art.png' alt='Hidden'/></div>\(images)</body></html>
+      """
+    let url = try publication(body, images: [("Texts/art.png", try png()), ("Texts/bad.png", Data([1]))])
+    let book = try await EPUBBook.open(url)
+    XCTAssertEqual(book.pages.map(\.text), [prefix, "Evening", "A quiet morning."])
+    let page = await book.content(at: 1)
+    XCTAssertEqual(page.blocks.prefix(4).map(\.text), ["Evening", "Remote", "Traversal", "Corrupt"])
+    XCTAssertFalse(page.blocks.contains { $0.text == "Hidden" })
+    XCTAssertEqual(page.blocks.filter { $0.kind == .image }.count, 16)
+    XCTAssertEqual(Set(page.illustrations.keys), Set(4...16))
+    XCTAssertLessThanOrEqual(page.illustrations.values.reduce(0) { $0 + $1.width * $1.height }, 2_500_000)
+  }
+
   func testEPUBRejectsExternalPathsAndEntityDeclarations() async throws {
     let valid = "<html><body>Sample.</body></html>"
     let entity = "<!DOCTYPE html [<!ENTITY name 'Example'>]><html><body>&name;</body></html>"
@@ -131,7 +176,8 @@ import zlib
     return output as Data
   }
 
-  private func publication(_ first: String, href: String = "../Texts/Part%201.xhtml#intro") throws -> URL {
+  private func publication(_ first: String, href: String = "../Texts/Part%201.xhtml#intro",
+    images: [(String, Data)] = []) throws -> URL {
     let container = """
       <container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>
       """
@@ -146,7 +192,7 @@ import zlib
     return try file([
       ("META-INF/container.xml", Data(container.utf8)), ("OPS/book.opf", Data(package.utf8)),
       ("OPS/second.xhtml", Data(second.utf8)), ("Texts/Part 1.xhtml", Data(first.utf8)),
-    ])
+    ] + images)
   }
 
   private func file(_ entries: [(String, Data)], deflated: Data? = nil) throws -> URL {

@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 extension FixtureCatalog: MediaCatalogServing {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary] {
@@ -177,7 +178,15 @@ extension FixtureCatalog: MediaCatalogServing {
     let book = source.deletingLastPathComponent().appendingPathComponent(name)
     let copy = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString).appendingPathExtension(book.pathExtension)
-    try FileManager.default.copyItem(at: book, to: copy)
+    if singleLibrary, item.id == "coast", let pdf = PDFDocument(url: book), let page = pdf.page(at: 0),
+      let cover = PDFPage(image: page.thumbnail(of: CGSize(width: 900, height: 1300), for: .cropBox))
+    {
+      pdf.removePage(at: 0)
+      pdf.insert(cover, at: 0)
+      guard pdf.write(to: copy) else { throw ClientError.unavailable }
+    } else {
+      try FileManager.default.copyItem(at: book, to: copy)
+    }
     return copy
   }
 }

@@ -67,8 +67,7 @@ def main(arguments=None):
             options = [case]
             if args.simulator:
                 options.extend(["--simulator", args.simulator])
-            if args.jobs is not None:
-                options.extend(["--jobs", str(args.jobs)])
+            options.extend(["--jobs", str(args.jobs if args.jobs is not None else 1)])
             result = ui_test.main(options)
         print(export(result, case, args.name))
     except (OSError, ValueError) as error:

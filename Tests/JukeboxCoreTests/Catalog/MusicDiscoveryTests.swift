@@ -138,6 +138,43 @@ import XCTest
     } catch ClientError.unauthorized {}
   }
 
+  func testSpotlightExpandsSingletonCreditsInOneScopedReadAndKeepsOnlyMatchingAlbums() async throws {
+    func album(_ index: Int, _ artist: Int) -> [String: Any] {
+      ["Id": "album-\(index)", "Type": "MusicAlbum", "ChildCount": 4,
+        "AlbumArtists": [["Id": "artist-\(artist)", "Name": "Artist \(artist)"]]]
+    }
+    let first = (0..<12).map { album($0, $0 % 10) }
+    let songs = (0..<12).map { track("song-\($0)", album: "album-\($0)", plays: 0, date: "") }
+    let more = (2..<10).map { album(10 + $0, $0) } + [first[2], album(20, 42)]
+    for status in [200, 503, 401, 403] {
+      let http = ScriptedHTTP([
+        (200, ["Items": songs]), (200, ["Items": first]), (status, ["Items": more]),
+      ], musicRoot: true)
+      do {
+        let result = try await MusicDiscovery.load(from: client(http), library: "music",
+          history: nil, recentAlbums: [], isCurrent: { true })
+        XCTAssertFalse([401, 403].contains(status))
+        XCTAssertNil(result.albums["album-20"])
+        let expected = status == 200 ? 10 : 2
+        let ids = (0..<expected).compactMap { result.recommendations.feature(.artist, turn: $0)?.artist?.id }
+        XCTAssertEqual(Set(ids).count, expected)
+        XCTAssertEqual(result.recommendations.feature(.artist, turn: expected)?.artist?.id, ids.first)
+      } catch let error as ClientError {
+        XCTAssertTrue([401, 403].contains(status))
+        XCTAssertEqual(error, status == 401 ? .unauthorized : .forbidden)
+      }
+      let requests = await http.requests
+      XCTAssertEqual(requests.count, 4)
+      let fields = query(try XCTUnwrap(requests.last))
+      XCTAssertEqual(fields["ParentId"], "music")
+      XCTAssertEqual(fields["UserId"], "listener")
+      XCTAssertEqual(fields["IncludeItemTypes"], "MusicAlbum")
+      XCTAssertEqual(fields["Limit"], "40")
+      let ids = try XCTUnwrap(fields["AlbumArtistIds"]).components(separatedBy: ",")
+      XCTAssertEqual(Set(ids), Set((2..<10).map { "artist-\($0)" }))
+    }
+  }
+
   func testRetiringWhileLoadingPreventsFurtherPagesAndIgnoresLateRejection() async throws {
     for status in [200, 401] {
       let http = ScriptedHTTP([(status, ["Items": [], "TotalRecordCount": 10_000])], musicRoot: true)

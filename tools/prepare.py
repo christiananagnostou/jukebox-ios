@@ -71,11 +71,11 @@ def book_archive(path, entries):
 
 
 def books(folder):
-    def chapter(title, *paragraphs):
+    def chapter(title, *paragraphs, illustration=''):
         text = ''.join(f'<p>{paragraph}</p>' for paragraph in paragraphs)
         return f"""<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
             <head><title>{title}</title></head>
-            <body><h1>{title}</h1>{text}</body></html>"""
+            <body><h1>{title}</h1>{text}{illustration}</body></html>"""
 
     book_archive(folder / 'fieldwork.epub', {
         'mimetype': 'application/epub+zip',
@@ -88,6 +88,7 @@ def books(folder):
             <dc:language>en</dc:language><dc:creator>A. Rowan</dc:creator>
             <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>
             <manifest><item id="nav" properties="nav" href="nav.xhtml" media-type="application/xhtml+xml"/>
+            <item id="meadow" href="../Images/meadow.png" media-type="image/png"/>
             <item id="gate" href="gate.xhtml" media-type="application/xhtml+xml"/>
             <item id="field" href="field.xhtml" media-type="application/xhtml+xml"/></manifest>
             <spine><itemref idref="field"/><itemref idref="gate"/></spine></package>""",
@@ -114,8 +115,12 @@ def books(folder):
             'kitchen table was about the right size.',
             'When we came back the field was in shade. The girl lifted the drawing very carefully '
             'by one corner. On the reverse, the damp grass had made another drawing all its own.'),
-        'Text/gate.xhtml': chapter('At the gate', 'When I walked back through the gate, a small black beetle '
-                                  'sat on my sleeve, looking for the way home.'),
+        'Text/gate.xhtml': chapter(
+            'At the gate', 'When I walked back through the gate, a small black beetle '
+            'sat on my sleeve, looking for the way home.',
+            illustration='<figure><img src="../Images/meadow.png" alt="Pale sun above a green meadow"/>'
+                         '<figcaption>The lower meadow, seen from the gate.</figcaption></figure>'),
+        'Images/meadow.png': png(640, 320, (92, 135, 141), (55, 97, 78)),
     })
     book_archive(folder / 'signal.cbz', {
         name: (folder / f'{sample}.png').read_bytes()

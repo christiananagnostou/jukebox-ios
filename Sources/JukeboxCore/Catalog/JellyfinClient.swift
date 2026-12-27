@@ -2150,6 +2150,18 @@ extension JellyfinClient: DiscoveryServing {
   func discoveryAlbums(
     library: String, ids: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> [DiscoveryAlbum] {
+    try await readDiscoveryAlbums(library: library, ids: ids, byArtist: false, isCurrent: isCurrent)
+  }
+
+  func spotlightAlbums(
+    library: String, artistIDs: [String], isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [DiscoveryAlbum] {
+    try await readDiscoveryAlbums(library: library, ids: artistIDs, byArtist: true, isCurrent: isCurrent)
+  }
+
+  private func readDiscoveryAlbums(
+    library: String, ids: [String], byArtist: Bool, isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> [DiscoveryAlbum] {
     guard !ids.isEmpty, ids.count <= CatalogQuery.batchSize, ids.allSatisfy(JellyfinID.valid),
       try await loadMusicLibraries(refresh: false, isCurrent: isCurrent)
         .contains(where: { $0.id == library })
@@ -2158,7 +2170,8 @@ extension JellyfinClient: DiscoveryServing {
       .init(name: "ParentId", value: library), .init(name: "UserId", value: connection.userID),
       .init(name: "Recursive", value: "true"), .init(name: "IncludeItemTypes", value: "MusicAlbum"),
       .init(name: "Fields", value: "Artists,AlbumArtist,Genres,ChildCount"),
-      .init(name: "Ids", value: ids.joined(separator: ",")), .init(name: "Limit", value: String(ids.count)),
+      .init(name: byArtist ? "AlbumArtistIds" : "Ids", value: ids.joined(separator: ",")),
+      .init(name: "Limit", value: String(byArtist ? CatalogQuery.batchSize : ids.count)),
       .init(name: "EnableUserData", value: "true"), .init(name: "EnableTotalRecordCount", value: "false"),
     ]
     let data = try await discoveryData(
@@ -2168,7 +2181,9 @@ extension JellyfinClient: DiscoveryServing {
     guard rows.count <= CatalogQuery.batchSize else { throw ClientError.invalidResponse }
     let wanted = Set(ids)
     return rows.compactMap { row in
-      guard row.dto.kind == "MusicAlbum", wanted.contains(row.dto.id) else { return nil }
+      guard row.dto.kind == "MusicAlbum", JellyfinID.valid(row.dto.id),
+        byArtist ? !wanted.isDisjoint(with: row.dto.albumArtistIDs ?? []) : wanted.contains(row.dto.id)
+      else { return nil }
       var album = row.dto.item
       album.trackCount = row.children.flatMap { $0 > 0 ? $0 : nil }
       return DiscoveryAlbum(item: album, plays: max(0, row.history?.PlayCount ?? 0),

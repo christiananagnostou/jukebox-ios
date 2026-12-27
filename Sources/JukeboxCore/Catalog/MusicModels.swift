@@ -811,7 +811,7 @@ struct CatalogReflowAnchor: Sendable {
       positions = Dictionary(
         uniqueKeysWithValues: items.enumerated().map { ($0.element.id, $0.offset) })
     }
-    firstOffset = pages.keys.min() ?? 0
+    firstOffset = pages.count == 1 ? offset : min(firstOffset, offset)
     nextOffset = max(nextOffset, offset + 40)
   }
 }

@@ -401,11 +401,11 @@ extension JukeboxUITests {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires an actual iPad idiom")
     let app = launchFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    let musicTab = app.tabBars.buttons["Library"]
-    XCTAssertTrue(musicTab.isHittable)
-    musicTab.tap()
+    let home = app.buttons["Home"].firstMatch
+    let searchTab = app.buttons["Search"].firstMatch
+    tapControl(app.buttons["Library"].firstMatch)
     XCTAssertTrue(app.buttons["Artists"].waitForExistence(timeout: 3))
-    app.tabBars.buttons["Home"].tap()
+    home.tap()
     XCTAssertFalse(app.textFields["global-search-field"].exists)
     let search = app.textFields["global-search-field"].firstMatch
     XCTAssertEqual(
@@ -420,7 +420,8 @@ extension JukeboxUITests {
     XCTAssertTrue(library.value as? String == "Music")
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
     capture("tablet-dashboard", app: app)
-    openSearch(app)
+    searchTab.tap()
+    tapControl(search)
     search.typeText("Mira Sol")
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     let searchSurface = app.otherElements["music-search-surface"].firstMatch
@@ -454,13 +455,13 @@ extension JukeboxUITests {
     let current = currentPlayerTitle(app)
     app.buttons["close-player"].tap()
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)
+    XCTAssertTrue(searchTab.isSelected)
     XCTAssertEqual(search.value as? String, "Mira Sol")
     XCTAssertTrue(app.buttons["search-filter-Songs"].isSelected)
     app.buttons["Clear search"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     dismissSearchKeyboard(app)
-    app.tabBars.buttons["Home"].tap()
+    home.tap()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")

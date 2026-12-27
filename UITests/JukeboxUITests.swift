@@ -85,7 +85,7 @@ final class JukeboxUITests: XCTestCase {
     }
     return try XCTUnwrap(reserved, "Element had no visible frame", file: file, line: line)
   }
-  @MainActor func waitForToolbarButton(
+  @MainActor func waitForButton(
     _ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval
   ) -> Bool {
     let ready = NSPredicate { _, _ in
@@ -101,21 +101,24 @@ final class JukeboxUITests: XCTestCase {
       timeout: timeout) == .completed
   }
   @MainActor func edgeBack(
-    _ app: XCUIApplication, returningTo destination: XCUIElement,
+    _ app: XCUIApplication, leaving source: XCUIElement? = nil, returningTo destination: XCUIElement,
     file: StaticString = #filePath, line: UInt = #line
   ) {
     let back = app.navigationBars.buttons.element(boundBy: 0)
-    guard waitForToolbarButton(back, in: app, timeout: 5) else {
+    guard waitForButton(back, in: app, timeout: 5) else {
       return XCTFail("Navigation bar was not ready for a back swipe", file: file, line: line)
     }
+    if let source { XCTAssertTrue(source.exists, file: file, line: line) }
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.45))
     start.press(
       forDuration: 0.12,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
       withVelocity: .fast, thenHoldForDuration: 0.15)
-    guard destination.exists || destination.waitForExistence(timeout: 5) else {
-      let state = back.exists ? "Back button still visible (\(back.label))" : "No back button"
-      return XCTFail("Swipe did not restore the previous view. \(state)", file: file, line: line)
+    if let source, source.exists, !source.waitForNonExistence(timeout: 5) {
+      return XCTFail("Back swipe did not leave \(source.identifier)", file: file, line: line)
+    }
+    guard destination.appears(within: 5) else {
+      return XCTFail("Previous view missing after back swipe: \(destination)", file: file, line: line)
     }
     XCTAssertTrue(
       destination.isHittable || destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
@@ -220,7 +223,7 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func showSearchField(_ app: XCUIApplication) -> XCUIElement {
     app.tabBars.buttons["Search"].tap()
     let field = app.textFields["global-search-field"].firstMatch
-    XCTAssertTrue(field.waitForExistence(timeout: 3))
+    XCTAssertTrue(field.appears(within: 3))
     return field
   }
   @MainActor func openSearch(_ app: XCUIApplication) {
@@ -228,7 +231,7 @@ final class JukeboxUITests: XCTestCase {
   }
   @MainActor func currentPlayerTitle(_ app: XCUIApplication) -> String {
     let link = app.buttons["player-open-album"]
-    XCTAssertTrue(link.waitForExistence(timeout: 4))
+    XCTAssertTrue(link.appears(within: 4))
     let prefix = "Open album for "
     let label = link.label
     XCTAssertTrue(label.hasPrefix(prefix))
@@ -242,7 +245,7 @@ final class JukeboxUITests: XCTestCase {
 
   @MainActor func openFullQueue(_ app: XCUIApplication) -> XCUIElement {
     let queue = app.buttons["player-queue"]
-    XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(waitForButton(queue, in: app, timeout: 5))
     XCTAssertGreaterThanOrEqual(queue.frame.height + 1e-9, 44)
     queue.tap()
     return showQueueHistory(app)
@@ -255,7 +258,7 @@ final class JukeboxUITests: XCTestCase {
     history.tap()
     XCTAssertTrue(history.wait(for: \.isSelected, toEqual: true, timeout: 4))
     let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
-    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    XCTAssertTrue(list.appears(within: 5))
     XCTAssertTrue(app.buttons["player-queue"].isSelected)
     XCTAssertFalse(app.navigationBars["Queue"].exists)
     return list
@@ -269,19 +272,19 @@ final class JukeboxUITests: XCTestCase {
   }
   @MainActor func openMusicLibraries(_ app: XCUIApplication) {
     let picker = app.buttons["media-picker"]
-    XCTAssertTrue(picker.waitForExistence(timeout: 3))
+    XCTAssertTrue(picker.appears(within: 3))
     XCTAssertGreaterThanOrEqual(picker.frame.height, 44)
     picker.tap()
     let sources = app.buttons["Music library"]
-    XCTAssertTrue(sources.waitForExistence(timeout: 3))
+    XCTAssertTrue(sources.appears(within: 3))
     sources.tap()
-    XCTAssertTrue(app.buttons["Live recordings"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Live recordings"].appears(within: 3))
   }
 
   @MainActor func selectMusicLibrary(_ title: String, in app: XCUIApplication) {
     openMusicLibraries(app)
     let option = app.buttons[title]
-    XCTAssertTrue(option.waitForExistence(timeout: 3))
+    XCTAssertTrue(option.appears(within: 3))
     option.tap()
   }
 
@@ -335,8 +338,19 @@ final class JukeboxUITests: XCTestCase {
 
   var transportArgument: String { "--transport-ui=" + UUID().uuidString }
 
-  @MainActor func launchFixture(_ options: String...) -> XCUIApplication {
+  @MainActor private func fixtureApplication() -> XCUIApplication {
     let app = makeApp()
+    addTeardownBlock {
+      MainActor.assumeIsolated {
+        let state = app.state
+        if state != .notRunning && state != .unknown { app.terminate() }
+      }
+    }
+    return app
+  }
+
+  @MainActor func launchFixture(_ options: String...) -> XCUIApplication {
+    let app = fixtureApplication()
     app.launchArguments = ["--fixture", "--muted"] + options
     app.launch()
     return app
@@ -344,10 +358,6 @@ final class JukeboxUITests: XCTestCase {
 
   var heldLibraryArguments: [String] {
     ["--fixture", "--muted", transportArgument, "--hold-library"]
-  }
-
-  @MainActor func releaseListing(_ loading: XCUIElement) {
-    loading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).doubleTap()
   }
 
   var heldHomeArguments: [String] {
@@ -367,17 +377,12 @@ final class JukeboxUITests: XCTestCase {
   {
     continueAfterFailure = false
     XCTAssert(dark == nil || (longAlbum && !slow), "A fixed appearance requires the standard long-album fixture.")
-    let app = makeApp()
+    let app = fixtureApplication()
     app.launchArguments = ["--fixture", "--muted", transportArgument]
     if slow { app.launchArguments.append("--slow-fixture") }
     if longAlbum { app.launchArguments.append("--long-album") }
     if let dark { app.launchArguments.append(dark ? "--appearance-dark" : "--appearance-light") }
     app.launch()
-    addTeardownBlock {
-      MainActor.assumeIsolated {
-        if app.state != .notRunning { app.terminate() }
-      }
-    }
     return app
   }
 
@@ -447,10 +452,10 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func loadPausedFixtureAlbum(_ app: XCUIApplication) {
     let play = app.buttons["Play The quiet hours"]
     revealInBrowse(play, app: app)
-    XCTAssertTrue(play.waitForExistence(timeout: 8))
+    XCTAssertTrue(play.appears(within: 8))
     play.tap()
     let toggle = app.buttons["mini-toggle"]
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    XCTAssertTrue(toggle.appears(within: 5))
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     toggle.tap()
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 3))
@@ -476,7 +481,7 @@ final class JukeboxUITests: XCTestCase {
     XCTAssertEqual(content.frame.minY, frame.minY, accuracy: 1)
     XCTAssertEqual(content.frame.width, frame.width, accuracy: 1)
     center.tap()
-    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    XCTAssertTrue(position.appears(within: 4))
     XCTAssertEqual(content.frame.minY, frame.minY, accuracy: 1)
     XCTAssertEqual(content.frame.width, frame.width, accuracy: 1)
   }
@@ -484,7 +489,7 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func openSoundtrack(_ app: XCUIApplication, timeout: TimeInterval) {
     let title = "Open Tides and timber · Complete orchestral soundtrack and extended anniversary edition"
     let album = app.buttons[title]
-    XCTAssertTrue(album.waitForExistence(timeout: timeout), title)
+    XCTAssertTrue(album.appears(within: timeout), title)
     album.tap()
   }
 

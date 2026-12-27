@@ -4,6 +4,8 @@ Start visual changes with a named SwiftUI preview of the screen state you want t
 
 ## Validate locally first
 
+For multiple changes, follow the [shared development and release workflow](CONTRIBUTING.md). Assign one integration owner per batch, combine trusted commits with `tools.local_batch`, and run the union of focused checks once on the candidate. Share the ordered commit IDs and tree ID when dividing work across Macs.
+
 1. Use a separate worktree per agent. Keep experiments and fixups local. Check the affected behavior with the smallest relevant test. Run `python3 -B -m tools.verify` while editing for quick cross-project checks. No GitHub request is needed.
 2. Commit related edits together. Run `python3 -B -m tools.verify --ready` on the clean commit. Add `--core BookGuideTests` for a matching Core test or `--ui testListeningDashboard --simulator UUID` for a focused journey on your own simulator. Use the actual tests for your change. The [local validation guide](tools/local-validation.md) covers shared Mac use, failures and which checks belong on GitHub.
 3. Publish one tested revision when ready. Record the commit and checks in the PR. Use GitHub for independent integration, platform coverage and required checks. Reuse the current run and avoid a second manual matrix. Confirm the current head and every expected result before an authorized merge. A local pass or skipped job cannot authorize a merge.

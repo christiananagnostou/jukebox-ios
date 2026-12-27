@@ -106,6 +106,27 @@ struct PDFColors: Codable, Equatable, Sendable {
   }
 }
 
+struct EPUBSettings: Codable, Equatable, Sendable {
+  enum Layout: String, CaseIterable, Codable { case illustrated = "Illustrated", simple = "Simple" }
+  enum Margins: String, CaseIterable, Codable { case narrow = "Narrow", standard = "Standard", wide = "Wide" }
+
+  var type = ReaderPreferences()
+  var colors: PDFColors?
+  var layout = Layout.illustrated
+  var margins = Margins.standard
+  var paragraphs = ReaderPreferences.Spacing.standard
+  var justified = false
+  var hyphenate = false
+
+  var paragraphScale: Double {
+    switch paragraphs {
+    case .tight: 0.35
+    case .standard: 0.75
+    case .open: 1.2
+    }
+  }
+}
+
 struct BookGuide: Codable, Equatable, Sendable {
   struct Chapter: Codable, Equatable, Identifiable, Sendable {
     let page: Int
@@ -119,6 +140,7 @@ struct BookGuide: Codable, Equatable, Sendable {
   private(set) var marks: Set<Int> = []
   var pdfZoom: PDFZoom?
   var pdfColors: PDFColors?
+  var epub: EPUBSettings?
 
   static func load(_ item: LibraryMedia, access: CatalogSnapshotAccess?) async -> BookGuide {
     guard let access else { return BookGuide() }
@@ -126,6 +148,7 @@ struct BookGuide: Codable, Equatable, Sendable {
   }
 
   mutating func update(count: Int, chapters source: [Chapter], legacyPages: [Int] = []) {
+    if let epub, !ReaderPreferences.sizes.contains(epub.type.size) { self.epub = nil }
     if pageCount == legacyPages.count, pageCount != count, !legacyPages.isEmpty {
       marks = Set(marks.compactMap { legacyPages.indices.contains($0) ? legacyPages[$0] : nil })
     }

@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor @Observable final class ReaderWindow {
   private(set) var pages: [ReaderLeaf] = []
   private var center: Int?
+  private var simple = false
 
   func displayed(at page: Int) -> ReaderLeaf? {
     pages.first { $0.id == page } ?? pages.first { $0.id == center }
@@ -11,21 +12,26 @@ import SwiftUI
 
   func leaveReader() { center = nil }
 
-  func show(_ page: Int, in book: BookPublication, count: Int) async {
+  func show(_ page: Int, in book: BookPublication, count: Int, simple: Bool = false) async {
     guard (0..<count).contains(page) else { return }
+    if self.simple != simple {
+      self.simple = simple
+      center = nil
+      pages.removeAll()
+    }
     let range = max(0, page - 1)...min(count - 1, page + 1)
     if center != page {
       pages = range.map { id in pages.first { $0.id == id } ?? ReaderLeaf(id) }
       center = page
     }
-    await pages.first { $0.id == page }?.prepare(in: book)
+    await pages.first { $0.id == page }?.prepare(in: book, simple: simple)
   }
 
   func prepareNeighbors(in book: BookPublication) async {
     guard let page = center else { return }
     for index in [page + 1, page - 1] {
       guard !Task.isCancelled, center == page else { return }
-      await pages.first { $0.id == index }?.prepare(in: book)
+      await pages.first { $0.id == index }?.prepare(in: book, simple: simple)
     }
   }
 }
@@ -57,11 +63,11 @@ import SwiftUI
 
   init(_ index: Int) { id = index }
 
-  func prepare(in book: BookPublication) async {
+  func prepare(in book: BookPublication, simple: Bool) async {
     guard case .waiting = display else { return }
     let prepared: Display = switch book {
     case .pdf(let index): await index.display(at: id)
-    case .epub(let publication): .text(await publication.content(at: id))
+    case .epub(let publication): .text(await publication.content(at: id, simple: simple))
     case .comic: .printed
     }
     guard !Task.isCancelled, case .waiting = display else { return }

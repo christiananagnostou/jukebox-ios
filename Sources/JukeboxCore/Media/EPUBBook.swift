@@ -31,15 +31,16 @@ struct EPUBBook: Sendable {
     return try? ComicBook.decode(data, edge: 240)
   }
 
-  @concurrent func content(at page: Int) async -> ReaderPageContent {
+  @concurrent func content(at page: Int, simple: Bool = false) async -> ReaderPageContent {
     guard pages.indices.contains(page), !Task.isCancelled else {
       return ReaderPageContent(blocks: [], illustrations: [:])
     }
     let source = pages[page]
+    let textOnly = simple && source.blocks.contains { $0.kind != .image && !$0.text.isEmpty }
     var bytes = 8 * 1024 * 1024
     var pixels = ReaderPageContent.pixelBudget
     var images: [Int: CGImage] = [:]
-    for index in source.pictures.keys.sorted() {
+    for index in source.pictures.keys.sorted() where !textOnly {
       guard !Task.isCancelled, pixels > 0, bytes > 0 else { break }
       guard let path = source.pictures[index],
         let data = try? archive.data(path, limit: min(bytes, 4 * 1024 * 1024)) else { continue }
@@ -50,7 +51,14 @@ struct EPUBBook: Sendable {
       pixels -= image.width * image.height
       images[index] = image
     }
-    return ReaderPageContent(blocks: source.blocks, illustrations: images, references: source.links)
+    var blocks = source.blocks
+    for index in blocks.indices {
+      if simple { blocks[index].emphasis = [] }
+      if blocks[index].kind == .image, images[index] == nil, blocks[index].text.isEmpty, !textOnly {
+        blocks[index].text = "Illustration unavailable"
+      }
+    }
+    return ReaderPageContent(blocks: blocks, illustrations: images, references: source.links)
   }
 
   @concurrent static func open(_ url: URL) async throws -> Self {
@@ -251,17 +259,33 @@ private final class ChapterText: NSObject, XMLParserDelegate {
   private var lists: [Int?] = []
   private enum Mark {
     case style(ReadingBlock.Kind, String)
+    case emphasis(ReadingBlock.Emphasis.Style, Bool)
     case lineBreak
     case image(String?, String)
     case anchor(EPUBDestination)
     case link(EPUBDestination?, Bool)
   }
   private var marks: [(offset: Int, mark: Mark)] = []
+  private var preserveEmphasis = true
 
   init(path: String) { self.path = path }
 
   private func mark(_ change: Mark) {
+    if case .emphasis = change, !preserveEmphasis { return }
     marks.append((text.utf8.count, change))
+    if marks.count >= 65_536, preserveEmphasis {
+      preserveEmphasis = false
+      marks.removeAll { if case .emphasis = $0.mark { true } else { false } }
+    }
+  }
+
+  private func emphasis(_ name: String) -> ReadingBlock.Emphasis.Style? {
+    switch name {
+    case "b", "strong": .bold
+    case "i", "em", "cite": .italic
+    case "code", "kbd", "samp": .code
+    default: nil
+    }
   }
 
   func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
@@ -290,6 +314,8 @@ private final class ChapterText: NSObject, XMLParserDelegate {
       body = true
     } else if !body {
       inTitle = name == "title"
+    } else if let style = emphasis(name) {
+      mark(.emphasis(style, true))
     } else if name == "a", let href = attributes["href"],
       let dest = EPUBDestination(href: href, in: path) {
       mark(.link(dest, roles.contains { $0.hasSuffix("noteref") }))
@@ -340,6 +366,8 @@ private final class ChapterText: NSObject, XMLParserDelegate {
       hidden -= 1
     } else if svgDepth > 0 {
       svgDepth -= 1
+    } else if body, let style = emphasis(name) {
+      mark(.emphasis(style, false))
     } else if name == "a", link {
       mark(.link(nil, false))
       link = false
@@ -460,9 +488,15 @@ private final class ChapterText: NSObject, XMLParserDelegate {
     var link: EPUBDestination?
     var isNote = false
     var start: Int?
+    var emphasis: ReadingBlock.Emphasis.Style = []
+    var depths: [UInt8: Int] = [:]
+    var utf16Offset = 0
 
     mutating func apply(_ change: Mark) {
       switch change {
+      case .emphasis(let style, let enabled):
+        depths[style.rawValue, default: 0] += enabled ? 1 : -1
+        if depths[style.rawValue] == 0 { emphasis.remove(style) } else { emphasis.insert(style) }
       case .anchor(let destination):
         anchors[destination] = blocks.count
       case .link(let destination, let note):
@@ -485,13 +519,28 @@ private final class ChapterText: NSObject, XMLParserDelegate {
     mutating func append(_ character: Character, after separator: Separator) {
       if hardBreak && blocks.last?.kind == role {
         blocks[blocks.count - 1].text += "\n"
+        utf16Offset += 1
       } else if separator == .paragraph || blocks.isEmpty || blocks.last?.kind == .image {
         blocks.append(ReadingBlock(kind: role, text: prefix, bounds: .zero))
+        utf16Offset = prefix.utf16.count
       } else if separator == .space {
         blocks[blocks.count - 1].text.append(" ")
+        utf16Offset += 1
       }
-      if link != nil && start == nil { start = blocks.last?.text.utf16.count }
-      blocks[blocks.count - 1].text.append(character)
+      if link != nil && start == nil { start = utf16Offset }
+      let index = blocks.count - 1
+      let offset = utf16Offset
+      utf16Offset += character.utf16.count
+      if !emphasis.isEmpty {
+        if let last = blocks[index].emphasis.last, last.style == emphasis,
+          NSMaxRange(last.range) == offset - (separator == .space ? 1 : 0) {
+          let run = blocks[index].emphasis.count - 1
+          blocks[index].emphasis[run].range.length = utf16Offset - last.range.location
+        } else {
+          blocks[index].emphasis.append(.init(range: NSRange(location: offset, length: utf16Offset - offset), style: emphasis))
+        }
+      }
+      blocks[index].text.append(character)
       prefix = ""
       hardBreak = false
     }

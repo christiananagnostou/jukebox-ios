@@ -38,19 +38,20 @@ struct ReadingPage: View {
   let preferences: ReaderPreferences
   let interaction: ReaderInteraction
   let toggleControls: () -> Void
+  var epub: EPUBSettings?
   @ScaledMetric(relativeTo: .body) private var base: CGFloat = 17
 
   var body: some View {
     @Bindable var navigation = interaction
     GeometryReader { proxy in
-      let width = max(1, min(650, proxy.size.width - 2 * AppSpacing.section))
-      let typography = ReaderTypography(preferences: preferences, base: base)
+      let width = max(1, min(650, proxy.size.width - 2 * (epub?.inset ?? AppSpacing.section)))
+      let typography = ReaderTypography(preferences: preferences, base: base, epub: epub)
       ScrollView {
         VStack(alignment: .leading, spacing: AppSpacing.section) {
           if let title {
             Text(title).font(.system(.title, design: preferences.face == .serif ? .serif : .default,
               weight: .semibold))
-              .foregroundStyle(preferences.theme.ink)
+              .foregroundStyle(epub?.ink ?? preferences.theme.ink)
               .accessibilityAddTraits(.isHeader)
           }
           ReaderDocument(content: content, typography: typography, width: width, interaction: interaction)
@@ -73,6 +74,8 @@ struct ReadingPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Footnote").navigationBarTitleDisplayMode(.inline)
+        .foregroundStyle(epub?.ink ?? .primary)
+        .background { if let epub { epub.paper.ignoresSafeArea() } }
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
             MusicSheetClose(title: "Return to book", symbol: "xmark", identifier: "book-note-close")

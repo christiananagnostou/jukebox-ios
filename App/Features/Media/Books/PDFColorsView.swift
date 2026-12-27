@@ -38,6 +38,7 @@ struct PDFPageColors: ViewModifier {
 
 struct PDFColorsView: View {
   @State var colors: PDFColors
+  var forEPUB = false
   let apply: (PDFColors) -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(\.self) private var environment
@@ -45,7 +46,7 @@ struct PDFColorsView: View {
   @Environment(\.verticalSizeClass) private var height
 
   private var choices: [(String, PDFColors)] {
-    [("Original", .original), ("Paper", .parchment), ("Sage", .sage), ("Mist", .mist),
+    [(forEPUB ? "White" : "Original", .original), ("Paper", .parchment), ("Sage", .sage), ("Mist", .mist),
       ("Slate", .slate), ("Dusk", .dusk), ("Night", .night), ("Black", .black)]
   }
 
@@ -107,7 +108,11 @@ struct PDFColorsView: View {
           }
           .disabled(colors.dim == 0 && colors.warmth == nil && colors.contrastAdjustment == nil)
         } footer: {
-          Text("Colors affect this PDF, including photos and diagrams. Choose Original to restore printed colors. Your screen brightness stays the same.")
+          if forEPUB {
+            Text("Only the page and type change. Illustrations keep their colors. Your screen brightness stays the same.")
+          } else {
+            Text("Colors affect this PDF, including photos and diagrams. Choose Original to restore printed colors. Your screen brightness stays the same.")
+          }
         }
       }
       .safeAreaInset(edge: .top, spacing: 0) {
@@ -117,7 +122,7 @@ struct PDFColorsView: View {
       .safeAreaInset(edge: .bottom) {
         if pinPreview && colors.contrast < 4.5 { warning }
       }
-      .navigationTitle("PDF colors").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle(forEPUB ? "Page colors" : "PDF colors").navigationBarTitleDisplayMode(.inline)
       .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
       .toolbarBackgroundVisibility(.visible, for: .navigationBar)
       .toolbar {

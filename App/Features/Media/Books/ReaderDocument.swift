@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor struct ReaderTypography: Equatable {
   let preferences: ReaderPreferences
   let base: CGFloat
+  var epub: EPUBSettings?
   var size: CGFloat { base * CGFloat(preferences.size) / 17 }
 
   var leading: CGFloat {
@@ -26,7 +27,11 @@ import SwiftUI
     let style = NSMutableParagraphStyle()
     style.lineSpacing = leading
     let entry = role == .listItem || role == .subentry
-    style.paragraphSpacing = size * (entry ? 0.32 : 0.75)
+    style.paragraphSpacing = size * (entry ? 0.32 : epub?.paragraphScale ?? 0.75)
+    if role == .paragraph, let epub {
+      if epub.justified { style.alignment = .justified }
+      if epub.hyphenate { style.hyphenationFactor = 1 }
+    }
     if role == .image || role == .equation { style.alignment = .center }
     if role == .subentry { style.firstLineHeadIndent = size }
     if entry { style.headIndent = style.firstLineHeadIndent + size * 1.15 }
@@ -35,10 +40,10 @@ import SwiftUI
       style.headIndent = size * 1.5
     }
     if role == .image { style.paragraphSpacing = size * 0.38 }
-    let ink = UIColor(preferences.theme.ink)
+    let ink = UIColor(epub?.ink ?? preferences.theme.ink)
     var values: [NSAttributedString.Key: Any] = [
       .font: font(role), .paragraphStyle: style,
-      .foregroundColor: role == .caption ? ink.withAlphaComponent(0.8) : ink,
+      .foregroundColor: role == .caption && epub?.colors == nil ? ink.withAlphaComponent(0.8) : ink,
     ]
     if role == .heading { values[.accessibilityTextHeadingLevel] = 2 }
     return values
@@ -48,6 +53,8 @@ import SwiftUI
     let result = NSMutableAttributedString()
     for (index, block) in page.blocks.enumerated() {
       let line = NSMutableAttributedString()
+      if epub?.layout == .simple, block.kind == .image, page.illustrations[index] == nil,
+        block.text.isEmpty { continue }
       if let image = page.illustrations[index] {
         let attachment = NSTextAttachment()
         attachment.image = UIImage(cgImage: image)
@@ -61,7 +68,19 @@ import SwiftUI
         line.append(NSAttributedString(string: block.text))
       }
       if index + 1 < page.blocks.count { line.append(NSAttributedString(string: "\n")) }
-      line.addAttributes(attributes(block.kind), range: NSRange(location: 0, length: line.length))
+      let simplify = epub?.layout == .simple && block.kind != .image && block.kind != .heading
+      let role = simplify ? ReadingBlock.Kind.paragraph : block.kind
+      line.addAttributes(attributes(role), range: NSRange(location: 0, length: line.length))
+      for run in block.emphasis where NSMaxRange(run.range) <= line.length && epub?.layout != .simple {
+        let normal = font(role)
+        let face = run.style.contains(.code)
+          ? UIFont.monospacedSystemFont(ofSize: normal.pointSize * 0.9, weight: .regular) : normal
+        var traits = face.fontDescriptor.symbolicTraits
+        if run.style.contains(.bold) { traits.insert(.traitBold) }
+        if run.style.contains(.italic) { traits.insert(.traitItalic) }
+        let styled = face.fontDescriptor.withSymbolicTraits(traits) ?? face.fontDescriptor
+        line.addAttribute(.font, value: UIFont(descriptor: styled, size: face.pointSize), range: run.range)
+      }
       for link in page.references where link.block == index && NSMaxRange(link.range) <= line.length {
         line.addAttributes([.textItemTag: link.id, .underlineStyle: NSUnderlineStyle.single.rawValue],
           range: link.range)

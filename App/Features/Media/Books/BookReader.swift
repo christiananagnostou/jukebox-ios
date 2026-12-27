@@ -86,6 +86,11 @@ struct BookReader: View {
     var id: Int { rawValue }
   }
 
+  private struct PageRequest: Equatable {
+    let number: Int
+    let simple: Bool
+  }
+
   private enum ReadingState {
     case loading
     case ready(ReadingCopy, BookPublication)
@@ -108,8 +113,10 @@ struct BookReader: View {
   @Environment(\.scenePhase) private var scene
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   private var controlsScheme: ColorScheme {
+    if case .ready(_, .epub) = state, guide.epub?.colors?.dark == true { return .dark }
     if case .ready(_, .pdf) = state, style.value.mode == .original, guide.pdfColors?.dark == true {
       return .dark
     }
@@ -151,11 +158,13 @@ struct BookReader: View {
 
   private func reader(_ book: BookPublication, copy: ReadingCopy) -> some View {
     let adjustable = usesType(book)
+    let epub: EPUBSettings? = if case .epub = book { guide.epub } else { nil }
+    let simple = epub?.layout == .simple
     let leaf = adjustable ? window.displayed(at: page) : nil
     let printed = leaf?.isFixed == true
     let colors = guide.pdfColors ?? .original
-    let mode = adjustable ? style.value.theme.scheme(following: scheme) : controlsScheme
-    let paper: Color = if adjustable {
+    let mode = epub?.scheme(scheme) ?? (adjustable ? style.value.theme.scheme(following: scheme) : controlsScheme)
+    let paper: Color = if let epub { epub.paper } else if adjustable {
       style.value.theme.paper
     } else if case .pdf = book { colors.background } else { AppColor.canvas }
     let hidden = quiet && !voiceOver
@@ -212,27 +221,36 @@ struct BookReader: View {
       case .pdfColors:
         PDFColorsView(colors: colors) { updated in
           guide.pdfColors = updated == .original ? nil : updated
-          savePDFSettings()
+          saveReadingSettings()
         }
+        .environment(\.dynamicTypeSize, typeSize)
       case .information:
         BookInformation(item: item, pages: guide.pageCount,
           attributes: copy.original?.documentAttributes ?? [:], file: copy.url, space: space,
           originalOnly: printed)
       case .appearance:
-        NavigationStack {
-          ReaderOptions(style: style).navigationTitle("Reading appearance")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-              ToolbarItem(placement: .confirmationAction) {
-                MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "reader-style-done")
-              }.sharedBackgroundVisibility(.hidden)
-            }
-        }.modifier(LibrarySheetPresentation())
+        if case .epub = book {
+          EPUBOptions(settings: epub ?? EPUBSettings(type: style.value), defaults: style.value) { settings in
+            guide.epub = settings
+            saveReadingSettings()
+          }
+          .environment(\.dynamicTypeSize, typeSize)
+        } else {
+          NavigationStack {
+            ReaderOptions(style: style).navigationTitle("Reading appearance")
+              .navigationBarTitleDisplayMode(.inline)
+              .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                  MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "reader-style-done")
+                }.sharedBackgroundVisibility(.hidden)
+              }
+          }.modifier(LibrarySheetPresentation())
+        }
       }
     }
-    .task(id: adjustable ? page : nil) { [page] in
+    .task(id: adjustable ? PageRequest(number: page, simple: simple) : nil) { [page] in
       guard adjustable else { return window.leaveReader() }
-      await window.show(page, in: book, count: guide.pageCount)
+      await window.show(page, in: book, count: guide.pageCount, simple: simple)
       await window.prepareNeighbors(in: book)
     }
     .task(id: page) { [page] in
@@ -264,8 +282,10 @@ struct BookReader: View {
             let title: String? = if case .epub = book {
               guide.chapters.first { $0.page == leaf.id }?.title
             } else { nil }
-            ReadingPage(title: title, content: content, preferences: style.value,
-              interaction: leaf.interaction, toggleControls: toggleControls)
+            let epub: EPUBSettings? = if case .epub = book { guide.epub } else { nil }
+            ReadingPage(title: title, content: content, preferences: epub?.type ?? style.value,
+              interaction: leaf.interaction, toggleControls: toggleControls, epub: epub)
+              .id(epub?.layout)
               .pageMargins(margins)
           } else if let document = copy.original {
             if leaf.isFixed || leaf.id == page {
@@ -325,11 +345,11 @@ struct BookReader: View {
     Binding(get: { guide.pdfZoom ?? .page }, set: { zoom in
       guard zoom != (guide.pdfZoom ?? .page) else { return }
       guide.pdfZoom = zoom
-      savePDFSettings()
+      saveReadingSettings()
     })
   }
 
-  private func savePDFSettings() {
+  private func saveReadingSettings() {
     guard let access = space.access else { return }
     Task {
       do {
@@ -337,7 +357,7 @@ struct BookReader: View {
       } catch is CancellationError {
       } catch {
         guard space.selected?.id == item.libraryID, space.access?.lease == access.lease else { return }
-        space.notice = "Couldn’t save PDF settings."
+        space.notice = "Couldn’t save reading settings."
       }
     }
   }
@@ -449,7 +469,7 @@ struct BookReader: View {
       }
       page = requested.flatMap { (0..<updated.pageCount).contains($0) ? $0 : nil } ?? saved
       if usesType(book) {
-        await window.show(page, in: book, count: updated.pageCount)
+        await window.show(page, in: book, count: updated.pageCount, simple: updated.epub?.layout == .simple)
         try Task.checkCancellation()
       }
       scheduledPage = saved

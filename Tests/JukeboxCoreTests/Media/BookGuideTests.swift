@@ -94,6 +94,7 @@ import XCTest
     let old = try JSONDecoder().decode(BookGuide.self, from: data)
     XCTAssertNil(old.pdfZoom)
     XCTAssertNil(old.pdfColors)
+    XCTAssertNil(old.epub)
     XCTAssertEqual(old.marks, [1])
     XCTAssertEqual(PDFZoom.page.scale(fit: 0.5, width: 1.5, maximum: 4), 0.5)
     XCTAssertEqual(PDFZoom.width.scale(fit: 0.5, width: 1.5, maximum: 4), 1.5)
@@ -187,6 +188,8 @@ import XCTest
     guide.pdfColors = .night
     guide.pdfColors?.warmth = 0.4
     guide.pdfColors?.contrastAdjustment = 0.23
+    guide.epub = EPUBSettings(type: ReaderPreferences(size: 21), colors: .night,
+      layout: .simple, margins: .narrow, paragraphs: .open, justified: true, hyphenate: true)
     let preference = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
     try await storage.saveBookGuide(guide, for: book(), access: first)
     try await storage.saveReaderPreferences(preference, access: first)

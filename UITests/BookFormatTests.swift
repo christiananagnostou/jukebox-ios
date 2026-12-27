@@ -2,6 +2,83 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testEPUBAppearanceAtLargeType() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--epub-reader", "--large-text", "--appearance-dark")
+    defer { app.terminate() }
+    let appearance = app.buttons["book-appearance"]
+    XCTAssertTrue(appearance.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    appearance.tap()
+    let layout = app.buttons["epub-layout"].firstMatch
+    XCTAssertTrue(layout.waitForExistence(timeout: 5))
+    if !layout.isHittable { app.swipeUp() }
+    layout.tap()
+    app.buttons["Simple"].tap()
+    capture("book-epub-large", app: app)
+    app.buttons["reader-style-done"].tap()
+    XCTAssertTrue(appearance.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    XCTAssertEqual(app.staticTexts["book-position"].label, "1 of 2")
+  }
+
+  @MainActor func testEPUBSimpleLayoutColorsAndRestore() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    func press(_ item: XCUIElement, line: UInt = #line) {
+      XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 6), line: line)
+      item.tap()
+    }
+    openCollection("Books", app: app)
+    press(app.tabBars.buttons["Library"])
+    let book = app.buttons["media-item-fieldwork"].firstMatch
+    revealInBrowse(book, app: app)
+    press(book)
+    let read = app.buttons["book-read"]
+    let appearance = app.buttons["book-appearance"]
+    let done = app.buttons["reader-style-done"]
+    let position = app.staticTexts["book-position"]
+    press(read)
+    press(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    let text = app.descendants(matching: .any).matching(identifier: "reader-content").firstMatch
+    let illustrated = try visibleFrame(text, timeout: 5)
+    capture("book-epub-rich", app: app)
+    press(appearance)
+    let layout = app.segmentedControls["epub-layout"].buttons
+    press(layout["Simple"])
+    press(app.buttons["epub-colors"])
+    press(app.buttons["pdf-theme-Night"])
+    press(app.buttons["pdf-colors-done"])
+    XCTAssertTrue(app.buttons["pdf-colors-done"].waitForNonExistence(timeout: 5))
+    capture("book-epub-options", app: app)
+    app.swipeUp()
+    press(app.buttons["epub-margins"].firstMatch)
+    press(app.buttons["Narrow"])
+    press(done)
+    XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+    let simple = try visibleFrame(text, timeout: 5)
+    XCTAssertGreaterThan(simple.width, illustrated.width)
+    XCTAssertLessThan(simple.height, illustrated.height)
+    capture("book-epub-simple", app: app)
+    text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 36, dy: 14)).tap()
+    press(app.buttons["book-note-close"])
+    press(app.navigationBars.buttons["Back"].firstMatch)
+    press(read)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 6))
+    let restored = try visibleFrame(text, timeout: 5)
+    XCTAssertEqual(restored.width, simple.width, accuracy: 1)
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    XCTAssertLessThan(try screenColor(image, screen: app.frame, y: app.frame.midY).max() ?? 255, 75)
+    press(appearance)
+    XCTAssertTrue(layout["Simple"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    app.swipeUp()
+    press(app.buttons["epub-reset"])
+    press(done)
+    XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(try visibleFrame(text, timeout: 5).width, illustrated.width, accuracy: 1)
+    XCTAssertEqual(position.label, "2 of 2")
+  }
+
   @MainActor func testReadEPUBAndComicInLibrary() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)

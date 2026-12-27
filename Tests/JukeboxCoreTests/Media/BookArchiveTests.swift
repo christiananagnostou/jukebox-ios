@@ -146,6 +146,55 @@ import zlib
     let cover = await book.content(at: 0)
     XCTAssertEqual(cover.blocks.first?.text, "A cove")
     XCTAssertNotNil(cover.illustrations[0])
+    let simple = await book.content(at: 0, simple: true)
+    XCTAssertNotNil(simple.illustrations[0])
+  }
+
+  func testEPUBEmphasisPreservesUnicodeNestedRunsAndPlainTextFallback() async throws {
+    let chapter = """
+      <html><body><p>🌊 <b>High <em>tide</em></b> or <i>low</i>. Use <code>sample</code>.</p>
+      <img src="sea.png" alt="Tide chart"/><p><a href="../OPS/second.xhtml">Continue</a></p></body></html>
+      """
+    let url = try publication(chapter, images: [("Texts/sea.png", try png())])
+    let book = try await EPUBBook.open(url)
+    let rich = await book.content(at: 0)
+    let first = try XCTUnwrap(rich.blocks.first)
+    XCTAssertEqual(first.text, "🌊 High tide or low. Use sample.")
+    XCTAssertEqual(first.emphasis.map { (first.text as NSString).substring(with: $0.range) },
+      ["High", "tide", "low", "sample"])
+    XCTAssertEqual(first.emphasis.map(\.style), [.bold, [.bold, .italic], .italic, .code])
+    XCTAssertEqual(rich.illustrations.count, 1)
+    let simple = await book.content(at: 0, simple: true)
+    XCTAssertTrue(simple.illustrations.isEmpty)
+    XCTAssertTrue(simple.blocks.allSatisfy { $0.emphasis.isEmpty })
+    XCTAssertEqual(simple.blocks.map(\.text), rich.blocks.map(\.text))
+    XCTAssertEqual(simple.references.map(\.label), ["Continue"])
+    XCTAssertEqual(simple.references.map(\.id), rich.references.map(\.id))
+  }
+
+  func testEPUBEmphasisSpanningPageBreakAndMissingIllustration() async throws {
+    let word = String(repeating: "日", count: 2_000)
+    let url = try publication("<html><body><p><strong>\(word)</strong></p><img src='missing.png'/></body></html>")
+    let book = try await EPUBBook.open(url)
+    for index in 0...1 {
+      let page = await book.content(at: index)
+      let first = try XCTUnwrap(page.blocks.first)
+      XCTAssertEqual(first.emphasis.first?.range, NSRange(location: 0, length: first.text.utf16.count))
+      XCTAssertEqual(first.emphasis.first?.style, .bold)
+    }
+    let last = await book.content(at: 1)
+    XCTAssertEqual(last.blocks.last?.text, "Illustration unavailable")
+    XCTAssertEqual(book.pages.prefix(2).map(\.text).joined(), word)
+  }
+
+  func testEPUBExcessEmphasisFallsBackToTextWithoutLosingLinks() async throws {
+    let tags = String(repeating: "<b>x</b>", count: 32_769)
+    let url = try publication("<html><body><a href='../OPS/second.xhtml'>Next</a><p>\(tags)</p></body></html>")
+    let book = try await EPUBBook.open(url)
+    let first = await book.content(at: 0)
+    XCTAssertEqual(first.references.map(\.label), ["Next"])
+    XCTAssertTrue(first.blocks.allSatisfy { $0.emphasis.isEmpty })
+    XCTAssertEqual(book.pages.dropLast().map(\.text).joined(), "Next\n\n" + String(repeating: "x", count: 32_769))
   }
 
   func testEPUBKeepsStructureAndLoadsLocalImagesOnlyWhenReadingThePage() async throws {

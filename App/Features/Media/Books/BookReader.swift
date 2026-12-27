@@ -123,6 +123,7 @@ struct BookReader: View {
     .toolbarColorScheme(scheme, for: .navigationBar)
     .toolbarVisibility(.hidden, for: .tabBar)
     .task(id: attempt) { await open() }
+    .task(id: item.id) { await space.loadFinished() }
   }
 
   private func reader(_ book: BookPublication, copy: ReadingCopy) -> some View {

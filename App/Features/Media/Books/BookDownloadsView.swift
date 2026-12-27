@@ -188,6 +188,13 @@ private struct DownloadedBookDestination: View {
     Group {
       if let local {
         BookDetail(item: item, artwork: artwork, store: store, space: local)
+          .alert("Books", isPresented: Binding(
+            get: { local.notice != nil }, set: { if !$0 { local.notice = nil } })
+          ) {
+            Button("OK") {}
+          } message: {
+            Text(local.notice ?? "")
+          }
       } else {
         ProgressView()
       }

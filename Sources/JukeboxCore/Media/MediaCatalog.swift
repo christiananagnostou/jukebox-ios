@@ -248,11 +248,22 @@ protocol MediaCatalogServing: Sendable {
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws
+  func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
+    async throws -> Date?
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data
   func stream(_ item: LibraryMedia, transcode: Bool) async throws -> MediaSource
   func document(_ item: LibraryMedia) async throws -> URL
   func pdfCover(_ item: LibraryMedia) async throws -> CGImage
+}
+
+extension MediaCatalogServing {
+  func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool, at date: Date = .now)
+    async throws -> Date?
+  {
+    guard item.isBook, library.id == item.libraryID else { throw ClientError.forbidden }
+    return try await setBookFinished(id: item.id, kind: item.kind, in: library, value: value, at: date)
+  }
 }
 
 struct PhotoSequence: Sendable {

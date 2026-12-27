@@ -270,6 +270,7 @@ actor LibraryStorage {
     var folder: Data?
     var photoDestination: Data?
     var pinnedFolders: [String]?
+    var finishedTimeline: Bool?
     var places: [Place] = []
 
     func index(of item: LibraryMedia) -> Int? {
@@ -326,6 +327,16 @@ actor LibraryStorage {
 
   func pinnedFolders(_ access: CatalogSnapshotAccess) throws -> [String] {
     try mediaPreferences(access).pinnedFolders ?? []
+  }
+
+  func finishedTimeline(_ access: CatalogSnapshotAccess) throws -> Bool {
+    try mediaPreferences(access).finishedTimeline ?? true
+  }
+
+  func saveFinishedTimeline(_ timeline: Bool, access: CatalogSnapshotAccess) throws {
+    var preferences = try mediaPreferences(access)
+    preferences.finishedTimeline = timeline
+    try write(preferences, to: mediaPath(access.account))
   }
 
   func savePinnedFolders(_ ids: [String], access: CatalogSnapshotAccess) throws {
@@ -436,7 +447,9 @@ actor LibraryStorage {
   func bookLists(in library: String, access: CatalogSnapshotAccess) throws -> BookLists {
     let file = try listsFile(library, access: access)
     guard let data = try boundedData(file, maximum: 2_000_000) else { return BookLists() }
-    return try JSONDecoder().decode(BookLists.self, from: data)
+    var lists = try JSONDecoder().decode(BookLists.self, from: data)
+    lists.queueLegacyFinishes()
+    return lists
   }
 
   func toggleBook(
@@ -445,9 +458,19 @@ actor LibraryStorage {
     guard item.isBook, let library = item.libraryID, JellyfinID.valid(item.id) else {
       throw ClientError.invalidResponse
     }
-    var lists = try bookLists(in: library, access: access)
-    if removingOnly && !lists.contains(item.id, in: list) { return lists }
-    lists.toggle(item.id, in: list)
+    return try updateBookLists(in: library, access: access) { lists in
+      if removingOnly && !lists.contains(item.id, in: list) { return }
+      lists.toggle(item.id, in: list)
+    }
+  }
+
+  func updateBookLists(
+    in library: String, access: CatalogSnapshotAccess, _ update: @Sendable (inout BookLists) -> Void
+  ) throws -> BookLists {
+    let current = try bookLists(in: library, access: access)
+    var lists = current
+    update(&lists)
+    guard lists != current else { return current }
     let data = try JSONEncoder().encode(lists)
     guard data.count <= 2_000_000 else { throw ClientError.invalidResponse }
     try writeData(data, to: listsFile(library, access: access, creating: true))

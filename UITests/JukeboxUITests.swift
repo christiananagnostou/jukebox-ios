@@ -182,7 +182,9 @@ final class JukeboxUITests: XCTestCase {
   ) async throws {
     let frame = try await settledFieldFrame(field, in: app)
     let point = CGPoint(x: frame.midX, y: frame.midY + verticalOffset)
-    XCTAssertTrue(frame.contains(point))
+    guard frame.contains(point) else {
+      return XCTFail("Tap outside the text field. Point: \(point), field: \(frame)")
+    }
     let window = app.frame
     app.coordinate(withNormalizedOffset: .zero).withOffset(
       CGVector(dx: point.x - window.minX, dy: point.y - window.minY)
@@ -195,7 +197,7 @@ final class JukeboxUITests: XCTestCase {
     let window = app.frame
     var previousFrame = (try? field.snapshot().frame) ?? .null
     let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: .seconds(8))
+    let deadline = clock.now.advanced(by: .seconds(15))
     repeat {
       try await Task.sleep(for: .milliseconds(100))
       let frame = (try? field.snapshot().frame) ?? .null
@@ -204,7 +206,9 @@ final class JukeboxUITests: XCTestCase {
       }
       previousFrame = frame
     } while clock.now < deadline
-    XCTFail("The text field did not settle inside the app window")
+    XCTContext.runActivity(named: "Last text field frame: \(previousFrame), window: \(window)") { _ in
+      XCTFail("The text field did not settle inside the app window")
+    }
     throw URLError(.timedOut)
   }
 

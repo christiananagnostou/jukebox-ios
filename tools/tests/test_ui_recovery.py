@@ -38,6 +38,23 @@ class RecoveryTests(unittest.TestCase):
                     self.assertEqual(ui.retry_selection(selected, [failed, self.case(self.stable),
                                                                     self.case("control")], self.summary), [case])
 
+    def test_snapshot_stall_is_scoped_to_the_case_and_cannot_hide_another_failure(self):
+        timeline = "testTimelineReturnsToTheSameScrolledAlbumList"
+        selected = [timeline, self.stable, self.guard]
+        records = [dict(self.case(name), result="Failed" if name != self.stable else "Passed")
+                   for name in selected]
+        timeout = "Failed to get matching snapshots: Timed out while evaluating UI query."
+        issues = [self.issue(name, timeout) for name in (self.guard, timeline)]
+        summary = dict(self.summary, failedTests=2, passedTests=1, testFailures=issues)
+        self.assertEqual(ui.retry_selection(selected, records[::-1], summary), [timeline, self.guard])
+        for text in ("dev.jukebox.ios crashed", "XCTAssertTrue failed", timeout + " Extra failure"):
+            mixed = dict(summary, testFailures=[*issues, self.issue(timeline, text)])
+            with self.assertRaises(RuntimeError):
+                ui.retry_selection(selected, records, mixed)
+        with self.assertRaises(RuntimeError):
+            ui.retry_selection(self.selection, self.first,
+                               dict(self.summary, testFailures=[self.issue(self.failed, timeout)]))
+
     def test_rejects_missing_duplicate_unexpected_skipped_and_inconsistent_results(self):
         for records in ([], self.first[:-1], [*self.first, self.first[1]],
                         [*self.first[:-1], self.case("unexpected")],

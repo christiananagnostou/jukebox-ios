@@ -205,16 +205,20 @@ def verify(results, tests):
 
 
 KEYBOARD = "XCTAssertTrue failed - Search keyboard remained visible"
+SNAPSHOT_TIMEOUT = "Failed to get matching snapshots: Timed out while evaluating UI query."
 TRANSIENT = {
     HEADER_MENUS: {KEYBOARD},
     "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches": {KEYBOARD},
     "testDashboardLoadingCardGeometry": {"XCTAssertTrue failed - Held dashboard did not load"},
     "testQuickConnectSignInCancellationAndDeviceApproval": {
         "failed - The text field did not settle inside the app window",
-        "Failed to get matching snapshots: Timed out while evaluating UI query.",
+        SNAPSHOT_TIMEOUT,
     },
     "testPasswordSignInWithKeyboardNextAndGo": {"failed - Field still empty after typing. Keyboard visible true"},
-    "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs": {"XCTAssertTrue failed - music-category-Playlists"},
+    "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs": {
+        "XCTAssertTrue failed - music-category-Playlists", SNAPSHOT_TIMEOUT,
+    },
+    "testTimelineReturnsToTheSameScrolledAlbumList": {SNAPSHOT_TIMEOUT},
     "testPlayerCoverGesturesKeepThePausedTrack": {"XCTAssertTrue failed - Fast cover pull did not dismiss"},
     "testQueueSearchShowsOneMatchAndReturnsToCurrentSong": {
         "XCTAssertTrue failed - Queue did not return to the paused result",
@@ -285,8 +289,10 @@ def run_tests(command, derived, tests, retry_flakes):
         if path := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(path, "a") as stream:
                 print(report, file=stream)
+        return retried
     else:
         verify(read(result, "tests"), tests)
+        return result
 
 
 def output(*args):
@@ -378,7 +384,7 @@ def build(derived, jobs):
     print(f"Both simulator targets built and checked in {time.monotonic() - start:.1f}s.", flush=True)
 
 
-def main():
+def main(arguments=None):
     parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
     parser.add_argument("checks", nargs="*", help="Suite (" + ", ".join(SUITES) + ") or fixture case")
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
@@ -395,7 +401,7 @@ def main():
     modes.add_argument("--list", action="store_true", help="Show runnable fixture checks")
     modes.add_argument("--build-only", action="store_true", help="Build for the host simulator architecture")
     modes.add_argument("--xctestrun", type=Path, help="Run the supplied build without recompiling")
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
     if args.retry_flakes and (not args.prepare_ci_simulator or args.repeat != 1 or args.xctestrun
                               or args.build_only or args.list):
         parser.error("--retry-flakes requires a fresh --prepare-ci-simulator test run without --repeat")
@@ -415,7 +421,7 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     with native_slot():
-        execute(args, tests)
+        return execute(args, tests)
 
 
 def execute(args, tests):
@@ -448,12 +454,13 @@ def execute(args, tests):
     for index in range(args.repeat):
         if args.repeat > 1:
             print(f"Run {index + 1} of {args.repeat}", flush=True)
-        run_tests([*command, *options], derived, tests, args.retry_flakes)
+        result = run_tests([*command, *options], derived, tests, args.retry_flakes)
         command[0] = "test-without-building"
     if audio_check:
         app = args.xctestrun.parent / "Debug-iphonesimulator/Jukebox.app"
         run_session_check(udid, app, disposable=args.prepare_ci_simulator)
     print(f"All {len(tests) * args.repeat} simulator checks passed in {time.monotonic() - start:.1f}s.")
+    return result
 
 
 if __name__ == "__main__":

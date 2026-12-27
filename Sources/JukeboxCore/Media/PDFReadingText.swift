@@ -12,7 +12,8 @@ enum PDFReadingText {
   private static func source(_ page: PDFPage) -> String? {
     guard !Task.isCancelled, page.rotation == 0, page.document?.allowsCopying != false,
       page.bounds(for: .cropBox).isUsable, page.numberOfCharacters <= byteLimit,
-      let raw = page.string, canRead(raw) else { return nil }
+      let raw = page.string, raw.utf8.count <= byteLimit,
+      raw.contains(where: \.isLetter) else { return nil }
     return raw
   }
 
@@ -41,7 +42,14 @@ enum PDFReadingText {
     }
     guard !Task.isCancelled, extracted == raw.filter({ !$0.isWhitespace }),
       let pictures = images(rows.map(\.bounds)), pictures.count <= ReaderPageContent.imageLimit else { return nil }
-    if pictures.isEmpty, let index = indexBlocks(rows, page: page, crop: crop) { return index }
+    if pictures.isEmpty, canRead(raw) {
+      if let index = indexBlocks(rows, page: page, crop: crop) { return index }
+      if let columns = proseColumns(rows, crop: crop) { return columns }
+    }
+    for index in rows.indices where rows[index].text.contains("\u{fffd}") {
+      let bounds = rows[index].bounds.insetBy(dx: -1, dy: -1).intersection(crop)
+      rows[index] = Line(text: "", bounds: bounds)
+    }
     for image in pictures {
       let bounds = image.intersection(crop)
       guard bounds.isUsable else { return nil }

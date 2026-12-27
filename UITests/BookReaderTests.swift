@@ -1,6 +1,39 @@
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testSearchScannedPageOnDevice() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    XCTAssertTrue(book.waitForExistence(timeout: 6))
+    revealInBrowse(book, app: app)
+    tapControl(book)
+    tapControl(app.buttons["book-read"])
+    tapControl(app.buttons["book-pages"])
+    let field = app.searchFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText("distant")
+    let scan = app.buttons["book-scan-search"]
+    tapControl(scan)
+    let match = app.buttons["book-page-1"]
+    XCTAssertTrue(match.waitForExistence(timeout: 20))
+    tapControl(match)
+    let result = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'distant'")).firstMatch
+    XCTAssertTrue(result.waitForExistence(timeout: 4))
+    capture("reader-search-scan", app: app)
+    tapControl(app.buttons["Open page 1"])
+    XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tapControl(app.buttons["book-pages"])
+    field.tap()
+    field.typeText("distant")
+    XCTAssertTrue(app.buttons["book-page-2"].waitForNonExistence(timeout: 5))
+    XCTAssertTrue(match.waitForExistence(timeout: 4))
+    XCTAssertFalse(scan.exists)
+  }
+
   @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
@@ -52,6 +85,14 @@ extension JukeboxUITests {
     let printed = app.staticTexts["book-printed-label"]
     XCTAssertTrue(printed.waitForExistence(timeout: 3))
     capture("reader-printed", app: app)
+    let recognize = app.buttons["book-recognize"]
+    XCTAssertTrue(recognize.waitForExistence(timeout: 3))
+    recognize.tap()
+    XCTAssertTrue(app.staticTexts["book-recognized-label"].waitForExistence(timeout: 15))
+    XCTAssertTrue(content.waitForExistence(timeout: 3))
+    capture("reader-recognized", app: app)
+    recognize.tap()
+    XCTAssertTrue(printed.waitForExistence(timeout: 4))
     tap(modes.element(boundBy: 0))
     XCTAssertTrue(appearance.waitForNonExistence(timeout: 4))
     tap(reader)

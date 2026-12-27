@@ -17,6 +17,8 @@ Use `python3 -B -m tools.native_slot status` before planning an interactive sess
 
 ## Before publishing
 
+When the shared native slot is busy, the runner prints the wait in seconds as soon as it acquires the lock. Record it separately from simulator setup, first case startup and test execution. The outer preflight time already includes its native waits.
+
 Use a current local `origin/main`. The command does no fetching, pushing, dispatching or merging. It compares your commit with the merge base, checks whitespace, previews the ready PR jobs, and runs the local syntax and tooling checks. On macOS it checks the project and app transport settings too. Local changes at either boundary or a changed HEAD invalidate the result.
 
 Choose the applicable checks. Replace the example class, journey and device ID with your own.

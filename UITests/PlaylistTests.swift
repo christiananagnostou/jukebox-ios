@@ -29,7 +29,10 @@ extension JukeboxUITests {
     tap("Download album")
     tap("song-actions-fixture-track-0")
     tap("Download for offline")
-    app.tabBars.buttons["Library"].tap()
+    let library = app.tabBars.buttons["Library"]
+    XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    library.tap()
+    XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 5))
     tap("music-category-Playlists")
     let playlist = app.descendants(matching: .any)["playlist-fixture-playlist-morning"].firstMatch
     XCTAssertTrue(playlist.waitForExistence(timeout: 6))

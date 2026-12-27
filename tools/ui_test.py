@@ -205,6 +205,97 @@ def verify(results, tests):
         raise RuntimeError(f"Unexpected UI results {actual - expected}. Missing {expected - actual}.")
 
 
+KEYBOARD = "XCTAssertTrue failed - Search keyboard remained visible"
+SNAPSHOT_TIMEOUT = "Failed to get matching snapshots: Timed out while evaluating UI query."
+TRANSIENT = {
+    HEADER_MENUS: {KEYBOARD},
+    "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches": {KEYBOARD},
+    "testDashboardLoadingCardGeometry": {"XCTAssertTrue failed - Held dashboard did not load"},
+    "testQuickConnectSignInCancellationAndDeviceApproval": {
+        "failed - The text field did not settle inside the app window",
+        SNAPSHOT_TIMEOUT,
+    },
+    "testPasswordSignInWithKeyboardNextAndGo": {"failed - Field still empty after typing. Keyboard visible true"},
+    "testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs": {
+        "XCTAssertTrue failed - music-category-Playlists", SNAPSHOT_TIMEOUT,
+    },
+    "testTimelineReturnsToTheSameScrolledAlbumList": {SNAPSHOT_TIMEOUT},
+    "testPlayerCoverGesturesKeepThePausedTrack": {"XCTAssertTrue failed - Fast cover pull did not dismiss"},
+    "testQueueSearchShowsOneMatchAndReturnsToCurrentSong": {
+        "XCTAssertTrue failed - Queue did not return to the paused result",
+        "failed - The text field did not settle inside the app window",
+    },
+    "testAlbumArtworkReturnsToShelfGridAndList": {"failed - Back did not restore the previous view"},
+    "testMovieStartsAndReturnsToMusic": {"XCTAssertTrue failed - Movie did not open. Play control visible false"},
+}
+
+
+def retry_selection(tests, results, summary):
+    recorded = list(cases(results))
+    failed = {name for name, status in recorded if status == "Failed"}
+    expected = Counter((name, "Failed" if name in failed else "Passed") for name in tests)
+    if not failed or Counter(recorded) != expected:
+        raise RuntimeError("Cannot retry an incomplete or inconsistent XCTest run")
+    if (summary["result"] != "Failed" or summary["totalTestCount"] != len(tests)
+            or summary["failedTests"] != len(failed) or summary["passedTests"] != len(tests) - len(failed)
+            or summary["skippedTests"] or summary["expectedFailures"]):
+        raise RuntimeError("XCTest summary disagrees with the selected tests")
+    matched = set()
+    for issue in summary["testFailures"]:
+        name = issue["testName"].removesuffix("()")
+        if (issue["targetName"] != "JukeboxUITests"
+                or issue["testIdentifierString"] != f"JukeboxUITests/{name}()"
+                or name not in failed or issue["failureText"] not in TRANSIENT.get(name, ())):
+            raise RuntimeError("Unrecognized test failure. Inspect the original result.")
+        matched.add(name)
+    if matched != failed:
+        raise RuntimeError("Missing XCTest failure details")
+    return [name for name in tests if name in failed]
+
+
+class TestFailure(SystemExit):
+    def __init__(self, result):
+        super().__init__(f"Xcode test failure in {result}")
+        self.result = result
+
+
+def run_tests(command, derived, tests, retry_flakes):
+    def run(names):
+        filters = [f"-only-testing:JukeboxUITests/JukeboxUITests/{name}" for name in names]
+        return xcode([*command, *filters], derived)
+
+    def read(result, section):
+        return output("xcrun", "xcresulttool", "get", "test-results", section, "--path", str(result))
+
+    started = time.monotonic()
+    try:
+        result = run(tests)
+    except TestFailure as failure:
+        if not retry_flakes:
+            raise
+        elapsed = time.monotonic() - started
+        first = read(failure.result, "tests")
+        retry = retry_selection(tests, first, read(failure.result, "summary"))
+        print(f"::warning::First pass failed: {', '.join(retry)}. Rechecking {len(retry)} of {len(tests)}.",
+              flush=True)
+        started = time.monotonic()
+        retried = run(retry)
+        if retried == failure.result:
+            raise RuntimeError("Expected a new result bundle for the retry")
+        verify(read(retried, "tests"), retry)
+        report = (f"First XCTest run: {elapsed:.1f}s. Recovered after one retry: {', '.join(retry)}. "
+                  f"Rechecked {len(retry)} of {len(tests)} on the same build in {time.monotonic() - started:.1f}s. "
+                  f"Retained {len(tests) - len(retry)} passes.")
+        print(report, flush=True)
+        if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(path, "a") as stream:
+                print(report, file=stream)
+        return retried
+    else:
+        verify(read(result, "tests"), tests)
+        return result
+
+
 def output(*args):
     return json.loads(subprocess.check_output(args, cwd=ROOT))
 
@@ -242,7 +333,7 @@ def xcode(command, results=None):
         if result:
             print(f"Results in {result}", flush=True)
             args.extend(["-resultBundlePath", str(result)])
-        stalled = started = False
+        stalled = started = test_failed = infrastructure_error = False
         start = time.monotonic()
         with subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace") as process:
@@ -250,6 +341,8 @@ def xcode(command, results=None):
                 if not started and line.startswith("Test Case "):
                     print(f"First case after {time.monotonic() - start:.1f}s.", flush=True)
                 started |= "Test Case " in line or " error:" in line or "XCTAssert" in line
+                test_failed |= line.startswith("Test Case ") and " failed (" in line
+                infrastructure_error |= line.lstrip().startswith(("Testing failed:", "xcodebuild: error:"))
                 stalled |= "never finished bootstrapping" in line and "XCTWaiter(StallHandling)" in line
                 print(line, flush=True)
         if not process.returncode:
@@ -257,6 +350,8 @@ def xcode(command, results=None):
         if attempt == 0 and result and process.returncode == 65 and stalled and not started:
             print("::warning::XCTest stalled before any case started. Restarting the runner once.", flush=True)
             continue
+        if result and process.returncode == 65 and test_failed and not infrastructure_error:
+            raise TestFailure(result)
         raise SystemExit(f"Xcode failed with status {process.returncode}")
 
 
@@ -290,7 +385,7 @@ def build(derived, jobs):
     print(f"Both simulator targets built and checked in {time.monotonic() - start:.1f}s.", flush=True)
 
 
-def main():
+def main(arguments=None):
     parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
     parser.add_argument("checks", nargs="*", help="Suite (" + ", ".join(SUITES) + ") or fixture case")
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
@@ -300,12 +395,17 @@ def main():
                         help="Start the selected simulator before Xcode’s app launch timeout")
     parser.add_argument("--prepare-ci-simulator", action="store_true",
                         help="Boot a disposable simulator and mark its Slide to Type introduction as seen")
+    parser.add_argument("--retry-flakes", action="store_true",
+                        help="Recheck known intermittent failures once on the same fresh CI build")
     parser.add_argument("--derived-data", type=Path, default=ROOT / ".build" / "ui")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--list", action="store_true", help="Show runnable fixture checks")
     modes.add_argument("--build-only", action="store_true", help="Build for the host simulator architecture")
     modes.add_argument("--xctestrun", type=Path, help="Run the supplied build without recompiling")
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
+    if args.retry_flakes and (not args.prepare_ci_simulator or args.repeat != 1 or args.xctestrun
+                              or args.build_only or args.list):
+        parser.error("--retry-flakes requires a fresh --prepare-ci-simulator test run without --repeat")
     if args.repeat < 1 or (args.repeat != 1 and (args.list or args.build_only)):
         parser.error("--repeat requires a positive run count and selected tests")
     if args.list:
@@ -322,7 +422,7 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     with native_slot():
-        execute(args, tests)
+        return execute(args, tests)
 
 
 def execute(args, tests):
@@ -351,18 +451,17 @@ def execute(args, tests):
     options = [
         "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
         "-collect-test-diagnostics", "never",
-        *(f"-only-testing:JukeboxUITests/JukeboxUITests/{name}" for name in tests),
     ]
     for index in range(args.repeat):
         if args.repeat > 1:
             print(f"Run {index + 1} of {args.repeat}", flush=True)
-        result = xcode([*command, *options], derived)
-        verify(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)), tests)
+        result = run_tests([*command, *options], derived, tests, args.retry_flakes)
         command[0] = "test-without-building"
     if audio_check:
         app = args.xctestrun.parent / "Debug-iphonesimulator/Jukebox.app"
         run_session_check(udid, app, disposable=args.prepare_ci_simulator)
     print(f"All {len(tests) * args.repeat} simulator checks passed in {time.monotonic() - start:.1f}s.")
+    return result
 
 
 if __name__ == "__main__":

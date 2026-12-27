@@ -96,7 +96,8 @@ def owned_by(suite, path):
 
 
 def pr_checks(paths, base=None):
-    tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/core.py", "tools/verify.py", "tools/ci_plan.py",
+    tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/ui_capture.py", "tools/core.py",
+               "tools/verify.py", "tools/ci_plan.py",
                ".github/workflows/library-timeline.yml", ".github/workflows/core-tests.yml"}
     if not paths:
         return list(CI_SUITES)

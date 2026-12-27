@@ -1,42 +1,47 @@
 import Synchronization
 
-@MainActor final class MediaRead {
-  private final class Request: Sendable {
-    let work: Task<Void, Never>
-    private let readers = Mutex(1)
+final class SharedMediaRead<Value: Sendable, Failure: Error>: Sendable {
+  private let work: Task<Value, Failure>
+  private let readers = Mutex(1)
 
-    init(_ load: @MainActor @escaping () async -> Void) {
-      work = Task { @MainActor in
-        if !Task.isCancelled { await load() }
-      }
-    }
+  init(_ work: Task<Value, Failure>) {
+    self.work = work
+  }
 
-    func join() -> Bool {
-      readers.withLock { count in
-        guard count > 0 else { return false }
-        count += 1
-        return true
-      }
-    }
-
-    @MainActor func wait() async {
-      await withTaskCancellationHandler {
-        await work.value
-      } onCancel: {
-        let last = self.readers.withLock { count in
-          count -= 1
-          return count == 0
-        }
-        if last { self.work.cancel() }
-      }
+  func join() -> Bool {
+    readers.withLock { count in
+      guard count > 0 else { return false }
+      count += 1
+      return true
     }
   }
 
+  func cancel() {
+    readers.withLock { $0 = 0 }
+    work.cancel()
+  }
+
+  func result() async -> Result<Value, Failure> {
+    await withTaskCancellationHandler {
+      await work.result
+    } onCancel: {
+      let last = self.readers.withLock { count in
+        guard count > 0 else { return false }
+        count -= 1
+        return count == 0
+      }
+      if last { self.work.cancel() }
+    }
+  }
+}
+
+@MainActor final class MediaRead {
+  private typealias Request = SharedMediaRead<Void, Never>
   private var pending: Request?
   var isPending: Bool { pending != nil }
 
   func cancel() {
-    pending?.work.cancel()
+    pending?.cancel()
     pending = nil
   }
 
@@ -50,13 +55,15 @@ import Synchronization
     guard !Task.isCancelled else { return }
     if !replacing, await join() { return }
     cancel()
-    let request = Request(load)
+    let request = Request(Task { @MainActor in
+      if !Task.isCancelled { await load() }
+    })
     pending = request
     await wait(for: request)
   }
 
   private func wait(for request: Request) async {
-    await request.wait()
+    _ = await request.result()
     if pending === request { pending = nil }
   }
 }

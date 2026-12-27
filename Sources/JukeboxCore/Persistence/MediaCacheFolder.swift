@@ -12,10 +12,10 @@ struct MediaCacheFolder {
       }
     }
 
-    func contains(_ url: URL) -> Bool {
+    func contains(_ name: String) -> Bool {
       switch self {
-      case .covers: url.pathExtension == "cover"
-      case .scans: ScanCache.owns(url.lastPathComponent)
+      case .covers: name.hasSuffix(".cover") && !name.hasPrefix(".")
+      case .scans: ScanCache.owns(name)
       }
     }
   }
@@ -24,7 +24,10 @@ struct MediaCacheFolder {
   private let byteLimit: Int
   private let countLimit: Int
   private let directory: URL
-  private enum Phase { case trackingReads, indexed }
+  private enum Phase: Equatable {
+    case trackingReads
+    case indexed(device: dev_t, inode: ino_t)
+  }
   private var phase = Phase.trackingReads
   private var files: [String: (size: Int, older: String?, newer: String?)] = [:]
   private var oldest: String?
@@ -37,25 +40,38 @@ struct MediaCacheFolder {
     (byteLimit, countLimit) = limits ?? kind.limits
   }
 
+  private func metadata(at path: String) throws -> stat? {
+    var info = stat()
+    if lstat(path, &info) == 0 { return info }
+    if errno == ENOENT { return nil }
+    throw CocoaError(.fileWriteUnknown)
+  }
+
   private mutating func indexForWrite() throws {
-    guard phase == .trackingReads else { return }
-    let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-    let urls = try FileManager.default.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
-    var saved: [(name: String, size: Int, date: Date)] = []
-    for url in urls where kind.contains(url) {
-      try Task.checkCancellation()
-      let values = try url.resourceValues(forKeys: keys)
-      guard values.isRegularFile == true, let size = values.fileSize else { continue }
-      saved.append((url.lastPathComponent, size, values.contentModificationDate ?? .distantPast))
+    let path = directory.path
+    guard let info = try metadata(at: path), info.st_mode & S_IFMT == S_IFDIR else {
+      throw CocoaError(.fileWriteUnknown)
     }
-    saved.sort { ($0.date, $0.name) < ($1.date, $1.name) }
+    let current = Phase.indexed(device: info.st_dev, inode: info.st_ino)
+    guard phase != current else { return }
+    let names = try FileManager.default.contentsOfDirectory(atPath: path)
+    var saved: [(name: String, size: Int, date: timespec)] = []
+    saved.reserveCapacity(names.count)
+    for name in names where kind.contains(name) {
+      try Task.checkCancellation()
+      guard let file = try metadata(at: path + "/" + name), file.st_mode & S_IFMT == S_IFREG,
+        file.st_flags & UInt32(UF_HIDDEN) == 0 else { continue }
+      saved.append((name, Int(file.st_size), file.st_mtimespec))
+    }
+    saved.sort {
+      ($0.date.tv_sec, $0.date.tv_nsec, $0.name) < ($1.date.tv_sec, $1.date.tv_nsec, $1.name)
+    }
     var index = Self(at: directory, kind: kind, limits: (byteLimit, countLimit))
-    index.phase = .indexed
+    index.phase = current
     for file in saved {
       index.record(file.name, size: file.size)
     }
-    var cursor = oldest
+    var cursor = phase == .trackingReads ? oldest : nil
     while let name = cursor {
       index.touch(name)
       cursor = files[name]?.newer
@@ -78,24 +94,31 @@ struct MediaCacheFolder {
   }
 
   mutating func store(_ data: Data, at url: URL) throws {
-    guard !data.isEmpty, data.count <= byteLimit, countLimit > 0, kind.contains(url),
+    let name = url.lastPathComponent
+    guard !data.isEmpty, data.count <= byteLimit, countLimit > 0, kind.contains(name),
       url.deletingLastPathComponent().path == directory.path else { return }
     try Task.checkCancellation()
+    if let destination = try metadata(at: url.path), destination.st_mode & S_IFMT != S_IFREG {
+      throw CocoaError(.fileWriteUnknown)
+    }
     try indexForWrite()
     try Task.checkCancellation()
-    let name = url.lastPathComponent
-    let previousSize = files[name]?.size
-    let countBudget = countLimit - (previousSize == nil ? 1 : 0)
-    while files.count > countBudget || bytes - (previousSize ?? 0) > byteLimit - data.count {
-      guard let victim = oldest == name ? files[name]?.newer : oldest else { break }
-      let path = directory.appendingPathComponent(victim).path
-      guard Darwin.unlink(path) == 0 || errno == ENOENT else { throw CocoaError(.fileWriteUnknown) }
-      _ = unlink(victim)
-      try Task.checkCancellation()
-    }
+    try trim()
     try writeProtected(data, to: url)
-    if previousSize != nil { _ = unlink(name) }
+    _ = unlink(name)
     record(name, size: data.count)
+    try trim()
+  }
+
+  private mutating func trim() throws {
+    while let victim = oldest, files.count > countLimit || bytes > byteLimit {
+      let path = directory.appendingPathComponent(victim).path
+      if let file = try metadata(at: path), file.st_mode & S_IFMT == S_IFREG,
+        Darwin.unlink(path) != 0, errno != ENOENT {
+        throw CocoaError(.fileWriteUnknown)
+      }
+      _ = unlink(victim)
+    }
   }
 
   private mutating func record(_ name: String, size: Int) {

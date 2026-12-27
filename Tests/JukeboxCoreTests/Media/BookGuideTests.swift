@@ -20,27 +20,27 @@ import XCTest
     try await cache.write(page, at: 8)
     let reopened = try LibraryStorage(directory: directory)
     let next = await access(reopened)
-    let saved = try await XCTUnwrap(ScanCache(item, access: next)).read()
-    XCTAssertEqual(saved, [8: page])
+    let saved = try await XCTUnwrap(ScanCache(item, access: next)).storedPages()
+    XCTAssertEqual(saved, [8])
     let single = try await XCTUnwrap(ScanCache(item, access: next)).read(at: 8)
     XCTAssertEqual(single, page)
     let other = await access(store, account: String(repeating: "c", count: 64))
-    let across = try await XCTUnwrap(ScanCache(item, access: other)).read()
+    let across = try await XCTUnwrap(ScanCache(item, access: other)).storedPages()
     XCTAssertTrue(across.isEmpty)
     var another = item
     another.libraryID = "another-library"
-    let shelf = try await XCTUnwrap(ScanCache(another, access: owner)).read()
+    let shelf = try await XCTUnwrap(ScanCache(another, access: owner)).storedPages()
     XCTAssertTrue(shelf.isEmpty)
     another = item
     another.revision = "B"
-    let changed = try await XCTUnwrap(ScanCache(another, access: owner)).read()
+    let changed = try await XCTUnwrap(ScanCache(another, access: owner)).storedPages()
     XCTAssertTrue(changed.isEmpty)
     try await store.retire(account: owner.account, erase: true)
     do {
       try await cache.write(page, at: 5)
       XCTFail("A retired lease wrote a scan")
     } catch is CancellationError {}
-    let cleared = try await XCTUnwrap(ScanCache(item, access: next)).read()
+    let cleared = try await XCTUnwrap(ScanCache(item, access: next)).storedPages()
     XCTAssertTrue(cleared.isEmpty)
   }
 
@@ -62,7 +62,7 @@ import XCTest
       XCTFail("Read a page after losing book access")
     } catch is CancellationError {}
     do {
-      _ = try await cache.read()
+      _ = try await cache.storedPages()
       XCTFail("Searched OCR after losing book access")
     } catch is CancellationError {}
     do {
@@ -111,8 +111,78 @@ import XCTest
     let root = try await store.readingDirectory(owner.account)
     try FileManager.default.removeItem(at: root.appendingPathComponent("Text"))
     try await cache.write(page, at: 2)
-    let saved = try await cache.read()
-    XCTAssertEqual(saved, [2: page])
+    let saved = try await cache.storedPages()
+    XCTAssertEqual(saved, [2])
+    let newest = try await cache.read(at: 2)
+    XCTAssertEqual(newest, page)
+  }
+
+  func testReplacingAnIndexedFolderRebuildsBudgetsAndRecency() throws {
+    let root = temporaryFixtureURL()
+    let folder = root.appendingPathComponent("covers", isDirectory: true)
+    let manager = FileManager.default
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    func file(_ name: String) -> URL { folder.appendingPathComponent(name + ".cover") }
+    var cache = MediaCacheFolder(at: folder, kind: .covers, limits: (4, 2))
+    try cache.store(Data([1]), at: file("a"))
+    try cache.store(Data([2]), at: file("b"))
+    try manager.moveItem(at: folder, to: root.appendingPathComponent("previous"))
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data([3, 4]).write(to: file("x"))
+    try Data([5, 6]).write(to: file("a"))
+    try manager.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000_000)],
+      ofItemAtPath: file("x").path)
+    try cache.store(Data([7]), at: file("z"))
+    XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).sorted(), ["a.cover", "z.cover"])
+  }
+
+  func testCoverIndexBreaksTiesByNameAndLeavesHiddenFilesAndLinksAlone() throws {
+    let folder = temporaryFixtureURL()
+    let manager = FileManager.default
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    func url(_ name: String) -> URL { folder.appendingPathComponent(name + ".cover") }
+    let stamp = Date(timeIntervalSince1970: 1_700_000_000)
+    for name in ["b", "a", ".private"] {
+      try Data([4]).write(to: url(name))
+      try manager.setAttributes([.modificationDate: stamp], ofItemAtPath: url(name).path)
+    }
+    try manager.createSymbolicLink(at: url("link"), withDestinationURL: url("b"))
+    var cache = MediaCacheFolder(at: folder, kind: .covers, limits: (2, 2))
+    try cache.store(Data([5]), at: url("c"))
+    XCTAssertThrowsError(try cache.store(Data([6]), at: url("link")))
+    XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).sorted(),
+      [".private.cover", "b.cover", "c.cover", "link.cover"])
+    XCTAssertEqual(try Data(contentsOf: url("link")), Data([4]))
+    XCTAssertEqual(try Data(contentsOf: url("c")), Data([5]))
+  }
+
+  func testFailedCacheInsertionPreservesValidRecords() throws {
+    let folder = temporaryFixtureURL()
+    let manager = FileManager.default
+    let target = folder.appendingPathComponent("folder.cover", isDirectory: false)
+    let existing = folder.appendingPathComponent("existing.cover")
+    try manager.createDirectory(at: target, withIntermediateDirectories: true)
+    var cache = MediaCacheFolder(at: folder, kind: .covers, limits: (1, 1))
+    try cache.store(Data([7]), at: existing)
+    XCTAssertThrowsError(try cache.store(Data([8]), at: target))
+    XCTAssertEqual(try Data(contentsOf: existing), Data([7]))
+    XCTAssertTrue(manager.fileExists(atPath: target.path))
+  }
+
+  func testReplacedEvictionTargetCannotBlockFutureWritesOrGrowTheCache() throws {
+    let folder = temporaryFixtureURL()
+    let manager = FileManager.default
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    func url(_ name: String) -> URL { folder.appendingPathComponent(name + ".cover") }
+    var cache = MediaCacheFolder(at: folder, kind: .covers, limits: (2, 1))
+    try cache.store(Data([0]), at: url("a"))
+    try manager.removeItem(at: url("a"))
+    try manager.createDirectory(at: url("a"), withIntermediateDirectories: false)
+    XCTAssertNoThrow(try cache.store(Data([1, 2]), at: url("b")))
+    XCTAssertNoThrow(try cache.store(Data([3, 4]), at: url("c")))
+    XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).sorted(), ["a.cover", "c.cover"])
+    XCTAssertEqual(try manager.contentsOfDirectory(atPath: url("a").path), [])
+    XCTAssertEqual(try Data(contentsOf: url("c")), Data([3, 4]))
   }
 
   func testGuideKeepsValidUniqueDestinationsAndRevalidatesMarks() {

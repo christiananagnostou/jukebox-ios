@@ -1020,9 +1020,13 @@ actor LibraryStorage {
 }
 
 extension LibraryStorage {
+  func allowsReading(_ access: CatalogSnapshotAccess, in library: String?) -> Bool {
+    allowsMedia(access, section: .books, library: library)
+  }
+
   private func scanDirectory(_ cache: ScanCache) throws -> URL {
     try Task.checkCancellation()
-    guard allowsMedia(cache.access, section: .books, library: cache.library) else { throw CancellationError() }
+    guard allowsReading(cache.access, in: cache.library) else { throw CancellationError() }
     if memory != nil { throw ClientError.invalidResponse }
     return try readingDirectory(cache.access.account).appendingPathComponent("Text", isDirectory: true)
   }
@@ -1036,23 +1040,18 @@ extension LibraryStorage {
     return page
   }
 
-  func readScans(_ cache: ScanCache) throws -> [Int: ScannedPage] {
-    let folder = try scanDirectory(cache)
-    guard let urls = try? FileManager.default.contentsOfDirectory(
-      at: folder, includingPropertiesForKeys: nil) else { return [:] }
-    var result: [Int: ScannedPage] = [:]
-    var bytes = 0
-    let decoder = JSONDecoder()
-    for url in urls {
-      try Task.checkCancellation()
-      guard let index = cache.index(of: url.lastPathComponent),
-        let data = try? boundedData(url, maximum: 100_000),
-        let page = try? decoder.decode(ScannedPage.self, from: data) else { continue }
-      bytes += data.count
-      if bytes > 8 * 1024 * 1024 { break }
-      result[index] = page
+  func storedScans(_ cache: ScanCache) throws -> Set<Int> {
+    if memory != nil {
+      guard allowsReading(cache.access, in: cache.library) else { throw CancellationError() }
+      return []
     }
-    return result
+    let folder = try scanDirectory(cache)
+    do {
+      let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+      return Set(names.compactMap(cache.index(of:)))
+    } catch CocoaError.fileReadNoSuchFile {
+      return []
+    }
   }
 
   func writeScan(_ page: ScannedPage, at index: Int, cache: ScanCache) throws {

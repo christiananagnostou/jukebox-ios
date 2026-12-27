@@ -59,6 +59,23 @@ struct ScannedPage: Codable, Equatable, Sendable {
   }
 }
 
+struct ReaderAccess: Sendable {
+  private let account: CatalogSnapshotAccess
+  private let library: String?
+  let cache: ScanCache?
+
+  init?(_ item: LibraryMedia, access: CatalogSnapshotAccess?) {
+    guard let access else { return nil }
+    account = access
+    library = item.libraryID
+    cache = ScanCache(item, access: access)
+  }
+
+  var isAccessible: Bool {
+    get async { await account.storage.allowsReading(account, in: library) }
+  }
+}
+
 struct ScanCache: Sendable {
   let access: CatalogSnapshotAccess
   let library: String
@@ -92,8 +109,8 @@ struct ScanCache: Sendable {
       String(item.fileSize ?? 0), Locale.current.identifier]) + "-"
   }
 
-  func read() async throws -> [Int: ScannedPage] {
-    try await access.storage.readScans(self)
+  func storedPages() async throws -> Set<Int> {
+    try await access.storage.storedScans(self)
   }
 
   func read(at index: Int) async throws -> ScannedPage? {

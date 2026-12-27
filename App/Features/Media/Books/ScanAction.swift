@@ -33,7 +33,10 @@ struct ScanBatch: View {
       guard !batch.isEmpty else { return }
       for page in batch {
         do { _ = try await pdf.recognize(page) }
-        catch is CancellationError { return }
+        catch is CancellationError {
+          if !Task.isCancelled { batch = [] }
+          return
+        }
         catch { failed = true }
         guard !Task.isCancelled else { return }
         completed += 1

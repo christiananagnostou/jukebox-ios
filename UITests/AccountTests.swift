@@ -43,11 +43,12 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["output-desktop"].isHittable)
     capture("Playback devices — Mac selected", app: app)
     here.tap()
-    XCTAssertTrue(here.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(!here.exists || here.waitForNonExistence(timeout: 10))
     returnToSettings(in: app)
     closeSettings(in: app)
     let miniToggle = app.buttons["mini-toggle"]
-    XCTAssertTrue(miniToggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    XCTAssertTrue((miniToggle.exists && miniToggle.label == "Pause")
+      || miniToggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     miniToggle.tap()
     XCTAssertTrue(miniToggle.wait(for: \.label, toEqual: "Play", timeout: 5))
     let title = app.staticTexts["mini-title"]
@@ -341,9 +342,9 @@ extension JukeboxUITests {
 
   @MainActor func closeSettings(in app: XCUIApplication) {
     let close = app.buttons["account-settings-done"]
-    XCTAssertTrue(close.waitForExistence(timeout: 5))
+    XCTAssertTrue(close.appears(within: 5))
     close.tap()
-    XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(!close.exists || close.waitForNonExistence(timeout: 5))
   }
 
   @MainActor func openMusicSettings(in app: XCUIApplication) {
@@ -364,9 +365,10 @@ extension JukeboxUITests {
 
   @MainActor private func backToSettingsRow(_ id: String, in app: XCUIApplication) {
     let back = app.navigationBars.buttons["BackButton"].firstMatch
-    XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(waitForToolbarButton(back, in: app, timeout: 5))
     back.tap()
-    XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let row = app.buttons[id]
+    XCTAssertTrue((row.exists && row.isHittable) || row.wait(for: \.isHittable, toEqual: true, timeout: 5))
   }
 
   @MainActor func openAccountAction(

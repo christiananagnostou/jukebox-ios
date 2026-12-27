@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.ci_batch import combine, git, main, matrix
+from tools.local_batch import main as local_batch
 from tools.ui_test import CI_SUITES
 
 
@@ -80,3 +81,52 @@ class BatchTests(unittest.TestCase):
                        {"playback": ["a"], "now-playing": ["b"]}, {"playback": ["a"], "core": ["b"]}):
             with self.assertRaises(ValueError):
                 matrix(suites)
+
+    def test_ten_local_heads_share_one_verification_and_keep_the_original_worktree(self):
+        git("update-ref", "refs/remotes/origin/main", self.base)
+        heads = [self.one, self.two]
+        for i in range(8):
+            git("checkout", "-q", "--detach", self.base)
+            heads.append(self.commit(f"feature-{i}", str(i)))
+        git("checkout", "-q", "--detach", self.base)
+        Path("uncommitted").write_text("keep")
+        directory = Path.cwd() / "candidate"
+        simulator = "09772a59-493b-4d0b-895b-aa581930cb59"
+        base_status = git("status", "--porcelain")
+        with redirect_stdout(io.StringIO()) as log:
+            local_batch(heads)
+            self.assertEqual(git("status", "--porcelain"), base_status)
+            tree = log.getvalue().split()[-1]
+            with patch("tools.local_batch.run") as verify:
+                local_batch([*heads, "--checkout", str(directory), "--run", "--expect-tree", tree,
+                             "--core", "Book", "Book", "--ui", "launch", "media", "launch",
+                             "--simulator", simulator])
+                verify.assert_called_once()
+                self.assertEqual(verify.call_args.kwargs, {"cwd": directory, "check": True})
+                self.assertEqual(verify.call_args.args[0][1:], [
+                    "-B", "-m", "tools.verify", "--ready", "--core", "Book", "--ui", "launch",
+                    "media", "--simulator", simulator,
+                ])
+        self.assertEqual(git("-C", str(directory), "rev-parse", "HEAD^{tree}"), tree)
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+        self.assertEqual(Path("uncommitted").read_text(), "keep")
+        with self.assertRaises(ValueError):
+            combine(self.base, heads)
+
+    def test_local_batch_refuses_dangerous_or_stale_inputs_before_checkout(self):
+        git("update-ref", "refs/remotes/origin/main", self.base)
+        old = git("worktree", "list")
+        for options in (["--checkout", "."], ["--run"], ["--ui", "launch"],
+                        ["--checkout", "other", "--run", "--ui", "launch"],
+                        ["--checkout", "other", "--expect-tree", "wrong"]):
+            with patch("sys.stderr", io.StringIO()), redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                local_batch([self.one, self.two, *options])
+        self.assertEqual(git("worktree", "list"), old)
+
+    def test_changed_local_head_invalidates_a_completed_run(self):
+        git("update-ref", "refs/remotes/origin/main", self.base)
+        git("branch", "topic", self.one)
+        with patch("tools.local_batch.run", side_effect=lambda *_, **kw: git("branch", "-f", "topic", self.two)), \
+                patch("sys.stderr", io.StringIO()) as err, redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            local_batch(["topic", self.two, "--checkout", "candidate", "--run"])
+        self.assertIn("Base or branch changed", err.getvalue())

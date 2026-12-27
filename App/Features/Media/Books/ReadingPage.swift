@@ -106,6 +106,7 @@ struct ReaderFooter<Finish: View>: View {
   @Binding var scrubPage: Int?
   let leaf: ReaderLeaf?
   let pages: () -> Void
+  let scrub: (Int) -> Void
   let appearance: (() -> Void)?
   @ViewBuilder let finish: () -> Finish
   private var shown: Int { scrubPage ?? page }
@@ -121,13 +122,13 @@ struct ReaderFooter<Finish: View>: View {
           }.disabled(page == 0)
           Slider(
             value: Binding(get: { Double(shown) }, set: {
-              if scrubPage != nil { scrubPage = Int($0.rounded()) } else { page = Int($0.rounded()) }
+              if scrubPage != nil { scrubPage = Int($0.rounded()) } else { scrub(Int($0.rounded())) }
             }),
             in: 0...Double(count - 1), step: 1
           ) { editing in
             if editing { scrubPage = page }
             else if let value = scrubPage {
-              page = value
+              scrub(value)
               scrubPage = nil
             }
           }

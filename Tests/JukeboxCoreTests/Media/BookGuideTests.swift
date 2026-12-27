@@ -124,9 +124,50 @@ import XCTest
     XCTAssertEqual(detect(pixels).origin, .zero)
   }
 
-  func testPDFColorContrastAndNightBrightness() {
-    for palette in [PDFColors.original, .parchment, .dusk, .night] {
+  func testCropAccountsForPageRotationAndOriginalCropOffset() {
+    let box = CGRect(x: 10, y: 15, width: 400, height: 600)
+    let content = CGRect(x: 0.125, y: 0.25, width: 0.75, height: 0.625)
+    let translation = CGAffineTransform(translationX: -10, y: -15)
+    XCTAssertEqual(PDFMargins.crop(content, within: box, transform: translation),
+      CGRect(x: 60, y: 90, width: 300, height: 375))
+    let quarterTurn = CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: -15, ty: 410)
+    XCTAssertEqual(PDFMargins.crop(content, within: box, transform: quarterTurn),
+      CGRect(x: 110, y: 90, width: 250, height: 450))
+    XCTAssertEqual(PDFMargins.crop(.unitPage, within: box, transform: quarterTurn), box)
+    XCTAssertEqual(PDFZoom.trimmedMagnification(2).scale(fit: 0.5, width: 1.5, maximum: 4), 3)
+  }
+
+  func testPDFHistoryBackSkipsCurrentPageAndPopsWithoutAddingReturnTrips() {
+    var history = PDFHistory()
+    history.record(7)
+    history.record(7)
+    history.record(56)
+    history.record(89)
+    XCTAssertEqual(history.previous(from: 89), 56)
+    XCTAssertEqual(history.back(from: 89), 56)
+    XCTAssertEqual(history.back(from: 56), 7)
+    XCTAssertNil(history.back(from: 7))
+    for page in 0..<150 { history.record(page) }
+    for page in (50..<150).reversed() { XCTAssertEqual(history.back(from: 150), page) }
+    XCTAssertNil(history.previous(from: 150))
+  }
+
+  func testPDFColorContrastAndNightBrightness() throws {
+    for palette in [PDFColors.original, .parchment, .sage, .mist, .slate, .dusk, .night, .black] {
       XCTAssertGreaterThanOrEqual(palette.contrast, 4.5)
+    }
+    let old = try JSONDecoder().decode(PDFColors.self, from: Data(#"{"paper":16777215,"ink":0,"dim":0}"#.utf8))
+    XCTAssertEqual(old, .original)
+    var warmed = PDFColors.sage
+    warmed.warmth = 0.6
+    XCTAssertEqual(warmed.channel(warmed.paper, 16), PDFColors.sage.channel(warmed.paper, 16))
+    XCTAssertLessThan(warmed.channel(warmed.paper, 0), PDFColors.sage.channel(warmed.paper, 0))
+    for palette in [PDFColors.sage, .night] {
+      var adjusted = palette
+      adjusted.contrastAdjustment = -0.3
+      XCTAssertLessThan(adjusted.contrast, palette.contrast)
+      adjusted.contrastAdjustment = 0.3
+      XCTAssertGreaterThan(adjusted.contrast, palette.contrast)
     }
     XCTAssertLessThan(PDFColors.night.luminance(PDFColors.night.paper), 0.02)
     XCTAssertLessThan(PDFColors.night.channel(PDFColors.night.ink, 0),
@@ -142,8 +183,10 @@ import XCTest
     var guide = BookGuide()
     guide.update(count: 42, chapters: [.init(page: 2, title: "Chapter one")])
     guide.toggle(41)
-    guide.pdfZoom = .width
+    guide.pdfZoom = .trimmedMagnification(1.45)
     guide.pdfColors = .night
+    guide.pdfColors?.warmth = 0.4
+    guide.pdfColors?.contrastAdjustment = 0.23
     let preference = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
     try await storage.saveBookGuide(guide, for: book(), access: first)
     try await storage.saveReaderPreferences(preference, access: first)

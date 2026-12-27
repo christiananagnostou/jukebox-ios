@@ -42,25 +42,35 @@ struct PDFColorsView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.self) private var environment
   @Environment(\.dynamicTypeSize) private var type
+  @Environment(\.verticalSizeClass) private var height
 
   private var choices: [(String, PDFColors)] {
-    [("Original", .original), ("Paper", .parchment), ("Dusk", .dusk), ("Night", .night)]
+    [("Original", .original), ("Paper", .parchment), ("Sage", .sage), ("Mist", .mist),
+      ("Slate", .slate), ("Dusk", .dusk), ("Night", .night), ("Black", .black)]
   }
+
+  private var preview: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+      Text("At the water’s edge").font(.system(.title2, design: .serif, weight: .semibold))
+      Text("The last light of the day fell across the shallows.").font(.system(.body, design: .serif))
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(AppSpacing.block)
+    .foregroundStyle(colors.foreground)
+    .background(colors.background, ignoresSafeAreaEdges: [])
+    .accessibilityHidden(true)
+  }
+
+  private var pinPreview: Bool { height != .compact && !type.isAccessibilitySize }
 
   var body: some View {
     NavigationStack {
       Form {
-        Section {
-          VStack(alignment: .leading, spacing: AppSpacing.compact) {
-            Text("At the water’s edge").font(.system(.title2, design: .serif, weight: .semibold))
-            Text("The last light of the day fell across the shallows.").font(.system(.body, design: .serif))
-          }
-          .padding(.vertical, AppSpacing.compact)
-          .foregroundStyle(colors.foreground)
-          .listRowBackground(colors.background)
+        if !pinPreview {
+          preview.listRowInsets(EdgeInsets())
         }
         Section {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 110 : 60))],
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 110 : 62))],
             spacing: AppSpacing.block) {
             ForEach(choices, id: \.0) { title, option in
               let selected = colors.paper == option.paper && colors.ink == option.ink
@@ -74,7 +84,7 @@ struct PDFColorsView: View {
                       RoundedRectangle(cornerRadius: AppRadius.tile).inset(by: selected ? -2 : 0)
                         .stroke(selected ? AppColor.tint : AppColor.border, lineWidth: selected ? 2 : 1)
                     }
-                  Text(title).font(AppType.secondary)
+                  Text(title).font(AppType.secondary).fontWeight(selected ? .semibold : .regular)
                 }
               }
               .buttonStyle(.plain).accessibilityLabel(title)
@@ -85,29 +95,31 @@ struct PDFColorsView: View {
           .padding(.vertical, AppSpacing.compact)
           ColorPicker("Page", selection: picker(\.paper), supportsOpacity: false)
           ColorPicker("Ink", selection: picker(\.ink), supportsOpacity: false)
-        } footer: {
-          if colors.contrast < 4.5 {
-            Text("Low contrast. Choose a darker or lighter ink before saving.")
-          } else {
-            Text("Colors affect the whole PDF, including photos and diagrams. Choose Original to restore printed colors.")
-          }
         }
         Section {
-          VStack(spacing: AppSpacing.compact) {
-            HStack {
-              Text("Dim page")
-              Spacer()
-              Text(colors.dim, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-            }
-            Slider(value: $colors.dim, in: 0...0.45, step: 0.01)
-              .accessibilityLabel("Dim page").accessibilityValue(colors.dim.formatted(.percent))
-              .accessibilityIdentifier("pdf-dimming")
+          adjustment("Warmth", value: level(\.warmth), range: 0...1, id: "pdf-warmth")
+          adjustment("Ink contrast", value: level(\.contrastAdjustment), range: -0.5...0.5, id: "pdf-contrast")
+          adjustment("Dim page", value: $colors.dim, range: 0...0.45, id: "pdf-dimming")
+          Button("Reset adjustments") {
+            colors.warmth = nil
+            colors.contrastAdjustment = nil
+            colors.dim = 0
           }
+          .disabled(colors.dim == 0 && colors.warmth == nil && colors.contrastAdjustment == nil)
         } footer: {
-          Text("Applies only to this book. Your screen brightness stays the same.")
+          Text("Colors affect this PDF, including photos and diagrams. Choose Original to restore printed colors. Your screen brightness stays the same.")
         }
       }
+      .safeAreaInset(edge: .top, spacing: 0) {
+        if pinPreview { preview }
+        else if colors.contrast < 4.5 { warning }
+      }
+      .safeAreaInset(edge: .bottom) {
+        if pinPreview && colors.contrast < 4.5 { warning }
+      }
       .navigationTitle("PDF colors").navigationBarTitleDisplayMode(.inline)
+      .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+      .toolbarBackgroundVisibility(.visible, for: .navigationBar)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", systemImage: "xmark") { dismiss() }
@@ -122,6 +134,31 @@ struct PDFColorsView: View {
     .preferredColorScheme(colors.dark ? .dark : nil)
   }
 
+  private var warning: some View {
+    Text("Increase ink contrast or choose different colors to reach 4.5:1.")
+      .font(AppType.secondary).padding(AppSpacing.compact)
+      .frame(maxWidth: .infinity).background(.regularMaterial)
+  }
+
+  private func level(_ key: WritableKeyPath<PDFColors, Double?>) -> Binding<Double> {
+    Binding(get: { colors[keyPath: key] ?? 0 }, set: { value in
+      colors[keyPath: key] = abs(value) < 0.005 ? nil : value
+    })
+  }
+
+  private func adjustment(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, id: String) -> some View {
+    let percent = value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))
+    return VStack(spacing: AppSpacing.detail) {
+      HStack {
+        Text(title)
+        Spacer()
+        Text(percent).monospacedDigit()
+      }
+      Slider(value: value, in: range, step: 0.01)
+        .accessibilityLabel(title).accessibilityValue(percent).accessibilityIdentifier(id)
+    }
+  }
+
   private func picker(_ key: WritableKeyPath<PDFColors, UInt32>) -> Binding<Color> {
     Binding(get: { PDFColors.original.color(colors[keyPath: key]) }, set: { value in
       let rgb = value.resolve(in: environment)
@@ -132,6 +169,10 @@ struct PDFColorsView: View {
 }
 
 #if DEBUG
+  #Preview("Books — custom PDF ink and warmth") {
+    PDFColorsView(colors: .parchment) { _ in }
+  }
+
   #Preview("Books — warm PDF night colors") {
     PDFColorsView(colors: .night) { _ in }
   }

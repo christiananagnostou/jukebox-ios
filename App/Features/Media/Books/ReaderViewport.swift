@@ -76,13 +76,69 @@ import SwiftUI
   func showOriginal() { display = .printed }
 }
 
+struct TrimmedPDF: View {
+  let document: PDFDocument
+  let index: PDFPageIndex
+  @Binding var page: Int
+  @Binding var zoom: PDFZoom
+  let jump: (Int) -> Void
+  @State private var cropped: PDFDocument?
+  @State private var pages: [ReaderLeaf] = []
+
+  var body: some View {
+    let selection = Binding<Int?>(get: { page }, set: { if let value = $0 { page = value } })
+    FeaturePager(items: pages, selection: selection, canSwipe: {
+      guard zoom == .trim, let view = pages.first(where: { $0.id == page })?.printed else { return false }
+      return view.currentSelection == nil
+    }, prioritizeHorizontalSwipe: true) { leaf in
+      if let cropped {
+        CroppedPage(document: cropped, index: index, leaf: leaf, zoom: $zoom, jump: jump)
+      }
+    }
+    .task(id: page) {
+      if cropped == nil, let url = document.documentURL, let copy = PDFDocument(url: url), !copy.isLocked {
+        cropped = copy
+      }
+      guard cropped != nil, (0..<document.pageCount).contains(page) else { zoom = .width; return }
+      pages = (max(0, page - 1)...min(document.pageCount - 1, page + 1)).map { number in
+        pages.first { $0.id == number } ?? ReaderLeaf(number)
+      }
+    }
+  }
+}
+
+private struct CroppedPage: View {
+  let document: PDFDocument
+  let index: PDFPageIndex
+  let leaf: ReaderLeaf
+  @Binding var zoom: PDFZoom
+  let jump: (Int) -> Void
+  @State private var ready = false
+
+  var body: some View {
+    Group {
+      if ready {
+        PDFPages(document: document, page: .constant(leaf.id), fixed: leaf, zoom: $zoom, jump: jump)
+      } else {
+        Color.clear
+      }
+    }
+    .task(id: leaf.id) {
+      let crop = await index.croppedBounds(at: leaf.id)
+      guard !Task.isCancelled, let page = document.page(at: leaf.id) else { return }
+      if let crop, !crop.isEmpty { page.setBounds(crop, for: .cropBox) }
+      ready = true
+    }
+  }
+}
+
 struct PDFPages: UIViewRepresentable {
   let document: PDFDocument
   @Binding var page: Int
   var fixed: ReaderLeaf?
   var zoom: Binding<PDFZoom>?
-  var index: PDFPageIndex?
-  var factor: Binding<Double>?
+  var linkOrigin: ((Int) -> Void)?
+  var jump: ((Int) -> Void)?
 
   func makeCoordinator() -> Coordinator { Coordinator(page: $page) }
 
@@ -91,21 +147,25 @@ struct PDFPages: UIViewRepresentable {
     view.backgroundColor = .clear
     view.displayMode = .singlePage
     view.displayDirection = .horizontal
+    if zoom?.wrappedValue.trimmed == true {
+      view.displaysPageBreaks = false
+      view.pageShadowsEnabled = false
+    }
     if fixed == nil { view.usePageViewController(true) }
     view.document = document
     view.autoScales = true
     if let initial = document.page(at: page) { view.go(to: initial) }
+    if zoom != nil {
+      view.zoom = zoom
+      view.linkOrigin = linkOrigin
+      view.jump = jump
+      NotificationCenter.default.addObserver(
+        view, selector: #selector(ReadingPDFView.scaleChanged),
+        name: .PDFViewScaleChanged, object: view)
+    }
     if let fixed {
       fixed.printed = view
     } else {
-      view.index = index
-      view.factor = factor
-      view.zoom = zoom
-      if zoom != nil {
-        NotificationCenter.default.addObserver(
-          view, selector: #selector(ReadingPDFView.scaleChanged),
-          name: .PDFViewScaleChanged, object: view)
-      }
       NotificationCenter.default.addObserver(
         context.coordinator, selector: #selector(Coordinator.changed),
         name: .PDFViewPageChanged, object: view)
@@ -138,8 +198,8 @@ struct PDFPages: UIViewRepresentable {
 }
 
 private final class ReadingPDFView: PDFView {
-  var index: PDFPageIndex?
-  var factor: Binding<Double>?
+  var linkOrigin: ((Int) -> Void)?
+  var jump: ((Int) -> Void)?
   var zoom: Binding<PDFZoom>? {
     didSet {
       if zoom?.wrappedValue != applied { setNeedsLayout() }
@@ -150,7 +210,15 @@ private final class ReadingPDFView: PDFView {
   private var size: CGSize = .zero
   private var pendingScale: Task<Void, Never>?
   private var pendingFit: Task<Void, Never>?
-  private var content = CGRect.unitPage
+
+  override func perform(_ action: PDFAction) {
+    if let link = action as? PDFActionGoTo, let document, let from = currentPage,
+      let to = link.destination.page, to.document === document, from !== to {
+      if let jump { return jump(document.index(for: to)) }
+      linkOrigin?(document.index(for: from))
+    }
+    super.perform(action)
+  }
 
   override func layoutSubviews() {
     super.layoutSubviews()
@@ -160,25 +228,16 @@ private final class ReadingPDFView: PDFView {
       bounds.width > 0, bounds.height > 0 else { return }
     pendingScale?.cancel()
     pendingFit?.cancel()
-    let preserveCenter: Bool = if case .magnification = choice {
-      displayedPage === page && size == bounds.size
-    } else { false }
     size = bounds.size
     displayedPage = page
     applied = choice
-    let number = document?.index(for: page)
-    let source = index
     pendingFit = Task { [weak self] in
-      let rect: CGRect = if choice == .trim, let number, let source {
-        await source.margins(at: number)
-      } else { .unitPage }
       guard !Task.isCancelled, let self else { return }
       defer { if !Task.isCancelled { pendingFit = nil } }
       guard currentPage === page else { return }
-      content = rect
       layoutIfNeeded()
       guard !Task.isCancelled, let scales = scales(for: page) else { return }
-      apply(choice, page: page, fit: scales.fit, width: scales.width, preserveCenter: preserveCenter)
+      apply(choice, fit: scales.fit, width: scales.width)
     }
   }
 
@@ -187,31 +246,20 @@ private final class ReadingPDFView: PDFView {
     let width = page.rotation.isMultiple(of: 180) ? box.width : box.height
     let fit = scaleFactorForSizeToFit
     guard width.isFinite, width > 0, fit.isFinite, fit > 0 else { return nil }
-    return (fit, bounds.width / width / content.width)
+    return (fit, bounds.width / width)
   }
 
-  private func apply(_ choice: PDFZoom, page: PDFPage, fit: CGFloat, width: CGFloat, preserveCenter: Bool) {
+  private func apply(_ choice: PDFZoom, fit: CGFloat, width: CGFloat) {
     let center = CGPoint(x: bounds.midX, y: bounds.midY)
-    let anchor = convert(center, to: page)
     autoScales = false
-    minScaleFactor = fit
     maxScaleFactor = max(fit * 8, width)
+    minScaleFactor = choice.trimmed ? width : fit
     scaleFactor = choice.scale(fit: fit, width: width, maximum: maxScaleFactor)
-    factor?.wrappedValue = scaleFactor / fit
     guard scaleFactor > fit * 1.01 else { return }
     layoutIfNeeded()
     guard let scroll = zoomScroll(in: self, center: center) else { return }
     let inset = scroll.adjustedContentInset
-    let size = scroll.contentSize
-    var offset = CGPoint(x: size.width * content.minX - inset.left, y: size.height * content.minY - inset.top)
-    if preserveCenter {
-      let location = convert(anchor, from: page)
-      offset.x = scroll.contentOffset.x + location.x - center.x
-      offset.y = scroll.contentOffset.y + location.y - center.y
-    }
-    offset.x = max(-inset.left, min(offset.x, size.width - scroll.bounds.width + inset.right))
-    offset.y = max(-inset.top, min(offset.y, size.height - scroll.bounds.height + inset.bottom))
-    scroll.setContentOffset(offset, animated: false)
+    scroll.setContentOffset(CGPoint(x: -inset.left, y: -inset.top), animated: false)
   }
 
   private func zoomScroll(in parent: UIView, center: CGPoint) -> UIScrollView? {
@@ -234,9 +282,13 @@ private final class ReadingPDFView: PDFView {
       guard let (fit, width) = scales(for: page), scaleFactor.isFinite else { return }
       let expected = zoom.wrappedValue.scale(fit: fit, width: width, maximum: maxScaleFactor)
       guard abs(scaleFactor - expected) > fit * 0.01 else { return }
-      let choice: PDFZoom = scaleFactor <= fit * 1.01 ? .page : .magnification(scaleFactor / fit)
+      let choice: PDFZoom
+      if zoom.wrappedValue.trimmed {
+        choice = scaleFactor <= width * 1.01 ? .trim : .trimmedMagnification(scaleFactor / width)
+      } else {
+        choice = scaleFactor <= fit * 1.01 ? .page : .magnification(scaleFactor / fit)
+      }
       applied = choice
-      factor?.wrappedValue = scaleFactor / fit
       zoom.wrappedValue = choice
     }
   }

@@ -17,13 +17,8 @@ extension JukeboxUITests {
     tap(app.buttons["book-read"])
     let zoom = app.buttons["book-pdf-zoom"]
     let position = app.staticTexts["book-position"]
-    tap(zoom)
-    tap(app.buttons["Go to Page…"])
-    let jump = app.alerts.firstMatch
-    let number = jump.textFields.firstMatch
-    tap(number)
-    number.typeText("2")
-    tap(jump.buttons["Go"])
+    XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+    app.sliders["Page"].adjust(toNormalizedSliderPosition: 0.5)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
     let frame = app.frame
     func edge(_ image: CGImage) throws -> Int {
@@ -37,20 +32,27 @@ extension JukeboxUITests {
     XCTAssertGreaterThan(try edge(whole), 200)
     tap(zoom)
     capture("pdf-tools", app: app, screen: true)
-    tap(app.buttons["Zoom In"])
-    XCTAssertTrue(hasValue("125% of page", in: zoom))
-    tap(zoom)
-    tap(app.buttons["Zoom Out"])
-    XCTAssertTrue(hasValue("Fit Page", in: zoom))
-    tap(zoom)
+    XCTAssertFalse(app.buttons["Go to Page…"].exists)
+    XCTAssertFalse(app.buttons["Zoom In"].exists)
+    XCTAssertFalse(app.buttons["200% of page"].exists)
+    XCTAssertTrue(app.buttons["Back to page 1"].exists)
     tap(app.buttons["Trim Margins"])
     XCTAssertTrue(hasValue("Trim Margins", in: zoom))
     capture("pdf-trim", app: app)
     let trimmed = try XCTUnwrap(app.screenshot().image.cgImage)
     XCTAssertLessThan(try edge(trimmed), 170, "Trimming should expand the illustration toward the left edge")
     XCTAssertGreaterThan(try paper(trimmed)[0], 200)
+    app.swipeLeft()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    app.swipeRight()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom))
     tap(zoom)
     tap(app.buttons["PDF Colors"])
+    tap(app.buttons["pdf-theme-Sage"])
+    app.sliders["pdf-warmth"].adjust(toNormalizedSliderPosition: 0.5)
+    app.sliders["pdf-contrast"].adjust(toNormalizedSliderPosition: 0.8)
+    capture("pdf-sage-adjusted", app: app)
     tap(app.buttons["pdf-theme-Night"])
     let done = app.buttons["pdf-colors-done"]
     XCTAssertTrue(done.isEnabled)
@@ -78,6 +80,104 @@ extension JukeboxUITests {
       let dark = try paper(image)
       XCTAssertLessThan(dark.max() ?? 255, 90, "The PDF itself should be dark")
     }
+  }
+
+  @MainActor func testPDFTrimScrollAndPinch() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      app.terminate()
+    }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+    let zoom = app.buttons["book-pdf-zoom"]
+    let position = app.staticTexts["book-position"]
+    tap(app.buttons["Next page"])
+    tap(zoom)
+    tap(app.buttons["Trim Margins"])
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom))
+    XCUIDevice.shared.orientation = .landscapeLeft
+    XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    capture("pdf-trim-top", app: app, screen: true)
+    func sample() throws -> [Int] {
+      let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+      let frame = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+      return try (3...7).flatMap { x in
+        try screenColor(image, screen: frame, xOffset: frame.width * CGFloat(x) / 10, y: frame.midY)
+      }
+    }
+    let top = try sample()
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
+    start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.2)
+    XCTAssertEqual(position.label, "2 of 3")
+    capture("pdf-trim-scroll", app: app, screen: true)
+    let scrolled = try sample()
+    let changed = zip(top, scrolled).filter { abs($0 - $1) > 40 }
+    XCTAssertFalse(changed.isEmpty, "Expected a scroll from title to artwork: \(top) → \(scrolled)")
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom), "\(String(describing: zoom.value))")
+    let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5))
+    let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.5))
+    right.press(forDuration: 0.08, thenDragTo: left, withVelocity: .fast, thenHoldForDuration: 0)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    XCUIDevice.shared.orientation = .portrait
+    tap(app.buttons["Previous page"])
+    app.pinch(withScale: 1.8, velocity: 1.2)
+    let value = try XCTUnwrap(zoom.value as? String)
+    XCTAssertTrue(value.hasSuffix("% of trimmed width"), value)
+    app.swipeLeft()
+    XCTAssertEqual(position.label, "2 of 3")
+    tap(zoom)
+    tap(app.buttons["Fit Page"])
+    XCTAssertTrue(hasValue("Fit Page", in: zoom))
+    app.swipeRight()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+  }
+
+  @MainActor func testPDFBackFollowsLocalLinkAndBrowser() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+    tap(app.buttons["book-pages"])
+    tap(app.buttons["book-page-2"])
+    let position = app.staticTexts["book-position"]
+    let zoom = app.buttons["book-pdf-zoom"]
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.5)).tap()
+    if !zoom.waitForExistence(timeout: 2) {
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+    }
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    for number in [2, 1] {
+      tap(zoom)
+      tap(app.buttons["Back to page \(number)"])
+      XCTAssertTrue(position.wait(for: \.label, toEqual: "\(number) of 3", timeout: 5))
+    }
+    tap(zoom)
+    tap(app.buttons["Trim Margins"])
+    app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    tap(zoom)
+    tap(app.buttons["Back to page 1"])
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.79, dy: 0.54)).tap()
+    if !zoom.waitForExistence(timeout: 2) {
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+    }
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    tap(zoom)
+    tap(app.buttons["Back to page 2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
   }
 
   @MainActor func testOriginalPDFZoomFollowsBook() throws {
@@ -114,10 +214,13 @@ extension JukeboxUITests {
     capture("pdf-width-next", app: app, screen: true)
     XCUIDevice.shared.orientation = .portrait
     tap(zoom)
-    tap(app.buttons["200% of page"])
+    tap(app.buttons["Fit Page"])
+    app.pinch(withScale: 2.1, velocity: 1.2)
+    let pinched = try XCTUnwrap(zoom.value as? String)
+    XCTAssertTrue(pinched.hasSuffix("% of page"), pinched)
     tap(app.buttons["Previous page"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
-    XCTAssertTrue(hasValue("200% of page", in: zoom))
+    XCTAssertTrue(hasValue(pinched, in: zoom))
     capture("pdf-enlarged", app: app)
     let enlarged = try XCTUnwrap(app.screenshot().image.cgImage)
     let modes = app.segmentedControls["book-mode"].buttons
@@ -125,11 +228,11 @@ extension JukeboxUITests {
     XCTAssertTrue(zoom.waitForNonExistence(timeout: 4))
     tap(modes.element(boundBy: 0))
     XCTAssertTrue(zoom.waitForExistence(timeout: 5))
-    XCTAssertEqual(zoom.value as? String, "200% of page")
+    XCTAssertEqual(zoom.value as? String, pinched)
     tap(app.navigationBars.buttons["Back"].firstMatch)
     tap(read)
     XCTAssertTrue(zoom.waitForExistence(timeout: 6))
-    XCTAssertEqual(zoom.value as? String, "200% of page")
+    XCTAssertEqual(zoom.value as? String, pinched)
     capture("pdf-restored", app: app)
     let restored = try XCTUnwrap(app.screenshot().image.cgImage)
     tap(zoom)

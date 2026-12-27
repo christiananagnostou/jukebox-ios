@@ -19,15 +19,40 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
 }
 
 enum PDFZoom: Codable, Hashable, Sendable {
-  case page, width, trim, magnification(Double)
+  case page, width, trim, magnification(Double), trimmedMagnification(Double)
+
+  var trimmed: Bool {
+    switch self {
+    case .trim, .trimmedMagnification: true
+    case .page, .width, .magnification: false
+    }
+  }
 
   func scale(fit: Double, width: Double, maximum: Double) -> Double {
     let desired = switch self {
     case .page: fit
     case .width, .trim: width
     case .magnification(let factor): fit * factor
+    case .trimmedMagnification(let factor): width * factor
     }
     return desired.isFinite ? max(fit, min(maximum, desired)) : fit
+  }
+}
+
+struct PDFHistory {
+  private var pages: [Int] = []
+
+  mutating func record(_ page: Int) {
+    guard pages.last != page else { return }
+    if pages.count == 100 { pages.removeFirst() }
+    pages.append(page)
+  }
+
+  func previous(from page: Int) -> Int? { pages.last { $0 != page } }
+
+  mutating func back(from page: Int) -> Int? {
+    while pages.last == page { pages.removeLast() }
+    return pages.popLast()
   }
 }
 
@@ -35,14 +60,36 @@ struct PDFColors: Codable, Equatable, Sendable {
   var paper: UInt32 = 0xffffff
   var ink: UInt32 = 0
   var dim = 0.0
+  var warmth: Double?
+  var contrastAdjustment: Double?
 
   static let original = PDFColors()
   static let parchment = PDFColors(paper: 0xf6e7c7, ink: 0x37281e)
+  static let sage = PDFColors(paper: 0xe1ebdb, ink: 0x213c32)
+  static let mist = PDFColors(paper: 0xe5ebf1, ink: 0x213348)
+  static let slate = PDFColors(paper: 0x202833, ink: 0xd3e2ed)
   static let dusk = PDFColors(paper: 0x302a26, ink: 0xeee1cc)
   static let night = PDFColors(paper: 0x19120e, ink: 0xf6c48a, dim: 0.14)
+  static let black = PDFColors(paper: 0, ink: 0xd6d6d6)
 
   func channel(_ rgb: UInt32, _ shift: Int) -> Double {
-    Double((rgb >> shift) & 255) / 255 * (1 - min(0.45, max(0, dim)))
+    func component(_ value: UInt32) -> Double { Double((value >> shift) & 255) / 255 }
+    let adjust = min(0.5, max(-0.5, contrastAdjustment ?? 0))
+    let tint = min(1, max(0, warmth ?? 0)) * (shift == 0 ? 0.48 : shift == 8 ? 0.16 : 0)
+    var value = component(rgb)
+    if rgb == ink, ink != paper {
+      let target = adjust < 0 ? component(paper) : (rawInkIsLighter ? 1.0 : 0.0)
+      value += (target - value) * abs(adjust)
+    }
+    return value * (1 - tint) * (1 - min(0.45, max(0, dim)))
+  }
+
+  private var rawInkIsLighter: Bool {
+    func brightness(_ color: UInt32) -> Double {
+      let red = Double((color >> 16) & 255), green = Double((color >> 8) & 255)
+      return red * 0.2126 + green * 0.7152 + Double(color & 255) * 0.0722
+    }
+    return brightness(ink) > brightness(paper)
   }
 
   func luminance(_ rgb: UInt32) -> Double {

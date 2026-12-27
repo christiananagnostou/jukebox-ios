@@ -4,14 +4,15 @@ import SwiftUI
 #if DEBUG
   @MainActor func bookReaderPreview(
     item: LibraryMedia = LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
-    singleLibrary: Bool = false, page: Int? = nil, mode: ReaderPreferences.Mode? = nil, colors: PDFColors? = nil
+    singleLibrary: Bool = false, page: Int? = nil, mode: ReaderPreferences.Mode? = nil,
+    colors: PDFColors? = nil, zoom: PDFZoom? = nil
   ) -> some View {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: singleLibrary)
     return NavigationStack {
       BookReader(
         item: item, artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog),
-        initialPage: page, initialMode: mode, initialColors: colors)
+        initialPage: page, initialMode: mode, initialColors: colors, initialZoom: zoom)
     }.tint(AppColor.tint)
   }
 
@@ -25,6 +26,10 @@ import SwiftUI
 
   #Preview("Books — Original PDF with amber ink at night") {
     bookReaderPreview(singleLibrary: true, page: 1, mode: .original, colors: .night)
+  }
+
+  #Preview("Books — PDF with cropped margins") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .original, zoom: .trim)
   }
 
   #Preview("Books — opening a long PDF") {
@@ -73,6 +78,7 @@ struct BookReader: View {
   #if DEBUG
     var initialMode: ReaderPreferences.Mode?
     var initialColors: PDFColors?
+    var initialZoom: PDFZoom?
   #endif
 
   private enum Panel: Int, Identifiable {
@@ -92,10 +98,7 @@ struct BookReader: View {
   @State private var style = ReaderStyle()
   @State private var panel: Panel?
   @State private var guide = BookGuide()
-  @State private var zoomFactor = 1.0
-  @State private var jumpPresented = false
-  @State private var pageEntry = ""
-  @State private var returnPage: Int?
+  @State private var history = PDFHistory()
   @State private var page = 0
   @State private var scrubPage: Int?
   @State private var scheduledPage: Int?
@@ -156,6 +159,9 @@ struct BookReader: View {
       style.value.theme.paper
     } else if case .pdf = book { colors.background } else { AppColor.canvas }
     let hidden = quiet && !voiceOver
+    let choose: (Int) -> Void = { target in
+      if case .pdf = book, !adjustable { jump(to: target) } else { page = target }
+    }
     return PagedViewport(hidden: hidden) { margins in
       pageView(book, copy: copy, margins: margins)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -164,13 +170,12 @@ struct BookReader: View {
         .environment(\.colorScheme, mode)
     } footer: {
       ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage, leaf: leaf,
-        pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil) {
+        pages: { panel = .pages }, scrub: choose, appearance: adjustable ? { panel = .appearance } : nil) {
           if case .pdf = book, !adjustable {
-            PDFZoomMenu(zoom: pdfZoom, factor: zoomFactor,
+            PDFZoomMenu(zoom: pdfZoom,
               openColors: { panel = .pdfColors },
-              goToPage: { pageEntry = ""; jumpPresented = true },
-              previous: returnPage == page ? nil : returnPage,
-              goBack: { if let returnPage { jump(to: returnPage) } })
+              previous: history.previous(from: page),
+              goBack: { if let previous = history.back(from: page) { page = previous } })
           }
           if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
             copy.original?.allowsCopying == true {
@@ -183,17 +188,6 @@ struct BookReader: View {
     }
     .background { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
     .environment(\.colorScheme, controlsScheme)
-    .alert("Go to page", isPresented: $jumpPresented) {
-      TextField("Page number", text: $pageEntry).keyboardType(.numberPad)
-      Button("Go") {
-        if let target = Int(pageEntry), (1...max(1, guide.pageCount)).contains(target) {
-          jump(to: target - 1)
-        }
-      }.disabled(!(1...max(1, guide.pageCount)).contains(Int(pageEntry) ?? 0))
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text("Enter a page from 1 to \(guide.pageCount).")
-    }
     .toolbar {
       if case .pdf = book {
         ToolbarItem(placement: .principal) {
@@ -214,9 +208,7 @@ struct BookReader: View {
     .sheet(item: $panel) { selection in
       switch selection {
       case .pages:
-        BookPages(publication: book, guide: guide, current: page) { target in
-          if case .pdf = book, !adjustable { jump(to: target) } else { page = target }
-        }
+        BookPages(publication: book, guide: guide, current: page, choose: choose)
       case .pdfColors:
         PDFColorsView(colors: colors) { updated in
           guide.pdfColors = updated == .original ? nil : updated
@@ -294,8 +286,16 @@ struct BookReader: View {
     } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls).padding(margins)
     } else if case .pdf(let index) = book, let document = copy.original {
-      PDFPages(document: document, page: $page, zoom: usesType(book) ? nil : pdfZoom,
-        index: index, factor: $zoomFactor)
+      let original = !usesType(book)
+      let trimmed = original && pdfZoom.wrappedValue.trimmed
+      Group {
+        if trimmed {
+          TrimmedPDF(document: document, index: index, page: $page, zoom: pdfZoom, jump: jump)
+        } else {
+          PDFPages(document: document, page: $page, zoom: original ? pdfZoom : nil,
+            linkOrigin: original ? { history.record($0) } : nil)
+        }
+      }
         .modifier(PDFPageColors(colors: usesType(book) ? .original : guide.pdfColors ?? .original))
         .padding(margins)
         .simultaneousGesture(tapToToggle)
@@ -317,7 +317,7 @@ struct BookReader: View {
 
   private func jump(to target: Int) {
     guard (0..<guide.pageCount).contains(target), page != target else { return }
-    returnPage = page
+    history.record(page)
     page = target
   }
 
@@ -456,6 +456,7 @@ struct BookReader: View {
       guide = updated
       #if DEBUG
         if let initialColors { guide.pdfColors = initialColors }
+        if let initialZoom { guide.pdfZoom = initialZoom }
       #endif
       state = .ready(copy, book)
       if page != saved { savePage(page) }

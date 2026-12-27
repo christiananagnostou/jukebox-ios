@@ -1,6 +1,15 @@
 import CoreGraphics
 
 enum PDFMargins {
+  static func crop(_ content: CGRect, within box: CGRect, transform: CGAffineTransform) -> CGRect {
+    let display = box.applying(transform)
+    let visible = CGRect(x: display.minX + display.width * content.minX,
+      y: display.minY + display.height * (1 - content.maxY),
+      width: display.width * content.width, height: display.height * content.height)
+    let result = visible.applying(transform.inverted()).intersection(box)
+    return result.isEmpty || !result.isFiniteRect ? box : result
+  }
+
   static func content(in image: CGImage) -> CGRect {
     let w = image.width, h = image.height
     guard (16...1024).contains(w), (16...1024).contains(h) else { return .unitPage }
@@ -50,4 +59,5 @@ enum PDFMargins {
 
 extension CGRect {
   static let unitPage = CGRect(x: 0, y: 0, width: 1, height: 1)
+  fileprivate var isFiniteRect: Bool { minX.isFinite && minY.isFinite && maxX.isFinite && maxY.isFinite }
 }

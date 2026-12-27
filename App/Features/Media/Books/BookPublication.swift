@@ -201,12 +201,13 @@ actor PDFPageIndex {
     return .printed
   }
 
-  func margins(at index: Int) -> CGRect {
+  func croppedBounds(at index: Int) -> CGRect? {
     if let result = contentBounds[index] { return result }
     guard !Task.isCancelled, let page = document?.page(at: index),
       let image = page.thumbnail(of: CGSize(width: 480, height: 640), for: .cropBox).cgImage
-    else { return .unitPage }
-    let rect = PDFMargins.content(in: image)
+    else { return nil }
+    let rect = PDFMargins.crop(PDFMargins.content(in: image), within: page.bounds(for: .cropBox),
+      transform: page.transform(for: .cropBox))
     if contentBounds.count >= 128 { contentBounds.removeAll(keepingCapacity: true) }
     contentBounds[index] = rect
     return rect

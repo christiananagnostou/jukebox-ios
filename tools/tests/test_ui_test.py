@@ -13,6 +13,8 @@ from tools.project import check_inputs, sources
 
 
 class NativeWorkflowTests(unittest.TestCase):
+    settings_users = {"testRootHeaderNativeEdgesAndMenus", "testSearchDarkLargeFocusAndOrigin",
+                      "testPlayerAppearancePersistsAndSwitchesDuringLyrics"}
     ready = {"pull_request": {"base": {"sha": "old"}, "head": {"sha": "topic"}, "draft": False}}
 
     def test_shared_or_unrecognized_changes_run_all_groups_even_with_tool_edits(self):
@@ -26,7 +28,7 @@ class NativeWorkflowTests(unittest.TestCase):
 
     def test_only_one_known_area_runs_inline_and_mixed_changes_run_in_full(self):
         for suite, paths in {
-            "accounts": ["App/Acceptance/QuickConnectFixtureHTTP.swift", "UITests/AccountTests.swift"],
+            "accounts": ["App/Acceptance/QuickConnectFixtureHTTP.swift", "App/Features/Connection/SignIn.swift"],
             "catalog": ["App/Features/Library/Timeline.swift", "UITests/LibraryTests.swift"],
             "media": ["Sources/JukeboxCore/Media/Book.swift"],
             "playback": ["App/Features/Player/Player.swift", "UITests/QueueAndLyricsTests.swift",
@@ -43,6 +45,14 @@ class NativeWorkflowTests(unittest.TestCase):
             self.assertEqual(plan(groups(self.ready)), list(CI_SUITES))
         self.assertEqual(plan([]), ["build"])
 
+    def test_account_helpers_keep_cross_suite_consumers_in_a_single_job(self):
+        paths = ["UITests/AccountTests.swift", "App/Acceptance/QuickConnectFixtureHTTP.swift"]
+        expected = [*SUITES["accounts"], *self.settings_users]
+        for changes in (paths[:1], paths):
+            batch, = pr_checks(changes)
+            self.assertCountEqual(selected_tests(batch.split()), expected)
+        self.assertEqual(pr_checks(paths[1:]), ["accounts"])
+
     def test_focused_file_includes_its_cases_from_other_ci_groups_exactly_once(self):
         full = set(selected_tests(CI_SUITES))
         for suite, paths in FOCUSED.items():
@@ -53,6 +63,8 @@ class NativeWorkflowTests(unittest.TestCase):
                     source = (ROOT / path).read_text()
                     required = {case for case in full if f"func {case}(" in source}
                     jobs = [selected_tests(check.split()) for check in groups(self.ready)]
+                    if path == "UITests/AccountTests.swift":
+                        required.update(self.settings_users)
                     self.assertCountEqual([case for job in jobs for case in job], required | set(SUITES[suite]))
                     self.assertTrue(all(len(job) <= max(map(len, CI_SUITES.values())) for job in jobs))
 

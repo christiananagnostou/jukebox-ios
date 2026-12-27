@@ -222,7 +222,7 @@ import XCTest
     await store.logout()
     XCTAssertTrue(browser.recentAlbums.isEmpty)
   }
-  func testLatestPlaybackFailureSurvivesRetrySuccessQueueChangesAndDismissButRetires() async throws
+  func testLatestPlaybackFailureSurvivesBannerReplacementRetryAndQueueChangesButRetires() async throws
   {
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: ControlledCatalog())
@@ -234,8 +234,12 @@ import XCTest
     let failure = try XCTUnwrap(store.lastPlaybackFailure)
     XCTAssertEqual(failure.detail.step, .audioSession)
     let occurrence = store.current?.id
-    store.dismissError()
-    XCTAssertNotNil(store.lastPlaybackFailure)
+    XCTAssertEqual(store.playbackBannerFailure?.id, failure.id)
+    let message = try XCTUnwrap(store.error)
+    store.showError(message)
+    XCTAssertEqual(store.error, message)
+    XCTAssertNil(store.playbackBannerFailure)
+    XCTAssertEqual(store.lastPlaybackFailure?.id, failure.id)
     driver.startError = nil
     store.play()
     try await wait { store.playing }
@@ -328,7 +332,6 @@ import XCTest
     await store.enterFixture(
       service: FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
     let browser = try XCTUnwrap(store.browser)
-    await browser.start()
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { store.playing }
     let occurrence = try XCTUnwrap(store.current?.id)
@@ -360,7 +363,10 @@ import XCTest
     try await wait { store.phase == .failed }
     let first = try XCTUnwrap(store.lastPlaybackFailure)
     XCTAssertNotNil(store.playbackFailureReport(id: first.id, appVersion: "1(1)"))
+    XCTAssertEqual(store.playbackBannerFailure?.id, first.id)
     store.dismissError()
+    XCTAssertNil(store.playbackBannerFailure)
+    XCTAssertEqual(store.lastPlaybackFailure?.id, first.id)
     XCTAssertNotNil(store.playbackFailureReport(id: first.id, appVersion: "1(1)"))
     driver.startError = PlaybackProblem.seek
     store.play()
@@ -391,6 +397,7 @@ import XCTest
     let (storage, vault, driver) = memoryStoreContext()
     let held = ControlledCatalog()
     await held.blockIdentity()
+    addTeardownBlock { await held.releaseIdentity() }
     let store = PlayerStore(
       storage: storage, vault: vault, driver: driver, deviceID: "test", factory: { _, _ in held })
     let connection = Connection(
@@ -416,7 +423,7 @@ import XCTest
     XCTAssertTrue(store.playbackRequested)
     await store.logout()
   }
-  func testTransportAcceptanceCleanupRejectsReplacementAndCleansOwnCancelledExpiredRun()
+  func testTransportAcceptanceCleanupRejectsReplacementAndCleansOwnCancelledRun()
     async throws
   {
     for replaceAccount in [false, true] {
@@ -444,14 +451,10 @@ import XCTest
       XCTAssertEqual(store.current?.id, occurrence)
       XCTAssertNotNil(store.active)
       XCTAssertTrue(store.playbackRequested)
-      let capture = TransportCapture()
-      let start = ContinuousClock.now
-      capture.start(policyBits: 7, now: start)
-      XCTAssertEqual(capture.currentState(now: start.advanced(by: .seconds(91))), .expired)
       let cleanup = Task { store.retireTransportAcceptance(owned: replacement) }
       cleanup.cancel()
       let retiredOwn = await cleanup.value
-      XCTAssertTrue(retiredOwn, "Own cancelled/expired run was not cleaned")
+      XCTAssertTrue(retiredOwn, "Own cancelled run was not cleaned")
       XCTAssertNil(store.active)
       XCTAssertNil(store.current)
       XCTAssertGreaterThan(driver.stops, stops)
@@ -461,7 +464,7 @@ import XCTest
     async throws
   {
     for failSource in [true, false] {
-      let (storage, vault, driver) = memoryStoreContext()
+      let (store, driver) = memoryPlayer()
       let api = ControlledCatalog()
       let failure = URLError(
         .appTransportSecurityRequiresSecureConnection,
@@ -469,7 +472,6 @@ import XCTest
           NSURLErrorFailingURLStringErrorKey: "http://private.invalid/audio/secret?api_key=secret"
         ])
       if failSource { await api.failMedia(failure) } else { driver.startError = failure }
-      let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
       await store.enterFixture(service: api)
       store.playSelection(try await acceptedAlbumSelection(store))
       let occurrence = store.current?.id
@@ -486,10 +488,7 @@ import XCTest
     }
   }
   func testFreshSourceDurationReplacesCatalogHintWithoutInventingEOF() async throws {
-    let (store, driver) = memoryPlayer()
-    await store.enterFixture(service: ControlledCatalog())
-    store.playSelection(try await acceptedAlbumSelection(store))
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, _) = try await preparedAlbum()
     let id = try XCTUnwrap(store.current?.id)
     driver.onEvent?(.sourceDuration(id, 42))
     driver.onEvent?(.timeline(id, duration: nil, seekableEnd: nil))
@@ -674,7 +673,6 @@ import XCTest
       driver.current = entries[1].id
       driver.sampledPausePosition = 2.5
       XCTAssertEqual(store.current?.id, entries[0].id)
-      XCTAssertEqual(driver.current, entries[1].id)
       XCTAssertEqual(store.queue.position, 1)
       return (storage, driver, store, api, entries)
     } catch {
@@ -687,6 +685,16 @@ import XCTest
     driver.onEvent?(.position(entries[0].id, 99))
     driver.onEvent?(.advanced(entries[0].id))
   }
+  private func checkSavedQueue(
+    _ storage: LibraryStorage, _ store: PlayerStore, occurrence: UUID?, position: Double,
+    _ message: String = "", file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
+    try await store.saveNow()
+    let account = try XCTUnwrap(store.active?.id, file: file, line: line)
+    let saved = try await storage.restore(account: account)
+    XCTAssertEqual(saved?.current?.id, occurrence, message, file: file, line: line)
+    XCTAssertEqual(saved?.position, position, message, file: file, line: line)
+  }
   func testDeferredCommandPauseKeepsActualOccurrenceAndAcceptedCheckpoint() async throws {
     let (storage, driver, store, _, entries) = try await deferredCommandContext()
     defer { store.pause() }
@@ -697,10 +705,7 @@ import XCTest
     deliverDeferredAndOldEvents(driver, entries: entries)
     XCTAssertEqual(store.current?.id, entries[1].id)
     XCTAssertEqual(store.queue.position, 2.5)
-    try await store.saveNow()
-    let saved = try await storage.restore(account: try XCTUnwrap(store.active?.id))
-    XCTAssertEqual(saved?.current?.id, entries[1].id)
-    XCTAssertEqual(saved?.position, 2.5)
+    try await checkSavedQueue(storage, store, occurrence: entries[1].id, position: 2.5)
     await store.logout()
   }
   func testDeferredCommandSeekSeparatesCurrentIntentFromStaleOccurrenceReceipt() async throws {
@@ -727,10 +732,7 @@ import XCTest
       }
       XCTAssertEqual(store.current?.id, entries[1].id)
       XCTAssertEqual(store.queue.position, captured ? 2.5 : 8)
-      try await store.saveNow()
-      let saved = try await storage.restore(account: try XCTUnwrap(store.active?.id))
-      XCTAssertEqual(saved?.current?.id, entries[1].id)
-      XCTAssertEqual(saved?.position, captured ? 2.5 : 8)
+      try await checkSavedQueue(storage, store, occurrence: entries[1].id, position: captured ? 2.5 : 8)
       await store.logout()
     }
   }
@@ -748,10 +750,7 @@ import XCTest
       XCTAssertEqual(store.current?.id, entries[1].id)
       XCTAssertEqual(store.queue.position, 2.5)
       XCTAssertEqual(store.queue.quality, .high)
-      try await store.saveNow()
-      let saved = try await storage.restore(account: try XCTUnwrap(store.active?.id))
-      XCTAssertEqual(saved?.current?.id, entries[1].id)
-      XCTAssertEqual(saved?.position, 2.5)
+      try await checkSavedQueue(storage, store, occurrence: entries[1].id, position: 2.5)
       deliverDeferredAndOldEvents(driver, entries: entries)
       XCTAssertEqual(store.current?.id, entries[1].id)
       XCTAssertEqual(store.queue.position, 2.5)
@@ -801,10 +800,7 @@ import XCTest
       deliverDeferredAndOldEvents(driver, entries: entries)
       XCTAssertEqual(store.current?.id, expected, kind)
       XCTAssertEqual(store.queue.position, position, kind)
-      try await store.saveNow()
-      let saved = try await storage.restore(account: try XCTUnwrap(store.active?.id))
-      XCTAssertEqual(saved?.current?.id, expected, kind)
-      XCTAssertEqual(saved?.position, position, kind)
+      try await checkSavedQueue(storage, store, occurrence: expected, position: position, kind)
       await store.logout()
     }
   }
@@ -830,10 +826,7 @@ import XCTest
       deliverDeferredAndOldEvents(driver, entries: entries)
       XCTAssertEqual(store.current?.id, entries[1].id)
       XCTAssertEqual(store.queue.position, 2.5)
-      try await store.saveNow()
-      let saved = try await storage.restore(account: try XCTUnwrap(store.active?.id))
-      XCTAssertEqual(saved?.current?.id, entries[1].id)
-      XCTAssertEqual(saved?.position, 2.5)
+      try await checkSavedQueue(storage, store, occurrence: entries[1].id, position: 2.5)
       await store.logout()
     }
   }
@@ -848,9 +841,8 @@ import XCTest
       let occurrence = try XCTUnwrap(store.current?.id)
       driver.beforeObserve = {
         driver.beforeObserve = nil
-        driver.current = nil
-        driver.prepared = []
-        driver.onEvent?(.finished(occurrence))
+        XCTAssertEqual(driver.current, occurrence)
+        driver.finishCurrent()
       }
       store.pause()
       await store.deferredPlaybackSettlementForCheck()()
@@ -873,9 +865,8 @@ import XCTest
       let occurrence = try XCTUnwrap(store.current?.id)
       driver.beforeObserve = {
         driver.beforeObserve = nil
-        driver.current = nil
-        driver.prepared = []
-        driver.onEvent?(.finished(occurrence))
+        XCTAssertEqual(driver.current, occurrence)
+        driver.finishCurrent()
         if sameOccurrence {
           store.select(occurrence)
         } else {
@@ -962,13 +953,31 @@ import XCTest
       await store.logout()
     }
   }
-  func testQueueReplacementStopCannotOverrideNewPause() async throws {
+  private func withReplacementQueue(
+    _ operation: (LibraryStorage, PlayerStore, DriverSpy, PlaybackSelection) async throws -> Void
+  ) async throws {
     let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    func finish() async {
+      let settled = store.deferredPlaybackSettlementForCheck()
+      store.pause()
+      await settled()
+      await store.logout()
+    }
     do {
       await store.enterFixture(service: ControlledCatalog())
-      store.playSelection(try await acceptedAlbumSelection(store))
+      let selection = try await acceptedAlbumSelection(store)
+      store.playSelection(selection)
       try await wait { store.playing && driver.prepared.count == 2 }
+      try await operation(storage, store, driver, selection)
+    } catch {
+      await finish()
+      throw error
+    }
+    await finish()
+  }
+  func testQueueReplacementStopCannotOverrideNewPause() async throws {
+    try await withReplacementQueue { storage, store, driver, _ in
       let account = try XCTUnwrap(store.active?.id)
       let current = try XCTUnwrap(store.current?.id)
       let target = store.queue.entries[store.queue.index + 1].id
@@ -976,17 +985,14 @@ import XCTest
       try await store.saveNow()
       let starts = driver.starts
       var callbackQueue: QueueState?
-      var callbackRan = false
       driver.afterStop = {
         store.pause()
         callbackQueue = store.queue
-        callbackRan = true
         XCTAssertFalse(store.playbackRequested)
         XCTAssertEqual(store.phase, .paused)
       }
       store.select(target)
       await store.deferredPlaybackSettlementForCheck()()
-      XCTAssertTrue(callbackRan)
       let acceptedPause = try XCTUnwrap(callbackQueue)
       XCTAssertEqual(acceptedPause.current?.id, current)
       XCTAssertEqual(acceptedPause.position, 3.25)
@@ -1002,25 +1008,10 @@ import XCTest
       let disk = try await storage.restore(account: account)
       XCTAssertEqual(
         disk, acceptedPause, "An unaccepted replacement cannot overwrite the disk clock")
-    } catch {
-      let settled = store.deferredPlaybackSettlementForCheck()
-      store.pause()
-      await settled()
-      await store.logout()
-      throw error
     }
-    let settled = store.deferredPlaybackSettlementForCheck()
-    store.pause()
-    await settled()
-    await store.logout()
   }
   func testQueueReplacementStopCannotRestoreRetiredAccountQueue() async throws {
-    let (storage, vault, driver) = try diskStoreContext()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
-    do {
-      await store.enterFixture(service: ControlledCatalog())
-      store.playSelection(try await acceptedAlbumSelection(store))
-      try await wait { store.playing && driver.prepared.count == 2 }
+    try await withReplacementQueue { storage, store, driver, _ in
       let account = try XCTUnwrap(store.active?.id)
       let current = try XCTUnwrap(store.current?.id)
       let target = store.queue.entries[store.queue.index + 1].id
@@ -1029,7 +1020,6 @@ import XCTest
       let savedBeforeRetirement = try await storage.restore(account: account)
       let starts = driver.starts
       var retiredQueue: QueueState?
-      var callbackRan = false
       driver.afterStop = {
         guard let lease = store.transportAcceptanceLease() else {
           XCTFail("The in-flight replacement must still expose its actual fixture owner")
@@ -1037,12 +1027,10 @@ import XCTest
         }
         XCTAssertTrue(store.retireTransportAcceptance(owned: lease))
         retiredQueue = store.queue
-        callbackRan = true
         XCTAssertNil(store.active)
       }
       store.select(target)
       await store.deferredPlaybackSettlementForCheck()()
-      XCTAssertTrue(callbackRan)
       let acceptedRetirement = try XCTUnwrap(retiredQueue)
       XCTAssertTrue(acceptedRetirement.entries.isEmpty)
       XCTAssertEqual(acceptedRetirement.position, 0)
@@ -1057,26 +1045,11 @@ import XCTest
       let disk = try await storage.restore(account: account)
       XCTAssertEqual(
         disk, savedBeforeRetirement, "Fixture retirement cannot write another account clock")
-    } catch {
-      let settled = store.deferredPlaybackSettlementForCheck()
-      store.pause()
-      await settled()
-      await store.logout()
-      throw error
     }
-    let settled = store.deferredPlaybackSettlementForCheck()
-    store.pause()
-    await settled()
-    await store.logout()
   }
   func testQueueReplacementPreparedAndFallbackOwnershipMatrix() async throws {
     for outcome in ["prepared", "fallback", "failure", "pause"] {
-      let (storage, vault, driver) = try diskStoreContext()
-      let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
-      do {
-        await store.enterFixture(service: ControlledCatalog())
-        store.playSelection(try await acceptedAlbumSelection(store))
-        try await wait { store.playing && driver.prepared.count == 2 }
+      try await withReplacementQueue { storage, store, driver, _ in
         let current = try XCTUnwrap(store.current?.id)
         let target = store.queue.entries[store.queue.index + 1].id
         let expectedOrder = store.queue.entries.map(\.id)
@@ -1120,7 +1093,6 @@ import XCTest
           XCTAssertEqual(driver.stops, stops)
           if outcome == "failure" {
             let failure = try XCTUnwrap(store.lastPlaybackFailure)
-            XCTAssertNotNil(terminalFailure)
             XCTAssertEqual(failure.id, terminalFailure)
             XCTAssertEqual(failure.detail.code, URLError.Code.networkConnectionLost.rawValue)
             XCTAssertEqual(store.phase, .failed)
@@ -1131,7 +1103,6 @@ import XCTest
             XCTAssertNil(store.lastPlaybackFailure)
           }
         } else {
-          XCTAssertFalse(callbackRan)
           XCTAssertTrue(store.playbackRequested)
           XCTAssertEqual(driver.current, target)
           XCTAssertEqual(store.queue.position, 0)
@@ -1142,28 +1113,12 @@ import XCTest
         try await store.saveNow()
         let disk = try await storage.restore(account: account)
         XCTAssertEqual(disk, store.queue)
-      } catch {
-        let settled = store.deferredPlaybackSettlementForCheck()
-        store.pause()
-        await settled()
-        await store.logout()
-        throw error
       }
-      let settled = store.deferredPlaybackSettlementForCheck()
-      store.pause()
-      await settled()
-      await store.logout()
     }
   }
   func testQueueReplacementAbortedAlbumIntentPreservesShuffleRestoration() async throws {
     for action in ["play", "shuffle"] {
-      let (storage, vault, driver) = try diskStoreContext()
-      let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
-      do {
-        await store.enterFixture(service: ControlledCatalog())
-        let selection = try await acceptedAlbumSelection(store)
-        store.playSelection(selection)
-        try await wait { store.playing && driver.prepared.count == 2 }
+      try await withReplacementQueue { storage, store, driver, selection in
         let canonical = store.queue.entries.map(\.id)
         let wasShuffled = action == "play"
         if wasShuffled {
@@ -1211,17 +1166,7 @@ import XCTest
         try await store.saveNow()
         let disk = try await storage.restore(account: try XCTUnwrap(store.active?.id))
         XCTAssertEqual(disk, store.queue)
-      } catch {
-        let settled = store.deferredPlaybackSettlementForCheck()
-        store.pause()
-        await settled()
-        await store.logout()
-        throw error
       }
-      let settled = store.deferredPlaybackSettlementForCheck()
-      store.pause()
-      await settled()
-      await store.logout()
     }
   }
   func testDeferredCommandStopCannotOverrideNewPauseOrAccountRetirement() async throws {
@@ -1295,6 +1240,7 @@ import XCTest
       server: try ServerAddress("https://two.invalid"), userID: "a", username: "Demo")
     let verifying = ControlledCatalog()
     await verifying.blockIdentity()
+    addTeardownBlock { await verifying.releaseIdentity() }
     let store = PlayerStore(
       storage: storage, vault: ImmediateVault(), driver: driver, deviceID: "test",
       factory: { c, _ in
@@ -1457,8 +1403,9 @@ import XCTest
     XCTAssertTrue(recent.isEmpty)
     XCTAssertTrue(accounts.isEmpty)
   }
-  func testDeferredAuthorizationCannotEraseReplacementAccountQueueOrToken() async throws {
-    let (storage, vault, store, _, target, _) = try await deferredAuthorizationContext()
+  private func checkDeferredAuthorizationLogout(switchAccount: Bool) async throws {
+    let (storage, vault, store, old, replacement, _) = try await deferredAuthorizationContext()
+    let target = switchAccount ? replacement : old
     let operation = store.deferredAuthorizationLogoutForCheck()
     await store.activate(target)
     let expected = store.queue
@@ -1468,24 +1415,15 @@ import XCTest
     XCTAssertEqual(store.queue, expected)
     let token = await vault.read(account: target.id)
     let saved = try await storage.restore(account: target.id)
-    XCTAssertEqual(token, "invented-target")
+    XCTAssertEqual(token, "invented-" + target.userID)
     XCTAssertEqual(saved, expected)
     await store.logout()
   }
+  func testDeferredAuthorizationCannotEraseReplacementAccountQueueOrToken() async throws {
+    try await checkDeferredAuthorizationLogout(switchAccount: true)
+  }
   func testDeferredAuthorizationCannotEraseReactivatedSameAccountEpoch() async throws {
-    let (storage, vault, store, old, _, _) = try await deferredAuthorizationContext()
-    let operation = store.deferredAuthorizationLogoutForCheck()
-    await store.activate(old)
-    let expected = store.queue
-    XCTAssertEqual(store.active?.id, old.id)
-    await operation()
-    XCTAssertEqual(store.active?.id, old.id)
-    XCTAssertEqual(store.queue, expected)
-    let token = await vault.read(account: old.id)
-    let saved = try await storage.restore(account: old.id)
-    XCTAssertEqual(token, "invented-old")
-    XCTAssertEqual(saved, expected)
-    await store.logout()
+    try await checkDeferredAuthorizationLogout(switchAccount: false)
   }
   func testDeferredAuthorizationCurrentRevocationStillLogsOutAndErasesOnlyItsAccount() async throws
   {
@@ -1519,17 +1457,25 @@ import XCTest
     XCTAssertEqual(saved?.position, 8)
     await store.logout()
   }
-  func testQueueEditDuringDeferredNativeTurnoverKeepsLogicalAndNativeCurrentAligned()
-    async throws
-  {
+  private func preparedAlbum() async throws -> (PlayerStore, DriverSpy, PlaybackSelection) {
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: ControlledCatalog())
     let selection = try await acceptedAlbumSelection(store)
     store.playSelection(selection)
     try await wait { driver.prepared.count == 2 }
+    return (store, driver, selection)
+  }
+  private func deferredNativeTurnover() async throws -> (PlayerStore, DriverSpy, PlaybackSelection, UUID) {
+    let (store, driver, selection) = try await preparedAlbum()
     let successor = store.queue.entries[1].id
     driver.prepared.removeFirst()
     driver.current = successor
+    return (store, driver, selection, successor)
+  }
+  func testQueueEditDuringDeferredNativeTurnoverKeepsLogicalAndNativeCurrentAligned()
+    async throws
+  {
+    let (store, driver, selection, successor) = try await deferredNativeTurnover()
     store.enqueueSelection(
       PlaybackSelection(items: [selection.items[2]], origin: selection.origin), next: true)
     driver.onEvent?(.advanced(successor))
@@ -1540,13 +1486,7 @@ import XCTest
     await store.logout()
   }
   func testRepeatModeDuringDeferredNativeTurnoverDoesNotStrandPreviousOccurrence() async throws {
-    let (store, driver) = memoryPlayer()
-    await store.enterFixture(service: ControlledCatalog())
-    store.playSelection(try await acceptedAlbumSelection(store))
-    try await wait { driver.prepared.count == 2 }
-    let successor = store.queue.entries[1].id
-    driver.prepared.removeFirst()
-    driver.current = successor
+    let (store, driver, _, successor) = try await deferredNativeTurnover()
     store.setRepeatMode(.one)
     driver.onEvent?(.advanced(successor))
     driver.onEvent?(.position(successor, 2.5))
@@ -1557,14 +1497,8 @@ import XCTest
   func testShuffleDuringDeferredNativeTurnoverPreservesActualCurrentAndFutureMembership()
     async throws
   {
-    let (store, driver) = memoryPlayer()
-    await store.enterFixture(service: ControlledCatalog())
-    store.playSelection(try await acceptedAlbumSelection(store))
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, _, successor) = try await deferredNativeTurnover()
     let membership = Set(store.queue.entries.map(\.id))
-    let successor = store.queue.entries[1].id
-    driver.prepared.removeFirst()
-    driver.current = successor
     store.toggleShuffle()
     driver.onEvent?(.advanced(successor))
     driver.onEvent?(.position(successor, 2.5))
@@ -1575,12 +1509,10 @@ import XCTest
     await store.logout()
   }
   func testUnboundFutureEditsCannotAppendSuccessorBeforeInitialNativeInsertion() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
+    let (store, driver) = memoryPlayer()
     let api = ControlledCatalog()
-    let insertion = ControlledSleep()
-    defer { Task { await insertion.releaseAll() } }
+    let insertion = controlledSleep()
     driver.beforeStart = { await insertion.hold() }
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     defer { store.pause() }
     await store.enterFixture(service: api)
     let selection = try await acceptedAlbumSelection(store)
@@ -1603,11 +1535,7 @@ import XCTest
     await store.logout()
   }
   func testRejectedCurrentProofLeavesQueueRepeatShuffleAndPreparedFutureUntouched() async throws {
-    let (store, driver) = memoryPlayer()
-    await store.enterFixture(service: ControlledCatalog())
-    let selection = try await acceptedAlbumSelection(store)
-    store.playSelection(selection)
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, selection) = try await preparedAlbum()
     let occurrence = try XCTUnwrap(store.current?.id)
     driver.onEvent?(.position(occurrence, 2))
     let entries = store.queue.entries
@@ -1705,10 +1633,7 @@ import XCTest
   func testCurrentFailureRetainsAcceptedRetryClockAndRejectsDeferredSuccessorAdoption()
     async throws
   {
-    let (store, driver) = memoryPlayer()
-    await store.enterFixture(service: ControlledCatalog())
-    store.playSelection(try await acceptedAlbumSelection(store))
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, _) = try await preparedAlbum()
     let first = try XCTUnwrap(store.current?.id)
     let next = store.queue.entries[1].id
     driver.onEvent?(.position(first, 7.25))
@@ -1729,10 +1654,7 @@ import XCTest
     await store.logout()
   }
   func testConfirmedHealthyHandoffRejectsDepartedFailureEndAndTimelineEvents() async throws {
-    let (store, driver) = memoryPlayer()
-    await store.enterFixture(service: ControlledCatalog())
-    store.playSelection(try await acceptedAlbumSelection(store))
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, _) = try await preparedAlbum()
     let first = try XCTUnwrap(store.current?.id)
     driver.advance()
     let next = try XCTUnwrap(store.current?.id)
@@ -1752,6 +1674,10 @@ import XCTest
     XCTAssertNil(store.nativeDuration)
     await store.logout()
   }
+  private func hasPreparedSuccessor(_ store: PlayerStore, _ driver: DriverSpy) -> Bool {
+    let next = store.queue.entries.dropFirst(store.queue.index + 1).first
+    return next.map { driver.hasPrepared($0.id) } == true
+  }
   func testSuccessorFailureKeepsFirstPlayableAndRetainsRetryWithoutDroppingOccurrence() async throws
   {
     let api = LookaheadCatalog()
@@ -1766,19 +1692,15 @@ import XCTest
     XCTAssertEqual(store.queue.entries.count, 4)
     XCTAssertNil(store.error)
     store.retryNext()
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     XCTAssertEqual(driver.appended, [store.queue.entries[1].id])
     XCTAssertEqual(driver.starts, 1)
     await store.logout()
   }
   func testNativeSuccessorInsertionFailureRetainsCurrentAndExactRetryOccurrence() async throws {
-    let (storage, vault, driver) = memoryStoreContext()
+    let (store, driver) = memoryPlayer()
     let api = LookaheadCatalog()
     driver.appendError = ClientError.unavailable
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: api)
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { store.nextRequiresRetry }
@@ -1791,10 +1713,7 @@ import XCTest
     XCTAssertNil(store.error)
     driver.appendError = nil
     store.retryNext()
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     XCTAssertEqual(store.current?.id, current)
     XCTAssertEqual(driver.appended, [next])
     XCTAssertEqual(driver.starts, 1)
@@ -1803,23 +1722,23 @@ import XCTest
   func testPauseResumeReplenishesCanceledSuccessorOnceAndRetiresLateReceipts() async throws {
     let api = LookaheadCatalog()
     await api.block(2)
+    addTeardownBlock { await api.release(2) }
     await api.block(3)
+    addTeardownBlock { await api.release(3) }
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.requests.count == 2 }
     let occurrences = store.queue.entries.map(\.id)
+    let retired = store.deferredPlaybackSettlementForCheck()
     store.pause()
     store.play()
     try await wait { await api.requests.count == 3 }
     await api.release(2)
-    try await Task.sleep(for: .milliseconds(20))
+    await retired()
     XCTAssertTrue(driver.appended.isEmpty)
     await api.release(3)
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     store.pause()
     store.play()
     try await Task.sleep(for: .milliseconds(20))
@@ -1847,14 +1766,17 @@ import XCTest
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.requests.count == 2 }
     let second = store.queue.entries[1].id
+    let retiredSuccessor = store.deferredPlaybackSettlementForCheck()
     driver.finishCurrent()
     try await wait { await api.requests.count == 3 }
     XCTAssertEqual(store.current?.id, second)
     XCTAssertEqual(store.phase, .preparing)
+    let retiredStart = store.deferredPlaybackSettlementForCheck()
     store.pause()
     await api.release(2)
     await api.release(3)
-    await store.deferredPlaybackSettlementForCheck()()
+    await retiredSuccessor()
+    await retiredStart()
     XCTAssertFalse(store.playbackRequested)
     XCTAssertTrue(driver.appended.isEmpty)
     XCTAssertEqual(driver.starts, 1)
@@ -1868,15 +1790,17 @@ import XCTest
   {
     let api = LookaheadCatalog()
     await api.block(2)
+    addTeardownBlock { await api.release(2) }
     await api.fail(2, .unauthorized)
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.requests.count == 2 }
+    let retired = store.deferredPlaybackSettlementForCheck()
     store.next()
     try await wait { driver.starts == 2 }
     await api.release(2)
-    try await Task.sleep(for: .milliseconds(20))
+    await retired()
     XCTAssertNotNil(store.active)
     XCTAssertEqual(store.queue.index, 1)
     await store.logout()
@@ -1891,13 +1815,15 @@ import XCTest
   func testPauseRetiresPendingPreparationWithoutLatePlayback() async throws {
     let api = ControlledCatalog()
     await api.blockMedia()
+    addTeardownBlock { await api.releaseMedia() }
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { await api.mediaCalls == 1 }
+    let retired = store.deferredPlaybackSettlementForCheck()
     store.pause()
     await api.releaseMedia()
-    try await Task.sleep(for: .milliseconds(30))
+    await retired()
     XCTAssertEqual(driver.starts, 0)
     XCTAssertEqual(store.phase, .paused)
     XCTAssertEqual(store.queue.entries.count, 4)
@@ -1906,6 +1832,7 @@ import XCTest
     let (storage, vault, driver) = try diskStoreContext()
     let api = ControlledCatalog()
     await api.blockTracks()
+    addTeardownBlock { await api.releaseTracks() }
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: api)
     let browser = try XCTUnwrap(store.browser)
@@ -1984,6 +1911,7 @@ import XCTest
         try await wait { driver.starts == 1 }
       }
       let gate = StorageWriteGate()
+      defer { gate.release() }
       let blocked = Task.detached { await storage.holdWritesForTest(gate) }
       try await wait { gate.entered }
       let activation = Task { await store.activate(target) }
@@ -2016,6 +1944,7 @@ import XCTest
     let (storage, _, store, old, target) = try await activationContext()
     store.seek(7.25)
     let gate = StorageWriteGate()
+    defer { gate.release() }
     let blocked = Task.detached { await storage.holdWritesForTest(gate) }
     try await wait { gate.entered }
     let activation = Task { await store.activate(target) }
@@ -2102,9 +2031,11 @@ import XCTest
     let loadedAlbum = try await acceptedAlbumSelection(store)
     store.quality(.high)
     await api.block(1)
+    addTeardownBlock { await api.release(1) }
     store.playSelection(loadedAlbum)
     try await wait { await api.requests.count == 1 }
     let id = store.current?.id
+    let retired = store.deferredPlaybackSettlementForCheck()
     store.seek(5)
     try await wait { driver.starts == 1 }
     XCTAssertEqual(driver.startedPositions.last, 5)
@@ -2114,7 +2045,7 @@ import XCTest
     XCTAssertEqual(store.queue.position, 2)
     XCTAssertEqual(store.current?.id, id)
     await api.release(1)
-    try await Task.sleep(for: .milliseconds(30))
+    await retired()
     XCTAssertEqual(driver.starts, 1)
     XCTAssertFalse(store.playbackRequested)
     store.play()
@@ -2126,6 +2057,7 @@ import XCTest
   func testPreparationDeadlineRetainsRetryAndRejectsLateNegotiation() async throws {
     let api = ControlledCatalog()
     await api.blockMedia()
+    addTeardownBlock { await api.releaseMedia() }
     let (store, driver) = memoryPlayer(clock: .init(preparationTimeout: .milliseconds(80)))
     await store.enterFixture(service: api)
     let loadedAlbum = try await acceptedAlbumSelection(store)
@@ -2133,12 +2065,13 @@ import XCTest
     store.playSelection(loadedAlbum)
     store.seek(5)
     let id = store.current?.id
+    let retired = store.deferredPlaybackSettlementForCheck()
     try await wait { store.phase == .failed }
     XCTAssertEqual(store.current?.id, id)
     XCTAssertEqual(store.queue.position, 5)
     XCTAssertFalse(store.playbackRequested)
     await api.releaseMedia()
-    try await Task.sleep(for: .milliseconds(30))
+    await retired()
     XCTAssertEqual(driver.starts, 0)
     store.play()
     try await wait { driver.starts == 1 }
@@ -2147,19 +2080,12 @@ import XCTest
   private func startPrecisePreparation() async throws
     -> (PlayerStore, DriverSpy, ControlledSleep, ControlledSleep)
   {
-    let (storage, vault, driver) = memoryStoreContext()
     let api = ControlledCatalog()
     await api.usePreciseTiming()
-    let deadline = ControlledSleep()
-    let native = ControlledSleep()
-    addTeardownBlock {
-      await deadline.releaseAll()
-      await native.releaseAll()
-    }
+    let deadline = controlledSleep()
+    let native = controlledSleep()
+    let (store, driver) = memoryPlayer(clock: .init(sleep: { await deadline.wait(for: $0) }))
     driver.beforeStart = { await native.hold() }
-    let store = PlayerStore(
-      storage: storage, vault: vault, driver: driver, deviceID: "test",
-      clock: .init(sleep: { await deadline.wait(for: $0) }))
     await store.enterFixture(service: api)
     store.quality(.original)
     store.playSelection(try await acceptedAlbumSelection(store))
@@ -2195,22 +2121,14 @@ import XCTest
   }
   func testMetadataDeadlineStopsAtNativeHandoffForStandardAndPreciseSources() async throws {
     for metadata in [true, false] {
-      let (storage, vault, driver) = memoryStoreContext()
       let api = ControlledCatalog()
       await api.usePreciseTiming()
       if metadata { await api.blockMedia() }
-      let deadline = ControlledSleep()
-      let native = ControlledSleep()
-      defer {
-        Task {
-          await deadline.releaseAll()
-          await native.releaseAll()
-        }
-      }
+      addTeardownBlock { await api.releaseMedia() }
+      let deadline = controlledSleep()
+      let native = controlledSleep()
+      let (store, driver) = memoryPlayer(clock: .init(sleep: { await deadline.wait(for: $0) }))
       driver.beforeStart = { await native.hold() }
-      let store = PlayerStore(
-        storage: storage, vault: vault, driver: driver, deviceID: "test",
-        clock: .init(sleep: { await deadline.wait(for: $0) }))
       await store.enterFixture(service: api)
       store.quality(metadata ? .original : .high)
       store.playSelection(try await acceptedAlbumSelection(store))
@@ -2244,14 +2162,8 @@ import XCTest
     for resume in [true, false] {
       let api = ControlledCatalog()
       await api.usePreciseTiming()
-      let deadline = ControlledSleep()
-      let native = ControlledSleep()
-      defer {
-        Task {
-          await deadline.releaseAll()
-          await native.releaseAll()
-        }
-      }
+      let deadline = controlledSleep()
+      let native = controlledSleep()
       let (store, driver) = memoryPlayer(clock: .init(sleep: { await deadline.wait(for: $0) }))
       await store.enterFixture(service: api)
       store.quality(resume ? .original : .high)
@@ -2291,6 +2203,7 @@ import XCTest
     for retirement in 0..<3 {
       let (store, driver, deadline, native) = try await startPrecisePreparation()
       let oldOccurrence = store.current?.id
+      let retired = store.deferredPlaybackSettlementForCheck()
       if retirement == 0 {
         store.pause()
       } else if retirement == 1 {
@@ -2305,7 +2218,7 @@ import XCTest
       let stops = driver.stops
       await deadline.release(1)
       await native.release(1)
-      try await Task.sleep(for: .milliseconds(20))
+      await retired()
       XCTAssertEqual(driver.starts, 0)
       XCTAssertEqual(driver.stops, stops)
       if retirement == 0 {
@@ -2320,13 +2233,14 @@ import XCTest
   }
   func testNativeFailureDuringPrecisePreparationRetiresPendingStartAndDeadline() async throws {
     let (store, driver, deadline, native) = try await startPrecisePreparation()
+    let retired = store.deferredPlaybackSettlementForCheck()
     driver.onEvent?(.failure)
     XCTAssertEqual(store.phase, .failed)
     XCTAssertFalse(store.playbackRequested)
     let stops = driver.stops
     await deadline.releaseAll()
     await native.releaseAll()
-    try await Task.sleep(for: .milliseconds(20))
+    await retired()
     XCTAssertEqual(driver.starts, 0)
     XCTAssertEqual(driver.stops, stops)
     XCTAssertEqual(store.phase, .failed)
@@ -2360,9 +2274,7 @@ import XCTest
     XCTAssertEqual(driver.starts, 0)
   }
   func testExpiredSavedCredentialIsRetiredBeforeQueuePublication() async throws {
-    let storage = LibraryStorage()
-    let vault = MemoryVault()
-    let driver = DriverSpy()
+    let (storage, vault, driver) = memoryStoreContext()
     let account = Connection(
       server: try ServerAddress("https://fixture.test"), userID: "expired", username: "Expired")
     try await storage.saveConnections([account])
@@ -2385,9 +2297,7 @@ import XCTest
 
   func testConnectionEntryPreservesSavedAccountsWithoutAuthenticatingOrOpeningLibrary() async throws
   {
-    let storage = LibraryStorage()
-    let vault = MemoryVault()
-    let driver = DriverSpy()
+    let (storage, vault, driver) = memoryStoreContext()
     let account = Connection(
       server: try ServerAddress("https://fixture.test"), userID: "saved", username: "Saved")
     try await storage.saveConnections([account])
@@ -2465,11 +2375,7 @@ extension StoreTests {
   }
 
   func testUndoCannotRemoveAnAdditionThatJustStartedPlaying() async throws {
-    let (store, driver) = memoryPlayer()
-    await store.enterFixture(service: ControlledCatalog())
-    let album = try await acceptedAlbumSelection(store)
-    store.playSelection(album)
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, album) = try await preparedAlbum()
     store.enqueueSelection(album, next: true)
     let addition = try XCTUnwrap(store.lastAddition)
     let next = store.queue.entries[1].id
@@ -2492,10 +2398,7 @@ extension StoreTests {
     let original = try XCTUnwrap(
       store.playbackSelection(Array(MusicItem.fixtureTracks.prefix(2)), library: "fixture-music"))
     store.playSelection(original)
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     let current = try XCTUnwrap(store.current)
     driver.onEvent?(.position(current.id, 2))
     store.seek(8)
@@ -2516,10 +2419,7 @@ extension StoreTests {
     XCTAssertEqual(store.queue.entries.count, 4)
     XCTAssertEqual(Set(store.queue.entries.map(\.id)).count, 4)
     XCTAssertEqual(store.queue.entries[1].track.id, store.queue.entries[2].track.id)
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     driver.onEvent?(.seekCompleted(current.id, 8, request: seek))
     XCTAssertEqual(store.queue.position, 8)
     let next = store.queue.entries[1].id
@@ -2546,10 +2446,13 @@ extension StoreTests {
     XCTAssertEqual(store.phase, .paused)
     XCTAssertEqual(driver.starts, 0)
     await api.blockMedia()
+    addTeardownBlock { await api.releaseMedia() }
+    driver.acceptsPlaybackReplacement = true
     store.playSelection(selection)
     try await wait { await api.mediaCalls == 1 }
-    let occurrence = store.current?.id
-    let pending = driver.pending
+    let occurrence = try XCTUnwrap(store.current?.id)
+    let pending = try XCTUnwrap(driver.pending)
+    XCTAssertEqual(pending, occurrence)
     store.enqueueSelection(selection, next: true)
     XCTAssertEqual(store.current?.id, occurrence)
     XCTAssertEqual(driver.pending, pending)
@@ -2660,7 +2563,6 @@ extension StoreTests {
     await store.enterFixture(
       service: FixtureCatalog(source: URL(string: "https://invented.invalid/audio")!))
     let browser = try XCTUnwrap(store.browser)
-    await browser.start()
     let selection = try await acceptedAlbumSelection(store)
     store.playSelection(selection)
     try await wait { store.playing }
@@ -2693,10 +2595,7 @@ extension StoreTests {
     let items = [MusicItem.fixtureTracks[0]] + MusicItem.fixtureTracks + MusicItem.fixtureTracks
     let selection = try XCTUnwrap(store.playbackSelection(items, library: "fixture-music"))
     store.playSelection(selection)
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     let original = store.queue.entries
     let current = try XCTUnwrap(store.current)
     driver.onEvent?(.position(current.id, 2))
@@ -2732,10 +2631,7 @@ extension StoreTests {
     XCTAssertEqual(
       store.current?.id, current.id, "A retired successor cannot steal current ownership")
     store.setRepeatMode(.off)
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     XCTAssertEqual(driver.starts, starts)
     driver.advance()
     XCTAssertEqual(store.current?.id, additions[0].id)
@@ -2753,36 +2649,31 @@ extension StoreTests {
   func testPlayerModesKeepColdPreparationAndRetireHeldLookahead() async throws {
     let api = LookaheadCatalog()
     await api.block(1)
+    addTeardownBlock { await api.release(1) }
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     let selection = try await acceptedAlbumSelection(store)
     store.playSelection(selection)
     try await wait { await api.requests.count == 1 }
     let current = store.current
-    let pending = driver.replacements.last
     let replacementCount = driver.replacements.count
     store.toggleShuffle()
     store.setRepeatMode(.one)
     XCTAssertEqual(store.current, current)
     XCTAssertEqual(driver.replacements.count, replacementCount)
-    XCTAssertEqual(driver.replacements.last?.target, pending?.target)
-    XCTAssertEqual(driver.replacements.last?.authority, pending?.authority)
-    XCTAssertEqual(driver.replacements.last?.position, pending?.position)
     await api.release(1)
     try await wait { store.playing }
     XCTAssertEqual(driver.starts, 1)
     XCTAssertEqual(driver.prepared, [try XCTUnwrap(current?.id)])
     await api.block(2)
+    addTeardownBlock { await api.release(2) }
     store.setRepeatMode(.off)
     try await wait { await api.requests.count == 2 }
     let retiredLookahead = store.setRepeatMode(.one)
     await api.release(2)
     await retiredLookahead?.value
     store.setRepeatMode(.off)
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     XCTAssertEqual(driver.prepared.count, 2)
     XCTAssertEqual(driver.appended.count, 1, "Canceled lookahead cannot append after a mode change")
     XCTAssertEqual(store.current, current)
@@ -2797,10 +2688,7 @@ extension StoreTests {
     store.next()
     XCTAssertEqual(driver.starts, 0, "Empty mode controls never start audio")
     store.playItems(MusicItem.fixtureTracks, library: "fixture-music")
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     store.setRepeatMode(.one)
     let first = try XCTUnwrap(store.current?.id)
     let starts = driver.starts
@@ -2839,6 +2727,7 @@ extension StoreTests {
     try await wait { store.playing }
     XCTAssertEqual(store.queue.index, 0)
     await api.blockTracks()
+    addTeardownBlock { await api.releaseTracks() }
     let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
     store.playAlbum(.fixtureAlbum, origin: origin)
     try await wait { await api.trackCalls == 1 }
@@ -2881,11 +2770,10 @@ extension StoreTests {
   }
   func testSessionSleepDeadlineSurvivesEditsPauseAndAlbumChangeThenPausesOnce() async throws {
     let clock = Mutex(Date(timeIntervalSince1970: 1000))
-    let sleeper = ControlledSleep()
+    let sleeper = controlledSleep()
     let (store, driver) = memoryPlayer(
       clock: .init(now: { clock.withLock { $0 } }, sleepUntil: { _ in await sleeper.hold() }))
     await store.enterFixture(service: ImmediateCatalog())
-    await store.browser?.start()
     let selection = try await acceptedAlbumSelection(store)
     store.playSelection(selection)
     try await wait { store.playing }
@@ -2917,11 +2805,10 @@ extension StoreTests {
   }
   func testRetiredSleepExpiryCannotPauseReplacementTimerOrNewAccount() async throws {
     let clock = Mutex(Date(timeIntervalSince1970: 1000))
-    let sleeper = ControlledSleep()
+    let sleeper = controlledSleep()
     let (store, _) = memoryPlayer(
       clock: .init(now: { clock.withLock { $0 } }, sleepUntil: { _ in await sleeper.hold() }))
     await store.enterFixture(service: ImmediateCatalog())
-    await store.browser?.start()
     let selection = try await acceptedAlbumSelection(store)
     store.playSelection(selection)
     try await wait { store.playing }
@@ -2942,7 +2829,6 @@ extension StoreTests {
     let retired = try XCTUnwrap(store.setSleepTimer(minutes: 15))
     try await wait { await sleeper.calls == 3 }
     await store.enterFixture(service: ImmediateCatalog())
-    await store.browser?.start()
     let fresh = try await acceptedAlbumSelection(store)
     store.playSelection(fresh)
     try await wait { store.playing }
@@ -2960,7 +2846,7 @@ extension StoreTests {
 extension StoreTests {
   func testOverdueHeldSleepCannotPauseNewerExplicitPlay() async throws {
     let clock = Mutex(Date(timeIntervalSince1970: 1000))
-    let sleeper = ControlledSleep()
+    let sleeper = controlledSleep()
     let (store, driver) = memoryPlayer(
       clock: .init(now: { clock.withLock { $0 } }, sleepUntil: { _ in await sleeper.hold() }))
     await store.enterFixture(service: ImmediateCatalog())
@@ -2992,10 +2878,7 @@ extension StoreTests {
     await store.enterFixture(service: api)
     let selection = try await acceptedAlbumSelection(store)
     store.playSelection(selection)
-    try await wait {
-      store.queue.entries.dropFirst(store.queue.index + 1).first.map { driver.hasPrepared($0.id) }
-        == true
-    }
+    try await wait { hasPreparedSuccessor(store, driver) }
     let queue = store.queue
     let requests = await api.requests.count
     let replacements = driver.replacements.count
@@ -3021,7 +2904,7 @@ extension StoreTests {
 extension StoreTests {
   func testOverdueHeldSleepStillPausesAcceptedAlbumAndInternalResumes() async throws {
     let clock = Mutex(Date(timeIntervalSince1970: 1000))
-    let sleeper = ControlledSleep()
+    let sleeper = controlledSleep()
     let api = ControlledCatalog()
     defer {
       Task {

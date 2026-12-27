@@ -45,11 +45,7 @@ struct ArtworkFolder {
       _ = unlink(victim)
       try Task.checkCancellation()
     }
-    #if os(iOS)
-      try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    #else
-      try data.write(to: url, options: .atomic)
-    #endif
+    try writeProtected(data, to: url)
     if previousSize != nil { _ = unlink(name) }
     record(name, size: data.count)
   }

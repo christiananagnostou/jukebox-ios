@@ -68,9 +68,7 @@ struct QueueHistoryList: View {
             store.remove(Set(offsets.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }))
           }
           .onMove(perform: !search.text.isEmpty || store.hasRemainingQueue ? nil : { offsets, destination in
-            guard search.text.isEmpty, contents.id == store.queueContents.id,
-              let from = offsets.first
-            else { return }
+            guard contents.id == store.queueContents.id, let from = offsets.first else { return }
             store.move(from: from, to: destination)
           })
         } else {
@@ -218,6 +216,7 @@ private struct QueueSong: View {
     }
     .buttonStyle(MusicButtonStyle(radius: AppRadius.panel))
     .accessibilityValue(current ? store.phase.accessibilityDescription : "Queued")
+    .accessibilityIdentifier("queue-song-" + entry.track.id)
     .contextMenu {
       if let origin = store.playbackOrigin(library: entry.libraryID) {
         DownloadAction(store: store, song: entry.track, origin: origin) {

@@ -2,12 +2,8 @@ import SwiftUI
 
 #if DEBUG
   #Preview("Home — pull beyond paged Favorites and short playlists") {
-    @Previewable @State var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
-    @Previewable @State var fixture = FixtureCatalog(
-      source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-      singleLibrary: true)
+    @Previewable @State var store = PlayerStore.preview()
+    @Previewable @State var fixture = FixtureCatalog.preview(singleLibrary: true)
     AppRoot(store: store, fixture: fixture).task {
       for index in 0..<16 {
         await fixture.favorites.set(CatalogFixtures.album(index).id, true)
@@ -42,10 +38,7 @@ struct DashboardView: View {
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         HomeShelfStack {
-          if let message = browser.libraryError {
-            RetryNotice(message: message) { Task { await browser.loadLibraries() } }
-              .pagePadding()
-          } else if browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary {
+          if browser.libraryError != nil || (browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary) {
             LibraryStatus(browser: browser).pagePadding()
           }
           if store.queueRestoreFailed && store.current == nil {
@@ -94,6 +87,10 @@ struct DashboardView: View {
       }
       .modifier(HomeScrollRestoration(positions: positions, section: nil, isCurrent: current))
       .accessibilityIdentifier("home-scroll")
+      #if DEBUG
+        .accessibilityValue(
+          "Revision \(feed.loaded?.refresh ?? 0)", isEnabled: store.isFixture && feed.loaded != nil)
+      #endif
       .refreshable {
         guard current() else { return }
         positions.permitsColdReveal = false

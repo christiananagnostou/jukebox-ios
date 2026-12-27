@@ -112,6 +112,7 @@ extension StoreTests {
   private func restoredStore(_ state: QueueState, catalog: RestoringCatalog) async throws
     -> (PlayerStore, DriverSpy, LibraryStorage, Connection)
   {
+    addTeardownBlock { await catalog.release() }
     let storage = LibraryStorage()
     let connection = Connection(
       server: try ServerAddress("https://invented.invalid"), userID: "one", username: "One")
@@ -218,6 +219,7 @@ extension StoreTests {
       let catalog = RestoringCatalog(saved.entries, block: true)
       let (store, _, storage, account) = try await restoredStore(saved, catalog: catalog)
       try await wait { await catalog.isWaiting }
+      let validation = try XCTUnwrap(store.queueRestorationForCheck)
       if switchAccount {
         let other = Connection(server: account.server, userID: "two", username: "Two")
         await store.activate(other)
@@ -231,7 +233,7 @@ extension StoreTests {
       }
       XCTAssertFalse(store.hasRemainingQueue)
       await catalog.release()
-      await Task.yield()
+      await validation.value
       XCTAssertEqual(
         store.queue.entries.map(\.track.id), switchAccount ? [] : [saved.entries[0].track.id])
     }

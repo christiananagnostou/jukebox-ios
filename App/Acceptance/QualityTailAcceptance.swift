@@ -81,6 +81,7 @@
       try await wait("fresh-high-start", id: nil) { store.playing && store.queue.position > 0.5 }
       let direct = store.current?.id
       results.append(snapshot("fresh-high-start", id: direct))
+      let pairStart = ProcessInfo.processInfo.systemUptime
       store.next()
       let second = store.current?.id
       try await wait("high-next-start", id: second) { store.playing && store.queue.position > 0.3 }
@@ -88,6 +89,7 @@
       try await wait("high-previous-start", id: direct) {
         store.playing && store.current?.id == direct && store.queue.position > 0.3
       }
+      settleSeconds["high-next-previous"] = ProcessInfo.processInfo.systemUptime - pairStart
       results.append(snapshot("high-next-previous", id: direct))
       store.seek(76)
       try await wait("high-forward-seek", id: direct) {
@@ -193,16 +195,16 @@
         let token = try await vault.read(account: account.id)
       else { throw CheckFailure(step: "local-tail-fixture-login") }
       let api = try JellyfinClient(connection: account, token: token, deviceID: "invented-tail")
+      let isCurrent: @MainActor @Sendable () -> Bool = {
+        store.active?.id == account.id
+          && store.playbackOrigin(library: selection.origin.library) == selection.origin
+      }
       var results: [[String: Any]] = []
       for quality in [StreamQuality.high, .compact] {
         let source = try await api.media(
           library: selection.origin.library, trackID: selection.items[0].id, quality: quality,
-          isCurrent: {
-            store.active?.id == account.id
-              && store.playbackOrigin(library: selection.origin.library) == selection.origin
-          }
-        ).starting(
-          at: 7.25)
+          isCurrent: isCurrent
+        ).starting(at: 7.25)
         let response = try await LiveHTTP().send(source.upstreamRequest)
         guard response.status == 200, response.data.count < 500_000 else {
           throw CheckFailure(step: "local-tail-bounded-response")
@@ -216,10 +218,7 @@
         let second = QueueEntry(selection.items[1])
         let next = try await api.media(
           library: selection.origin.library, trackID: selection.items[1].id, quality: quality,
-          isCurrent: {
-            store.active?.id == account.id
-              && store.playbackOrigin(library: selection.origin.library) == selection.origin
-          })
+          isCurrent: isCurrent)
         let started = ProcessInfo.processInfo.systemUptime
         let start = Task {
           try await native.start(
@@ -254,12 +253,12 @@
         native.stop()
         start.cancel()
         _ = try? await start.value
-        try? FileManager.default.removeItem(at: path)
       }
       return results
     }
     static func tailLifetime(native: NativePlayer, address: URL) async throws -> [String: Any] {
       var result: [String: Any] = [:]
+      defer { native.stop() }
       let disk = try NativePlayer.tailStorageCheck()
       guard
         disk.filter({ !["protected", "protection_attribute_present"].contains($0.key) }).values
@@ -275,20 +274,12 @@
           url: address.appendingPathComponent(path), quality: .high,
           serverTimeSeek: true, timeOrigin: 3, maximumTimeOrigin: 3, serverDuration: 8)
       }
-      func wait(_ name: String, _ condition: () -> Bool) async throws {
-        let end = ContinuousClock.now.advanced(by: .seconds(6))
-        while ContinuousClock.now < end {
-          if condition() { return }
-          try await Task.sleep(for: .milliseconds(25))
-        }
-        throw CheckFailure(step: name)
-      }
       let first = QueueEntry(MusicItem.fixtureTracks[0])
       let next = QueueEntry(MusicItem.fixtureTracks[1])
       try await native.start(
         [PreparedEntry(entry: first, source: source("tone.mp3"))], position: 7.25)
-      try await wait(
-        "tail-published", { !native.queueReadout.preparing && native.tailFileCount == 1 })
+      try await waitForFixture(
+        "tail-published", seconds: 6, interval: .milliseconds(25), { !native.queueReadout.preparing && native.tailFileCount == 1 })
       native.pause()
       guard native.tailFileCount == 1 else {
         throw CheckFailure(step: "paused-file-retired-too-early")
@@ -303,27 +294,53 @@
             entry: next,
             source: MediaSource(url: address.appendingPathComponent("tone.mp3"), quality: .high)),
         ], position: 7.25)
-      try await wait(
-        "natural-tail-retirement",
+      try await waitForFixture(
+        "natural-tail-retirement", seconds: 6, interval: .milliseconds(25),
         { native.queueReadout.occurrence == next.id && native.tailFileCount == 0 })
       native.stop()
       result["natural_handoff_cleanup"] = true
-      for path in ["large", "redirect"] {
-        var rejected = false
-        do {
-          try await native.start(
-            [PreparedEntry(entry: first, source: source(path))], position: 7.25)
-        } catch { rejected = true }
-        guard rejected, native.tailFileCount == 0 else {
-          throw CheckFailure(step: "tail-limit-or-redirect")
-        }
+      do {
+        try await native.start(
+          [PreparedEntry(entry: first, source: source("large"))], position: 7.25)
+        throw CheckFailure(step: "oversize-tail-accepted")
+      } catch let failure as ConnectionStepError
+        where failure.step == .playbackAudio && failure.diagnosticDomain == .url
+          && failure.code == URLError.Code.dataLengthExceedsMaximum.rawValue
+      {
+        guard native.tailFileCount == 0 else { throw CheckFailure(step: "oversize-tail-leak") }
       }
+      var redirectStatus = 0
+      native.inspectTailReplyForCheck = { redirectStatus = $0.status }
+      defer { native.inspectTailReplyForCheck = nil }
+      do {
+        try await native.start(
+          [PreparedEntry(entry: first, source: source("redirect"))], position: 7.25)
+        throw CheckFailure(step: "redirect-tail-accepted")
+      } catch let failure as ConnectionStepError
+        where failure.step == .playbackAudio && failure.category == .client
+          && failure.reason == ClientError.unavailable.errorDescription
+      {
+        guard [301, 302, 303, 307, 308].contains(redirectStatus), native.tailFileCount == 0
+        else { throw CheckFailure(step: "tail-redirect") }
+      }
+      result["redirect_status"] = redirectStatus
       result["byte_limit_and_redirect_rejected_without_files"] = true
+      let gate = AsyncStream<Void>.makeStream()
+      var admitted = false
+      native.inspectTailReplyForCheck = { reply in
+        guard reply.status == 200, !reply.data.isEmpty, reply.data.count <= 500_000 else { return }
+        admitted = true
+        for await _ in gate.stream { break }
+      }
       let old = Task {
         try await native.start(
-          [PreparedEntry(entry: first, source: source("delayed"))], position: 7.25)
+          [PreparedEntry(entry: first, source: source("tone.mp3"))], position: 7.25)
       }
-      try await Task.sleep(for: .milliseconds(200))
+      defer {
+        gate.continuation.finish()
+        old.cancel()
+      }
+      try await waitForFixture("tail-reply-not-held", seconds: 6, interval: .milliseconds(25)) { admitted }
       native.pause()
       try await native.start(
         [
@@ -331,20 +348,31 @@
             entry: next,
             source: MediaSource(url: address.appendingPathComponent("tone.mp3"), quality: .high))
         ], position: 0)
-      _ = try await LiveHTTP().send(URLRequest(url: address.appendingPathComponent("release")))
-      _ = try? await old.value
+      guard case .enqueued = gate.continuation.yield(()) else {
+        throw CheckFailure(step: "tail-reply-not-released")
+      }
+      do {
+        try await old.value
+        throw CheckFailure(step: "late-tail-accepted")
+      } catch is CancellationError {
+        try Task.checkCancellation()
+      }
       guard native.queueReadout.occurrence == next.id, native.tailFileCount == 0 else {
         throw CheckFailure(step: "late-tail-replaced-new-source")
       }
       native.stop()
+      result["held_reply_boundary"] = "native-after-loopback-response"
       result["canceled_late_reply_cannot_replace_or_retain_file"] = true
-      var timeout = false
+      let start = ContinuousClock.now
       do {
         _ = try await LiveHTTP(maximumBytes: 500_000, resourceTimeout: 0.5).send(
           URLRequest(url: address.appendingPathComponent("slow")))
-      } catch { timeout = true }
-      guard timeout else { throw CheckFailure(step: "tail-timeout-not-enforced") }
-      result["transport_resource_deadline"] = true
+        throw CheckFailure(step: "tail-timeout-not-enforced")
+      } catch let failure as URLError where failure.code == .timedOut {
+        let elapsed = start.duration(to: .now)
+        guard elapsed < .seconds(3) else { throw CheckFailure(step: "late-transport-timeout") }
+        result["transport_timed_out"] = true
+      }
       return result
     }
   }

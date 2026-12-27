@@ -51,6 +51,10 @@ enum TransportControlLaunch {
           || options == ["--long-album", "--appearance-dark"]
           || options == ["--large-text", "--appearance-dark"]
           || options == ["--single-library", "--appearance-dark"]
+          || options == ["--catalog-error"]
+          || options == ["--hold-album"]
+          || options == ["--hold-song"]
+          || options == ["--retry-song-page"]
           || options == ["--hold-library"]
           || options == ["--hold-library", "--large-text", "--appearance-dark"]
           || options == ["--hold-home"]
@@ -64,6 +68,7 @@ enum TransportControlLaunch {
           || options == ["--download-library"]
           || options == ["--download-library", "--disconnected"]
           || options == ["--quick-connect-fixture"]
+          || options == ["--quick-connect-fixture", "--large-text", "--appearance-dark"]
           || options == ["--quick-connect-fixture", "--codes-disabled"]
           || options.subtracting(["--offline-first-reconnect"])
             == ["--quick-connect-fixture", "--example-saved-connections"]
@@ -104,6 +109,12 @@ enum TransportControlLaunch {
     }
   }
   enum TransportControlFiles {
+    private static func requireDirectory(_ directory: URL) throws {
+      let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+      guard values.isDirectory == true, values.isSymbolicLink != true else {
+        throw ClientError.invalidResponse
+      }
+    }
     static func tailDirectory(in caches: URL, runID: UUID) -> URL {
       caches.appendingPathComponent("JukeboxTransportTails", isDirectory: true)
         .appendingPathComponent(runID.uuidString, isDirectory: true)
@@ -114,10 +125,7 @@ enum TransportControlLaunch {
         if !FileManager.default.fileExists(atPath: directory.path) {
           try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         }
-        let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink != true else {
-          throw ClientError.invalidResponse
-        }
+        try requireDirectory(directory)
       }
       return try validatedTails(in: caches, runID: runID)
     }
@@ -129,10 +137,7 @@ enum TransportControlLaunch {
     private static func validatedTails(in caches: URL, runID: UUID) throws -> URL {
       let folder = tailDirectory(in: caches, runID: runID)
       for directory in [folder.deletingLastPathComponent(), folder] {
-        let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink != true else {
-          throw ClientError.invalidResponse
-        }
+        try requireDirectory(directory)
       }
       let files = try FileManager.default.contentsOfDirectory(
         at: folder,
@@ -167,10 +172,7 @@ enum TransportControlLaunch {
     private static func validated(in documents: URL, runID: UUID) throws -> URL {
       let folder = directory(in: documents, runID: runID)
       for path in [documents.appendingPathComponent("JukeboxTransport"), folder] {
-        let values = try path.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink != true else {
-          throw ClientError.invalidResponse
-        }
+        try requireDirectory(path)
       }
       return folder
     }
@@ -237,7 +239,7 @@ enum TransportControlLaunch {
       let httpResponseObserved: Bool
       var diagnosticFacts: DiagnosticFacts {
         .init(
-          stage, error != 0 || http >= 400 ? .failed : .succeeded,
+          stage, !httpResponseObserved || error != 0 || http >= 400 ? .failed : .succeeded,
           http: httpResponseObserved ? http : nil,
           code: error == 0 ? nil : DiagnosticCode(domain: .url, value: error), bytes: bytes)
       }

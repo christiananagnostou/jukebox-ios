@@ -189,9 +189,9 @@ struct PlaylistEditorView: View {
           Section {
             Text("This playlist is read-only. You can edit a private copy in your account.")
             NavigationLink {
-              PlaylistCreateForm(
-                browser: model.browser, scope: model.scope, copying: model.playlist, created: copied
-              )
+              PlaylistCreateForm(browser: model.browser, scope: model.scope, copying: model.playlist) {
+                copied($0.id)
+              }
             } label: {
               Label("Make an editable copy", systemImage: "plus.square.on.square")
             }.accessibilityIdentifier("playlist-readonly-copy")
@@ -335,11 +335,11 @@ private struct PlaylistSongSearch: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var query = ""
   @State private var songs: [MusicItem] = []
-  @State private var offset = 0
-  @State private var hasMore = false
+  @State private var nextOffset: Int?
   @State private var error: String?
-  @State private var loading = false
+  @State private var request: UUID?
   @State private var added: [String: Int] = [:]
+  private var loading: Bool { request != nil }
   var body: some View {
     List {
       if let message = error ?? model.error { Text(message).foregroundStyle(.secondary) }
@@ -369,42 +369,51 @@ private struct PlaylistSongSearch: View {
         Text("No matching songs").foregroundStyle(.secondary)
       }
       if loading { MusicLoadingRows(label: "Loading songs") }
-      if hasMore && !loading { Button("More songs") { offset += 40 } }
+      if let nextOffset, !loading {
+        Button(error == nil ? "More songs" : "Retry") {
+          Task {
+            guard !loading, self.nextOffset == nextOffset else { return }
+            await load(at: nextOffset)
+          }
+        }
+      }
     }.navigationTitle("Add songs").searchable(text: $query, prompt: "Search this library")
       .task(id: query) {
-        offset = 0
+        nextOffset = 0
         songs = []
-        hasMore = false
+        error = nil
         await load(at: 0)
       }
-      .onChange(of: offset) { _, value in if value > 0 { Task { await load(at: value) } } }
   }
   private func load(at start: Int) async {
+    guard !Task.isCancelled else { return }
     let requested = query
-    loading = true
+    let token = UUID()
+    request = token
+    defer { if request == token { request = nil } }
     do {
       if !requested.isEmpty && start == 0 { try await Task.sleep(for: .milliseconds(220)) }
       let page = try await model.browser.playlistSongSearch(
         requested, offset: start, scope: model.scope)
-      guard !Task.isCancelled, query == requested, offset == start else { return }
+      guard !Task.isCancelled, query == requested, request == token else { return }
       if start == 0 { songs = page.items } else { songs += page.items }
-      hasMore = page.rawCount == 40
+      nextOffset = page.rawCount == CatalogQuery.batchSize ? start + page.rawCount : nil
       error = nil
     } catch {
-      guard !Task.isCancelled, query == requested, offset == start else { return }
+      guard !Task.isCancelled, query == requested, request == token else { return }
       self.error = "Couldn’t load songs."
     }
-    loading = false
   }
 }
 
 private struct PlaylistAccessView: View {
   let model: PlaylistEditorModel
   @State private var sharing: PlaylistSharing?
+  @State private var loading = false
   @State private var error: String?
   var body: some View {
     Form {
-      if let sharing {
+      if let sharing, model.state?.canShare == true {
         Section {
           Toggle(
             "Public playlist",
@@ -437,16 +446,32 @@ private struct PlaylistAccessView: View {
       } else if error == nil {
         LoadingText(label: "Loading sharing")
       }
-      if let message = error ?? model.error {
-        RetryNotice(message: message) { Task { await load() } }
+      if let error {
+        RetryNotice(message: error) { Task { await load() } }
       }
-    }.navigationTitle("Sharing").disabled(model.busy).task { await load() }
+    }.navigationTitle("Sharing").disabled(model.busy || loading).task { await load() }
   }
   private func change(_ change: PlaylistMutation) {
-    Task { if await model.save(change) { await load() } }
+    Task { await load(changing: change) }
   }
-  private func load() async {
+  private func load(changing change: PlaylistMutation? = nil) async {
+    guard !loading, !model.busy else { return }
+    loading = true
+    defer { loading = false }
+    if model.state?.canShare != true {
+      await model.load()
+      guard model.state?.canShare == true else {
+        error = model.error ?? playlistMessage(PlaylistEditError.readOnly)
+        sharing = nil
+        return
+      }
+    }
     do {
+      if let change, let state = model.state {
+        model.busy = true
+        defer { model.busy = false }
+        _ = try await model.browser.changePlaylist(change, state: state, scope: model.scope)
+      }
       sharing = try await model.browser.playlistSharing(model.playlist, scope: model.scope)
       error = nil
     } catch {

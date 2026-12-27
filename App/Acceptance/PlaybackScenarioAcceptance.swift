@@ -201,6 +201,21 @@
         cases.append(result)
         await store.logout()
       }
+      let entries = ReadinessCatalog(root: root).items.map { QueueEntry($0) }
+      let local = MediaSource(
+        url: root.appendingPathComponent("0.mp3"), quality: .original, preferPreciseTiming: true)
+      let online = MediaSource(
+        url: address.appendingPathComponent("range/1.mp3"), quality: .original,
+        preciseSeekingRequired: true, authorization: "Invented")
+      defer { native.stop() }
+      try await native.start([PreparedEntry(entry: entries[0], source: local)], position: 0)
+      try await native.append(PreparedEntry(entry: entries[1], source: online)) {
+        native.hasPrepared(entries[0].id)
+      }
+      try await waitForFixture("local-to-bridged-original-playback", seconds: 12) {
+        guard let evidence = native.playbackSnapshot(for: entries[1].id) else { return false }
+        return (evidence.nativeClock ?? 0) > 0.1 && evidence.transfers.contains { $0.delivered > 0 }
+      }
       return cases
     }
     private struct RecoveryCatalog: PlaybackFixtureCatalog {
@@ -232,8 +247,22 @@
         recoverySnapshot["wait_phase"] = store.phase.rawValue
         throw CheckFailure(step: step)
       }
+      func retrySnapshot(stalled: Double, minimum: Double, occurrence: UUID?) -> [String: Any] {
+        let observed = native.queueReadout
+        return [
+          "stalled": stalled, "minimum_retry_model": minimum.isFinite ? minimum : -1,
+          "final_model": store.queue.position,
+          "native_clock": observed.seconds.isFinite ? observed.seconds : -1,
+          "native_duration": observed.duration.isFinite ? observed.duration : -1,
+          "same_occurrence": store.current?.id == occurrence,
+          "phase": store.phase.rawValue,
+        ]
+      }
       recoverySnapshot = [:]
       await store.enterFixture(service: RecoveryCatalog(base: address))
+      let empty = retrySnapshot(stalled: 0, minimum: .infinity, occurrence: nil)
+      guard empty["native_clock"] as? Double == -1, JSONSerialization.isValidJSONObject(empty)
+      else { throw CheckFailure(step: "missing-item-retry-report") }
       guard store.isFixture else { throw CheckFailure(step: "recovery-fixture-admission") }
       try native.requireIntegrationTailStorage()
       let selection = try await fixtureAlbumSelection(store: store)
@@ -268,21 +297,14 @@
         abs(store.queue.position - stalled) < 0.05
       else { throw CheckFailure(step: "reconnection-autoplay-or-clock-jump") }
       store.play()
-      var minimum = Double.infinity
+      var minimum = store.queue.position
       let retryStart = ProcessInfo.processInfo.systemUptime
       while ProcessInfo.processInfo.systemUptime - retryStart < 8 {
         minimum = min(minimum, store.queue.position)
         if store.playing && store.queue.position > stalled + 0.25 { break }
         try await Task.sleep(for: .milliseconds(20))
       }
-      let observed = native.queueReadout
-      recoverySnapshot = [
-        "stalled": stalled, "minimum_retry_model": minimum,
-        "final_model": store.queue.position, "native_clock": observed.seconds,
-        "native_duration": observed.duration.isFinite ? observed.duration : -1,
-        "same_occurrence": store.current?.id == occurrence,
-        "phase": store.phase.rawValue,
-      ]
+      recoverySnapshot = retrySnapshot(stalled: stalled, minimum: minimum, occurrence: occurrence)
       guard minimum >= stalled - 0.05, store.queue.position > stalled + 0.25,
         store.current?.id == occurrence
       else { throw CheckFailure(step: "retry-position-or-occurrence-changed") }

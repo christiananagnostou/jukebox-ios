@@ -139,7 +139,7 @@ struct PhotoImportSheet: View {
               Label(summary.title, systemImage: summary.symbol)
                 .accessibilityIdentifier("photo-finished")
               if summary.duplicates > 0 { Text("\(summary.duplicates) already in this folder") }
-              if summary.failed > 0 { Text("\(summary.failed) still to add") }
+              if !selected.isEmpty { Text("\(selected.count) still to add") }
               if summary.copied > 0 {
                 Text(space.service is FixtureCatalog ? "Demo complete. Nothing was saved."
                   : "Refresh Photos after Jellyfin scans the folder.")

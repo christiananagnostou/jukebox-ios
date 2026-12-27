@@ -52,7 +52,6 @@ struct ArtistHero: View {
 private struct ArtistPortrait: View {
   struct Request: Equatable {
     let id: String
-    let image: String
     let tag: String
     let origin: PlaybackOrigin
   }
@@ -64,7 +63,7 @@ private struct ArtistPortrait: View {
     guard let origin, let item, item.kind == "MusicArtist", let image = item.imageID,
       image == item.id, let tag = item.imageTag, !tag.isEmpty
     else { return nil }
-    return Request(id: item.id, image: image, tag: tag, origin: origin)
+    return Request(id: item.id, tag: tag, origin: origin)
   }
 
   var body: some View {
@@ -102,14 +101,7 @@ private struct ArtistPortrait: View {
         data as CFData,
         [kCGImageSourceShouldCache: false] as CFDictionary)
     else { return nil }
-    return CGImageSourceCreateThumbnailAtIndex(
-      source, 0,
-      [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceThumbnailMaxPixelSize: 1200,
-      ] as CFDictionary)
+    return artworkThumbnail(source, edge: 1200)
   }
 }
 

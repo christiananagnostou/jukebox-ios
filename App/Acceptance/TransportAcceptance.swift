@@ -282,19 +282,22 @@
         runID: UUID, nonce: UUID, deadline: Date, documents: URL, native: NativePlayer
       ) async {
         let scope = RealMusicScope(deadline: deadline.addingTimeInterval(-180))
+        let isolationExpectations: [String: Any] = [
+          "normal_state_write_calls": 0, "keychain_write_calls": 0, "favorite_write_calls": 0,
+          "normal_queue_loaded": false, "normal_history_loaded": false,
+          "normal_preferences_loaded": false,
+        ]
         var evidence: [String: Any] = [
-          "finished": false, "observation_complete": false, "normal_state_write_calls": 0,
-          "keychain_write_calls": 0, "favorite_write_calls": 0, "normal_queue_loaded": false,
-          "normal_history_loaded": false, "normal_preferences_loaded": false,
+          "finished": false, "observation_complete": false,
+          "isolation_basis": "launch-configuration", "isolation_measured": false,
+          "isolation_expectation_fields": isolationExpectations.keys.sorted(),
           "requested_min_duration_ms": 216_600, "requested_max_duration_ms": 300_000,
           "app_build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
             ?? "unknown",
         ]
+        for (key, value) in isolationExpectations { evidence[key] = value }
         var stage = "saved-account"
-        defer {
-          scope.live = false
-          native.stop()
-        }
+        defer { scope.live = false }
         do {
           let client = try await realMusicClient(isCurrent: { scope.current() })
           stage = "identity"
@@ -343,24 +346,18 @@
             evidence["download_finished"] = false
             for (key, value) in realMusicError(error) { evidence["download_" + key] = value }
           }
-          guard scope.current() else { throw CancellationError() }
-          stage = "second-native"
-          let secondResult = await realMusicNative(
-            client: client, library: library.id, item: second, native: native, scope: scope,
-            quality: .high, full: false)
-          for (key, value) in secondResult { evidence["second_" + key] = value }
-          guard scope.current() else { throw CancellationError() }
-          stage = "original-native"
-          let originalResult = await realMusicNative(
-            client: client, library: library.id, item: second, native: native, scope: scope,
-            quality: .original, full: false)
-          for (key, value) in originalResult { evidence["original_" + key] = value }
-          guard scope.current() else { throw CancellationError() }
-          stage = "data-saver-native"
-          let dataSaverResult = await realMusicNative(
-            client: client, library: library.id, item: second, native: native, scope: scope,
-            quality: .compact, full: false)
-          for (key, value) in dataSaverResult { evidence["data_saver_" + key] = value }
+          for (quality, probeStage, prefix) in [
+            (StreamQuality.high, "second-native", "second_"),
+            (.original, "original-native", "original_"),
+            (.compact, "data-saver-native", "data_saver_"),
+          ] {
+            guard scope.current() else { throw CancellationError() }
+            stage = probeStage
+            let probe = await realMusicNative(
+              client: client, library: library.id, item: second, native: native, scope: scope,
+              quality: quality, full: false)
+            for (key, value) in probe { evidence[prefix + key] = value }
+          }
           evidence["observation_complete"] = true
         } catch {
           evidence["failure_stage"] = stage

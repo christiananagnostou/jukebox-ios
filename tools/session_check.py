@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import plistlib
 import subprocess
+import sys
 import time
 from uuid import UUID, uuid4
 
@@ -26,6 +27,7 @@ def run_session_check(simulator, app, *, disposable=False):
     if not container.is_absolute():
         raise RuntimeError("Missing Jukebox simulator data container")
     report = container / "Documents/session-events-report.json"
+    finished = False
     try:
         simctl("launch", "--terminate-running-process", udid, BUNDLE,
                "--fixture", "--muted", f"--session-check={run_id}")
@@ -36,10 +38,16 @@ def run_session_check(simulator, app, *, disposable=False):
                 if result.get("run_id") == run_id:
                     if result.get("finished") is not True or "failure" in result:
                         raise RuntimeError(f"Audio session failed: {result.get('failure', 'incomplete report')}")
+                    finished = True
                     break
             time.sleep(0.25)
         else:
             raise TimeoutError("No fresh audio session report")
     finally:
-        simctl("terminate", udid, BUNDLE)
+        try:
+            simctl("terminate", udid, BUNDLE)
+        except (subprocess.SubprocessError, OSError) as error:
+            if finished:
+                raise
+            print(f"Simulator termination also failed: {error}", file=sys.stderr)
     print(f"Audio session passed in {time.monotonic() - start:.1f}s.", flush=True)

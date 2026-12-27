@@ -122,17 +122,10 @@ struct RecentSearchIdentity: Codable, Hashable, Sendable {
   let id: String
   static let limit = 20
   init?(library: String, category: MusicCategory, id: String) {
-    guard Self.valid(library), Self.valid(id) else { return nil }
+    guard musicIdentifier(library), musicIdentifier(id) else { return nil }
     self.library = library
     self.category = category
     self.id = id
-  }
-  private static func valid(_ value: String) -> Bool {
-    !value.isEmpty && value.utf8.count <= 128
-      && value.utf8.allSatisfy {
-        (48...57).contains($0) || (65...90).contains($0)
-          || (97...122).contains($0) || $0 == 45 || $0 == 95
-      }
   }
   private enum CodingKeys: String, CodingKey { case library, category, id }
   init(from decoder: any Decoder) throws {

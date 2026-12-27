@@ -315,6 +315,8 @@ def diagnostic_lines(lines):
         activity = re.match(r"\s*t =\s*[\d.]+s\s+(Launch|Open|Terminate|Wait for|Tap|Find|Press|Swipe|Set Up|Tear Down)\b", line)
         if activity:
             recent.append(activity[0].strip())
+        if re.match(r"\s*t =\s*[\d.]+s\s+", line):
+            continue
         if " error:" in line or line.startswith("Test Case ") and " failed" in line:
             yield from recent
             recent.clear()

@@ -8,12 +8,6 @@ import XCTest
       libraryID: library)
   }
 
-  private func access(_ storage: LibraryStorage, account: String = String(repeating: "a", count: 64))
-    async -> CatalogSnapshotAccess
-  {
-    CatalogSnapshotAccess(storage: storage, account: account, lease: await storage.lease(account: account))
-  }
-
   func testScansStayLocalToRevisionAccountAndLibraryAndExpireWithTheLease() async throws {
     let directory = temporaryFixtureURL()
     let store = try LibraryStorage(directory: directory)
@@ -90,8 +84,7 @@ import XCTest
   }
 
   func testGuideAndAppearanceSurviveRelaunchWithAccountAndLibraryIsolation() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
     let first = await access(storage)
     var guide = BookGuide()
@@ -104,9 +97,9 @@ import XCTest
     let reopened = try LibraryStorage(directory: directory)
     let owner = await access(reopened)
     let other = await access(reopened, account: String(repeating: "b", count: 64))
-    let restored = await BookGuide.load(book(), access: owner)
-    let anotherShelf = await BookGuide.load(book("another-shelf"), access: owner)
-    let otherAccount = await BookGuide.load(book(), access: other)
+    let restored = try await BookGuide.load(book(), access: owner)
+    let anotherShelf = try await BookGuide.load(book("another-shelf"), access: owner)
+    let otherAccount = try await BookGuide.load(book(), access: other)
     let style = try await reopened.readerPreferences(owner)
     let defaults = try await reopened.readerPreferences(other)
     XCTAssertEqual(restored, guide)
@@ -115,6 +108,37 @@ import XCTest
     XCTAssertEqual(style, preference)
     XCTAssertEqual(defaults.mode, .original)
     try await checkErasure(owner)
+  }
+
+  func testUnreadableGuideIsDistinctFromMissingBookmarks() async throws {
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    let owner = await access(storage)
+    let item = book()
+    var guide = try await BookGuide.load(item, access: owner)
+    XCTAssertEqual(guide, BookGuide())
+    guide.update(count: 5, chapters: [])
+    guide.toggle(3)
+    try await storage.saveBookGuide(guide, for: item, access: owner)
+    let file = directory.appendingPathComponent(owner.account + ".reading")
+      .appendingPathComponent(storageKey([try XCTUnwrap(item.libraryID), item.id]) + ".json")
+    let original = try Data(contentsOf: file)
+    let limit = original + Data(repeating: 32, count: 524_288 - original.count)
+    try limit.write(to: file)
+    let atLimit = try await BookGuide.load(item, access: owner)
+    XCTAssertEqual(atLimit.marks, [3])
+    for invalid in [Data(), Data("{".utf8), limit + Data([32])] {
+      try invalid.write(to: file)
+      do {
+        _ = try await BookGuide.load(item, access: owner)
+        XCTFail("A failed guide read must not supply an empty guide for an outline rewrite.")
+      } catch {
+        XCTAssertEqual(try Data(contentsOf: file), invalid)
+      }
+    }
+    try original.write(to: file)
+    let recovered = try await BookGuide.load(item, access: owner)
+    XCTAssertEqual(recovered.marks, [3])
   }
 
   func testInMemoryReaderRetirementRejectsLateWritesAndErasesPrivateState() async throws {

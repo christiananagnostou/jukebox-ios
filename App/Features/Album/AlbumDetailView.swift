@@ -43,10 +43,7 @@ struct CatalogAlbumView: View {
     }
     .background(AppColor.canvas)
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-    .task {
-      await content.load()
-      await content.loadArtistPortrait()
-    }
+    .task { await content.loadWithArtistPortrait() }
     .sheet(item: $informationTrack) { track in
       MusicInformationSheet(title: "Track information", closeID: "close-track-information") {
         if current() {
@@ -98,7 +95,7 @@ struct CatalogAlbumView: View {
         .redacted(reason: .placeholder).accessibilityHidden(true)
     }
     if let error = content.error {
-      RetryNotice(message: error) { Task { await content.load() } }
+      RetryNotice(message: error) { Task { await content.loadWithArtistPortrait() } }
     }
   }
   private func trackList(library: String?, current: @escaping () -> Bool) -> some View {

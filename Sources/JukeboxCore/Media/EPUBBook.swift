@@ -57,7 +57,7 @@ struct EPUBBook: Sendable {
     try read(BookArchive(url))
   }
 
-  static func read(_ archive: BookArchive, firstChapterOnly: Bool = false) throws -> Self {
+  static func read(_ archive: BookArchive) throws -> Self {
     let container = PackageIndex()
     try container.parse(archive.data("META-INF/container.xml", limit: 128 * 1024))
     guard let path = container.package else { throw ClientError.invalidResponse }
@@ -79,7 +79,6 @@ struct EPUBBook: Sendable {
       let firstPage = pages.count
       try body.appendPages(to: &pages, titles: titles[entry] ?? [:], legacy: &legacy)
       if pages.count > firstPage {
-        if firstChapterOnly { break }
         locations[EPUBDestination(path: entry)] = firstPage
         noteText.merge(body.noteText) { first, _ in first }
       }

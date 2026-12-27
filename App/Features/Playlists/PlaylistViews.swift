@@ -22,13 +22,7 @@ struct PlaylistLibraryView: View {
   var body: some View {
     let index = browser.playlistIndex
     Group {
-      if let message = browser.libraryError, browser.authorizedLibrary == nil {
-        RetryNotice(message: message) { Task { await browser.loadLibraries() } }.pagePadding()
-      } else if !browser.awaitingMusicLibrary && browser.libraries.isEmpty {
-        MusicEmptyState(
-          title: "No music libraries", systemImage: "music.note",
-          message: "Check Music library access for this account in Jellyfin.")
-      } else if let lists = index.items, browser.scope == scope, browser.authorizedLibrary != nil {
+      if let lists = index.items, browser.scope == scope, browser.authorizedLibrary != nil {
         ScrollView {
           PlaylistGrid(layout: store.catalogLayout) {
             ForEach(lists) { playlist in
@@ -55,6 +49,9 @@ struct PlaylistLibraryView: View {
         }
         .scrollPosition(id: $position, anchor: .top)
         .accessibilityIdentifier("playlist-collection")
+        #if DEBUG
+          .accessibilityValue("Revision \(index.revision)", isEnabled: store.isFixture && index.revision > 0)
+        #endif
       } else if let message = index.error {
         retry(message).pagePadding()
       } else if index.restoring {
@@ -237,6 +234,10 @@ struct PlaylistDetailView: View {
         .contentMargins(.bottom, insets.bottom + AppSpacing.block, for: .scrollContent)
         .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
         .accessibilityIdentifier("playlist-detail-songs")
+        #if DEBUG
+          .accessibilityValue(
+            "Revision \(contents?.source.revision.uuidString ?? "")", isEnabled: store.isFixture && contents != nil)
+        #endif
     }.background(AppColor.canvas)
       .navigationTitle(current.title).navigationBarTitleDisplayMode(.inline)
       .task(id: browser.playlistIndex.revision) { await load() }
@@ -252,7 +253,7 @@ struct PlaylistDetailView: View {
             }, copied: showCopy)
         case .copy:
           NavigationStack {
-            PlaylistCreateForm(browser: browser, scope: scope, copying: current, created: showCopy)
+            PlaylistCreateForm(browser: browser, scope: scope, copying: current) { showCopy($0.id) }
           }.presentationDragIndicator(.visible)
         }
       }

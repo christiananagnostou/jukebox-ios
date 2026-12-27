@@ -1,4 +1,4 @@
-import ImageIO
+import CoreGraphics
 import XCTest
 import zlib
 
@@ -193,12 +193,26 @@ import zlib
     XCTAssertLessThanOrEqual(page.illustrations.values.reduce(0) { $0 + $1.width * $1.height }, 2_500_000)
   }
 
+  func testOfflineValidationRejectsMissingOrMalformedLaterChapters() async throws {
+    let first = "<html><body>First chapter.</body></html>"
+    for second in [nil, "<html><body>Broken"] {
+      let url = try publication(first, second: second)
+      XCTAssertThrowsError(try BookArchive.validate(url, format: "epub"))
+      do {
+        _ = try await EPUBBook.open(url)
+        XCTFail("The reader accepted an incomplete spine.")
+      } catch ClientError.invalidResponse {}
+    }
+  }
+
   func testEPUBRejectsExternalPathsAndEntityDeclarations() async throws {
     let valid = "<html><body>Sample.</body></html>"
     let entity = "<!DOCTYPE html [<!ENTITY name 'Example'>]><html><body>&name;</body></html>"
+    let external = "https://invalid.example/Texts/Part%201.xhtml"
+    XCTAssertThrowsError(try EPUBBook.resolve(external, relativeTo: "OPS/book.opf"))
     for url in [
-      try publication(valid, href: "https://invalid.example/other"),
-      try publication(valid, href: "../../Texts/sample.xhtml"),
+      try publication(valid, href: external),
+      try publication(valid, href: "../../Texts/Part%201.xhtml"),
       try publication(entity),
     ] {
       do {
@@ -255,15 +269,11 @@ import zlib
       data: nil, width: 2304, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
     let image = try XCTUnwrap(canvas.makeImage())
-    let output = NSMutableData()
-    let writer = try XCTUnwrap(
-      CGImageDestinationCreateWithData(output, "public.png" as CFString, 1, nil))
-    CGImageDestinationAddImage(writer, image, nil)
-    XCTAssertTrue(CGImageDestinationFinalize(writer))
-    return output as Data
+    return try XCTUnwrap(artworkPNG(image))
   }
 
   private func publication(_ first: String, href: String = "../Texts/Part%201.xhtml#intro",
+    second: String? = "<html><head><title>Second</title></head><body>A quiet morning.</body></html>",
     images: [(String, Data)] = []) throws -> URL {
     let container = """
       <container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>
@@ -275,11 +285,12 @@ import zlib
       </manifest><spine><itemref idref="one"/><itemref linear="no" idref="bonus"/>
       <itemref idref="two"/></spine></package>
       """
-    let second = "<html><head><title>Second</title></head><body>A quiet morning.</body></html>"
-    return try file([
+    var entries = [
       ("META-INF/container.xml", Data(container.utf8)), ("OPS/book.opf", Data(package.utf8)),
-      ("OPS/second.xhtml", Data(second.utf8)), ("Texts/Part 1.xhtml", Data(first.utf8)),
-    ] + images)
+      ("Texts/Part 1.xhtml", Data(first.utf8)),
+    ]
+    if let second { entries.append(("OPS/second.xhtml", Data(second.utf8))) }
+    return try file(entries + images)
   }
 
   private func file(_ entries: [(String, Data)], deflated: Data? = nil) throws -> URL {

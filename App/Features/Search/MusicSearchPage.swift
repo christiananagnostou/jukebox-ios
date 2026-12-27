@@ -2,6 +2,9 @@ import SwiftUI
 import UIKit
 
 #if DEBUG
+  #Preview("Music Search — no available library") {
+    MusicSearchPage.placeholder(MusicBrowser(service: OfflineCatalog([]))) {}
+  }
   #Preview("Music Search — North Window across categories") {
     MusicSearchPreview(historyUnavailable: false)
   }
@@ -10,9 +13,7 @@ import UIKit
   }
   struct MusicSearchPreview: View {
     let historyUnavailable: Bool
-    @State private var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @State private var store = PlayerStore.preview()
     @State private var search: MusicBrowser?
     @FocusState private var focused: Bool
     @State private var positions = SearchResultPositions()
@@ -45,6 +46,16 @@ import UIKit
 #endif
 
 struct MusicSearchPage: View {
+  @ViewBuilder static func placeholder(_ browser: MusicBrowser, start: @escaping @MainActor () -> Void)
+    -> some View
+  {
+    if browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary {
+      LibraryStatus(browser: browser).pagePadding()
+    } else {
+      CatalogLoadingRows().task(id: browser.scope) { start() }
+    }
+  }
+
   let store: PlayerStore
   let model: MusicBrowser
   let open: (MusicItem, MusicBrowser, Namespace.ID?) -> Void
@@ -196,9 +207,6 @@ struct MusicSearchPage: View {
       action()
     }
   }
-  private func dismissibleBackground(current: @escaping () -> Bool) -> some View {
-    Color.clear.modifier(MusicFocusDismissal(focused: focused, isCurrent: current))
-  }
   @ViewBuilder private func recentSelections(owner: UUID, current: @escaping () -> Bool)
     -> some View
   {
@@ -261,7 +269,7 @@ struct MusicSearchPage: View {
         }
       }
     }.pagePadding().padding(.top, AppSpacing.compact)
-      .background { dismissibleBackground(current: current) }
+      .background { Color.clear.modifier(MusicFocusDismissal(focused: focused, isCurrent: current)) }
       .accessibilityElement(children: .contain).accessibilityIdentifier("search-browse-controls")
   }
   private func filter(_ category: MusicCategory?, current: @escaping () -> Bool) -> some View {

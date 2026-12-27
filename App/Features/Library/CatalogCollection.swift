@@ -54,9 +54,9 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
   let insets: EdgeInsets
   let showsHeader: Bool
   let showsFooter: Bool
-  let header: Header
-  let footer: Footer
-  let row: (MusicItem, @escaping () -> Bool) -> Row
+  @ViewBuilder let header: Header
+  @ViewBuilder let footer: Footer
+  @ViewBuilder let row: (MusicItem, @escaping () -> Bool) -> Row
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.displayScale) private var displayScale
@@ -66,22 +66,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
   @Environment(\.layoutDirection) private var direction
   @Environment(\.musicTextStore) private var textStore
   @Environment(\.musicTextMotionAllowed) private var textMotion
-  init(
-    browser: MusicBrowser, layout: CatalogLayout, insets: EdgeInsets, showsHeader: Bool,
-    showsFooter: Bool,
-    @ViewBuilder header: () -> Header,
-    @ViewBuilder footer: () -> Footer,
-    @ViewBuilder row: @escaping (MusicItem, @escaping () -> Bool) -> Row
-  ) {
-    self.browser = browser
-    self.layout = layout
-    self.insets = insets
-    self.showsHeader = showsHeader
-    self.showsFooter = showsFooter
-    self.header = header()
-    self.footer = footer()
-    self.row = row
-  }
+  @Environment(\.playlistPicker) private var playlistPicker
   func makeCoordinator() -> Coordinator { Coordinator(self) }
   func makeUIViewController(context: Context) -> Coordinator {
     context.coordinator.loadViewIfNeeded()
@@ -226,7 +211,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         || old.reduceMotion != value.reduceMotion || old.voiceOver != value.voiceOver
         || old.scene != value.scene || old.direction != value.direction
         || old.displayScale != value.displayScale || old.textStore !== value.textStore
-        || old.textMotion != value.textMotion
+        || old.textMotion != value.textMotion || old.playlistPicker !== value.playlistPicker
       if changed { position.reset() }
       let anchor = reflow && !changed ? captureAnchor() : nil
       let oldCount = rows.count
@@ -364,6 +349,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         .environment(\.layoutDirection, input.direction)
         .environment(\.musicTextStore, input.textStore)
         .environment(\.musicTextMotionAllowed, input.textMotion)
+        .environment(\.playlistPicker, input.playlistPicker)
     }
     override func collectionView(
       _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
@@ -494,7 +480,8 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         frame.height > 0
       else { return nil }
       return .init(
-        id: rows[index.item].id, fraction: Double(max(0, min(1, (top - frame.minY) / frame.height)))
+        id: rows[index.item].id, fraction: Double(max(0, min(1, (top - frame.minY) / frame.height))),
+        layout: input.layout
       )
     }
     func retire() {
@@ -540,8 +527,8 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       guard let fresh = positionOwner, position.permits(ticket, owner: fresh),
         let frame = collection.layoutAttributesForItem(at: index)?.frame
       else { return }
-      let desired =
-        frame.minY + frame.height * anchor.fraction - collection.adjustedContentInset.top
+      let fraction = anchor.layout == .list && input.layout == .grid ? 0 : anchor.fraction
+      let desired = frame.minY + frame.height * fraction - collection.adjustedContentInset.top
       let bounded = CatalogViewportOffset.clamp(
         Double(desired), content: Double(collection.contentSize.height),
         viewport: Double(collection.bounds.height),

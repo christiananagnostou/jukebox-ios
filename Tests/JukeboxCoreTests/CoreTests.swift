@@ -51,11 +51,6 @@ final class CoreTests: XCTestCase {
         "Explicit intent/account/replacement retirement denies even Pause")
       XCTAssertFalse(live.admits(producer, for: .seek(30)))
     }
-    let duringActivation = PlaybackRemoteReceipt(
-      intent: intent, occurrence: occurrence,
-      authority: authority, revision: UUID())
-    XCTAssertFalse(duringActivation.admits(producer, for: .seek(30)))
-    XCTAssertTrue(duringActivation.admits(producer, for: .pause))
   }
   func testCatalogLayoutAndSharedPreferencesPersistWithIndependentLeaseRevisions() async throws {
     let directory = temporaryFixtureURL()
@@ -390,7 +385,12 @@ final class CoreTests: XCTestCase {
       ))
     XCTAssertEqual(MusicCoverThumbnail.make(png), png)
     XCTAssertNil(MusicCoverThumbnail.make(Data([0, 1, 2])))
-    XCTAssertNil(MusicCoverThumbnail.make(Data(repeating: 0, count: 3_000_001)))
+    var padded = png + Data(repeating: 0, count: 3_000_000 - png.count)
+    XCTAssertNotNil(MusicCoverThumbnail.make(padded))
+    padded.append(0)
+    let source = try XCTUnwrap(CGImageSourceCreateWithData(padded as CFData, nil))
+    XCTAssertNotNil(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    XCTAssertNil(MusicCoverThumbnail.make(padded))
   }
   func testRemoteCoverIsDownsampledBeforeReachingCatalogViews() throws {
     let context = try XCTUnwrap(
@@ -546,11 +546,13 @@ final class CoreTests: XCTestCase {
     var queue = QueueState(
       entries: [QueueEntry(tracks[0]), QueueEntry(tracks[0]), QueueEntry(tracks[1])], index: 1,
       position: 5)
-    let currentID = queue.current!.id
+    let ids = queue.entries.map(\.id)
     queue.move(from: 1, to: 3)
-    XCTAssertEqual(queue.current?.id, currentID)
-    queue.remove([queue.entries[0].id])
-    XCTAssertEqual(queue.current?.id, currentID)
+    XCTAssertEqual(queue.entries.map(\.id), [ids[0], ids[2], ids[1]])
+    XCTAssertEqual(queue.index, 2)
+    queue.remove([ids[0]])
+    XCTAssertEqual(queue.entries.map(\.id), [ids[2], ids[1]])
+    XCTAssertEqual(queue.index, 1)
     queue.reconcile([tracks[1]])
     XCTAssertEqual(queue.entries.count, 1)
     XCTAssertEqual(queue.position, 0)

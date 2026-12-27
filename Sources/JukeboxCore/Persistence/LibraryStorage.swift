@@ -1,6 +1,14 @@
 import Darwin
 import Foundation
 
+func writeProtected(_ data: Data, to url: URL) throws {
+  #if os(iOS)
+    try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  #else
+    try data.write(to: url, options: .atomic)
+  #endif
+}
+
 struct CatalogSnapshotAccess: Sendable {
   let storage: LibraryStorage
   let account: String
@@ -31,6 +39,10 @@ actor LibraryStorage {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       generation = try container.decodeIfPresent(UUID.self, forKey: .queueGeneration)
       queue = try QueueState(from: decoder)
+      guard Set(queue.entries.lazy.map(\.id)).count == queue.entries.count else {
+        throw DecodingError.dataCorrupted(
+          .init(codingPath: decoder.codingPath, debugDescription: "Duplicate queue occurrence ID"))
+      }
     }
     func encode(to encoder: Encoder) throws {
       try queue.encode(to: encoder)
@@ -100,12 +112,7 @@ actor LibraryStorage {
       memory![url] = data
       return
     }
-    #if os(iOS)
-      try data.write(
-        to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    #else
-      try data.write(to: url, options: .atomic)
-    #endif
+    try writeProtected(data, to: url)
   }
   private func path(_ account: String) throws -> URL {
     guard account.count == 64, account.allSatisfy({ $0.isHexDigit }) else {
@@ -126,22 +133,20 @@ actor LibraryStorage {
   }
   func lease(account: String) -> UUID {
     let id = UUID()
-    leases[account] = id
-    artworkLibraries[account] = nil
-    revisions[account] = nil
-    browseRevisions[account] = nil
-    searchRevisions[account] = nil
-    recentOrder[account] = [:]
+    setLease(id, for: account)
     return id
   }
   func retire(account: String, erase: Bool) throws {
-    leases[account] = nil
+    setLease(nil, for: account)
+    if erase { try self.erase(account: account) }
+  }
+  private func setLease(_ lease: UUID?, for account: String) {
+    leases[account] = lease
     artworkLibraries[account] = nil
     revisions[account] = nil
     browseRevisions[account] = nil
     searchRevisions[account] = nil
-    recentOrder[account] = nil
-    if erase { try self.erase(account: account) }
+    recentOrder[account] = lease == nil ? nil : [:]
   }
   func saveIfCurrent(_ state: QueueState, account: String, lease: UUID, revision: UInt64 = 0) throws
   {
@@ -240,7 +245,7 @@ actor LibraryStorage {
 
   func favoriteOrder(_ access: CatalogSnapshotAccess) throws -> FavoriteOrder {
     guard leases[access.account] == access.lease else { throw CancellationError() }
-    guard let data = try boundedData(favoritePath(access.account), maximum: 32_768),
+    guard let data = try durableData(favoritePath(access.account), maximum: 32_768),
       let order = try? JSONDecoder().decode(FavoriteOrder.self, from: data),
       order.entries.allSatisfy({ musicIdentifier($0.library) && musicIdentifier($0.id) })
     else { return FavoriteOrder() }
@@ -259,6 +264,7 @@ actor LibraryStorage {
     let album: String
   }
   private struct MediaPreferences: Codable {
+    static let byteLimit = 4_000_000
     struct Place: Codable {
       var library: String?
       let item: String
@@ -284,7 +290,7 @@ actor LibraryStorage {
   private func mediaPreferences(_ access: CatalogSnapshotAccess) throws -> MediaPreferences {
     guard leases[access.account] == access.lease else { throw CancellationError() }
     let url = try mediaPath(access.account)
-    guard let data = try boundedData(url, maximum: 4_000_000) else { return MediaPreferences() }
+    guard let data = try durableData(url, maximum: MediaPreferences.byteLimit) else { return MediaPreferences() }
     return try JSONDecoder().decode(MediaPreferences.self, from: data)
   }
   private func gamePath(_ account: String) throws -> URL {
@@ -322,7 +328,7 @@ actor LibraryStorage {
     guard (data?.count ?? 0) <= 32_000 else { throw ClientError.invalidResponse }
     var preferences = try mediaPreferences(access)
     preferences.photoDestination = data
-    try write(preferences, to: mediaPath(access.account))
+    try writeMediaPreferences(preferences, account: access.account)
   }
 
   func pinnedFolders(_ access: CatalogSnapshotAccess) throws -> [String] {
@@ -345,16 +351,13 @@ actor LibraryStorage {
     }
     var preferences = try mediaPreferences(access)
     preferences.pinnedFolders = ids
-    try write(preferences, to: mediaPath(access.account))
+    try writeMediaPreferences(preferences, account: access.account)
   }
   func saveGamesFolder(_ data: Data?, access: CatalogSnapshotAccess) throws {
     guard (data?.count ?? 0) <= 128_000 else { throw ClientError.invalidResponse }
     var preferences = try mediaPreferences(access)
     preferences.folder = data
-    try write(preferences, to: mediaPath(access.account))
-  }
-  func mediaPosition(_ item: String, access: CatalogSnapshotAccess) throws -> Double? {
-    try mediaPreferences(access).places.first { $0.item == item }?.position
+    try writeMediaPreferences(preferences, account: access.account)
   }
   func restoreBookPage(_ book: LibraryMedia, pageCount: Int, legacyPages: [Int] = [],
     access: CatalogSnapshotAccess) throws -> Int {
@@ -372,7 +375,7 @@ actor LibraryStorage {
       preferences.places[index] = .init(
         library: book.libraryID, item: book.id, position: Double(page), savedAt: saved.savedAt,
         pageCount: pageCount)
-      try? write(preferences, to: mediaPath(access.account))
+      try? writeMediaPreferences(preferences, account: access.account)
     }
     return page
   }
@@ -389,6 +392,21 @@ actor LibraryStorage {
       return MediaPlace(
         id: place.item, position: place.position, savedAt: place.savedAt, pageCount: place.pageCount)
     }
+  }
+
+  func downloadedBookPlaces(_ ids: Set<DownloadedBook.ID>, access: CatalogSnapshotAccess) throws
+    -> [DownloadedBook.ID: MediaPlace]
+  {
+    let preferences = try mediaPreferences(access)
+    var places: [DownloadedBook.ID: MediaPlace] = [:]
+    for place in preferences.places {
+      guard let library = place.library else { continue }
+      let id = DownloadedBook.ID(library: library, item: place.item)
+      guard ids.contains(id), places[id] == nil else { continue }
+      places[id] = MediaPlace(
+        id: place.item, position: place.position, savedAt: place.savedAt, pageCount: place.pageCount)
+    }
+    return places
   }
 
   func saveMediaPosition(
@@ -410,11 +428,14 @@ actor LibraryStorage {
       recent += 1
       return recent > 100
     }
-    let data = try JSONEncoder().encode(preferences)
-    guard data.count <= 4_000_000 else { throw ClientError.invalidResponse }
-    try writeData(data, to: mediaPath(access.account))
+    try writeMediaPreferences(preferences, account: access.account)
   }
-  private func readingDirectory(_ account: String) throws -> URL {
+  private func writeMediaPreferences(_ preferences: MediaPreferences, account: String) throws {
+    let data = try JSONEncoder().encode(preferences)
+    guard data.count <= MediaPreferences.byteLimit else { throw ClientError.invalidResponse }
+    try writeData(data, to: mediaPath(account))
+  }
+  func readingDirectory(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("reading")
       .appendingPathComponent("", isDirectory: true)
   }
@@ -446,7 +467,7 @@ actor LibraryStorage {
 
   func bookLists(in library: String, access: CatalogSnapshotAccess) throws -> BookLists {
     let file = try listsFile(library, access: access)
-    guard let data = try boundedData(file, maximum: 2_000_000) else { return BookLists() }
+    guard let data = try durableData(file, maximum: 2_000_000) else { return BookLists() }
     var lists = try JSONDecoder().decode(BookLists.self, from: data)
     lists.queueLegacyFinishes()
     return lists
@@ -491,7 +512,7 @@ actor LibraryStorage {
   }
 
   func bookGuide(_ item: LibraryMedia, access: CatalogSnapshotAccess) throws -> BookGuide {
-    guard let data = try boundedData(readingFile(access, book: item), maximum: 524_288) else {
+    guard let data = try durableData(readingFile(access, book: item), maximum: 524_288) else {
       return BookGuide()
     }
     var guide = try JSONDecoder().decode(BookGuide.self, from: data)
@@ -522,10 +543,6 @@ actor LibraryStorage {
     }
     guard data.count <= 32_768 else { return [] }
     return (try? JSONDecoder().decode([RecentAlbum].self, from: data)) ?? []
-  }
-  private func musicIdentifier(_ value: String) -> Bool {
-    !value.isEmpty && value.count <= 128
-      && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
   }
   func homeOpening(account: String) -> HomeOpening {
     let preferences = (try? catalogPreferences(account: account)) ?? CatalogBrowsePreferences()
@@ -583,17 +600,16 @@ actor LibraryStorage {
   }
   private func searchRows(account: String) throws -> [RecentSearchIdentity] {
     let url = try searchPath(account)
-    guard let data = try boundedData(url, maximum: 8192),
-      let decoded = try? JSONDecoder().decode([RecentSearchIdentity].self, from: data),
-      decoded.count <= RecentSearchIdentity.limit
-    else { return [] }
+    guard let data = try durableData(url, maximum: 8192) else { return [] }
+    let decoded = try JSONDecoder().decode([RecentSearchIdentity].self, from: data)
+    guard decoded.count <= RecentSearchIdentity.limit else { throw ClientError.invalidResponse }
     var seen = Set<RecentSearchIdentity>()
     return decoded.filter { seen.insert($0).inserted }
   }
   func searchRecents(account: String, lease: UUID, library: String) throws -> [RecentSearchIdentity]
   {
     guard leases[account] == lease else { return [] }
-    return try searchRows(account: account).filter { $0.library == library }
+    return ((try? searchRows(account: account)) ?? []).filter { $0.library == library }
   }
   func changeSearchRecent(
     _ value: RecentSearchIdentity, removing: Bool, account: String, lease: UUID, revision: UInt64
@@ -608,20 +624,28 @@ actor LibraryStorage {
     searchRevisions[account] = revision
   }
   func boundedData(_ url: URL, maximum: Int) throws -> Data? {
+    do { return try durableData(url, maximum: maximum) }
+    catch ClientError.invalidResponse { return nil }
+  }
+  func durableData(_ url: URL, maximum: Int) throws -> Data? {
     if let memory {
-      guard let data = memory[url], data.count <= maximum else { return nil }
+      guard let data = memory[url] else { return nil }
+      guard (1...maximum).contains(data.count) else { throw ClientError.invalidResponse }
       return data
     }
     let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard descriptor >= 0 else { return nil }
+    if descriptor < 0 {
+      guard errno != ENOENT else { return nil }
+      throw ClientError.invalidResponse
+    }
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     defer { try? handle.close() }
     var info = stat()
     guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-      info.st_nlink == 1, info.st_size > 0, info.st_size <= maximum
-    else { return nil }
-    let data = try handle.read(upToCount: maximum + 1) ?? Data()
-    return data.count <= maximum ? data : nil
+      info.st_nlink == 1, info.st_size > 0, info.st_size <= maximum,
+      let data = try handle.read(upToCount: maximum + 1), data.count == info.st_size
+    else { throw ClientError.invalidResponse }
+    return data
   }
   private var layoutURL: URL { directory.appendingPathComponent("music-layout.json") }
   func catalogLayout(migratingFeedbackFor account: String? = nil) throws -> CatalogLayout {
@@ -728,7 +752,7 @@ actor LibraryStorage {
   ) throws -> ListeningDevice {
     guard leases[access.account] == access.lease else { throw CancellationError() }
     let url = try catalogDirectory(access.account).appendingPathComponent("listening-time")
-    let saved = try boundedData(url, maximum: 32_768)
+    let saved = try durableData(url, maximum: 32_768)
     var ledger = try saved.map { try PropertyListDecoder().decode(ListeningLedger.self, from: $0) }
       ?? ListeningLedger()
     let snapshot = ledger.update(delta, now: now)
@@ -746,7 +770,7 @@ actor LibraryStorage {
   }
   private static let timeMonths = (0..<13).map { "item-time-\($0)" }
   private func itemTime(_ url: URL) throws -> [String: [String: Double]] {
-    guard let data = try boundedData(url, maximum: ListeningHistory.monthByteLimit) else { return [:] }
+    guard let data = try durableData(url, maximum: ListeningHistory.monthByteLimit) else { return [:] }
     return try PropertyListDecoder().decode([String: [String: Double]].self, from: data)
   }
 
@@ -787,7 +811,7 @@ actor LibraryStorage {
 
   private func readListeningMonth(_ url: URL, now: Date) throws -> ListeningHistory {
     try Task.checkCancellation()
-    guard let data = try boundedData(url, maximum: ListeningHistory.monthByteLimit) else {
+    guard let data = try durableData(url, maximum: ListeningHistory.monthByteLimit) else {
       return ListeningHistory()
     }
     var history = try PropertyListDecoder().decode(ListeningHistory.self, from: data)

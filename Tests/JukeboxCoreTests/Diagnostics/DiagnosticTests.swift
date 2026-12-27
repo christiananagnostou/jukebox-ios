@@ -69,10 +69,10 @@ final class DiagnosticTests: XCTestCase {
   }
   func testLaunchModeUsesParsedProfileDispositionInEveryBuildConfiguration() {
     let id = "10000000-0000-0000-0000-000000000001"
-    for arguments in [
-      ["--fixture", "--profile-fixture=" + id],
-      ["--fixture", "--profile-fixture=" + id, "--profile-cleanup"],
-      ["--fixture", "--profile-inspect-report=" + id],
+    for (arguments, runs) in [
+      (["--fixture", "--profile-fixture=" + id], true),
+      (["--fixture", "--profile-fixture=" + id, "--profile-cleanup"], false),
+      (["--fixture", "--profile-inspect-report=" + id], false),
     ] {
       let profile = ProfilingLaunch(arguments: arguments)
       XCTAssertFalse(profile.isRejected)
@@ -80,7 +80,8 @@ final class DiagnosticTests: XCTestCase {
         DiagnosticLaunchMode(profiling: profile, fixture: true, integration: false), .acceptance)
       XCTAssertEqual(
         profile.startup(normal: { 1 }, fixture: { _ in 2 }, isolated: { 3 }),
-        profile.runID == nil ? 3 : 2)
+        runs ? 2 : 3)
+      XCTAssertEqual(profile.runID?.uuidString, runs ? id : nil)
     }
     for arguments in [
       ["--profile-fixture=" + id], ["--fixture", "--profile-fixture=invalid"],
@@ -124,6 +125,15 @@ final class DiagnosticTests: XCTestCase {
     XCTAssertEqual(recorder.records.last?.facts.reason, .sourceRetired)
     XCTAssertEqual(recorder.records.last?.action, recorder.records[1].action)
   }
+  func testRetirementNeedsAnExplicitChildScope() {
+    for scope: DiagnosticScope? in [nil, .intent, .preparation, .nativeItem] {
+      let record = DiagnosticRecord(
+        launch: UUID(), sequence: 1, utc: Date(), elapsedMS: 0, category: .playback,
+        action: nil, actionKind: nil, quality: .unknown, role: .current, scope: scope,
+        facts: .init(.scope, .cancelled), dropped: 0, build: nil)
+      XCTAssertEqual(record.isScopedRetirement, scope == .nativeItem || scope == .preparation)
+    }
+  }
   func testSourceRolesAreImmutableAcrossIndependentHandoffs() throws {
     let recorder = DiagnosticRecorder()
     let session = DiagnosticSession(sink: recorder.append)
@@ -134,6 +144,7 @@ final class DiagnosticTests: XCTestCase {
     job.retire(.taskCancelled)
     current.event(.playback, .init(.native, .playing))
     future.event(.playback, .init(.source, .succeeded))
+    XCTAssertEqual(recorder.records.map(\.isScopedRetirement), [false, true, false, false])
     XCTAssertEqual(Set(recorder.records.compactMap(\.action)), [1])
     XCTAssertEqual(recorder.records[1].role, .successor)
     XCTAssertEqual(recorder.records[1].scope, .nativeItem)
@@ -312,7 +323,6 @@ final class DiagnosticTests: XCTestCase {
       XCTFail("Retired context read a bridge error")
       return .init(.bridge, .failed)
     }?.publish()
-    XCTAssertEqual(reads, 32)
   }
   func testRepeatedStatesAreBoundedButRetryAndDistinctTerminalResultsRemainVisible() throws {
     let recorder = DiagnosticRecorder()

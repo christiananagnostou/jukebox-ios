@@ -69,14 +69,7 @@ private actor RecentArtistHTTP: HTTPTransport {
     let object: [String: Any]
     switch url.lastPathComponent {
     case "UserViews":
-      object = [
-        "Items": [
-          [
-            "Id": "music", "Name": "Invented", "Type": "CollectionFolder",
-            "CollectionType": "music",
-          ]
-        ]
-      ]
+      object = musicViews("Invented")
     case "Artists":
       guard query["ParentId"] == "music", query["IncludeItemTypes"] == "Audio" else {
         throw ClientError.invalidResponse
@@ -188,8 +181,14 @@ private actor RecentArtistHTTP: HTTPTransport {
     let account = String(repeating: "c", count: 64)
     let lease = await storage.lease(account: account)
     let path = directory.appendingPathComponent(account + ".search-recents.json")
+    var padded = Data(#"[{"library":"music","category":"Albums","id":"album"}]"#.utf8)
+    padded.append(Data(repeating: 32, count: 8192 - padded.count))
+    try padded.write(to: path)
+    let accepted = try await storage.searchRecents(account: account, lease: lease, library: "music")
+    XCTAssertEqual(accepted.map(\.id), ["album"])
+    padded.append(32)
     for bytes in [
-      Data(repeating: 32, count: 8193),
+      padded,
       Data(#"[{"library":"music","category":"Books","id":"private"}]"#.utf8),
       Data(#"[{"library":"music","category":"Albums","id":"../private"}]"#.utf8),
     ] {
@@ -204,6 +203,12 @@ private actor RecentArtistHTTP: HTTPTransport {
     try FileManager.default.createSymbolicLink(at: path, withDestinationURL: sentinel)
     let linked = try await storage.searchRecents(account: account, lease: lease, library: "music")
     XCTAssertTrue(linked.isEmpty)
+    do {
+      try await storage.changeSearchRecent(
+        XCTUnwrap(accepted.first), removing: false, account: account, lease: lease, revision: 1)
+      XCTFail("A failed history read must prevent replacement")
+    } catch ClientError.invalidResponse {}
+    XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: path.path), sentinel.path)
     XCTAssertEqual(try Data(contentsOf: sentinel), bytes)
   }
   func testStoreRecordsOnlyAcceptedSearchSelectionsAndRestoresTypedRecentsWithoutPlayback()
@@ -249,7 +254,7 @@ private actor RecentArtistHTTP: HTTPTransport {
     XCTAssertEqual(search.searchRecents.map(\.id), [artist.id])
     search.selectSearchCategory(nil)
     let before = await api.queries.count
-    search.loadSearchRecents()
+    XCTAssertNil(search.loadSearchRecents())
     let after = await api.queries.count
     XCTAssertEqual(before, after, "Warm entry does not hydrate again")
     search.removeSearchRecent(song, scope: search.scope, library: search.authorizedLibrary)
@@ -558,7 +563,7 @@ private actor RecentArtistHTTP: HTTPTransport {
     XCTAssertTrue(search.searchRecents.isEmpty)
     parent.retire()
     let count = reads
-    search.loadSearchRecents()
+    XCTAssertNil(search.loadSearchRecents())
     XCTAssertEqual(reads, count, "Retired owner cannot read persisted identifiers")
     XCTAssertFalse(
       search.performSearchAction(

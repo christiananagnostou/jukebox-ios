@@ -170,9 +170,11 @@ import XCTest
       let extra = overlap == 11 ? ["server"] : []
       var server = books(Array(ids.prefix(overlap)) + extra)
       server["TotalRecordCount"] = 13
+      let localTail = books(Array(ids.suffix(3)))
+      let serverTail = books(["tail"])
       let http = ScriptedHTTP([
         (200, roots()), (200, books(Array(ids.prefix(12)))), (200, server),
-        (200, books(Array(ids.suffix(3)))), (200, books(["tail"])),
+        (200, extra.isEmpty ? serverTail : localTail), (200, extra.isEmpty ? localTail : serverTail),
       ])
       let space = try await opened(http)
       let root = try XCTUnwrap(space.selected)
@@ -187,7 +189,7 @@ import XCTest
       XCTAssertEqual(first.map(\.id), Array(ids.prefix(12)))
       await space.moreBookProgress(after: try XCTUnwrap(first.last))
       let second = space.bookHome(in: root).books
-      XCTAssertEqual(second.map(\.id), ids + extra)
+      XCTAssertEqual(second.map(\.id), ids + (extra.isEmpty ? ["tail"] : extra))
       await space.moreBookProgress(after: try XCTUnwrap(second.last))
       XCTAssertEqual(space.bookHome(in: root).books.map(\.id), ids + extra + ["tail"])
       let calls = await http.requests.count
@@ -195,17 +197,81 @@ import XCTest
     }
   }
 
+  func testRetryKeepsTheAudioDemandAndPausesBeforeScanningEveryBook() async throws {
+    let ids = (0...36).map { "row\($0)" }
+    func kind(_ id: String) -> LibraryMedia.Kind {
+      id == ids.first || id == ids.last ? .audioBook : .book
+    }
+    func page(_ range: Range<Int>) -> [String: Any] {
+      ["Items": ids[range].map { ["Id": $0, "Name": $0, "Type": kind($0).rawValue] },
+        "TotalRecordCount": range.count]
+    }
+    let http = ScriptedHTTP([
+      (200, roots()), (200, page(0..<12)), (503, [:]), (200, page(12..<24)),
+      (200, page(24..<36)), (200, page(36..<37)),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    for id in ids.reversed() {
+      let item = LibraryMedia(id: id, title: id, kind: kind(id), libraryID: root.id)
+      space.setLocalPosition(1, for: item, pageCount: item.kind == .book ? 3 : nil)
+    }
+    let local = try XCTUnwrap(space.bookRequests.first { $0.shelf == .local })
+    await space.prepareBooks([local])
+    let first = try XCTUnwrap(space.bookHome(in: root).audiobooks.first)
+    await space.moreBookProgress(after: first)
+    guard case .retryMore = space.shelves[.local]?.pageAction else { return XCTFail("Missing retry") }
+    await space.prepareBooks([local])
+    let calls = await http.requests.count
+    XCTAssertEqual(calls, 5)
+    XCTAssertEqual(space.bookHome(in: root).books.count, 35)
+    XCTAssertEqual(space.progressRequests[.local]?.kind, .audioBook)
+    await space.prepareBooks([local])
+    XCTAssertEqual(space.bookHome(in: root).audiobooks.map(\.id), ["row0", "row36"])
+    XCTAssertTrue(space.progressRequests.isEmpty)
+  }
+
+  func testProgressSkipsClearedAndFinishedPagesBeforeAndAfterFirstVisibleRecording() async throws {
+    func audio(_ id: String) -> LibraryMedia {
+      LibraryMedia(id: id, title: id, kind: .audioBook, resume: 10, libraryID: library.id)
+    }
+    func recordings(_ ids: [String], played: Bool = false) -> [String: Any] {
+      let rows: [[String: Any]] = ids.map {
+        ["Id": $0, "Name": $0, "Type": "AudioBook", "UserData": ["Played": played]]
+      }
+      return ["Items": rows, "TotalRecordCount": played ? rows.count : 26]
+    }
+    let cleared = (1...12).map { "cleared\($0)" }
+    let finished = (1...12).map { "finished\($0)" }
+    let http = ScriptedHTTP([
+      (200, roots()), (200, recordings(finished, played: true)),
+      (200, recordings(cleared)), (200, recordings(["first"])),
+      (200, recordings(finished)), (200, recordings(["last"])),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    for id in cleared { space.setLocalPosition(0, for: audio(id)) }
+    await space.loadFinished()
+    XCTAssertEqual(Set(space.bookLists.finished), Set(finished))
+    let resume = try XCTUnwrap(space.bookRequests.first { $0.shelf == .resume })
+    await space.prepareBooks([resume])
+    let first = space.bookHome(in: root).audiobooks
+    XCTAssertEqual(first.map(\.id), ["first"])
+    let initial = await http.requests
+    XCTAssertEqual(initial.count, 4)
+    let sync = try XCTUnwrap(initial.dropFirst().first)
+    XCTAssertEqual(query(sync)["IsPlayed"], "true")
+    await space.moreBookProgress(after: try XCTUnwrap(first.last))
+    XCTAssertEqual(space.bookHome(in: root).audiobooks.map(\.id), ["first", "last"])
+    let pages = await http.requests.dropFirst(2)
+    XCTAssertEqual(pages.map { query($0)["StartIndex"] }, ["0", "12", "13", "25"])
+    XCTAssertNil(space.shelves[.resume]?.nextOffset)
+  }
+
   private func hold(
     _ request: MediaSpace.BookRequest, in space: MediaSpace, on http: ScriptedHTTP
   ) async -> Task<Void, Never> {
-    await http.holdNext("Items")
-    let read = Task { await space.prepareBooks([request]) }
-    for _ in 0..<1_000 {
-      if await http.waiting { return read }
-      await Task.yield()
-    }
-    XCTFail("Book request did not start")
-    return read
+    await hold("Items", on: http) { await space.prepareBooks([request]) }
   }
 
   func testChangedHeroUsesKnownTitleThenWaitsForUnseenTitleInsteadOfOfferingWrongBook() async throws {

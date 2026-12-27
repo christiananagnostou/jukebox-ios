@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import plistlib
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import call, patch
@@ -54,6 +55,17 @@ class SessionCheckTests(unittest.TestCase):
                  "--fixture", "--muted", f"--session-check={self.run_id}"),
             call("terminate", self.udid, BUNDLE),
         ])
+
+    def test_termination_cannot_mask_a_failed_launch(self):
+        failure = subprocess.CalledProcessError(1, "terminate")
+        self.simctl.side_effect = [str(self.app.parent), TimeoutError("launch"), failure]
+        with patch("sys.stderr"), self.assertRaisesRegex(TimeoutError, "launch"):
+            run_session_check(self.udid, self.app, disposable=True)
+        self.simctl.assert_called_with("terminate", self.udid, BUNDLE)
+        self.report.write_text(json.dumps({"run_id": self.run_id, "finished": True}))
+        self.simctl.side_effect = [str(self.app.parent), "", failure]
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_session_check(self.udid, self.app, disposable=True)
 
     def test_fails_closed_and_stops_after_incomplete_failed_or_missing_reports(self):
         with patch("tools.session_check.time.monotonic", side_effect=[0, 0, 91]), self.assertRaises(TimeoutError):

@@ -2,9 +2,7 @@ import SwiftUI
 
 #if DEBUG
   #Preview("Album tracks — large type and RTL") {
-    @Previewable @State var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @Previewable @State var store = PlayerStore.preview()
     VStack(spacing: 0) {
       AlbumTrackSkeleton()
       ForEach(CatalogFixtures.tracks(CatalogFixtures.album(2))) { track in
@@ -54,7 +52,7 @@ struct CatalogSongRow: View {
         song.play(at: albumIndex ?? queueIndex)
       } label: {
         if albumIndex != nil {
-          AlbumTrackLabel(track: track, subtitle: subtitle)
+          AlbumTrackLabel(track: track)
         } else {
           HStack(spacing: AppSpacing.group) {
             song.cover.catalogRowArtwork(.songs)
@@ -76,7 +74,6 @@ struct CatalogSongRow: View {
 
 private struct AlbumTrackLabel: View {
   let track: MusicItem?
-  var subtitle: String?
   @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .caption) private var numberWidth: CGFloat = 24
 
@@ -91,7 +88,7 @@ private struct AlbumTrackLabel: View {
         .frame(width: numberWidth).accessibilityIdentifier("album-track-number-" + id)
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         MusicIdentityLabel(
-          title: track?.title ?? "Track title", subtitle: subtitle ?? track?.artist ?? "Artist",
+          title: track?.title ?? "Track title", subtitle: track?.artist ?? "Artist",
           context: track == nil ? .inactive : .track(id))
         if typeSize.isAccessibilitySize { duration }
       }.layoutPriority(1)

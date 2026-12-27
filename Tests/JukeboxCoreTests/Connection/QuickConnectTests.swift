@@ -146,14 +146,10 @@ final class QuickConnectTests: XCTestCase {
   @MainActor func testCancelledPollDiscardsLateApproval() async throws {
     let http = ScriptedHTTP(replies: [info, challenge, approved])
     await http.holdNext("Connect")
+    addTeardownBlock { await http.release(error: CancellationError()) }
     let auth = JellyfinAuthentication(server: server, deviceID: "device", transport: http)
     let attempt = Task { try await auth.quickConnect(pollInterval: .zero) { _ in } }
-    for _ in 0..<200 {
-      if await http.waiting { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    let pending = await http.waiting
-    XCTAssertTrue(pending)
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
     attempt.cancel()
     await http.release()
     do {
@@ -278,13 +274,9 @@ final class QuickConnectTests: XCTestCase {
     let paths = await http.paths
     XCTAssertEqual(paths, ["/base/Users/Me"])
     await http.holdNext("Authorize")
+    addTeardownBlock { await http.release(error: CancellationError()) }
     let action = Task { try await store.approveQuickConnect(code, for: account) }
-    for _ in 0..<200 {
-      if await http.waiting { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    let pending = await http.waiting
-    XCTAssertTrue(pending)
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
     store.addConnection()
     await http.release()
     do {

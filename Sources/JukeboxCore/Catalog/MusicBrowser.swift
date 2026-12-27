@@ -233,7 +233,7 @@ import Observation
   @ObservationIgnored private var playlistRestore: Task<Void, Never>?
   @ObservationIgnored private var playlistWrite: (library: String?, task: Task<Void, Never>)?
   @ObservationIgnored private var playlistDetailLoads: [String: Task<PlaylistContents, Error>] = [:]
-  @ObservationIgnored private var playlistLoad: Task<Void, Never>?
+  @ObservationIgnored private var playlistLoad: Task<Bool, Never>?
   @ObservationIgnored private var playlistsUpdated: ContinuousClock.Instant?
   private(set) var scope = UUID()
   private(set) var loadingLibraries = false
@@ -245,7 +245,7 @@ import Observation
   private var searchOrderQuery: String?
   private var service: (any MusicCatalogServing)?
   @ObservationIgnored private var request = UUID()
-  @ObservationIgnored private var listingTask: Task<Void, Never>?
+  @ObservationIgnored private(set) var listingTask: Task<Void, Never>?
   @ObservationIgnored private var dashboardTasks: [CatalogShelf: Task<Void, Never>] = [:]
   @ObservationIgnored private var dashboardRequests: [CatalogShelf: UUID] = [:]
   private func retireDashboard() {
@@ -559,7 +559,6 @@ import Observation
   }
   @ObservationIgnored var libraryRetired: (@MainActor () -> Void)?
   @ObservationIgnored var librariesRevoked: (@MainActor (Set<String>) -> Void)?
-  var diagnosticScope: UUID { scope }
   func selectLibrary(_ id: String, from source: UUID? = nil) {
     guard source == nil || source == scope, metadataIsCurrent,
       libraries.contains(where: { $0.id == id }), libraryID != id
@@ -748,7 +747,10 @@ import Observation
     let needed = categories.filter {
       force || windows[$0]?.loaded != true || windows[$0]?.error != nil
     }
-    guard !needed.isEmpty else { return }
+    guard !needed.isEmpty else {
+      establishSearchOrder(for: query)
+      return
+    }
     for selected in needed {
       let state = windows[selected] ?? CatalogWindow()
       state.query = query
@@ -805,23 +807,23 @@ import Observation
               accepted[result.category]?.error = "Couldn’t load results. Try again."
             }
           }
-          if self.searchOrderQuery != query {
-            let order: [MusicCategory] = [.songs, .albums, .artists]
-            let exact = order.filter { category in
-              accepted[category]?.items.contains {
-                $0.title.compare(query, options: [.caseInsensitive, .diacriticInsensitive])
-                  == .orderedSame
-              } == true
-            }
-            self.searchOrder = exact + order.filter { !exact.contains($0) }
-            self.searchOrderQuery = query
-          }
           self.windows = accepted
-
+          self.establishSearchOrder(for: query)
         }
       } catch {
       }
     }
+  }
+  private func establishSearchOrder(for query: String) {
+    guard searchCategory == nil, searchOrderQuery != query else { return }
+    let order: [MusicCategory] = [.songs, .albums, .artists]
+    let exact = order.filter { category in
+      windows[category]?.items.contains {
+        $0.title.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+      } == true
+    }
+    searchOrder = exact + order.filter { !exact.contains($0) }
+    searchOrderQuery = query
   }
   func setAnchor(_ id: String?, fraction: Double = 0, revision: UUID? = nil) {
     guard ownerIsCurrent(), revision == nil || revision == window.revision,
@@ -907,6 +909,12 @@ import Observation
     state.requestedOffset = target
     windows[selected] = state
     listingTask = Task { [weak self] in
+      @MainActor func currentBrowser() -> MusicBrowser? {
+        guard let self, self.scope == owner, self.request == token, self.ownerIsCurrent(),
+          self.options == options, !Task.isCancelled
+        else { return nil }
+        return self
+      }
       do {
         if debounce { try await Task.sleep(for: .milliseconds(300)) }
         try Task.checkCancellation()
@@ -914,24 +922,14 @@ import Observation
           CatalogQuery(
             library: libraryID, category: selected, offset: target, search: query,
             artist: self?.artistID, options: options))
-        guard let self, self.scope == owner, self.request == token, self.ownerIsCurrent(),
-          self.options == options,
-          !Task.isCancelled
-        else {
-          return
-        }
+        guard let self = currentBrowser() else { return }
         let page = self.windows[selected] ?? CatalogWindow()
         page.accept(
           result.items, at: target, query: query, options: options, rawCount: result.rawCount,
           replacing: force && target == 0)
         self.windows[selected] = page
       } catch {
-        guard let self, self.scope == owner, self.request == token, self.ownerIsCurrent(),
-          self.options == options,
-          !Task.isCancelled
-        else {
-          return
-        }
+        guard let self = currentBrowser() else { return }
         if self.rejectAuthorization(error) { return }
         let page = self.windows[selected] ?? CatalogWindow()
         page.loading = false
@@ -994,8 +992,7 @@ import Observation
     let success: Bool
     switch section {
     case .playlists:
-      await loadPlaylistIndex(scope: owner, refresh: true)
-      success = playlistIndex.error == nil && playlistIndex.items != nil
+      success = await loadPlaylistIndex(scope: owner, refresh: true)
     case .genres:
       if !homeGenres.loading { loadGenres(force: true) }
       let ticket = genreRequest
@@ -1181,23 +1178,21 @@ import Observation
       self.playlistRestore = nil
     }
   }
-  func loadPlaylistIndex(scope owner: UUID, refresh: Bool = false) async {
+  @discardableResult
+  func loadPlaylistIndex(scope owner: UUID, refresh: Bool = false) async -> Bool {
     await playlistRestore?.value
     guard let library = authorizedLibrary, metadataIsCurrent(scope: owner, library: library),
       !Task.isCancelled
-    else { return }
-    if let playlistLoad {
-      await playlistLoad.value
-      return
-    }
-    if !refresh, let playlistsUpdated, playlistsUpdated.duration(to: .now) < .seconds(60) { return }
+    else { return false }
+    if let playlistLoad { return await playlistLoad.value }
+    if !refresh, let playlistsUpdated, playlistsUpdated.duration(to: .now) < .seconds(60) { return true }
     let keepPrevious = playlistIndex.items != nil
     let started = ContinuousClock.now
     playlistIndex.loading = true
     playlistIndex.error = nil
-    let work = Task { [weak self] in
+    let work = Task { [weak self] () -> Bool in
       guard let self, self.metadataIsCurrent(scope: owner, library: library), !Task.isCancelled
-      else { return }
+      else { return false }
       defer {
         if self.scope == owner && !Task.isCancelled {
           self.playlistIndex.loading = false
@@ -1222,7 +1217,7 @@ import Observation
           if self.playlistIndex.items != partial { self.playlistIndex.items = partial }
         }
         guard self.metadataIsCurrent(scope: owner, library: library), !Task.isCancelled else {
-          return
+          return false
         }
         self.playlistIndex.items = items
         let ids = Set(items.map(\.id))
@@ -1233,10 +1228,11 @@ import Observation
         }
         self.playlistsUpdated = .now
         self.savePlaylistSnapshot(library: library)
+        return true
       } catch {
         guard self.metadataIsCurrent(scope: owner, library: library), !Task.isCancelled,
           !(error is CancellationError)
-        else { return }
+        else { return false }
         if error as? ClientError == .forbidden {
           self.playlistIndex.items = []
           self.updatePlaylistStorage { try await $0.storage.clearPlaylists($0, library: library) }
@@ -1247,11 +1243,13 @@ import Observation
         self.playlistsUpdated = nil
         self.playlistIndex.error =
           (error as? ClientError)?.localizedDescription ?? "Couldn’t refresh playlists."
+        return false
       }
     }
     playlistLoad = work
-    await work.value
+    let accepted = await work.value
     await playlistWrite?.task.value
+    return accepted
   }
   func playlists(scope: UUID, onSongs: PlaylistSongsUpdate? = nil, onUpdate: PlaylistUpdate? = nil)
     async throws -> [MusicPlaylist]
@@ -1688,6 +1686,7 @@ import Observation
   }
   private func invalidateLibraryScope() {
     scope = UUID()
+    searchOrderQuery = nil
     request = UUID()
     listingTask?.cancel()
     listingTask = nil
@@ -1764,9 +1763,7 @@ private extension MusicCatalogServing {
           do {
             let entry = batch[0]
             if entry.category == .artists {
-              let seed = MusicItem(
-                id: entry.id, title: "", artist: "", album: "", duration: 0, number: 0,
-                kind: "MusicArtist", imageID: nil, imageTag: nil)
+              let seed = MusicCredit(id: entry.id, name: "").item
               let artist = try await artistDetail(library: library, artist: seed)
               return .loaded(artist.id == entry.id && artist.kind == seed.kind ? [artist] : [])
             }

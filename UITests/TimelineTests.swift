@@ -114,11 +114,7 @@ extension JukeboxUITests {
 
   @MainActor func testTimelineScrollsHorizontallyThroughYearsAndKeepsItsHeight() throws {
     let app = launchPlaybackFixture()
-    let rail = openLibraryTimeline(app)
-    let focus = app.staticTexts["timeline-focus"]
-    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
-    timelineCommand("previous", in: app)
-    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
+    let (rail, focus) = openTimelineAt2017(app)
     let initialFrame = rail.frame
     func year(_ y: Int) -> XCUIElement {
       rail.descendants(matching: .any)["timeline-year-" + String(y)].firstMatch
@@ -151,11 +147,7 @@ extension JukeboxUITests {
 
   @MainActor func testTimelineOpensYearCollageWithoutMovingTheRulerAndRestoresAlbum() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
-    let rail = openLibraryTimeline(app)
-    let focus = app.staticTexts["timeline-focus"]
-    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
-    timelineCommand("previous", in: app)
-    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
+    let (rail, focus) = openTimelineAt2017(app)
     let year = rail.descendants(matching: .any)["timeline-year-2016"].firstMatch
     let neighbor = rail.descendants(matching: .any)["timeline-year-2017"].firstMatch
     let yearFrame = year.frame
@@ -234,11 +226,7 @@ extension JukeboxUITests {
 
   @MainActor func testTimelinePagesCrowdedYearHorizontallyAndRestoresItsPage() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
-    let rail = openLibraryTimeline(app)
-    let focus = app.staticTexts["timeline-focus"]
-    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
-    timelineCommand("previous", in: app)
-    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
+    let (rail, _) = openTimelineAt2017(app)
     let year = rail.descendants(matching: .any).matching(identifier: "timeline-year-2017").firstMatch
     let yearFrame = try visibleFrame(year, timeout: 3)
     year.tap()
@@ -296,14 +284,38 @@ extension JukeboxUITests {
     let focus = app.staticTexts["timeline-focus"]
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 8))
     XCTAssertTrue(overview.waitForExistence(timeout: 5))
+    func spacing(from first: Int, to second: Int) -> CGFloat {
+      let cells = rail.descendants(matching: .any)
+      let left = cells["timeline-year-" + String(first)].firstMatch
+      let right = cells["timeline-year-" + String(second)].firstMatch
+      XCTAssertTrue(left.waitForExistence(timeout: 3))
+      XCTAssertTrue(right.waitForExistence(timeout: 3))
+      return right.frame.midX - left.frame.midX
+    }
+    let initial = spacing(from: 2017, to: 2025)
+    timelineCommand("out", in: app)
+    let zoomed = spacing(from: 2017, to: 2025)
+    XCTAssertGreaterThan(zoomed, 0)
+    XCTAssertLessThan(zoomed, initial - 1)
     let frame = rail.frame
     let start = overview.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4))
     let end = overview.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.4))
     end.press(forDuration: 0.1, thenDragTo: start)
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "1951", timeout: 5))
     assertSameBounds(rail.frame, frame)
+    XCTAssertEqual(spacing(from: 1951, to: 1998), zoomed, accuracy: 1)
     end.tap()
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
     assertSameBounds(rail.frame, frame)
+    XCTAssertEqual(spacing(from: 2017, to: 2025), zoomed, accuracy: 1)
+  }
+
+  @MainActor private func openTimelineAt2017(_ app: XCUIApplication) -> (XCUIElement, XCUIElement) {
+    let rail = openLibraryTimeline(app)
+    let focus = app.staticTexts["timeline-focus"]
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
+    timelineCommand("previous", in: app)
+    XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
+    return (rail, focus)
   }
 }

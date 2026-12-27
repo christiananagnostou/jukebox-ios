@@ -54,6 +54,7 @@ struct ActiveMusicFilters: View {
 struct MusicBrowseSheetView: View {
   let browser: MusicBrowser
   let input: MusicBrowseSheet
+  let timeline: Bool
   @Environment(\.dismiss) private var dismiss
 
   private var current: Bool {
@@ -142,7 +143,7 @@ struct MusicBrowseSheetView: View {
 
   @ViewBuilder private var resultCount: some View {
     let window = browser.window
-    if browser.libraryPresentation != .timeline, browser.resultsAreCurrent,
+    if !timeline, browser.resultsAreCurrent,
       !window.loading, window.error == nil, window.endOffset == window.items.count
     {
       let count = window.items.count

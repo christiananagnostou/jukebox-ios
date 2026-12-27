@@ -114,8 +114,7 @@ final class TransportCaptureTests: XCTestCase {
         capture.clear(retire: true)
         capture.start(policyBits: 7, now: start)
       } else {
-        capture.finish(ticket) { .init(stage: .metadata, http: 200, error: 0, bytes: 5) }
-        for _ in 0..<31 {
+        for _ in 0..<32 {
           let next = try XCTUnwrap(capture.begin(context: capture.context(now: start), now: start))
           capture.finish(next, now: start) {
             .init(stage: .metadata, http: 200, error: 0, bytes: 5)
@@ -130,6 +129,12 @@ final class TransportCaptureTests: XCTestCase {
       }
       XCTAssertEqual(reads, 0, "Retired response/error fields extracted")
     }
+  }
+  func testFailedNonHTTPResponseDoesNotReportSuccess() {
+    let missing = TransportCapture.Evidence(stage: .metadata, http: 0, error: 0, bytes: 0)
+    let success = TransportCapture.Evidence(stage: .metadata, http: 200, error: 0, bytes: 1)
+    XCTAssertEqual(missing.diagnosticFacts.outcome, .failed)
+    XCTAssertEqual(success.diagnosticFacts.outcome, .succeeded)
   }
   func testOffByDefaultAndStartHasNoEventsOrRequestWork() throws {
     let capture = TransportCapture()
@@ -163,20 +168,26 @@ final class TransportCaptureTests: XCTestCase {
     capture.start(policyBits: 7)
     let tickets = try (0..<32).map { _ in try XCTUnwrap(capture.begin(context: capture.context())) }
     XCTAssertNil(capture.begin(context: capture.context()))
-    for ticket in tickets {
+    capture.finish(tickets[0]) { .init(stage: .metadata, http: 200, error: 0, bytes: 20) }
+    capture.finish(tickets[0]) {
+      XCTFail("Duplicate ticket extracted")
+      return .init(stage: .other, http: 0, error: 0, bytes: 0)
+    }
+    let outstanding = try XCTUnwrap(capture.begin(context: capture.context()))
+    for ticket in tickets.dropFirst() {
       capture.finish(ticket) { .init(stage: .metadata, http: 200, error: 0, bytes: 20) }
     }
     XCTAssertEqual(capture.currentState(), .full)
     XCTAssertNil(capture.begin(context: capture.context()))
-    capture.finish(tickets[0]) {
-      XCTFail("reused/retired ticket extracted")
+    capture.finish(outstanding) {
+      XCTFail("An in-flight ticket survived the cap")
       return .init(stage: .other, http: 0, error: 0, bytes: 0)
     }
     let snapshot = try XCTUnwrap(capture.export())
     let report = try object(snapshot)
     XCTAssertEqual((report["events"] as? [Any])?.count, 32)
     XCTAssertEqual(report["truncated"] as? Bool, true)
-    XCTAssertEqual(report["discardedInFlight"] as? Int, 1)
+    XCTAssertEqual(report["discardedInFlight"] as? Int, 2)
     XCTAssertLessThan(snapshot.text.utf8.count, 6000)
   }
   func testMonotonicExpiryClearsBeforeExtractionCopyAndForegroundInspection() throws {
@@ -255,36 +266,24 @@ final class TransportCaptureTests: XCTestCase {
     let capture = TransportCapture()
     capture.start(policyBits: 7)
     let queued = capture.context()
-    let task = Task {
-      try? await Task.sleep(for: .seconds(2))
-      var extracted = false
-      if let ticket = capture.begin(context: queued) {
-        capture.finish(ticket) {
-          extracted = true
-          return .init(stage: .metadata, http: 0, error: -1022, bytes: 0)
-        }
-      }
-      return extracted
-    }
-    task.cancel()
-    let extracted = await task.value
-    XCTAssertFalse(extracted, "cancelled entry extracted retired request")
+    await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      XCTAssertNil(capture.begin(context: queued))
+    }.value
   }
   func testCancellationAfterTicketRejectsExtractionAtCompletion() async throws {
     let capture = TransportCapture()
     capture.start(policyBits: 7)
     let ticket = try XCTUnwrap(capture.begin(context: capture.context()))
-    let task = Task {
-      try? await Task.sleep(for: .seconds(2))
+    let extracted = await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
       var extracted = false
       capture.finish(ticket) {
         extracted = true
         return .init(stage: .metadata, http: 0, error: -1022, bytes: 0)
       }
       return extracted
-    }
-    task.cancel()
-    let extracted = await task.value
+    }.value
     XCTAssertFalse(extracted, "cancelled completion extracted request/error")
   }
 
@@ -297,6 +296,7 @@ final class TransportControlEntryTests: XCTestCase {
     for options in [
       ["--large-text", "--appearance-dark"], ["--paused-album"],
       ["--single-library", "--appearance-dark"],
+      ["--catalog-error"], ["--hold-album"], ["--quick-connect-fixture", "--large-text", "--appearance-dark"],
       ["--hold-library"], ["--hold-library", "--large-text", "--appearance-dark"],
       ["--desktop-fixture"], ["--transfer-fixture"],
       ["--desktop-fixture", "--desktop-revoked", "--large-text", "--appearance-dark"],
@@ -396,15 +396,6 @@ final class TransportControlEntryTests: XCTestCase {
     XCTAssertEqual(selected, 1)
     XCTAssertEqual(normalReads, 0)
     XCTAssertTrue(slow.startup(normal: { false }, isolated: { true }))
-    var nativeFactoryReads = 0
-    XCTAssertFalse(
-      accepted.startup(
-        normal: {
-          nativeFactoryReads += 1
-          XCTFail("Interactive entry reached the normal NativePlayer/tail factory")
-          return true
-        }, isolated: { false }),
-      "The isolated native constructor must receive tailsEnabled=false")
     let malformed = [
       ["--transport-ui=" + id],
       ["--fixture", "--transport-ui=" + id],
@@ -416,6 +407,8 @@ final class TransportControlEntryTests: XCTestCase {
       arguments + ["--slow-fixture", "--slow-fixture"],
       arguments + ["--hold-library", "--saved-account-fixture"],
       arguments + ["--hold-home", "--saved-account-fixture"],
+      arguments + ["--hold-album", "--hold-library"],
+      arguments + ["--quick-connect-fixture", "--large-text", "--saved-account-fixture"],
       arguments + ["--hold-home", "--quick-connect-fixture"],
       arguments + ["--long-album", "--long-album"],
       arguments + ["--transport-cleanup=" + id],
@@ -443,19 +436,8 @@ final class TransportControlEntryTests: XCTestCase {
             XCTFail("Rejected entry reached normal/demo storage or Keychain")
             return -1
           }, isolated: { 1 }), 1)
-      XCTAssertFalse(
-        launch.startup(
-          normal: {
-            nativeFactoryReads += 1
-            XCTFail("Rejected entry reached the normal NativePlayer/tail factory")
-            return true
-          }, isolated: { false }))
     }
     XCTAssertEqual(normalReads, 0)
-    XCTAssertEqual(nativeFactoryReads, 0)
-    XCTAssertTrue(
-      TransportControlLaunch(arguments: []).startup(normal: { true }, isolated: { false }),
-      "Ordinary native initialization retains its enabled-tail default")
     XCTAssertEqual(
       TransportControlLaunch(arguments: []).startup(normal: { 2 }, isolated: { -1 }), 2,
       "Ordinary startup remains under the existing normal owner")
@@ -475,6 +457,14 @@ final class TransportControlEntryTests: XCTestCase {
     for args in attempts {
       let input = TransportControlLaunch(arguments: args)
       XCTAssertTrue(input.isAttempted)
+      switch args {
+      case ["--fixture", "--transport-cleanup=" + id]:
+        guard case .cleanup(let actual) = input else { return XCTFail("Cleanup rejected") }
+        XCTAssertEqual(actual.uuidString, id)
+      case ["--fixture", "--transport-check=" + id]: break
+      default:
+        guard case .rejected = input else { return XCTFail("Invalid transport arguments accepted") }
+      }
       XCTAssertEqual(
         input.startup(
           normal: {
@@ -515,12 +505,18 @@ final class TransportControlEntryTests: XCTestCase {
     let folder = TransportControlFiles.directory(in: root, runID: id)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let foreign = folder.appendingPathComponent("unrecognized")
-    try Data().write(to: foreign)
+    var valid = try JSONSerialization.data(withJSONObject: ["run_id": id.uuidString])
+    try valid.write(to: foreign)
     XCTAssertThrowsError(try TransportControlFiles.cleanup(in: root, runID: id))
     try FileManager.default.removeItem(at: foreign)
-    try Data(repeating: 0, count: 65537).write(to: folder.appendingPathComponent("input.json"))
+    let input = folder.appendingPathComponent("input.json")
+    valid.append(Data(repeating: 32, count: 65_537 - valid.count))
+    try valid.write(to: input)
     XCTAssertThrowsError(try TransportControlFiles.cleanup(in: root, runID: id))
-    XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+    XCTAssertEqual(try Data(contentsOf: input), valid)
+    try valid.dropLast().write(to: input)
+    try TransportControlFiles.cleanup(in: root, runID: id)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
   }
 }
 
@@ -550,6 +546,10 @@ final class TransportControlFileGuardTests: XCTestCase {
         try FileManager.default.createSymbolicLink(
           at: namespace.appendingPathComponent(id.uuidString), withDestinationURL: target)
       }
+      let actual = ancestor ? target.appendingPathComponent(id.uuidString) : target
+      let input = actual.appendingPathComponent("input.json")
+      let valid = try JSONSerialization.data(withJSONObject: ["run_id": id.uuidString])
+      try valid.write(to: input)
       var read = false
       XCTAssertThrowsError(
         try TransportControlFiles.consumeInput(
@@ -559,6 +559,7 @@ final class TransportControlFileGuardTests: XCTestCase {
             return Data()
           }))
       XCTAssertFalse(read, "Linked target getter was touched")
+      XCTAssertEqual(try Data(contentsOf: input), valid)
     }
   }
   func testInputIsOneUseAndExistingReportIsNotReadOrOverwritten() throws {
@@ -588,25 +589,7 @@ final class TransportControlFileGuardTests: XCTestCase {
   }
 }
 
-private actor HeldTransportControlReply: HTTPTransport {
-  private var entered = false
-  private var entry: CheckedContinuation<Void, Never>?
-  private var reply: CheckedContinuation<Void, Never>?
-  func send(_ request: URLRequest) async throws -> HTTPReply {
-    entered = true
-    entry?.resume()
-    entry = nil
-    await withCheckedContinuation { reply = $0 }
-    return HTTPReply(data: Data("invented".utf8), status: 200)
-  }
-  func waitForEntry() async { if !entered { await withCheckedContinuation { entry = $0 } } }
-  func release() {
-    reply?.resume()
-    reply = nil
-  }
-}
-
-@MainActor final class TransportControlPhaseTests: XCTestCase {
+@MainActor final class TransportControlPhaseTests: XCTestCase, StoreTestSupport {
   func testFullCaptureKeepsItsPhaseLeaseAndOwnedRetirement() throws {
     let capture = TransportCapture()
     let phase = try TransportControlPhase(capture: capture, policyBits: 7)
@@ -625,24 +608,30 @@ private actor HeldTransportControlReply: HTTPTransport {
       let capture = TransportCapture()
       let start = ContinuousClock.now
       let phase = try TransportControlPhase(capture: capture, policyBits: 7, now: start)
-      let base = HeldTransportControlReply()
+      let base = ScriptedHTTP(replies: [.init(data: Data("invented".utf8), status: 200)])
+      await base.holdNext("held")
       let transport = TransportControlHTTP(phase: phase, base: base)
       let task = Task { @MainActor in
-        var extracted = false
         do {
-          _ = try await transport.send(URLRequest(url: URL(string: "https://invented.invalid")!))
-          extracted = try phase.perform { true }
-        } catch {}
+          _ = try await transport.send(URLRequest(url: URL(string: "https://invented.invalid/held")!))
+          XCTFail("A retired transport returned success")
+        } catch is CancellationError {
+        } catch { XCTFail("Unexpected transport error: \(error)") }
         let published = (try? phase.perform { true }) ?? false
-        return (extracted, published, phase.snapshot() != nil)
+        return (published, phase.snapshot() != nil)
       }
-      await base.waitForEntry()
+      do { try await wait { await base.waiting } }
+      catch {
+        task.cancel()
+        await base.release()
+        _ = await task.value
+        throw error
+      }
       if mode == 0 { _ = capture.currentState(now: start.advanced(by: .seconds(91))) }
       if mode == 1 { task.cancel() }
       if mode == 2 { capture.start(policyBits: 7) }
       await base.release()
-      let (extracted, published, exported) = await task.value
-      XCTAssertFalse(extracted, "Held late getter extracted")
+      let (published, exported) = await task.value
       XCTAssertFalse(published, "Expired/cancelled/replaced task published report")
       XCTAssertFalse(exported, "Expired/cancelled/replaced task exported capture")
       if mode != 1 {

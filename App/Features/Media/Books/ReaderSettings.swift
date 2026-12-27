@@ -13,7 +13,7 @@ import SwiftUI
   private var access: CatalogSnapshotAccess?
   private var save: Task<Void, Never>?
   private(set) var loaded = false
-  var failed = false
+  private(set) var failed = false
   var value = ReaderPreferences() {
     didSet {
       guard let access, oldValue != value else { return }
@@ -21,8 +21,11 @@ import SwiftUI
       save = Task { [value] in
         do {
           try await access.storage.saveReaderPreferences(value, access: access)
+          if !Task.isCancelled { failed = false }
         } catch is CancellationError {
-        } catch { failed = true }
+        } catch {
+          if !Task.isCancelled { failed = true }
+        }
       }
     }
   }
@@ -54,22 +57,6 @@ extension ReaderPreferences.Theme {
 
   var ink: Color {
     self == .paper ? Color(red: 0.2, green: 0.175, blue: 0.137) : .primary
-  }
-}
-
-struct ReaderText: View {
-  let text: String
-  let preferences: ReaderPreferences
-  @ScaledMetric(relativeTo: .body) private var base: CGFloat = 17
-
-  var body: some View {
-    let type = ReaderTypography(preferences: preferences, base: base)
-    Text(verbatim: text)
-      .font(.system(size: type.size, design: preferences.face == .serif ? .serif : .default))
-      .lineSpacing(type.leading)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .foregroundStyle(preferences.theme.ink)
   }
 }
 
@@ -162,13 +149,18 @@ struct ReaderOptions: View {
 private struct ReaderSample: View {
   let preferences: ReaderPreferences
   @Environment(\.colorScheme) private var scheme
+  @ScaledMetric(relativeTo: .body) private var base: CGFloat = 17
 
   var body: some View {
-    ReaderText(
-      text: "The tide had taken all the footprints but one. It pointed out to sea from the last dry step of the landing.",
-      preferences: preferences)
-    .padding(.vertical, AppSpacing.compact)
-    .environment(\.colorScheme, preferences.theme.scheme(following: scheme))
+    let type = ReaderTypography(preferences: preferences, base: base)
+    Text(verbatim: "The tide had taken all the footprints but one. It pointed out to sea from the last dry step of the landing.")
+      .font(.system(size: type.size, design: preferences.face == .serif ? .serif : .default))
+      .lineSpacing(type.leading)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .foregroundStyle(preferences.theme.ink)
+      .padding(.vertical, AppSpacing.compact)
+      .environment(\.colorScheme, preferences.theme.scheme(following: scheme))
   }
 }
 

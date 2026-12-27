@@ -70,6 +70,7 @@ struct MediaDetail: View {
         clearing = true
         Task {
           defer { clearing = false }
+          await space?.pendingPositionSave?.value
           do {
             if let access {
               try await access.storage.saveMediaPosition(
@@ -87,6 +88,7 @@ struct MediaDetail: View {
     .alert("Couldn’t clear progress", isPresented: $clearFailed) { Button("OK") {} }
     .task(id: item.id) {
       guard resume == nil, let access else { return }
+      await space?.pendingPositionSave?.value
       let saved = try? await access.storage.resumePosition(item, access: access)
       if !Task.isCancelled, resume == nil { resume = saved ?? item.resume }
     }
@@ -101,10 +103,10 @@ struct MediaDetail: View {
         Button("Cancel", systemImage: "xmark", action: closeFilm)
           .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
       } else {
-        MediaStartButton(title: film?.state == .failed ? "Retry playback" : playTitle) { play(point) }
+        MediaStartButton(title: film?.state == .failed ? "Retry playback" : playTitle) { play() }
         if point.seconds > 0 {
           Button("Start over", systemImage: "arrow.counterclockwise") {
-            play(MediaResumePoint(0, duration: item.duration))
+            play(restart: true)
           }.labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
             .accessibilityIdentifier("media-restart")
           Menu {
@@ -128,17 +130,18 @@ struct MediaDetail: View {
     return "Play"
   }
 
-  private func play(_ start: MediaResumePoint) {
+  private func play(restart: Bool = false) {
     closeFilm()
+    let start = restart ? MediaResumePoint(0, duration: item.duration) : point
     let session = ViewingSession()
     film = session
-    session.start(item, at: start, service: artwork.service, store: store)
+    session.start(item, at: start, service: artwork.service, store: store, space: space)
   }
 
   private func closeFilm() {
     guard let session = film else { return }
     film = nil
-    if let position = session.close(item, access: access) { update(position) }
+    session.close(item, store: store, space: space, update: update)
   }
 
   private func update(_ position: Double) {
@@ -219,7 +222,7 @@ struct ListeningView: View {
   let artwork: MediaArtwork
   let store: PlayerStore
   let start: MediaResumePoint
-  let finish: (Double) -> Void
+  let space: MediaSpace
   @Environment(\.scenePhase) private var scenePhase
   @State private var session = ViewingSession()
   @Environment(\.dismiss) private var dismiss
@@ -244,7 +247,7 @@ struct ListeningView: View {
             Text("Check the connection and that Jellyfin can play this format.")
           } actions: {
             Button("Try again") {
-              session.start(item, at: start, service: artwork.service, store: store)
+              session.start(item, at: start, service: artwork.service, store: store, space: space)
             }
           }
         case .ready:
@@ -253,12 +256,12 @@ struct ListeningView: View {
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .background(.black).preferredColorScheme(.dark)
-    .onAppear { session.start(item, at: start, service: artwork.service, store: store) }
+    .onAppear { session.start(item, at: start, service: artwork.service, store: store, space: space) }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { session.recordPosition(item, access: store.mediaStorage) }
     }
     .onDisappear {
-      if let position = session.close(item, access: store.mediaStorage) { finish(position) }
+      session.close(item, store: store, space: space) { space.setLocalPosition($0, for: item) }
     }
     .onChange(of: store.playbackRequested) { _, music in if music { dismiss() } }
   }

@@ -141,6 +141,67 @@ struct MediaResumePoint: Equatable, Sendable, Identifiable {
   }
 }
 
+@MainActor final class MediaCheckpoint {
+  let item: LibraryMedia
+  let access: CatalogSnapshotAccess?
+  private(set) var seconds: Double?
+  private(set) var pending: Task<Void, Error>?
+  private var needsRetry = false
+
+  init(item: LibraryMedia, access: CatalogSnapshotAccess?) {
+    self.item = item
+    self.access = access
+  }
+
+  func record(_ value: Double) {
+    guard value != seconds || needsRetry else { return }
+    seconds = value
+    guard let access else { return }
+    pending?.cancel()
+    needsRetry = false
+    pending = Task {
+      do {
+        try await access.storage.saveMediaPosition(
+          value, item: item.id, library: item.libraryID, audiobook: item.kind == .audioBook, access: access)
+        try Task.checkCancellation()
+      } catch {
+        if !Task.isCancelled, !(error is CancellationError) { needsRetry = true }
+        throw error
+      }
+    }
+  }
+
+  func finish() async throws -> Double? {
+    guard let seconds else { return nil }
+    do {
+      try await pending?.value
+    } catch {
+      guard needsRetry, seconds == self.seconds, !Task.isCancelled else { throw error }
+      record(seconds)
+      try await pending?.value
+    }
+    try Task.checkCancellation()
+    return seconds == self.seconds ? seconds : nil
+  }
+
+  func close(in space: MediaSpace?, current: @escaping @MainActor () -> Bool, update: (Double) -> Void) {
+    guard let seconds, current() else { return }
+    update(seconds)
+    let previous = space?.pendingPositionSave
+    let save = Task {
+      await previous?.value
+      do {
+        _ = try await finish()
+      } catch is CancellationError {
+      } catch {
+        guard current(), let space, space.libraries.contains(where: { $0.id == item.libraryID }) else { return }
+        space.notice = "Couldn’t save your playback position."
+      }
+    }
+    space?.pendingPositionSave = save
+  }
+}
+
 struct MediaIndex: Sendable, Equatable {
   struct Genre: Identifiable, Decodable, Sendable, Hashable {
     let id: String

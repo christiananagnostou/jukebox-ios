@@ -186,7 +186,6 @@ struct PlaylistSummaryDTO: Decodable {
     case media = "MediaType"
     case id = "Id"
     case title = "Name"
-    case childCount = "ChildCount"
     case canDelete = "CanDelete"
     case images = "ImageTags"
   }

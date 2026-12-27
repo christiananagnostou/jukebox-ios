@@ -245,7 +245,7 @@ import XCTest
       [mac([.init(date: day.date, listenedMs: 90_000_001)]), phone],
     ]
     let responses = try invalid.map { HTTPReply(data: try JSONEncoder().encode(["devices": $0]), status: 200) }
-    let transport = try ScriptedHTTP(replies: [reply("pairResponse")] + responses + [reply("stopped")])
+    let transport = try ScriptedHTTP(replies: [reply("pairResponse")] + responses + [responses[0], reply("stopped")])
     let link = LinkedDesktop(account: "first", vault: MemoryVault(), transport: transport)
     let player = await self.phone(link)
     await link.restore()
@@ -257,8 +257,18 @@ import XCTest
         XCTFail("Invalid device totals were accepted")
       } catch ClientError.invalidResponse {}
     }
-    _ = try await link.client.snapshot(pairing)
+    await player.browser?.loadLibraries()
+    player.playItems([MusicItem.fixtureTracks[0]], library: "fixture-music")
+    defer { player.pause() }
+    try await wait { player.playing }
+    let current = try XCTUnwrap(player.outputEntry?.id)
+    let sync = try XCTUnwrap(link.syncListening(player, interval: .zero))
+    await sync.value
+    XCTAssertEqual(link.listening, .unavailable)
     XCTAssertEqual(link.pairing, pairing)
+    XCTAssertEqual(player.outputEntry?.id, current)
+    XCTAssertTrue(player.playing)
+    _ = try await link.client.snapshot(pairing)
   }
 
   func testInvalidEntryIDsOverlongQueuesAndNegativePositionsAreRejected() throws {

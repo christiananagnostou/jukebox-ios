@@ -369,7 +369,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 5))
   }
 
-  @MainActor private func openAccountAction(
+  @MainActor func openAccountAction(
     _ title: String, in app: XCUIApplication, timeout: TimeInterval = 8
   ) {
     openSettings(in: app, timeout: timeout)
@@ -453,8 +453,7 @@ extension JukeboxUITests {
     let clear = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6)
     try await enterText(clear + "246810", into: field, in: app, expecting: "246810")
     XCTAssertTrue(approve.isEnabled)
-    let success = app.descendants(matching: .any).matching(identifier: "quick-connect-approved")
-      .firstMatch
+    let success = app.staticTexts["quick-connect-approved"].firstMatch
     XCTAssertFalse(success.exists)
     approve.tap()
     XCTAssertTrue(success.waitForExistence(timeout: 5))
@@ -462,7 +461,10 @@ extension JukeboxUITests {
     closeSettings(in: app)
     XCTAssertTrue(waitForToolbarButton(app.buttons["Accounts"], in: app, timeout: 5))
   }
-  @MainActor private func openPasswordFixture(in app: XCUIApplication) async throws -> String {
+  @MainActor private func openPasswordFixture() async throws -> (XCUIApplication, String) {
+    continueAfterFailure = false
+    let app = makeApp()
+    addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
     app.launchArguments = [
       "--fixture", "--muted", transportArgument,
       "--quick-connect-fixture", "--codes-disabled",
@@ -476,14 +478,11 @@ extension JukeboxUITests {
     app.buttons["sign-in-continue"].tap()
     XCTAssertTrue(app.staticTexts["sign-in-codes-disabled"].waitForExistence(timeout: 6))
     XCTAssertFalse(app.buttons["sign-in-show-code"].exists)
-    return url
+    return (app, url)
   }
 
   @MainActor func testFirstDeviceSignsInWithPasswordWhenCodesAreDisabled() async throws {
-    continueAfterFailure = false
-    let app = makeApp()
-    defer { app.terminate() }
-    let url = try await openPasswordFixture(in: app)
+    let (app, url) = try await openPasswordFixture()
     let username = app.textFields["sign-in-username"]
     let password = app.secureTextFields["sign-in-password"]
     let submit = app.buttons["sign-in-password-submit"]
@@ -532,10 +531,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPasswordCenterEdgeWithKeyboardAlreadyOpen() async throws {
-    continueAfterFailure = false
-    let app = makeApp()
-    defer { app.terminate() }
-    let url = try await openPasswordFixture(in: app)
+    let (app, url) = try await openPasswordFixture()
     let username = app.textFields["sign-in-username"]
     let password = app.secureTextFields["sign-in-password"]
     try await tapSettledField(username, in: app, verticalOffset: 0)
@@ -565,10 +561,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPasswordArrowSubmitsAfterDismissingSuggestions() async throws {
-    continueAfterFailure = false
-    let app = makeApp()
-    defer { app.terminate() }
-    let url = try await openPasswordFixture(in: app)
+    let (app, url) = try await openPasswordFixture()
     let username = app.textFields["sign-in-username"]
     try await enterText("Listener", into: username, in: app, expecting: "Listener")
     username.typeText("\n")
@@ -590,10 +583,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPasswordSignInWithKeyboardNextAndGo() async throws {
-    continueAfterFailure = false
-    let app = makeApp()
-    defer { app.terminate() }
-    let url = try await openPasswordFixture(in: app)
+    let (app, url) = try await openPasswordFixture()
     let username = app.textFields["sign-in-username"]
     try await enterText("Listener", into: username, in: app, expecting: "Listener")
     username.typeText("\n")
@@ -763,11 +753,18 @@ extension JukeboxUITests {
   }
 
   @MainActor private func assertMenuAddress(_ address: String, on row: XCUIElement) throws {
-    let combined = [row.label, row.value as? String ?? ""].joined(separator: " ")
-    if combined.contains(address) { return }
-    let text = row.descendants(matching: .any).matching(
-      NSPredicate(format: "label CONTAINS %@ OR value == %@", address, address))
-    if text.firstMatch.exists { return }
+    func matches(_ text: String) -> Bool {
+      let target = address.filter { !$0.isWhitespace }
+      let compact = text.filter { !$0.isWhitespace }
+      guard let range = compact.range(of: target) else { return false }
+      return !target.hasSuffix("HTTP") || !compact[range.upperBound...].hasPrefix("S")
+    }
+    func containsAddress(_ element: XCUIElement) -> Bool {
+      matches(element.label + (element.value as? String ?? ""))
+    }
+    if containsAddress(row) || row.descendants(matching: .any).allElementsBoundByIndex.contains(
+      where: { containsAddress($0) })
+    { return }
     let screenshot = row.screenshot()
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = "Sample saved connection row"
@@ -778,7 +775,7 @@ extension JukeboxUITests {
     let image = try XCTUnwrap(screenshot.image.cgImage)
     try VNImageRequestHandler(cgImage: image).perform([recognition])
     let visible = recognition.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
-    XCTAssertTrue(visible.joined().replacingOccurrences(of: " ", with: "").contains(address))
+    XCTAssertTrue(matches(visible.joined()), "Expected \(address) in \(visible)")
   }
 
   @MainActor func testAccountMenuQuickConnectAndSignOutAppearance() throws {
@@ -892,10 +889,7 @@ extension JukeboxUITests {
 
   @MainActor func testActiveConnectionDetailsAtLargeText() throws {
     let app = launchFixture("--large-text")
-    let accounts = app.buttons["Accounts"]
-    XCTAssertTrue(accounts.waitForExistence(timeout: 8))
-    accounts.tap()
-    app.buttons["Connection details"].tap()
+    openAccountAction("Connection details", in: app)
     let address = app.staticTexts["connection-server-address"]
     XCTAssertTrue(address.waitForExistence(timeout: 3))
     XCTAssertEqual(address.label, "https://fixture.invalid")

@@ -181,7 +181,16 @@
         let newest = try XCTUnwrap(MediaShelf.newest.request(in: root, places: []))
         let page = try await client.mediaPage(newest, offset: 0)
         let item = try XCTUnwrap(page.items.first)
-        if let year = index.years.first {
+        if section == .movies {
+          let tide = try XCTUnwrap(page.items.first { $0.title == "Tide" })
+          XCTAssertEqual(tide.year, 2026)
+          XCTAssertTrue(index.years.contains(2026))
+          let matching = try await client.mediaPage(MediaQuery(library: root, year: 2026), offset: 0)
+          XCTAssertTrue(matching.items.contains { $0.id == tide.id })
+          XCTAssertTrue(matching.items.allSatisfy { $0.year == 2026 })
+          let other = try await client.mediaPage(MediaQuery(library: root, year: 2025), offset: 0)
+          XCTAssertFalse(other.items.contains { $0.id == tide.id })
+        } else if let year = index.years.first {
           let filtered = try await client.mediaPage(MediaQuery(library: root, year: year), offset: 0)
           XCTAssertTrue(filtered.items.allSatisfy { $0.year == year })
         }

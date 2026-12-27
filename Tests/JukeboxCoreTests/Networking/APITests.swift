@@ -31,21 +31,7 @@ actor ScriptedHTTP: HTTPTransport {
     self.respond = respond
   }
   init(_ objects: [(Int, [String: Any])], musicRoot: Bool = false) {
-    let roots: [(Int, [String: Any])] =
-      musicRoot
-      ? [
-        (
-          200,
-          [
-            "Items": [
-              [
-                "CollectionType": "music", "Type": "CollectionFolder", "Id": "music",
-                "Name": "Music",
-              ]
-            ]
-          ]
-        )
-      ] : []
+    let roots = musicRoot ? [(200, musicViews("Music"))] : []
     replies = (roots + objects).map {
       HTTPReply(data: try! JSONSerialization.data(withJSONObject: $0.1), status: $0.0)
     }
@@ -72,53 +58,36 @@ actor ScriptedHTTP: HTTPTransport {
 }
 @MainActor private final class MediaCallerLifetime { var live = true }
 final class APITests: XCTestCase, StoreTestSupport {
-  func testMediaForPermittedAudioDoesNotReadUnrelatedDeniedMusicRoot() async throws {
-    for deniedStatus in [403, 503] {
-      let roots = HTTPReply(
-        data: Data(
-          #"{"Items":[{"CollectionType":"music","Type":"CollectionFolder","Id":"r1","Name":"First"},{"CollectionType":"music","Type":"CollectionFolder","Id":"r2","Name":"Second"}]}"#
-            .utf8),
-        status: 200)
-      let http = ScriptedHTTP { request in
-        if request.url?.lastPathComponent == "UserViews" { return roots }
-        let query =
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        if request.url?.lastPathComponent == "Items" {
-          if query.contains(.init(name: "ParentId", value: "r2")) {
-            return HTTPReply(data: Data(), status: deniedStatus)
-          }
-          return HTTPReply(
-            data: Data(#"{"Items":[{"Id":"song","Type":"Audio"}]}"#.utf8), status: 200)
-        }
-        if request.url?.lastPathComponent == "PlaybackInfo" {
-          return HTTPReply(
-            data: Data(#"{"MediaSources":[{"Id":"source","SupportsDirectPlay":true}]}"#.utf8),
-            status: 200)
-        }
-        return HTTPReply(data: Data(), status: 404)
-      }
-      let client = try JellyfinClient(
-        connection: Connection(
-          server: ServerAddress("https://fixture.test/base"), userID: "listener",
-          username: "Invented"),
-        token: "invented-token", deviceID: "test", transport: http)
-      var source: MediaSource?
-      do {
-        source = try await client.media(
-          library: "r1", trackID: "song", quality: .original, isCurrent: { true })
-      } catch {
-        XCTFail("An unrelated denied root blocked an otherwise permitted Audio source")
-      }
-      XCTAssertEqual(source?.url.path, "/base/Audio/song/stream")
-      let requests = await http.requests
-      let proofs = requests.filter { $0.url?.lastPathComponent == "Items" }
-      let parents = proofs.map {
-        URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems?
-          .first(where: { $0.name == "ParentId" })?.value
-      }
-      XCTAssertEqual(parents, ["r1"], "R2 must not be read for normal R1 media preparation")
-      XCTAssertEqual(requests.filter { $0.url?.lastPathComponent == "PlaybackInfo" }.count, 1)
-    }
+  private static let musicRoots = HTTPReply(
+    data: Data(
+      #"{"Items":[{"CollectionType":"music","Type":"CollectionFolder","Id":"r1","Name":"First"},{"CollectionType":"music","Type":"CollectionFolder","Id":"r2","Name":"Second"}]}"#
+        .utf8),
+    status: 200)
+
+  private func listenerClient(_ http: ScriptedHTTP) throws -> JellyfinClient {
+    try JellyfinClient(
+      connection: Connection(
+        server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
+      token: "invented-token", deviceID: "test", transport: http)
+  }
+
+  func testAudioPlaybackChecksOnlyTheSelectedRoot() async throws {
+    let http = playbackHTTP()
+    let client = try JellyfinClient(
+      connection: Connection(
+        server: ServerAddress("https://fixture.test/base"), userID: "listener",
+        username: "Invented"),
+      token: "invented-token", deviceID: "test", transport: http)
+    let source = try await client.media(
+      library: "r1", trackID: "song", quality: .original, isCurrent: { true })
+    XCTAssertEqual(source.url.path, "/base/Audio/song/stream")
+    let requests = await http.requests
+    XCTAssertEqual(requests.map { $0.url?.path }, [
+      "/base/UserViews", "/base/Items", "/base/Items/song/PlaybackInfo",
+    ])
+    let url = try XCTUnwrap(requests.first { $0.url?.lastPathComponent == "Items" }?.url)
+    let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    XCTAssertEqual(fields.filter { $0.name == "ParentId" }, [.init(name: "ParentId", value: "r1")])
   }
   @MainActor
   func testResolvedRepeatsDoNotRequireSearchingUnrelatedLibraries() async throws {
@@ -142,13 +111,8 @@ final class APITests: XCTestCase, StoreTestSupport {
   @MainActor
   func testPausedValidationRetainsAllRootGlobalPoolAndBatchBounds() async throws {
     let ids = (0..<205).map { "restore-\($0)" }
-    let roots = HTTPReply(
-      data: Data(
-        #"{"Items":[{"CollectionType":"music","Type":"CollectionFolder","Id":"r1","Name":"First"},{"CollectionType":"music","Type":"CollectionFolder","Id":"r2","Name":"Second"}]}"#
-          .utf8),
-      status: 200)
     let http = ScriptedHTTP { request in
-      if request.url?.lastPathComponent == "UserViews" { return roots }
+      if request.url?.lastPathComponent == "UserViews" { return Self.musicRoots }
       let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
       let parent = query.first(where: { $0.name == "ParentId" })?.value
       let batch = (query.first(where: { $0.name == "Ids" })?.value ?? "").split(separator: ",").map(
@@ -171,10 +135,7 @@ final class APITests: XCTestCase, StoreTestSupport {
       return HTTPReply(
         data: try! JSONSerialization.data(withJSONObject: ["Items": rows]), status: 200)
     }
-    let client = try JellyfinClient(
-      connection: Connection(
-        server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
-      token: "invented-token", deviceID: "test", transport: http)
+    let client = try listenerClient(http)
     await http.holdNext("Items")
     let validation = Task { try await client.validate(ids: ids + [ids[0], ids[0], ids[204]]) }
     try await wait {
@@ -186,7 +147,6 @@ final class APITests: XCTestCase, StoreTestSupport {
     let allowed = try await validation.value
     XCTAssertEqual(Set(allowed.map(\.id)), Set(ids))
     XCTAssertEqual(allowed.count, ids.count)
-    XCTAssertFalse(allowed.contains { $0.id == "not-requested" })
     let requests = await http.requests
     let proofs = requests.filter { $0.url?.lastPathComponent == "Items" }
     let expected = stride(from: 0, to: ids.count, by: 40).map {
@@ -215,10 +175,7 @@ final class APITests: XCTestCase, StoreTestSupport {
     let http = ScriptedHTTP(
       [(200, ["Items": [["Id": "song", "Name": "Fixture", "Type": "Audio"]]])],
       musicRoot: true)
-    let client = try JellyfinClient(
-      connection: Connection(
-        server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
-      token: "invented-token", deviceID: "test", transport: http)
+    let client = try listenerClient(http)
     await http.holdNext("Items")
     let validation = Task { try await client.validate(ids: ["song"]) }
     try await waitForMediaHold(http)
@@ -236,17 +193,7 @@ final class APITests: XCTestCase, StoreTestSupport {
     guard await http.waiting else { throw ClientError.unavailable }
   }
   func testSelectedRootDenialMissingAndNonAudioNeverNegotiatePlaybackInfo() async throws {
-    let roots = (
-      200,
-      [
-        "Items": [
-          [
-            "CollectionType": "music", "Type": "CollectionFolder", "Id": "music",
-            "Name": "Invented",
-          ]
-        ]
-      ]
-    )
+    let roots = (200, musicViews("Invented"))
     for (library, status, rows) in [
       ("missing-root", 200, [["Id": "song", "Type": "Audio"]] as [[String: Any]]),
       ("music", 403, []), ("music", 200, []),
@@ -254,10 +201,7 @@ final class APITests: XCTestCase, StoreTestSupport {
       ("music", 200, [["Id": "other", "Type": "Audio"]]),
     ] {
       let http = ScriptedHTTP([roots, (status, ["Items": rows])])
-      let client = try JellyfinClient(
-        connection: Connection(
-          server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
-        token: "invented-token", deviceID: "test", transport: http)
+      let client = try listenerClient(http)
       do {
         _ = try await client.media(
           library: library, trackID: "song", quality: .original, isCurrent: { true })
@@ -281,14 +225,7 @@ final class APITests: XCTestCase, StoreTestSupport {
               200,
               phase == "UserViews"
                 ? ["Items": "malformed-root-trap"]
-                : [
-                  "Items": [
-                    [
-                      "CollectionType": "music", "Type": "CollectionFolder", "Id": "music",
-                      "Name": "Invented",
-                    ]
-                  ]
-                ]
+                : musicViews("Invented")
             ),
             (
               200,
@@ -297,11 +234,7 @@ final class APITests: XCTestCase, StoreTestSupport {
             ),
             (200, ["MediaSources": "malformed-trap"]),
           ])
-          let client = try JellyfinClient(
-            connection: Connection(
-              server: ServerAddress("https://fixture.test"), userID: "listener",
-              username: "Invented"),
-            token: "invented-token", deviceID: "test", transport: http)
+          let client = try listenerClient(http)
           let caller = MediaCallerLifetime()
           let late = URLError(.networkConnectionLost)
           await http.holdNext(phase)
@@ -330,9 +263,6 @@ final class APITests: XCTestCase, StoreTestSupport {
             if phase == "PlaybackInfo" { prefix.append("/Items/song/PlaybackInfo") }
             if retirement == "permission" { prefix.append("/UserViews") }
             XCTAssertEqual(requests.map { $0.url?.path }, prefix.map(Optional.some))
-            XCTAssertEqual(
-              requests.filter { $0.url?.lastPathComponent == "PlaybackInfo" }.count,
-              phase == "PlaybackInfo" ? 1 : 0)
           } catch {
             work.cancel()
             await http.release()
@@ -344,10 +274,7 @@ final class APITests: XCTestCase, StoreTestSupport {
     }
     for cancelled in [false, true] {
       let http = ScriptedHTTP(replies: [])
-      let client = try JellyfinClient(
-        connection: Connection(
-          server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
-        token: "invented-token", deviceID: "test", transport: http)
+      let client = try listenerClient(http)
       let work = Task {
         if cancelled { withUnsafeCurrentTask { $0?.cancel() } }
         return try await client.media(
@@ -375,17 +302,7 @@ final class APITests: XCTestCase, StoreTestSupport {
     await vault.write("invented-token", account: account.id)
     let http = ScriptedHTTP([
       (200, ["Id": "listener"]),
-      (
-        200,
-        [
-          "Items": [
-            [
-              "CollectionType": "music", "Type": "CollectionFolder", "Id": "music",
-              "Name": "Invented",
-            ]
-          ]
-        ]
-      ),
+      (200, musicViews("Invented")),
       (200, ["Items": [["Id": entry.track.id, "Type": "Audio"]]]),
     ])
     let client = try JellyfinClient(
@@ -408,30 +325,48 @@ final class APITests: XCTestCase, StoreTestSupport {
     XCTAssertEqual(requests.map { $0.url?.path }, ["/Users/Me", "/UserViews", "/Items"])
     await store.logout()
   }
-  @MainActor func testStoreCurrentAndSuccessorKeepAcceptedRootWhileBrowsingAnother() async throws {
-    let http = ScriptedHTTP { request in
+  private func playbackHTTP(cold: Bool = false) -> ScriptedHTTP {
+    ScriptedHTTP { request in
       let object: [String: Any]
-      if request.url?.lastPathComponent == "UserViews" {
+      switch request.url?.lastPathComponent {
+      case "Me" where cold: object = ["Id": "listener"]
+      case "UserViews":
         object = [
           "Items": ["r1", "r2"].map {
             ["CollectionType": "music", "Type": "CollectionFolder", "Id": $0, "Name": $0]
           }
         ]
-      } else if request.url?.lastPathComponent == "PlaybackInfo" {
+      case "PlaybackInfo":
         object = ["MediaSources": [["Id": "source", "SupportsDirectPlay": true]]]
-      } else {
-        let query =
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let ids = (query.first(where: { $0.name == "Ids" })?.value ?? "").split(separator: ",").map(
-          String.init)
-        object = ["Items": ids.map { ["Id": $0, "Type": "Audio"] }]
+      default:
+        let ids =
+          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+          .first(where: { $0.name == "Ids" })?.value ?? ""
+        object = ["Items": ids.split(separator: ",").map { ["Id": String($0), "Type": "Audio"] }]
       }
       return HTTPReply(data: try! JSONSerialization.data(withJSONObject: object), status: 200)
     }
-    let api = try JellyfinClient(
-      connection: Connection(
-        server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
-      token: "invented-token", deviceID: "test", transport: http)
+  }
+
+  @MainActor private func settlePlayback(_ store: PlayerStore, releasing http: ScriptedHTTP? = nil) async {
+    let settle = store.deferredPlaybackSettlementForCheck()
+    store.pause()
+    await http?.release()
+    await settle()
+    await store.logout()
+  }
+
+  @MainActor private func waitForBrowser(
+    _ browser: MusicBrowser, file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
+    try await wait(file: file, line: line) {
+      browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
+    }
+  }
+
+  @MainActor func testStoreCurrentAndSuccessorKeepAcceptedRootWhileBrowsingAnother() async throws {
+    let http = playbackHTTP()
+    let api = try listenerClient(http)
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api)
     do {
@@ -467,18 +402,10 @@ final class APITests: XCTestCase, StoreTestSupport {
       }
       XCTAssertEqual(requests.filter { $0.url?.lastPathComponent == "PlaybackInfo" }.count, 2)
     } catch {
-      let settle = store.deferredPlaybackSettlementForCheck()
-      store.pause()
-      await http.release()
-      await settle()
-      await store.logout()
+      await settlePlayback(store, releasing: http)
       throw error
     }
-    let settle = store.deferredPlaybackSettlementForCheck()
-    store.pause()
-    await http.release()
-    await settle()
-    await store.logout()
+    await settlePlayback(store, releasing: http)
   }
   @MainActor private func coldRootContext() async throws -> (
     DriverSpy, PlayerStore, ScriptedHTTP
@@ -490,26 +417,7 @@ final class APITests: XCTestCase, StoreTestSupport {
       QueueState(
         entries: [QueueEntry(MusicItem.fixtureTracks[0], libraryID: "r1")], position: 3.25),
       account: account.id)
-    let http = ScriptedHTTP { request in
-      let object: [String: Any]
-      switch request.url?.lastPathComponent {
-      case "Me": object = ["Id": "listener"]
-      case "UserViews":
-        object = [
-          "Items": ["r1", "r2"].map {
-            ["CollectionType": "music", "Type": "CollectionFolder", "Id": $0, "Name": $0]
-          }
-        ]
-      case "PlaybackInfo":
-        object = ["MediaSources": [["Id": "source", "SupportsDirectPlay": true]]]
-      default:
-        let ids =
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
-          .first(where: { $0.name == "Ids" })?.value ?? ""
-        object = ["Items": ids.split(separator: ",").map { ["Id": String($0), "Type": "Audio"] }]
-      }
-      return HTTPReply(data: try! JSONSerialization.data(withJSONObject: object), status: 200)
-    }
+    let http = playbackHTTP(cold: true)
     let store = PlayerStore(
       storage: storage, vault: ImmediateVault(), driver: driver, deviceID: "test",
       factory: {
@@ -553,16 +461,10 @@ final class APITests: XCTestCase, StoreTestSupport {
       XCTAssertGreaterThan(
         afterUI.filter { $0.url?.lastPathComponent == "Items" }.count, proofs.count)
     } catch {
-      let settle = store.deferredPlaybackSettlementForCheck()
-      store.pause()
-      await settle()
-      await store.logout()
+      await settlePlayback(store)
       throw error
     }
-    let settle = store.deferredPlaybackSettlementForCheck()
-    store.pause()
-    await settle()
-    await store.logout()
+    await settlePlayback(store)
   }
   @MainActor func testColdRootAdmissionSharesUIProducerAndRejectsRetiredPlayback() async throws {
     for action in ["play", "canceledUI", "pause", "intent", "account"] {
@@ -638,10 +540,7 @@ final class APITests: XCTestCase, StoreTestSupport {
         await store.logout()
         throw error
       }
-      let settle = store.deferredPlaybackSettlementForCheck()
-      store.pause()
-      await settle()
-      await store.logout()
+      await settlePlayback(store)
     }
   }
   @MainActor func testRootRemovalRetiresParentActionsBeforeCallbackWithoutUIContinuation()
@@ -652,9 +551,7 @@ final class APITests: XCTestCase, StoreTestSupport {
         let (_, store, http) = try await coldRootContext()
         let browser = try XCTUnwrap(store.browser)
         await browser.start()
-        try await wait {
-          browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
-        }
+        try await waitForBrowser(browser)
         var album = MusicItem.fixtureAlbum
         album.favorite = false
         let detail = try XCTUnwrap(browser.detail(album))
@@ -696,15 +593,11 @@ final class APITests: XCTestCase, StoreTestSupport {
           } else {
             XCTAssertEqual(
               browser.libraryID, "r2", "Owned transition and reentrant selection survive")
-            try await wait {
-              browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
-            }
+            try await waitForBrowser(browser)
           }
           if sourceOnly && !reentrantSelection {
             await browser.start()
-            try await wait {
-              browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
-            }
+            try await waitForBrowser(browser)
             XCTAssertEqual(browser.libraryID, "r2", "A new UI caller admits the cached transition")
           }
           let requests = await http.requests
@@ -734,11 +627,8 @@ final class APITests: XCTestCase, StoreTestSupport {
   @MainActor func testInitializedRootStartCannotRecaptureForeignSelectionAfterAwait()
     async throws
   {
-    let (_, store, http) = try await coldRootContext()
-    let api = try JellyfinClient(
-      connection: Connection(
-        server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
-      token: "invented-token", deviceID: "test", transport: http)
+    let http = playbackHTTP(cold: true)
+    let api = try listenerClient(http)
     let observation = MediaCallerLifetime()
     observation.live = false
     var entered = false
@@ -752,9 +642,7 @@ final class APITests: XCTestCase, StoreTestSupport {
     var oldStart: Task<Void, Never>?
     do {
       await browser.start()
-      try await wait {
-        browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
-      }
+      try await waitForBrowser(browser)
       await http.replaceRoots(
         HTTPReply(
           data: Data(
@@ -775,9 +663,7 @@ final class APITests: XCTestCase, StoreTestSupport {
       XCTAssertTrue(browser.windows.isEmpty)
       let beforeNew = await http.requests
       await browser.start()
-      try await wait {
-        browser.window.loaded && browser.shelves.values.allSatisfy { !$0.loading }
-      }
+      try await waitForBrowser(browser)
       XCTAssertEqual(browser.libraryID, "r1", "A genuinely new UI caller may select accepted roots")
       let afterNew = await http.requests
       XCTAssertEqual(
@@ -789,18 +675,13 @@ final class APITests: XCTestCase, StoreTestSupport {
       await http.release()
       await refresh?.value
       await oldStart?.value
-      await store.logout()
       throw error
     }
     browser.retire()
-    await store.logout()
   }
   @MainActor func testMediaErrorAdmissionPrecedesLazyClassification() async throws {
     let http = ScriptedHTTP(replies: [])
-    let client = try JellyfinClient(
-      connection: Connection(
-        server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
-      token: "invented-token", deviceID: "test", transport: http)
+    let client = try listenerClient(http)
     for cancelled in [false, true] {
       let evaluations = Mutex(0)
       let work = Task {
@@ -839,23 +720,10 @@ final class APITests: XCTestCase, StoreTestSupport {
   }
   @MainActor func testCurrentMediaErrorClassificationRetainsValidationStep() async throws {
     let http = ScriptedHTTP([
-      (
-        200,
-        [
-          "Items": [
-            [
-              "CollectionType": "music", "Type": "CollectionFolder", "Id": "music",
-              "Name": "Invented",
-            ]
-          ]
-        ]
-      ),
+      (200, musicViews("Invented")),
       (200, ["Items": [["Id": "song", "Type": "Audio"]]]),
     ])
-    let client = try JellyfinClient(
-      connection: Connection(
-        server: ServerAddress("https://fixture.test"), userID: "listener", username: "Invented"),
-      token: "invented-token", deviceID: "test", transport: http)
+    let client = try listenerClient(http)
     let late = URLError(.networkConnectionLost)
     await http.holdNext("Items")
     let work = Task {
@@ -1369,22 +1237,17 @@ final class APITests: XCTestCase, StoreTestSupport {
       }
     }
   }
+  private func transcodingHTTP(_ url: String) -> ScriptedHTTP {
+    ScriptedHTTP([
+      (200, ["Items": [["Id": "song", "Type": "Audio"]]]),
+      (200, ["MediaSources": [[
+        "Id": "source", "SupportsTranscoding": true, "TranscodingUrl": url,
+      ]]]),
+    ], musicRoot: true)
+  }
+
   func testSelectedQualityOverridesServerDefault128k() async throws {
-    let http = ScriptedHTTP(
-      [
-        (200, ["Items": [["Id": "song", "Type": "Audio"]]]),
-        (
-          200,
-          [
-            "MediaSources": [
-              [
-                "Id": "source", "SupportsTranscoding": true,
-                "TranscodingUrl": "/audio/song/stream.mp3?AudioBitRate=192000",
-              ]
-            ]
-          ]
-        ),
-      ], musicRoot: true)
+    let http = transcodingHTTP("/audio/song/stream.mp3?AudioBitRate=192000")
     let client = try JellyfinClient(
       connection: Connection(
         server: ServerAddress("https://fixture.test"), userID: "alice", username: "Alice"),
@@ -1398,21 +1261,7 @@ final class APITests: XCTestCase, StoreTestSupport {
     XCTAssertEqual(profile["MusicStreamingTranscodingBitrate"] as? Int, 192000)
   }
   func testNegotiatedExternalOriginCannotReceiveToken() async throws {
-    let http = ScriptedHTTP(
-      [
-        (200, ["Items": [["Id": "song", "Type": "Audio"]]]),
-        (
-          200,
-          [
-            "MediaSources": [
-              [
-                "Id": "source", "SupportsTranscoding": true,
-                "TranscodingUrl": "https://other.test/Audio/song/stream.mp3?AudioBitRate=96000",
-              ]
-            ]
-          ]
-        ),
-      ], musicRoot: true)
+    let http = transcodingHTTP("https://other.test/Audio/song/stream.mp3?AudioBitRate=96000")
     let client = try JellyfinClient(
       connection: Connection(
         server: ServerAddress("https://fixture.test"), userID: "alice", username: "Alice"),

@@ -69,6 +69,7 @@ enum DiscoveryAnchor: String, Hashable {
   let open: (MusicItem, Namespace.ID?) -> Void
   let show: ((DiscoveryAnchor) -> Void)?
   let origin: PlaybackOrigin?
+  private let boundary: AlbumBoundary?
   private let gemAlbums: [MusicItem]
   private let pastAlbums: [MusicItem]
   private let relatedAlbums: [MusicItem]
@@ -87,11 +88,12 @@ enum DiscoveryAnchor: String, Hashable {
     self.show = show
     let origin = store.playbackOrigin(library: browser.authorizedLibrary)
     self.origin = origin
-    var used = Set(DiscoveryTopic.allCases.flatMap { recommendations.feature($0)?.albums.map(\.id) ?? [] })
+    boundary = store.albumBoundary(origin: origin, recommendations: recommendations)
+    var used = Set(DiscoveryTopic.allCases.flatMap {
+      picks.feature(in: recommendations, for: $0)?.albums.map(\.id) ?? []
+    })
     if let current = store.outputEntry?.track.albumID { used.insert(current) }
-    if let next = store.albumBoundary(origin: origin, recommendations: recommendations)?.queued {
-      used.insert(next.id)
-    }
+    if let next = boundary?.queued { used.insert(next.id) }
     gemAlbums = Self.records(recommendations.gems, count: show == nil ? 6 : 3, avoiding: used)
     pastAlbums = Self.records(recommendations.rediscover, count: show == nil ? 2 : 1, avoiding: used)
     used.formUnion(gemAlbums.map(\.id))
@@ -112,8 +114,7 @@ enum DiscoveryAnchor: String, Hashable {
 
   @ViewBuilder var hero: some View {
     DiscoveryHero(discovery: self).pagePadding().id(DiscoveryAnchor.top)
-    let origin = store.playbackOrigin(library: browser.authorizedLibrary)
-    if let boundary = store.albumBoundary(origin: origin, recommendations: recommendations) {
+    if let boundary {
       NextAlbumCard(store: store, boundary: boundary, recommendations: recommendations,
         isCurrent: isCurrent, open: open)
     }

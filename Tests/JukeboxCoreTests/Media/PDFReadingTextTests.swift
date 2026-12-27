@@ -318,12 +318,11 @@ final class PDFReadingTextTests: XCTestCase {
     let book = try document([[row("A complete page.", 670)],
       [row("Left column", 580), row("Right column", 580, x: 300)]])
     let page = try XCTUnwrap(book.page(at: 0))
-    XCTAssertTrue(PDFReadingText.canRead(page))
+    XCTAssertEqual(PDFReadingText.blocks(on: page)?.map(\.text), ["A complete page."])
     XCTAssertNil(PDFReadingText.blocks(on: page) { _ in nil })
     XCTAssertNil(PDFReadingText.blocks(on: page) { _ in [crop] })
     XCTAssertNil(PDFReadingText.blocks(on: page) { _ in Array(repeating: picture, count: 17) })
     page.rotation = 90
-    XCTAssertFalse(PDFReadingText.canRead(page))
     XCTAssertNil(PDFReadingText.blocks(on: page))
     XCTAssertNil(PDFReadingText.blocks(on: try XCTUnwrap(book.page(at: 1))))
     for value in ["", "\n42", "bad\u{fffd} text", String(repeating: "a", count: 65_537)] {

@@ -34,6 +34,26 @@ private struct AudioOutputPicker: UIViewRepresentable {
   }
 }
 
+#if DEBUG
+  extension EnvironmentValues {
+    @Entry var fixtureListingGate: FixtureCatalog.ListingGate?
+  }
+
+  #Preview("Track information — waiting for song metadata") {
+    @Previewable @State var content = AlbumContent(
+      album: MusicItem.fixtureTracks[0], library: "fixture-music",
+      service: FixtureCatalog.preview(), isCurrent: { true })
+    PlayerTrackInformation(content: content, isCurrent: { true })
+  }
+  #Preview("Track information — failed song metadata") {
+    @Previewable @State var content = AlbumContent(
+      album: MusicItem.fixtureTracks[0], library: "fixture-music",
+      service: OfflineCatalog([]), isCurrent: { true })
+    PlayerTrackInformation(content: content, isCurrent: { true })
+      .task { await content.load() }
+  }
+#endif
+
 struct PlayerPresentation {
   let entry: QueueEntry
   let origin: PlaybackOrigin
@@ -665,32 +685,51 @@ private struct PlayerMore: View {
   }
 
   private func information(_ presentation: PlayerPresentation) -> some View {
-    let current = { presentation.isCurrent(store) }
-    return MusicInformationSheet(title: "Track information", closeID: "close-player-information") {
-      if current() {
-        let content = presentation.content
+    PlayerTrackInformation(content: presentation.content, isCurrent: { presentation.isCurrent(store) })
+      .id(ObjectIdentifier(presentation.content))
+  }
+}
+
+private struct PlayerTrackInformation: View {
+  let content: AlbumContent
+  let isCurrent: () -> Bool
+  #if DEBUG
+    @Environment(\.fixtureListingGate) private var gate
+  #endif
+
+  var body: some View {
+    let ready = !content.loading && content.error == nil ? content.tracks.first?.id : nil
+    MusicInformationSheet(title: "Track information", closeID: "close-player-information") {
+      if isCurrent() {
         MusicHeroTitle(text: content.album.title)
         Text("Original file").font(AppType.control).foregroundStyle(.secondary)
-        if content.trackInformationLoading {
-          LoadingText(label: "Loading track details").frame(minHeight: 80)
-        } else if let info = content.trackInformation, info.hasContent {
-          MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(info))
-        } else if let error = content.trackInformationError {
+        if let error = content.error {
           RetryNotice(message: error) {
-            Task {
-              guard !Task.isCancelled, current() else { return }
-              await content.loadTrackInformation(id: presentation.entry.track.id)
-            }
+            Task { if isCurrent() { await content.load() } }
+          }
+        } else if let ready, let error = content.trackInformationError {
+          RetryNotice(message: error) {
+            Task { if isCurrent() { await content.loadTrackInformation(id: ready) } }
+          }
+        } else if ready != nil, let info = content.trackInformation {
+          if info.hasContent {
+            MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(info))
+          } else {
+            Text("Jellyfin hasn’t supplied technical details for this track.").font(AppType.notice)
           }
         } else {
-          Text("Jellyfin hasn’t supplied technical details for this track.").font(
-            AppType.notice)
+          LoadingText(label: "Loading track details").frame(minHeight: 80)
+            .accessibilityIdentifier("player-information-loading")
         }
-        MusicMetadataContent(details: content.album.details, kind: "Audio", isCurrent: current)
+        MusicMetadataContent(details: content.album.details, kind: "Audio", isCurrent: isCurrent)
       }
-    }.task {
-      guard !Task.isCancelled, current() else { return }
-      await presentation.content.loadTrackInformation(id: presentation.entry.track.id)
+    }
+    #if DEBUG
+      .simultaneousGesture(TapGesture(count: 2).onEnded { gate?.release() }, isEnabled: gate != nil)
+    #endif
+    .task(id: ready) {
+      guard let ready, !Task.isCancelled, isCurrent() else { return }
+      await content.loadTrackInformation(id: ready)
     }
   }
 }

@@ -2,7 +2,7 @@ import XCTest
 
 @testable import JukeboxCore
 
-@MainActor final class ReadingFilesTests: XCTestCase {
+@MainActor final class ReadingFilesTests: XCTestCase, StoreTestSupport {
   private var item = LibraryMedia(id: "coast", title: "On distant shores", kind: .book,
     format: "pdf", sourceID: "original", libraryID: "demo", revision: "v1")
   private let files = ReadingFiles()
@@ -63,8 +63,22 @@ import XCTest
   }
 
   func testConcurrentOpenIsSharedAndInvalidationRejectsLateBytes() async throws {
-    let first = Task { try await files.open(item) { try self.fetch() } }
-    let second = Task { try await files.open(item) { try self.fetch() } }
+    item.revision = nil
+    let gate = controlledSleep()
+    let first = Task {
+      try await files.open(item) {
+        await gate.hold()
+        return try self.fetch()
+      }
+    }
+    try await wait { await gate.calls == 1 }
+    var entered = false
+    let second = Task {
+      entered = true
+      return try await files.open(item) { try self.fetch() }
+    }
+    try await wait { entered }
+    await gate.releaseAll()
     let a = try await first.value
     let b = try await second.value
     XCTAssertTrue(a === b)

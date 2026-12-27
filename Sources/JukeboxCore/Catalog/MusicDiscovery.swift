@@ -40,7 +40,6 @@ struct MusicDiscovery: Sendable {
   let rediscover: [MusicItem]
   let repeatAlbums: [MusicItem]
   var periods: [ListeningPeriod: ListeningSummary]
-  let tracks: [String: MusicItem]
   let albums: [String: MusicItem]
   var recommendations: AlbumRecommendations = .empty
 
@@ -135,12 +134,10 @@ struct MusicDiscovery: Sendable {
     let repeatIDs = albumIDs(repeats).filter { !old.contains($0) }
     let daily = mix(ranked, day: day)
     let onRepeat = repeats.prefix(6).map(\.item)
-    let songIDs = Set(topSongs + daily.map(\.id) + onRepeat.map(\.id))
-    let tracks = ranked.map(\.item).filter { songIDs.contains($0.id) }
     return Self(
       daily: daily, onRepeat: onRepeat,
       rediscover: old.compactMap { albums[$0] }, repeatAlbums: repeatIDs.compactMap { albums[$0] },
-      periods: periods, tracks: Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) }),
+      periods: periods,
       albums: albums, recommendations: AlbumRecommendations(
         entries: entries, songs: ranked, recent: recentAlbums, lastPlayed: latest,
         now: now, calendar: calendar))
@@ -198,9 +195,7 @@ struct MusicDiscovery: Sendable {
 
   static func mix(_ ranked: [DiscoverySong], day: Int) -> [MusicItem] {
     func rotate(_ songs: [DiscoverySong]) -> [MusicItem] {
-      guard !songs.isEmpty else { return [] }
-      let start = day % songs.count
-      return (songs.dropFirst(start) + songs.prefix(start)).map(\.item)
+      AlbumRecommendations.rotated(songs, by: day).map(\.item)
     }
     var familiar = rotate(ranked.filter { $0.plays > 0 || $0.item.favorite == true })
     var new = rotate(ranked.filter { $0.plays == 0 && $0.item.favorite != true })

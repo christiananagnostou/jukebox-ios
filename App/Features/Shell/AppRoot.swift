@@ -52,9 +52,11 @@ struct AppRoot: View {
           Image(systemName: "exclamationmark.circle")
           VStack(alignment: .leading, spacing: AppSpacing.detail) {
             Text(error).font(AppType.notice)
-            if let failure = store.lastPlaybackFailure {
+            if let failure = store.playbackBannerFailure {
               HStack {
-                if store.current != nil { Button("Retry") { store.play() } }
+                Button("Retry") {
+                  if store.playbackBannerFailure?.id == failure.id { store.play() }
+                }
                 PlaybackFailureCopyButton(
                   store: store, failureID: failure.id,
                   accessibilityID: "copy-playback-diagnostics"

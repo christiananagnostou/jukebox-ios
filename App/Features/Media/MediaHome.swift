@@ -66,12 +66,10 @@ struct MediaShelfPlaceholder: View {
         if featured {
           MediaHighlightPlaceholder().pagePadding()
         }
-        if !featured || section == .movies {
-          MediaCardPlaceholders(
-            width: section.shelfWidth(type), aspect: section.aspect,
-            radius: section.coverRadius(in: .grid), captions: section != .photos)
-            .padding(.top, featured ? AppSpacing.group : 0)
-        }
+        MediaCardPlaceholders(
+          width: section.shelfWidth(type), aspect: section.aspect,
+          radius: section.coverRadius(in: .grid), captions: section != .photos)
+          .padding(.top, featured ? AppSpacing.group : 0)
       }
     }.accessibilityElement(children: .ignore).accessibilityLabel("Loading \(section.rawValue)")
   }

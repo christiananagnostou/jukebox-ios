@@ -16,7 +16,6 @@ import Observation
   private let service: any MusicCatalogServing
   private let isCurrent: @MainActor () -> Bool
   private let rejected: @MainActor (ClientError) -> Void
-  private var request = UUID()
   private let favorite: MusicFavorite
   var favoritePending: Bool { favorite.pending }
   var favoriteError: String? { favorite.error }
@@ -65,12 +64,7 @@ import Observation
   }
   func loadRelatedAlbums() async {
     guard !Task.isCancelled, isCurrent(), acceptedRelatedArtist == nil,
-      let artist = album.artistCredits?.first(where: {
-        !$0.id.isEmpty && $0.id.count <= 128
-          && $0.id.allSatisfy {
-            $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_")
-          }
-      })
+      let artist = album.artistCredits?.first(where: { musicIdentifier($0.id) })
     else { return }
     let token = UUID()
     relatedRequest = token
@@ -96,7 +90,7 @@ import Observation
   private var portraitLoading = false
   var artistPortrait: MusicItem? { isCurrent() ? acceptedArtistPortrait : nil }
   func loadArtistPortrait() async {
-    guard !Task.isCancelled, isCurrent(), !portraitLoading,
+    guard !Task.isCancelled, isCurrent(), !loading, !portraitLoading,
       let credit = album.artistCredits?.first,
       acceptedArtistPortrait?.id != credit.id
     else { return }
@@ -104,11 +98,8 @@ import Observation
     portraitRequest = ticket
     portraitLoading = true
     defer { if portraitRequest == ticket { portraitLoading = false } }
-    let item = MusicItem(
-      id: credit.id, title: credit.name, artist: credit.name, album: "",
-      duration: 0, number: 0, kind: "MusicArtist", imageID: nil, imageTag: nil)
     do {
-      let fresh = try await service.artistDetail(library: library, artist: item)
+      let fresh = try await service.artistDetail(library: library, artist: credit.item)
       guard isCurrent(), portraitRequest == ticket, !Task.isCancelled,
         fresh.id == credit.id, fresh.kind == "MusicArtist"
       else { return }
@@ -117,6 +108,8 @@ import Observation
         album: "", duration: 0, number: 0, kind: "MusicArtist", imageID: fresh.imageID,
         imageTag: fresh.imageTag)
     } catch {
+      guard isCurrent(), portraitRequest == ticket, !Task.isCancelled else { return }
+      if error as? ClientError == .unauthorized { rejected(.unauthorized) }
     }
   }
   private(set) var trackInformation: MusicTechnicalInfo?
@@ -138,6 +131,7 @@ import Observation
     } catch {
       guard isCurrent(), informationRequest == token, !Task.isCancelled else { return }
       trackInformationError = "Track information couldn’t load. Try again."
+      if error as? ClientError == .unauthorized { rejected(.unauthorized) }
     }
   }
   init(
@@ -153,13 +147,17 @@ import Observation
     self.isCurrent = isCurrent
     self.rejected = rejected
   }
+  func loadWithArtistPortrait() async {
+    await load()
+    await loadArtistPortrait()
+  }
   func load() async {
     guard !Task.isCancelled, isCurrent(), !loading else { return }
-    let token = UUID()
     let favoriteVersion = favorite.revision
-    request = token
     informationRequest = UUID()
     trackInformation = nil
+    trackInformationLoading = false
+    trackInformationError = nil
     lyricsRequest = UUID()
     acceptedLyrics = nil
     lyricAvailability = nil
@@ -173,13 +171,13 @@ import Observation
     acceptedArtistPortrait = nil
     loading = true
     error = nil
-    defer { if request == token, isCurrent() { loading = false } }
+    defer { if isCurrent() { loading = false } }
     do {
       let page: MusicAlbumPage
       if album.kind == "Audio" {
         let items = try await service.catalog(
           CatalogQuery(library: library, category: .songs, ids: [album.id], includeDetails: true))
-        guard request == token, isCurrent(), !Task.isCancelled else { return }
+        guard isCurrent(), !Task.isCancelled else { return }
         guard let track = items.first(where: { $0.id == album.id && $0.kind == "Audio" }) else {
           throw ClientError.forbidden
         }
@@ -187,16 +185,15 @@ import Observation
       } else {
         page = try await service.albumDetail(library: library, album: album)
       }
-      guard request == token, isCurrent(), !Task.isCancelled else { return }
+      guard isCurrent(), !Task.isCancelled else { return }
       let fresh = page.album
       favorite.accept(fresh.favorite, readAt: favoriteVersion)
       item = fresh
       lyricAvailability = fresh.hasLyrics
       tracks =
         fresh.kind == "Audio" ? [fresh] : page.tracks.map { $0.inheritingArtwork(from: page.album) }
-      loading = false
     } catch {
-      guard request == token, isCurrent(), !Task.isCancelled else { return }
+      guard isCurrent(), !Task.isCancelled else { return }
       loading = false
       if let reason = error as? ClientError, [.unauthorized, .forbidden].contains(reason) {
         tracks = []

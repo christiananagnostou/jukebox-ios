@@ -87,10 +87,16 @@ extension JukeboxUITests {
     action.tap()
     XCTAssertEqual(app.staticTexts["text-action-count"].label, "Actions: 1")
     let scroll = app.scrollViews["text-motion-scroll"]
-    scroll.swipeUp()
+    let viewport = scroll.frame
+    let lower = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+    let upper = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+    lower.press(forDuration: 0.1, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.2)
     XCTAssertFalse(title.isHittable)
     waitValue("static")
-    scroll.swipeDown()
+    let bottom = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+    upper.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 0.2)
+    XCTAssertTrue(viewport.contains(try visibleFrame(title, timeout: 4)))
+    XCTAssertTrue(title.isHittable)
     waitValue("moving")
     app.buttons["Retire"].tap()
     XCTAssertFalse(title.exists)

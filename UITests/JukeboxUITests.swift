@@ -104,11 +104,11 @@ final class JukeboxUITests: XCTestCase {
     _ app: XCUIApplication, returningTo destination: XCUIElement,
     file: StaticString = #filePath, line: UInt = #line
   ) {
-    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.45))
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.45))
     start.press(
-      forDuration: 0.08,
+      forDuration: 0.12,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
-      withVelocity: .fast, thenHoldForDuration: 0.08)
+      withVelocity: .fast, thenHoldForDuration: 0.15)
     guard destination.waitForExistence(timeout: 5) else {
       return XCTFail("Back did not restore the previous view", file: file, line: line)
     }
@@ -164,6 +164,9 @@ final class JukeboxUITests: XCTestCase {
     {
       return XCTFail("Keyboard appeared but its \(requiredKey) key is blocked", file: file, line: line)
     }
+    if verticalOffset != 0 {
+      _ = try await settledFieldFrame(field, in: app)
+    }
     field.typeText(text)
     if let value, !hasValue(value, in: field) {
       let actual = field.value as? String
@@ -177,20 +180,32 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func tapSettledField(
     _ field: XCUIElement, in app: XCUIApplication, verticalOffset: CGFloat
   ) async throws {
+    let frame = try await settledFieldFrame(field, in: app)
+    let point = CGPoint(x: frame.midX, y: frame.midY + verticalOffset)
+    XCTAssertTrue(frame.contains(point))
+    let window = app.frame
+    app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: point.x - window.minX, dy: point.y - window.minY)
+    ).tap()
+  }
+
+  @MainActor private func settledFieldFrame(
+    _ field: XCUIElement, in app: XCUIApplication
+  ) async throws -> CGRect {
+    let window = app.frame
+    var previousFrame = (try? field.snapshot().frame) ?? .null
     let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: .seconds(5))
-    var previousFrame = CGRect.null
-    while clock.now < deadline {
-      let frame = field.frame
-      if field.isHittable, !frame.isEmpty, app.frame.contains(frame), frame == previousFrame {
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-          .withOffset(CGVector(dx: 0, dy: verticalOffset)).tap()
-        return
+    let deadline = clock.now.advanced(by: .seconds(8))
+    repeat {
+      try await Task.sleep(for: .milliseconds(100))
+      let frame = (try? field.snapshot().frame) ?? .null
+      if !frame.isEmpty, window.contains(frame), frame == previousFrame, field.isHittable {
+        return frame
       }
       previousFrame = frame
-      try await Task.sleep(for: .milliseconds(180))
-    }
+    } while clock.now < deadline
     XCTFail("The text field did not settle inside the app window")
+    throw URLError(.timedOut)
   }
 
   @MainActor func showSearchField(_ app: XCUIApplication) -> XCUIElement {

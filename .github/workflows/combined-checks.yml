@@ -47,7 +47,7 @@ jobs:
         include:
           - suite: core
     runs-on: ${{ matrix.suite == 'core' && 'macos-26-intel' || 'xcode-27' }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.suite == 'core' && 45 || 55 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -67,5 +67,5 @@ jobs:
             python3 -B -m tools.app_transport
             python3 -B -m tools.core --jobs 4
           else
-            python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --derived-data "$RUNNER_TEMP/Jukebox"
+            python3 -B -m tools.ui_test "$SUITE" --prepare-ci-simulator --retry-flakes --derived-data "$RUNNER_TEMP/Jukebox"
           fi

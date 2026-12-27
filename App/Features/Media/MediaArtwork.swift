@@ -67,10 +67,7 @@ private extension ArtworkCache.Key {
   func image(for item: LibraryMedia, fullSize: Bool = false) async throws -> UIImage {
     try Task.checkCancellation()
     if fullSize {
-      let data = try await service.mediaImage(item, fullSize: true)
-      try Task.checkCancellation()
-      let bitmap = try await MediaThumbnail.decode(data, edge: 3072)
-      try Task.checkCancellation()
+      let bitmap = try await MediaThumbnail(item: item, access: access).fullSize(from: service)
       return UIImage(cgImage: bitmap)
     }
     let key = item.thumbnailKey

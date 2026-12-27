@@ -44,6 +44,77 @@ import XCTest
     XCTAssertTrue(cleared.isEmpty)
   }
 
+  func testRevokedBookLibraryRejectsLateScansAndReadsWithinTheSameLease() async throws {
+    let store = try LibraryStorage(directory: temporaryFixtureURL())
+    let owner = await access(store)
+    var item = book()
+    item.revision = "A"
+    let cache = try XCTUnwrap(ScanCache(item, access: owner))
+    let page = ScannedPage(rotation: 0, paragraphs: ["An earlier page."])
+    try await cache.write(page, at: 0)
+    try await store.retainCatalogLibraries([], access: owner, section: .photos)
+    let saved = try await cache.read(at: 0)
+    XCTAssertEqual(saved, page)
+
+    try await store.retainCatalogLibraries(["other"], access: owner, section: .books)
+    do {
+      _ = try await cache.read(at: 0)
+      XCTFail("Read a page after losing book access")
+    } catch is CancellationError {}
+    do {
+      _ = try await cache.read()
+      XCTFail("Searched OCR after losing book access")
+    } catch is CancellationError {}
+    do {
+      try await cache.write(page, at: 1)
+      XCTFail("Saved a late scan after losing book access")
+    } catch is CancellationError {}
+    try await store.retainCatalogLibraries(["coast"], access: owner, section: .books)
+    let late = try await cache.read(at: 1)
+    XCTAssertNil(late)
+  }
+
+  func testScanEvictionOnlyTouchesRegularPageRecordsAndHonorsBothLimits() throws {
+    let directory = temporaryFixtureURL()
+    let files = FileManager.default
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    let prefix = String(repeating: "a", count: 64) + "-"
+    let pages = (0...4).map { directory.appendingPathComponent(prefix + String($0)) }
+    let other = ["metadata", "a.cover", prefix + "-1", prefix + "03", prefix + "4.tmp", prefix.uppercased() + "7",
+      String(repeating: "g", count: 64) + "-0", prefix + String(repeating: "9", count: 40)]
+    for name in other { try Data([8]).write(to: directory.appendingPathComponent(name)) }
+    try files.createDirectory(at: pages[4], withIntermediateDirectories: false)
+    try Data([1, 2]).write(to: pages[0])
+    try Data([3, 4]).write(to: pages[1])
+    var cache = MediaCacheFolder(at: directory, kind: .scans, limits: (6, 2))
+    cache.touch(pages[0])
+    try cache.store(Data([5, 6]), at: pages[2])
+    XCTAssertFalse(files.fileExists(atPath: pages[1].path))
+    XCTAssertEqual(try Data(contentsOf: pages[0]), Data([1, 2]))
+    try cache.store(Data([1, 2, 3, 4, 5]), at: pages[2])
+    XCTAssertFalse(files.fileExists(atPath: pages[0].path))
+    XCTAssertEqual(try Data(contentsOf: pages[2]).count, 5)
+    try cache.store(Data(repeating: 0, count: 7), at: pages[3])
+    XCTAssertFalse(files.fileExists(atPath: pages[3].path))
+    XCTAssertTrue(files.fileExists(atPath: pages[4].path))
+    for name in other { XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(name)), Data([8])) }
+  }
+
+  func testClearedScanFolderRecoversWithoutUsingAnOldIndex() async throws {
+    let store = try LibraryStorage(directory: temporaryFixtureURL())
+    let owner = await access(store)
+    var item = book()
+    item.revision = "A"
+    let cache = try XCTUnwrap(ScanCache(item, access: owner))
+    let page = ScannedPage(rotation: 0, paragraphs: ["A test page."])
+    try await cache.write(page, at: 1)
+    let root = try await store.readingDirectory(owner.account)
+    try FileManager.default.removeItem(at: root.appendingPathComponent("Text"))
+    try await cache.write(page, at: 2)
+    let saved = try await cache.read()
+    XCTAssertEqual(saved, [2: page])
+  }
+
   func testGuideKeepsValidUniqueDestinationsAndRevalidatesMarks() {
     var guide = BookGuide()
     guide.update(count: 10, chapters: [

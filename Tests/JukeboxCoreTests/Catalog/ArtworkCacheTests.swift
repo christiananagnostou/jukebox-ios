@@ -45,7 +45,7 @@ import XCTest
     let directory = temporaryFixtureURL()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     let files = (0..<7).map { directory.appendingPathComponent("\($0).cover") }
-    var folder = try ArtworkFolder(at: directory, byteLimit: 10, countLimit: 4)
+    var folder = MediaCacheFolder(at: directory, kind: .covers, limits: (10, 4))
     func write(_ index: Int, size: Int = 2) throws {
       try folder.store(Data(repeating: UInt8(index), count: size), at: files[index])
     }
@@ -69,6 +69,26 @@ import XCTest
     XCTAssertEqual(try Data(contentsOf: files[6]), Data([6]))
   }
 
+  func testFirstWriteIndexesTheCurrentDirectoryAndRespectsEarlierReads() throws {
+    let directory = temporaryFixtureURL()
+    let disk = FileManager.default
+    try disk.createDirectory(at: directory, withIntermediateDirectories: false)
+    let files = (0..<4).map { directory.appendingPathComponent("\($0).cover") }
+    func seed(_ index: Int) throws {
+      try Data([UInt8(index)]).write(to: files[index])
+      let date = Date(timeIntervalSince1970: Double(index + 1))
+      try disk.setAttributes([.modificationDate: date], ofItemAtPath: files[index].path)
+    }
+    try seed(0)
+    try seed(1)
+    var cache = MediaCacheFolder(at: directory, kind: .covers, limits: (8, 3))
+    cache.touch(files[0])
+    cache.touch(files[0])
+    try seed(2)
+    try cache.store(Data([3]), at: files[3])
+    XCTAssertEqual(try disk.contentsOfDirectory(atPath: directory.path).sorted(), ["0.cover", "2.cover", "3.cover"])
+  }
+
   func testCancelledDiskWritesPreserveThePreviousCoverAndOtherAlbums() async throws {
     let directory = temporaryFixtureURL()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -77,7 +97,7 @@ import XCTest
     try Data([1]).write(to: existing)
     for destination in [other, existing] {
       let write = Task {
-        var folder = try ArtworkFolder(at: directory, countLimit: 1)
+        var folder = MediaCacheFolder(at: directory, kind: .covers, limits: (10, 1))
         withUnsafeCurrentTask { $0?.cancel() }
         try folder.store(Data([2]), at: destination)
       }

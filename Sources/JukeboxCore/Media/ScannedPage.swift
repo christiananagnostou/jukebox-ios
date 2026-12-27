@@ -61,13 +61,33 @@ struct ScannedPage: Codable, Equatable, Sendable {
 
 struct ScanCache: Sendable {
   let access: CatalogSnapshotAccess
+  let library: String
   let prefix: String
+
+  static func owns(_ filename: String) -> Bool {
+    let bytes = filename.utf8
+    let suffix = bytes.dropFirst(64)
+    guard suffix.first == 45, pageIndex(suffix.dropFirst()) != nil else { return false }
+    return bytes.prefix(64).allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+  }
+
+  private static func pageIndex(_ suffix: String.UTF8View.SubSequence) -> Int? {
+    let name = String(decoding: suffix, as: UTF8.self)
+    guard let index = Int(name), index >= 0, name == String(index) else { return nil }
+    return index
+  }
+
+  func index(of filename: String) -> Int? {
+    guard filename.hasPrefix(prefix) else { return nil }
+    return Self.pageIndex(filename.utf8.dropFirst(prefix.utf8.count))
+  }
 
   init?(_ item: LibraryMedia, access: CatalogSnapshotAccess?) {
     guard let access, item.kind == .book, item.canDownload != false,
       let library = item.libraryID, !library.isEmpty, let revision = item.revision, !revision.isEmpty
     else { return nil }
     self.access = access
+    self.library = library
     prefix = storageKey(["local-text-1", library, item.id, item.sourceID ?? "", revision,
       String(item.fileSize ?? 0), Locale.current.identifier]) + "-"
   }

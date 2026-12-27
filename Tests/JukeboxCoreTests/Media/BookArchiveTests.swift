@@ -61,6 +61,93 @@ import zlib
     XCTAssertEqual(reopened.pages.map(\.text), book.pages.map(\.text))
   }
 
+  func testEPUBKeepsIllustratedSectionsResolvesNavigationAndReturnsNoteText() async throws {
+    let chapter = """
+      <html><body><p>Before the voyage.</p><h2 id="shore">The coast</h2>
+      <p>At the inlet<a href="notes.xhtml#light">[1]</a> the sky cleared.</p>
+      <p><a href="https://invalid.example/book#unsafe">external</a></p></body></html>
+      """
+    let nav = """
+      <html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc">
+      <a href="main.xhtml">Departure</a><a href="main.xhtml#shore">Arrival</a>
+      <a href="map.xhtml">Map</a><a href="missing.xhtml#no">Unreachable</a></nav></body></html>
+      """
+    let map = """
+      <html xmlns:xlink="http://www.w3.org/1999/xlink"><body><svg><image xlink:href="cover.png"/></svg></body></html>
+      """
+    let notes = "<html><body><aside id='light'><p>Low tide at four.</p><p>Keep left.</p></aside></body></html>"
+    let container = "<container><rootfile full-path='index.opf'/></container>"
+    let package = """
+      <package><manifest>
+      <item media-type="application/xhtml+xml" href="toc.xhtml" id="nav" properties="nav"/>
+      <item media-type="application/xhtml+xml" href="main.xhtml" id="story"/>
+      <item media-type="application/xhtml+xml" href="map.xhtml" id="map"/>
+      <item media-type="application/xhtml+xml" href="notes.xhtml" id="notes"/>
+      </manifest><spine><itemref idref="map"/><itemref idref="story"/>
+      <itemref idref="notes" linear="no"/></spine></package>
+      """
+    let url = try file([
+      ("META-INF/container.xml", Data(container.utf8)), ("index.opf", Data(package.utf8)),
+      ("main.xhtml", Data(chapter.utf8)), ("toc.xhtml", Data(nav.utf8)),
+      ("map.xhtml", Data(map.utf8)), ("notes.xhtml", Data(notes.utf8)), ("cover.png", try png()),
+    ])
+    let book = try await EPUBBook.open(url)
+    XCTAssertEqual(book.pages.map(\.title), ["Map", "Departure", "Arrival"])
+    XCTAssertEqual(book.legacyPages, [1])
+    let picture = await book.content(at: 0)
+    XCTAssertEqual(picture.illustrations.count, 1)
+    let thumbnail = await book.thumbnail(at: 0)
+    XCTAssertNotNil(thumbnail)
+    let section = await book.content(at: 2)
+    let note = try XCTUnwrap(section.references.first)
+    XCTAssertEqual(section.references.count, 1)
+    XCTAssertEqual(note.label, "[1]")
+    XCTAssertEqual(note.body, "Low tide at four.\n\nKeep left.")
+    XCTAssertEqual((section.blocks[note.block].text as NSString).substring(with: note.range), "[1]")
+  }
+
+  func testNCXFragmentLinksNavigateAndAnInlineFootnoteStaysLocal() async throws {
+    let toc = """
+      <ncx><navMap>
+      <navPoint><navLabel><text>Opening</text></navLabel><content src="../main.xhtml"/></navPoint>
+      <navPoint><navLabel><text>Beacon</text></navLabel><content src="../main.xhtml#by%20sea"/></navPoint>
+      <navPoint><navLabel><text>Outside</text></navLabel><content src="https://example.test/link"/></navPoint>
+      </navMap></ncx>
+      """
+    let package = """
+      <package><manifest>
+      <item id="story" media-type="application/xhtml+xml" href="main.xhtml"/>
+      <item id="old" media-type="application/x-dtbncx+xml" href="Contents/table.ncx"/>
+      </manifest><spine toc="old"><itemref idref="story"/></spine></package>
+      """
+    let story = """
+      <html><body><p>Go to the <a href="#by%20sea">beacon</a>.</p>
+      <p id="by sea">Rock and water <a href="#n" role="doc-noteref">[8]</a>.</p>
+      <aside id="n"><p>At the estuary.</p></aside>
+      <p><a href="main.xhtml">Return</a></p></body></html>
+      """
+    let url = try file([
+      ("META-INF/container.xml", Data("<container><rootfile full-path='book.opf'/></container>".utf8)),
+      ("book.opf", Data(package.utf8)), ("Contents/table.ncx", Data(toc.utf8)), ("main.xhtml", Data(story.utf8)),
+    ])
+    let book = try await EPUBBook.open(url)
+    XCTAssertEqual(book.pages.map(\.title), ["Opening", "Beacon"])
+    guard case .page(1) = book.pages.first?.links.first?.target,
+      case .page(0) = book.pages.last?.links.last?.target else { return XCTFail("Missing internal page link") }
+    XCTAssertEqual(book.pages.last?.links.first?.body, "At the estuary.")
+  }
+
+  func testEPUBImageOnlyPageDoesNotReplaceFirstTextLocation() async throws {
+    let url = try publication("<html><body><img src='coast.png' alt='A cove'/></body></html>",
+      images: [("Texts/coast.png", try png())])
+    let book = try await EPUBBook.open(url)
+    XCTAssertEqual(book.pages.map(\.text), ["", "A quiet morning."])
+    XCTAssertEqual(book.legacyPages, [1])
+    let cover = await book.content(at: 0)
+    XCTAssertEqual(cover.blocks.first?.text, "A cove")
+    XCTAssertNotNil(cover.illustrations[0])
+  }
+
   func testEPUBKeepsStructureAndLoadsLocalImagesOnlyWhenReadingThePage() async throws {
     let chapter = """
       <html><body><h1>Morning</h1><p>First light<br/>on the water.</p>

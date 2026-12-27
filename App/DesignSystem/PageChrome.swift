@@ -135,12 +135,12 @@ private struct PageFade: View {
       } else {
         Rectangle()
           .fill(.regularMaterial)
-          .overlay(AppColor.canvas.opacity(0.55))
+          .overlay(AppColor.canvas.opacity(0.25))
           .mask {
             VStack(spacing: 0) {
               if edge == .top { Color.black }
               LinearGradient(
-                colors: [.black, .black, .black.opacity(0.86), .black.opacity(0.2), .clear],
+                colors: [.black, .black, .black.opacity(0.75), .black.opacity(0.3), .clear],
                 startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top
               ).frame(height: 2 * AppSpacing.section)
               if edge == .bottom { Color.black }

@@ -36,6 +36,18 @@ import SwiftUI
     bookReaderPreview(singleLibrary: true, page: 0, mode: .reader)
   }
 
+  #Preview("Books — turn from printed layout to Reader with large text") {
+    bookReaderPreview(singleLibrary: true, page: 0, mode: .reader)
+      .environment(\.dynamicTypeSize, .xxLarge).preferredColorScheme(.dark)
+  }
+
+  #Preview("Books — EPUB navigation and note return") {
+    bookReaderPreview(
+      item: LibraryMedia(id: "fieldwork", title: "Fieldwork", kind: .book, format: "epub"),
+      singleLibrary: true, page: 1
+    ).preferredColorScheme(.light)
+  }
+
   #Preview("Books — restored PDF, page two") {
     bookReaderPreview(page: 1)
   }
@@ -116,7 +128,8 @@ struct BookReader: View {
 
   private func reader(_ book: BookPublication, copy: ReadingCopy) -> some View {
     let adjustable = usesType(book)
-    let printed = adjustable && window.displayed(at: page)?.isFixed == true
+    let leaf = adjustable ? window.displayed(at: page) : nil
+    let printed = leaf?.isFixed == true
     let mode = adjustable ? style.value.theme.scheme(following: scheme) : scheme
     let paper: Color = if adjustable {
       style.value.theme.paper
@@ -129,8 +142,12 @@ struct BookReader: View {
         .background(paper, ignoresSafeAreaEdges: [])
         .environment(\.colorScheme, mode)
     } footer: {
-      ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage, printed: printed,
+      ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage, leaf: leaf,
         pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil) {
+          if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
+            copy.original?.allowsCopying == true {
+            ScanAction(leaf: leaf, pdf: pdf).id(leaf.id)
+          }
           if page + 1 == guide.pageCount {
             FinishBookButton(item: item, space: space).labelStyle(.iconOnly).frame(minWidth: AppSize.target)
           }
@@ -176,8 +193,8 @@ struct BookReader: View {
     }
     .task(id: adjustable ? page : nil) { [page] in
       guard adjustable else { return window.leaveReader() }
-      await window.show(page, in: book)
-      await window.prepareNeighbors(in: book, count: guide.pageCount)
+      await window.show(page, in: book, count: guide.pageCount)
+      await window.prepareNeighbors(in: book)
     }
     .task(id: page) { [page] in
       guard page != scheduledPage else { return }
@@ -212,14 +229,21 @@ struct BookReader: View {
               interaction: leaf.interaction, toggleControls: toggleControls)
               .pageMargins(margins)
           } else if let document = copy.original {
-            PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
-              .padding(margins)
-              .accessibilityIdentifier("book-printed-page")
-              .simultaneousGesture(tapToToggle)
+            if leaf.isFixed || leaf.id == page {
+              PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
+                .padding(margins)
+                .accessibilityIdentifier("book-printed-page")
+                .simultaneousGesture(tapToToggle)
+            }
           }
         }
         .allowsHitTesting(active.id == page)
         .accessibilityIdentifier("reading-deck")
+        .onChange(of: active.interaction.destination) { _, number in
+          guard let number else { return }
+          active.interaction.destination = nil
+          if page == active.id, (0..<guide.pageCount).contains(number) { page = number }
+        }
     } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls).padding(margins)
     } else if let document = copy.original {
@@ -317,7 +341,7 @@ struct BookReader: View {
       let book: BookPublication
       let updated: BookGuide
       do {
-        book = try await BookPublication.open(copy.url)
+        book = try await BookPublication.open(copy.url, scans: ScanCache(item, access: space.access))
         updated = try await book.guide(updating: previous ?? BookGuide())
       } catch {
         if !Task.isCancelled {
@@ -334,7 +358,11 @@ struct BookReader: View {
         guard space.selected?.id == item.libraryID else { return }
         do {
           saved = try await access.storage.restoreBookPage(
-            item, pageCount: updated.pageCount, access: access)
+            item, pageCount: updated.pageCount, legacyPages: book.legacyPages, access: access)
+          if !book.legacyPages.isEmpty, space.localPlace(for: item)?.pageCount == book.legacyPages.count {
+            await space.loadPlaces(access)
+            try Task.checkCancellation()
+          }
         } catch is CancellationError {
           return
         } catch {
@@ -350,9 +378,15 @@ struct BookReader: View {
         }
       }
       try Task.checkCancellation()
-      page = initialPage.flatMap { (0..<updated.pageCount).contains($0) ? $0 : nil } ?? saved
+      let requested = initialPage.map { page in
+        if previous?.pageCount == book.legacyPages.count, book.legacyPages.indices.contains(page) {
+          return book.legacyPages[page]
+        }
+        return page
+      }
+      page = requested.flatMap { (0..<updated.pageCount).contains($0) ? $0 : nil } ?? saved
       if usesType(book) {
-        await window.show(page, in: book)
+        await window.show(page, in: book, count: updated.pageCount)
         try Task.checkCancellation()
       }
       scheduledPage = saved

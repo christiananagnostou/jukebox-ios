@@ -62,18 +62,46 @@ import SwiftUI
       }
       if index + 1 < page.blocks.count { line.append(NSAttributedString(string: "\n")) }
       line.addAttributes(attributes(block.kind), range: NSRange(location: 0, length: line.length))
+      for link in page.references where link.block == index && NSMaxRange(link.range) <= line.length {
+        line.addAttributes([.textItemTag: link.id, .underlineStyle: NSUnderlineStyle.single.rawValue],
+          range: link.range)
+      }
       result.append(line)
     }
     return result
   }
 }
 
-@MainActor final class ReaderInteraction: NSObject, UIGestureRecognizerDelegate {
+@MainActor @Observable final class ReaderInteraction: NSObject, UIGestureRecognizerDelegate, UITextViewDelegate {
   weak var textView: UITextView?
+  @ObservationIgnored var links: [ReaderReference] = []
+  var note: ReaderReference?
+  var destination: Int?
   var selecting: Bool { (textView?.selectedRange.length ?? 0) > 0 }
 
+  func textView(_ view: UITextView, primaryActionFor item: UITextItem, defaultAction: UIAction) -> UIAction? {
+    guard let link = link(at: item.range.location, in: view) else { return nil }
+    switch link.target {
+    case .page(let number):
+      return UIAction(title: "Go to page \(number + 1)") { [weak self] _ in self?.destination = number }
+    case .note:
+      return UIAction(title: "Read note") { [weak self] _ in self?.note = link }
+    }
+  }
+
+  private func link(at offset: Int, in view: UITextView) -> ReaderReference? {
+    guard offset >= 0, offset < view.attributedText.length,
+      let tag = view.attributedText.attribute(.textItemTag, at: offset, effectiveRange: nil) as? String
+    else { return nil }
+    return links.first { $0.id == tag }
+  }
+
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    !selecting
+    guard !selecting else { return false }
+    guard !links.isEmpty, let view = textView, let position = view.closestPosition(to: touch.location(in: view))
+    else { return true }
+    let offset = view.offset(from: view.beginningOfDocument, to: position)
+    return link(at: offset, in: view) == nil && link(at: offset - 1, in: view) == nil
   }
 
   func gestureRecognizer(
@@ -110,6 +138,8 @@ struct ReaderDocument: UIViewRepresentable {
     view.textContainer.lineFragmentPadding = 0
     view.adjustsFontForContentSizeCategory = false
     view.accessibilityIdentifier = "reader-content"
+    view.delegate = interaction
+    interaction.links = content.references
     interaction.textView = view
     return view
   }

@@ -38,14 +38,20 @@ private enum BrowseRoute: Hashable {
   case playlist(MusicPlaylist, scope: UUID)
   case genre(HomeGenre, scope: UUID)
 
-  var usesGlass: Bool {
+  var navigation: PageNavigation {
     switch self {
-    case .item(let item): item.kind == "MusicAlbum" || item.kind == "MusicArtist"
-    case .scopedItem(let route): route.item.kind == "MusicAlbum" || route.item.kind == "MusicArtist"
-    case .artistCatalog, .playlist, .downloads: true
-    case .discovery(_, let page): page != .listening
-    case .genre, .group: false
+    case .item(let item): item.navigation
+    case .scopedItem(let route): route.item.navigation
+    case .artistCatalog, .playlist, .downloads: .scrolling
+    case .discovery(_, let page): page == .listening ? .opaque : .scrolling
+    case .genre, .group: .opaque
     }
+  }
+}
+
+private extension MusicItem {
+  var navigation: PageNavigation {
+    kind == "MusicAlbum" || kind == "MusicArtist" ? .scrolling : .opaque
   }
 }
 
@@ -344,7 +350,7 @@ struct BrowserShell: View {
     Group {
       if sizeClass == .regular, mode == .music {
         NavigationSplitView {
-          content().toolbar { controls() }.modifier(MusicNavigationChrome(glass: true))
+          content().toolbar { controls() }.modifier(PageNavigation.scrolling)
             .navigationSplitViewColumnWidth(
               min: 360, ideal: 460, max: 600)
         } detail: {
@@ -357,7 +363,7 @@ struct BrowserShell: View {
             }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
               .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
               .navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
-              .modifier(MusicNavigationChrome())
+              .modifier(PageNavigation.opaque)
           }
         }
       } else {
@@ -372,7 +378,7 @@ struct BrowserShell: View {
             }
           }
           .toolbar { controls() }
-          .modifier(MusicNavigationChrome(glass: true))
+          .modifier(PageNavigation.scrolling)
         }
       }
     }
@@ -546,7 +552,7 @@ struct BrowserShell: View {
         }
 
       }
-    }.modifier(MusicNavigationChrome(glass: route.usesGlass))
+    }.modifier(route.navigation)
   }
   @ViewBuilder private func itemDestination(
     _ item: MusicItem, source: MusicBrowser, canvas: CGRect, artwork: Namespace.ID?,

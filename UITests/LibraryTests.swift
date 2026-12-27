@@ -272,20 +272,9 @@ extension JukeboxUITests {
     XCTAssertLessThanOrEqual(heading.frame.maxY, app.scrollViews["home-rail-discover"].frame.minY)
     capture("home-accessibility-growth", app: app)
     app.tabBars.buttons["Library"].tap()
-    let categoryStrip = app.descendants(matching: .any).matching(
-      identifier: "music-category-tabs"
-    ).firstMatch
-    XCTAssertTrue(categoryStrip.waitForExistence(timeout: 3))
     let largeSongs = app.buttons["music-category-Songs"]
-    for _ in 0..<3 where !largeSongs.isHittable {
-      let start = categoryStrip.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
-      let end = categoryStrip.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
-      start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
-    }
-    XCTAssertTrue(largeSongs.isHittable)
+    selectLibraryTab(largeSongs, in: app, strip: "music-category-tabs")
     XCTAssertGreaterThanOrEqual(largeSongs.frame.height, 44)
-    largeSongs.tap()
-    XCTAssertTrue(largeSongs.isSelected)
     XCTAssertTrue(app.buttons["Play First light"].firstMatch.waitForExistence(timeout: 5))
     capture("music-categories-accessibility", app: app)
   }

@@ -44,7 +44,7 @@ struct MusicListView: View {
           PlaylistLibraryView(
             store: store, browser: browser, scope: owner, position: $playlistPosition,
             insets: insets
-          ) { show(.playlist($0)) }.id(owner).scrollEdgeEffectStyle(.soft, for: .vertical)
+          ) { show(.playlist($0)) }.id(owner)
         case .recent:
           recentAlbums(insets: insets, owner: owner)
         case .genres:
@@ -63,26 +63,24 @@ struct MusicListView: View {
         catalog(insets: insets)
       }
     }
-    .safeAreaBar(edge: .top, spacing: 0) {
-      VStack(spacing: 0) {
-        LibraryBrowseControls(browser: browser, artist: artist) {
-          if browser.libraryCollection == .playlists {
-            Button {
-              createPlaylist = true
-            } label: {
-              MusicUtilityLabel(title: "New playlist", symbol: "plus")
-            }
-            .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-          } else if showingCatalog, browser.authorizedLibrary != nil {
-            favoriteButton
-            if !showingTimeline || browser.category != .artists { filterButton }
+    .pageBar(.top) {
+      LibraryBrowseControls(browser: browser, artist: artist) {
+        if browser.libraryCollection == .playlists {
+          Button {
+            createPlaylist = true
+          } label: {
+            MusicUtilityLabel(title: "New playlist", symbol: "plus")
           }
-          LibraryLayoutMenu(store: store, browser: browser, supportsTimeline: supportsTimeline)
+          .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
+        } else if showingCatalog, browser.authorizedLibrary != nil {
+          favoriteButton
+          if !showingTimeline || browser.category != .artists { filterButton }
         }
-        if showingCatalog, browser.authorizedLibrary != nil {
-          ActiveMusicFilters(browser: browser, timeline: showingTimeline, show: present)
-        }
-      }.padding(.bottom, AppSpacing.compact)
+        LibraryLayoutMenu(store: store, browser: browser, supportsTimeline: supportsTimeline)
+      }
+      if showingCatalog, browser.authorizedLibrary != nil {
+        ActiveMusicFilters(browser: browser, timeline: showingTimeline, show: present)
+      }
     }
     .background(AppColor.canvas)
     .navigationTitle(artistTitle ?? "").navigationBarTitleDisplayMode(.inline)
@@ -252,7 +250,7 @@ struct MusicListView: View {
         }
       }.pagePadding().padding(.vertical, AppSpacing.compact)
     }
-    .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
+    .pageMargins(insets)
     .accessibilityIdentifier("library-recent-albums")
     .revealAfterLoading(waiting: waiting, populated: !entries.isEmpty)
     .task(id: owner) {
@@ -355,7 +353,7 @@ private struct LibraryGenreIndex: View {
         }
       }.pagePadding().padding(.vertical, AppSpacing.compact)
     }
-    .contentMargins(.top, insets.top).contentMargins(.bottom, insets.bottom)
+    .pageMargins(insets)
     .accessibilityIdentifier("library-genres")
   }
 }

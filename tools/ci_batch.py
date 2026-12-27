@@ -13,6 +13,12 @@ def git(*args, **kwargs):
 def combine(base, heads):
     if not 2 <= len(heads) <= 5 or len(set(heads)) != len(heads):
         raise ValueError("Supply two to five distinct commit IDs")
+    return integrate(base, heads)
+
+
+def integrate(base, heads):
+    if len(heads) < 2 or len(set(heads)) != len(heads):
+        raise ValueError("Supply at least two distinct commit IDs")
     for head in heads:
         if not re.fullmatch("[0-9a-f]{40}", head) or git("cat-file", "-t", head) != "commit":
             raise ValueError(f"Expected a full commit ID, got {head!r}")

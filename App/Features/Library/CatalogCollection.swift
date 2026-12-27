@@ -108,8 +108,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       setContentScrollView(collectionView, for: .bottom)
       collectionView.contentInsetAdjustmentBehavior = .never
       collectionView.automaticallyAdjustsScrollIndicatorInsets = false
-      collectionView.topEdgeEffect.style = .soft
-      collectionView.bottomEdgeEffect.style = .soft
+      collectionView.applyPageScrollEdges()
       collectionView.keyboardDismissMode = .onDrag
       collectionView.alwaysBounceVertical = true
       collectionView.allowsSelection = false

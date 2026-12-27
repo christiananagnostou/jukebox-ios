@@ -3,6 +3,14 @@ import XCTest
 @testable import Jukebox
 
 final class LibraryFilterTests: XCTestCase {
+  @MainActor func testBookFormatSummaryIsSpokenOnceWithOrWithoutTimelineSort() {
+    let shelf = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    var query = MediaQuery(library: shelf, bookTab: .finished, bookFormat: .pdf)
+    XCTAssertEqual(query.summary, "PDF")
+    query.bookTab = .all
+    XCTAssertEqual(query.summary, "Title A–Z, PDF")
+  }
+
   @MainActor private func library() async throws -> MusicBrowser {
     XCTAssertTrue(CommandLine.arguments.contains("--fixture"))
     XCTAssertTrue(CommandLine.arguments.contains("--muted"))

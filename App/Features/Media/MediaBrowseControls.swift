@@ -169,7 +169,6 @@ extension MediaQuery {
   var summary: String {
     [
       bookTab == .finished ? nil : sort.title(for: library.section), favorites ? "Favorites" : nil, kind?.plural,
-      bookTab == .finished ? bookFormat?.rawValue : nil,
       playback == .any ? nil : playback.rawValue, year.map(String.init), genre?.name.genreTitle,
       bookFormat?.rawValue, credit.map { "\($0.role.rawValue) \($0.name)" },
     ].compactMap { $0 }.joined(separator: ", ")

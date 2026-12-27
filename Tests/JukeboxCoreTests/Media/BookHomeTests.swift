@@ -235,28 +235,35 @@ import XCTest
     func audio(_ id: String) -> LibraryMedia {
       LibraryMedia(id: id, title: id, kind: .audioBook, resume: 10, libraryID: library.id)
     }
-    func recordings(_ ids: [String]) -> [String: Any] {
-      ["Items": ids.map { ["Id": $0, "Name": $0, "Type": "AudioBook"] }, "TotalRecordCount": 26]
+    func recordings(_ ids: [String], played: Bool = false) -> [String: Any] {
+      let rows: [[String: Any]] = ids.map {
+        ["Id": $0, "Name": $0, "Type": "AudioBook", "UserData": ["Played": played]]
+      }
+      return ["Items": rows, "TotalRecordCount": played ? rows.count : 26]
     }
     let cleared = (1...12).map { "cleared\($0)" }
     let finished = (1...12).map { "finished\($0)" }
     let http = ScriptedHTTP([
-      (200, roots()), (200, recordings(cleared)), (200, recordings(["first"])),
+      (200, roots()), (200, recordings(finished, played: true)),
+      (200, recordings(cleared)), (200, recordings(["first"])),
       (200, recordings(finished)), (200, recordings(["last"])),
     ])
     let space = try await opened(http)
     let root = try XCTUnwrap(space.selected)
     for id in cleared { space.setLocalPosition(0, for: audio(id)) }
-    for id in finished { await space.toggleBook(audio(id), in: .finished) }
+    await space.loadFinished()
+    XCTAssertEqual(Set(space.bookLists.finished), Set(finished))
     let resume = try XCTUnwrap(space.bookRequests.first { $0.shelf == .resume })
     await space.prepareBooks([resume])
     let first = space.bookHome(in: root).audiobooks
     XCTAssertEqual(first.map(\.id), ["first"])
-    let initial = await http.requests.count
-    XCTAssertEqual(initial, 3)
+    let initial = await http.requests
+    XCTAssertEqual(initial.count, 4)
+    let sync = try XCTUnwrap(initial.dropFirst().first)
+    XCTAssertEqual(query(sync)["IsPlayed"], "true")
     await space.moreBookProgress(after: try XCTUnwrap(first.last))
     XCTAssertEqual(space.bookHome(in: root).audiobooks.map(\.id), ["first", "last"])
-    let pages = await http.requests.dropFirst()
+    let pages = await http.requests.dropFirst(2)
     XCTAssertEqual(pages.map { query($0)["StartIndex"] }, ["0", "12", "13", "25"])
     XCTAssertNil(space.shelves[.resume]?.nextOffset)
   }

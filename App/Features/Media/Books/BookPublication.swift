@@ -3,20 +3,25 @@ import UIKit
 
 @MainActor final class ReadingCopy {
   private let file: ReadingFile
+  let source: LibraryMedia
   var url: URL { file.url }
   var temporary: Bool { file.temporary }
   lazy var original = url.pathExtension.lowercased() == "pdf" ? PDFDocument(url: url) : nil
 
-  private init(_ file: ReadingFile) { self.file = file }
+  private init(_ file: ReadingFile, source: LibraryMedia) {
+    self.file = file
+    self.source = source
+  }
 
   static func open(_ item: LibraryMedia, in space: MediaSpace) async throws -> ReadingCopy {
-    if let url = try await space.bookDownloads?.file(for: item) {
-      return ReadingCopy(ReadingFile(url, temporary: false))
+    if let downloads = space.bookDownloads, let url = try await downloads.file(for: item),
+      let saved = downloads.savedItem(for: item) {
+      return ReadingCopy(ReadingFile(url, temporary: false), source: saved)
     }
     let file = try await space.readingFiles.open(item) { [service = space.service] in
       try await service.document(item)
     }
-    return ReadingCopy(file)
+    return ReadingCopy(file, source: item)
   }
 }
 

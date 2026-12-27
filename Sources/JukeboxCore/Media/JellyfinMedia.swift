@@ -407,7 +407,7 @@ extension JellyfinClient: MediaCatalogServing {
     let fields: String = switch query.library.section {
     case .photos: "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height"
     case .books where query.creditsOnly: query.ids.isEmpty ? "People,Tags" : "SortName,DateCreated"
-    case .books: "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated"
+    case .books: "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated,Etag"
     default: "Overview,MediaSources,Genres"
     }
     var params = [

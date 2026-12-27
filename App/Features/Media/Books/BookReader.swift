@@ -356,7 +356,7 @@ struct BookReader: View {
       let book: BookPublication
       let updated: BookGuide
       do {
-        book = try await BookPublication.open(copy.url, scans: ScanCache(item, access: space.access))
+        book = try await BookPublication.open(copy.url, scans: ScanCache(copy.source, access: space.access))
         updated = try await book.guide(updating: previous)
       } catch {
         if !Task.isCancelled {

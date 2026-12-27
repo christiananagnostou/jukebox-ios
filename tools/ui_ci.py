@@ -113,7 +113,8 @@ def pr_checks(paths, base=None):
         if p not in tooling and p != "tools/native_slot.py"
         and not p.startswith("tools/tests/") and not p.endswith(".md")
     ]
-    if not changed:
+    local_commands = {Path("tools/ci_retry.py"), Path("tools/local_batch.py"), Path("tools/ui_failed.py")}
+    if set(changed) <= local_commands:
         return []
     if len(changed) > 1 and Path("App/Info.plist") in changed and build_number_only(base):
         changed.remove(Path("App/Info.plist"))

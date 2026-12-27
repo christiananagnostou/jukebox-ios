@@ -22,6 +22,22 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(jobs(["App/Features/Library/Timeline.swift"])), 1)
         self.assertEqual(len(jobs(["App/Features/Library/Timeline.swift", "App/Shared.swift"])), 4)
 
+    def test_local_entry_points_do_not_expand_a_runner_build_or_narrow_native_checks(self):
+        commands = ["tools/ci_retry.py", "tools/local_batch.py", "tools/ui_failed.py"]
+        runner = ["tools/ui_ci.py", "tools/tests/test_ci_plan.py", "README.md"]
+        full = jobs(["App/JukeboxApp.swift"])
+        self.assertEqual(len(full), 4)
+        for additions in ([commands[0]], [commands[1]], [commands[2]], commands):
+            with self.subTest(additions=additions):
+                paths = runner + additions
+                self.assertEqual(jobs(additions), [])
+                self.assertEqual(jobs(paths), ["Simulator build only"])
+                self.assertEqual(jobs(paths, draft=True), [])
+                for other in ("tools/new.py", "tools/ci_batch.py", "App/Features/Library/Timeline.swift",
+                              "App/JukeboxApp.swift", "UITests/AccountTests.swift"):
+                    self.assertEqual(jobs([*paths, other]), full)
+                self.assertEqual(jobs([*paths, "Package.swift"]), jobs(["Package.swift"]))
+
     def test_both_workflows_defer_macs_on_draft_and_wake_on_ready(self):
         for name, job in (("core-tests", "core"), ("library-timeline", "simulator")):
             workflow = (ROOT / ".github/workflows" / (name + ".yml")).read_text()

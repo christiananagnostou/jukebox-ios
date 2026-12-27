@@ -481,7 +481,8 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         frame.height > 0
       else { return nil }
       return .init(
-        id: rows[index.item].id, fraction: Double(max(0, min(1, (top - frame.minY) / frame.height)))
+        id: rows[index.item].id, fraction: Double(max(0, min(1, (top - frame.minY) / frame.height))),
+        layout: input.layout
       )
     }
     func retire() {
@@ -527,8 +528,8 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       guard let fresh = positionOwner, position.permits(ticket, owner: fresh),
         let frame = collection.layoutAttributesForItem(at: index)?.frame
       else { return }
-      let desired =
-        frame.minY + frame.height * anchor.fraction - collection.adjustedContentInset.top
+      let fraction = anchor.layout == .list && input.layout == .grid ? 0 : anchor.fraction
+      let desired = frame.minY + frame.height * fraction - collection.adjustedContentInset.top
       let bounded = CatalogViewportOffset.clamp(
         Double(desired), content: Double(collection.contentSize.height),
         viewport: Double(collection.bounds.height),

@@ -255,9 +255,12 @@ extension JukeboxUITests {
     let id = target.identifier
     let baseline = try XCTUnwrap(catalogGeometry(app, targetID: id, landscape: false, timeout: 4))
     capture("library-songs-under-glass", app: app, screen: true)
-    for _ in 0..<2 {
+    for pass in 0..<2 {
       chooseBrowseLayout(app, "Grid")
-      XCTAssertTrue(collection.buttons[id].isHittable, "Grid must keep the same song in view")
+      let grid = try XCTUnwrap(
+        catalogGeometry(app, targetID: id, landscape: false, timeout: 4), "Grid must keep the same song tappable")
+      XCTAssertGreaterThanOrEqual(grid.row.minY, songs.frame.maxY - 1)
+      if pass == 0 { capture("library-song-grid-anchor", app: app, screen: true) }
       chooseBrowseLayout(app, "List")
       let restored = try XCTUnwrap(catalogGeometry(app, targetID: id, landscape: false, timeout: 4))
       XCTContext.runActivity(

@@ -595,6 +595,7 @@ struct CatalogReflowAnchor: Sendable {
   struct Value: Equatable, Sendable {
     let id: String?
     let fraction: Double
+    var layout: CatalogLayout?
   }
   struct Owner: Equatable, Sendable {
     let scope: UUID

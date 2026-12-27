@@ -622,7 +622,9 @@ extension JukeboxUITests {
       let placeholder = try visibleFrame(listening, timeout: 5)
       XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
       capture(large ? "dashboard-loading-accessibility" : "dashboard-loading", app: app)
-      releaseListing(headings[0])
+      let recent = before[0]
+      app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: recent.midX, dy: recent.maxY + 24)).doubleTap()
       XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8),
         "Held dashboard did not load")
       for (heading, reserved) in zip(headings + [listening], before + [placeholder]) {

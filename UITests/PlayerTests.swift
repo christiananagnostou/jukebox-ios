@@ -561,12 +561,16 @@ extension JukeboxUITests {
     let end = start.withOffset(CGVector(dx: 0, dy: min(24, bar.frame.height / 2)))
     start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
     let settled = NSPredicate { _, _ in
-      stage.exists && abs(stage.frame.minY - before.minY) <= 2
-        && abs(stage.frame.height - before.height) <= 2
+      MainActor.assumeIsolated {
+        guard let frame = try? stage.snapshot().frame, !frame.isEmpty else { return false }
+        return abs(frame.minY - before.minY) <= 2 && abs(frame.height - before.height) <= 2
+      }
     }
-    XCTAssertEqual(
-      XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 3),
-      .completed, "An interrupted downward drag returns to the same resting sheet")
+    if !settled.evaluate(with: nil) {
+      XCTAssertEqual(
+        XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 3),
+        .completed, "An interrupted downward drag returns to the same resting sheet")
+    }
     XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 3))
     print("PLAYER_SHEET_AFTER app=\(app.frame) stage=\(stage.frame)")
     XCTAssertTrue(app.scrollViews["player-scroll"].exists)

@@ -239,8 +239,8 @@ extension JukeboxUITests {
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2025", timeout: 5))
     timelineCommand("previous", in: app)
     XCTAssertTrue(focus.wait(for: \.label, toEqual: "2017", timeout: 3))
-    let year = rail.descendants(matching: .any)["timeline-year-2017"].firstMatch
-    let yearFrame = year.frame
+    let year = rail.descendants(matching: .any).matching(identifier: "timeline-year-2017").firstMatch
+    let yearFrame = try visibleFrame(year, timeout: 3)
     year.tap()
     let collage = app.collectionViews["timeline-collage"]
     XCTAssertTrue(collage.waitForExistence(timeout: 3))
@@ -253,7 +253,7 @@ extension JukeboxUITests {
     let end = collage.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.23))
     start.press(forDuration: 0.12, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.1)
     XCTAssertTrue(page.wait(for: \.label, toEqual: "Album page 2 of " + String(total), timeout: 4))
-    XCTAssertEqual(year.frame, yearFrame)
+    XCTAssertEqual(try visibleFrame(year, timeout: 3), yearFrame)
     for number in 2..<total {
       app.buttons["music-timeline-page-next"].tap()
       XCTAssertTrue(
@@ -264,19 +264,19 @@ extension JukeboxUITests {
     let tiles = collage.descendants(matching: .any).matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "timeline-album-")
     ).allElementsBoundByIndex
-    let album = try XCTUnwrap(tiles.first { $0.isHittable && collage.frame.contains($0.frame) })
-    let id = album.identifier
-    let title = album.label
-    let frame = album.frame
+    let bounds = collage.frame
+    let album = try XCTUnwrap(tiles.first { $0.isHittable && bounds.contains($0.frame) })
+    let tile = try album.snapshot()
     capture("timeline-collage-last-page", app: app)
     album.tap()
-    XCTAssertTrue(app.staticTexts["album-heading"].wait(for: \.label, toEqual: title, timeout: 5))
+    XCTAssertTrue(app.staticTexts["album-heading"].wait(for: \.label, toEqual: tile.label, timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(
       page.wait(
         for: \.label, toEqual: "Album page " + String(total) + " of " + String(total), timeout: 5))
-    XCTAssertEqual(collage.descendants(matching: .any)[id].firstMatch.frame, frame)
-    XCTAssertEqual(year.frame, yearFrame)
+    let restored = collage.descendants(matching: .any).matching(identifier: tile.identifier).firstMatch
+    XCTAssertEqual(try visibleFrame(restored, timeout: 3), tile.frame)
+    XCTAssertEqual(try visibleFrame(year, timeout: 3), yearFrame)
     app.buttons["music-timeline-page-previous"].tap()
     XCTAssertTrue(
       page.wait(
@@ -286,7 +286,7 @@ extension JukeboxUITests {
     XCTAssertTrue(
       page.wait(
         for: \.label, toEqual: "Album page " + String(total) + " of " + String(total), timeout: 4))
-    XCTAssertEqual(year.frame, yearFrame)
+    XCTAssertEqual(try visibleFrame(year, timeout: 3), yearFrame)
   }
 
   @MainActor func testOverviewScrubsAcrossGapsWithoutChangingZoom() throws {

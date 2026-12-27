@@ -428,7 +428,7 @@ extension JukeboxUITests {
     XCTAssertTrue(searchSurface.exists)
     XCTAssertGreaterThanOrEqual(searchSurface.frame.height + 1e-9, 44)
     XCTAssertLessThanOrEqual(search.frame.width, 360)
-    XCTAssertLessThanOrEqual(search.frame.maxX, app.buttons["Accounts"].frame.minX)
+    XCTAssertGreaterThanOrEqual(searchSurface.frame.minY, app.buttons["Accounts"].frame.maxY)
     capture("search-tablet-keyboard", app: app, screen: true)
     search.typeText("\n")
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))

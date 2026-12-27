@@ -37,6 +37,10 @@ Add `--simulator UUID` to run that selection locally with one worker. To reuse a
 
 ## On GitHub
 
+The Native UI and combined simulator jobs run every selected case first. With `--retry-flakes` they can recover once inside that job if Xcode records a complete result and each failure matches a [known case and diagnostic](ui_test.py). Only failed cases run again, in the original order, on the same build and device. A warning and job summary retain the failure names, counts and timings. A second failure, unrelated assertion, crash, skip, duplicate, missing or unexpected case leaves the job red. Audio validation remains separate.
+
+Normal local runs and `--repeat` stay strict. A new commit, new CI job or manual rerun starts fresh. Passing cases are never copied across jobs. Retrying only failures preserves the selected first pass. It does not exercise a passing test a second time to detect instability. Use `--repeat` locally when investigating intermittent behavior.
+
 Publish once per reviewable revision. Reserve hosted Macs for required native checks, full integration and cases needing a clean runner. Check the actual plan for the current head. Earlier branches can request Macs even in draft. Keep incomplete edits local unless collaboration needs a draft.
 
 Use one watch for the PR once the expected checks appear. When a test fails, inspect the failing case and reproduce it locally before another hosted run. For runner assignment failures, `python3 -B -m tools.ci_retry RUN_ID` previews eligible work. Use `--retry` once the workflow finishes and only for a confirmed missing runner. Never cancel another agent's work to make room. A changed revision needs new validation. A green local report, an older commit or a skipped draft check cannot replace the ready revision's required checks.

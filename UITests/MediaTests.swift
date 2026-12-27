@@ -166,7 +166,8 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["media-picker"].exists)
     XCTAssertTrue(play.wait(for: \.isEnabled, toEqual: true, timeout: 8))
     capture("movie-detail", app: app)
-    tapVisible(play, in: app)
+    XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    play.tap()
     XCTAssertTrue(
       app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 15),
       "Movie did not open. Play control visible \(play.exists)")
@@ -744,7 +745,7 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "Tide")
     XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
     field.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(searchKeyboard(app, wait: true).waitForExistence(timeout: 3))
     openCollection("Music", app: app)
     assertSearchKeyboardDismissed(app)
     XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)

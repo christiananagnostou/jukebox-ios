@@ -447,8 +447,7 @@ extension JukeboxUITests {
     try await enterText("999999", into: field, in: app, expecting: "999999")
     XCTAssertTrue(approve.isEnabled)
     approve.tap()
-    let error = app.descendants(matching: .any).matching(identifier: "quick-connect-approval-error")
-      .firstMatch
+    let error = app.staticTexts["quick-connect-approval-error"].firstMatch
     XCTAssertTrue(error.waitForExistence(timeout: 5))
     XCTAssertTrue(error.label.contains("invalid or has expired"))
     let clear = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6)

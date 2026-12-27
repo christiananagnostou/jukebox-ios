@@ -1,3 +1,4 @@
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -6,7 +7,8 @@ from unittest.mock import call, patch
 from uuid import uuid4
 
 from tools.ui_test import (
-    CI_SUITES, ROOT, SPECIAL, SUITES, destination, diagnostic, diagnostic_lines, main, selected_tests, verify, xcode,
+    CI_SUITES, ROOT, SPECIAL, SUITES, build_settings, destination, diagnostic, diagnostic_lines, main, selected_tests,
+    verify, xcode,
 )
 from tools.ui_ci import FOCUSED, changes, groups, plan, pr_checks
 from tools.project import check_inputs, sources
@@ -186,7 +188,8 @@ class SimulatorTests(unittest.TestCase):
                 if error:
                     raise error
 
-            def compile_targets(derived, jobs):
+            def compile_targets(derived, jobs, *, no_captures):
+                self.assertFalse(no_captures)
                 product = derived / "Build/Products/check.xctestrun"
                 product.parent.mkdir(parents=True)
                 product.touch()
@@ -217,6 +220,17 @@ class SimulatorTests(unittest.TestCase):
                     self.assertEqual(launch.call_args.args[0][:3], [
                         "test-without-building", "-xctestrun", str(Path(root).resolve() / "Build/Products/check.xctestrun")
                     ])
+
+    def test_ready_and_hosted_builds_skip_only_optional_ui_attachments(self):
+        with patch.dict(os.environ, GITHUB_ACTIONS="false"):
+            normal = build_settings(ROOT, 1)
+            ready = build_settings(ROOT, 1, no_captures=True)
+        with patch.dict(os.environ, GITHUB_ACTIONS="true"):
+            hosted = build_settings(ROOT, 1)
+        self.assertEqual(ready, hosted)
+        self.assertEqual(ready, [*normal, "JUKEBOX_UI_CONDITIONS=JUKEBOX_CI"])
+        with patch("sys.stderr"), self.assertRaises(SystemExit):
+            main(["launch", "--no-captures", "--xctestrun", __file__])
 
     def test_only_ci_acknowledges_the_keyboard_tutorial_on_the_selected_simulator(self):
         name = "testQuickConnectSignInCancellationAndDeviceApproval"
@@ -374,7 +388,7 @@ class SimulatorTests(unittest.TestCase):
         local = selected_tests(["opening", "library", "media", "player"])
         self.assertCountEqual(local, [name for cases in CI_SUITES.values() for name in cases])
         self.assertLessEqual(len(CI_SUITES), 4)
-        self.assertGreaterEqual(len(local), 33)
+        self.assertGreaterEqual(len(local), 74)
         self.assertIn("testRootHeaderNativeEdgesAndMenus", selected_tests(["library"]))
         self.assertIn("testSearchDarkLargeFocusAndOrigin", local)
         self.assertIn("testOverflowTextMotionLifecycleAndStableActions", local)

@@ -7,7 +7,6 @@ extension JukeboxUITests {
     @MainActor func testAirPlayFromLeadingLabel() throws {
       continueAfterFailure = false
       let app = launchFixture(transportArgument, "--transfer-fixture")
-      defer { app.terminate() }
       pairDesktop(in: app)
       let here = app.buttons["output-phone"]
       XCTAssertTrue(here.wait(for: \.isHittable, toEqual: true, timeout: 6))

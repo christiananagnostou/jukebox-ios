@@ -23,6 +23,8 @@ class VerifyTests(unittest.TestCase):
 
     def test_invalid_requests_stop_before_core_or_preflight(self):
         for args in (["--core", "--core", "Book"], ["--core", "Book", "--core"],
+                     ["--core=--help", "--core", "Book"], ["--core="], ["--ui=--help"],
+                     ["--ui", "launch", "--simulator", str(uuid4()), "--ui", "catalog", "--simulator", str(uuid4())],
                      ["--core", "Book", "--ui", "mistyped", "--ui", "launch"]):
             with self.subTest(args=args), patch.object(verify.sys, "platform", "darwin"), patch("sys.stderr"), \
                     patch.object(verify, "parse_swift") as parse, patch.object(verify, "run") as run, \
@@ -69,7 +71,8 @@ class VerifyTests(unittest.TestCase):
             self.assertIn(call("tools.comments", "--base", base), run.call_args_list)
             self.assertEqual(run.call_args_list[-2:], [
                 call("tools.core", "BookGuideTests", "--jobs", "1"),
-                call("tools.ui_test", "testListeningDashboard", "--jobs", "1", "--simulator", device),
+                call("tools.ui_test", "testListeningDashboard", "--jobs", "1", "--simulator", device,
+                     "--no-captures"),
             ])
             self.assertEqual(git("status", "--porcelain"), "")
             parse.side_effect = lambda: git("commit", "-qm", "another edit", "--allow-empty")

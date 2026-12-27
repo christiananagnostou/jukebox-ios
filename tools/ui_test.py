@@ -378,15 +378,15 @@ def xcode(command, results=None):
         raise SystemExit(f"Xcode failed with status {process.returncode}")
 
 
-def build_settings(derived, jobs):
+def build_settings(derived, jobs, *, no_captures=False):
     settings = [
         "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox", "-configuration", "Debug",
         "-derivedDataPath", str(derived), "-jobs", str(jobs),
         "CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "COMPILER_INDEX_STORE_ENABLE=NO",
         "SWIFT_OPTIMIZATION_LEVEL=-Onone", "DEBUG_INFORMATION_FORMAT=dwarf",
     ]
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        settings.append("OTHER_SWIFT_FLAGS=$(inherited) -DJUKEBOX_CI")
+    if no_captures or os.environ.get("GITHUB_ACTIONS") == "true":
+        settings.append("JUKEBOX_UI_CONDITIONS=JUKEBOX_CI")
     return settings
 
 
@@ -399,10 +399,11 @@ def prepare_simulator(udid, keyboard):
         ], check=True, timeout=300)
 
 
-def build(derived, jobs):
+def build(derived, jobs, *, no_captures=False):
     start = time.monotonic()
     subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
-    xcode(["build-for-testing", *build_settings(derived, jobs), "-destination", "generic/platform=iOS Simulator",
+    xcode(["build-for-testing", *build_settings(derived, jobs, no_captures=no_captures),
+           "-destination", "generic/platform=iOS Simulator",
            f"ARCHS={platform.machine()}"])
     check_build(derived)
     print(f"Both simulator targets built and checked in {time.monotonic() - start:.1f}s.", flush=True)
@@ -414,6 +415,8 @@ def main(arguments=None):
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
     parser.add_argument("--repeat", type=int, default=1, help="Run the same build N times, stopping on any failure")
     parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
+    parser.add_argument("--no-captures", action="store_true",
+                        help="Match hosted runs by skipping optional screenshot attachments")
     parser.add_argument("--wait-for-boot", action="store_true",
                         help="Start the selected simulator before Xcode’s app launch timeout")
     parser.add_argument("--prepare-ci-simulator", action="store_true",
@@ -426,6 +429,8 @@ def main(arguments=None):
     modes.add_argument("--build-only", action="store_true", help="Build for the host simulator architecture")
     modes.add_argument("--xctestrun", type=Path, help="Run the supplied build without recompiling")
     args = parser.parse_args(arguments)
+    if args.no_captures and args.xctestrun:
+        parser.error("A supplied build already has its capture mode set")
     if args.retry_flakes and (not args.prepare_ci_simulator or args.repeat != 1 or args.xctestrun
                               or args.build_only or args.list):
         parser.error("--retry-flakes requires a fresh --prepare-ci-simulator test run without --repeat")
@@ -452,7 +457,7 @@ def execute(args, tests):
     derived = args.derived_data.resolve()
     derived.mkdir(exist_ok=True, parents=True)
     if args.build_only:
-        build(derived, args.jobs)
+        build(derived, args.jobs, no_captures=args.no_captures)
         return
     start = time.monotonic()
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
@@ -460,7 +465,7 @@ def execute(args, tests):
     audio_check = args.prepare_ci_simulator and not args.xctestrun and any(
         suite in args.checks for suite in ("playback", "now-playing"))
     if args.prepare_ci_simulator and not args.xctestrun:
-        build(derived, args.jobs)
+        build(derived, args.jobs, no_captures=args.no_captures)
         prepare_simulator(udid, True)
         args.xctestrun, = (derived / "Build/Products").glob("*.xctestrun")
     elif args.wait_for_boot or args.prepare_ci_simulator:
@@ -469,7 +474,7 @@ def execute(args, tests):
         command = ["test-without-building", "-xctestrun", str(args.xctestrun.resolve(strict=True))]
     else:
         subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
-        command = ["test", *build_settings(derived, args.jobs)]
+        command = ["test", *build_settings(derived, args.jobs, no_captures=args.no_captures)]
     print(f"Ready for XCTest after {time.monotonic() - start:.1f}s.", flush=True)
     options = [
         "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",

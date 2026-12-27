@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 from tools.ci_batch import combine, git, main, matrix
 from tools.local_batch import main as local_batch
@@ -112,6 +113,14 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(Path("uncommitted").read_text(), "keep")
         with self.assertRaises(ValueError):
             combine(self.base, heads)
+
+    def test_filters_cannot_become_options_in_the_next_command(self):
+        for check in ("--core=--help", "--ui=--help", "--core=", "--ui="):
+            with self.subTest(check=check), patch("tools.local_batch.commit") as commit, patch("sys.stderr"), \
+                    self.assertRaises(SystemExit):
+                local_batch([self.one, self.two, "--checkout", "candidate", "--run", "--simulator", str(uuid4()),
+                             "--ui", "launch", "--core", "Book", check])
+            commit.assert_not_called()
 
     def test_local_batch_refuses_dangerous_or_stale_inputs_before_checkout(self):
         git("update-ref", "refs/remotes/origin/main", self.base)

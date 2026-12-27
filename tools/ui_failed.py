@@ -42,7 +42,8 @@ def main(argv=None):
     if args.xctestrun and not args.simulator:
         parser.error("--xctestrun requires --simulator")
     try:
-        if re.fullmatch(r"[1-9][0-9]*", args.source):
+        hosted = re.fullmatch(r"[1-9][0-9]*", args.source)
+        if hosted:
             records = job_cases(args.source)
         elif Path(args.source).suffix == ".xcresult":
             path = Path(args.source).resolve(strict=True)
@@ -59,6 +60,8 @@ def main(argv=None):
                    "--simulator", str(args.simulator), "--wait-for-boot"]
         if args.xctestrun:
             command.extend(["--xctestrun", str(args.xctestrun.resolve())])
+        elif hosted:
+            command.append("--no-captures")
         return subprocess.call(command, cwd=ui_test.ROOT)
     print("Preview only. Add --simulator UUID to run these cases locally.")
 

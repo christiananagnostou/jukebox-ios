@@ -13,14 +13,21 @@ def parse_checks(parser, argv):
                         help="Core filters or the quick suite if empty. Repeated filters run together.")
     parser.add_argument("--ui", nargs="+", action="extend", metavar="CHECK",
                         help="Simulator suites or cases. Repeated selections run together.")
-    parser.add_argument("--simulator", type=UUID, help="Your dedicated simulator UUID for --ui")
+    parser.add_argument("--simulator", type=UUID, action="append", help="Your dedicated simulator UUID for --ui")
     args = parser.parse_args(argv)
+    if args.simulator:
+        if len(set(args.simulator)) > 1:
+            parser.error("Choose a single simulator for this run")
+        args.simulator = args.simulator[0]
     if args.core is not None:
         if any(args.core) and not all(args.core):
             parser.error("Choose either bare --core for quick checks or named Core filters")
         args.core = list(dict.fromkeys(name for group in args.core for name in group))
     if args.ui:
         args.ui = list(dict.fromkeys(args.ui))
+    for name in [*(args.core or []), *(args.ui or [])]:
+        if not name.strip() or name.startswith("-"):
+            parser.error("Supply a nonempty test name without a leading dash")
     return args
 
 
@@ -93,7 +100,8 @@ def main(argv=None):
     if args.ui:
         check_revision()
         device = ["--simulator", str(args.simulator)] if args.simulator else []
-        run("tools.ui_test", *args.ui, "--jobs", "1", *device)
+        mode = ["--no-captures"] if args.ready else []
+        run("tools.ui_test", *args.ui, "--jobs", "1", *device, *mode)
     if args.ready:
         check_revision()
         print(f"Local revision {head} against merge base {base}")

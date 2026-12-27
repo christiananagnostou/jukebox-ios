@@ -20,7 +20,7 @@ import XCTest
     let pool = (0..<24).flatMap { index in
       CatalogFixtures.tracks(CatalogFixtures.album(index)).map { DiscoverySong(item: $0) }
     }
-    let ranked = MusicDiscovery.rankedSongs(pool + pool.reversed(), local: [])
+    let ranked = MusicDiscovery.rankedSongs(pool + pool.reversed(), local: [:])
     let daily = MusicDiscovery.mix(ranked, day: 54321)
     XCTAssertEqual(ranked.count, 96)
     XCTAssertEqual(daily.count, 20)
@@ -52,9 +52,11 @@ import XCTest
     XCTAssertEqual(result.daily.count, 3)
     XCTAssertEqual(result.onRepeat.map(\.id), ["repeat", "played"])
     XCTAssertEqual(result.rediscover.map(\.id), ["past"])
-    XCTAssertNil(result.albums["foreign"])
+    XCTAssertEqual(result.repeatAlbums.map(\.id), ["album", "again"])
+    XCTAssertNil(result.recommendations.album(byID: "foreign"))
+    let local = try XCTUnwrap(result.periods[.month]?.topSongs.first)
     let ranked = MusicDiscovery.rankedSongs(
-      [DiscoverySong(item: result.onRepeat[0], plays: 3)], local: result.periods[.month]?.topSongs ?? [])
+      [DiscoverySong(item: result.onRepeat[0], plays: 3)], local: [local.id: local])
     XCTAssertEqual(ranked.first?.plays, 3)
     XCTAssertEqual(ranked.first?.lastPlayed, now)
   }
@@ -89,6 +91,7 @@ import XCTest
       ["Id": "old-album-0", "Type": "MusicAlbum", "ChildCount": 4],
       ["Id": "slice-album-0", "Type": "MusicAlbum", "ChildCount": 1],
       ["Id": "outside", "Type": "MusicAlbum", "ChildCount": 7],
+      ["Id": "slice-album-39", "Type": "MusicAlbum", "ChildCount": 5],
     ]
     let http = ScriptedHTTP([
       (200, ["Items": songs("top", plays: 7, date: "2026-12-19T10:00:00Z"), "TotalRecordCount": 10_000]),
@@ -112,7 +115,9 @@ import XCTest
     XCTAssertEqual(result.recommendations.standalone.map(\.id), ["slice-0"])
     XCTAssertEqual(result.recommendations.rediscover.map(\.id), ["old-album-0"])
     XCTAssertEqual(result.recommendations.feature(.time)?.albums.count, 2)
-    XCTAssertNil(result.albums["outside"])
+    XCTAssertNil(result.recommendations.album(byID: "outside"))
+    XCTAssertFalse(ids.contains("slice-album-39"))
+    XCTAssertNil(result.recommendations.album(byID: "slice-album-39"))
   }
 
   func testLibraryChangesAndAuthorizationLossDiscardResults() async throws {
@@ -150,7 +155,7 @@ import XCTest
         let result = try await MusicDiscovery.load(from: client(http), library: "music",
           history: nil, recentAlbums: [], isCurrent: { true })
         XCTAssertFalse([401, 403].contains(status))
-        XCTAssertNil(result.albums["album-20"])
+        XCTAssertNil(result.recommendations.album(byID: "album-20"))
         let expected = status == 200 ? 10 : 2
         let ids = (0..<expected).compactMap { result.recommendations.feature(.artist, turn: $0)?.artist?.id }
         XCTAssertEqual(Set(ids).count, expected)

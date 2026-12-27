@@ -4,6 +4,8 @@ Start visual changes with a named SwiftUI preview of the screen state you want t
 
 ## Validate locally first
 
+For multiple changes, follow the [shared development and release workflow](CONTRIBUTING.md). Assign one integration owner per batch, combine trusted commits with `tools.local_batch`, and run the union of focused checks once on the candidate. Share the ordered commit IDs and tree ID when dividing work across Macs.
+
 1. Use a separate worktree per agent. Keep experiments and fixups local. Check the affected behavior with the smallest relevant test. Run `python3 -B -m tools.verify` while editing for quick cross-project checks. No GitHub request is needed.
 2. Commit related edits together. Run `python3 -B -m tools.verify --ready` on the clean commit. Add `--core BookGuideTests` for a matching Core test or `--ui testListeningDashboard --simulator UUID` for a focused journey on your own simulator. Use the actual tests for your change. The [local validation guide](tools/local-validation.md) covers shared Mac use, failures and which checks belong on GitHub.
 3. Publish one tested revision when ready. Record the commit and checks in the PR. Use GitHub for independent integration, platform coverage and required checks. Reuse the current run and avoid a second manual matrix. Confirm the current head and every expected result before an authorized merge. A local pass or skipped job cannot authorize a merge.
@@ -14,6 +16,12 @@ Keep a PR in draft while you expect more pushes. Drafts run Linux checks and def
 
 Run `python3 -B -m tools.ci_plan` to estimate the Mac jobs for a ready PR. It uses your local `origin/main`, includes uncommitted and new nonignored files, and makes no network calls. Use `--draft` to check a draft. Inspect unexpected shared changes and keep unrelated edits separate. Run focused checks before pushing related fixes together. Reuse the current head’s CI run while it is pending. A local plan does not establish that a test passed.
 
+## Watch pull request checks
+
+Once the expected jobs appear on the current head, start one `gh pr checks NUMBER --watch --fail-fast --interval 30`. Keep the process handle and work on independent tasks while it polls. Inspect the first failure promptly. Other jobs may still be running.
+
+After a push, rerun or draft change, check which jobs apply again. Before merging, compare `gh pr view NUMBER --json headRefOid` with the tested commit and `gh pr checks NUMBER` with the expected job list. A missing or pending job leaves verification open.
+
 ## Compose shared UI
 
 Use atomic design to decide where a change belongs. Trace a similar screen in another collection before adding a component.
@@ -22,6 +30,7 @@ Use atomic design to decide where a change belongs. Trace a similar screen in an
 - Build from the smallest existing parts. Look in [DesignSystem](App/DesignSystem) for artwork, labels, actions, loading states, shelf headings and [Library controls](App/DesignSystem/LibraryControls.swift). A shared interaction should have one implementation, including accessibility, motion and hit testing.
 - Compose repeated arrangements into reusable views. For example, a detail header can place artwork, identity and actions while each feature supplies the content and behavior. Keep media-specific decisions such as page navigation, album playback and photo zoom in their features. Prefer a small view builder over a growing list of flags or a dependency on an unrelated feature store.
 - Keep feature-only views beside their screen in `App/Features`. Promote a pattern to `App/DesignSystem` when it has real consumers across features. Exercise representative callers together when changing a shared component.
+- Use [PageChrome](App/DesignSystem/PageChrome.swift) for pinned controls. Add `.pageBar(.top)` or `.pageBar(.bottom)` to the page and place Library choices in `LibraryControlRow`. A standalone scroll view uses `.pageScrollEdges()`. `BrowseScrollViewport` already provides it. For a mix of scrolling and fixed pages, `PagedViewport` keeps the document in place when the controls hide. Check both edges with the mini player and check that hiding the controls leaves no tint.
 
 ## Own state and resource lifetimes
 

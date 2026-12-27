@@ -25,7 +25,10 @@ extension JukeboxUITests {
     tap(scan)
     let match = app.buttons["book-page-1"]
     XCTAssertTrue(match.waitForExistence(timeout: 20))
-    tap(match)
+    XCTAssertFalse(scan.exists)
+    XCTAssertTrue(match.isSelected)
+    capture("reader-scanned-page-match", app: app)
+    match.tap()
     let result = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'distant'")).firstMatch
     XCTAssertTrue(result.waitForExistence(timeout: 4))
     capture("reader-search-scan", app: app)

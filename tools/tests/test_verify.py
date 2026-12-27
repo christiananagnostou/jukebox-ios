@@ -11,6 +11,37 @@ from tools import verify
 
 
 class VerifyTests(unittest.TestCase):
+    def test_repeated_selections_share_one_run_per_target_in_request_order(self):
+        with patch.object(verify.sys, "platform", "darwin"), patch.object(verify, "run") as run, \
+                patch.object(verify, "parse_swift"), contextlib.redirect_stdout(io.StringIO()):
+            verify.main(["--core", "BookGuideTests", "--ui", "accounts", "--core", "MediaCatalogTests",
+                         "BookGuideTests", "--ui", "playback", "accounts"])
+        self.assertEqual([c for c in run.call_args_list if c.args[0] in ("tools.core", "tools.ui_test")], [
+            call("tools.core", "BookGuideTests", "MediaCatalogTests", "--jobs", "1"),
+            call("tools.ui_test", "accounts", "playback", "--jobs", "1"),
+        ])
+
+    def test_invalid_requests_stop_before_core_or_preflight(self):
+        for args in (["--core", "--core", "Book"], ["--core", "Book", "--core"],
+                     ["--core", "Book", "--ui", "mistyped", "--ui", "launch"]):
+            with self.subTest(args=args), patch.object(verify.sys, "platform", "darwin"), patch("sys.stderr"), \
+                    patch.object(verify, "parse_swift") as parse, patch.object(verify, "run") as run, \
+                    self.assertRaises(SystemExit):
+                verify.main(args)
+            parse.assert_not_called()
+            run.assert_not_called()
+
+    def test_ready_stops_before_starting_the_next_native_job_on_a_changed_commit(self):
+        for completed in (0, 1):
+            revisions = [("head", "base")] * (completed + 1) + [("next", "base")]
+            with self.subTest(completed=completed), patch.object(verify.sys, "platform", "darwin"), \
+                    patch.object(verify, "revision", side_effect=revisions), patch("subprocess.run"), \
+                    patch.object(verify, "parse_swift"), patch.object(verify, "run") as run, \
+                    self.assertRaisesRegex(SystemExit, "changed during validation"):
+                verify.main(["--ready", "--core", "Book", "--ui", "accounts", "--simulator", str(uuid4())])
+            native = [c.args[0] for c in run.call_args_list if c.args[0] in ("tools.core", "tools.ui_test")]
+            self.assertEqual(native, ["tools.core"] * completed)
+
     @patch.object(verify.sys, "platform", "darwin")
     @patch.object(verify, "parse_swift")
     @patch.object(verify, "run")

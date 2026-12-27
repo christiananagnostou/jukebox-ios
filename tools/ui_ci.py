@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from tools.ui_test import CI_SUITES, ROOT, fixture_cases, selected_tests
+from tools.ui_test import CI_SUITES, ROOT, SUITES, expand_checks, fixture_cases, selected_tests
 
 
 FOCUSED = {
@@ -58,8 +58,8 @@ def focused_checks(suite, paths):
             declared.update(SETTINGS_HELPER_USERS)
     if not declared:
         return [suite]
-    selected = set(selected_tests([suite]))
-    extra = sorted(declared.intersection(selected_tests(CI_SUITES)) - selected)
+    selected = set(SUITES[suite])
+    extra = sorted(declared.intersection(expand_checks(CI_SUITES)) - selected)
     limit = max(map(len, CI_SUITES.values()))
     if len(selected) + len(extra) <= limit:
         return [" ".join([suite, *extra])]

@@ -99,12 +99,12 @@ class BatchTests(unittest.TestCase):
             tree = log.getvalue().split()[-1]
             with patch("tools.local_batch.run") as verify:
                 local_batch([*heads, "--checkout", str(directory), "--run", "--expect-tree", tree,
-                             "--core", "Book", "Book", "--ui", "launch", "media", "launch",
+                             "--core", "Book", "Book", "--ui", "launch", "--core", "Album", "--ui", "media", "media",
                              "--simulator", simulator])
                 verify.assert_called_once()
                 self.assertEqual(verify.call_args.kwargs, {"cwd": directory, "check": True})
                 self.assertEqual(verify.call_args.args[0][1:], [
-                    "-B", "-m", "tools.verify", "--ready", "--core", "Book", "--ui", "launch",
+                    "-B", "-m", "tools.verify", "--ready", "--core", "Book", "Album", "--ui", "launch",
                     "media", "--simulator", simulator,
                 ])
         self.assertEqual(git("-C", str(directory), "rev-parse", "HEAD^{tree}"), tree)
@@ -117,6 +117,7 @@ class BatchTests(unittest.TestCase):
         git("update-ref", "refs/remotes/origin/main", self.base)
         old = git("worktree", "list")
         for options in (["--checkout", "."], ["--run"], ["--ui", "launch"],
+                        ["--checkout", "other", "--run", "--core", "--core", "Book"],
                         ["--checkout", "other", "--run", "--ui", "launch"],
                         ["--checkout", "other", "--expect-tree", "wrong"]):
             with patch("sys.stderr", io.StringIO()), redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):

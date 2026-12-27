@@ -4,9 +4,9 @@ import subprocess
 from subprocess import run
 import sys
 import time
-from uuid import UUID
 
 from tools.ci_batch import git, integrate
+from tools.verify import parse_checks
 
 
 def commit(ref):
@@ -24,10 +24,7 @@ def main(argv=None):
     parser.add_argument("--checkout", type=Path, help="Create a new detached worktree at this unused path")
     parser.add_argument("--expect-tree", help="Require the exact tree ID printed by the batch owner")
     parser.add_argument("--run", action="store_true", help="Run the combined checkout's local verification")
-    parser.add_argument("--core", nargs="*", help="Core filters, or the quick suite if empty")
-    parser.add_argument("--ui", nargs="+", help="Simulator suites or cases to run together")
-    parser.add_argument("--simulator", type=UUID, help="Your dedicated simulator UUID for --ui")
-    args = parser.parse_args(argv)
+    args = parse_checks(parser, argv)
     if args.run and not args.checkout:
         parser.error("--run needs a new --checkout directory")
     if not args.run and (args.core is not None or args.ui or args.simulator):
@@ -56,9 +53,9 @@ def main(argv=None):
         if args.run:
             command = [sys.executable, "-B", "-m", "tools.verify", "--ready"]
             if args.core is not None:
-                command.extend(["--core", *dict.fromkeys(args.core)])
+                command.extend(["--core", *args.core])
             if args.ui:
-                command.extend(["--ui", *dict.fromkeys(args.ui), "--simulator", str(args.simulator)])
+                command.extend(["--ui", *args.ui, "--simulator", str(args.simulator)])
             run(command, cwd=destination, check=True)
             check_inputs(base, args.refs, heads)
             if (git("-C", str(destination), "rev-parse", "HEAD") != candidate

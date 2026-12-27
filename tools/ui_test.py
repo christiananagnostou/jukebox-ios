@@ -155,13 +155,22 @@ def simulator_cases():
     return {name for path in (ROOT / "UITests").glob("*.swift") for name in fixture_cases(path)}
 
 
+def expand_checks(names):
+    tests = {}
+    for name in names:
+        members = SUITES.get(name, (name,))
+        if not members:
+            raise ValueError(f"Empty UI suite: {name}")
+        tests.update(dict.fromkeys(members))
+    return list(tests)
+
+
 def selected_tests(names):
-    available = {case: (case,) for case in simulator_cases()}
-    available.update(SUITES)
-    unknown = set(names) - available.keys()
+    tests = expand_checks(names)
+    unknown = set(tests) - simulator_cases()
     if unknown:
         raise ValueError("Unknown suite or check: " + ", ".join(sorted(unknown)))
-    return list(dict.fromkeys(case for name in names for case in available[name]))
+    return tests
 
 
 def destination(devices, requested):
@@ -198,11 +207,24 @@ def cases(node):
                 yield from cases(child)
 
 
-def verify(results, tests):
-    actual = Counter(cases(results))
-    expected = Counter((name, "Passed") for name in tests)
+def checked_cases(results, tests):
+    recorded = list(cases(results))
+    actual = Counter(name for name, _ in recorded)
+    expected = Counter(tests)
+    if not expected or len(expected) != len(tests):
+        raise RuntimeError("Empty or duplicate UI selection")
     if actual != expected:
-        raise RuntimeError(f"Unexpected UI results {actual - expected}. Missing {expected - actual}.")
+        missing = sorted((expected - actual).elements())
+        extra = sorted((actual - expected).elements())
+        raise RuntimeError(f"Expected {len(tests)} UI cases, recorded {len(recorded)}. "
+                           f"Missing {missing}. Unexpected or duplicate {extra}.")
+    return recorded
+
+
+def verify(results, tests):
+    incomplete = [name for name, status in checked_cases(results, tests) if status != "Passed"]
+    if incomplete:
+        raise RuntimeError(f"UI cases without a pass: {', '.join(incomplete)}")
 
 
 KEYBOARD = "XCTAssertTrue failed - Search keyboard remained visible"
@@ -210,7 +232,6 @@ SNAPSHOT_TIMEOUT = "Failed to get matching snapshots: Timed out while evaluating
 TRANSIENT = {
     HEADER_MENUS: {KEYBOARD},
     "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches": {KEYBOARD},
-    "testDashboardLoadingCardGeometry": {"XCTAssertTrue failed - Held dashboard did not load"},
     "testQuickConnectSignInCancellationAndDeviceApproval": {
         "failed - The text field did not settle inside the app window",
         SNAPSHOT_TIMEOUT,
@@ -225,20 +246,19 @@ TRANSIENT = {
         "XCTAssertTrue failed - Queue did not return to the paused result",
         "failed - The text field did not settle inside the app window",
     },
-    "testAlbumArtworkReturnsToShelfGridAndList": {"failed - Back did not restore the previous view"},
     "testMovieStartsAndReturnsToMusic": {"XCTAssertTrue failed - Movie did not open. Play control visible false"},
 }
 
 
 def retry_selection(tests, results, summary):
-    recorded = list(cases(results))
+    recorded = checked_cases(results, tests)
     failed = {name for name, status in recorded if status == "Failed"}
-    expected = Counter((name, "Failed" if name in failed else "Passed") for name in tests)
-    if not failed or Counter(recorded) != expected:
+    if not failed or any(status not in ("Passed", "Failed") for _, status in recorded):
         raise RuntimeError("Cannot retry an incomplete or inconsistent XCTest run")
-    if (summary["result"] != "Failed" or summary["totalTestCount"] != len(tests)
-            or summary["failedTests"] != len(failed) or summary["passedTests"] != len(tests) - len(failed)
-            or summary["skippedTests"] or summary["expectedFailures"]):
+    counts = {"totalTestCount": len(tests), "failedTests": len(failed), "passedTests": len(tests) - len(failed),
+              "skippedTests": 0, "expectedFailures": 0}
+    if summary["result"] != "Failed" or any(
+            type(summary.get(key)) is not int or summary[key] != count for key, count in counts.items()):
         raise RuntimeError("XCTest summary disagrees with the selected tests")
     matched = set()
     for issue in summary["testFailures"]:
@@ -246,7 +266,8 @@ def retry_selection(tests, results, summary):
         if (issue["targetName"] != "JukeboxUITests"
                 or issue["testIdentifierString"] != f"JukeboxUITests/{name}()"
                 or name not in failed or issue["failureText"] not in TRANSIENT.get(name, ())):
-            raise RuntimeError("Unrecognized test failure. Inspect the original result.")
+            raise RuntimeError("Unrecognized test failure. No automatic retry. Failed cases: "
+                               + ", ".join(sorted(failed)))
         matched.add(name)
     if matched != failed:
         raise RuntimeError("Missing XCTest failure details")

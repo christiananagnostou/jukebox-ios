@@ -344,6 +344,18 @@ class SimulatorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             selected_tests(["media", "testMissing"])
 
+    def test_planned_suite_is_validated_against_current_sources_before_taking_the_slot(self):
+        name, *rest = SUITES["accounts"]
+        with patch("tools.ui_test.simulator_cases", side_effect=[set(SUITES["accounts"]), set(rest)]), \
+                patch("sys.stderr"):
+            self.assertEqual(selected_tests(["accounts", name]), list(SUITES["accounts"]))
+            with self.assertRaises(SystemExit):
+                main(["accounts"])
+        self.slot.assert_not_called()
+        for members in ((), (next(iter(SPECIAL)),)):
+            with patch.dict(SUITES, example=members), self.assertRaises(ValueError):
+                selected_tests(["accounts", "example"])
+
     def test_target_sources_cannot_cross_into_the_app(self):
         app = list(sources("Jukebox"))
         tests = list(sources("JukeboxUITests"))

@@ -241,13 +241,12 @@ extension JukeboxUITests {
     XCTAssertTrue(summary.wait(for: \.label, toEqual: "1 match", timeout: 3))
     capture("queue-search", app: app)
     XCTAssertTrue(slow.isEnabled)
-    XCTAssertTrue(slow.isHittable)
     func row(_ title: String, state: String) -> XCUIElement {
       list.buttons.matching(
         NSPredicate(format: "label CONTAINS %@ AND value == %@", title, state)
       ).firstMatch
     }
-    slow.tap()
+    tapControl(slow, "The one matching queue row must become tappable", timeout: 5)
     let playing = row("Slow current", state: "Playing")
     XCTAssertTrue(playing.waitForExistence(timeout: 5), "The selected queue result must start playing")
     let pause = app.buttons["player-toggle"]

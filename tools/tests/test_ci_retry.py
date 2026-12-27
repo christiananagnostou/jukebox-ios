@@ -81,8 +81,31 @@ class HostedRetryTests(unittest.TestCase):
         self.assertEqual(self.writes(), [])
 
     def test_wait_for_siblings_ends_on_success_without_posting(self):
-        self.api.side_effect = [dict(self.run, status="in_progress"), dict(self.run, conclusion="success")]
+        self.job["conclusion"] = "success"
+        self.api.side_effect = [dict(self.run, status="in_progress"), dict(self.run, conclusion="success"),
+                                dict(total_count=2, jobs=self.jobs), self.pr]
         with patch("tools.ci_retry.time.sleep") as pause:
             recover(7, 10, True)
         pause.assert_called_once_with(120)
+        self.assertEqual(self.writes(), [])
+
+    def test_success_requires_current_ready_pr_and_completed_native_checks(self):
+        self.run["conclusion"] = "success"
+        self.job["conclusion"] = "success"
+        for change in [dict(head={"sha": "new"}), dict(draft=True), dict(state="closed")]:
+            with self.subTest(change), patch.dict(self.pr, change), self.assertRaises(ValueError):
+                recover(7, 0, False)
+        for change in [dict(conclusion="skipped"), dict(run_attempt=1), dict(status="queued"),
+                       dict(conclusion="cancelled"), dict(name="plan")]:
+            with self.subTest(change), patch.dict(self.job, change), self.assertRaises(ValueError):
+                recover(7, 0, True)
+        self.jobs.pop()
+        with self.assertRaises(ValueError):
+            recover(7, 0, False)
+        self.run["path"] = ".github/workflows/core-tests.yml"
+        self.jobs[0]["name"] = "core"
+        recover(7, 0, True)
+        self.jobs.clear()
+        with self.assertRaises(ValueError):
+            recover(7, 0, False)
         self.assertEqual(self.writes(), [])

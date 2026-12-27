@@ -232,20 +232,22 @@ struct BookReader: View {
               interaction: leaf.interaction, toggleControls: toggleControls)
               .contentMargins(.top, margins.top)
               .contentMargins(.bottom, margins.bottom)
-              .onChange(of: leaf.interaction.destination) { _, number in
-                guard let number else { return }
-                leaf.interaction.destination = nil
-                if page == leaf.id, (0..<guide.pageCount).contains(number) { page = number }
-              }
-          } else if leaf.isFixed || leaf.id == page, let document = copy.original {
-            PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
-              .padding(margins)
-              .accessibilityIdentifier("book-printed-page")
-              .simultaneousGesture(tapToToggle)
+          } else if let document = copy.original {
+            if leaf.isFixed || leaf.id == page {
+              PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
+                .padding(margins)
+                .accessibilityIdentifier("book-printed-page")
+                .simultaneousGesture(tapToToggle)
+            }
           }
         }
         .allowsHitTesting(active.id == page)
         .accessibilityIdentifier("reading-deck")
+        .onChange(of: active.interaction.destination) { _, number in
+          guard let number else { return }
+          active.interaction.destination = nil
+          if page == active.id, (0..<guide.pageCount).contains(number) { page = number }
+        }
     } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls).padding(margins)
     } else if let document = copy.original {

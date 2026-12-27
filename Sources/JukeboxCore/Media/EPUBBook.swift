@@ -2,16 +2,34 @@ import CoreGraphics
 import Foundation
 
 struct EPUBBook: Sendable {
+  fileprivate struct Reference: Sendable {
+    let target: EPUBDestination
+    let isNote: Bool
+    let block: Int
+    let range: NSRange
+  }
+
   struct Page: Sendable {
     let chapter: Int
-    let title: String
+    var title: String
     let text: String
     fileprivate let blocks: [ReadingBlock]
     fileprivate let pictures: [Int: String]
+    fileprivate var references: [Reference]
+    fileprivate var anchors: [EPUBDestination: Int]
+    fileprivate(set) var links: [ReaderReference] = []
   }
 
   let pages: [Page]
+  let legacyPages: [Int]
   private let archive: BookArchive
+
+  @concurrent func thumbnail(at page: Int) async -> CGImage? {
+    guard !Task.isCancelled, pages.indices.contains(page), pages[page].text.isEmpty,
+      let path = pages[page].pictures[0], let data = try? archive.data(path, limit: 4 * 1024 * 1024)
+    else { return nil }
+    return try? ComicBook.decode(data, edge: 240)
+  }
 
   @concurrent func content(at page: Int) async -> ReaderPageContent {
     guard pages.indices.contains(page), !Task.isCancelled else {
@@ -32,7 +50,7 @@ struct EPUBBook: Sendable {
       pixels -= image.width * image.height
       images[index] = image
     }
-    return ReaderPageContent(blocks: source.blocks, illustrations: images)
+    return ReaderPageContent(blocks: source.blocks, illustrations: images, references: source.links)
   }
 
   @concurrent static func open(_ url: URL) async throws -> Self {
@@ -45,9 +63,12 @@ struct EPUBBook: Sendable {
     guard let path = container.package else { throw ClientError.invalidResponse }
     let package = PackageIndex()
     try package.parse(archive.data(path, limit: 1024 * 1024))
+    let titles = package.titles(in: archive, relativeTo: path)
     var pages: [Page] = []
+    var legacy: [Int] = []
+    var locations: [EPUBDestination: Int] = [:]
+    var noteText: [EPUBDestination: String] = [:]
     var remaining = 16 * 1024 * 1024
-    var chapter = 0
     for id in package.spine {
       guard let href = package.items[id] else { throw ClientError.invalidResponse }
       let entry = try resolve(href, relativeTo: path)
@@ -55,18 +76,73 @@ struct EPUBBook: Sendable {
       remaining -= data.count
       let body = ChapterText(path: entry)
       try body.parse(data)
-      let start = pages.count
-      try body.appendPages(chapter: chapter, to: &pages)
-      if pages.count > start {
+      let firstPage = pages.count
+      try body.appendPages(to: &pages, titles: titles[entry] ?? [:], legacy: &legacy)
+      if pages.count > firstPage {
         if firstChapterOnly { break }
-        chapter += 1
+        locations[EPUBDestination(path: entry)] = firstPage
+        noteText.merge(body.noteText) { first, _ in first }
       }
     }
     guard !pages.isEmpty else { throw ClientError.invalidResponse }
-    return Self(pages: pages, archive: archive)
+    var targets: [EPUBDestination: String] = [:]
+    let needed = Set(pages.flatMap { $0.references.map(\.target) })
+    func index(_ page: Page) {
+      for (target, block) in page.anchors where needed.contains(target) && page.blocks.indices.contains(block) {
+        let text = page.blocks[block].text
+        if !text.isEmpty { targets[target] = text }
+      }
+    }
+    for (number, page) in pages.enumerated() {
+      index(page)
+      for anchor in page.anchors.keys where needed.contains(anchor) { locations[anchor] = number }
+    }
+    let additional = Set(needed.map(\.path)).intersection(package.references)
+    for path in additional.sorted().prefix(32) {
+      try Task.checkCancellation()
+      guard let data = try? archive.data(path, limit: min(remaining, 2 * 1024 * 1024)) else { continue }
+      remaining -= data.count
+      let body = ChapterText(path: path)
+      var notes: [Page] = []
+      var ignored: [Int] = []
+      do {
+        try body.parse(data)
+        noteText.merge(body.noteText) { first, _ in first }
+        try body.appendPages(to: &notes, titles: [:], legacy: &ignored)
+        notes.forEach(index)
+      } catch is CancellationError { throw CancellationError() } catch { continue }
+    }
+    var counts = [String: Int]()
+    for i in pages.indices where i == 0 || pages[i].chapter != pages[i - 1].chapter {
+      counts[pages[i].title, default: 0] += 1
+    }
+    for i in pages.indices {
+      try Task.checkCancellation()
+      if counts[pages[i].title, default: 0] > 1 {
+        pages[i].title = "\(pages[i].title) · \(pages[i].chapter + 1)"
+      }
+      let page = pages[i]
+      pages[i].links = page.references.compactMap { reference in
+        guard page.blocks.indices.contains(reference.block) else { return nil }
+        let line = page.blocks[reference.block].text as NSString
+        guard NSMaxRange(reference.range) <= line.length else { return nil }
+        let target: ReaderReference.Target
+        if let text = noteText[reference.target] ?? targets[reference.target],
+          reference.isNote || noteText[reference.target] != nil || additional.contains(reference.target.path) {
+          target = .note(text)
+        } else if let number = locations[reference.target], i != number {
+          target = .page(number)
+        } else { return nil }
+        return ReaderReference(block: reference.block, range: reference.range,
+          label: line.substring(with: reference.range), target: target)
+      }
+      pages[i].anchors.removeAll()
+      pages[i].references.removeAll()
+    }
+    return Self(pages: pages, legacyPages: legacy, archive: archive)
   }
 
-  fileprivate static func resolve(_ href: String, relativeTo path: String) throws -> String {
+  static func resolve(_ href: String, relativeTo path: String) throws -> String {
     guard let file = String(href.prefix(while: { $0 != "#" && $0 != "?" })).removingPercentEncoding,
       !file.isEmpty, !file.hasPrefix("/"), !file.contains(":"), !file.contains("\\"), !file.contains("\0")
     else { throw ClientError.invalidResponse }
@@ -108,6 +184,28 @@ private final class PackageIndex: NSObject, XMLParserDelegate {
   var package: String?
   var items: [String: String] = [:]
   var spine: [String] = []
+  var references = Set<String>()
+  private var nav: String?
+  private var ncx: String?
+
+  func titles(in archive: BookArchive, relativeTo source: String) -> [String: [String: String]] {
+    let linear = Set(spine)
+    references = Set(items.compactMap { id, href in
+      linear.contains(id) ? nil : try? EPUBBook.resolve(href, relativeTo: source)
+    })
+    var results: [String: [String: String]] = [:]
+    for href in [nav, ncx].compactMap({ $0 }) {
+      guard let path = try? EPUBBook.resolve(href, relativeTo: source),
+        let data = try? archive.data(path, limit: 1024 * 1024) else { continue }
+      let reader = EPUBNavigation(path: path)
+      if (try? reader.parse(data)) != nil {
+        for (file, sections) in reader.titles {
+          results[file, default: [:]].merge(sections) { current, _ in current }
+        }
+      }
+    }
+    return results
+  }
 
   func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
     qualifiedName: String?, attributes: [String: String] = [:]) {
@@ -115,13 +213,16 @@ private final class PackageIndex: NSObject, XMLParserDelegate {
     case "rootfile" where package == nil:
       package = attributes["full-path"]
     case "item":
+      if attributes["properties"]?.split(separator: " ").contains("nav") == true { nav = attributes["href"] }
+      if attributes["media-type"] == "application/x-dtbncx+xml" { ncx = attributes["href"] }
       if let id = attributes["id"], let href = attributes["href"],
         ["application/xhtml+xml", "text/html"].contains(attributes["media-type"] ?? "")
       {
         guard items[id] == nil, items.count < 10_000 else { parser.abortParsing(); return }
         items[id] = href
       }
-    case "itemref" where attributes["linear"] != "no":
+    case "itemref":
+      guard attributes["linear"] != "no" else { return }
       guard let id = attributes["idref"], spine.count < 5_000 else { parser.abortParsing(); return }
       spine.append(id)
     default: break
@@ -135,6 +236,10 @@ private final class ChapterText: NSObject, XMLParserDelegate {
     "h1", "h2", "h3", "h4", "h5", "h6", "figcaption",
   ]
   private var hidden = 0
+  private var svgDepth = 0
+  private var link = false
+  private(set) var noteText: [EPUBDestination: String] = [:]
+  private var note: (target: EPUBDestination, tag: String, text: String)?
   private var body = false
   private var inTitle = false
   private var inHeading = false
@@ -148,6 +253,8 @@ private final class ChapterText: NSObject, XMLParserDelegate {
     case style(ReadingBlock.Kind, String)
     case lineBreak
     case image(String?, String)
+    case anchor(EPUBDestination)
+    case link(EPUBDestination?, Bool)
   }
   private var marks: [(offset: Int, mark: Mark)] = []
 
@@ -160,13 +267,33 @@ private final class ChapterText: NSObject, XMLParserDelegate {
   func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
     qualifiedName: String?, attributes: [String: String] = [:]) {
     guard marks.count < 65_536, lists.count < 128 else { parser.abortParsing(); return }
-    if hidden > 0 || ["script", "style", "iframe", "object", "svg", "audio", "video"].contains(name)
+    if hidden > 0 || ["script", "style", "iframe", "object", "audio", "video"].contains(name)
       || attributes["hidden"] != nil || attributes["aria-hidden"] == "true" {
       hidden += 1
+      return
+    }
+    let roles = (attributes["epub:type"] ?? attributes["role"] ?? "").split(separator: " ")
+    if body, let id = attributes["id"] ?? attributes["name"], !id.isEmpty,
+      let target = EPUBDestination(href: "#" + id, in: path) {
+      mark(.anchor(target))
+      if note == nil, name == "aside" || roles.contains(where: { $0.hasSuffix("footnote") || $0.hasSuffix("endnote") }) {
+        note = (target, name, "")
+      }
+    }
+    if name == "svg" || svgDepth > 0 {
+      svgDepth += 1
+      if name == "image", body, let href = attributes["xlink:href"] ?? attributes["href"],
+        href.utf8.count <= 3072, let src = try? EPUBBook.resolve(href, relativeTo: path) {
+        mark(.image(src, ""))
+      }
     } else if name == "body" {
       body = true
     } else if !body {
       inTitle = name == "title"
+    } else if name == "a", let href = attributes["href"],
+      let dest = EPUBDestination(href: href, in: path) {
+      mark(.link(dest, roles.contains { $0.hasSuffix("noteref") }))
+      link = true
     } else if ["h1", "h2", "h3"].contains(name), heading.isEmpty, !hasText {
       inHeading = true
     } else if name == "img" {
@@ -198,8 +325,24 @@ private final class ChapterText: NSObject, XMLParserDelegate {
 
   func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
     qualifiedName: String?) {
+    if hidden == 0, svgDepth == 0, note != nil {
+      if let captured = note, captured.tag == name {
+        let paragraphs = captured.text.split(separator: "\u{2029}").map {
+          $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }.filter { !$0.isEmpty }
+        if !paragraphs.isEmpty { noteText[captured.target] = paragraphs.joined(separator: "\n\n") }
+        note = nil
+      } else if name == "p" || name == "br" {
+        note?.text.append("\u{2029}")
+      }
+    }
     if hidden > 0 {
       hidden -= 1
+    } else if svgDepth > 0 {
+      svgDepth -= 1
+    } else if name == "a", link {
+      mark(.link(nil, false))
+      link = false
     } else if name == "body" {
       body = false
     } else if name == "title" {
@@ -217,11 +360,15 @@ private final class ChapterText: NSObject, XMLParserDelegate {
   }
 
   func parser(_ parser: XMLParser, foundCharacters value: String) {
-    guard hidden == 0 else { return }
+    guard hidden == 0, svgDepth == 0 else { return }
     if inTitle { title += value }
     else if inHeading { heading += value }
     else if body {
       if !hasText { hasText = value.contains { !$0.isWhitespace } }
+      if note != nil {
+        if (note?.text.utf8.count ?? 0) + value.utf8.count <= 16_384 { note?.text += value }
+        else { note = nil }
+      }
       text += value
     }
   }
@@ -230,10 +377,11 @@ private final class ChapterText: NSObject, XMLParserDelegate {
     self.parser(parser, foundCharacters: String(decoding: data, as: UTF8.self))
   }
 
-  func appendPages(chapter: Int, to pages: inout [EPUBBook.Page]) throws {
+  func appendPages(to pages: inout [EPUBBook.Page], titles: [String: String], legacy: inout [Int]) throws {
+    var chapter = (pages.last?.chapter ?? -1) + 1
     let name = (heading.isEmpty ? title : heading).prefix(320)
       .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    let label = name.isEmpty ? "Chapter \(chapter + 1)" : name
+    var label = titles[""] ?? (name.isEmpty ? "Chapter \(chapter + 1)" : name)
     var page = ""
     var length = 0
     var layout = Layout()
@@ -241,20 +389,26 @@ private final class ChapterText: NSObject, XMLParserDelegate {
     var offset = 0
     var separator = Separator.paragraph
 
-    func applyMarks() {
+    func applyMarks() throws {
       while let event = pending.first, event.offset <= offset {
+        if case .anchor(let destination) = event.mark, let title = titles[destination.fragment] {
+          if !page.isEmpty {
+            try flush()
+            chapter += 1
+          }
+          label = title
+        }
         layout.apply(event.mark)
         pending.removeFirst()
       }
     }
 
     func flush() throws {
-      guard !page.isEmpty else { return }
+      guard !page.isEmpty || !layout.pictures.isEmpty else { return }
       try Task.checkCancellation()
       guard pages.count < 10_000 else { throw ClientError.invalidResponse }
       pages.append(layout.finish(chapter: chapter, title: label, text: page))
       page = ""
-      length = 0
     }
 
     for character in text {
@@ -268,18 +422,25 @@ private final class ChapterText: NSObject, XMLParserDelegate {
         if separator == .none { separator = .space }
         continue
       }
-      if length >= 1_800 || (length >= 1_400 && separator != .none) { try flush() }
+      if length >= 1_800 || (length >= 1_400 && separator != .none) {
+        try flush()
+        length = 0
+      }
+      if !marks.isEmpty { try applyMarks() }
+      if length == 0 { legacy.append(pages.count) }
       if !page.isEmpty { page += separator.rawValue }
       if !marks.isEmpty {
-        applyMarks()
         layout.append(character, after: separator)
       }
       page.append(character)
       length += 1
       separator = .none
     }
-    applyMarks()
-    if page.isEmpty && !heading.isEmpty { page = name }
+    try applyMarks()
+    if page.isEmpty && !heading.isEmpty && length == 0 {
+      page = name
+      legacy.append(pages.count)
+    }
     try flush()
   }
 
@@ -294,9 +455,20 @@ private final class ChapterText: NSObject, XMLParserDelegate {
     var role = ReadingBlock.Kind.paragraph
     var prefix = ""
     var hardBreak = false
+    var anchors: [EPUBDestination: Int] = [:]
+    var references: [EPUBBook.Reference] = []
+    var link: EPUBDestination?
+    var isNote = false
+    var start: Int?
 
     mutating func apply(_ change: Mark) {
       switch change {
+      case .anchor(let destination):
+        anchors[destination] = blocks.count
+      case .link(let destination, let note):
+        finishLink()
+        link = destination
+        isNote = note
       case .style(let kind, let marker):
         role = kind
         prefix = marker
@@ -318,9 +490,18 @@ private final class ChapterText: NSObject, XMLParserDelegate {
       } else if separator == .space {
         blocks[blocks.count - 1].text.append(" ")
       }
+      if link != nil && start == nil { start = blocks.last?.text.utf16.count }
       blocks[blocks.count - 1].text.append(character)
       prefix = ""
       hardBreak = false
+    }
+
+    mutating func finishLink() {
+      defer { start = nil }
+      guard let start, let link, let block = blocks.last,
+        start < block.text.utf16.count, block.text.utf16.count - start <= 160 else { return }
+      let range = NSRange(location: start, length: block.text.utf16.count - start)
+      references.append(.init(target: link, isNote: isNote, block: blocks.count - 1, range: range))
     }
 
     mutating func finish(chapter: Int, title: String, text: String) -> EPUBBook.Page {
@@ -328,9 +509,13 @@ private final class ChapterText: NSObject, XMLParserDelegate {
         blocks = []
         pictures = [:]
         pictureCount = 0
+        anchors = [:]
+        references = []
       }
+      finishLink()
       if blocks.isEmpty { blocks.append(ReadingBlock(kind: .paragraph, text: text, bounds: .zero)) }
-      return EPUBBook.Page(chapter: chapter, title: title, text: text, blocks: blocks, pictures: pictures)
+      return EPUBBook.Page(chapter: chapter, title: title, text: text, blocks: blocks, pictures: pictures,
+        references: references, anchors: anchors)
     }
   }
 }

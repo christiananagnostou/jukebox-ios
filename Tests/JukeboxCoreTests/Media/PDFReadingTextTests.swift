@@ -8,7 +8,8 @@ final class PDFReadingTextTests: XCTestCase {
   private let crop = CGRect(x: 0, y: 0, width: 500, height: 700)
   private let picture = CGRect(x: 60, y: 380, width: 295, height: 120)
 
-  private func document(_ pages: [[PDFReadingText.Line]], image: CGImage? = nil, framed: Bool = false)
+  private func document(_ pages: [[PDFReadingText.Line]], image: CGImage? = nil, framed: Bool = false,
+    borders: Bool = false)
     throws -> PDFDocument
   {
     let data = NSMutableData()
@@ -17,6 +18,10 @@ final class PDFReadingTextTests: XCTestCase {
     let pdf = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &bounds, nil))
     for lines in pages {
       pdf.beginPDFPage(nil)
+      if borders {
+        pdf.fill(CGRect(x: 0, y: 0, width: 12, height: crop.height))
+        pdf.fill(CGRect(x: crop.maxX - 12, y: 0, width: 12, height: crop.height))
+      }
       if let image { pdf.draw(image, in: picture) }
       if framed {
         pdf.setStrokeColor(gray: 0, alpha: 1)
@@ -44,6 +49,57 @@ final class PDFReadingTextTests: XCTestCase {
   private func row(_ text: String, _ y: CGFloat, x: CGFloat = 48, size: CGFloat = 14,
     width: CGFloat = 385) -> PDFReadingText.Line {
     .init(text: text, bounds: CGRect(x: x, y: y, width: width, height: size))
+  }
+
+  func testReaderPreservesColumnOrderAndRefusesTabularData() {
+    let pairs = (0..<8).flatMap { index in
+      let y = CGFloat(600 - index * 18)
+      return [
+        row("The first column faces the sea.", y, width: 180),
+        row("The other side faces the fields.", y, x: 265, width: 180),
+      ]
+    }
+    let blocks = PDFReadingText.proseColumns(pairs, crop: crop) ?? []
+    let text = blocks.map(\.text).joined(separator: " ")
+    XCTAssertEqual(text, (Array(repeating: pairs[0].text, count: 8)
+      + Array(repeating: pairs[1].text, count: 8)).joined(separator: " "))
+    XCTAssertNil(PDFReadingText.proseColumns(pairs + [row("spanning title", 663)], crop: crop))
+    let numbers = pairs.map { row("31, 37, 41", $0.bounds.minY, x: $0.bounds.minX, width: 180) }
+    XCTAssertNil(PDFReadingText.proseColumns(numbers, crop: crop))
+  }
+
+  func testScannerBordersAllowOnlyCompleteTextAndRetainIllustrations() throws {
+    let rows = (0..<9).map { row("The pier and the headland are visible at low tide.", CGFloat(322 - $0 * 24)) }
+    let pdf = try document([rows], borders: true)
+    let page = try XCTUnwrap(pdf.page(at: 0))
+    let contents = try XCTUnwrap(ReaderPageContent(page))
+    let text = try XCTUnwrap(page.string)
+    XCTAssertTrue(ReaderPageContent.retainsBody(contents.blocks, of: text))
+    XCTAssertFalse(ReaderPageContent.retainsBody(contents.blocks, of: text + text))
+    let framed = try document([rows], framed: true, borders: true)
+    let result = try XCTUnwrap(ReaderPageContent(try XCTUnwrap(framed.page(at: 0))))
+    XCTAssertFalse(result.illustrations.isEmpty)
+  }
+
+  func testLinkedContentsUseOnlyLocalPDFPageDestinations() throws {
+    let pdf = try document([[row("Harbour", 610), row("Lighthouse", 560)], [], []])
+    let page = try XCTUnwrap(pdf.page(at: 0))
+    for n in [1, 2] {
+      let target = try XCTUnwrap(pdf.page(at: n))
+      let annotation = PDFAnnotation(bounds: CGRect(x: 43, y: 656 - 50 * n, width: 160, height: 24),
+        forType: .link, withProperties: nil)
+      annotation.action = PDFActionGoTo(destination: PDFDestination(page: target, at: .zero))
+      page.addAnnotation(annotation)
+    }
+    XCTAssertEqual(PDFContents.chapters(in: pdf), [.init(page: 1, title: "Harbour"), .init(page: 2, title: "Lighthouse")])
+  }
+
+  @MainActor func testOnDeviceTextFromPageImageIsSelectableAndSearchable() async throws {
+    let original = try document([[row("The lighthouse", 620, size: 36), row("Harbour station", 550, size: 36)]])
+    let bitmap = try XCTUnwrap(ScannedPage.image(of: XCTUnwrap(original.page(at: 0))))
+    let scan = try await ScannedPage.recognize(bitmap, rotation: 0)
+    XCTAssertTrue(scan.text.localizedStandardContains("lighthouse"))
+    XCTAssertTrue(scan.content.blocks.contains { $0.text.localizedStandardContains("station") })
   }
 
   func testPrintedIndexKeepsReferencesInColumnOrderAndSubentriesIndented() throws {

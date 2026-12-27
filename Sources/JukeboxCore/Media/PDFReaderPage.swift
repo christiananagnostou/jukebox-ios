@@ -4,7 +4,15 @@ extension ReaderPageContent {
   init?(_ page: PDFPage) {
     guard let source = page.pageRef else { return nil }
     let artwork = PDFArtwork(source: source, crop: page.bounds(for: .cropBox))
-    guard let rows = PDFReadingText.blocks(on: page, images: artwork.figures) else { return nil }
+    let rows: [ReadingBlock]
+    if let regular = PDFReadingText.blocks(on: page, images: artwork.figures) {
+      rows = regular
+    } else {
+      guard !Task.isCancelled, artwork.hasBorder, let text = page.string,
+        let recovered = PDFReadingText.blocks(on: page, images: artwork.withoutBorder),
+        Self.retainsBody(recovered, of: text) else { return nil }
+      rows = recovered
+    }
     blocks = rows
     var images: [Int: CGImage] = [:]
     var pixelsLeft = Self.pixelBudget
@@ -16,13 +24,33 @@ extension ReaderPageContent {
     }
     illustrations = images
   }
+
+  static func retainsBody(_ blocks: [ReadingBlock], of source: String) -> Bool {
+    let text = source.filter { !$0.isWhitespace }
+    let body = blocks.map(\.text).joined().filter { !$0.isWhitespace }
+    return text.count >= 160 && body.count * 100 >= text.count * 95 && text.contains(body)
+  }
 }
 
-private struct PDFArtwork {
+private final class PDFArtwork {
   let source: CGPDFPage
   let crop: CGRect
+  private(set) var hasBorder = false
+
+  init(source: CGPDFPage, crop: CGRect) {
+    self.source = source
+    self.crop = crop
+  }
 
   func figures(excluding text: [CGRect]) -> [CGRect]? {
+    detect(text, removeBorder: false)
+  }
+
+  func withoutBorder(excluding text: [CGRect]) -> [CGRect]? {
+    detect(text, removeBorder: true)
+  }
+
+  private func detect(_ text: [CGRect], removeBorder: Bool) -> [CGRect]? {
     guard !Task.isCancelled, (0.1...10).contains(crop.width / crop.height) else { return nil }
     let scale = 384 / max(crop.width, crop.height)
     guard scale.isFinite, scale > 0 else { return nil }
@@ -38,7 +66,31 @@ private struct PDFArtwork {
     let samples = [2, width / 2, width - 3].flatMap { x in
       [2, height - 3].map { y in Int(data[y * stride + x]) }
     }
-    let paper = samples.sorted()[samples.count / 2]
+    var paper = samples.sorted()[samples.count / 2]
+    if removeBorder {
+      let background = [width / 10, width / 2, width - width / 10].flatMap { x in
+        [height / 16, height - height / 16].map { y in Int(data[y * stride + x]) }
+      }
+      paper = background.sorted()[background.count / 2]
+    }
+    for right in [false, true] {
+      let edge = right ? width - 1 : 0
+      var extent = 0
+      for distance in 0..<max(1, width / 12) {
+        let x = right ? edge - distance : distance
+        let dark = (0..<height).count { data[$0 * stride + x] < 96 }
+        if dark * 10 > height * 8 { extent = distance + 1 }
+        else if distance > 0 { break }
+      }
+      guard extent >= 3, extent < width / 12 else { continue }
+      hasBorder = true
+      guard removeBorder else { continue }
+      extent += 1
+      let left = right ? width - extent : 0
+      for y in 0..<height {
+        for x in left..<(left + extent) { data[y * stride + x] = UInt8(paper) }
+      }
+    }
     canvas.setShouldAntialias(false)
     canvas.setFillColor(gray: CGFloat(paper) / 255, alpha: 1)
     for rect in text {

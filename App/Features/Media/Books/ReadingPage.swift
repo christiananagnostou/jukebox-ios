@@ -41,6 +41,7 @@ struct ReadingPage: View {
   @ScaledMetric(relativeTo: .body) private var base: CGFloat = 17
 
   var body: some View {
+    @Bindable var navigation = interaction
     GeometryReader { proxy in
       let width = max(1, min(650, proxy.size.width - 2 * AppSpacing.section))
       let typography = ReaderTypography(preferences: preferences, base: base)
@@ -62,6 +63,23 @@ struct ReadingPage: View {
       .contentShape(.rect)
       .accessibilityIdentifier("book-reader-text")
       .gesture(ReaderControlTap(interaction: interaction, action: toggleControls))
+    }
+    .sheet(item: $navigation.note) { note in
+      NavigationStack {
+        ScrollView {
+          Text(note.body ?? "").textSelection(.enabled)
+            .font(.system(.body, design: preferences.face == .serif ? .serif : .default))
+            .lineSpacing(AppSpacing.detail).padding(AppSpacing.section)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle("Footnote").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            MusicSheetClose(title: "Return to book", symbol: "xmark", identifier: "book-note-close")
+          }
+        }
+      }
+      .presentationDetents([.medium, .large])
     }
   }
 }
@@ -86,7 +104,7 @@ struct ReaderFooter<Finish: View>: View {
   let count: Int
   @Binding var page: Int
   @Binding var scrubPage: Int?
-  let printed: Bool
+  let leaf: ReaderLeaf?
   let pages: () -> Void
   let appearance: (() -> Void)?
   @ViewBuilder let finish: () -> Finish
@@ -130,8 +148,10 @@ struct ReaderFooter<Finish: View>: View {
       HStack(spacing: AppSpacing.detail) {
         Text("\(shown + 1) of \(count)").monospacedDigit()
           .accessibilityIdentifier("book-position").layoutPriority(1)
-        if printed && shown == page {
+        if leaf?.isFixed == true && shown == page {
           Text("· Printed layout").accessibilityIdentifier("book-printed-label")
+        } else if leaf?.isRecognized == true && shown == page {
+          Text("· Recognized text").accessibilityIdentifier("book-recognized-label")
         }
       }
       .font(AppType.notice).foregroundStyle(.secondary).lineLimit(1)

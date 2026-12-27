@@ -1,14 +1,61 @@
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor private func tap(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), file: file, line: line)
+    button.tap()
+  }
+
+  @MainActor func testSearchScannedPageOnDevice() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    XCTAssertTrue(book.waitForExistence(timeout: 6))
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+    tap(app.buttons["book-pages"])
+    let field = app.searchFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText("distant")
+    let scan = app.buttons["book-scan-search"]
+    tap(scan)
+    let match = app.buttons["book-page-1"]
+    XCTAssertTrue(match.waitForExistence(timeout: 20))
+    XCTAssertFalse(scan.exists)
+    XCTAssertTrue(match.isSelected)
+    capture("reader-scanned-page-match", app: app)
+    match.tap()
+    let result = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'distant'")).firstMatch
+    XCTAssertTrue(result.waitForExistence(timeout: 4))
+    capture("reader-search-scan", app: app)
+    let open = app.buttons["book-open-match"]
+    XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertEqual(open.label, "Open page 1")
+    let image = try XCTUnwrap(open.screenshot().image.cgImage)
+    let bounds = CGRect(origin: .zero, size: open.frame.size)
+    let pixels = try stride(from: bounds.midX - 50, to: bounds.midX + 50, by: 1).map {
+      try screenColor(image, screen: bounds, xOffset: $0, y: bounds.midY)
+    }
+    XCTAssertTrue(pixels.contains { $0.allSatisfy { $0 < 120 } }, "Expected dark text")
+    XCTAssertTrue(pixels.contains { $0.allSatisfy { $0 > 190 } }, "Expected light fill")
+    open.tap()
+    XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    field.tap()
+    field.typeText("distant")
+    XCTAssertTrue(app.buttons["book-page-2"].waitForNonExistence(timeout: 5))
+    XCTAssertTrue(match.waitForExistence(timeout: 4))
+    XCTAssertFalse(scan.exists)
+  }
+
   @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     defer { app.terminate() }
-    func tap(_ button: XCUIElement) {
-      XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6))
-      button.tap()
-    }
     let position = app.staticTexts["book-position"]
     let read = app.buttons["book-read"]
     let appearance = app.buttons["book-appearance"]
@@ -56,6 +103,14 @@ extension JukeboxUITests {
     let printed = app.staticTexts["book-printed-label"]
     XCTAssertTrue(printed.waitForExistence(timeout: 3))
     capture("reader-printed", app: app)
+    let recognize = app.buttons["book-recognize"]
+    XCTAssertTrue(recognize.waitForExistence(timeout: 3))
+    recognize.tap()
+    XCTAssertTrue(app.staticTexts["book-recognized-label"].waitForExistence(timeout: 15))
+    XCTAssertTrue(content.waitForExistence(timeout: 3))
+    capture("reader-recognized", app: app)
+    recognize.tap()
+    XCTAssertTrue(printed.waitForExistence(timeout: 4))
     tap(modes.element(boundBy: 0))
     XCTAssertTrue(appearance.waitForNonExistence(timeout: 4))
     tap(reader)

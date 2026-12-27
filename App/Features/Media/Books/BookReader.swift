@@ -115,7 +115,6 @@ struct BookReader: View {
   @State private var guide = BookGuide()
   @State private var history = PDFHistory()
   @State private var page = 0
-  @State private var scrubPage: Int?
   @State private var scheduledPage: Int?
   @State private var savingMark = false
   @State private var quiet = false
@@ -188,7 +187,7 @@ struct BookReader: View {
         .background(paper, ignoresSafeAreaEdges: [])
         .environment(\.colorScheme, mode)
     } footer: {
-      ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage, leaf: leaf,
+      ReaderFooter(count: guide.pageCount, page: $page, leaf: leaf, chapters: guide.chapters,
         pages: { panel = .pages }, scrub: choose, appearance: adjustable ? { panel = .appearance } : nil) {
           if case .pdf = book, !adjustable {
             PDFZoomMenu(zoom: pdfZoom,
@@ -273,9 +272,9 @@ struct BookReader: View {
       savePage(page)
     }
     .onChange(of: scene) { _, phase in
-      if phase != .active { flushPage() }
+      if phase != .active { savePage(page) }
     }
-    .onDisappear { flushPage() }
+    .onDisappear { savePage(page) }
   }
 
   private func usesType(_ book: BookPublication) -> Bool {
@@ -383,15 +382,6 @@ struct BookReader: View {
         space.notice = "Couldn’t save bookmarks."
       }
     }
-  }
-
-  private func flushPage() {
-    let target = scrubPage ?? page
-    if scrubPage != nil {
-      page = target
-      scrubPage = nil
-    }
-    savePage(target)
   }
 
   private func checkCompletion(_ target: Int, in book: BookPublication) {

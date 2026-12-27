@@ -1,6 +1,31 @@
 import SwiftUI
 
 #if DEBUG
+  struct LongBookPreview: View {
+    @State private var page = 125
+    @State private var history = PDFHistory()
+
+    var body: some View {
+      PagedViewport(hidden: false) { _ in
+        Text("Page \(page + 1)").font(.title).accessibilityIdentifier("committed-page")
+      } footer: {
+        ReaderFooter(count: 1_000, page: $page, leaf: nil,
+          chapters: [.init(page: 0, title: "The meadow"), .init(page: 400, title: "The sea wall")],
+          pages: { page = 125 }, scrub: { target in
+            if target != page { history.record(page); page = target }
+          }, appearance: nil) {
+            Button("Back", systemImage: "arrow.uturn.backward") {
+              if let previous = history.back(from: page) { page = previous }
+            }.labelStyle(.iconOnly).disabled(history.previous(from: page) == nil)
+          }
+      }
+    }
+  }
+
+  #Preview("Books — precise page selection in a thousand-page book") {
+    LongBookPreview()
+  }
+
   #Preview("Books — index entries and wrapped references") {
     let entries = [
       ReadingBlock(kind: .heading, text: "B", bounds: .zero),
@@ -112,13 +137,75 @@ struct ReadingSettingsLabel: View {
 struct ReaderFooter<Finish: View>: View {
   let count: Int
   @Binding var page: Int
-  @Binding var scrubPage: Int?
   let leaf: ReaderLeaf?
+  let chapters: [BookGuide.Chapter]
   let pages: () -> Void
   let scrub: (Int) -> Void
   let appearance: (() -> Void)?
   @ViewBuilder let finish: () -> Finish
-  private var shown: Int { scrubPage ?? page }
+  @Environment(\.layoutDirection) private var direction
+  @Environment(\.scenePhase) private var scene
+  @Environment(\.verticalSizeClass) private var height
+  @Environment(\.dynamicTypeSize) private var type
+  @GestureState private var tracking = false
+  @State private var drag: PageScrub?
+  private var shown: Int { drag?.page ?? page }
+
+  private func scrubbing(width: CGFloat) -> some Gesture {
+    let inset = min(16, width * 0.25)
+    func x(_ point: CGPoint) -> Double {
+      (direction == .rightToLeft ? width - point.x : point.x) - inset
+    }
+    return DragGesture(minimumDistance: 0)
+      .updating($tracking) { _, active, _ in active = true }
+      .onChanged { value in
+        var next = drag ?? PageScrub(page: page, count: count, x: x(value.startLocation), width: width - 2 * inset)
+        next.move(x: x(value.location), lift: -value.translation.height)
+        if drag != next { drag = next }
+      }
+      .onEnded { value in
+        guard var target = drag, scene == .active else { return }
+        target.move(x: x(value.location), lift: -value.translation.height)
+        drag = nil
+        if target.page != page { scrub(target.page) }
+      }
+  }
+
+  private var pageSlider: some View {
+    Slider(value: Binding(get: { Double(shown) }, set: { scrub(Int($0.rounded())) }),
+      in: 0...Double(count - 1), step: 1)
+      .accessibilityLabel("Page").accessibilityValue(String(shown + 1))
+      .frame(minHeight: AppSize.target)
+      .overlay {
+        GeometryReader { geometry in
+          Color.clear.contentShape(.rect)
+            .gesture(scrubbing(width: geometry.size.width))
+            .accessibilityHidden(true)
+        }
+      }
+      .onChange(of: tracking) { if !tracking { drag = nil } }
+      .onChange(of: scene) { if scene != .active { drag = nil } }
+      .selectionHaptic(trigger: drag?.fine == true)
+  }
+
+  private func preview(_ target: PageScrub) -> some View {
+    VStack(spacing: AppSpacing.detail) {
+      Text("Page \(target.page + 1) of \(count)").font(AppType.section).monospacedDigit()
+      if !type.isAccessibilitySize, let chapter = chapters.last(where: { $0.page <= target.page }) {
+        Text(chapter.title).font(AppType.primary).lineLimit(1)
+      }
+      Label(target.fine ? "Fine control" : "Slide up for fine control",
+        systemImage: target.fine ? "arrow.left.and.right" : "arrow.up")
+        .font(AppType.notice).foregroundStyle(.secondary)
+    }
+    .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.group)
+    .background(.regularMaterial, in: .rect(cornerRadius: AppRadius.panel))
+    .padding(.horizontal, AppSpacing.block)
+    .fixedSize(horizontal: false, vertical: true)
+    .offset(y: target.fine ? (height == .compact ? -72 : -132) : -AppSpacing.group)
+    .allowsHitTesting(false)
+    .accessibilityIdentifier("book-scrub-preview")
+  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -129,19 +216,7 @@ struct ReaderFooter<Finish: View>: View {
           Button { page = max(0, page - 1) } label: {
             MusicUtilityLabel(title: "Previous page", symbol: "chevron.backward")
           }.disabled(page == 0)
-          Slider(
-            value: Binding(get: { Double(shown) }, set: {
-              if scrubPage != nil { scrubPage = Int($0.rounded()) } else { scrub(Int($0.rounded())) }
-            }),
-            in: 0...Double(count - 1), step: 1
-          ) { editing in
-            if editing { scrubPage = page }
-            else if let value = scrubPage {
-              scrub(value)
-              scrubPage = nil
-            }
-          }
-          .accessibilityLabel("Page").accessibilityValue(String(shown + 1))
+          pageSlider
           Button { page = min(count - 1, page + 1) } label: {
             MusicUtilityLabel(title: "Next page", symbol: "chevron.forward")
           }.disabled(page == count - 1)
@@ -165,6 +240,13 @@ struct ReaderFooter<Finish: View>: View {
       }
       .font(AppType.notice).foregroundStyle(.secondary).lineLimit(1)
       .padding(.bottom, AppSpacing.compact)
+    }
+    .overlay(alignment: .top) {
+      if let drag {
+        Color.clear.frame(height: 0)
+          .overlay(alignment: .bottom) { preview(drag) }
+          .allowsHitTesting(false)
+      }
     }
   }
 }

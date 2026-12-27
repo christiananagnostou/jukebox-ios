@@ -1,6 +1,38 @@
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testFinePageScrubInLongBook() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--long-book-slider", "--appearance-light")
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      app.terminate()
+    }
+    let slider = app.sliders["Page"]
+    let page = app.staticTexts["committed-page"]
+    let back = app.buttons["Back"]
+    XCTAssertTrue(slider.waitForExistence(timeout: 6))
+    XCTAssertEqual(page.label, "Page 126")
+    for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+      XCUIDevice.shared.orientation = orientation
+      XCTAssertTrue(slider.wait(for: \.isHittable, toEqual: true, timeout: 4))
+      let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.5))
+      let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -155))
+      start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
+      let target = try XCTUnwrap(Int((slider.value as? String) ?? ""))
+      XCTAssertTrue((150...490).contains(target), "The lifted drag should travel less than half a book: \(target)")
+      XCTAssertEqual(page.label, "Page \(target)")
+      tap(back)
+      XCTAssertEqual(page.label, "Page 126")
+      XCTAssertFalse(back.isEnabled)
+    }
+    XCUIDevice.shared.orientation = .portrait
+    slider.adjust(toNormalizedSliderPosition: 1)
+    XCTAssertEqual(page.label, "Page 1,000")
+    tap(back)
+    XCTAssertEqual(page.label, "Page 126")
+  }
+
   @MainActor private func tap(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), file: file, line: line)
     button.tap()
@@ -51,13 +83,18 @@ extension JukeboxUITests {
     tap(zoom)
     tap(app.buttons["PDF Colors"])
     tap(app.buttons["pdf-theme-Amber"])
+    XCTAssertEqual(app.buttons["pdf-theme-Amber"].label, "Amber")
+    XCTAssertTrue(hasValue("70%", in: app.sliders["pdf-warmth"]))
     XCTAssertTrue(app.buttons["pdf-colors-done"].isEnabled)
     capture("pdf-amber", app: app)
     tap(app.buttons["pdf-theme-Sage"])
+    XCTAssertTrue(hasValue("6%", in: app.sliders["pdf-warmth"]))
     app.sliders["pdf-warmth"].adjust(toNormalizedSliderPosition: 0.5)
     app.sliders["pdf-contrast"].adjust(toNormalizedSliderPosition: 0.8)
     capture("pdf-sage-adjusted", app: app)
     tap(app.buttons["pdf-theme-Night"])
+    XCTAssertTrue(hasValue("56%", in: app.sliders["pdf-warmth"]))
+    XCTAssertTrue(hasValue("8%", in: app.sliders["pdf-contrast"]))
     let done = app.buttons["pdf-colors-done"]
     XCTAssertTrue(done.isEnabled)
     capture("pdf-color-panel", app: app)

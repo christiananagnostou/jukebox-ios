@@ -498,6 +498,8 @@ private struct AppPresentation: View {
           ArtworkSizingFixture()
         } else if arguments.contains("--fixture") && arguments.contains("--text-layout") {
           MusicTextFixture()
+        } else if arguments.contains("--fixture") && arguments.contains("--long-book-slider") {
+          LongBookPreview()
         } else if arguments.contains("--fixture") && arguments.contains("--epub-reader") {
           bookReaderPreview(
             item: LibraryMedia(id: "fieldwork", title: "Fieldwork", kind: .book, format: "epub"),

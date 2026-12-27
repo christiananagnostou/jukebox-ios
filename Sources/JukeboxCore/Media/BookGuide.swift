@@ -39,6 +39,45 @@ enum PDFZoom: Codable, Hashable, Sendable {
   }
 }
 
+struct PageScrub: Equatable {
+  private let last: Int
+  private let width: Double
+  private var anchor: Double
+  private var start: Int
+  private(set) var page: Int
+  private(set) var fine = false
+
+  init(page: Int, count: Int, x: Double, width: Double) {
+    last = max(0, count - 1)
+    self.width = max(1, width)
+    let pointsPerPage = self.width / Double(max(1, last))
+    let nearThumb = abs(x - Double(page) * pointsPerPage) <= 18
+    start = nearThumb ? page : min(last, max(0, Int((x / pointsPerPage).rounded())))
+    anchor = x
+    self.page = start
+  }
+
+  mutating func move(x: Double, lift: Double) {
+    let precise = lift >= (fine ? 30 : 50)
+    if precise != fine {
+      fine = precise
+      start = page
+      anchor = x
+    }
+    let delta = x - anchor
+    let rate: Double
+    if fine {
+      rate = min(1.0 / 12, Double(last) / width)
+    } else if delta > 0 {
+      rate = Double(last - start) / max(1, width - anchor)
+    } else {
+      rate = Double(start) / max(1, anchor)
+    }
+    let target = start + Int((delta * rate).rounded())
+    page = min(last, max(0, target))
+  }
+}
+
 struct PDFHistory {
   private var pages: [Int] = []
 
@@ -64,14 +103,29 @@ struct PDFColors: Codable, Equatable, Sendable {
   var contrastAdjustment: Double?
 
   static let original = PDFColors()
-  static let parchment = PDFColors(paper: 0xf6e7c7, ink: 0x37281e)
-  static let sage = PDFColors(paper: 0xe1ebdb, ink: 0x213c32)
-  static let mist = PDFColors(paper: 0xe5ebf1, ink: 0x213348)
-  static let slate = PDFColors(paper: 0x202833, ink: 0xd3e2ed)
-  static let dusk = PDFColors(paper: 0x302a26, ink: 0xeee1cc)
-  static let night = PDFColors(paper: 0x19120e, ink: 0xf6c48a, dim: 0.14)
-  static let amber = PDFColors(paper: 0x120800, ink: 0xffad00, dim: 0.12)
-  static let black = PDFColors(paper: 0, ink: 0xd6d6d6)
+  static let parchment = PDFColors(paper: 0xfbf7eb, ink: 0x3d2e26, dim: 0.02, warmth: 0.28, contrastAdjustment: 0.08)
+  static let sage = PDFColors(paper: 0xeaf7eb, ink: 0x26463c, dim: 0.04, warmth: 0.06, contrastAdjustment: 0.10)
+  static let mist = PDFColors(paper: 0xecf2f8, ink: 0x24384f, dim: 0.03, contrastAdjustment: 0.06)
+  static let slate = PDFColors(paper: 0x212a35, ink: 0xe2f1fd, dim: 0.04, contrastAdjustment: -0.03)
+  static let dusk = PDFColors(paper: 0x332e2e, ink: 0xfaf7f5, dim: 0.05, warmth: 0.26, contrastAdjustment: 0.06)
+  static let night = PDFColors(paper: 0x191413, ink: 0xf5d4b7, dim: 0.14, warmth: 0.56, contrastAdjustment: 0.08)
+  static let amber = PDFColors(paper: 0x120900, ink: 0xffc300, dim: 0.12, warmth: 0.70)
+  static let black = PDFColors(paper: 0, ink: 0xf7f7f7, dim: 0.06, contrastAdjustment: -0.08)
+
+  var editablePreset: PDFColors {
+    guard warmth == nil, contrastAdjustment == nil else { return self }
+    switch (paper, ink, dim) {
+    case (0xf6e7c7, 0x37281e, 0): return .parchment
+    case (0xe1ebdb, 0x213c32, 0): return .sage
+    case (0xe5ebf1, 0x213348, 0): return .mist
+    case (0x202833, 0xd3e2ed, 0): return .slate
+    case (0x302a26, 0xeee1cc, 0): return .dusk
+    case (0x19120e, 0xf6c48a, 0.14): return .night
+    case (0x120800, 0xffad00, 0.12): return .amber
+    case (0, 0xd6d6d6, 0): return .black
+    default: return self
+    }
+  }
 
   func channel(_ rgb: UInt32, _ shift: Int) -> Double {
     func component(_ value: UInt32) -> Double { Double((value >> shift) & 255) / 255 }

@@ -37,13 +37,19 @@ struct PDFPageColors: ViewModifier {
 }
 
 struct PDFColorsView: View {
-  @State var colors: PDFColors
-  var forEPUB = false
+  @State private var colors: PDFColors
+  let forEPUB: Bool
   let apply: (PDFColors) -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(\.self) private var environment
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.verticalSizeClass) private var height
+
+  init(colors: PDFColors, forEPUB: Bool = false, apply: @escaping (PDFColors) -> Void) {
+    _colors = State(initialValue: colors.editablePreset)
+    self.forEPUB = forEPUB
+    self.apply = apply
+  }
 
   private var choices: [(String, PDFColors)] {
     [(forEPUB ? "White" : "Original", .original), ("Paper", .parchment), ("Sage", .sage), ("Mist", .mist),
@@ -63,6 +69,11 @@ struct PDFColorsView: View {
   }
 
   private var pinPreview: Bool { height != .compact && !type.isAccessibilitySize }
+
+  private var baseline: PDFColors {
+    choices.first { $0.1.paper == colors.paper && $0.1.ink == colors.ink }?.1
+      ?? PDFColors(paper: colors.paper, ink: colors.ink)
+  }
 
   var body: some View {
     NavigationStack {
@@ -88,15 +99,13 @@ struct PDFColorsView: View {
                   Text(title).font(AppType.secondary).fontWeight(selected ? .semibold : .regular)
                 }
               }
-              .buttonStyle(.plain).accessibilityLabel(option == .amber ? "Amber, low blue" : title)
+              .buttonStyle(.plain).accessibilityLabel(title)
               .accessibilityIdentifier("pdf-theme-\(title)")
               .accessibilityAddTraits(selected ? .isSelected : [])
+              .accessibilityRemoveTraits(selected ? [] : .isSelected)
             }
           }
           .padding(.vertical, AppSpacing.compact)
-          if colors.paper == PDFColors.amber.paper && colors.ink == PDFColors.amber.ink {
-            Text("Amber uses warm ink on a dark page to reduce blue light.").font(AppType.secondary).foregroundStyle(.secondary)
-          }
           ColorPicker("Page", selection: picker(\.paper), supportsOpacity: false)
           ColorPicker("Ink", selection: picker(\.ink), supportsOpacity: false)
         }
@@ -104,12 +113,9 @@ struct PDFColorsView: View {
           adjustment("Warmth", value: level(\.warmth), range: 0...1, id: "pdf-warmth")
           adjustment("Ink contrast", value: level(\.contrastAdjustment), range: -0.5...0.5, id: "pdf-contrast")
           adjustment("Dim page", value: $colors.dim, range: 0...0.45, id: "pdf-dimming")
-          Button("Reset adjustments") {
-            colors.warmth = nil
-            colors.contrastAdjustment = nil
-            colors.dim = 0
-          }
-          .disabled(colors.dim == 0 && colors.warmth == nil && colors.contrastAdjustment == nil)
+          Button("Reset adjustments") { colors = baseline }
+            .disabled(colors == baseline)
+            .accessibilityIdentifier("pdf-reset-adjustments")
         } footer: {
           if forEPUB {
             Text("Only the page and type change. Illustrations keep their colors. Your screen brightness stays the same.")
@@ -177,6 +183,10 @@ struct PDFColorsView: View {
 }
 
 #if DEBUG
+  #Preview("Books — preset warmth, contrast and dimming") {
+    PDFColorsView(colors: .night, forEPUB: true) { _ in }
+  }
+
   #Preview("Books — low-blue amber reading") {
     PDFColorsView(colors: .amber) { _ in }
   }

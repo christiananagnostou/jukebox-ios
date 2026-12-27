@@ -122,7 +122,7 @@ import XCTest
     XCTAssertNil(initial.place(for: copy(audio), access: owner))
     audio.played = true
     audio.resume = 0
-    XCTAssertNil(initial.place(for: copy(audio), access: owner))
+    XCTAssertEqual(initial.place(for: copy(audio), access: owner)?.position, 10)
     audio.lastPlayed = .distantPast
     try await storage.saveMediaPosition(0, item: audio.id, library: "shelf", audiobook: true, access: owner)
     let cleared = await DownloadedBookPlaces(ids, access: owner, cached: initial)

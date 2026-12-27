@@ -36,6 +36,11 @@ struct FixtureCatalog {
   #endif
   actor ItemFlags {
     var values: [String: Bool] = [:]
+    private(set) var dates: [String: Date] = [:]
+    func finish(_ id: String, on date: Date?) {
+      values[id] = true
+      dates[id] = date
+    }
     func set(_ id: String, _ value: Bool) { values[id] = value }
     func snapshot() -> [String: Bool] { values }
   }

@@ -79,9 +79,12 @@ struct BookHomeView: View {
       if page.loading.contains(.shelves) {
         BookShelfLoading()
       } else {
-        if !failures.isEmpty {
+        if !failures.isEmpty || space.finishedFailed {
           RetryNotice(message: "Couldn’t refresh all book shelves.") {
-            Task { await space.prepareBooks(failures) }
+            Task {
+              await space.loadFinished()
+              await space.prepareBooks(failures)
+            }
           }.pagePadding()
         }
         if !remaining.isEmpty {
@@ -108,8 +111,9 @@ struct BookHomeView: View {
     .padding(.bottom, AppSpacing.block)
     .revealAfterLoading(waiting: page.loading.contains(.reader), populated: !page.books.isEmpty)
     .task {
-      await space.loadPlaces(space.access)
+      await space.loadPlaces(space.access, sync: false)
       if !Task.isCancelled { placesLoaded = true }
+      await space.loadFinished()
     }
     .task(id: placesLoaded ? requests : []) {
       guard placesLoaded else { return }
@@ -156,7 +160,7 @@ struct BookHomeView: View {
           if let fraction = progress.fraction {
             ProgressView(value: fraction).tint(AppColor.tint).accessibilityHidden(true)
           }
-          Text(progress.pageLabel).font(AppType.secondary).foregroundStyle(AppColor.supporting)
+          BookPageLabel(progress: progress).font(AppType.secondary).foregroundStyle(AppColor.supporting)
         }
       }
       MediaStartButton(title: progress == nil ? "Read" : "Resume", reading: true, identifier: "book-continue") {

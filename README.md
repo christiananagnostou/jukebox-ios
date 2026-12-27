@@ -46,7 +46,15 @@ Movies and home videos use the original stream when possible and Jellyfin’s H.
 
 On Books Home, swipe through **Continue reading** to find an unfinished book. Tap its cover for details or **Resume** to go straight to your page. Tap **Continue reading** to see the full list in Library. Audiobooks have their own row and play button.
 
-Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Long-press a title to save it to your reading list or mark it finished. The reading list, finished status, bookmarks and page positions are private to this account on this device. Reaching the last page keeps your place until you decide to mark the book finished. You can undo that choice.
+Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Reaching the last page saves your place, even at 100%. Tap **Mark finished** there or use a book or audiobook’s menu. **Undo finished** keeps your saved place.
+
+Open **Finished** from Home or Library. Timeline groups titles by year, with **Date Unknown** at the end. Switch to Grid for a cover view. Both show one entry per item, newest first, and Jukebox remembers your view on this device.
+
+Finished uses your Jellyfin account’s played status. When you first open a Books library online after upgrading, Jukebox also sends any older finishes saved only on this device to that account. They become visible to other clients. Jukebox keeps Jellyfin’s existing activity dates for those titles. Titles without a date appear under **Date Unknown**.
+
+Timeline dates can change. Marking a document finished records the time you tapped **Mark finished** as its Jellyfin activity date. Undo clears the played flag and leaves that date in place. Audiobooks keep their last playback date. Listening again or using another client can change the date, and Jellyfin can automatically mark an audiobook played near the end.
+
+Pull down to refresh after a change on another device. Changes made in offline Downloads sync when you next open the same Books library online. An offline change can replace a change made on another device in the meantime. **Want to read**, bookmarks and page positions stay private to this account on this device.
 
 Scroll the category bar sideways to **Years** or **Genres** and choose a value to filter All. Pull down on the titles to refresh. Grid, List and Bookshelf change how those results appear.
 
@@ -171,6 +179,8 @@ Ready runner-only edits compile both targets. A ready PR confined to [one mapped
 
 On a shared Mac, `tools.core` and `tools.ui_test` take turns automatically across worktrees for the same user. Run `python3 -B -m tools.native_slot status` to check availability or `python3 -B -m tools.native_slot xcodebuild …` for a foreground build. Add `--no-wait` before `xcodebuild` to return immediately with status 75 if busy. The system releases the lock on process exit. Independent Xcode, Swift and Simulator launches are outside the lock. Coordinate those separately and shut down only your own idle simulators.
 
+To inspect one named screenshot from a local fixture, run `python3 -B -m tools.ui_capture book-home-loading`. On a shared Mac, add `--simulator UUID` for your own device. The command takes the shared native slot, uses one build worker by default and verifies the single simulator case that calls `capture` with that literal name, then prints the PNG path under `.build/captures`. Add `--result path/to/Checks.xcresult` to extract the same capture from a saved run without launching a simulator. A saved image reflects that run only. Shared helpers, dynamic names and ambiguous captures need the regular test runner. Hosted builds disable fixture captures.
+
 For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
 
 To share a hosted build and simulator, enter several names separated by spaces in the Native UI **check** field, for example `testAudiobookPauseSkipAndResume testAudiobookChapterTimer`. The workflow validates every name before requesting a Mac and runs overlapping tests once. A batch of multiple selections must fit within the case count of the largest CI group. The weekly Settings, Listening and Library checks also share one Mac.
@@ -187,4 +197,4 @@ python3 -B -m tools.stock_test --scratch-path .build/stock \
   --jellyfin /path/to/jellyfin --ffmpeg /path/to/ffmpeg
 ```
 
-The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, a second client observing a pause and resuming an audiobook, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. It removes the fixture server and accounts when it finishes.
+The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, a second client observing a pause and resuming an audiobook, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. Two clients mark and undo Finished on a book and an audiobook and verify that resume positions, play counts and favorites survive. The check removes the fixture server and accounts when it finishes.

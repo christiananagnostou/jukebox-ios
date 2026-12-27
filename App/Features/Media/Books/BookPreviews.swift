@@ -1,6 +1,53 @@
 #if DEBUG
   import SwiftUI
 
+  #Preview("Books — Finished timeline and grid") {
+    FinishedBooksPreview()
+  }
+
+  #Preview("Books — Finished, large text and RTL") {
+    FinishedBooksPreview()
+      .preferredColorScheme(.dark)
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
+  }
+
+  private struct FinishedBooksPreview: View {
+    @State private var space: MediaSpace?
+    @State private var route: LibraryMedia?
+    @State private var store = PlayerStore(storage: LibraryStorage(), vault: MemoryVault(),
+      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @FocusState private var focused: Bool
+
+    var body: some View {
+      NavigationStack {
+        if let space {
+          MediaLibraryScreen(
+            space: space, page: .library, store: store, artwork: MediaArtwork(service: space.service),
+            focused: $focused, showLibrary: {}, route: $route)
+        } else {
+          FinishedTimelinePlaceholder()
+        }
+      }.tint(AppColor.tint).task {
+        guard space == nil else { return }
+        let catalog = FixtureCatalog(
+          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true)
+        let calendar = Calendar(identifier: .gregorian)
+        await catalog.played.finish("coast", on: calendar.date(from: .init(year: 2026, month: 6, day: 18)))
+        await catalog.played.finish("crossings", on: calendar.date(from: .init(year: 2026, month: 2, day: 7)))
+        await catalog.played.finish("fieldwork", on: calendar.date(from: .init(year: 2025, month: 9, day: 23)))
+        await catalog.played.finish("sound", on: nil)
+        await catalog.favorites.set("coast", true)
+        let books = MediaSpace(section: .books, service: catalog)
+        await books.open()
+        guard let library = books.selected else { return }
+        await books.loadPlaces(nil)
+        books.configure(MediaQuery(library: library, bookTab: .finished), on: .library)
+        space = books
+      }
+    }
+  }
+
   #Preview("Books — Library and private shelves") {
     @Previewable @State var space = MediaSpace(section: .books, service: FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav")))

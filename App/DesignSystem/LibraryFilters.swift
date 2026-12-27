@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LibraryFilterBar<Content: View>: View {
   let reset: () -> Void
+  var resetTitle = "Reset filters and sort"
   @ViewBuilder let content: Content
 
   var body: some View {
@@ -11,18 +12,19 @@ struct LibraryFilterBar<Content: View>: View {
           .font(AppType.notice)
       }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         .fixedSize(horizontal: false, vertical: true)
-      LibraryResetButton(action: reset)
+      LibraryResetButton(title: resetTitle, action: reset)
         .background { Circle().fill(AppColor.quiet).padding(5) }
     }.buttonStyle(.plain)
   }
 }
 
 private struct LibraryResetButton: View {
+  let title: String
   let action: () -> Void
 
   var body: some View {
     Button(action: action) {
-      MusicUtilityLabel(title: "Reset filters and sort", symbol: "arrow.counterclockwise")
+      MusicUtilityLabel(title: title, symbol: "arrow.counterclockwise")
     }.accessibilityIdentifier("library-reset")
   }
 }
@@ -83,6 +85,7 @@ struct LibrarySortSheet<Content: View>: View {
   let identifier: String
   let closeID: String
   let reset: (() -> Void)?
+  var resetTitle = "Reset filters and sort"
   @ViewBuilder let content: Content
   @Environment(\.dismiss) private var dismiss
 
@@ -97,7 +100,7 @@ struct LibrarySortSheet<Content: View>: View {
         .toolbar {
           if let reset {
             ToolbarItem(placement: .topBarLeading) {
-              LibraryResetButton {
+              LibraryResetButton(title: resetTitle) {
                 reset()
                 dismiss()
               }

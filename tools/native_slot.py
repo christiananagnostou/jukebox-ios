@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import stat
 import sys
+import time
 
 
 LOCK = Path("/tmp") / f"jukebox-native-{os.getuid()}.lock"
@@ -23,7 +24,9 @@ def native_slot(wait=True, path=LOCK):
             if not wait:
                 raise
             print("Waiting for another Jukebox build or test to finish on this Mac.", flush=True)
+            start = time.monotonic()
             fcntl.flock(fd, fcntl.LOCK_EX)
+            print(f"Waited {time.monotonic() - start:.1f}s for the Jukebox native slot.", file=sys.stderr, flush=True)
         yield fd
     finally:
         os.close(fd)

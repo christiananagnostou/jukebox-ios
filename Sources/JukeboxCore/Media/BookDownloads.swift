@@ -231,6 +231,8 @@ import Observation
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex { MediaIndex(years: [], genres: []) }
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws { throw ClientError.unavailable }
+  func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
+    async throws -> Date? { throw ClientError.unavailable }
 
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
     let matches = downloads.saved.map(\.item).filter { item in

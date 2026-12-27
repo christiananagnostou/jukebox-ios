@@ -33,18 +33,90 @@ enum ReadingList: String, Codable, Sendable {
 struct BookLists: Codable, Equatable, Sendable {
   private(set) var wanted: [String] = []
   private(set) var finished: [String] = []
+  enum Pending: String, Codable, Sendable {
+    case book = "Book", audioBook = "AudioBook", legacy
+
+    var kind: LibraryMedia.Kind? { LibraryMedia.Kind(rawValue: rawValue) }
+  }
+  struct Mark: Codable, Equatable, Sendable {
+    let date: Date?
+    var pending: Pending?
+  }
+  private(set) var shared: [String: Mark]?
+
+  mutating func queueLegacyFinishes() {
+    for id in finished where shared?[id] == nil {
+      if shared == nil { shared = [:] }
+      shared?[id] = Mark(date: nil, pending: .legacy)
+    }
+  }
 
   func contains(_ id: String, in list: ReadingList) -> Bool {
     (list == .wanted ? wanted : finished).contains(id)
   }
 
   mutating func toggle(_ id: String, in list: ReadingList) {
-    let adding = !contains(id, in: list)
-    wanted.removeAll { $0 == id }
+    switch list {
+    case .wanted:
+      if wanted.contains(id) { wanted.removeAll { $0 == id } }
+      else { wanted.insert(id, at: 0) }
+    case .finished:
+      if finished.contains(id) { finished.removeAll { $0 == id } }
+      else {
+        wanted.removeAll { $0 == id }
+        finished.append(id)
+      }
+    }
+  }
+
+  mutating func mark(_ id: String, finished value: Bool, date: Date?, pending: Pending? = nil) {
+    if value { wanted.removeAll { $0 == id } }
+    if shared == nil { shared = [:] }
+    shared?[id] = value || pending != nil ? Mark(date: date, pending: pending) : nil
     finished.removeAll { $0 == id }
-    if adding {
-      if list == .wanted { wanted.insert(id, at: 0) }
-      else { finished.insert(id, at: 0) }
+    if value {
+      finished.append(id)
+      orderFinished()
+    }
+  }
+
+  mutating func markOffline(_ item: LibraryMedia, finished value: Bool) {
+    guard contains(item.id, in: .finished) != value else { return }
+    let previous = shared?[item.id]
+    if previous?.pending != nil {
+      mark(item.id, finished: value, date: previous?.date)
+    } else {
+      let date = value ? (item.kind == .book ? Date.now : item.lastPlayed) : previous?.date
+      mark(item.id, finished: value, date: date, pending: item.kind == .book ? .book : .audioBook)
+    }
+  }
+
+  mutating func confirm(_ id: String, pending: Mark, date: Date?) {
+    guard shared?[id] == pending else { return }
+    shared?[id] = finished.contains(id) ? Mark(date: date) : nil
+  }
+
+  mutating func reconcile(_ marks: [String: Mark], attempted: BookLists?) {
+    var updated = marks
+    var ids = Set(marks.keys)
+    for (id, mark) in shared ?? [:] where mark.pending != nil {
+      let adding = finished.contains(id)
+      if attempted?.shared?[id] == mark, attempted?.finished.contains(id) == adding,
+        adding == (marks[id] != nil) { continue }
+      updated[id] = mark
+      if adding { ids.insert(id) } else { ids.remove(id) }
+    }
+    shared = updated
+    finished = Array(ids)
+    orderFinished()
+  }
+
+  private mutating func orderFinished() {
+    let dates = shared
+    finished.sort {
+      let a = dates?[$0]?.date ?? .distantPast
+      let b = dates?[$1]?.date ?? .distantPast
+      return a == b ? $0 < $1 : a > b
     }
   }
 }
@@ -149,6 +221,7 @@ struct SelectedBooks {
     var request = query
     request.selection = nil
     let preserveOrder = (query.credit?.role == .series && query.sort == .title)
+      || query.bookTab == .finished
       || (query.bookTab == .reading && query.sort == .recent)
     if selection.count > query.limit, !preserveOrder, sorted == nil {
       sorted = try await ordered(selection, query: request, from: service)

@@ -7,7 +7,8 @@ struct MediaSortSheet: View {
 
   var body: some View {
     LibrarySortSheet(
-      title: "Sort & filter", identifier: "media-sort-sheet", closeID: "close-media-sheet", reset: reset
+      title: request.bookTab == .finished ? "Filter" : "Sort & filter",
+      identifier: "media-sort-sheet", closeID: "close-media-sheet", reset: reset, resetTitle: request.resetTitle
     ) {
       Section {
         if space.section.kinds.count > 1, request.bookTab != .audio {
@@ -30,7 +31,7 @@ struct MediaSortSheet: View {
             Label("Format", systemImage: "doc.text")
           }.pickerStyle(.navigationLink).accessibilityIdentifier("book-format")
         }
-        if request.supportsPlaybackFilter || request.playback != .any {
+        if request.bookTab != .finished, request.supportsPlaybackFilter || request.playback != .any {
           Picker(selection: selection(\.playback)) {
             ForEach(MediaQuery.Playback.allCases, id: \.self) { state in
               Text(state.rawValue).tag(state)
@@ -42,12 +43,14 @@ struct MediaSortSheet: View {
         years
         if space.section != .photos { genres }
       }
-      Section("Sort by") {
-        ForEach(space.section.sortOptions, id: \.self) { sort in
-          LibrarySortChoice(
-            title: sort.title(for: space.section), symbol: sort.symbol, selected: request.sort == sort,
-            identifier: "media-sort-\(sort)"
-          ) { update { $0.sort = sort } }
+      if request.bookTab != .finished {
+        Section("Sort by") {
+          ForEach(space.section.sortOptions, id: \.self) { sort in
+            LibrarySortChoice(
+              title: sort.title(for: space.section), symbol: sort.symbol, selected: request.sort == sort,
+              identifier: "media-sort-\(sort)"
+            ) { update { $0.sort = sort } }
+          }
         }
       }
     }
@@ -161,9 +164,12 @@ extension MediaQuery.Sort {
 }
 
 extension MediaQuery {
+  var resetTitle: String { bookTab == .finished ? "Reset filters" : "Reset filters and sort" }
+
   var summary: String {
     [
-      sort.title(for: library.section), favorites ? "Favorites" : nil, kind?.plural,
+      bookTab == .finished ? nil : sort.title(for: library.section), favorites ? "Favorites" : nil, kind?.plural,
+      bookTab == .finished ? bookFormat?.rawValue : nil,
       playback == .any ? nil : playback.rawValue, year.map(String.init), genre?.name.genreTitle,
       bookFormat?.rawValue, credit.map { "\($0.role.rawValue) \($0.name)" },
     ].compactMap { $0 }.joined(separator: ", ")

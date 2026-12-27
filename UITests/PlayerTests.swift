@@ -567,13 +567,16 @@ extension JukeboxUITests {
         withVelocity: XCUIGestureVelocity(rawValue: speed), thenHoldForDuration: hold)
     }
 
-    let initial = stage.frame
+    XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let initial = try visibleFrame(stage, timeout: 5)
     drag(0.5, 30, speed: 160, hold: 0.22)
+    XCTAssertTrue(stage.wait(for: \.frame, toEqual: initial, timeout: 3))
     XCTAssertTrue(close.isHittable)
     XCTAssertEqual(stage.frame.minY, initial.minY, accuracy: 2)
 
     drag(0.48, 102, speed: 1800)
-    XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(close.waitForNonExistence(timeout: 3), "Fast cover pull did not dismiss")
+    XCTAssertTrue(mini.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     mini.tap()
     XCTAssertTrue(close.waitForExistence(timeout: 3))

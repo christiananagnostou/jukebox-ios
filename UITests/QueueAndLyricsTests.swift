@@ -263,9 +263,11 @@ extension JukeboxUITests {
     let jump = app.buttons["queue-current"]
     XCTAssertTrue(jump.waitForExistence(timeout: 3))
     capture("queue-after-search", app: app)
-    list.swipeUp()
+    list.swipeUp(velocity: .slow)
+    XCTAssertTrue(jump.wait(for: \.isHittable, toEqual: true, timeout: 4))
     jump.tap()
-    XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4),
+      "Queue did not return to the paused result")
     XCTAssertTrue(queued.waitForExistence(timeout: 4))
   }
 

@@ -391,6 +391,7 @@ extension JukeboxUITests {
       XCTAssertTrue(heading.wait(for: \.label, toEqual: "The quiet hours", timeout: 5))
       let back = app.navigationBars.buttons.element(boundBy: 0)
       XCTAssertTrue(waitForToolbarButton(back, in: app, timeout: 5), layout)
+      XCTAssertTrue(app.buttons["Play album"].wait(for: \.isHittable, toEqual: true, timeout: 5))
       edgeBack(app, returningTo: target)
       XCTAssertEqual(target.frame.minY, before.minY, accuracy: 2)
       XCTAssertTrue(collection.buttons["Play The quiet hours"].isHittable)
@@ -428,7 +429,9 @@ extension JukeboxUITests {
   }
 
   @MainActor func testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets() throws {
+    continueAfterFailure = false
     let app = launchFixture("--appearance-dark")
+    defer { app.terminate() }
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     app.tabBars.buttons["Library"].tap()
     let albums = [
@@ -450,10 +453,10 @@ extension JukeboxUITests {
       let play = app.buttons["Play " + title]
       revealInBrowse(play, app: app)
       play.tap()
-      XCTAssertTrue(currentArtist.wait(for: \.label, toEqual: artist, timeout: 8), title)
       XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5), title)
       toggle.tap()
       XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5), title)
+      XCTAssertTrue(currentArtist.wait(for: \.label, toEqual: artist, timeout: 8), title)
     }
     app.tabBars.buttons["Home"].tap()
     let recent = app.buttons.matching(
@@ -654,7 +657,9 @@ extension JukeboxUITests {
   }
 
   @MainActor func testDashboardLoadingCardGeometry() throws {
+    continueAfterFailure = false
     let app = makeApp()
+    defer { if app.state != .notRunning { app.terminate() } }
     for large in [false, true] {
       app.launchArguments = heldHomeArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
@@ -668,7 +673,8 @@ extension JukeboxUITests {
       let recent = before[0]
       app.coordinate(withNormalizedOffset: .zero)
         .withOffset(CGVector(dx: recent.midX, dy: recent.maxY + 24)).doubleTap()
-      XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8),
+        "Held dashboard did not load")
       for (heading, reserved) in zip(headings + [listening], before + [placeholder]) {
         let loaded = heading.frame
         XCTAssertGreaterThanOrEqual(reserved.height + 0.01, 44)
@@ -679,6 +685,7 @@ extension JukeboxUITests {
       }
       let favorites = app.scrollViews["home-rail-favorites"]
       let playlists = app.scrollViews["home-rail-playlists"]
+      XCTAssertTrue(favorites.buttons.firstMatch.waitForExistence(timeout: 6))
       XCTAssertTrue(playlists.buttons.firstMatch.waitForExistence(timeout: 6))
       let first = favorites.buttons.firstMatch.frame
       let playlist = playlists.buttons.firstMatch.frame

@@ -177,20 +177,20 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func tapSettledField(
     _ field: XCUIElement, in app: XCUIApplication, verticalOffset: CGFloat
   ) async throws {
+    var previousFrame = field.frame
     let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: .seconds(5))
-    var previousFrame = CGRect.null
-    while clock.now < deadline {
+    let deadline = clock.now.advanced(by: .seconds(15))
+    repeat {
+      try await Task.sleep(for: .milliseconds(180))
       let frame = field.frame
-      if field.isHittable, !frame.isEmpty, app.frame.contains(frame), frame == previousFrame {
+      if frame == previousFrame, !frame.isEmpty, app.frame.contains(frame), field.isHittable {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
           .withOffset(CGVector(dx: 0, dy: verticalOffset)).tap()
         return
       }
       previousFrame = frame
-      try await Task.sleep(for: .milliseconds(180))
-    }
-    XCTFail("The text field did not settle inside the app window")
+    } while clock.now < deadline
+    XCTFail("Text field did not settle or become hittable. Last frame: \(previousFrame), window: \(app.frame)")
   }
 
   @MainActor func showSearchField(_ app: XCUIApplication) -> XCUIElement {

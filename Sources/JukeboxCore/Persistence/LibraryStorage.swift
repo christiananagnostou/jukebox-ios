@@ -345,12 +345,17 @@ actor LibraryStorage {
   func mediaPosition(_ item: String, access: CatalogSnapshotAccess) throws -> Double? {
     try mediaPreferences(access).places.first { $0.item == item }?.position
   }
-  func restoreBookPage(_ book: LibraryMedia, pageCount: Int, access: CatalogSnapshotAccess) throws -> Int {
+  func restoreBookPage(_ book: LibraryMedia, pageCount: Int, legacyPages: [Int] = [],
+    access: CatalogSnapshotAccess) throws -> Int {
     guard pageCount > 0 else { return 0 }
     var preferences = try mediaPreferences(access)
     guard let index = preferences.index(of: book) else { return 0 }
     let saved = preferences.places[index]
-    let page = Int(exactly: saved.position).flatMap { (0..<pageCount).contains($0) ? $0 : nil } ?? 0
+    var page = Int(exactly: saved.position) ?? 0
+    if saved.pageCount == legacyPages.count, saved.pageCount != pageCount, legacyPages.indices.contains(page) {
+      page = legacyPages[page]
+    }
+    if !(0..<pageCount).contains(page) { page = 0 }
     if saved.pageCount != pageCount || saved.library != book.libraryID || saved.position != Double(page) {
       try Task.checkCancellation()
       preferences.places[index] = .init(
@@ -401,6 +406,13 @@ actor LibraryStorage {
   private func readingDirectory(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("reading")
       .appendingPathComponent("", isDirectory: true)
+  }
+  private func checkScanAccess(_ access: CatalogSnapshotAccess) throws {
+    try Task.checkCancellation()
+    guard access.storage === self, leases[access.account] == access.lease else {
+      throw CancellationError()
+    }
+    if memory != nil { throw ClientError.invalidResponse }
   }
 
   private func readingFile(_ access: CatalogSnapshotAccess, book: LibraryMedia? = nil,
@@ -950,5 +962,63 @@ actor LibraryStorage {
   }
   func saveConnections(_ connections: [Connection]) throws {
     try write(connections, to: directory.appendingPathComponent("connections.json"))
+  }
+}
+
+extension LibraryStorage {
+  private func scanDirectory(_ cache: ScanCache) throws -> URL {
+    try checkScanAccess(cache.access)
+    return try readingDirectory(cache.access.account).appendingPathComponent("Text", isDirectory: true)
+  }
+
+  func readScan(_ cache: ScanCache, at index: Int) throws -> ScannedPage? {
+    let url = try scanDirectory(cache).appendingPathComponent(cache.prefix + String(index))
+    guard index >= 0, let data = try boundedData(url, maximum: 100_000) else { return nil }
+    return try? JSONDecoder().decode(ScannedPage.self, from: data)
+  }
+
+  func readScans(_ cache: ScanCache) throws -> [Int: ScannedPage] {
+    let folder = try scanDirectory(cache)
+    guard let urls = try? FileManager.default.contentsOfDirectory(
+      at: folder, includingPropertiesForKeys: nil) else { return [:] }
+    var result: [Int: ScannedPage] = [:]
+    var bytes = 0
+    for url in urls where url.lastPathComponent.hasPrefix(cache.prefix) {
+      try Task.checkCancellation()
+      guard let index = Int(url.lastPathComponent.dropFirst(cache.prefix.count)), index >= 0,
+        let data = try? boundedData(url, maximum: 100_000),
+        let page = try? JSONDecoder().decode(ScannedPage.self, from: data) else { continue }
+      bytes += data.count
+      if bytes > 8 * 1024 * 1024 { break }
+      result[index] = page
+    }
+    return result
+  }
+
+  func writeScan(_ page: ScannedPage, at index: Int, cache: ScanCache) throws {
+    var folder = try scanDirectory(cache)
+    let data = try JSONEncoder().encode(page)
+    guard index >= 0, data.count <= 100_000 else { return }
+    let files = FileManager.default
+    if !files.fileExists(atPath: folder.path) {
+      try files.createDirectory(at: folder, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try folder.setResourceValues(values)
+    }
+    let url = folder.appendingPathComponent(cache.prefix + String(index))
+    try writeData(data, to: url)
+    let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+    let entries = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
+    guard entries.count > 240 else { return }
+    let order = entries.compactMap { entry -> (URL, Date, Int)? in
+      guard let value = try? entry.resourceValues(forKeys: keys) else { return nil }
+      return (entry, value.contentModificationDate ?? .distantPast, value.fileSize ?? 0)
+    }.sorted { $0.1 > $1.1 }
+    var bytes = 0
+    for (index, item) in order.enumerated() {
+      bytes += item.2
+      if index >= 2_048 || bytes > 24 * 1024 * 1024 { try? files.removeItem(at: item.0) }
+    }
   }
 }

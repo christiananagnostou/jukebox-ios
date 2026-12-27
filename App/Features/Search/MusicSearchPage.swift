@@ -53,7 +53,6 @@ struct MusicSearchPage: View {
   let canvas: CGRect
   let positions: SearchResultPositions
   let isCurrent: () -> Bool
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   var body: some View {
     let owner = model.scope
     let query = model.normalizedSearch
@@ -127,7 +126,6 @@ struct MusicSearchPage: View {
       )
       .browseScrollMargins(insets)
       .scrollDismissesKeyboard(.interactively)
-      .scrollEdgeEffectStyle(.soft, for: .vertical)
       .modifier(
         SearchScrollRestoration(context: context, positions: positions, isCurrent: focusIsCurrent)
       )
@@ -141,7 +139,7 @@ struct MusicSearchPage: View {
     .revealAfterLoading(
       waiting: !hasResults && categories.contains { model.needsSearchSkeleton($0) },
       populated: hasResults)
-    .safeAreaBar(edge: .top, spacing: 0) { header(current: focusIsCurrent) }
+    .pageBar(.top) { header(current: focusIsCurrent) }
     .background(AppColor.canvas)
     .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     .task(id: model.scope) { _ = model.loadSearchRecents() }
@@ -262,8 +260,7 @@ struct MusicSearchPage: View {
             .modifier(MusicFocusDismissal(focused: focused, isCurrent: current))
         }
       }
-    }.pagePadding().padding(.vertical, AppSpacing.compact)
-      .background(reduceTransparency ? AppColor.canvas : .clear)
+    }.pagePadding().padding(.top, AppSpacing.compact)
       .background { dismissibleBackground(current: current) }
       .accessibilityElement(children: .contain).accessibilityIdentifier("search-browse-controls")
   }

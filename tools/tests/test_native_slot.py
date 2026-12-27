@@ -49,6 +49,15 @@ class NativeSlotTests(unittest.TestCase):
         with native_slot(wait=False, path=self.path):
             pass
 
+    def test_wait_time_excludes_execution_and_only_appears_after_contention(self):
+        with patch("tools.native_slot.fcntl.flock", side_effect=[BlockingIOError(), None, None]), \
+                patch("tools.native_slot.time.monotonic", side_effect=[2.0, 11.5]), patch("builtins.print") as log:
+            with native_slot(path=self.path):
+                log.assert_called_with("Waited 9.5s for the Jukebox native slot.", file=sys.stderr, flush=True)
+            log.reset_mock()
+            with native_slot(path=self.path):
+                log.assert_not_called()
+
     def test_exception_releases_the_slot_and_links_are_rejected(self):
         with self.assertRaises(ValueError), native_slot(path=self.path):
             raise ValueError()

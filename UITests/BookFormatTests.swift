@@ -58,6 +58,13 @@ extension JukeboxUITests {
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
     XCTAssertTrue(app.staticTexts["At the gate"].waitForExistence(timeout: 3))
     capture("book-epub-illustrated", app: app)
+    text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 36, dy: 14)).tap()
+    let closeNote = app.buttons["book-note-close"]
+    XCTAssertTrue(closeNote.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Ground beetles shelter beneath leaves in the meadow."].exists)
+    capture("book-epub-note", app: app)
+    closeNote.tap()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
     let back = app.navigationBars.buttons["Back"].firstMatch
     back.tap()
     XCTAssertTrue(read.waitForExistence(timeout: 6))

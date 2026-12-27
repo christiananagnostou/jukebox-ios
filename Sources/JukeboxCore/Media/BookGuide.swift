@@ -35,7 +35,10 @@ struct BookGuide: Codable, Equatable, Sendable {
     return (try? await access.storage.bookGuide(item, access: access)) ?? BookGuide()
   }
 
-  mutating func update(count: Int, chapters source: [Chapter]) {
+  mutating func update(count: Int, chapters source: [Chapter], legacyPages: [Int] = []) {
+    if pageCount == legacyPages.count, pageCount != count, !legacyPages.isEmpty {
+      marks = Set(marks.compactMap { legacyPages.indices.contains($0) ? legacyPages[$0] : nil })
+    }
     pageCount = max(0, count)
     let pages = 0..<pageCount
     marks = marks.filter(pages.contains)

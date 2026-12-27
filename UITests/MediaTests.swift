@@ -28,16 +28,7 @@ extension JukeboxUITests {
   @MainActor func revealBookTab(
     _ tab: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
   ) {
-    let strip = app.descendants(matching: .any).matching(identifier: "book-category-tabs").firstMatch
-    XCTAssertTrue(strip.waitForExistence(timeout: 5), file: file, line: line)
-    for _ in 0..<5 {
-      if tab.isHittable { return }
-      let forward = tab.frame.midX > strip.frame.midX
-      let from = strip.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.82 : 0.18, dy: 0.5))
-      let to = strip.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.18 : 0.82, dy: 0.5))
-      from.press(forDuration: 0.08, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
-    }
-    XCTAssertTrue(tab.isHittable, file: file, line: line)
+    selectLibraryTab(tab, in: app, strip: "book-category-tabs", file: file, line: line)
   }
 
   @MainActor func testDismissAndRestoreMiniPlayerAcrossMedia() throws {
@@ -166,7 +157,8 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["media-picker"].exists)
     XCTAssertTrue(play.wait(for: \.isEnabled, toEqual: true, timeout: 8))
     capture("movie-detail", app: app)
-    tapVisible(play, in: app)
+    XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    play.tap()
     XCTAssertTrue(
       app.descendants(matching: .any)["media-player"].firstMatch.waitForExistence(timeout: 15),
       "Movie did not open. Play control visible \(play.exists)")
@@ -478,6 +470,14 @@ extension JukeboxUITests {
     XCTAssertTrue(tab.waitForExistence(timeout: 6))
     let frame = tab.frame
     capture("books-library", app: app)
+    dragBrowsePage(app, points: -170)
+    XCTAssertEqual(tab.frame.midY, frame.midY, accuracy: 1)
+    XCTAssertEqual(picker.frame.midY, homeY, accuracy: 1)
+    capture("books-library-scrolled", app: app)
+    let scrolled = try XCTUnwrap(app.screenshot().image.cgImage)
+    let backdrop = try screenColor(
+      scrolled, screen: app.frame, xOffset: frame.maxX - app.frame.minX - 4, y: frame.midY)
+    XCTAssertTrue(backdrop.allSatisfy { $0 < 120 }, "Cover art must fade under the category labels")
     let start = tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 170)),
       withVelocity: .slow, thenHoldForDuration: 0.55)
@@ -485,11 +485,15 @@ extension JukeboxUITests {
     XCTAssertEqual(frame.midY, tab.frame.midY, accuracy: 1)
     openCollection("Music", app: app)
     capture("switch-back-library", app: app)
+    let albums = app.buttons["music-category-Albums"]
+    XCTAssertTrue(albums.waitForExistence(timeout: 5))
+    XCTAssertEqual(albums.frame.midY, frame.midY, accuracy: 1)
+    XCTAssertEqual(albums.frame.height, frame.height, accuracy: 1)
+    XCTAssertEqual(picker.frame.midY, homeY, accuracy: 1)
     openCollection("Books", app: app)
     let years = app.buttons["book-tab-Years"]
     let genres = app.buttons["book-tab-Genres"]
     revealBookTab(years, in: app)
-    years.tap()
     let year = app.buttons["media-year-2024"]
     let travel = app.buttons["media-genre-Travel"]
     XCTAssertTrue(year.waitForExistence(timeout: 5))
@@ -497,7 +501,6 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Authors"].exists)
     capture("books-years", app: app)
     revealBookTab(genres, in: app)
-    genres.tap()
     XCTAssertTrue(travel.waitForExistence(timeout: 5))
     XCTAssertFalse(year.exists)
     XCTAssertFalse(app.buttons["Authors"].exists)
@@ -604,7 +607,6 @@ extension JukeboxUITests {
     app.buttons["media-favorites"].tap()
     let first = app.buttons["book-tab-All"]
     revealBookTab(first, in: app)
-    first.tap()
     XCTAssertTrue(coast.waitForExistence(timeout: 6))
     XCTAssertFalse(app.buttons["media-item-sound"].exists)
     capture("books-library", app: app)
@@ -744,7 +746,7 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "Tide")
     XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
     field.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(searchKeyboard(app, wait: true).waitForExistence(timeout: 3))
     openCollection("Music", app: app)
     assertSearchKeyboardDismissed(app)
     XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)

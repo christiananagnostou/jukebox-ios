@@ -20,14 +20,25 @@ import UIKit
   }
 }
 
+struct BookSearchResults: Sendable {
+  var pages: [Int] = []
+  var excerpts: [Int: String] = [:]
+  var candidates: [Int] = []
+}
+
 enum BookPublication: Sendable {
   case pdf(PDFPageIndex)
   case epub(EPUBBook)
   case comic(ComicBook)
 
-  static func open(_ url: URL) async throws -> BookPublication {
+  var legacyPages: [Int] {
+    if case .epub(let book) = self, book.legacyPages.count < book.pages.count { return book.legacyPages }
+    return []
+  }
+
+  static func open(_ url: URL, scans: ScanCache?) async throws -> BookPublication {
     switch url.pathExtension.lowercased() {
-    case "pdf": return .pdf(PDFPageIndex(url: url))
+    case "pdf": return .pdf(PDFPageIndex(url: url, cache: scans))
     case "epub": return .epub(try await EPUBBook.open(url))
     case "cbz", "zip": return .comic(try await ComicBook.open(url))
     default: throw ClientError.invalidResponse
@@ -48,34 +59,29 @@ enum BookPublication: Sendable {
         previous = page.chapter
         if chapters.count == BookGuide.chapterLimit { break }
       }
-      guide.update(count: book.pages.count, chapters: chapters)
+      guide.update(count: book.pages.count, chapters: chapters, legacyPages: legacyPages)
     case .comic(let book):
       guide.update(count: book.pageCount, chapters: [])
     }
     return guide
   }
 
-  @concurrent func matches(_ query: String) async throws -> [Int] {
+  @concurrent func matches(_ query: String) async throws -> BookSearchResults {
     switch self {
     case .pdf(let index): return try await index.matches(query)
     case .epub(let book):
-      var result: [Int] = []
+      var result = BookSearchResults()
       for (index, page) in book.pages.enumerated() {
         try Task.checkCancellation()
         if page.title.localizedStandardContains(query) || page.text.localizedStandardContains(query) {
-          result.append(index)
+          result.pages.append(index)
+        } else if let note = page.links.compactMap(\.body).first(where: { $0.localizedStandardContains(query) }) {
+          result.pages.append(index)
+          result.excerpts[index] = note
         }
       }
       return result
-    case .comic: return []
-    }
-  }
-
-  func readingPage(_ index: Int) async -> ReaderPageContent? {
-    switch self {
-    case .pdf(let pdf): await pdf.content(at: index)
-    case .epub(let book): await book.content(at: index)
-    case .comic: nil
+    case .comic: return BookSearchResults()
     }
   }
 
@@ -83,7 +89,7 @@ enum BookPublication: Sendable {
     switch self {
     case .pdf(let index): await index.thumbnail(page)
     case .comic(let book): await book.thumbnail(at: page)
-    case .epub: nil
+    case .epub(let book): await book.thumbnail(at: page)
     }
   }
 }
@@ -92,9 +98,14 @@ actor PDFPageIndex {
   private let url: URL
   private lazy var document = PDFDocument(url: url)
   private let thumbnails = NSCache<NSNumber, UIImage>()
+  private let cache: ScanCache?
+  private var scans: [Int: ScannedPage] = [:]
+  private var restored = false
+  private var recognizing: [Int: Task<ScannedPage, Error>] = [:]
 
-  init(url: URL) {
+  init(url: URL, cache: ScanCache? = nil) {
     self.url = url
+    self.cache = cache
     thumbnails.totalCostLimit = 8 * 1024 * 1024
   }
 
@@ -110,19 +121,78 @@ actor PDFPageIndex {
         guard remaining > 0, !Task.isCancelled else { return }
         remaining -= 1
         guard let child = parent.child(at: index) else { continue }
-        if let title = child.label, let page = child.destination?.page {
+        if let title = child.label,
+          let page = (child.destination ?? (child.action as? PDFActionGoTo)?.destination)?.page,
+          page.document === document, document.index(for: page) < document.pageCount {
           chapters.append(.init(page: document.index(for: page), title: title))
         }
         append(child, depth: depth + 1)
       }
     }
     if let root = document.outlineRoot { append(root, depth: 0) }
+    if chapters.isEmpty { chapters = PDFContents.chapters(in: document) }
     return (document.pageCount, chapters)
   }
 
-  func content(at index: Int) -> ReaderPageContent? {
-    guard !Task.isCancelled, let page = document?.page(at: index) else { return nil }
-    return ReaderPageContent(page)
+  private func restoreScans() async throws {
+    guard !restored, let cache, document?.allowsCopying == true else { return }
+    do {
+      let saved = try await cache.read()
+      try Task.checkCancellation()
+      scans.merge(saved) { current, _ in current }
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {}
+    restored = true
+  }
+
+  private func cached(_ index: Int, rotation: Int) async -> ScannedPage? {
+    if scans[index] == nil, let cache, let saved = try? await cache.read(at: index),
+      !Task.isCancelled, scans[index] == nil {
+      remember(saved, at: index)
+    }
+    guard let existing = scans[index], existing.rotation == rotation else { return nil }
+    return existing
+  }
+
+  private func remember(_ scan: ScannedPage, at index: Int) {
+    if scans.count >= 2_048, let first = scans.keys.min() { scans.removeValue(forKey: first) }
+    scans[index] = scan
+  }
+
+  func recognize(_ index: Int) async throws -> ScannedPage {
+    guard let document, document.allowsCopying, (0..<document.pageCount).contains(index),
+      let page = document.page(at: index) else { throw ClientError.invalidResponse }
+    if let scan = await cached(index, rotation: page.rotation) { return scan }
+    try Task.checkCancellation()
+    if let pending = recognizing[index] { return try await pending.value }
+    guard let image = ScannedPage.image(of: page) else { throw ClientError.invalidResponse }
+    let task = Task { [rotation = page.rotation] in
+      try await ScannedPage.recognize(image, rotation: rotation)
+    }
+    recognizing[index] = task
+    defer { recognizing.removeValue(forKey: index) }
+    let pageText = try await task.value
+    try Task.checkCancellation()
+    remember(pageText, at: index)
+    try? await cache?.write(pageText, at: index)
+    return pageText
+  }
+
+  func setReaderPreference(_ preferred: Bool, for index: Int) async {
+    guard var scan = scans[index], scan.readerPreferred != preferred,
+      !scan.paragraphs.isEmpty else { return }
+    scan.readerPreferred = preferred
+    scans[index] = scan
+    try? await cache?.write(scan, at: index)
+  }
+
+  func display(at index: Int) async -> ReaderLeaf.Display {
+    guard !Task.isCancelled, let page = document?.page(at: index) else { return .printed }
+    if let content = ReaderPageContent(page) { return .text(content) }
+    if let scan = await cached(index, rotation: page.rotation),
+      scan.readerPreferred, !scan.paragraphs.isEmpty { return .recognized(scan.content) }
+    return .printed
   }
 
   func thumbnail(_ page: Int) -> CGImage? {
@@ -137,15 +207,27 @@ actor PDFPageIndex {
     return preview.cgImage
   }
 
-  func matches(_ text: String) async throws -> [Int] {
-    guard let document, !document.isLocked else { throw ClientError.invalidResponse }
-    var matches: [Int] = []
+  func matches(_ text: String) async throws -> BookSearchResults {
+    guard let document, !document.isLocked, document.allowsCopying else { throw ClientError.invalidResponse }
+    try await restoreScans()
+    var matches = BookSearchResults()
     for page in 0..<document.pageCount {
       try Task.checkCancellation()
-      let contains = autoreleasepool {
-        document.page(at: page)?.string?.localizedStandardContains(text) ?? false
+      autoreleasepool {
+        guard let source = document.page(at: page) else { return }
+        let original = source.string ?? ""
+        if original.localizedStandardContains(text) {
+          matches.pages.append(page)
+        } else if let scan = scans[page], scan.rotation == source.rotation {
+          let recognized = scan.text
+          if recognized.localizedStandardContains(text) {
+            matches.pages.append(page)
+            matches.excerpts[page] = recognized
+          }
+        } else if matches.candidates.count < 12 && !PDFReadingText.canRead(original) {
+          matches.candidates.append(page)
+        }
       }
-      if contains { matches.append(page) }
       if page.isMultiple(of: 16) { await Task.yield() }
     }
     return matches

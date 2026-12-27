@@ -38,7 +38,7 @@ struct MediaHome: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.top, AppSpacing.detail)
     }
-    .scrollEdgeEffectStyle(.soft, for: .vertical)
+    .pageScrollEdges()
     .task { if space.section != .books { await space.loadPlaces(access) } }
     .refreshable {
       await space.open(refresh: true)

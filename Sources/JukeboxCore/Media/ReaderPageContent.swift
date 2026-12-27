@@ -1,4 +1,17 @@
 import CoreGraphics
+import Foundation
+
+struct ReaderReference: Identifiable, Sendable {
+  enum Target: Sendable {
+    case page(Int), note(String)
+  }
+  let block: Int
+  let range: NSRange
+  let label: String
+  let target: Target
+  var body: String? { if case .note(let text) = target { text } else { nil } }
+  var id: String { "\(block)-\(range.location)" }
+}
 
 struct ReadingBlock: Equatable, Sendable {
   enum Kind: Equatable, Sendable {
@@ -17,4 +30,5 @@ struct ReaderPageContent: Sendable {
 
   let blocks: [ReadingBlock]
   let illustrations: [Int: CGImage]
+  var references: [ReaderReference] = []
 }

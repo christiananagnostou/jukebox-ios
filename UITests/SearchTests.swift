@@ -25,9 +25,13 @@ extension JukeboxUITests {
     _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
   ) {
     let switchKey = app.buttons["Next keyboard"].firstMatch
-    XCTAssertTrue(
-      app.keyboards.firstMatch.waitForNonExistence(timeout: 3)
-        && (!switchKey.exists || switchKey.waitForNonExistence(timeout: 3)),
+    let keyboard = app.keyboards.firstMatch
+    let dismissed = NSPredicate { _, _ in
+      MainActor.assumeIsolated { !keyboard.exists && !switchKey.exists }
+    }
+    if dismissed.evaluate(with: nil) { return }
+    let gone = XCTNSPredicateExpectation(predicate: dismissed, object: nil)
+    XCTAssertTrue(XCTWaiter.wait(for: [gone], timeout: 6) == .completed,
       "Search keyboard remained visible", file: file, line: line)
   }
   @MainActor func tapVisibleSearchGap(

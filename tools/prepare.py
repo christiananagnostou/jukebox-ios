@@ -90,8 +90,13 @@ def books(folder):
             <manifest><item id="nav" properties="nav" href="nav.xhtml" media-type="application/xhtml+xml"/>
             <item id="meadow" href="../Images/meadow.png" media-type="image/png"/>
             <item id="gate" href="gate.xhtml" media-type="application/xhtml+xml"/>
+            <item id="notes" href="notes.xhtml" media-type="application/xhtml+xml"/>
             <item id="field" href="field.xhtml" media-type="application/xhtml+xml"/></manifest>
-            <spine><itemref idref="field"/><itemref idref="gate"/></spine></package>""",
+            <spine><itemref idref="field"/><itemref idref="gate"/>
+            <itemref idref="notes" linear="no"/></spine></package>""",
+        'Text/notes.xhtml': """<html xmlns="http://www.w3.org/1999/xhtml"><body>
+            <aside id="beetle"><p>Ground beetles shelter beneath leaves in the meadow.</p></aside>
+            </body></html>""",
         'Text/nav.xhtml': """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
             <head><title>Contents</title></head><body><nav epub:type="toc"><ol>
             <li><a href="field.xhtml">The lower meadow</a></li><li><a href="gate.xhtml">At the gate</a></li>
@@ -116,7 +121,8 @@ def books(folder):
             'When we came back the field was in shade. The girl lifted the drawing very carefully '
             'by one corner. On the reverse, the damp grass had made another drawing all its own.'),
         'Text/gate.xhtml': chapter(
-            'At the gate', 'When I walked back through the gate, a small black beetle '
+            'At the gate', '<a href="notes.xhtml#beetle">Field note 1</a>',
+            'When I walked back through the gate, a small black beetle '
             'sat on my sleeve, looking for the way home.',
             illustration='<figure><img src="../Images/meadow.png" alt="Pale sun above a green meadow"/>'
                          '<figcaption>The lower meadow, seen from the gate.</figcaption></figure>'),

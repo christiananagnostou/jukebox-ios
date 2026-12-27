@@ -14,6 +14,42 @@ import XCTest
     CatalogSnapshotAccess(storage: storage, account: account, lease: await storage.lease(account: account))
   }
 
+  func testScansStayLocalToRevisionAccountAndLibraryAndExpireWithTheLease() async throws {
+    let directory = temporaryFixtureURL()
+    let store = try LibraryStorage(directory: directory)
+    let owner = await access(store)
+    var item = book()
+    XCTAssertNil(ScanCache(item, access: owner))
+    item.revision = "A"
+    let cache = try XCTUnwrap(ScanCache(item, access: owner))
+    let page = ScannedPage(rotation: 90, paragraphs: ["The lighthouse.", "A new paragraph."], readerPreferred: true)
+    try await cache.write(page, at: 8)
+    let reopened = try LibraryStorage(directory: directory)
+    let next = await access(reopened)
+    let saved = try await XCTUnwrap(ScanCache(item, access: next)).read()
+    XCTAssertEqual(saved, [8: page])
+    let single = try await XCTUnwrap(ScanCache(item, access: next)).read(at: 8)
+    XCTAssertEqual(single, page)
+    let other = await access(store, account: String(repeating: "c", count: 64))
+    let across = try await XCTUnwrap(ScanCache(item, access: other)).read()
+    XCTAssertTrue(across.isEmpty)
+    var another = item
+    another.libraryID = "another-library"
+    let shelf = try await XCTUnwrap(ScanCache(another, access: owner)).read()
+    XCTAssertTrue(shelf.isEmpty)
+    another = item
+    another.revision = "B"
+    let changed = try await XCTUnwrap(ScanCache(another, access: owner)).read()
+    XCTAssertTrue(changed.isEmpty)
+    try await store.retire(account: owner.account, erase: true)
+    do {
+      try await cache.write(page, at: 5)
+      XCTFail("A retired lease wrote a scan")
+    } catch is CancellationError {}
+    let cleared = try await XCTUnwrap(ScanCache(item, access: next)).read()
+    XCTAssertTrue(cleared.isEmpty)
+  }
+
   func testGuideKeepsValidUniqueDestinationsAndRevalidatesMarks() {
     var guide = BookGuide()
     guide.update(count: 10, chapters: [
@@ -34,6 +70,23 @@ import XCTest
     XCTAssertEqual(guide.chapters.map(\.page), [0])
     guide.update(count: -1, chapters: [])
     XCTAssertEqual(guide, BookGuide())
+  }
+
+  func testInsertedIllustrationsMoveBookmarksAndProgressExactlyOnce() async throws {
+    var guide = BookGuide()
+    guide.update(count: 3, chapters: [])
+    guide.toggle(0)
+    guide.toggle(2)
+    let storage = LibraryStorage()
+    let owner = await access(storage)
+    let item = book()
+    try await storage.saveMediaPosition(1, item: item.id, library: item.libraryID, pageCount: 3, access: owner)
+    for _ in 1...2 {
+      guide.update(count: 5, chapters: [], legacyPages: [1, 3, 4])
+      XCTAssertEqual(guide.marks, [1, 4])
+      let restored = try await storage.restoreBookPage(item, pageCount: 5, legacyPages: [1, 3, 4], access: owner)
+      XCTAssertEqual(restored, 3)
+    }
   }
 
   func testGuideAndAppearanceSurviveRelaunchWithAccountAndLibraryIsolation() async throws {

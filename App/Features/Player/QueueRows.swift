@@ -6,7 +6,7 @@ private extension View {
       .accessibilityIdentifier("queue-list")
       .scrollContentBackground(.hidden)
       .scrollDismissesKeyboard(.interactively)
-      .scrollEdgeEffectStyle(.soft, for: .vertical)
+      .pageScrollEdges()
   }
 
   func queueSummary() -> some View {

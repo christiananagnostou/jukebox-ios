@@ -27,6 +27,9 @@ struct DashboardView: View {
   let openDiscovery: (DiscoveryView.Page) -> Void
   let customize: () -> Void
   @State private var confirmDiscard = false
+  #if DEBUG
+    @State private var completedPull = 0
+  #endif
   @Namespace private var recentArtwork
   @Namespace private var favoriteArtwork
   @Namespace private var discoveryArtwork
@@ -87,20 +90,21 @@ struct DashboardView: View {
       }
       .modifier(HomeScrollRestoration(positions: positions, section: nil, isCurrent: current))
       .accessibilityIdentifier("home-scroll")
-      #if DEBUG
-        .accessibilityValue(
-          feed.loaded?.refresh == feed.refresh ? "Revision \(feed.refresh)" : "Refreshing",
-          isEnabled: store.isFixture && feed.loaded != nil)
-      #endif
       .refreshable {
         guard current() else { return }
         positions.permitsColdReveal = false
         browser.loadDashboard(force: true)
         feed.reload()
+        #if DEBUG
+          let revision = feed.refresh
+        #endif
         if sections.contains(.recent) { await store.loadRecentAlbums() }
         if sections.contains(.playlists), current() {
           await browser.loadPlaylistIndex(scope: owner, refresh: true)
         }
+        #if DEBUG
+          if store.isFixture, current(), !Task.isCancelled { completedPull = revision }
+        #endif
       }
     }
     .background(AppColor.canvas)
@@ -252,6 +256,11 @@ struct DashboardView: View {
       }.accessibilityIdentifier("recently-played")
     } else if browser.recentPhase == .ready {
       EmptyRecentAlbums()
+        #if DEBUG
+          .accessibilityValue(
+            feed.loaded?.refresh == feed.refresh ? "Revision \(completedPull)" : "Refreshing",
+            isEnabled: store.isFixture && feed.loaded != nil)
+        #endif
     }
   }
 

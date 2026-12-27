@@ -177,27 +177,38 @@ extension JukeboxUITests {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     func pull(_ marker: XCUIElement, in list: XCUIElement, name: String, from origin: XCUIElement? = nil) throws {
       typealias Sample = (revision: String, frame: CGRect)
-      func settled(after previous: Sample? = nil) -> Sample {
-        var sample: Sample = ("unavailable", .zero)
+      func settled(after previous: Sample? = nil) throws -> Sample {
+        var revision = "unobserved"
+        var frame: CGRect?
+        var sample: Sample?
         let ready = NSPredicate { _, _ in
           MainActor.assumeIsolated {
-            sample.revision = (try? list.snapshot())?.value as? String ?? "unavailable"
-            guard sample.revision.hasPrefix("Revision "), sample.revision != previous?.revision else { return false }
-            sample.frame = (try? marker.snapshot())?.frame ?? .zero
-            guard !sample.frame.isEmpty else { return false }
-            guard let previous else { return true }
-            return abs(sample.frame.minY - previous.frame.minY) <= 2
+            do {
+              let status = try (origin ?? list).snapshot()
+              revision = status.value as? String ?? "missing value"
+              guard revision.hasPrefix("Revision "), revision != previous?.revision else { return false }
+              let measured = try marker.snapshot().frame
+              frame = measured
+              guard !measured.isEmpty else { return false }
+              if let previous, abs(measured.minY - previous.frame.minY) > 2 { return false }
+              sample = (revision, measured)
+              return true
+            } catch {
+              let failure = error as NSError
+              revision = "lookup failed \(failure.domain) \(failure.code)"
+              return false
+            }
           }
         }
         if !ready.evaluate(with: nil) {
           let wait = XCTNSPredicateExpectation(predicate: ready, object: nil)
           XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 6), .completed,
-            "\(name) did not settle from \(String(describing: previous)), last observed \(sample)")
+            "\(name) from \(String(describing: previous)) ended at \(revision), frame \(String(describing: frame))")
         }
-        return sample
+        return try XCTUnwrap(sample)
       }
       XCTAssertTrue((origin ?? marker).appears(within: 8), "\(name) pull origin missing")
-      let before = settled()
+      let before = try settled()
       let header = app.navigationBars.firstMatch.frame.maxY
       XCTAssertGreaterThanOrEqual(before.frame.minY, header)
       capture(name + "-before", app: app)
@@ -211,8 +222,8 @@ extension JukeboxUITests {
         CGVector(dx: anchor.midX - window.minX, dy: anchor.midY - window.minY))
       start.press(
         forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
-        withVelocity: .slow, thenHoldForDuration: 0.2)
-      let after = settled(after: before)
+        withVelocity: XCUIGestureVelocity(rawValue: 350), thenHoldForDuration: 0.2)
+      let after = try settled(after: before)
       XCTAssertEqual(after.frame.minY, before.frame.minY, accuracy: 2)
       capture(name + "-after", app: app)
     }

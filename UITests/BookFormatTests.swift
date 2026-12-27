@@ -67,6 +67,15 @@ extension JukeboxUITests {
     XCTAssertGreaterThan(simple.width, illustrated.width)
     XCTAssertLessThan(simple.height, illustrated.height)
     capture("book-epub-simple", app: app)
+    press(app.buttons["book-pages"])
+    let tile = app.buttons["book-page-2"]
+    XCTAssertTrue(tile.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    capture("epub-night-grid", app: app)
+    let sample = try screenColor(XCTUnwrap(app.screenshot().image.cgImage), screen: app.frame,
+      xOffset: tile.frame.minX + 3, y: tile.frame.midY)
+    XCTAssertGreaterThan(sample[0], sample[2], "Night paper should be warm: \(sample)")
+    XCTAssertLessThan(sample[0], 55)
+    press(app.buttons["close-book-pages"])
     text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 36, dy: 14)).tap()
     press(app.buttons["book-note-close"])
     press(app.navigationBars.buttons["Back"].firstMatch)

@@ -40,41 +40,40 @@ enum PDFZoom: Codable, Hashable, Sendable {
 }
 
 struct PageScrub: Equatable {
-  private let last: Int
+  private let last: Double
   private let width: Double
   private var anchor: Double
-  private var start: Int
-  private(set) var page: Int
-  private(set) var fine = false
+  private var start: Double
+  private var previousX: Double
+  private var position: Double
+  private(set) var precision = 0.0
+  var page: Int { Int(position.rounded()) }
 
   init(page: Int, count: Int, x: Double, width: Double) {
-    last = max(0, count - 1)
+    last = Double(max(0, count - 1))
     self.width = max(1, width)
-    let pointsPerPage = self.width / Double(max(1, last))
+    let pointsPerPage = self.width / max(1, last)
     let nearThumb = abs(x - Double(page) * pointsPerPage) <= 18
-    start = nearThumb ? page : min(last, max(0, Int((x / pointsPerPage).rounded())))
+    start = min(last, max(0, nearThumb ? Double(page) : (x / pointsPerPage).rounded()))
     anchor = x
-    self.page = start
+    previousX = x
+    position = start
   }
 
   mutating func move(x: Double, lift: Double) {
-    let precise = lift >= (fine ? 30 : 50)
-    if precise != fine {
-      fine = precise
-      start = page
+    defer { previousX = x }
+    precision = min(1, max(0, (lift - 10) / 100))
+    if precision > 0 {
+      let broad = last / width
+      let rate = broad / pow(max(1, broad * 12), precision)
+      position = min(last, max(0, position + (x - previousX) * rate))
+      start = position
       anchor = x
+      return
     }
     let delta = x - anchor
-    let rate: Double
-    if fine {
-      rate = min(1.0 / 12, Double(last) / width)
-    } else if delta > 0 {
-      rate = Double(last - start) / max(1, width - anchor)
-    } else {
-      rate = Double(start) / max(1, anchor)
-    }
-    let target = start + Int((delta * rate).rounded())
-    page = min(last, max(0, target))
+    let rate = delta > 0 ? (last - start) / max(1, width - anchor) : start / max(1, anchor)
+    position = min(last, max(0, start + delta * rate))
   }
 }
 

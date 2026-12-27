@@ -138,23 +138,25 @@ import XCTest
     XCTAssertEqual(PDFZoom.trimmedMagnification(2).scale(fit: 0.5, width: 1.5, maximum: 4), 3)
   }
 
-  func testScrubChangesSpeedWithoutMovingTheTargetAndResistsVerticalJitter() {
+  func testScrubSlowsContinuouslyAndVerticalMovementPreservesTheTarget() {
     var drag = PageScrub(page: 125, count: 1_000, x: 25, width: 200)
-    drag.move(x: 86, lift: 0)
+    drag.move(x: 86, lift: 8)
     XCTAssertEqual(drag.page, 430)
-    drag.move(x: 87, lift: 52)
-    XCTAssertTrue(drag.fine)
-    XCTAssertEqual(drag.page, 430)
-    drag.move(x: 159, lift: 40)
-    XCTAssertTrue(drag.fine)
+    var previous = Int.max
+    for lift in stride(from: 10.0, through: 110, by: 20) {
+      drag.move(x: 86, lift: lift)
+      XCTAssertEqual(drag.page, 430)
+      var sample = drag
+      sample.move(x: 158, lift: lift)
+      XCTAssertLessThan(sample.page, previous)
+      previous = sample.page
+    }
+    for x in 87...158 { drag.move(x: Double(x), lift: 150) }
     XCTAssertEqual(drag.page, 436)
-    drag.move(x: 147, lift: 31)
+    drag.move(x: 146, lift: 110)
     XCTAssertEqual(drag.page, 435)
-    drag.move(x: 146, lift: 20)
-    XCTAssertFalse(drag.fine)
+    drag.move(x: 146, lift: 0)
     XCTAssertEqual(drag.page, 435)
-    drag.move(x: 156, lift: 0)
-    XCTAssertEqual(drag.page, 539)
     drag.move(x: 200, lift: 0)
     XCTAssertEqual(drag.page, 999)
     drag.move(x: 0, lift: 0)
@@ -166,8 +168,8 @@ import XCTest
     XCTAssertEqual(drag.page, 0)
     drag.move(x: 220, lift: 0)
     XCTAssertEqual(drag.page, 999)
-    drag.move(x: 220, lift: 100)
-    drag.move(x: 208, lift: 100)
+    drag.move(x: 220, lift: 110)
+    drag.move(x: 208, lift: 110)
     XCTAssertEqual(drag.page, 998)
     drag.move(x: 208, lift: 0)
     drag.move(x: -30, lift: 0)

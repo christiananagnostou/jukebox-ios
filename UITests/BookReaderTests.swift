@@ -1,6 +1,34 @@
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testScrubAndBrowseAmberPages() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--amber-reader", "--appearance-dark")
+    defer { app.terminate() }
+    let slider = app.sliders["Page"]
+    XCTAssertTrue(slider.waitForExistence(timeout: 6))
+    let track = slider.frame
+    let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+    let end = start.withOffset(CGVector(dx: track.width * 0.46, dy: -130))
+    start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.2)
+    let position = app.staticTexts["book-position"]
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    XCTAssertLessThan(position.frame.maxY, slider.frame.minY + 1)
+    capture("amber-after-scrub", app: app)
+    tap(app.buttons["book-pages"])
+    let second = app.buttons["book-page-2"]
+    XCTAssertTrue(second.wait(for: \.isSelected, toEqual: true, timeout: 6))
+    let tile = second.frame
+    let screenshot = try XCTUnwrap(app.screenshot().image.cgImage)
+    let sample = try screenColor(screenshot, screen: app.frame, xOffset: tile.midX, y: tile.minY + tile.width * 0.3)
+    XCTAssertLessThan(sample[2], 12, "Amber thumbnails should have no blue: \(sample)")
+    capture("amber-grid", app: app)
+    tap(app.buttons["close-book-pages"])
+    tap(app.buttons["book-pdf-zoom"])
+    tap(app.buttons["Back to page 1"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+  }
+
   @MainActor func testFinePageScrubInLongBook() throws {
     continueAfterFailure = false
     let app = launchFixture("--long-book-slider", "--appearance-light")

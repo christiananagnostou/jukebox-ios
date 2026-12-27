@@ -89,14 +89,6 @@ enum BookPublication: Sendable {
     case .comic: return BookSearchResults()
     }
   }
-
-  func thumbnail(_ page: Int) async -> CGImage? {
-    switch self {
-    case .pdf(let index): await index.thumbnail(page)
-    case .comic(let book): await book.thumbnail(at: page)
-    case .epub(let book): await book.thumbnail(at: page)
-    }
-  }
 }
 
 actor PDFPageIndex {
@@ -213,16 +205,20 @@ actor PDFPageIndex {
     return rect
   }
 
-  func thumbnail(_ page: Int) -> CGImage? {
+  func thumbnail(_ page: Int, large: Bool = false, trimmed: Bool = false) -> CGImage? {
     guard !Task.isCancelled else { return nil }
-    let key = NSNumber(value: page)
+    let key = NSNumber(value: page * 4 + (large ? 2 : 0) + (trimmed ? 1 : 0))
     if let thumbnail = thumbnails.object(forKey: key) { return thumbnail.cgImage }
     guard let page = document?.page(at: page) else { return nil }
-    let preview = page.thumbnail(of: CGSize(width: 126, height: 178), for: .cropBox)
-    if let image = preview.cgImage {
-      thumbnails.setObject(preview, forKey: key, cost: image.bytesPerRow * image.height)
+    let size = large ? CGSize(width: 480, height: 640) : CGSize(width: 126, height: 178)
+    guard var image = page.thumbnail(of: size, for: .cropBox).cgImage else { return nil }
+    if trimmed {
+      let bounds = PDFMargins.content(in: image)
+      let pixels = bounds.applying(.init(scaleX: CGFloat(image.width), y: CGFloat(image.height)))
+      image = image.cropping(to: pixels.integral) ?? image
     }
-    return preview.cgImage
+    thumbnails.setObject(UIImage(cgImage: image), forKey: key, cost: image.bytesPerRow * image.height)
+    return image
   }
 
   func matches(_ text: String) async throws -> BookSearchResults {

@@ -115,6 +115,7 @@ struct BookReader: View {
   @State private var guide = BookGuide()
   @State private var history = PDFHistory()
   @State private var page = 0
+  @State private var preview: Int?
   @State private var scheduledPage: Int?
   @State private var savingMark = false
   @State private var quiet = false
@@ -183,11 +184,18 @@ struct BookReader: View {
     return PagedViewport(hidden: hidden) { margins in
       pageView(book, copy: copy, margins: margins)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay {
+          if let preview, preview != page {
+            BookPagePreview(publication: book, page: preview, guide: guide, preferences: style.value,
+              margins: margins)
+              .allowsHitTesting(false).accessibilityHidden(true)
+          }
+        }
         .clipped()
         .background(paper, ignoresSafeAreaEdges: [])
         .environment(\.colorScheme, mode)
     } footer: {
-      ReaderFooter(count: guide.pageCount, page: $page, leaf: leaf, chapters: guide.chapters,
+      ReaderFooter(count: guide.pageCount, page: $page, preview: $preview, leaf: leaf, chapters: guide.chapters,
         pages: { panel = .pages }, scrub: choose, appearance: adjustable ? { panel = .appearance } : nil) {
           if case .pdf = book, !adjustable {
             PDFZoomMenu(zoom: pdfZoom,
@@ -226,7 +234,7 @@ struct BookReader: View {
     .sheet(item: $panel) { selection in
       switch selection {
       case .pages:
-        BookPages(publication: book, guide: guide, current: page, choose: choose)
+        BookPages(publication: book, guide: guide, current: page, preferences: style.value, choose: choose)
       case .pdfColors:
         PDFColorsView(colors: colors) { updated in
           guide.pdfColors = updated == .original ? nil : updated

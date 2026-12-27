@@ -3,13 +3,14 @@ import SwiftUI
 #if DEBUG
   struct LongBookPreview: View {
     @State private var page = 125
+    @State private var preview: Int?
     @State private var history = PDFHistory()
 
     var body: some View {
       PagedViewport(hidden: false) { _ in
-        Text("Page \(page + 1)").font(.title).accessibilityIdentifier("committed-page")
+        Text("Page \((preview ?? page) + 1)").font(.title).accessibilityIdentifier("committed-page")
       } footer: {
-        ReaderFooter(count: 1_000, page: $page, leaf: nil,
+        ReaderFooter(count: 1_000, page: $page, preview: $preview, leaf: nil,
           chapters: [.init(page: 0, title: "The meadow"), .init(page: 400, title: "The sea wall")],
           pages: { page = 125 }, scrub: { target in
             if target != page { history.record(page); page = target }
@@ -22,8 +23,12 @@ import SwiftUI
     }
   }
 
-  #Preview("Books — precise page selection in a thousand-page book") {
+  #Preview("Books — lift for progressive scrubbing across 1,000 pages") {
     LongBookPreview()
+  }
+
+  #Preview("Books — scrub a trimmed PDF in Amber") {
+    bookReaderPreview(singleLibrary: true, page: 0, mode: .original, colors: .amber, zoom: .trim)
   }
 
   #Preview("Books — index entries and wrapped references") {
@@ -137,6 +142,7 @@ struct ReadingSettingsLabel: View {
 struct ReaderFooter<Finish: View>: View {
   let count: Int
   @Binding var page: Int
+  @Binding var preview: Int?
   let leaf: ReaderLeaf?
   let chapters: [BookGuide.Chapter]
   let pages: () -> Void
@@ -147,6 +153,8 @@ struct ReaderFooter<Finish: View>: View {
   @Environment(\.scenePhase) private var scene
   @Environment(\.verticalSizeClass) private var height
   @Environment(\.dynamicTypeSize) private var type
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @Environment(\.accessibilityReduceTransparency) private var solid
   @GestureState private var tracking = false
   @State private var drag: PageScrub?
   private var shown: Int { drag?.page ?? page }
@@ -175,6 +183,7 @@ struct ReaderFooter<Finish: View>: View {
     Slider(value: Binding(get: { Double(shown) }, set: { scrub(Int($0.rounded())) }),
       in: 0...Double(count - 1), step: 1)
       .accessibilityLabel("Page").accessibilityValue(String(shown + 1))
+      .accessibilityHint("Slide up while dragging for finer control.")
       .frame(minHeight: AppSize.target)
       .overlay {
         GeometryReader { geometry in
@@ -185,30 +194,45 @@ struct ReaderFooter<Finish: View>: View {
       }
       .onChange(of: tracking) { if !tracking { drag = nil } }
       .onChange(of: scene) { if scene != .active { drag = nil } }
-      .selectionHaptic(trigger: drag?.fine == true)
+      .onChange(of: drag?.page) { preview = drag?.page }
+      .onDisappear { drag = nil; preview = nil }
+      .selectionHaptic(trigger: drag?.precision == 1)
   }
 
-  private func preview(_ target: PageScrub) -> some View {
-    VStack(spacing: AppSpacing.detail) {
-      Text("Page \(target.page + 1) of \(count)").font(AppType.section).monospacedDigit()
-      if !type.isAccessibilitySize, let chapter = chapters.last(where: { $0.page <= target.page }) {
-        Text(chapter.title).font(AppType.primary).lineLimit(1)
+  private var position: some View {
+    let active = drag != nil
+    let lift = (drag?.precision ?? 0) * (height == .compact ? 84 : 116)
+    return HStack(spacing: AppSpacing.detail) {
+      if active, !type.isAccessibilitySize, let chapter = chapters.last(where: { $0.page <= shown }) {
+        Text(chapter.title).truncationMode(.tail)
+        Text("·")
       }
-      Label(target.fine ? "Fine control" : "Slide up for fine control",
-        systemImage: target.fine ? "arrow.left.and.right" : "arrow.up")
-        .font(AppType.notice).foregroundStyle(.secondary)
+      Text("\(shown + 1) of \(count)").monospacedDigit()
+        .accessibilityIdentifier("book-position").layoutPriority(1)
+      if !active, leaf?.isFixed == true {
+        Text("· Printed layout").accessibilityIdentifier("book-printed-label")
+      } else if !active, leaf?.isRecognized == true {
+        Text("· Recognized text").accessibilityIdentifier("book-recognized-label")
+      }
     }
-    .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.group)
-    .background(.regularMaterial, in: .rect(cornerRadius: AppRadius.panel))
+    .font(active ? AppType.control : AppType.notice).lineLimit(1)
+    .foregroundStyle(.primary)
+    .transaction { $0.animation = nil }
+    .padding(.horizontal, AppSpacing.block).padding(.vertical, active ? AppSpacing.compact : 0)
+    .background { if active && solid { Capsule().fill(AppColor.panel) } }
+    .glassEffect(active && !solid ? .regular : .identity, in: .capsule)
     .padding(.horizontal, AppSpacing.block)
-    .fixedSize(horizontal: false, vertical: true)
-    .offset(y: target.fine ? (height == .compact ? -72 : -132) : -AppSpacing.group)
+    .offset(y: active ? -AppSpacing.block - (reduced ? 0 : lift) : 0)
+    .animation(reduced ? nil : .smooth(duration: 0.13), value: lift)
+    .animation(reduced ? nil : AppMotion.feedback, value: active)
     .allowsHitTesting(false)
-    .accessibilityIdentifier("book-scrub-preview")
   }
 
   var body: some View {
     VStack(spacing: 0) {
+      Text("0").font(AppType.notice).hidden().padding(.vertical, AppSpacing.detail)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) { position.fixedSize(horizontal: false, vertical: true) }
       HStack(spacing: AppSpacing.detail) {
         Button(action: pages) { MusicUtilityLabel(title: "Browse pages", symbol: "rectangle.grid.2x2") }
           .accessibilityIdentifier("book-pages")
@@ -229,24 +253,6 @@ struct ReaderFooter<Finish: View>: View {
       }
       .buttonStyle(MusicButtonStyle())
       .padding(.horizontal, AppSpacing.compact)
-      HStack(spacing: AppSpacing.detail) {
-        Text("\(shown + 1) of \(count)").monospacedDigit()
-          .accessibilityIdentifier("book-position").layoutPriority(1)
-        if leaf?.isFixed == true && shown == page {
-          Text("· Printed layout").accessibilityIdentifier("book-printed-label")
-        } else if leaf?.isRecognized == true && shown == page {
-          Text("· Recognized text").accessibilityIdentifier("book-recognized-label")
-        }
-      }
-      .font(AppType.notice).foregroundStyle(.secondary).lineLimit(1)
-      .padding(.bottom, AppSpacing.compact)
-    }
-    .overlay(alignment: .top) {
-      if let drag {
-        Color.clear.frame(height: 0)
-          .overlay(alignment: .bottom) { preview(drag) }
-          .allowsHitTesting(false)
-      }
     }
   }
 }

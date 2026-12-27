@@ -40,6 +40,7 @@ struct BookPages: View {
   private enum Mode: String { case pages = "Pages", chapters = "Contents", marks = "Bookmarks" }
   let publication: BookPublication
   let guide: BookGuide
+  let preferences: ReaderPreferences
   let current: Int
   let choose: (Int) -> Void
   @State private var text: String
@@ -50,10 +51,12 @@ struct BookPages: View {
   @Environment(\.dismiss) private var dismiss
   @ScaledMetric private var columnWidth = 96.0
 
-  init(publication: BookPublication, guide: BookGuide, current: Int, text: String = "",
+  init(publication: BookPublication, guide: BookGuide, current: Int,
+    preferences: ReaderPreferences = ReaderPreferences(), text: String = "",
     choose: @escaping (Int) -> Void) {
     self.publication = publication
     self.guide = guide
+    self.preferences = preferences
     self.current = current
     self.choose = choose
     _text = State(initialValue: text)
@@ -195,7 +198,8 @@ struct BookPages: View {
                 excerpt = Excerpt(page: page, body: body)
               } else { jump(page) }
             } label: {
-              PageThumbnail(publication: publication, page: page, selected: page == current)
+              PageThumbnail(publication: publication, page: page, guide: guide,
+                preferences: preferences, selected: page == current)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Page \(page + 1)")
@@ -215,8 +219,9 @@ struct BookPages: View {
 private struct PageThumbnail: View {
   let publication: BookPublication
   let page: Int
+  let guide: BookGuide
+  let preferences: ReaderPreferences
   let selected: Bool
-  @State private var image: CGImage?
 
   var body: some View {
     VStack(spacing: AppSpacing.compact) {
@@ -224,13 +229,8 @@ private struct PageThumbnail: View {
         .fill(AppColor.quiet)
         .aspectRatio(0.708, contentMode: .fit)
         .overlay {
-          if let image {
-            Image(decorative: image, scale: 1).resizable().scaledToFit()
-          } else if case .epub(let book) = publication {
-            Text(book.pages[page].text.prefix(350))
-              .font(AppType.support).multilineTextAlignment(.leading)
-              .padding(AppSpacing.compact)
-          }
+          BookPagePreview(publication: publication, page: page, guide: guide, preferences: preferences)
+            .allowsHitTesting(false).accessibilityHidden(true)
         }
         .clipShape(.rect(cornerRadius: AppRadius.artwork))
         .overlay {
@@ -242,9 +242,130 @@ private struct PageThumbnail: View {
       Text("\(page + 1)").font(AppType.control.monospacedDigit())
         .foregroundStyle(selected ? AppColor.tint : Color.secondary)
     }.contentShape(.rect)
-      .task(id: page) {
-        let value = await publication.thumbnail(page)
-        if !Task.isCancelled { image = value }
+  }
+}
+
+struct BookPagePreview: View {
+  let publication: BookPublication
+  let page: Int
+  let guide: BookGuide
+  let preferences: ReaderPreferences
+  var margins: EdgeInsets?
+  @Environment(\.colorScheme) private var scheme
+  @State private var snapshot: Snapshot?
+  @State private var requested: Int?
+  @State private var rendering = false
+
+  private enum Snapshot {
+    case image(CGImage, PDFColors?)
+    case text(ReaderLeaf, String?)
+  }
+
+  private var epub: EPUBSettings? {
+    if case .epub = publication { guide.epub } else { nil }
+  }
+
+  private var type: ReaderPreferences { epub?.type ?? preferences }
+  private var paper: Color { epub?.paper ?? type.theme.paper }
+
+  var body: some View {
+    Group {
+      switch snapshot {
+      case .image(let pixels, let colors):
+        let image = Image(decorative: pixels, scale: 1).resizable().scaledToFit()
+        if let colors {
+          image.modifier(PDFPageColors(colors: colors)).padding(margins ?? EdgeInsets())
+        } else {
+          image.padding(margins ?? EdgeInsets())
+        }
+      case .text(let leaf, let title):
+        if let content = leaf.content {
+          ReadingPage(title: title, content: content, preferences: type,
+            interaction: leaf.interaction, toggleControls: {}, epub: epub)
+            .id(leaf.id).pageMargins(margins ?? EdgeInsets())
+        }
+      case nil: Color.clear
       }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background {
+      if snapshot != nil {
+        if case .image(_, let colors) = snapshot {
+          colors?.background ?? AppColor.canvas
+        } else { paper }
+      }
+    }
+    .onChange(of: page, initial: true) {
+      requested = page
+      rendering = true
+    }
+    .onDisappear {
+      snapshot = nil
+      rendering = false
+    }
+    .task(id: rendering) { [rendering] in
+      guard rendering else { return }
+      while let target = requested, !Task.isCancelled {
+        requested = nil
+        let result = await load(target)
+        guard !Task.isCancelled else { return }
+        snapshot = result
+        if margins != nil {
+          do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
+        }
+      }
+      self.rendering = false
+    }
+  }
+
+  private func load(_ page: Int) async -> Snapshot? {
+    let large = margins != nil
+    switch publication {
+    case .pdf(let index) where preferences.mode == .original:
+      let raw = await index.thumbnail(page, large: large, trimmed: guide.pdfZoom?.trimmed == true)
+      return raw.map { .image($0, guide.pdfColors ?? .original) }
+    case .comic(let comic):
+      return await comic.thumbnail(at: page).map { .image($0, nil) }
+    case .pdf, .epub:
+      let leaf = ReaderLeaf(page)
+      await leaf.prepare(in: publication, simple: epub?.layout == .simple)
+      guard !Task.isCancelled else { return nil }
+      if let content = leaf.content {
+        let title: String? = if case .epub = publication {
+          guide.chapters.first { $0.page == page }?.title
+        } else { nil }
+        if large { return .text(leaf, title) }
+        return textThumbnail(content, title: title).map { .image($0, nil) }
+      }
+      if case .pdf(let index) = publication, let image = await index.thumbnail(page, large: large) {
+        return .image(image, .original)
+      }
+      return nil
+    }
+  }
+
+  private func textThumbnail(_ content: ReaderPageContent, title: String?) -> CGImage? {
+    let size = CGSize(width: 360, height: 508)
+    let inset = epub?.inset ?? AppSpacing.section
+    let width = size.width - 2 * inset
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let mode = epub?.scheme(scheme) ?? type.theme.scheme(following: scheme)
+    let traits = UITraitCollection(userInterfaceStyle: mode == .dark ? .dark : .light)
+    return UIGraphicsImageRenderer(size: size, format: format).image { context in
+      traits.performAsCurrent {
+        UIColor(paper).setFill()
+        context.fill(CGRect(origin: .zero, size: size))
+        var area = CGRect(x: inset, y: AppSpacing.section, width: width, height: size.height)
+        if let title {
+          (title as NSString).draw(in: CGRect(origin: area.origin, size: CGSize(width: width, height: 32)),
+            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 22),
+              .foregroundColor: UIColor(epub?.ink ?? type.theme.ink)])
+          area.origin.y += 48
+        }
+        ReaderTypography(preferences: type, base: 17, epub: epub).format(content, width: width)
+          .draw(with: area, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+      }
+    }.cgImage
   }
 }

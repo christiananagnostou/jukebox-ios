@@ -532,6 +532,16 @@ extension JukeboxUITests {
     let page = app.sliders["Page"]
     XCTAssertTrue(page.waitForExistence(timeout: 5), "Page scrubber missing from the PDF")
     XCTAssertTrue(page.isHittable)
+    let last = page.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+    let middle = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    last.press(forDuration: 0.7, thenDragTo: middle)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
+    app.buttons["book-info"].tap()
+    let finish = app.buttons["book-mark-finished"]
+    XCTAssertTrue(finish.waitForExistence(timeout: 5))
+    XCTAssertFalse(finish.isSelected, "Previewing the last page must not finish a book")
+    app.buttons["close-book-information"].tap()
+    XCTAssertTrue(page.wait(for: \.isHittable, toEqual: true, timeout: 5))
     page.adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
     XCTAssertFalse(app.buttons["mini-toggle"].exists)

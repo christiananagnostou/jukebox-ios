@@ -1,5 +1,35 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Books — scanned search result in dark mode") {
+    NavigationStack {
+      BookSearchExcerpt(title: "Recognized text", page: 0, text: "The first light over the meadow.") {}
+    }
+    .tint(AppColor.tint).preferredColorScheme(.dark)
+  }
+#endif
+
+private struct BookSearchExcerpt: View {
+  let title: String
+  let page: Int
+  let text: String
+  let jump: () -> Void
+
+  var body: some View {
+    ScrollView {
+      Text(text).textSelection(.enabled).font(.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .pagePadding().padding(.vertical, AppSpacing.block)
+    }
+    .navigationTitle(title)
+    .navigationBarTitleDisplayMode(.inline)
+    .safeAreaInset(edge: .bottom) {
+      MediaStartButton(title: "Open page \(page + 1)", reading: true, identifier: "book-open-match", action: jump)
+        .pagePadding().padding(.vertical, AppSpacing.compact)
+    }
+  }
+}
+
 struct BookPages: View {
   private enum Result {
     case all, searching
@@ -109,17 +139,7 @@ struct BookPages: View {
       .navigationTitle("Pages")
       .navigationBarTitleDisplayMode(.inline)
       .navigationDestination(item: $excerpt) { match in
-        ScrollView {
-          Text(match.body).textSelection(.enabled).font(.body)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .pagePadding().padding(.vertical, AppSpacing.block)
-        }
-        .navigationTitle(excerptTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-          Button("Open page \(match.page + 1)") { jump(match.page) }
-            .buttonStyle(.borderedProminent).padding(.vertical, AppSpacing.compact)
-        }
+        BookSearchExcerpt(title: excerptTitle, page: match.page, text: match.body) { jump(match.page) }
       }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {

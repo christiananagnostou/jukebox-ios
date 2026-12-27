@@ -24,7 +24,17 @@ extension JukeboxUITests {
     let result = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'distant'")).firstMatch
     XCTAssertTrue(result.waitForExistence(timeout: 4))
     capture("reader-search-scan", app: app)
-    tapControl(app.buttons["Open page 1"])
+    let open = app.buttons["book-open-match"]
+    XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertEqual(open.label, "Open page 1")
+    let image = try XCTUnwrap(open.screenshot().image.cgImage)
+    let bounds = CGRect(origin: .zero, size: open.frame.size)
+    let pixels = try stride(from: bounds.midX - 50, to: bounds.midX + 50, by: 1).map {
+      try screenColor(image, screen: bounds, xOffset: $0, y: bounds.midY)
+    }
+    XCTAssertTrue(pixels.contains { $0.allSatisfy { $0 < 120 } }, "Expected dark text")
+    XCTAssertTrue(pixels.contains { $0.allSatisfy { $0 > 190 } }, "Expected light fill")
+    open.tap()
     XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "1 of 3", timeout: 5))
     tapControl(app.buttons["book-pages"])
     field.tap()

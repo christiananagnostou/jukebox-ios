@@ -18,6 +18,11 @@ FOCUSED = {
     "launch": ("App/Features/Dashboard/", "UITests/HomeTests.swift"),
 }
 
+SETTINGS_HELPER_USERS = {
+    "testRootHeaderNativeEdgesAndMenus", "testSearchDarkLargeFocusAndOrigin",
+    "testPlayerAppearancePersistsAndSwitchesDuringLyrics",
+}
+
 
 def changes(head):
     if not head:
@@ -49,6 +54,8 @@ def focused_checks(suite, paths):
         if source.is_symlink() or not source.is_file():
             return list(CI_SUITES)
         declared.update(fixture_cases(source))
+        if path == Path("UITests/AccountTests.swift"):
+            declared.update(SETTINGS_HELPER_USERS)
     if not declared:
         return [suite]
     selected = set(selected_tests([suite]))

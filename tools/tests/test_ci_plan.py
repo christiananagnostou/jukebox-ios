@@ -5,9 +5,22 @@ import unittest
 from unittest.mock import patch
 
 from tools.ci_plan import ROOT, jobs, local_changes
+from tools.ui_test import CI_SUITES, selected_tests
 
 
 class PlanTests(unittest.TestCase):
+    def test_preview_reads_only_changed_test_files_and_matches_runnable_selections(self):
+        for path in ("App/JukeboxApp.swift", "UITests/AccountTests.swift", "UITests/HomeTests.swift",
+                     "App/Features/Player/Player.swift", "UITests/MediaTests.swift"):
+            with self.subTest(path=path), patch("tools.ui_test.simulator_cases", side_effect=AssertionError):
+                planned = jobs([path])
+            self.assertTrue(planned)
+            for check in planned:
+                names, count = check.rsplit(" (", 1)
+                self.assertEqual(count, f"{len(selected_tests(names.split()))} UI tests)")
+        self.assertEqual(jobs(["App/JukeboxApp.swift"]),
+                         [f"{name} ({len(cases)} UI tests)" for name, cases in CI_SUITES.items()])
+
     def test_workflow_triggers_and_counts(self):
         self.assertEqual(jobs(["Package.docs/x"]), [])
         self.assertEqual(len(jobs(["Package.resolved"])), 1)

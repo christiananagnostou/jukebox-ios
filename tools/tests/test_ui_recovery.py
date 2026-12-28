@@ -38,6 +38,25 @@ class RecoveryTests(unittest.TestCase):
                     self.assertEqual(ui.retry_selection(selected, [failed, self.case(self.stable),
                                                                     self.case("control")], self.summary), [case])
 
+    def test_retired_failures_remain_required_and_no_longer_trigger_retries(self):
+        for case, error in (("testAlbumArtworkReturnsToShelfGridAndList", "failed - Back did not restore the previous view"),
+                            ("testDashboardLoadingCardGeometry", "XCTAssertTrue failed - Held dashboard did not load")):
+            self.assertIn(case, ui.selected_tests(ui.CI_SUITES))
+            records = [dict(self.case(case), result="Failed"), *self.first[1:]]
+            summary = dict(self.summary, testFailures=[self.issue(case, error)])
+            with self.assertRaisesRegex(RuntimeError, case):
+                ui.retry_selection([case, *self.selection[1:]], records, summary)
+
+    def test_result_mismatch_identifies_missing_and_extra_even_when_counts_match(self):
+        for extra in ("unexpected", self.stable):
+            records = [self.case(self.failed), self.case(self.stable), self.case(extra)]
+            for check in (ui.verify, lambda rows, tests: ui.retry_selection(tests, rows, self.summary)):
+                with self.assertRaisesRegex(RuntimeError, f"Missing .*{self.guard}.*Unexpected or duplicate .*{extra}"):
+                    check(records, self.selection)
+        for names in ([], [self.stable, self.stable]):
+            with self.assertRaisesRegex(RuntimeError, "Empty or duplicate"):
+                ui.verify([self.case(name) for name in names], names)
+
     def test_snapshot_stall_is_scoped_to_the_case_and_cannot_hide_another_failure(self):
         timeline = "testTimelineReturnsToTheSameScrolledAlbumList"
         selected = [timeline, self.stable, self.guard]
@@ -64,6 +83,7 @@ class RecoveryTests(unittest.TestCase):
                 ui.retry_selection(self.selection, records, self.summary)
         for key, value in (("result", "Passed"), ("totalTestCount", 4), ("passedTests", 3),
                            ("failedTests", 2), ("skippedTests", 1), ("expectedFailures", 1),
+                           ("failedTests", True), ("skippedTests", None), ("expectedFailures", False),
                            ("testFailures", [])):
             with self.assertRaises(RuntimeError):
                 ui.retry_selection(self.selection, self.first, dict(self.summary, **{key: value}))

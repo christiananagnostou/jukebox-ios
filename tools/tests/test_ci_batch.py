@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 from tools.ci_batch import combine, git, main, matrix
 from tools.local_batch import main as local_batch
@@ -99,12 +100,12 @@ class BatchTests(unittest.TestCase):
             tree = log.getvalue().split()[-1]
             with patch("tools.local_batch.run") as verify:
                 local_batch([*heads, "--checkout", str(directory), "--run", "--expect-tree", tree,
-                             "--core", "Book", "Book", "--ui", "launch", "media", "launch",
+                             "--core", "Book", "Book", "--ui", "launch", "--core", "Album", "--ui", "media", "media",
                              "--simulator", simulator])
                 verify.assert_called_once()
                 self.assertEqual(verify.call_args.kwargs, {"cwd": directory, "check": True})
                 self.assertEqual(verify.call_args.args[0][1:], [
-                    "-B", "-m", "tools.verify", "--ready", "--core", "Book", "--ui", "launch",
+                    "-B", "-m", "tools.verify", "--ready", "--core", "Book", "Album", "--ui", "launch",
                     "media", "--simulator", simulator,
                 ])
         self.assertEqual(git("-C", str(directory), "rev-parse", "HEAD^{tree}"), tree)
@@ -113,10 +114,19 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             combine(self.base, heads)
 
+    def test_filters_cannot_become_options_in_the_next_command(self):
+        for check in ("--core=--help", "--ui=--help", "--core=", "--ui="):
+            with self.subTest(check=check), patch("tools.local_batch.commit") as commit, patch("sys.stderr"), \
+                    self.assertRaises(SystemExit):
+                local_batch([self.one, self.two, "--checkout", "candidate", "--run", "--simulator", str(uuid4()),
+                             "--ui", "launch", "--core", "Book", check])
+            commit.assert_not_called()
+
     def test_local_batch_refuses_dangerous_or_stale_inputs_before_checkout(self):
         git("update-ref", "refs/remotes/origin/main", self.base)
         old = git("worktree", "list")
         for options in (["--checkout", "."], ["--run"], ["--ui", "launch"],
+                        ["--checkout", "other", "--run", "--core", "--core", "Book"],
                         ["--checkout", "other", "--run", "--ui", "launch"],
                         ["--checkout", "other", "--expect-tree", "wrong"]):
             with patch("sys.stderr", io.StringIO()), redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):

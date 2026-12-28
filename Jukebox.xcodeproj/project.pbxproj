@@ -350,6 +350,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.jukebox.iosUITests;
 				PRODUCT_NAME = JukeboxUITests;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(JUKEBOX_UI_CONDITIONS)";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Jukebox;

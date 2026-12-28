@@ -41,6 +41,8 @@ python3 -B -m tools.verify --ready --core BookGuideTests MediaCatalogTests \
   --simulator "$SIMULATOR_UDID"
 ```
 
+Repeated `--ui` and `--core` groups combine in request order. Use one simulator for the whole batch. Ready checks follow GitHub's timing by skipping optional screenshot attachments. When you need images, use [the local capture workflow](tools/local-validation.md#before-publishing).
+
 For independent branches, the batch owner first plans the integration. Supply two or more trusted branch tips in merge order. Ten or more are supported. For stacked commits on one branch, supply just its tip. Only committed changes enter the batch.
 
 ```sh

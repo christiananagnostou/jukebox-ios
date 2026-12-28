@@ -10,9 +10,9 @@ extension JukeboxUITests {
     tap(app.buttons["Next page"])
     let bookmark = app.buttons["book-bookmark"]
     tap(bookmark)
-    XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Remove bookmark", timeout: 4))
     tap(app.buttons["Previous page"])
-    XCTAssertFalse(bookmark.isSelected)
+    XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Bookmark page", timeout: 4))
     let track = slider.frame
     let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
     let end = start.withOffset(CGVector(dx: track.width * 0.46, dy: -55))
@@ -36,8 +36,9 @@ extension JukeboxUITests {
     tap(app.buttons["Back to page 1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
     tap(app.buttons["Next page"])
-    XCTAssertTrue(bookmark.isSelected)
+    XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Remove bookmark", timeout: 4))
     tap(bookmark)
+    XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Bookmark page", timeout: 4))
     tap(app.buttons["book-pages"])
     XCTAssertTrue(second.waitForExistence(timeout: 5))
     XCTAssertNotEqual(second.value as? String, "Bookmarked")

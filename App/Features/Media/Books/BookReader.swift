@@ -231,19 +231,19 @@ struct BookReader: View {
     .sheet(item: $panel) { selection in
       switch selection {
       case .pages:
-        BookPages(publication: book, guide: guide, current: page, preferences: style.value, choose: choose)
+        BookPages(publication: book, guide: guide, current: page, preferences: style.value,
+          bookmarksAvailable: bookmarksAvailable,
+          previous: isPDF(book) && !adjustable ? history.previous(from: page) : nil,
+          goBack: {
+            if let previous = history.back(from: page) { page = previous }
+          }, choose: choose)
       case .information:
         BookInformation(item: item, pages: guide.pageCount,
           attributes: copy.original?.documentAttributes ?? [:], file: copy.url, space: space,
           originalOnly: printed)
       case .appearance:
         NavigationStack {
-          ReaderOptions(style: style, format: isPDF(book) ? .pdf : .epub,
-            previous: isPDF(book) && !adjustable ? history.previous(from: page) : nil,
-            goBack: {
-              if let previous = history.back(from: page) { page = previous }
-              panel = nil
-            })
+          ReaderOptions(style: style, format: isPDF(book) ? .pdf : .epub)
             .navigationTitle("Reading settings").navigationBarTitleDisplayMode(.inline)
             .toolbar {
               ToolbarItem(placement: .confirmationAction) {

@@ -141,8 +141,6 @@ struct ReaderOptions: View {
   enum Format: Equatable { case pdf, epub, all }
   @Bindable var style: ReaderStyle
   var format = Format.all
-  var previous: Int?
-  var goBack: (() -> Void)?
   var initialAdvancedAppearance = false
   @State private var showColors = false
   @State private var advancedAppearance = false
@@ -159,9 +157,6 @@ struct ReaderOptions: View {
           ReaderModePicker(mode: $style.value.mode)
           if format == .all || fixed {
             PDFZoomChoices(zoom: $style.value.zoom)
-          }
-          if let previous, let goBack {
-            Button("Back to page \(previous + 1)", systemImage: "arrow.uturn.backward", action: goBack)
           }
         }
         if format != .pdf {

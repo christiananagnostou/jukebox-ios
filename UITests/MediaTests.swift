@@ -572,7 +572,9 @@ extension JukeboxUITests {
     XCTAssertTrue(second.waitForExistence(timeout: 4))
     XCTAssertTrue(app.buttons["book-page-3"].isSelected)
     capture("book-overview", app: app)
+    tapControl(app.buttons["book-pages-Search"])
     let field = app.searchFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
     field.typeText("water")
     XCTAssertTrue(app.buttons["book-page-1"].waitForNonExistence(timeout: 5))

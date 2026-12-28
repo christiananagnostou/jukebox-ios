@@ -23,8 +23,6 @@ extension JukeboxUITests {
     let sample = try screenColor(screenshot, screen: app.frame, xOffset: tile.midX, y: tile.minY + tile.width * 0.3)
     XCTAssertLessThan(sample[2], 12, "Amber thumbnails should have no blue: \(sample)")
     capture("amber-grid", app: app)
-    tap(app.buttons["close-book-pages"])
-    tap(app.buttons["book-appearance"])
     tap(app.buttons["Back to page 1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
   }
@@ -95,7 +93,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Go to Page…"].exists)
     XCTAssertFalse(app.buttons["Zoom In"].exists)
     XCTAssertFalse(app.buttons["200% of page"].exists)
-    XCTAssertTrue(app.buttons["Back to page 1"].exists)
+    XCTAssertFalse(app.buttons["Back to page 1"].exists)
     tap(app.buttons["Trim Margins"])
     tap(app.buttons["reader-style-done"])
     XCTAssertTrue(hasValue("Trim Margins", in: zoom))
@@ -131,7 +129,7 @@ extension JukeboxUITests {
     tap(app.buttons["reader-style-done"])
     capture("pdf-night", app: app)
     let night = try XCTUnwrap(app.screenshot().image.cgImage)
-    tap(zoom)
+    tap(app.buttons["book-pages"])
     tap(app.buttons["Back to page 1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 4))
     tap(app.navigationBars.buttons["Back"].firstMatch)
@@ -234,7 +232,7 @@ extension JukeboxUITests {
     }
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
     for number in [2, 1] {
-      tap(zoom)
+      tap(app.buttons["book-pages"])
       tap(app.buttons["Back to page \(number)"])
       XCTAssertTrue(position.wait(for: \.label, toEqual: "\(number) of 3", timeout: 5))
     }
@@ -243,7 +241,7 @@ extension JukeboxUITests {
     tap(app.buttons["reader-style-done"])
     app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
-    tap(zoom)
+    tap(app.buttons["book-pages"])
     tap(app.buttons["Back to page 1"])
     tap(app.buttons["Next page"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
@@ -252,7 +250,7 @@ extension JukeboxUITests {
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
     }
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
-    tap(zoom)
+    tap(app.buttons["book-pages"])
     tap(app.buttons["Back to page 2"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
   }
@@ -351,6 +349,59 @@ extension JukeboxUITests {
     capture("pdf-pinch-next", app: app)
   }
 
+  @MainActor func testBookNavigationUsesSameDestinationsAcrossFormats() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    app.tabBars.buttons["Library"].tap()
+
+    let navigation = app.buttons["book-pages"]
+    let position = app.staticTexts["book-position"]
+    let close = app.buttons["close-book-pages"]
+    func open(_ id: String) {
+      let book = app.buttons["media-item-" + id].firstMatch
+      revealInBrowse(book, app: app)
+      tap(book)
+      tap(app.buttons["book-read"])
+      tap(navigation)
+      XCTAssertTrue(app.navigationBars["Book navigation"].waitForExistence(timeout: 5))
+      for title in ["Pages", "Contents", "Search", "Bookmarks"] {
+        XCTAssertTrue(app.buttons["book-pages-" + title].exists, title)
+      }
+    }
+
+    open("coast")
+    XCTAssertTrue(app.buttons["book-page-1"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(app.buttons["book-pages-Bookmarks"])
+    XCTAssertTrue(app.staticTexts["No bookmarks"].waitForExistence(timeout: 5))
+    tap(app.buttons["book-pages-Search"])
+    XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+    tap(app.buttons["book-pages-Pages"])
+    XCTAssertTrue(app.searchFields.firstMatch.waitForNonExistence(timeout: 5))
+    tap(app.buttons["book-page-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    tap(app.navigationBars.buttons["Back"].firstMatch)
+    tap(app.navigationBars.buttons["Back"].firstMatch)
+
+    open("fieldwork")
+    tap(app.buttons["book-pages-Contents"])
+    tap(app.buttons["book-jump-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    tap(app.buttons["book-bookmark"])
+    XCTAssertTrue(app.buttons["book-bookmark"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(navigation)
+    tap(app.buttons["book-page-1"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 5))
+    tap(navigation)
+    tap(app.buttons["book-pages-Bookmarks"])
+    tap(app.buttons["book-jump-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    tap(navigation)
+    tap(close)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+  }
+
   @MainActor func testSearchScannedPageOnDevice() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
@@ -362,6 +413,7 @@ extension JukeboxUITests {
     tap(book)
     tap(app.buttons["book-read"])
     tap(app.buttons["book-pages"])
+    tap(app.buttons["book-pages-Search"])
     let field = app.searchFields.firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
@@ -390,6 +442,8 @@ extension JukeboxUITests {
     open.tap()
     XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "1 of 3", timeout: 5))
     tap(app.buttons["book-pages"])
+    tap(app.buttons["book-pages-Search"])
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
     field.typeText("distant")
     XCTAssertTrue(app.buttons["book-page-2"].waitForNonExistence(timeout: 5))

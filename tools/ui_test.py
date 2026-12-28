@@ -99,6 +99,7 @@ VIEWERS = (
     "testBooksHomeReservesTheReaderAndAudioRow",
     "testBooksMediaPickerTabsAndSeparateIndexes",
     "testPDFReaderFollowsPageNavigation",
+    "testBookNavigationUsesSameDestinationsAcrossFormats",
     "testReaderAppearanceBookmarksAndFinishedShelf",
     "testFinishedBooksTimelineGridAndUndoPreserveResume",
     "testReadEPUBAndComicInLibrary",

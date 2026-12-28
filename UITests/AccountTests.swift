@@ -250,7 +250,7 @@ extension JukeboxUITests {
 
   @MainActor func testAccountHapticsDefaultOnAndPersistAcrossTabs() throws {
     continueAfterFailure = false
-    let app = launchFixture("--appearance-dark")
+    let app = launchFixture(transportArgument, "--single-library", "--appearance-dark")
     let setting = app.switches["account-haptics"].firstMatch
     openSettings(in: app)
     XCTAssertTrue(setting.waitForExistence(timeout: 5))
@@ -628,6 +628,9 @@ extension JukeboxUITests {
     XCTAssertEqual(app.staticTexts["connection-server-address"].label, input)
     returnToSettings(in: app)
     app.buttons["Sign out"].tap()
+    let confirm = app.alerts["Sign out of Jukebox?"].buttons["Sign out"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    confirm.tap()
     XCTAssertTrue(address.waitForExistence(timeout: 15))
     XCTAssertFalse(accounts.exists)
     XCTAssertFalse(app.buttons[expected].exists)
@@ -715,10 +718,8 @@ extension JukeboxUITests {
     remove.tap()
     let confirmation = app.alerts["Remove this saved connection?"]
     XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-    XCTAssertTrue(
-      confirmation.staticTexts.matching(
-        NSPredicate(format: "label CONTAINS %@", "http://music.invalid/jellyfin")
-      ).firstMatch.exists)
+    capture("account-remove-confirmation", app: app)
+    assertRemovalWarning(confirmation, server: "http://music.invalid/jellyfin")
     confirmation.buttons["Cancel"].tap()
     XCTAssertTrue(remove.waitForExistence(timeout: 4))
     remove.tap()
@@ -772,6 +773,15 @@ extension JukeboxUITests {
     XCTAssertTrue(matches(visible.joined()), "Expected \(address) in \(visible)")
   }
 
+  @MainActor private func assertRemovalWarning(_ alert: XCUIElement, server: String) {
+    let message = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", server)).firstMatch
+    XCTAssertTrue(message.exists)
+    let label = message.label
+    for phrase in ["bookmarks", "reading lists", "listening history"] {
+      XCTAssertTrue(label.contains(phrase), "Missing local data warning for \(phrase)")
+    }
+  }
+
   @MainActor func testAccountMenuQuickConnectAndSignOutAppearance() throws {
     continueAfterFailure = false
     let app = savedConnectionsApp()
@@ -791,7 +801,20 @@ extension JukeboxUITests {
     XCTAssertTrue(app.textFields["quick-connect-input"].waitForExistence(timeout: 6))
     returnToSettings(in: app)
     XCTAssertTrue(signOut.waitForExistence(timeout: 4))
+    capture("account-before-sign-out", app: app)
     signOut.tap()
+    let warning = app.alerts["Sign out of Jukebox?"]
+    let presented = warning.waitForExistence(timeout: 5)
+    capture("account-sign-out-confirmation", app: app)
+    XCTAssertTrue(presented)
+    assertRemovalWarning(warning, server: "https://music.invalid/jellyfin")
+    warning.buttons["Cancel"].tap()
+    XCTAssertTrue(warning.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(approve.isHittable)
+    XCTAssertFalse(app.textFields["sign-in-server"].exists)
+    signOut.tap()
+    XCTAssertTrue(warning.waitForExistence(timeout: 5))
+    warning.buttons["Sign out"].tap()
     XCTAssertTrue(app.textFields["sign-in-server"].waitForExistence(timeout: 8))
     XCTAssertEqual(
       app.buttons.matching(NSPredicate(format: "label == %@", "Demo listener")).count, 2)

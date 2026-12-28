@@ -1,16 +1,6 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Books — return from an EPUB jump") {
-    NavigationStack { ReaderOptions(style: ReaderStyle(), format: .epub, previous: 41, goBack: {}) }
-  }
-
-  #Preview("Books — return from a PDF Reader jump") {
-    let style = ReaderStyle()
-    let _ = style.value.mode = .reader
-    NavigationStack { ReaderOptions(style: style, format: .pdf, previous: 41, goBack: {}) }
-  }
-
   #Preview("Books — shared layout switches on, dark") {
     let style = ReaderStyle()
     let _ = style.value.mode = .reader
@@ -160,8 +150,6 @@ struct ReaderOptions: View {
   enum Format: Equatable { case pdf, epub, all }
   @Bindable var style: ReaderStyle
   var format = Format.all
-  var previous: Int?
-  var goBack: (() -> Void)?
   var initialAdvancedAppearance = false
   @State private var unreadableColors: PDFColors?
   @State private var advancedAppearance = false
@@ -203,9 +191,6 @@ struct ReaderOptions: View {
           }.accessibilityIdentifier("reader-margins")
           Stepper("Text size · \(style.value.size)", value: $style.value.size, in: ReaderPreferences.sizes)
             .accessibilityIdentifier("reader-text-size")
-        }
-        if let previous, let goBack {
-          Button("Back to page \(previous + 1)", systemImage: "arrow.uturn.backward", action: goBack)
         }
       }
       Section("Page color") {

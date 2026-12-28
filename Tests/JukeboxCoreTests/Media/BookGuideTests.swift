@@ -326,6 +326,26 @@ import XCTest
     XCTAssertNil(history.previous(from: 150))
   }
 
+  func testReaderHistoryMenuRetainsVisitOrderAndPopsInterveningLocations() throws {
+    var history = ReaderHistory()
+    for page in [4, 9, 4, 12] { history.record(page) }
+    let entries = history.entries(from: 12)
+    XCTAssertEqual(entries.map(\.page), [4, 9, 4])
+    XCTAssertEqual(history.entries(from: 4).map(\.page), [12, 9])
+    XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
+    let middle = try XCTUnwrap(entries.dropFirst().first)
+    XCTAssertEqual(history.back(from: 12, to: middle), 9)
+    XCTAssertEqual(history.entries(from: 9).map(\.page), [4])
+    XCTAssertNil(history.back(from: 9, to: try XCTUnwrap(entries.first)))
+    XCTAssertEqual(history.back(from: 9), 4)
+    XCTAssertTrue(history.entries(from: 4).isEmpty)
+
+    for page in [2, 8, 2, 10] { history.record(page) }
+    let oldest = try XCTUnwrap(history.entries(from: 10).last)
+    XCTAssertEqual(history.back(from: 10, to: oldest), 2)
+    XCTAssertNil(history.previous(from: 2))
+  }
+
   func testExistingPresetsExposeTheirAdjustmentsWithoutRecoloringSavedBooks() {
     let pairs: [(PDFColors, PDFColors)] = [
       (.init(paper: 0xf6e7c7, ink: 0x37281e), .parchment),

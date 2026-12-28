@@ -226,29 +226,28 @@ struct BookReader: View {
       ToolbarItemGroup(placement: .topBarTrailing) {
         Button("Book information", systemImage: "info.circle") { panel = .information }
           .accessibilityIdentifier("book-info")
-        let marked = guide.marks.contains(preview ?? page)
-        Button(marked ? "Remove bookmark" : "Bookmark page",
-          systemImage: marked ? "bookmark.fill" : "bookmark", action: bookmark)
-          .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable || preview != nil)
-          .accessibilityAddTraits(marked ? .isSelected : [])
+        BookBookmarkRibbon(guide: guide, current: preview ?? page,
+          available: bookmarksAvailable && preview == nil, saving: savingMark, toggle: bookmark) { target in
+            guard preview == nil, bookmarksAvailable, !savingMark, guide.marks.contains(target) else { return }
+            choose(target)
+          }
       }
     }
     .sheet(item: $panel) { selection in
       switch selection {
       case .pages:
-        BookPages(publication: book, guide: guide, current: page, preferences: style.value, choose: choose)
+        BookPages(publication: book, guide: guide, current: page, preferences: style.value,
+          bookmarksAvailable: bookmarksAvailable, history: history.entries(from: page),
+          goBack: { entry in
+            if let previous = history.back(from: page, to: entry) { page = previous }
+          }, choose: choose)
       case .information:
         BookInformation(item: item, pages: guide.pageCount,
           attributes: copy.original?.documentAttributes ?? [:], file: copy.url, space: space,
           originalOnly: printed)
       case .appearance:
         NavigationStack {
-          ReaderOptions(style: style, format: isPDF(book) ? .pdf : .epub,
-            previous: history.previous(from: page),
-            goBack: {
-              if let previous = history.back(from: page) { page = previous }
-              panel = nil
-            })
+          ReaderOptions(style: style, format: isPDF(book) ? .pdf : .epub)
             .navigationTitle("Reading settings").navigationBarTitleDisplayMode(.inline)
             .toolbar {
               ToolbarItem(placement: .confirmationAction) {
@@ -305,7 +304,9 @@ struct BookReader: View {
               .pageMargins(margins)
           } else if let document = copy.original {
             if leaf.isFixed || leaf.id == page {
-              PDFPages(document: document, leaf: leaf, jump: jump)
+              PDFPages(document: document, leaf: leaf, jump: { target in
+                if page == leaf.id { jump(to: target) }
+              })
                 .modifier(PDFPageColors(colors: style.value.palette(scheme)))
                 .padding(margins)
                 .accessibilityIdentifier("book-printed-page")

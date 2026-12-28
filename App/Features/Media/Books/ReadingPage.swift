@@ -404,7 +404,7 @@ struct ReaderFooter<Finish: View>: View {
           if drag == nil { position.fixedSize(horizontal: false, vertical: true) }
         }
       HStack(spacing: AppSpacing.detail) {
-        Button(action: pages) { MusicUtilityLabel(title: "Browse pages", symbol: "rectangle.grid.2x2") }
+        Button(action: pages) { MusicUtilityLabel(title: "Book navigation", symbol: "list.bullet") }
           .accessibilityIdentifier("book-pages")
         if count > 1 {
           Button { page = max(0, page - 1) } label: {

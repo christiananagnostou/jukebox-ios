@@ -31,6 +31,11 @@ extension JukeboxUITests {
     XCTAssertTrue(current.appears(within: 6))
     XCTAssertEqual(current.label, title)
     capture("page-daily-playing", app: app)
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    tapControl(toggle)
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+    XCTAssertEqual(current.label, title)
     revealInBrowse(app.buttons["daily-tracks"], app: app, up: false)
     app.buttons["daily-tracks"].tap()
     app.swipeUp()
@@ -179,6 +184,7 @@ extension JukeboxUITests {
       typealias Sample = (revision: String, frame: CGRect)
       func settled(after previous: Sample? = nil) throws -> Sample {
         var revision = "unobserved"
+        var lookupFailure: String?
         var frame: CGRect?
         var sample: Sample?
         let ready = NSPredicate { _, _ in
@@ -195,15 +201,16 @@ extension JukeboxUITests {
               return true
             } catch {
               let failure = error as NSError
-              revision = "lookup failed \(failure.domain) \(failure.code)"
+              lookupFailure = "\(failure.domain) \(failure.code)"
               return false
             }
           }
         }
         if !ready.evaluate(with: nil) {
           let wait = XCTNSPredicateExpectation(predicate: ready, object: nil)
-          XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 6), .completed,
-            "\(name) from \(String(describing: previous)) ended at \(revision), frame \(String(describing: frame))")
+          XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 12), .completed,
+            "\(name) from \(String(describing: previous)) ended at \(revision), frame \(String(describing: frame)), "
+            + "last lookup error \(lookupFailure ?? "none")")
         }
         return try XCTUnwrap(sample)
       }

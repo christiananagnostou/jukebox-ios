@@ -699,7 +699,7 @@ extension JukeboxUITests {
     let folderBack = app.navigationBars["Coast"].buttons["BackButton"]
     let add = app.buttons["photo-add"]
     capture("photo-folder-before-viewer", app: app)
-    XCTAssertTrue(waitForToolbarButton(folderBack, in: app, timeout: 4))
+    XCTAssertTrue(waitForButton(folderBack, in: app, timeout: 4))
     let beforeY = folderBack.frame.midY
     XCTAssertTrue((toolbar.minY...toolbar.maxY).contains(beforeY))
     XCTAssertTrue(add.isHittable)

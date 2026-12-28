@@ -52,11 +52,11 @@ struct HomeListeningLabel: View {
           .monospacedDigit()
       }.frame(maxWidth: .infinity, alignment: .leading)
       if !type.isAccessibilitySize { bars.accessibilityHidden(true) }
-      Image(systemName: "chevron.forward").font(AppType.secondary.weight(.semibold))
-        .foregroundStyle(.secondary)
+      Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
+        .foregroundStyle(AppColor.supporting)
     }
     .padding(.vertical, AppSpacing.group).padding(.horizontal, AppSpacing.block)
-    .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+    .themePanel(radius: AppRadius.panel)
     .contentShape(.rect)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Listening").accessibilityValue(detail)
@@ -65,17 +65,17 @@ struct HomeListeningLabel: View {
   private var bars: some View {
     let mac = devices.first { $0.device.kind == .desktop }?.bins
     let totals = (0..<7).map { day in devices.reduce(0) { $0 + $1.bins[day] } }
-    let scale = 32.0 / CGFloat(max(1, totals.max() ?? 0))
-    return HStack(alignment: .bottom, spacing: 5) {
+    let scale = AppSize.accessory / CGFloat(max(1, totals.max() ?? 0))
+    return HStack(alignment: .bottom, spacing: AppSpacing.inset) {
       ForEach(0..<7, id: \.self) { day in
         let total = totals[day]
         let height = max(4, CGFloat(total) * scale)
         let fraction = CGFloat(mac?[day] ?? 0) / CGFloat(max(1, total))
         ZStack(alignment: .bottom) {
-          (total == 0 ? Color.secondary.opacity(0.22) : AppColor.phoneTime)
+          (total == 0 ? AppColor.inactiveTime : AppColor.phoneTime)
           AppColor.desktopTime.frame(height: height * fraction)
-        }.frame(width: 6, height: height).clipShape(.capsule)
+        }.frame(width: AppSize.summaryBar, height: height).clipShape(.capsule)
       }
-    }.frame(height: 32, alignment: .bottom)
+    }.frame(height: AppSize.accessory, alignment: .bottom)
   }
 }

@@ -1,6 +1,21 @@
 import Foundation
 
 struct ListeningHighlights: Sendable {
+  struct Sources: Equatable, Sendable {
+    private let peers: Set<String>
+
+    init(_ shared: RankingExchange?) {
+      peers = Set(shared?.devices.map(\.deviceId) ?? [])
+    }
+
+    func permits(_ peer: ListeningDevice?) -> Bool {
+      guard let peer else { return true }
+      return peers.contains(peer.id)
+    }
+
+    func retains(_ previous: Self) -> Bool { previous.peers.isSubset(of: peers) }
+  }
+
   struct Rank: Identifiable, Sendable, Equatable {
     let id: String
     var plays = 0

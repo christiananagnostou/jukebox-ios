@@ -64,6 +64,10 @@ struct ListeningLedger: Codable, Sendable {
   private var write: Task<Void, Never>?
   private var day: (range: DateInterval, key: String)?
 
+  func snapshotIsCurrent(_ revision: UInt64) -> Bool {
+    self.revision == revision && pending.isEmpty && songs.isEmpty
+  }
+
   func advance(from prior: Double, to position: Double, duration: Double? = nil,
     at now: Date, access: CatalogSnapshotAccess, item: (library: String, id: String)? = nil
   ) -> Double? {

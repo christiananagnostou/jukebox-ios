@@ -1,6 +1,11 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Home — Gruvbox with a paused album") {
+    QueuePreview(.home)
+      .environment(\.appTheme, ThemeChoice(preset: .gruvbox))
+      .preferredColorScheme(.dark)
+  }
   #Preview("Home — pull beyond paged Favorites and short playlists") {
     @Previewable @State var store = PlayerStore.preview()
     @Previewable @State var fixture = FixtureCatalog.preview(singleLibrary: true)
@@ -76,15 +81,12 @@ struct DashboardView: View {
                 Label("Your Home is empty", systemImage: "rectangle.stack")
               } actions: {
                 Button("Customize Home", action: customize)
-              }.padding(.top, 48)
+              }.padding(.top, AppSize.sheetTarget)
             }
           }
         }
       }
       .pageMargins(insets)
-      .background(alignment: .top) {
-        HomeArtworkWash(store: store, browser: browser, sections: sections).frame(height: 300)
-      }
       .modifier(HomeScrollRestoration(positions: positions, section: nil, isCurrent: current))
       .accessibilityIdentifier("home-scroll")
       #if DEBUG
@@ -102,10 +104,10 @@ struct DashboardView: View {
         }
       }
     }
-    .background(AppColor.canvas)
+    .themeCanvas()
     .onDisappear { positions.permitsColdReveal = false }
     .onChange(of: sections) { positions.permitsColdReveal = false }
-    .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle("").pageHeader()
   }
 
   private func discoverySections(current: @escaping () -> Bool) -> DiscoverySections? {

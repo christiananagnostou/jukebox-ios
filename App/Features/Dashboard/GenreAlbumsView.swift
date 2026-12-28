@@ -31,7 +31,7 @@ struct GenreAlbumsView: View {
           RetryNotice(message: "Albums couldn’t load.") { retry += 1 }
         case .ready(let page):
           if page.items.isEmpty {
-            Text("No albums on this page.").font(AppType.notice).foregroundStyle(.secondary)
+            Text("No albums on this page.").font(AppType.notice).foregroundStyle(AppColor.supporting)
           }
           LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.block) {
             ForEach(page.items) { album in
@@ -49,8 +49,10 @@ struct GenreAlbumsView: View {
         }
       }.pagePadding().padding(.vertical)
     }
+    .pageScrollEdges()
     .id(offset)
-    .navigationTitle(genre.name.genreTitle).navigationBarTitleDisplayMode(.inline)
+    .themeCanvas()
+    .navigationTitle(genre.name.genreTitle).pageHeader()
     .task(id: [offset, retry]) {
       albums = .loading
       do {

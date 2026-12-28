@@ -41,16 +41,16 @@ struct CatalogAlbumView: View {
       .browseScrollMargins(insets)
       .accessibilityIdentifier("album-scroll")
     }
-    .background(AppColor.canvas)
-    .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    .themeCanvas()
+    .navigationTitle("").pageHeader()
     .task { await content.loadWithArtistPortrait() }
     .sheet(item: $informationTrack) { track in
       MusicInformationSheet(title: "Track information", closeID: "close-track-information") {
         if current() {
           MusicHeroTitle(text: track.title)
-          Text("Original file").font(AppType.control).foregroundStyle(.secondary)
+          Text("Original file").font(AppType.control).foregroundStyle(AppColor.supporting)
           if content.trackInformationLoading {
-            LoadingText(label: "Loading track information").frame(minHeight: 80)
+            LoadingText(label: "Loading track information").frame(minHeight: AppSize.loadingRow)
           } else if let value = content.trackInformation, value.hasContent {
             MusicMetadataContent(details: nil, kind: "Audio", facts: musicTechnicalFacts(value))
           } else if let error = content.trackInformationError {
@@ -59,7 +59,7 @@ struct CatalogAlbumView: View {
             }
           } else {
             Text("Jellyfin hasn’t supplied technical details for this track.")
-              .font(AppType.notice).foregroundStyle(.secondary)
+              .font(AppType.notice).foregroundStyle(AppColor.supporting)
           }
         }
       }.task(id: track.id) { await content.loadTrackInformation(id: track.id) }
@@ -76,14 +76,14 @@ struct CatalogAlbumView: View {
         DownloadCaption(
           store: store, selection: store.playbackSelection(content.tracks, library: library),
           kind: .album, itemID: content.album.id, subtitle: content.loading ? " " : albumSummary
-        ).frame(minHeight: 20).accessibilityHidden(content.loading)
+        ).frame(minHeight: AppSize.captionLine).accessibilityHidden(content.loading)
         AlbumDetailActions(store: store, content: content)
       }
     }
   }
   @ViewBuilder private func details(current: @escaping () -> Bool) -> some View {
     if let error = content.favoriteError {
-      Text(error).font(AppType.notice).foregroundStyle(.secondary)
+      Text(error).font(AppType.notice).foregroundStyle(AppColor.supporting)
         .accessibilityIdentifier("album-favorite-error")
     }
     if !content.loading {
@@ -132,8 +132,8 @@ struct CatalogAlbumView: View {
             CatalogCover(
               store: store, item: content.artistPortrait ?? credit.item,
               origin: store.playbackOrigin(library: content.authorizedLibrary)
-            ).frame(width: 28, height: 28)
-            Text(credit.name).font(AppType.primary).foregroundStyle(.primary)
+            ).frame(width: AppSize.badge, height: AppSize.badge)
+            Text(credit.name).font(AppType.primary).foregroundStyle(AppColor.foreground)
               .multilineTextAlignment(.leading)
           }.frame(minHeight: AppSize.target).contentShape(.rect)
         }.buttonStyle(MusicButtonStyle()).accessibilityLabel(credit.name).accessibilityHint(
@@ -182,7 +182,7 @@ struct CatalogAlbumView: View {
 
 extension View {
   fileprivate func albumColumn() -> some View {
-    pagePadding().frame(maxWidth: 1000, alignment: .leading).frame(maxWidth: .infinity)
+    pagePadding().frame(maxWidth: AppSize.wideContent, alignment: .leading).frame(maxWidth: .infinity)
   }
 }
 
@@ -224,7 +224,7 @@ private struct AlbumDetailActions: View {
           store.enqueueSelection(selection, next: false)
         }
       } label: {
-        Image(systemName: "ellipsis").frame(width: AppSize.target, height: AppSize.target)
+        Image(systemName: AppSymbol.more).frame(width: AppSize.target, height: AppSize.target)
       }.disabled(selection == nil || content.loading).accessibilityLabel("Album actions")
         .accessibilityIdentifier("album-actions")
       Spacer(minLength: AppSpacing.detail)

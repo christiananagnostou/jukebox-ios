@@ -72,10 +72,10 @@ struct ReadingPage: View {
             .lineSpacing(AppSpacing.detail).padding(AppSpacing.section)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .navigationTitle("Footnote").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Footnote").pageHeader()
         .toolbar {
-          ToolbarItem(placement: .confirmationAction) {
-            MusicSheetClose(title: "Return to book", symbol: "xmark", identifier: "book-note-close")
+          PageIconItem(placement: .confirmationAction) {
+            MusicSheetClose(title: "Return to book", symbol: AppSymbol.close, identifier: "book-note-close")
           }
         }
       }
@@ -113,11 +113,11 @@ struct ReaderFooter<Finish: View>: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: AppSpacing.detail) {
-        Button(action: pages) { MusicUtilityLabel(title: "Browse pages", symbol: "rectangle.grid.2x2") }
+        Button(action: pages) { PageActionLabel(title: "Browse pages", symbol: "rectangle.grid.2x2") }
           .accessibilityIdentifier("book-pages")
         if count > 1 {
           Button { page = max(0, page - 1) } label: {
-            MusicUtilityLabel(title: "Previous page", symbol: "chevron.backward")
+            PageActionLabel(title: "Previous page", symbol: AppSymbol.back)
           }.disabled(page == 0)
           Slider(
             value: Binding(get: { Double(shown) }, set: {
@@ -133,18 +133,19 @@ struct ReaderFooter<Finish: View>: View {
           }
           .accessibilityLabel("Page").accessibilityValue(String(shown + 1))
           Button { page = min(count - 1, page + 1) } label: {
-            MusicUtilityLabel(title: "Next page", symbol: "chevron.forward")
+            PageActionLabel(title: "Next page", symbol: AppSymbol.forward)
           }.disabled(page == count - 1)
         }
         finish()
         if let appearance {
           Button(action: appearance) {
-            MusicUtilityLabel(title: "Reading appearance", symbol: "textformat")
+            PageActionLabel(title: "Reading appearance", symbol: "textformat")
           }.accessibilityIdentifier("book-appearance")
         }
       }
       .buttonStyle(MusicButtonStyle())
       .padding(.horizontal, AppSpacing.compact)
+      .controlGlass(in: .capsule)
       HStack(spacing: AppSpacing.detail) {
         Text("\(shown + 1) of \(count)").monospacedDigit()
           .accessibilityIdentifier("book-position").layoutPriority(1)

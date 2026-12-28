@@ -20,9 +20,9 @@ struct PhotoDetails: View {
           }
           Spacer()
           Button(action: hide) {
-            Label("Hide information", systemImage: "xmark")
+            Label("Hide information", systemImage: AppSymbol.close)
               .labelStyle(.iconOnly).frame(width: AppSize.target, height: AppSize.target).contentShape(.circle)
-          }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+          }.buttonStyle(.plain).controlGlass(in: .circle, interactive: true)
         }
         let info = item.photoInfo
         VStack(alignment: .leading, spacing: AppSpacing.group) {
@@ -52,9 +52,9 @@ struct PhotoDetails: View {
           }
         }
         .padding(AppSpacing.block).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary, in: .rect(cornerRadius: 20))
+        .background(.quaternary, in: .rect(cornerRadius: AppRadius.feature))
       }
-      .padding(20).padding(.bottom, 44)
+      .padding(AppSpacing.roomy).padding(.bottom, AppSize.target)
     }
     .scrollBounceBehavior(.basedOnSize)
     .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y <= -$0.contentInsets.top }

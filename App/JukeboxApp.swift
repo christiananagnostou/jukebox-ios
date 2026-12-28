@@ -477,7 +477,12 @@ import SwiftUI
 
 private struct AppPresentation: View {
   #if DEBUG
-    private static let fixtureDefaults = UserDefaults(suiteName: "dev.jukebox.ios.fixture.preferences")!
+    private static let fixtureDefaults: UserDefaults = {
+      if let raw = ProcessInfo.processInfo.environment["JUKEBOX_THEME_FIXTURE"], let id = UUID(uuidString: raw) {
+        return UserDefaults(suiteName: "dev.jukebox.ios.fixture.theme.\(id.uuidString)")!
+      }
+      return UserDefaults(suiteName: "dev.jukebox.ios.fixture.preferences")!
+    }()
   #endif
   let store: PlayerStore
   let fixture: FixtureCatalog
@@ -511,7 +516,7 @@ private struct AppPresentation: View {
       #else
         AppRoot(store: store, fixture: fixture)
       #endif
-    }.environment(\.musicTextStore, store).preferredColorScheme(fixtureColorScheme).environment(
+    }.environment(\.musicTextStore, store).jukeboxTheme(appearance: fixtureColorScheme).environment(
       \.dynamicTypeSize,
       arguments.contains("--fixture") && arguments.contains("--large-text") ? .accessibility3 : size
     )

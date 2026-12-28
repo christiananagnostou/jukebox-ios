@@ -19,7 +19,7 @@ struct MusicEmptyState: View {
 
 struct MusicTransportSymbol: View {
   let name: String
-  var size: CGFloat = 20
+  var size = AppSymbol.transportSize
   var body: some View {
     Image(systemName: name).resizable().scaledToFit().frame(width: size, height: size)
       .symbolSwap(name)
@@ -34,18 +34,19 @@ struct PlaybackActionLabel: View {
   var body: some View {
     let symbol = preparing ? "ellipsis" : playing ? "pause.fill" : "play.fill"
     HStack(spacing: AppSpacing.compact) {
-      Image(systemName: symbol).symbolSwap(symbol).frame(width: 18)
+      Image(systemName: symbol).symbolSwap(symbol).frame(width: AppSymbol.skipSize)
       ZStack {
         Text("Pause").hidden().accessibilityHidden(true)
         Text(playing ? "Pause" : "Play").textSwap(playing)
       }
-    }.font(AppType.control).padding(.horizontal, 18).frame(minHeight: AppSize.target)
+    }.font(AppType.control).padding(.horizontal, AppSpacing.block).frame(minHeight: AppSize.target)
   }
 }
 
 struct FavoriteButton: View {
   let selected: Bool
   var compact = false
+  var fillsWidth = false
   let action: () -> Void
   @State private var activation = false
 
@@ -63,7 +64,7 @@ struct FavoriteButton: View {
       } icon: {
         Image(systemName: selected ? "heart.fill" : "heart").symbolSwap(selected)
       }
-      .frame(minWidth: AppSize.target, minHeight: AppSize.target)
+      .frame(minWidth: AppSize.target, maxWidth: fillsWidth ? .infinity : nil, minHeight: AppSize.target)
       .contentShape(.rect)
     }
     .selectionHaptic(trigger: activation)
@@ -80,7 +81,7 @@ struct MusicButtonStyle: ButtonStyle {
       .contentShape(.rect)
       .overlay {
         RoundedRectangle(cornerRadius: radius)
-          .fill(Color.primary.opacity(enabled && hovering ? 0.045 : 0))
+          .fill(AppColor.foreground.opacity(enabled && hovering ? 0.045 : 0))
           .allowsHitTesting(false)
       }
       .onHover { hovering = $0 }
@@ -96,19 +97,8 @@ struct MusicFocusDismissal: ViewModifier {
   }
 }
 
-struct BrowseControlGlass: ViewModifier {
-  @Environment(\.accessibilityReduceTransparency) private var solid
-  @ViewBuilder func body(content: Content) -> some View {
-    if solid {
-      content.background(AppColor.panel, in: .capsule)
-    } else {
-      content.glassEffect(.regular, in: .capsule)
-    }
-  }
-}
-
 struct AlbumCardLabels: View {
-  static let minimumHeight: CGFloat = 36
+  static let minimumHeight = AppSize.control
   let title: String
   let artist: String
   var context: MusicTextContext = .browsing
@@ -143,15 +133,35 @@ struct MusicPrimaryActionLabel: View {
   let title: String
   let symbol: String
   var body: some View {
-    Label(title, systemImage: symbol).labelStyle(.iconOnly).font(
-      .system(size: 20, weight: .semibold)
-    )
-    .frame(width: 52, height: 52).foregroundStyle(AppColor.onTint)
-    .background(AppColor.tint, in: .circle).accessibilityLabel(title)
+    Label(title, systemImage: symbol).labelStyle(.iconOnly).font(AppSymbol.primaryAction)
+      .frame(width: AppSize.largeControl, height: AppSize.largeControl).foregroundStyle(AppColor.onTint)
+      .background(AppColor.tint, in: .circle).accessibilityLabel(title)
   }
 }
 
-struct MusicUtilityLabel: View {
+extension View {
+  func pageIcon() -> some View {
+    buttonStyle(.plain).fixedSize().controlGlass(in: .circle, interactive: true)
+  }
+}
+
+struct PageIconItem<Content: View>: ToolbarContent {
+  let placement: ToolbarItemPlacement
+  @ViewBuilder let content: Content
+
+  var body: some ToolbarContent {
+    ToolbarItem(placement: placement) {
+      content.pageIcon()
+    }.sharedBackgroundVisibility(.hidden)
+  }
+}
+
+struct PageActionLabel: View {
+  static let settings = Self(title: "Settings", symbol: AppSymbol.settings)
+  static let customize = Self(title: "Customize Home", symbol: "slider.horizontal.3")
+  static let downloads = Self(title: "Downloads", symbol: AppSymbol.downloads)
+  static let addPhotos = Self(title: "Add photos", symbol: AppSymbol.add)
+
   static func filter(_ title: String, active: Bool) -> Self {
     Self(title: title, symbol: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
   }
@@ -162,9 +172,10 @@ struct MusicUtilityLabel: View {
     Label {
       Text(title)
     } icon: {
-      MusicTransportSymbol(name: symbol, size: 18)
+      Image(systemName: symbol).font(AppSymbol.toolbar)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }.labelStyle(.iconOnly).font(AppType.control)
-      .foregroundStyle(AppColor.tint)
+      .foregroundStyle(AppColor.foreground)
       .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
       .accessibilityElement(children: .ignore).accessibilityLabel(title)
   }
@@ -173,7 +184,7 @@ struct MusicUtilityLabel: View {
 struct MusicDismissLabel: View {
   let title: String
   var body: some View {
-    Image(systemName: "xmark").font(AppType.support.weight(.semibold))
+    Image(systemName: AppSymbol.close).font(AppType.support.weight(.semibold))
       .foregroundStyle(.secondary)
       .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
       .accessibilityLabel(title)
@@ -190,7 +201,7 @@ struct MediaSearchField: View {
 
   var body: some View {
     HStack(spacing: AppSpacing.compact) {
-      Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+      Image(systemName: AppSymbol.search).foregroundStyle(AppColor.supporting)
       TextField(title, text: $text)
         .font(AppType.body).frame(minHeight: AppSize.target)
         .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
@@ -224,7 +235,7 @@ struct MusicSearchSurface: ViewModifier {
   let focused: Bool
   func body(content: Content) -> some View {
     content.accessibilityElement(children: .contain).accessibilityIdentifier("music-search-surface")
-      .modifier(BrowseControlGlass())
+      .controlGlass(in: .capsule)
       .overlay {
         if focused {
           Capsule().strokeBorder(AppColor.tint, lineWidth: 2).allowsHitTesting(false)
@@ -240,71 +251,16 @@ struct MusicChoiceLabel: View {
 
   var body: some View {
     Text(title).font(AppType.control)
-      .foregroundStyle(selected ? .primary : .secondary)
+      .foregroundStyle(AppColor.foreground)
       .fixedSize(horizontal: true, vertical: false)
-      .padding(.horizontal, AppSpacing.group).padding(.vertical, 6)
-      .background(selected ? AppColor.quiet : .clear, in: .capsule)
-      .frame(minWidth: AppSize.target, minHeight: AppSize.target)
+      .padding(.horizontal, AppSpacing.group).padding(.vertical, AppSpacing.inset)
+      .frame(minWidth: AppSize.target, maxWidth: .infinity, minHeight: AppSize.target)
+      .background {
+        if selected {
+          Capsule().fill(AppColor.selected).padding(.vertical, AppSpacing.detail)
+        }
+      }
       .animation(reduced ? nil : AppMotion.selection, value: selected)
-  }
-}
-
-struct MediaPicker: View {
-  var mode: MediaMode = .music
-  let identity: AnyHashable
-  let isCurrent: () -> Bool
-  let select: (MediaMode) -> Void
-  var browser: MusicBrowser?
-  var playerIsHidden: () -> Bool = { false }
-  var restorePlayer: () -> Void = {}
-
-  var body: some View {
-    Menu {
-      Picker("Media type", selection: Binding(
-        get: { mode },
-        set: { if isCurrent() { select($0) } }
-      )) {
-        ForEach([MediaMode.music] + MediaSection.allCases.map(MediaMode.collection), id: \.self) { option in
-          Label(option.title, systemImage: option.symbol)
-            .tag(option)
-        }
-      }.pickerStyle(.inline)
-      if mode == .music, let browser, browser.metadataIsCurrent, browser.libraries.count > 1 {
-        let owner = browser.scope
-        Menu("Music library", systemImage: "music.note.list") {
-          Picker("Music libraries", selection: Binding(
-            get: { browser.libraryID ?? "" },
-            set: { if isCurrent() { browser.selectLibrary($0, from: owner) } }
-          )) {
-            ForEach(browser.libraries) { library in
-              Label(library.title, systemImage: "folder")
-                .tag(library.id)
-            }
-          }.pickerStyle(.inline)
-        }
-      }
-      if playerIsHidden() {
-        Button("Show player", systemImage: "play.circle") {
-          if isCurrent(), playerIsHidden() { restorePlayer() }
-        }
-      }
-    } label: {
-      HStack(spacing: AppSpacing.compact) {
-        Text(mode.title).font(AppType.identity)
-        Image(systemName: "chevron.down").font(AppType.support)
-      }.fixedSize(horizontal: true, vertical: false)
-        .foregroundStyle(.primary).frame(minHeight: AppSize.target).contentShape(.rect)
-    }
-    .menuStyle(.button).buttonStyle(MusicButtonStyle())
-    .id(identity)
-    .accessibilityIdentifier("media-picker")
-    .accessibilityLabel("Media type").accessibilityValue(selectedTitle)
-  }
-
-  private var selectedTitle: String {
-    guard mode == .music, let browser, browser.metadataIsCurrent, browser.libraries.count > 1
-    else { return mode.title }
-    return browser.libraries.first { $0.id == browser.libraryID }?.title ?? mode.title
   }
 }
 
@@ -314,26 +270,27 @@ private struct MusicHeaderIdentity: Hashable {
   let source: UUID?
 }
 
-struct MusicHeaderActions: ToolbarContent {
+struct PageSettings: ToolbarContent {
   let store: PlayerStore
   let browser: MusicBrowser?
   let isCurrent: () -> Bool
   @Binding var shellSheet: ShellSheet?
+  var placement: ToolbarItemPlacement = .topBarLeading
   private var identity: MusicHeaderIdentity {
     MusicHeaderIdentity(account: store.active?.id, root: store.browser?.scope, source: browser?.scope)
   }
   var body: some ToolbarContent {
+    PageIconItem(placement: placement) { button }
+  }
+
+  var button: some View {
     let owner = identity
-    let current = { isCurrent() && identity == owner }
-    ToolbarItem(placement: .topBarTrailing) {
-      Button {
-        if current(), let account = store.active { shellSheet = .settings(account) }
-      } label: {
-        MusicUtilityLabel(title: "Settings", symbol: "person.crop.circle")
-      }
-      .buttonStyle(MusicButtonStyle())
-      .accessibilityLabel("Settings").accessibilityIdentifier("Accounts")
-    }.sharedBackgroundVisibility(.hidden)
+    return Button {
+      if isCurrent(), identity == owner, let account = store.active { shellSheet = .settings(account) }
+    } label: {
+      PageActionLabel.settings
+    }
+    .accessibilityLabel("Settings").accessibilityIdentifier("Accounts")
   }
 }
 
@@ -343,7 +300,7 @@ struct SongOrderButtonStyle: ButtonStyle {
 
   func makeBody(configuration: Configuration) -> some View {
     let editing = mode?.wrappedValue.isEditing == true
-    MusicUtilityLabel(title: editing ? "Done" : "Edit", symbol: editing ? "checkmark" : "pencil")
+    PageActionLabel(title: editing ? "Done" : "Edit", symbol: editing ? "checkmark" : "pencil")
       .opacity(enabled && !configuration.isPressed ? 1 : 0.5)
   }
 }
@@ -357,10 +314,9 @@ struct MusicSheetClose: View {
     Button {
       dismiss()
     } label: {
-      Image(systemName: symbol).frame(width: AppSize.sheetTarget, height: AppSize.sheetTarget)
-        .contentShape(.circle)
-    }.buttonStyle(MusicButtonStyle(radius: AppSize.sheetTarget / 2))
-      .accessibilityLabel(title).accessibilityIdentifier(identifier)
+      PageActionLabel(title: title, symbol: symbol)
+    }.buttonStyle(.plain)
+      .accessibilityIdentifier(identifier)
   }
 }
 
@@ -386,15 +342,19 @@ func musicClockText(_ seconds: Double) -> String {
   musicTimeText(seconds) ?? "0:00"
 }
 
+extension View {
+  func themeListCanvas() -> some View {
+    scrollContentBackground(.hidden).themeCanvas()
+  }
+}
+
 struct MusicFormSurface: ViewModifier {
   func body(content: Content) -> some View {
     content.font(AppType.primary).tint(AppColor.tint).buttonStyle(MusicButtonStyle())
       .environment(\.defaultMinListRowHeight, AppSize.target)
-      .listSectionSpacing(AppSpacing.section).scrollContentBackground(.hidden).background(
-        AppColor.canvas
-      )
-      .toolbarBackground(AppColor.canvas, for: .navigationBar).toolbarBackground(
-        .visible, for: .navigationBar)
+      .listSectionSpacing(AppSpacing.section)
+      .themeListCanvas()
+      .pageScrollEdges()
   }
 }
 

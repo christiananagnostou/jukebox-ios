@@ -251,14 +251,12 @@ extension MediaSection {
     case .movies: [.movie]
     case .photos: [.photo, .video]
     case .books: [.book, .audioBook]
-    case .games: []
     }
   }
 }
 
 extension JellyfinClient: MediaCatalogServing {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary] {
-    guard section != .games else { return [] }
     let data = try await userViews()
     let views = try JSONDecoder().decode(MediaResults<LibraryView>.self, from: data).items
     let result = views.compactMap(\.library).filter { $0.section == section }

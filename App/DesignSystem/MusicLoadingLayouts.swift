@@ -10,12 +10,12 @@ struct ArtworkPlayGlyph: View {
     let solid = reduceTransparency || contrast == .increased
     Image(systemName: preparing ? "ellipsis" : "play.fill")
       .symbolSwap(preparing)
-      .font(.system(size: 12, weight: .semibold))
-      .foregroundStyle(.white)
-      .frame(width: 28, height: 28)
-      .background(.black.opacity(solid ? 1 : 0.72), in: .circle)
-      .overlay { Circle().strokeBorder(.white.opacity(solid ? 0.65 : 0.24), lineWidth: 1) }
-      .padding(onArtwork ? [.bottom, .trailing] : [], 5)
+      .font(AppSymbol.badge)
+      .foregroundStyle(AppColor.onArtwork)
+      .frame(width: AppSize.badge, height: AppSize.badge)
+      .background(AppColor.scrim.opacity(solid ? 1 : 0.72), in: .circle)
+      .overlay { Circle().strokeBorder(AppColor.onArtwork.opacity(solid ? 0.65 : 0.24), lineWidth: 1) }
+      .padding(onArtwork ? [.bottom, .trailing] : [], AppSpacing.inset)
       .frame(width: AppSize.target, height: AppSize.target, alignment: onArtwork ? .bottomTrailing : .center)
       .contentShape(.rect)
       .accessibilityHidden(true)
@@ -31,16 +31,16 @@ struct RecentAlbumTileLabel<Artwork: View>: View {
     HStack(spacing: AppSpacing.compact) {
       artwork().frame(width: edge, height: edge).clipped().accessibilityHidden(true)
       if placeholder {
-        Skeleton().frame(maxWidth: 72).frame(height: 10)
+        Skeleton().frame(maxWidth: AppSize.captionPlaceholder.width).frame(height: AppSize.captionPlaceholder.height)
       } else {
-        Text(title).font(AppType.notice).foregroundStyle(.primary)
+        Text(title).font(AppType.notice).foregroundStyle(AppColor.foreground)
           .lineLimit(1)
       }
       Spacer(minLength: 0)
     }
     .padding(.trailing, AppSpacing.compact)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.primary.opacity(0.075))
+    .background(AppColor.subdued)
     .clipShape(.rect(cornerRadius: AppRadius.artwork))
     .contentShape(.rect)
   }
@@ -77,7 +77,7 @@ struct CollectionSleeves<Cover: View>: View {
 
   private func sleeve(_ index: Int, edge: CGFloat) -> some View {
     cover(index).frame(width: edge, height: edge).clipShape(.rect(cornerRadius: AppRadius.artwork))
-      .overlay { RoundedRectangle(cornerRadius: AppRadius.artwork).strokeBorder(.primary.opacity(0.12)) }
+      .overlay { RoundedRectangle(cornerRadius: AppRadius.artwork).strokeBorder(AppColor.selected) }
   }
 }
 
@@ -91,7 +91,7 @@ struct PlaylistSongLayout<Cover: View, Identity: View, Duration: View>: View {
       identity().frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
       Spacer(minLength: 4)
       duration().fixedSize(horizontal: true, vertical: false)
-    }.frame(minHeight: 60).contentShape(.rect)
+    }.frame(minHeight: AppSize.mediaRow).contentShape(.rect)
   }
 }
 
@@ -122,43 +122,54 @@ struct MusicLoadingRows: View {
 }
 
 struct OpeningLibrary: View {
+  var mode = MediaMode.music
   var layout = HomeLayout()
   var recentCount = RecentAlbumPhase.homeLimit
 
   var body: some View {
     NavigationStack {
-      ScrollView {
-        HomeShelfStack {
-          ForEach(layout.visible.prefix(4)) { section in
-            if let anchor = section.discoveryAnchor {
-              DiscoveryLoading(home: anchor)
-            } else if section == .listening {
-              HomeListeningLabel().redacted(reason: .placeholder).pagePadding()
-            } else {
-              VStack(alignment: .leading, spacing: 0) {
-                HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
-                  .redacted(reason: .placeholder)
-                HomeShelfSkeleton(section: section, recentCount: recentCount)
+      Group {
+        if case .collection(let section) = mode {
+          MediaPlaceholders(section: section, page: .home, layout: .grid)
+        } else {
+          ScrollView {
+            HomeShelfStack {
+              ForEach(layout.visible.prefix(4)) { section in
+                if let anchor = section.discoveryAnchor {
+                  DiscoveryLoading(home: anchor)
+                } else if section == .listening {
+                  HomeListeningLabel().redacted(reason: .placeholder).pagePadding()
+                } else {
+                  VStack(alignment: .leading, spacing: 0) {
+                    HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
+                      .redacted(reason: .placeholder)
+                    HomeShelfSkeleton(section: section, recentCount: recentCount)
+                  }
+                }
               }
             }
           }
+          .scrollDisabled(true)
         }
       }
-      .scrollDisabled(true)
-      .background(AppColor.canvas)
-      .navigationBarTitleDisplayMode(.inline)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      .themeCanvas()
+      .pageHeader()
       .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
-          Skeleton(radius: AppRadius.panel).frame(width: 76, height: 24)
-        }.sharedBackgroundVisibility(.hidden)
-        ToolbarItem(placement: .topBarTrailing) {
-          HStack(spacing: 32) {
-            ForEach(0..<2) { _ in Skeleton(radius: 11).frame(width: 22, height: 22) }
+        PageIconItem(placement: .topBarLeading) {
+          PageActionLabel.settings
+        }
+        PageIconItem(placement: .topBarTrailing) {
+          switch mode {
+          case .music: PageActionLabel.customize
+          case .collection(.photos): PageActionLabel.addPhotos
+          case .collection(.books): PageActionLabel.downloads
+          case .collection(.movies): EmptyView()
           }
-        }.sharedBackgroundVisibility(.hidden)
+        }
       }
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel("Opening your music")
+      .accessibilityLabel(mode == .music ? "Opening your music" : "Opening your library")
       .accessibilityIdentifier("account-opening")
     }
   }

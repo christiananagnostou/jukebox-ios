@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct CoverArt: View {
+  @State private var current = CurrentImage()
   let data: Data?
   let demo: Bool
   let fallbackTitle: String?
@@ -45,6 +46,25 @@ struct CoverArt: View {
       }
     }
   #endif
+
+  @MainActor private final class CurrentImage {
+    private var source: Data?
+    private var image: UIImage?
+
+    func clear() {
+      image = nil
+      source = nil
+    }
+
+    func resolve(_ data: Data?, make: (Data) -> UIImage?) -> UIImage? {
+      if data == source, let image { return image }
+      let result = data.flatMap(make)
+      source = data
+      image = result
+      return result
+    }
+  }
+
   @MainActor private func image(_ data: Data) -> UIImage? {
     #if DEBUG
       let run = measuresPlayerSurface ? Self.renderMeasurement?.runID : nil
@@ -67,36 +87,34 @@ struct CoverArt: View {
     #if DEBUG
       let _ = Self.countBody(measured: measuresPlayerSurface)
     #endif
+    let resolved = current.resolve(data, make: image)
     Rectangle().fill(.quaternary).aspectRatio(1, contentMode: .fit).overlay {
-      GeometryReader { bounds in
-        ZStack {
-          if let data, let image = image(data) {
-            Image(uiImage: image).resizable().scaledToFill().frame(
-              width: bounds.size.width, height: bounds.size.height)
-          } else if demo {
-            GeometryReader { proxy in
-              ZStack {
-                Color(red: 0.14, green: 0.23, blue: 0.34)
-                Circle().fill(Color(red: 0.88, green: 0.82, blue: 0.68)).frame(
-                  width: proxy.size.width * 0.27
-                ).offset(x: proxy.size.width * 0.15, y: -proxy.size.height * 0.16)
-                Ellipse().fill(Color(red: 0.32, green: 0.46, blue: 0.53)).frame(
-                  width: proxy.size.width * 1.8, height: proxy.size.height * 0.8
-                ).offset(x: -proxy.size.width * 0.2, y: proxy.size.height * 0.3)
-                Ellipse().fill(Color(red: 0.19, green: 0.33, blue: 0.40)).frame(
-                  width: proxy.size.width * 1.8, height: proxy.size.height * 0.7
-                ).offset(x: proxy.size.width * 0.3, y: proxy.size.height * 0.52)
-              }
-            }
-          } else {
-            Rectangle().fill(AppColor.placeholder)
-            if let initial = fallbackTitle?.trimmingCharacters(in: .whitespacesAndNewlines).first {
-              Text(String(initial)).font(.title.weight(.medium)).foregroundStyle(.secondary)
-            } else {
-              Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.secondary)
+      ZStack {
+        if let resolved {
+          Image(uiImage: resolved).resizable().scaledToFill()
+        } else if demo {
+          GeometryReader { proxy in
+            ZStack {
+              AppColor.SampleCover.sky
+              Circle().fill(AppColor.SampleCover.moon).frame(
+                width: proxy.size.width * 0.27
+              ).offset(x: proxy.size.width * 0.15, y: -proxy.size.height * 0.16)
+              Ellipse().fill(AppColor.SampleCover.ridge).frame(
+                width: proxy.size.width * 1.8, height: proxy.size.height * 0.8
+              ).offset(x: -proxy.size.width * 0.2, y: proxy.size.height * 0.3)
+              Ellipse().fill(AppColor.SampleCover.horizon).frame(
+                width: proxy.size.width * 1.8, height: proxy.size.height * 0.7
+              ).offset(x: proxy.size.width * 0.3, y: proxy.size.height * 0.52)
             }
           }
-        }.frame(width: bounds.size.width, height: bounds.size.height).clipped()
+        } else {
+          Rectangle().fill(AppColor.placeholder)
+          if let initial = fallbackTitle?.trimmingCharacters(in: .whitespacesAndNewlines).first {
+            Text(String(initial)).font(.title.weight(.medium)).foregroundStyle(.secondary)
+          } else {
+            Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.secondary)
+          }
+        }
       }
     }.clipShape(.rect(cornerRadius: cornerRadius)).contentShape(.rect)
       .accessibilityElement(children: .ignore)
@@ -104,6 +122,7 @@ struct CoverArt: View {
       .accessibilityValue(data == nil ? "placeholder" : "loaded")
       .accessibilityIdentifier("cover-art")
       .accessibilityHidden(!exposeFixtureGeometry)
+      .onDisappear(perform: current.clear)
   }
   private var exposeFixtureGeometry: Bool {
     #if DEBUG
@@ -117,7 +136,6 @@ struct CoverArt: View {
 struct ArtworkToneGradient: View {
   let tone: ArtworkTone?
   var startPoint: UnitPoint = .top
-  var strength: Double = 1
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   var body: some View {
@@ -127,7 +145,7 @@ struct ArtworkToneGradient: View {
         AppColor.canvas
       } else {
         LinearGradient(
-          colors: [color.opacity((scheme == .dark ? 0.38 : 0.18) * strength), .clear],
+          colors: [color.opacity(scheme == .dark ? 0.38 : 0.18), .clear],
           startPoint: startPoint, endPoint: .bottom)
       }
     }.allowsHitTesting(false).accessibilityHidden(true)

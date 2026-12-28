@@ -3,7 +3,7 @@ import Foundation
 struct FixtureCatalog {
   #if DEBUG
     struct ListingGate: Sendable {
-      enum Screen: Sendable { case home, library, album, song }
+      enum Screen: Sendable { case home, library, album, song, artwork }
       private let screen: Screen
       private let signal: AsyncStream<Void>.Continuation
       private let completion: Task<Void, Never>

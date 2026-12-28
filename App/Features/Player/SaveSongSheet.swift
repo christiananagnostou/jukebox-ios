@@ -22,7 +22,7 @@ struct SaveSongSheet: ViewModifier {
     ZStack {
       if preparing {
         Button { preparing = false } label: {
-          MusicUtilityLabel(title: "Cancel download", symbol: "stop.circle")
+          PageActionLabel(title: "Cancel download", symbol: "stop.circle")
         }.accessibilityValue("Preparing original audio")
       } else {
         content

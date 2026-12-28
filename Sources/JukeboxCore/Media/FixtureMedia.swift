@@ -169,13 +169,14 @@ extension FixtureCatalog: MediaCatalogServing {
           LibraryMedia(id: "print", title: "Print study", kind: .photo, year: 1998, imageTag: "print")
         ]
       }
-    case .games:
-      items = []
     }
     return items
   }
 
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data {
+    #if DEBUG
+      if !fullSize { try await listingGate?.wait(for: .artwork) }
+    #endif
     guard let tag = item.imageTag, ["square", "portrait", "wide", "print"].contains(tag) else {
       throw ClientError.unavailable
     }

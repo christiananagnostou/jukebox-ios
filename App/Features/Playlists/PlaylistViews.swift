@@ -71,7 +71,6 @@ struct PlaylistLibraryView: View {
     .revealAfterLoading(
       waiting: index.items == nil && !index.restoring && index.error == nil,
       populated: index.items?.isEmpty == false)
-    .background(AppColor.canvas)
     .task(id: browser.authorizedLibrary) { await browser.loadPlaylistIndex(scope: scope) }
     .refreshable { await browser.loadPlaylistIndex(scope: scope, refresh: true) }
   }
@@ -143,18 +142,18 @@ private struct PlaylistLabel<Cover: View>: View {
       }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
     } else {
       HStack(spacing: AppSpacing.group) {
-        cover().frame(width: 56, height: 56)
+        cover().frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
         labels
         Spacer(minLength: AppSpacing.detail)
-        Image(systemName: "chevron.forward").font(AppType.notice).foregroundStyle(.tertiary)
-      }.frame(minHeight: 68).contentShape(.rect)
+        Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).foregroundStyle(.tertiary)
+      }.frame(minHeight: AppSize.playlistRow).contentShape(.rect)
     }
   }
   private var labels: some View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
-      Text(title).font(AppType.control).foregroundStyle(.primary)
+      Text(title).font(AppType.control).foregroundStyle(AppColor.foreground)
       if layout == .grid || count != nil {
-        Text(count ?? " ").font(AppType.secondary).foregroundStyle(.secondary)
+        Text(count ?? " ").font(AppType.secondary).foregroundStyle(AppColor.supporting)
       }
     }
   }
@@ -238,8 +237,8 @@ struct PlaylistDetailView: View {
           .accessibilityValue(
             "Revision \(contents?.source.revision.uuidString ?? "")", isEnabled: store.isFixture && contents != nil)
         #endif
-    }.background(AppColor.canvas)
-      .navigationTitle(current.title).navigationBarTitleDisplayMode(.inline)
+    }.themeCanvas()
+      .navigationTitle(current.title).pageHeader()
       .task(id: browser.playlistIndex.revision) { await load() }
       .refreshable { await load(refresh: true) }
       .sheet(item: $actionSheet, onDismiss: openCreatedCopy) { action in
@@ -281,7 +280,7 @@ struct PlaylistDetailView: View {
   private func header(selection: PlaybackSelection?, count: Int?, waiting: Bool) -> some View {
     VStack(spacing: AppSpacing.group) {
       PlaylistCover(store: store, playlist: current, library: browser.authorizedLibrary)
-        .frame(width: 168, height: 168)
+        .frame(width: AppSize.featuredCover, height: AppSize.featuredCover)
       MusicHeroTitle(text: current.title).multilineTextAlignment(.center).accessibilityIdentifier(
         "playlist-heading")
       let library = browser.libraries.first { $0.id == browser.authorizedLibrary }?.title

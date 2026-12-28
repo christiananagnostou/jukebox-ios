@@ -13,7 +13,7 @@ struct LibraryFilterBar<Content: View>: View {
       }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         .fixedSize(horizontal: false, vertical: true)
       LibraryResetButton(title: resetTitle, action: reset)
-        .background { Circle().fill(AppColor.quiet).padding(5) }
+        .background { Circle().fill(AppColor.quiet).padding(AppSpacing.inset) }
     }.buttonStyle(.plain)
   }
 }
@@ -24,7 +24,7 @@ private struct LibraryResetButton: View {
 
   var body: some View {
     Button(action: action) {
-      MusicUtilityLabel(title: title, symbol: "arrow.counterclockwise")
+      PageActionLabel(title: title, symbol: "arrow.counterclockwise")
     }.accessibilityIdentifier("library-reset")
   }
 }
@@ -44,21 +44,21 @@ struct LibraryFilterChip: View {
             Text(title).monospacedDigit()
             Image(systemName: "chevron.down").font(AppType.support)
           }
-          .padding(.leading, AppSpacing.group).padding(.trailing, 7)
+          .padding(.leading, AppSpacing.group).padding(.trailing, AppSpacing.compact)
           .frame(minHeight: AppSize.target).contentShape(.rect)
         }.accessibilityLabel(label).accessibilityValue(title)
           .accessibilityIdentifier(identifier)
-        Divider().frame(height: 16)
+        Divider().frame(height: AppSpacing.block)
       }
       Button(action: remove) {
         HStack(spacing: 0) {
           if edit == nil { Text(title).padding(.leading, AppSpacing.group) }
-          Image(systemName: "xmark").font(.caption.weight(.semibold))
+          Image(systemName: AppSymbol.close).font(.caption.weight(.semibold))
             .frame(width: AppSize.target, height: AppSize.target)
         }.contentShape(.rect)
       }.accessibilityLabel("Remove \(label) filter")
         .accessibilityIdentifier(edit == nil ? identifier : identifier + "-clear")
-    }.background { Capsule().fill(AppColor.quiet).padding(.vertical, 5) }
+    }.background { Capsule().fill(AppColor.quiet).padding(.vertical, AppSpacing.inset) }
   }
 }
 
@@ -91,12 +91,13 @@ struct LibrarySortSheet<Content: View>: View {
 
   var body: some View {
     NavigationStack {
-      List { content }
+      List { content.themeRow() }
+        .themeListCanvas()
         .listSectionSpacing(.compact)
         .contentMargins(.top, 10, for: .scrollContent)
         .accessibilityIdentifier(identifier)
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageHeader()
         .toolbar {
           if let reset {
             ToolbarItem(placement: .topBarLeading) {
@@ -141,7 +142,7 @@ struct LibrarySortChoice: View {
         if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
         Spacer(minLength: 8)
         if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
-      }.frame(minHeight: 34).contentShape(.rect)
+      }.frame(minHeight: AppSize.filter).contentShape(.rect)
     }.accessibilityIdentifier(identifier)
       .accessibilityAddTraits(selected ? [.isSelected] : [])
   }

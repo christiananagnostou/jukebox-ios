@@ -147,7 +147,6 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     case .movies: [.local, .resume, .newest, .favorites, .unwatched]
     case .books: [.local, .resume, .wanted, .favorites, .recordings, .newest, .finished]
     case .photos: [.rediscover, .local, .favorites, .videos]
-    case .games: []
     }
     shelves = Dictionary(
       uniqueKeysWithValues: homeShelves.map {

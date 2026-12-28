@@ -52,11 +52,11 @@ extension ReaderPreferences.Theme {
   }
 
   var paper: Color {
-    self == .paper ? Color(red: 0.972, green: 0.948, blue: 0.877) : AppColor.canvas
+    self == .paper ? AppColor.paper : AppColor.document
   }
 
   var ink: Color {
-    self == .paper ? Color(red: 0.2, green: 0.175, blue: 0.137) : .primary
+    self == .paper ? AppColor.onPaper : .primary
   }
 }
 
@@ -66,7 +66,7 @@ struct ReaderSettings: View {
 
   var body: some View {
     ReaderOptions(style: style, showDefaults: true)
-      .navigationTitle("Books").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle("Books").pageHeader()
       .disabled(!style.loaded)
       .task { await style.load(access) }
   }
@@ -87,7 +87,7 @@ struct ReaderOptions: View {
           Text("Default PDF view")
         } footer: {
           Text("Reader adapts text and illustrations. Scans, complex pages and comics keep their original layout.")
-        }
+        }.themeRow()
       }
       Section {
         ReaderSample(preferences: style.value)
@@ -109,13 +109,13 @@ struct ReaderOptions: View {
             .accessibilityAddTraits(theme == style.value.theme ? .isSelected : [])
           }
         }.padding(.vertical, AppSpacing.compact)
-      }
+      }.themeRow()
       Section("Type") {
         Stepper("Text size · \(style.value.size)", value: $style.value.size, in: ReaderPreferences.sizes)
           .accessibilityIdentifier("reader-text-size")
         choices("Typeface", $style.value.face, ReaderPreferences.Face.allCases)
         choices("Line spacing", $style.value.spacing, ReaderPreferences.Spacing.allCases)
-      }
+      }.themeRow()
       if style.failed { Text("Couldn’t save reading preferences.").foregroundStyle(.secondary) }
     }
     .modifier(MusicFormSurface())

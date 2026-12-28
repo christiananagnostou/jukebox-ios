@@ -1,7 +1,7 @@
 import SwiftUI
 
-struct PlaybackInset: ViewModifier {
-  let player: MiniPlayer?
+struct PlaybackInset<Player: View>: ViewModifier {
+  let player: Player?
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var playerTop: CGFloat?
 
@@ -11,11 +11,9 @@ struct PlaybackInset: ViewModifier {
         ZStack {
           if let player {
             player
-              .frame(maxWidth: 520)
-              .padding(.horizontal, 14).padding(.bottom, 6)
-              .transition(reduced ? .opacity : .offset(y: 24).combined(with: .opacity))
+              .transition(reduced ? .opacity : .offset(y: AppSpacing.section).combined(with: .opacity))
           }
-        }.animation(player == nil || reduced ? nil : .smooth(duration: 0.23), value: player != nil)
+        }.animation(player == nil || reduced ? nil : AppMotion.presentation, value: player != nil)
           .onGeometryChange(for: CGFloat?.self) { slot in
             slot.size.height > 0 ? slot.frame(in: .global).minY : nil
           } action: { playerTop = $0 }
@@ -25,107 +23,211 @@ struct PlaybackInset: ViewModifier {
 
 struct MiniPlayer: View {
   let store: PlayerStore
-  @Binding var dock: HorizontalEdge?
+  @Binding var compact: Bool
   let hide: () -> Void
+  var present: ((Namespace.ID) -> Void)? = nil
+  var menu = BarMenu()
+  var shellSource: Namespace.ID?
+  @Namespace private var localSource
+  private var source: Namespace.ID { shellSource ?? localSource }
   @Environment(\.accessibilityReduceMotion) private var reduced
 
-  private var compact: Bool { dock != nil }
-  private var sizeAction: String { compact ? "Expand player" : "Minimize player" }
-  private var hideTitle: String { store.outputRequested ? "Pause and hide player" : "Hide player" }
-  private var detailTransition: AnyTransition {
-    guard !reduced else { return .identity }
-    return .asymmetric(
-      insertion: .opacity.animation(.easeIn(duration: 0.11).delay(0.14)),
-      removal: .opacity.animation(.easeOut(duration: 0.07)))
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @ScaledMetric(relativeTo: .body) private var textHeight = AppBar.textHeight
+  var drag: Binding<CGFloat> = .constant(0)
+
+  var coverSpace: Namespace.ID?
+  var expandedWidth: CGFloat?
+  var horizontalInset = AppBar.inset
+
+  func following(_ distance: Binding<CGFloat>, width: CGFloat, cell: CGFloat, coverSpace: Namespace.ID?) -> Self {
+    var player = self
+    player.coverSpace = coverSpace
+    player.drag = distance
+    player.expandedWidth = width
+    player.horizontalInset = min(AppSpacing.compact, max(0, (cell - 2 * AppSize.target) / 2))
+    return player
   }
 
   var body: some View {
-    PlayerSlot(edge: dock) {
-      controls
+    controls
+      .matchedTransitionSource(id: "now-playing", in: source)
+  }
+
+  var standalone: some View {
+    frame(maxWidth: compact ? AppBar.standaloneDock : AppBar.standaloneMax)
+      .frame(maxWidth: AppBar.standaloneMax, alignment: .trailing)
+      .padding(.horizontal, AppSpacing.edge).padding(.bottom, AppSpacing.inset)
+  }
+
+  private var artwork: some View {
+    Group {
+      if let coverSpace {
+        MiniCover(store: store).equatable().clipShape(.circle)
+          .matchedGeometryEffect(id: "mini-cover", in: coverSpace)
+      } else {
+        MiniCover(store: store).equatable().clipShape(.circle)
+      }
     }
+      .frame(width: AppBar.cover, height: AppBar.cover)
+      .frame(width: AppSize.target, height: AppSize.target)
+    .overlay { OutputClock(store: store) { MiniProgress(store: store) } }
+    .overlay(alignment: .bottomTrailing) {
+      if compact && store.macSelected {
+        Image(systemName: "laptopcomputer").font(.caption2.bold()).padding(AppSpacing.hair)
+          .background(.regularMaterial, in: .circle)
+      }
+    }
+    .contentShape(.rect)
+  }
+
+  private func dismissActions() {
+    if menu.active == .player { menu.dismiss() }
+  }
+
+  private func openPlayer() {
+    dismissActions()
+    if let present { present(source) }
+    else { store.showPlayer = true }
+  }
+
+  private func choose(_ action: BarChoice) {
+    guard menu.active == .player, store.outputEntry != nil else { return }
+    menu.dismiss()
+    switch action {
+    case .nowPlaying: openPlayer()
+    case .next where !store.outputBusy: store.advanceOutput(forward: true)
+    case .hide: hide()
+    default: break
+    }
+  }
+
+  func actionMenu(size: CGSize, clearance: CGFloat) -> some View {
+    PressMenuPanel(menu: menu, anchor: .player, title: "Player actions",
+      size: size, clearance: clearance, edge: store.isOffline ? .trailing : .leading) {
+      action(.nowPlaying, "Now playing", "music.note")
+      action(.next, "Next track", "forward.end").disabled(store.outputBusy)
+      action(.hide, "Hide player", "eye.slash")
+    }
+  }
+
+  private func action(_ choice: BarChoice, _ title: String, _ symbol: String) -> some View {
+    Button { choose(choice) } label: {
+      PressMenuLabel(menu: menu, anchor: .player, choice: choice, title: title, symbol: symbol)
+    }
+    .accessibilityLabel(title)
+    .accessibilityIdentifier("player-action-" + symbol)
+  }
+
+  private func playerButton<Label: View>(
+    action: @escaping () -> Void, @ViewBuilder label: @escaping () -> Label
+  ) -> some View {
+    MenuPress(menu: menu, anchor: .player, perform: choose, action: action, label: label)
   }
 
   private var controls: some View {
-    HStack(spacing: AppSpacing.detail) {
-      Button {
-        if compact { resize() } else { store.showPlayer = true }
-      } label: {
-        HStack(spacing: 9) {
-          Group {
-            if store.macSelected, let entry = store.outputEntry {
-              CatalogCover(store: store, item: entry.track,
-                origin: store.playbackOrigin(library: entry.libraryID), cornerRadius: 20)
-            } else {
-              CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 20)
-            }
-          }
-            .frame(width: 40, height: 40)
-            .frame(width: AppSize.target, height: AppSize.target)
-          if !compact { metadata.transition(detailTransition) }
+    let compact = self.compact
+    return HStack(spacing: 0) {
+      playerButton(action: openPlayer) {
+        let cover = artwork.frame(minWidth: AppSize.target, maxWidth: .infinity, alignment: .leading)
+        PlayerLiftReader(compact: compact, drag: drag) { lift in
+          cover.frame(height: AppSize.target + max(0, textHeight - AppSize.target) * lift.span)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped().contentShape(.rect)
-      }.buttonStyle(MusicButtonStyle())
-        .accessibilityLabel(compact ? "Expand player" : "Open now playing")
-        .accessibilityValue(store.outputEntry.map { "\($0.track.title), \($0.track.artist)" } ?? "")
-        .accessibilityHint(compact ? "Swipe up for Now Playing." : "Swipe sideways to minimize.")
+      }
+      .modifier(PlayerSwipe(enabled: compact && menu.active != .player, compact: compact, drag: drag, settle: settle, openPlayer: openPlayer))
+      .accessibilityLabel("Open now playing")
+      .accessibilityValue(playbackDescription)
+      .accessibilityAdjustableAction { direction in
+        switch direction {
+        case .increment: settle(to: false)
+        case .decrement: settle(to: true)
+        @unknown default: break
+        }
+      }
+      .accessibilityAction(named: "Hide player", hide)
+      .overlay(alignment: .leading) {
+        PlayerLiftReader(compact: compact, drag: drag) { lift in
+          if !compact || lift.span > 0 {
+            MiniMetadata(store: store)
+              .frame(width: expandedWidth.map { max(1, $0 - AppBar.metadataInset) }, alignment: .leading)
+              .padding(.leading, AppSize.target + AppSpacing.compact)
+              .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+              .clipped()
+              .opacity(lift.detailOpacity)
+              .allowsHitTesting(false)
+              .accessibilityHidden(compact || voiceOver)
+          }
+        }
+      }
 
-      Button { store.toggleOutput() } label: {
-        MusicTransportSymbol(name: store.outputRequested ? "pause.fill" : "play.fill", size: 16)
+      playerButton { dismissActions(); store.toggleOutput() } label: {
+        MusicTransportSymbol(name: store.outputRequested ? "pause.fill" : "play.fill")
           .offset(x: store.outputRequested ? 0 : 1)
           .frame(width: AppSize.target, height: AppSize.target)
-          .background { OutputClock(store: store) { MiniProgress(store: store) } }
-      }.buttonStyle(MusicButtonStyle(radius: 22))
-        .accessibilityLabel(store.outputRequested ? "Pause" : "Play")
+          .contentShape(.rect)
+      }
+        .highPriorityGesture(DragGesture(minimumDistance: 6).onEnded { _ in }, isEnabled: compact)
+        .accessibilityLabel(toggleLabel)
         .disabled(store.outputBusy).accessibilityIdentifier("mini-toggle")
 
-      if !compact {
-        Button { store.advanceOutput(forward: true) } label: {
-          MusicTransportSymbol(name: "forward.end.fill", size: 18)
-            .frame(width: AppSize.target, height: AppSize.target)
-        }.buttonStyle(MusicButtonStyle(radius: 22))
-          .disabled(store.outputBusy).accessibilityLabel("Next track").transition(detailTransition)
+      let next = playerButton { dismissActions(); store.advanceOutput(forward: true) } label: {
+        MusicTransportSymbol(name: "forward.end.fill", size: AppSymbol.skipSize)
+          .frame(width: AppSize.target, height: AppSize.target)
+      }
+      .disabled(compact || store.outputBusy).accessibilityLabel("Next track")
+      PlayerLiftReader(compact: compact, drag: drag) { lift in
+        if !compact || lift.span > 0 {
+          next.frame(width: AppSize.target * lift.span, alignment: .trailing)
+            .opacity(lift.detailOpacity)
+            .accessibilityHidden(compact || lift.span < 1).allowsHitTesting(!compact && lift.span == 1)
+            .transition(.identity)
+        }
       }
     }
-    .padding(.horizontal, PlayerSlot.margin).padding(.vertical, 5)
-    .clipShape(.capsule)
-    .modifier(BrowseControlGlass())
+    .padding(.horizontal, horizontalInset)
+    .padding(.vertical, AppBar.inset)
+    .contentShape(.capsule)
     .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
     .contentShape(.accessibility, Capsule())
-    .accessibilityAction(named: Text(sizeAction), resize)
-    .accessibilityAction(named: Text(hideTitle), requestHide)
+    .controlGlass(in: Capsule())
     .geometryGroup()
-    .contextMenu {
-      Button(sizeAction, systemImage: compact ? "arrow.up.left.and.arrow.down.right"
-        : "arrow.down.right.and.arrow.up.left", action: resize)
-      if compact {
-        Button("Now playing", systemImage: "music.note") { store.showPlayer = true }
-        Button("Next track", systemImage: "forward.end.fill") { store.advanceOutput(forward: true) }
-          .disabled(store.outputBusy)
-      }
-      Button(hideTitle, systemImage: "chevron.down", action: requestHide)
-        .disabled(store.outputBusy)
+    .accessibilityAction(named: "Player actions") { menu.show(.player) }
+    .modifier(PlayerSwipe(enabled: !compact && menu.active != .player, compact: compact, drag: drag, settle: settle, openPlayer: openPlayer))
+  }
+
+  private var playbackDescription: String {
+    guard let item = store.outputEntry else { return "" }
+    let track = "\(item.track.title), \(item.track.artist)"
+    return store.macSelected ? "\(store.outputName), \(track)" : track
+  }
+
+  private var toggleLabel: Text {
+    if store.macSelected {
+      return store.outputRequested ? Text("Pause on \(store.outputName)") : Text("Play on \(store.outputName)")
     }
-    .modifier(PlayerSwipe(store: store, dock: $dock, hide: hide))
+    return store.outputRequested ? Text("Pause") : Text("Play")
   }
 
-  private func requestHide() {
-    store.pauseOutputForHiding { if $0 != nil { hide() } }
-  }
-
-  private func resize() {
-    withAnimation(reduced ? nil : .smooth(duration: 0.27)) {
-      dock = compact ? nil : .leading
+  private func settle(to docked: Bool) {
+    if compact != docked { dismissActions() }
+    withAnimation(reduced ? nil : AppMotion.settle) {
+      drag.wrappedValue = 0
+      compact = docked
     }
   }
+}
 
-  private var metadata: some View {
-    let title = store.outputEntry?.track.title ?? ""
-    let artist = store.outputEntry?.track.artist ?? ""
+private struct MiniMetadata: View {
+  let store: PlayerStore
+
+  var body: some View {
+    let entry = store.outputEntry
+    let title = entry?.track.title ?? ""
+    let artist = entry?.track.artist ?? ""
     let subtitle = store.macSelected
       ? [store.outputName, artist].filter { !$0.isEmpty }.joined(separator: " · ")
       : store.phase.preparationMessage ?? artist
-    return VStack(alignment: .leading, spacing: 2) {
+    VStack(alignment: .leading, spacing: AppSpacing.hair) {
       MusicOverflowText(text: title, context: .reading).textSwap(title)
         .font(AppType.primary.weight(.semibold)).accessibilityIdentifier("mini-title")
       MusicOverflowText(text: subtitle, context: .reading).textSwap(subtitle)
@@ -136,34 +238,20 @@ struct MiniPlayer: View {
   }
 }
 
-private struct PlayerSlot: Layout {
-  static let margin: CGFloat = 7
-  var animatableData: CGFloat
+struct MiniCover: View, Equatable {
+  let store: PlayerStore
 
-  init(edge: HorizontalEdge?) {
-    animatableData = switch edge {
-    case .leading: -1
-    case .trailing: 1
-    case nil: 0
+  nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.store === rhs.store
+  }
+
+  var body: some View {
+    if store.macSelected, let entry = store.outputEntry {
+      CatalogCover(store: store, item: entry.track,
+        origin: store.playbackOrigin(library: entry.libraryID), cornerRadius: 0)
+    } else {
+      CoverArt(data: store.playbackArtwork, demo: store.isFixture, cornerRadius: 0)
     }
-  }
-
-  private func inset(for width: CGFloat) -> CGFloat {
-    let compactWidth = 2 * AppSize.target + AppSpacing.detail + 2 * Self.margin
-    return max(0, width - compactWidth) * animatableData
-  }
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    guard let width = proposal.width, width.isFinite else { return subviews[0].sizeThatFits(proposal) }
-    let player = ProposedViewSize(width: width - abs(inset(for: width)), height: proposal.height)
-    return CGSize(width: width, height: subviews[0].sizeThatFits(player).height)
-  }
-
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    let inset = inset(for: bounds.width)
-    subviews[0].place(
-      at: CGPoint(x: bounds.minX + max(0, inset), y: bounds.minY),
-      proposal: ProposedViewSize(width: bounds.width - abs(inset), height: bounds.height))
   }
 }
 
@@ -171,127 +259,68 @@ private struct MiniProgress: View {
   let store: PlayerStore
 
   var body: some View {
-    Circle().fill(.primary.opacity(0.08))
+    Circle().stroke(AppColor.progressTrack, lineWidth: 1.5)
       .overlay {
         if let duration = store.outputDuration, duration > 0 {
-          Circle().stroke(.primary.opacity(0.13), lineWidth: 1.5)
           Circle().trim(from: 0, to: min(1, max(0, store.outputPosition / duration)))
             .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
             .rotationEffect(.degrees(-90))
         }
       }
-      .frame(width: 36, height: 36)
-      .accessibilityHidden(true)
+      .frame(width: AppBar.progress, height: AppBar.progress)
+      .allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 
 private struct PlayerSwipe: ViewModifier {
-  private enum Motion: Equatable {
-    case idle, horizontal(CGFloat), vertical(CGFloat), opening, pausing, dismissing
-
-    static let exitDistance: CGFloat = 68
-
-    var finishing: Bool {
-      switch self {
-      case .pausing, .dismissing: true
-      default: false
-      }
-    }
-
-    var offset: CGSize {
-      switch self {
-      case .idle, .opening, .pausing: .zero
-      case .horizontal(let distance): CGSize(width: min(12, max(-12, distance * 0.16)), height: 0)
-      case .vertical(let distance): CGSize(width: 0, height: min(Self.exitDistance, max(0, distance)))
-      case .dismissing: CGSize(width: 0, height: Self.exitDistance)
-      }
-    }
-
-    func tracking(_ shift: CGSize) -> Motion {
-      switch self {
-      case .idle: abs(shift.width) > abs(shift.height) ? .horizontal(shift.width) : .vertical(shift.height)
-      case .horizontal: .horizontal(shift.width)
-      case .vertical: .vertical(shift.height)
-      case .opening, .pausing, .dismissing: self
-      }
-    }
-  }
-
-  let store: PlayerStore
-  @Binding var dock: HorizontalEdge?
-  let hide: () -> Void
+  let enabled: Bool
+  let compact: Bool
+  @Binding var drag: CGFloat
+  let settle: (Bool) -> Void
+  let openPlayer: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @Environment(\.layoutDirection) private var direction
-  @GestureState private var touching = false
-  @State private var motion = Motion.idle
+  @GestureState private var lastMovement: Date?
 
   func body(content: Content) -> some View {
-    content
-      .offset(reduced ? .zero : motion.offset)
-      .opacity(1 - max(0, motion.offset.height) / Motion.exitDistance)
-      .allowsHitTesting(!motion.finishing)
-      .highPriorityGesture(
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-          .updating($touching) { _, active, _ in active = true }
-          .onChanged { value in
-            let next = motion.tracking(value.translation)
-            if case .vertical(let distance) = next, distance <= -24 {
-              motion = .opening
-              store.showPlayer = true
-            } else if motion != next {
-              motion = next
-            }
-          }
-          .onEnded(release))
-      .onChange(of: touching) { _, active in
-        if !active && !motion.finishing && motion != .idle { settle() }
-      }
-  }
-
-  private func release(_ value: DragGesture.Value) {
-    switch motion.tracking(value.translation) {
-    case .horizontal(let distance):
-      let projected = distance + value.velocity.width * 0.08
-      if abs(distance) > 14, abs(projected) > 42, distance.sign == projected.sign {
-        let leading = (distance < 0) == (direction == .leftToRight)
-        let edge: HorizontalEdge = leading ? .leading : .trailing
-        if dock != edge {
-          withAnimation(reduced ? nil : .smooth(duration: 0.27)) {
-            motion = .idle
-            dock = dock == nil ? edge : nil
-          }
-          return
+    content.highPriorityGesture(
+      DragGesture(minimumDistance: 3, coordinateSpace: .global)
+        .updating($lastMovement) { value, time, _ in time = value.time }
+        .onChanged { value in
+          guard !reduced, drag != 0 || abs(value.translation.height) > abs(value.translation.width) * AppBar.dragBias else { return }
+          let limit = PlayerLift.travel
+          let distance = min(compact ? 0 : limit, max(compact ? -limit : 0, value.translation.height))
+          if drag != distance { drag = distance }
         }
-      }
-    case .vertical(let distance):
-      let projected = distance + value.velocity.height * 0.08
-      if distance > 12 && projected > 38 {
-        dismiss()
-        return
-      }
-      if distance < -12 && projected < -32 { store.showPlayer = true }
-    case .idle, .pausing, .dismissing: return
-    case .opening: break
-    }
-    settle()
+        .onEnded { value in
+          let distance = value.translation.height
+          let paused = lastMovement.map { value.time.timeIntervalSince($0) > AppBar.pause } ?? true
+          let velocity = value.velocity.height
+          let projected = paused || abs(velocity) < AppBar.flickVelocity ? distance : distance + velocity * AppBar.lookahead
+          guard abs(distance) >= AppBar.minimumDrag, abs(distance) > abs(value.translation.width) * AppBar.dragBias else {
+            return settle(compact)
+          }
+          let progress = compact ? -projected : projected
+          if progress >= PlayerLift.travel / 2 {
+            settle(!compact)
+          } else {
+            settle(compact)
+            if !compact && distance < -AppBar.minimumDrag && projected < -AppBar.openDistance { openPlayer() }
+          }
+        }, isEnabled: enabled)
+      .onChange(of: lastMovement != nil) { if lastMovement == nil && drag != 0 { settle(compact) } }
   }
+}
 
-  private func settle() {
-    withAnimation(reduced ? nil : .smooth(duration: 0.2)) { motion = .idle }
-  }
+struct NowPlayingTransition: ViewModifier {
+  let source: Namespace.ID?
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @Environment(\.horizontalSizeClass) private var size
 
-  private func dismiss() {
-    if store.macSelected && store.outputRequested {
-      withAnimation(reduced ? nil : .smooth(duration: 0.2)) { motion = .pausing }
-    }
-    store.pauseOutputForHiding { occurrence in
-      guard let occurrence else { return settle() }
-      withAnimation(reduced ? .easeOut(duration: 0.12) : .smooth(duration: 0.18)) {
-        motion = .dismissing
-      } completion: {
-        guard store.outputEntry?.id == occurrence, !store.outputRequested else { return settle() }
-        hide()
-      }
+  func body(content: Content) -> some View {
+    if let source, !reduced, size == .compact {
+      content.navigationTransition(.zoom(sourceID: "now-playing", in: source))
+    } else {
+      content
     }
   }
 }

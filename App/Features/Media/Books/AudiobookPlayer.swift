@@ -20,7 +20,6 @@ struct AudiobookPlayer: View {
   let item: LibraryMedia
   let artwork: MediaArtwork
   let session: ViewingSession
-  @State private var tone: ArtworkTone?
   @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
@@ -31,9 +30,9 @@ struct AudiobookPlayer: View {
         : AnyLayout(VStackLayout(spacing: AppSpacing.section))
       ScrollView {
         layout {
-          MediaCover(item: item, artwork: artwork, aspect: 1, radius: 14) { tone = $0 }
+          MediaCover(item: item, artwork: artwork, aspect: 1, radius: AppRadius.album)
             .frame(maxWidth: wide ? 190 : min(300, max(128, geometry.size.height * 0.36)))
-            .shadow(color: .black.opacity(0.27), radius: 18, y: 10)
+            .appShadow(.largeCover)
           VStack(spacing: AppSpacing.section) {
             VStack(spacing: AppSpacing.detail) {
               Text(item.title).font(AppType.identity).accessibilityAddTraits(.isHeader)
@@ -49,7 +48,7 @@ struct AudiobookPlayer: View {
         .frame(maxWidth: .infinity, minHeight: geometry.size.height)
       }
     }
-    .background { ArtworkToneGradient(tone: tone).ignoresSafeArea() }
+    .pageScrollEdges()
     .accessibilityIdentifier("media-player")
   }
 }
@@ -105,7 +104,7 @@ private struct ListeningControls: View {
           .accessibilityIdentifier("book-toggle")
         Button("Forward 30 seconds", systemImage: "goforward.30") { skip(30) }
           .frame(minWidth: AppSize.target, minHeight: AppSize.target).accessibilityIdentifier("book-forward")
-      }.labelStyle(.iconOnly).font(.title).foregroundStyle(.white)
+      }.labelStyle(.iconOnly).font(.title).foregroundStyle(AppColor.onArtwork)
       HStack(spacing: AppSpacing.group) {
         Menu {
           Picker("Playback speed", selection: $speed) {

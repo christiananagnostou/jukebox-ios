@@ -160,10 +160,10 @@ private struct MusicTextTravel: View {
       .keyframeAnimator(initialValue: CGFloat.zero, repeating: true) { content, offset in
         content.offset(x: rightToLeft ? offset : -offset)
       } keyframes: { _ in
-        LinearKeyframe(0, duration: 1.6)
-        LinearKeyframe(distance, duration: Double(distance) / 24)
-        LinearKeyframe(distance, duration: 1.6)
-        LinearKeyframe(0, duration: Double(distance) / 24)
+        LinearKeyframe(0, duration: AppMotion.textPause)
+        LinearKeyframe(distance, duration: Double(distance) / AppMotion.textPointsPerSecond)
+        LinearKeyframe(distance, duration: AppMotion.textPause)
+        LinearKeyframe(0, duration: Double(distance) / AppMotion.textPointsPerSecond)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .mask { MusicTextFade() }

@@ -7,9 +7,10 @@ struct AccountSettings: View {
   let openListening: () -> Void
 
   private enum Destination: Hashable {
-    case details(Connection), quickConnect, music, books, devices, playerAppearance, home(UUID)
+    case details(Connection), quickConnect, music, books, devices, theme, playerAppearance, home(UUID)
   }
 
+  @Environment(\.themeSelection) private var theme
   @State private var path: [Destination] = []
   @State private var confirmingSignOut = false
   @AppStorage(PlayerAppearance.storageKey) private var appearance: PlayerAppearance = .sleeve
@@ -22,26 +23,33 @@ struct AccountSettings: View {
   var body: some View {
     NavigationStack(path: $path) {
       Form {
-        Section("Account") {
+        Section(header: Text("Account").foregroundStyle(AppColor.supporting)) {
           switcher
           row("Connection details", symbol: "network", target: .details(account))
           if store.canApproveQuickConnect {
             row("Quick Connect", symbol: "number.square", target: .quickConnect)
           }
           Toggle(isOn: $browser.selectionHapticsEnabled) {
-            Label("Haptic feedback", systemImage: "hand.tap").foregroundStyle(.primary)
+            Label("Haptic feedback", systemImage: "hand.tap").foregroundStyle(AppColor.foreground)
           }
           .tint(AppColor.switchOn)
           .frame(minHeight: AppSize.target).listRowInsets(insets)
           .accessibilityIdentifier("account-haptics")
           .accessibilityHint("Feel a light tap when you mark a favorite, change a filter or scrub through years.")
         }
-        Section("Media") {
+        .themeRow()
+        Section(header: Text("Appearance").foregroundStyle(AppColor.supporting)) {
+          row("Theme", symbol: "paintpalette", detail: theme.wrappedValue.preset.title, target: .theme)
+            .accessibilityIdentifier("settings-theme")
+        }
+        .themeRow()
+        Section(header: Text("Media").foregroundStyle(AppColor.supporting)) {
           mediaRow(.music, target: .music)
             .accessibilityIdentifier("settings-music")
           mediaRow(.collection(.books), target: .books)
             .accessibilityIdentifier("settings-books")
         }
+        .themeRow()
         Section {
           Button(role: .destructive) {
             if store.downloads?.collections.isEmpty == false || store.bookDownloads?.saved.isEmpty == false {
@@ -49,7 +57,7 @@ struct AccountSettings: View {
             }
             else { signOut() }
           } label: {
-            Label("Sign out", systemImage: "arrow.right.circle").foregroundStyle(.red)
+            Label("Sign out", systemImage: "arrow.right.circle").foregroundStyle(AppColor.danger.mix(with: AppColor.foreground, by: 0.44))
               .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
           }
           .listRowInsets(insets)
@@ -61,12 +69,13 @@ struct AccountSettings: View {
             Text("This account’s downloaded music and books will be removed from this device. Your Jellyfin library stays intact.")
           }
         }
+        .themeRow()
       }
       .modifier(MusicFormSurface())
-      .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle("Settings").pageHeader()
       .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          MusicSheetClose(title: "Close settings", symbol: "xmark", identifier: "account-settings-done")
+        PageIconItem(placement: .confirmationAction) {
+          MusicSheetClose(title: "Close settings", symbol: AppSymbol.close, identifier: "account-settings-done")
         }
       }
       .navigationDestination(for: Destination.self) { page in
@@ -87,6 +96,7 @@ struct AccountSettings: View {
       }
     case .quickConnect:
       QuickConnectApproval(store: store, account: account)
+    case .theme: ThemeCollection(choice: theme)
     case .music: music
     case .playerAppearance:
       let artwork = store.outputEntry.flatMap { entry in
@@ -119,9 +129,10 @@ struct AccountSettings: View {
       } footer: {
         if store.desktop?.pairing != nil { Text("Manage listening history in Playback devices.") }
       }
+      .themeRow()
     }
     .modifier(MusicFormSurface())
-    .navigationTitle("Music").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle("Music").pageHeader()
   }
 
   private func signOut() {
@@ -158,7 +169,7 @@ struct AccountSettings: View {
     Button {
       if current { path.append(target) }
     } label: {
-      label(title, symbol: symbol, detail: detail, indicator: "chevron.forward")
+      label(title, symbol: symbol, detail: detail, indicator: AppSymbol.forward)
     }
     .listRowInsets(insets)
     .accessibilityLabel(Text(title))
@@ -171,12 +182,12 @@ struct AccountSettings: View {
         ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
         : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
       layout {
-        Label(title, systemImage: symbol).foregroundStyle(.primary)
+        Label(title, systemImage: symbol).foregroundStyle(AppColor.foreground)
           .frame(maxWidth: .infinity, alignment: .leading)
-        if let detail { Text(verbatim: detail).font(AppType.notice).foregroundStyle(.secondary) }
+        if let detail { Text(verbatim: detail).font(AppType.notice).foregroundStyle(AppColor.supporting) }
       }
-      Image(systemName: indicator).font(AppType.secondary.weight(.semibold))
-        .foregroundStyle(.secondary).accessibilityHidden(true)
+      Image(systemName: indicator).font(AppSymbol.disclosure)
+        .foregroundStyle(AppColor.supporting).accessibilityHidden(true)
     }
     .frame(minHeight: AppSize.target)
     .multilineTextAlignment(.leading)

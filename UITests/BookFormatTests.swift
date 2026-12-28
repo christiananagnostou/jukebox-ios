@@ -7,7 +7,7 @@ extension JukeboxUITests {
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     defer { app.terminate() }
     openCollection("Books", app: app)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     let read = app.buttons["book-read"]
     let position = app.staticTexts["book-position"]
     let appearance = app.buttons["book-appearance"]
@@ -82,7 +82,7 @@ extension JukeboxUITests {
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.8)).tap()
     XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
     back.tap()
-    app.tabBars.buttons["Home"].tap()
+    app.browseTabButtons["Home"].tap()
     try swipeReadingCards(app)
   }
 

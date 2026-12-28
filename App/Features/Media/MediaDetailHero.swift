@@ -1,41 +1,84 @@
 import SwiftUI
 
-struct MediaDetailHero: View {
+struct MediaDetailColumn<Content: View>: View {
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.block, content: content)
+      .pagePadding().frame(maxWidth: AppSize.detailWidth).frame(maxWidth: .infinity)
+  }
+}
+
+struct MediaDetailHero<Actions: View>: View {
   let item: LibraryMedia
   let artwork: MediaArtwork
-  @Binding var tone: ArtworkTone?
   var browse: ((BookCredit) -> Void)?
+  var progress: Double?
+  var bookProgress: BookProgress?
+  @ViewBuilder let actions: () -> Actions
   @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.block) {
+      identity
+      if let progress = bookProgress?.fraction ?? progress, progress > 0 {
+        ProgressView(value: progress).tint(AppColor.tint)
+          .accessibilityLabel("Progress")
+          .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
+          .accessibilityHidden(bookProgress != nil)
+      }
+      if let bookProgress {
+        BookPageLabel(progress: bookProgress).font(AppType.notice).foregroundStyle(AppColor.supporting)
+          .accessibilityLabel(bookProgress.accessibilityValue)
+      }
+      actions()
+      if let overview = item.overview, !overview.isEmpty {
+        VStack(alignment: .leading, spacing: AppSpacing.compact) {
+          Text("About").font(AppType.section).accessibilityAddTraits(.isHeader)
+          Text(overview).font(AppType.body).lineSpacing(3).textSelection(.enabled)
+        }
+      }
+    }
+  }
+
+  private var identity: some View {
     let hero =
       size.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.group))
       : AnyLayout(HStackLayout(alignment: .center, spacing: AppSpacing.block))
-    hero {
+    return hero {
       MediaCover(
         item: item, artwork: artwork, aspect: item.kind == .audioBook ? 1 : 2.0 / 3.0,
-        radius: 12
-      ) { tone = $0 }
+        radius: AppRadius.panel
+      )
       .frame(width: size.isAccessibilitySize ? 108 : 128)
-      .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
-      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      .appShadow(.largeCover)
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
         if item.isBook, let series = item.series {
-          credit(.series, series, detail: item.volume.map { " · Book \($0)" } ?? "")
+          BookCreditLabel(credit: BookCredit(role: .series, name: series),
+            detail: item.volume.map { " · Book \($0)" } ?? "", browse: browse)
         }
         Text(item.title).font(AppType.identity).accessibilityAddTraits(.isHeader)
         if item.isBook {
-          ForEach(item.authors, id: \.self) { credit(.author, $0) }
-          Text(bookMetadata).font(AppType.notice).foregroundStyle(.secondary)
+          if !item.authors.isEmpty {
+            VStack(alignment: .leading, spacing: browse == nil ? AppSpacing.detail : 0) {
+              ForEach(item.authors, id: \.self) { author in
+                BookCreditLabel(credit: BookCredit(role: .author, name: author), browse: browse)
+              }
+            }
+          }
+          if !bookMetadata.isEmpty {
+            Text(bookMetadata).font(AppType.notice).foregroundStyle(AppColor.supporting)
+          }
         } else if !item.subtitle.isEmpty {
-          Text(item.subtitle).font(AppType.primary).foregroundStyle(.secondary)
+          Text(item.subtitle).font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
         if let rating = item.rating, rating > 0 {
           MediaRating(rating: rating)
         }
         if !item.genres.isEmpty {
           Text(item.genres.prefix(3).map(\.genreTitle).joined(separator: " · "))
-            .font(AppType.primary).foregroundStyle(.secondary)
+            .font(AppType.primary).foregroundStyle(AppColor.supporting)
         }
       }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -46,18 +89,61 @@ struct MediaDetailHero: View {
     let duration = item.duration.flatMap { listeningTime($0) }
     return [format, item.year.map(String.init), duration].compactMap { $0 }.joined(separator: " · ")
   }
+}
 
-  @ViewBuilder private func credit(_ role: BookCredit.Role, _ name: String, detail: String = "") -> some View {
+struct BookCreditLabel: View {
+  let credit: BookCredit
+  var detail = ""
+  let browse: ((BookCredit) -> Void)?
+
+  private var title: String {
+    credit.role == .narrator ? "Narrated by " + credit.name : credit.name + detail
+  }
+
+  var body: some View {
     if let browse {
-      Button { browse(BookCredit(role: role, name: name)) } label: {
+      Button { browse(credit) } label: {
         HStack(spacing: AppSpacing.detail) {
-          Text(name + detail).font(AppType.control)
-          Image(systemName: "chevron.forward").font(AppType.secondary).foregroundStyle(.secondary)
-        }.contentShape(.rect)
-      }.buttonStyle(.plain)
+          if credit.role == .narrator { Image(systemName: "headphones") }
+          Text(title).multilineTextAlignment(.leading)
+          Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).foregroundStyle(AppColor.supporting)
+        }
+        .font(AppType.control)
+        .frame(minWidth: AppSize.sheetTarget, minHeight: AppSize.sheetTarget, alignment: .leading)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain).accessibilityLabel(title)
+      .accessibilityHint(credit.heading)
     } else {
-      Text(name + detail).font(AppType.primary).foregroundStyle(.secondary)
+      Text(title).font(AppType.primary).foregroundStyle(AppColor.supporting)
     }
+  }
+}
+
+struct MediaDetailActions<Content: View>: View {
+  @ViewBuilder let content: () -> Content
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let layout = type.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.compact))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+    layout { content() }.controlSize(.large).buttonStyle(.glass)
+  }
+}
+
+struct MediaRestartButton: View {
+  let action: () -> Void
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    Button(action: action) {
+      if type.isAccessibilitySize {
+        Label("Start over", systemImage: "arrow.counterclockwise")
+      } else {
+        Image(systemName: "arrow.counterclockwise")
+      }
+    }.accessibilityLabel("Start over").accessibilityIdentifier("media-restart")
   }
 }
 
@@ -67,9 +153,9 @@ struct ClearProgressButton: View {
   var body: some View {
     Button(role: .destructive, action: action) {
       Label("Clear progress", systemImage: "gobackward")
-        .symbolRenderingMode(.palette).foregroundStyle(.red)
+        .symbolRenderingMode(.palette).foregroundStyle(AppColor.danger)
     }
-    .tint(.red)
+    .tint(AppColor.danger)
   }
 }
 

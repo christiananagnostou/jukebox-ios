@@ -31,7 +31,7 @@ struct ListeningPreferences: View {
           .disabled(sync.saving || desktop.pairing == nil || (sync.state == .unsupported && !sync.enabled))
       }
       .padding(AppSpacing.block)
-      .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+      .themePanel()
       Group {
         if sync.storageError {
           Text("Couldn’t save the sharing setting. Unlock your iPhone and try again.")

@@ -38,9 +38,9 @@ struct MusicConfirmation: View {
             .buttonStyle(.plain).accessibilityIdentifier("queue-undo")
           }
         }
-        .frame(minHeight: AppSize.target).padding(.horizontal, 18).padding(.vertical, 3)
-        .foregroundStyle(AppColor.canvas).background(AppColor.tint, in: .rect(cornerRadius: 25))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        .frame(minHeight: AppSize.target).padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.detail)
+        .foregroundStyle(AppColor.onTint).background(AppColor.tint, in: .rect(cornerRadius: AppRadius.menu))
+        .appShadow(.subtle)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { self.notice = nil }
         .transition(reduced ? .identity : .opacity.combined(with: .offset(y: 8)))

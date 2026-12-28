@@ -47,7 +47,7 @@ struct CatalogArtistName: View {
 
   var body: some View {
     MusicOverflowText(text: title, context: context)
-      .font(AppType.control).foregroundStyle(.primary)
+      .font(AppType.control).foregroundStyle(AppColor.foreground)
   }
 }
 
@@ -104,14 +104,16 @@ struct CatalogCover: View {
   let item: MusicItem
   let origin: PlaybackOrigin?
   let cornerRadius: CGFloat
+  let showsBorder: Bool
   init(
     store: PlayerStore, item: MusicItem, origin: PlaybackOrigin?,
-    cornerRadius: CGFloat = AppRadius.artwork
+    cornerRadius: CGFloat = AppRadius.artwork, showsBorder: Bool = true
   ) {
     self.store = store
     self.item = item
     self.origin = origin
     self.cornerRadius = cornerRadius
+    self.showsBorder = showsBorder
   }
   #if DEBUG
     private var measuresPlayerSurface = false
@@ -148,7 +150,7 @@ struct CatalogCover: View {
             if let data {
               CoverArt(data: data, demo: false).clipShape(.circle)
             } else {
-              Image(systemName: "person.fill").font(.system(size: 28)).foregroundStyle(.secondary)
+              Image(systemName: "person.fill").font(AppSymbol.portrait).foregroundStyle(AppColor.supporting)
             }
           }.clipShape(.circle).accessibilityHidden(true)
       } else {
@@ -159,8 +161,10 @@ struct CatalogCover: View {
                 ? Double(item.id.utf8.reduce(0) { ($0 + Int($1)) % 90 }) : 0)
           )
           .overlay {
-            RoundedRectangle(cornerRadius: cornerRadius)
-              .strokeBorder(AppColor.border, lineWidth: 1).allowsHitTesting(false)
+            if showsBorder {
+              RoundedRectangle(cornerRadius: cornerRadius)
+                .strokeBorder(AppColor.border, lineWidth: 1).allowsHitTesting(false)
+            }
           }
       }
     }.task(id: input) {
@@ -195,12 +199,12 @@ struct MusicDetailHeader<Identity: View>: View {
     Group {
       if sizeClass == .regular && !typeSize.isAccessibilitySize {
         HStack(alignment: .center, spacing: AppSpacing.section) {
-          artwork.frame(width: 216)
+          artwork.frame(width: AppSize.albumHero)
           identity.frame(maxWidth: .infinity, alignment: .leading)
         }
       } else {
         VStack(alignment: .leading, spacing: AppSpacing.block) {
-          artwork.frame(width: 216)
+          artwork.frame(width: AppSize.albumHero)
             .frame(maxWidth: .infinity)
           identity.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -223,12 +227,16 @@ struct MusicArtworkBackdrop: View {
   let item: MusicItem
   let origin: PlaybackOrigin?
   var startPoint: UnitPoint = .top
+  @Environment(\.appTheme) private var theme
+
   var body: some View {
-    ArtworkToneGradient(tone: store.coverTone(item, origin: origin), startPoint: startPoint)
-      .visualEffect { gradient, geometry in
-        let gap = max(0, geometry.frame(in: .scrollView(axis: .vertical)).minY)
-        return gradient.scaleEffect(x: 1, y: 1 + gap / max(1, geometry.size.height), anchor: .bottom)
-      }
+    if theme.albumColors {
+      ArtworkToneGradient(tone: store.coverTone(item, origin: origin), startPoint: startPoint)
+        .visualEffect { gradient, geometry in
+          let gap = max(0, geometry.frame(in: .scrollView(axis: .vertical)).minY)
+          return gradient.scaleEffect(x: 1, y: 1 + gap / max(1, geometry.size.height), anchor: .bottom)
+        }
+    }
   }
 }
 
@@ -244,7 +252,7 @@ struct CatalogArtistRow: View {
         CatalogCover(store: store, item: artist, origin: origin).catalogRowArtwork(.artists)
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
           CatalogArtistName(title: artist.title, context: .artist(artist.id))
-          if let subtitle { Text(subtitle).font(AppType.secondary).foregroundStyle(.secondary) }
+          if let subtitle { Text(subtitle).font(AppType.secondary).foregroundStyle(AppColor.supporting) }
         }
         Spacer(minLength: 4)
       }.frame(minHeight: MusicCategory.artists.listRowHeight).contentShape(.rect)

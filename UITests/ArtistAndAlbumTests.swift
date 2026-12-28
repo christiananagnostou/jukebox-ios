@@ -140,7 +140,7 @@ extension JukeboxUITests {
 
   @MainActor func testTrackOnlyArtistInLibraryAndSearchPlaysCreditedAppearance() throws {
     let app = launchPlaybackFixture()
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Artists"].tap()
     let guest = app.buttons["artist-fixture-track-guest"].firstMatch
     for _ in 0..<4 where !guest.isHittable { app.swipeUp() }
@@ -227,7 +227,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Artists"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
-    app.tabBars.buttons["Home"].tap()
+    app.browseTabButtons["Home"].tap()
     XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 3))
     XCTAssertEqual(app.staticTexts["album-heading"].label, "The quiet hours")
     app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -260,7 +260,27 @@ extension JukeboxUITests {
   }
 
   @MainActor func testAlbumGradientFollowsOpenedCoverWhileAnotherAlbumIsPaused() throws {
-    let app = launchPlaybackFixture()
+    continueAfterFailure = false
+    let app = makeApp()
+    app.launchArguments = ["--fixture", "--muted", transportArgument]
+    app.launchEnvironment["JUKEBOX_THEME_FIXTURE"] = UUID().uuidString
+    app.launch()
+    defer { app.terminate() }
+
+    func changeSwitch(_ id: String, to enabled: Bool) {
+      let control = app.switches[id].firstMatch
+      XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      XCTAssertTrue(hasValue(enabled ? "0" : "1", in: control))
+      control.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+      XCTAssertTrue(hasValue(enabled ? "1" : "0", in: control))
+    }
+
+    openAccountAction("settings-theme", in: app)
+    changeSwitch("theme-mesh", to: false)
+    changeSwitch("theme-album-colors", to: false)
+    returnToSettings(in: app)
+    closeSettings(in: app)
+
     let home = app.scrollViews["home-scroll"]
     let play = home.buttons["Play The quiet hours"]
     XCTAssertTrue(play.waitForExistence(timeout: 8))
@@ -274,7 +294,7 @@ extension JukeboxUITests {
     revealInBrowse(cool, app: app)
     cool.tap()
 
-    func check(_ title: String, color: String, accepts: (Int) -> Bool) throws {
+    func check(_ title: String, color: String, accepts: ([Int]) -> Bool) throws {
       let heading = app.staticTexts["album-heading"]
       XCTAssertTrue(heading.waitForExistence(timeout: 5))
       XCTAssertEqual(heading.label, title)
@@ -288,16 +308,26 @@ extension JukeboxUITests {
         let image = try XCTUnwrap(app.screenshot().image.cgImage)
         hero = try screenColor(image, screen: screen, y: upper)
         tracks = try screenColor(image, screen: screen, y: lower)
-      } while !accepts(hero[0] - hero[2]) && Date() < deadline
+      } while !accepts(hero) && Date() < deadline
       XCTContext.runActivity(named: "Album palette \(color) hero=\(hero) tracks=\(tracks)") { _ in }
-      XCTAssertTrue(accepts(hero[0] - hero[2]), "Unexpected album color \(hero)")
+      XCTAssertTrue(accepts(hero), "Unexpected album color \(hero)")
       XCTAssertLessThanOrEqual((tracks.max() ?? 255) - (tracks.min() ?? 0), 3)
       XCTAssertEqual(app.staticTexts["mini-title"].label, playingTitle)
       XCTAssertEqual(toggle.label, "Play")
       capture("album-gradient-" + color, app: app)
     }
 
-    try check("The quiet hours", color: "cool") { $0 <= -5 }
+    XCTAssertTrue(app.buttons["album-play"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    try check("The quiet hours", color: "disabled") { ($0.max() ?? 255) - ($0.min() ?? 0) <= 2 }
+    tapControl(app.navigationBars.buttons["BackButton"].firstMatch)
+    openAccountAction("settings-theme", in: app)
+    changeSwitch("theme-album-colors", to: true)
+    XCTAssertTrue(hasValue("0", in: app.switches["theme-mesh"].firstMatch))
+    returnToSettings(in: app)
+    closeSettings(in: app)
+    revealInBrowse(cool, app: app)
+    cool.tap()
+    try check("The quiet hours", color: "cool") { $0[0] - $0[2] <= -5 }
     openSearch(app)
     let field = app.textFields["global-search-field"]
     field.typeText("A field guide\n")
@@ -307,14 +337,14 @@ extension JukeboxUITests {
     let warm = app.buttons["Open A field guide to distant weather"].firstMatch
     XCTAssertTrue(warm.waitForExistence(timeout: 5))
     warm.tap()
-    try check("A field guide to distant weather", color: "warm") { $0 >= 10 }
+    try check("A field guide to distant weather", color: "warm") { $0[0] - $0[2] >= 10 }
     app.navigationBars.buttons.element(boundBy: 0).tap()
     app.buttons["Clear search"].tap()
     field.typeText("Soft geometry\n")
     let missing = app.buttons["Open Soft geometry"].firstMatch
     XCTAssertTrue(missing.waitForExistence(timeout: 5))
     missing.tap()
-    try check("Soft geometry", color: "neutral") { abs($0) <= 2 }
+    try check("Soft geometry", color: "neutral") { abs($0[0] - $0[2]) <= 2 }
   }
 
   @MainActor func testAlbumTracksScrollBehindBothBarsAndLastTrackPlays() throws {

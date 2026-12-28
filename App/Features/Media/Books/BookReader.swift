@@ -21,7 +21,7 @@ import SwiftUI
 
   #Preview("Books — opening a long PDF") {
     NavigationStack {
-      BookOpening().navigationTitle("On distant shores").navigationBarTitleDisplayMode(.inline)
+      BookOpening().navigationTitle("On distant shores").pageHeader()
     }.preferredColorScheme(.dark)
   }
 
@@ -105,24 +105,24 @@ struct BookReader: View {
           Text(message)
         } actions: {
           Button("Try again") { attempt += 1 }
-        }
+        }.themeCanvas()
       case .handoff(let copy):
         ContentUnavailableView {
           Label(item.title, systemImage: "book")
         } description: {
           Text("Open this \(copy.url.pathExtension.uppercased()) in Books or another compatible reader.")
         } actions: {
-          ShareLink(item: copy.url) { Label("Open in…", systemImage: "square.and.arrow.up") }
+          ShareLink(item: copy.url) { Label("Open in…", systemImage: AppSymbol.share) }
             .buttonStyle(.glassProminent).foregroundStyle(AppColor.onTint)
-        }
+        }.themeCanvas()
       case .ready(let copy, let book):
         reader(book, copy: copy)
       }
     }
-    .background(AppColor.canvas)
-    .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+    .navigationTitle(item.title).pageHeader(.immersive)
     .toolbarColorScheme(scheme, for: .navigationBar)
     .toolbarVisibility(.hidden, for: .tabBar)
+    .preference(key: ReadingInShell.self, value: true)
     .task(id: attempt) { await open() }
     .task(id: item.id) { await space.loadFinished() }
   }
@@ -134,7 +134,7 @@ struct BookReader: View {
     let mode = adjustable ? style.value.theme.scheme(following: scheme) : scheme
     let paper: Color = if adjustable {
       style.value.theme.paper
-    } else if case .pdf = book { .white } else { AppColor.canvas }
+    } else if case .pdf = book { .white } else { AppColor.document }
     let hidden = quiet && !voiceOver
     return PagedViewport(hidden: hidden) { margins in
       pageView(book, copy: copy, margins: margins)
@@ -163,13 +163,16 @@ struct BookReader: View {
         }
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
-        Button("Book information", systemImage: "info.circle") { panel = .information }
-          .accessibilityIdentifier("book-info")
+        Button { panel = .information } label: {
+          PageActionLabel(title: "Book information", symbol: AppSymbol.information)
+        }.accessibilityIdentifier("book-info")
         let marked = guide.marks.contains(page)
-        Button(marked ? "Remove bookmark" : "Bookmark page",
-          systemImage: marked ? "bookmark.fill" : "bookmark", action: bookmark)
-          .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable)
-          .accessibilityAddTraits(marked ? .isSelected : [])
+        Button(action: bookmark) {
+          PageActionLabel(title: marked ? "Remove bookmark" : "Bookmark page",
+            symbol: marked ? "bookmark.fill" : "bookmark")
+        }
+        .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable)
+        .accessibilityAddTraits(marked ? .isSelected : [])
       }
     }
     .sheet(item: $panel) { selection in
@@ -183,11 +186,11 @@ struct BookReader: View {
       case .appearance:
         NavigationStack {
           ReaderOptions(style: style).navigationTitle("Reading appearance")
-            .navigationBarTitleDisplayMode(.inline)
+            .pageHeader()
             .toolbar {
-              ToolbarItem(placement: .confirmationAction) {
+              PageIconItem(placement: .confirmationAction) {
                 MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "reader-style-done")
-              }.sharedBackgroundVisibility(.hidden)
+              }
             }
         }.modifier(LibrarySheetPresentation())
       }
@@ -419,7 +422,7 @@ private struct BookOpening: View {
 
   var body: some View {
     ZStack {
-      AppColor.canvas.ignoresSafeArea()
+      ThemeBackdrop().ignoresSafeArea()
       if waiting {
         ProgressView("Opening book…")
           .font(AppType.notice)
@@ -483,7 +486,7 @@ struct BookInformation: View {
       if let space { FinishBookButton(item: item, space: space) }
       if let file {
         ShareLink(item: file, preview: SharePreview(item.title, image: Image(systemName: "book"))) {
-          Label("Share book", systemImage: "square.and.arrow.up")
+          Label("Share book", systemImage: AppSymbol.share)
         }
       }
     }

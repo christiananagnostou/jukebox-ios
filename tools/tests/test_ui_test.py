@@ -70,7 +70,7 @@ class NativeWorkflowTests(unittest.TestCase):
 
     def test_home_and_media_regressions_run_with_their_own_files(self):
         for file, case in (("HomeTests", "testAlbumArtworkReturnsToShelfGridAndList"),
-                           ("MediaTests", "testMiniPlayerParksOnEitherSideAndKeepsItsSong")):
+                           ("MediaTests", "testSplitBarKeepsPlaybackAndMediaGesturesIndependent")):
             with patch("tools.ui_ci.changes", return_value=[f"UITests/{file}.swift", "README.md"]):
                 self.assertIn(case, selected_tests(" ".join(groups(self.ready)).split()))
 
@@ -170,6 +170,9 @@ class SimulatorTests(unittest.TestCase):
         slot = patch("tools.ui_test.native_slot")
         self.slot = slot.start()
         self.addCleanup(slot.stop)
+        guard = patch("tools.ui_test.check_simulator")
+        guard.start()
+        self.addCleanup(guard.stop)
 
     def test_ci_boots_after_build_and_runs_only_after_both_pass(self):
         for suite, error in (("now-playing", None), ("playback", None), ("now-playing", RuntimeError("boot failed"))):

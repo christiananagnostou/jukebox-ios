@@ -59,6 +59,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
   @ViewBuilder let row: (MusicItem, @escaping () -> Bool) -> Row
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.appTheme) private var theme
   @Environment(\.displayScale) private var displayScale
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -207,7 +208,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         || category != value.browser.category
       let reflow = old.layout != value.layout || old.typeSize != value.typeSize
       let environmentChanged =
-        reflow || old.colorScheme != value.colorScheme
+        reflow || old.colorScheme != value.colorScheme || old.theme != value.theme
         || old.reduceMotion != value.reduceMotion || old.voiceOver != value.voiceOver
         || old.scene != value.scene || old.direction != value.direction
         || old.displayScale != value.displayScale || old.textStore !== value.textStore
@@ -342,6 +343,8 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
     }
     private func host<Content: View>(_ content: Content) -> some View {
       content.buttonStyle(MusicButtonStyle())
+        .foregroundStyle(AppColor.foreground).tint(AppColor.tint)
+        .environment(\.appTheme, input.theme)
         .environment(\.colorScheme, input.colorScheme)
         .environment(\.dynamicTypeSize, input.typeSize)
         .environment(\.displayScale, input.displayScale)

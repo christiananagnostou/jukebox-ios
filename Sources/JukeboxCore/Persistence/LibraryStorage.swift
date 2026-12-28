@@ -227,7 +227,7 @@ actor LibraryStorage {
     var failure: Error?
     var paths = [
       queueURL, progressPath(queueURL), try browsePath(account), try searchPath(account),
-      try recentPath(account), try favoritePath(account), try mediaPath(account), try gamePath(account),
+      try recentPath(account), try favoritePath(account), try mediaPath(account),
       catalogDirectory, readingDirectory,
     ]
     if let folder = try downloadsDirectory(account) { paths.append(folder) }
@@ -274,7 +274,6 @@ actor LibraryStorage {
       var pageCount: Int?
       var audiobook: Bool?
     }
-    var folder: Data?
     var photoDestination: Data?
     var pinnedFolders: [String]?
     var finishedTimeline: Bool?
@@ -293,33 +292,6 @@ actor LibraryStorage {
     let url = try mediaPath(access.account)
     guard let data = try durableData(url, maximum: MediaPreferences.byteLimit) else { return MediaPreferences() }
     return try JSONDecoder().decode(MediaPreferences.self, from: data)
-  }
-  private func gamePath(_ account: String) throws -> URL {
-    try path(account).deletingPathExtension().appendingPathExtension("games.json")
-  }
-
-  func gameCatalog(_ access: CatalogSnapshotAccess) throws -> GameCatalog? {
-    guard leases[access.account] == access.lease else { throw CancellationError() }
-    let data = try boundedData(gamePath(access.account), maximum: GameCatalog.maximumBytes)
-    return try data.map(GameCatalog.parse)
-  }
-
-  func saveGameCatalog(_ catalog: GameCatalog?, access: CatalogSnapshotAccess) throws {
-    guard leases[access.account] == access.lease else { throw CancellationError() }
-    let url = try gamePath(access.account)
-    if let catalog {
-      let data = try JSONEncoder().encode(catalog)
-      guard data.count <= GameCatalog.maximumBytes else { throw ClientError.invalidResponse }
-      try writeData(data, to: url)
-    } else if memory != nil {
-      memory?[url] = nil
-    } else if FileManager.default.fileExists(atPath: url.path) {
-      try FileManager.default.removeItem(at: url)
-    }
-  }
-
-  func gamesFolder(_ access: CatalogSnapshotAccess) throws -> Data? {
-    try mediaPreferences(access).folder
   }
   func photoDestination(_ access: CatalogSnapshotAccess) throws -> Data? {
     try mediaPreferences(access).photoDestination
@@ -352,12 +324,6 @@ actor LibraryStorage {
     }
     var preferences = try mediaPreferences(access)
     preferences.pinnedFolders = ids
-    try writeMediaPreferences(preferences, account: access.account)
-  }
-  func saveGamesFolder(_ data: Data?, access: CatalogSnapshotAccess) throws {
-    guard (data?.count ?? 0) <= 128_000 else { throw ClientError.invalidResponse }
-    var preferences = try mediaPreferences(access)
-    preferences.folder = data
     try writeMediaPreferences(preferences, account: access.account)
   }
   func restoreBookPage(_ book: LibraryMedia, pageCount: Int, legacyPages: [Int] = [],

@@ -1,0 +1,225 @@
+import SwiftUI
+
+#if DEBUG
+  #Preview("Theme — compact Collection and intensity at the default text size") {
+    @Previewable @State var theme = ThemeChoice(preset: .gruvbox)
+    NavigationStack { ThemeCollection(choice: $theme) }
+      .environment(\.appTheme, theme).preferredColorScheme(theme.mode.scheme)
+  }
+
+  #Preview("Theme — narrow phone with Gradient off") {
+    @Previewable @State var theme: ThemeChoice = {
+      var value = ThemeChoice(preset: .espresso)
+      value.gradient = false
+      return value
+    }()
+    NavigationStack { ThemeCollection(choice: $theme) }
+      .frame(width: 320)
+      .environment(\.appTheme, theme).preferredColorScheme(.dark)
+  }
+
+  #Preview("Theme Collection — large text, RTL") {
+    @Previewable @State var theme = ThemeChoice(preset: .mochi)
+    NavigationStack { ThemeCollection(choice: $theme) }
+      .environment(\.appTheme, theme)
+      .environment(\.layoutDirection, .rightToLeft)
+      .environment(\.dynamicTypeSize, .accessibility2)
+  }
+
+  #Preview("Mixer — three colors over Nocturne") {
+    @Previewable @State var theme = ThemeChoice(preset: .nocturne)
+    NavigationStack { ThemeMixer(choice: $theme) }
+      .environment(\.appTheme, theme).preferredColorScheme(.dark)
+  }
+#endif
+
+struct ThemeCollection: View {
+  @Binding var choice: ThemeChoice
+  @State private var adjustment: Double?
+  @State private var confirmingReset = false
+  @State private var sleeping = false
+  @Environment(\.dynamicTypeSize) private var type
+  @ScaledMetric(relativeTo: .footnote) private var tileWidth: CGFloat = AppSize.primaryAction + AppSpacing.compact
+
+  var body: some View {
+    Form {
+      Picker("Appearance", selection: $choice.mode) {
+        Label("System", systemImage: "circle.lefthalf.filled").tag(ThemeMode.system)
+        Label("Light", systemImage: "sun.max").tag(ThemeMode.light)
+        Label("Dark", systemImage: "moon").tag(ThemeMode.dark)
+      }
+      .labelsHidden().labelStyle(.iconOnly).pickerStyle(.segmented)
+      .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+      .accessibilityIdentifier("theme-appearance")
+      controls
+      collection
+    }
+    .modifier(MusicFormSurface())
+    .environment(\.appTheme, preview)
+    .navigationTitle("Theme").pageHeader()
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button("Reset") { confirmingReset = true }
+          .accessibilityIdentifier("theme-reset")
+          .confirmationDialog("Reset all theme settings?", isPresented: $confirmingReset, titleVisibility: .visible) {
+            Button("Reset Theme", role: .destructive) {
+              adjustment = nil
+              sleeping = false
+              choice = ThemeChoice()
+            }
+          } message: {
+            Text("Restore Jukebox, follow the system appearance, and clear all custom color mixes.")
+          }
+      }
+    }
+  }
+
+  private var controls: some View {
+    Section {
+      Toggle(isOn: $choice.gradient) {
+        Label("Gradient", systemImage: "swatchpalette")
+      }
+      .tint(AppColor.switchOn)
+      .accessibilityIdentifier("theme-mesh")
+      if choice.gradient {
+        intensity
+        NavigationLink { ThemeMixer(choice: $choice) } label: {
+          HStack {
+            Label("Mix colors", systemImage: "slider.horizontal.3")
+            Spacer()
+            let points = choice.mix.points
+            HStack(spacing: AppSpacing.detail) {
+              ForEach(0..<3) { index in
+                Circle().fill(Color(rgb: points[index].color))
+                  .frame(width: AppSpacing.group, height: AppSpacing.group)
+                  .overlay { Circle().strokeBorder(AppColor.border) }
+              }
+            }.accessibilityHidden(true)
+          }
+        }
+        .accessibilityIdentifier("theme-mixer")
+      }
+      Toggle(isOn: $choice.albumColors) {
+        Label("Album colors", systemImage: "opticaldisc")
+      }
+      .tint(AppColor.switchOn)
+      .accessibilityHint("Use the cover colors on album pages")
+      .accessibilityIdentifier("theme-album-colors")
+    }
+    .foregroundStyle(AppColor.foreground)
+    .themeRow()
+  }
+
+  private var collection: some View {
+    Section {
+      let column = type.isAccessibilitySize
+        ? GridItem(.flexible())
+        : GridItem(.adaptive(minimum: tileWidth), spacing: AppSpacing.group)
+      LazyVGrid(columns: [column], spacing: AppSpacing.group) {
+        ForEach(ThemePreset.allCases) { preset in
+          ThemeTile(preset: preset, selected: choice.preset == preset) { choice.preset = preset }
+        }
+      }
+      .selectionHaptic(trigger: choice.preset)
+      .padding(AppSpacing.detail)
+      .listRowInsets(EdgeInsets())
+      .listRowBackground(Color.clear)
+    } header: {
+      HStack {
+        Text("Color theme").foregroundStyle(AppColor.supporting)
+        Spacer()
+        if choice.preset == .mochi {
+          Button { sleeping.toggle() } label: {
+            MochiCat(sleeping: sleeping).frame(width: AppSize.target, height: AppSize.target)
+          }
+          .buttonStyle(.plain).accessibilityLabel(sleeping ? "Wake Mochi" : "Let Mochi sleep")
+        }
+      }.frame(minHeight: AppSize.target)
+    }
+  }
+
+  private var preview: ThemeChoice {
+    var value = choice
+    if let adjustment { value.strength = adjustment }
+    return value
+  }
+
+  private var intensity: some View {
+    let strength = Binding(get: { adjustment ?? choice.strength }, set: { value in
+      if adjustment == nil { choice.strength = value } else { adjustment = value }
+    })
+    let layout = type >= .xxLarge
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.group))
+    return layout {
+      Label("Intensity", systemImage: "dial.medium").accessibilityHidden(true)
+      Slider(value: strength, in: 0...ThemeMix.maximum, step: 1) { editing in
+        if editing {
+          adjustment = choice.strength
+        } else if let value = adjustment {
+          choice.strength = value
+          adjustment = nil
+        }
+      }
+      .accessibilityLabel("Intensity")
+      .accessibilityValue("\(Int(strength.wrappedValue)) percent")
+      .accessibilityIdentifier("theme-intensity")
+      Text(strength.wrappedValue / 100, format: .percent.precision(.fractionLength(0)))
+        .monospacedDigit().font(AppType.notice).foregroundStyle(AppColor.supporting)
+        .frame(minWidth: AppSize.target, alignment: .trailing).accessibilityHidden(true)
+    }
+  }
+}
+
+private struct ThemeTile: View {
+  let preset: ThemePreset
+  let selected: Bool
+  let select: () -> Void
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let large = type.isAccessibilitySize
+    let layout = large
+      ? AnyLayout(HStackLayout(spacing: AppSpacing.group))
+      : AnyLayout(VStackLayout(spacing: AppSpacing.detail))
+    Button(action: select) {
+      layout {
+        ThemePrint(preset: preset).equatable()
+          .aspectRatio(1.8, contentMode: .fit)
+          .frame(maxWidth: large ? AppSize.loadingRow : .infinity)
+          .clipShape(.rect(cornerRadius: AppRadius.tile))
+          .overlay {
+            if selected {
+              RoundedRectangle(cornerRadius: AppRadius.tile + AppSpacing.detail)
+                .strokeBorder(AppColor.tint, lineWidth: 2).padding(-AppSpacing.detail)
+            }
+          }
+          .overlay(alignment: .topTrailing) {
+            if selected {
+              Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
+                .foregroundStyle(AppColor.canvas, AppColor.foreground)
+                .font(AppSymbol.badge).padding(AppSpacing.detail)
+            }
+          }
+        Text(preset.title).font(large ? AppType.primary : AppType.notice)
+          .foregroundStyle(AppColor.foreground)
+          .fixedSize(horizontal: false, vertical: true)
+        if large { Spacer(minLength: 0) }
+      }
+      .frame(minHeight: AppSize.target)
+      .contentShape(.rect)
+    }
+    .buttonStyle(ThemeCoverTap())
+    .accessibilityLabel(preset.title)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityIdentifier("theme-" + preset.rawValue)
+  }
+}
+
+private struct ThemeCoverTap: PrimitiveButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .onTapGesture(coordinateSpace: .global) { _ in configuration.trigger() }
+      .accessibilityAction { configuration.trigger() }
+  }
+}

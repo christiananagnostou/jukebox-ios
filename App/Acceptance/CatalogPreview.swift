@@ -265,11 +265,11 @@
           HStack(spacing: AppSpacing.group) {
             Button {
             } label: {
-              MusicUtilityLabel(title: "Favorite", symbol: "heart")
+              PageActionLabel(title: "Favorite", symbol: "heart")
             }
             Button {
             } label: {
-              MusicUtilityLabel(title: "More", symbol: "ellipsis")
+              PageActionLabel(title: "More", symbol: AppSymbol.more)
             }
             Spacer(minLength: 0)
             Button {
@@ -360,23 +360,24 @@
       .environment(\.dynamicTypeSize, .accessibility2)
       .environment(\.layoutDirection, .rightToLeft)
   }
-  private struct QueuePreview: View {
+  struct QueuePreview: View {
     @State private var feed = DiscoveryFeed()
+    @State private var search: MusicBrowser?
     private let storage: LibraryStorage
     enum Screen {
-      case queue, lyrics, player, playerSheet, modes, photos, home, artist, devices, connectedPlayer, connectedQueue
-      case pairMac, reviewMac, pairingEnded, library, discovery, settings, playbackReport
+      case queue, lyrics, player, playerSheet, modes, photos, home, halfway, transports, crossing, artist, devices, connectedPlayer, connectedQueue
+      case pairMac, reviewMac, pairingEnded, library, discovery, settings, playbackReport, liveSearch, remotePhotos, noMusic, collections
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
     }
     private let screen: Screen
-    private let dock: HorizontalEdge?
+    private let docked: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var store: PlayerStore
 
-    init(_ screen: Screen = .queue, dock: HorizontalEdge? = nil) {
+    init(_ screen: Screen = .queue, docked: Bool = false) {
       self.screen = screen
-      self.dock = dock
+      self.docked = docked
       let library = LibraryStorage()
       storage = library
       _store = State(initialValue: PlayerStore(
@@ -388,7 +389,7 @@
       Group {
         if screen.showsDevices, let desktop = store.desktop, let browser = store.browser,
           desktop.phase != .initial {
-          BrowserShell(store: store, browser: browser, playerDock: dock)
+          BrowserShell(store: store, browser: browser, playerDocked: docked)
             .sheet(isPresented: .constant(true)) {
               DesktopConnectionView(desktop: desktop, store: store,
                 invitation: screen == .reviewMac ? DesktopInvitation(DesktopFixture.invitation) : nil)
@@ -402,8 +403,20 @@
           PlayerScreen(store: store, related: { _, _ in }, panel: .queue)
         } else if screen == .connectedPlayer || screen == .player || screen == .modes {
           PlayerScreen(store: store)
-        } else if screen == .photos || screen == .home || screen == .playerSheet, let browser = store.browser {
-          BrowserShell(store: store, browser: browser, playerDock: dock).tint(AppColor.tint)
+        } else if [.halfway, .transports, .crossing].contains(screen) {
+          GeometryReader { canvas in
+            let layout = SplitBarLayout(width: canvas.size.width)
+            ZStack(alignment: .bottom) {
+              AppColor.canvas.ignoresSafeArea()
+              SplitBar(preview: store, layout: layout, collapse: screen == .crossing ? 0.78 : screen == .transports ? 0.25 : 0.5)
+            }
+          }
+        } else if screen == .collections, let browser = store.browser {
+          BrowserShell(store: store, browser: browser, previewCollectionsFrom: .library).tint(AppColor.tint)
+        } else if [.liveSearch, .noMusic].contains(screen), let browser = store.browser, let search {
+          BrowserShell(store: store, browser: browser, previewSearch: search).tint(AppColor.tint)
+        } else if [.photos, .remotePhotos, .home, .playerSheet].contains(screen), let browser = store.browser {
+          BrowserShell(store: store, browser: browser, playerDocked: docked).tint(AppColor.tint)
         } else if screen == .library || screen == .discovery,
           let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
@@ -422,7 +435,7 @@
                   }
                 }
               }
-            }.modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
+            }.modifier(PlaybackInset(player: MiniPlayer(store: store, compact: .constant(false), hide: {}).standalone))
           }.tint(AppColor.tint)
         } else if screen == .artist, let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
@@ -433,20 +446,20 @@
                 shellSheet: .constant(nil), isCurrent: { true }, search: { _, _, _ in })
                 .modifier(PageNavigation.scrolling)
             }
-            .modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
+            .modifier(PlaybackInset(player: MiniPlayer(store: store, compact: .constant(false), hide: {}).standalone))
           }.tint(AppColor.tint)
         } else {
           NavigationStack {
             if screen == .lyrics, let entry = store.current {
               PlayerLyricLines(store: store, lyrics: FixtureCatalog.verse, entry: entry)
-                .navigationTitle("Lyrics").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Lyrics").pageHeader()
             }
           }
         }
       }
       .task {
         try? await FixtureCatalog.savePausedAlbum(in: storage)
-        let desktop = screen.showsDevices || screen == .settings || screen == .connectedPlayer || screen == .connectedQueue
+        let desktop = screen.showsDevices || [.settings, .connectedPlayer, .connectedQueue, .remotePhotos].contains(screen)
           ? LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture()) : nil
         await store.enterFixture(service: FixtureCatalog.preview(longAlbum: screen == .photos), desktop: desktop)
         if let desktop, let invitation = DesktopInvitation(DesktopFixture.invitation) {
@@ -460,7 +473,16 @@
           await store.browser?.loadLibraries()
           await desktop.refresh(player: store)
         }
-        if screen == .photos { store.browser?.mediaMode = .collection(.photos) }
+        if [.liveSearch, .noMusic].contains(screen) {
+          await store.browser?.loadLibraries()
+          if let model = store.browser?.searchBrowser() {
+            model.selectLibrary("fixture-concerts")
+            model.updateSearchText(screen == .noMusic ? "Orchard lights" : "Marchand")
+            model.selectSearchCategory(.songs)
+            search = model
+          }
+        }
+        if screen == .photos || screen == .remotePhotos { store.browser?.mediaMode = .collection(.photos) }
         if screen == .playerSheet { store.showPlayer = true }
         if [.artist, .library, .discovery, .queue, .player, .modes].contains(screen) {
           await store.browser?.loadLibraries()
@@ -546,10 +568,14 @@
     @State private var route: LibraryMedia?
     @State private var space: MediaSpace
     @State private var artwork: MediaArtwork
-    @State private var games = GameCollection()
+    @State private var path: [BrowseStep] = []
+    private let initialQuery: String
+    private let folders: [MediaFolder]
     @FocusState private var focused: Bool
 
-    init(section: MediaSection, page: MediaTab = .home) {
+    init(section: MediaSection, page: MediaTab = .home, query: String = "", folders: [MediaFolder] = []) {
+      self.folders = folders
+      initialQuery = query
       self.section = section
       self.page = page
       let service = FixtureCatalog.preview(singleLibrary: section == .books, longAlbum: section == .photos)
@@ -558,25 +584,101 @@
     }
 
     var body: some View {
-      NavigationStack {
-        if section == .games {
-          GamesView(model: games, page: page, access: nil, sample: true, focused: $focused)
-        } else {
-          MediaLibraryScreen(space: space, page: page, store: store, artwork: artwork,
-            focused: $focused, showLibrary: {}, route: $route)
-        }
+      NavigationStack(path: $path) {
+        MediaLibraryScreen(space: space, page: page, store: store, artwork: artwork,
+          focused: $focused, showLibrary: {}, route: $route)
       }.modifier(PhotoViewer(artwork: artwork, focus: $focused)).tint(AppColor.tint)
+        .task {
+          guard !initialQuery.isEmpty || !folders.isEmpty else { return }
+          await space.open()
+          if !initialQuery.isEmpty { space.searchText = initialQuery }
+          if !folders.isEmpty {
+            space.photoTab = .folders
+            path = folders.map { folder in
+              .group(title: folder.name, request: MediaQuery(library: folder.library, folder: folder, sort: .newest))
+            }
+          }
+        }
     }
   }
 
-  #Preview("Photos — paused song and native tabs") {
+  #Preview("Player collapse — drag slowly from the title to the tabs") {
+    QueuePreview(.home).preferredColorScheme(.dark)
+  }
+  #Preview("Player collapse — trailing controls at one quarter") {
+    QueuePreview(.transports).preferredColorScheme(.dark)
+  }
+  #Preview("Player collapse — level tabs as Play crosses Home at 78 percent") {
+    QueuePreview(.crossing).preferredColorScheme(.dark)
+  }
+  #Preview("Player collapse — halfway, tabs level with the picker") {
+    QueuePreview(.halfway).preferredColorScheme(.dark)
+  }
+  #Preview("Docked player — tap the cover to open, swipe up to expand") {
+    QueuePreview(.home, docked: true).preferredColorScheme(.dark)
+  }
+  #Preview("Corner menu — Library with docked player") {
+    QueuePreview(.collections)
+  }
+  #Preview("Corner menu — large type and RTL") {
+    QueuePreview(.collections).preferredColorScheme(.dark)
+      .environment(\.dynamicTypeSize, .accessibility2).environment(\.layoutDirection, .rightToLeft)
+  }
+  #Preview("Split bar — equal gaps, hold the title to choose") {
+    QueuePreview(.home).preferredColorScheme(.dark)
+  }
+  #Preview("Split bar — hold the cover, narrow phone") {
+    QueuePreview(.home, docked: true).frame(width: 375).preferredColorScheme(.light)
+  }
+  #Preview("Hold either corner — menus return to their buttons") {
+    QueuePreview(.home, docked: true).preferredColorScheme(.light)
+  }
+  #Preview("Now playing — compact actions and pull to return") {
+    QueuePreview(.playerSheet).preferredColorScheme(.light).frame(width: 375, height: 667)
+  }
+  #Preview("Navigation — glass toolbar, dark artwork and docked player") {
+    QueuePreview(.home, docked: true).preferredColorScheme(.dark)
+  }
+  #Preview("Navigation — Bold Text and larger controls") {
+    QueuePreview(.home).preferredColorScheme(.light)
+      .environment(\.legibilityWeight, .bold)
+      .environment(\.dynamicTypeSize, .xxxLarge)
+  }
+  #Preview("Split bar — icons and glass, expanded") {
+    QueuePreview(.home).preferredColorScheme(.light)
+  }
+  #Preview("Collection navigation — Photos with a paused album, large RTL") {
+    QueuePreview(.photos).preferredColorScheme(.dark)
+      .environment(\.dynamicTypeSize, .accessibility1).environment(\.layoutDirection, .rightToLeft)
+  }
+  #Preview("Music — no matching songs in Live recordings") {
+    QueuePreview(.noMusic)
+  }
+  #Preview("Photos — no matching pictures") {
+    CollectionPreview(section: .photos, page: .search, query: "Orchard lights")
+  }
+  #Preview("Music Search — Live recordings with a paused song") {
+    QueuePreview(.liveSearch)
+  }
+  #Preview("Music Search — Live recordings, large text and RTL") {
+    QueuePreview(.liveSearch).environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
+  }
+  #Preview("Photos — compact Mac player") {
+    QueuePreview(.remotePhotos, docked: true).preferredColorScheme(.dark)
+  }
+  #Preview("Photos — compact Mac player, large text and RTL") {
+    QueuePreview(.remotePhotos, docked: true)
+      .environment(\.dynamicTypeSize, .accessibility2).environment(\.layoutDirection, .rightToLeft)
+  }
+  #Preview("Split bar — Photos, expanded") {
     QueuePreview(.photos).preferredColorScheme(.dark)
   }
-  #Preview("Photos — compact player on the left") {
-    QueuePreview(.photos, dock: .leading).preferredColorScheme(.dark)
+  #Preview("Split bar — Photos, docked") {
+    QueuePreview(.photos, docked: true).preferredColorScheme(.dark)
   }
   #Preview("Photos — compact player, large right-to-left text") {
-    QueuePreview(.photos, dock: .leading).preferredColorScheme(.light)
+    QueuePreview(.photos, docked: true).preferredColorScheme(.light)
       .environment(\.layoutDirection, .rightToLeft).environment(\.dynamicTypeSize, .accessibility2)
   }
 
@@ -689,19 +791,6 @@
   #Preview("Movies — opening the library") {
     MediaPlaceholders(section: .movies, page: .library, layout: .grid)
   }
-  #Preview("Games — folders and disc images") {
-    @Previewable @FocusState var focused: Bool
-    let root = URL(filePath: "/Example")
-    NavigationStack {
-      GameShelf(directory: GameDirectory(
-        url: root, folders: [root.appending(path: "Collections")],
-        games: [GameFile(url: root.appending(path: "Cloud Relay.iso"), bytes: 2_000_000_000)]), model: GameCollection(), page: .home, focused: $focused)
-    }
-  }
-  #Preview("Games — before transferring a file") {
-    GameHandoff(file: GameFile(url: URL(filePath: "/Example/Cloud Relay.iso"), bytes: 2_000_000_000))
-      .environment(\.dynamicTypeSize, .accessibility1)
-  }
   #Preview("Pair a Mac — scan or paste") {
     QueuePreview(.pairMac)
   }
@@ -748,12 +837,6 @@
         connection: Connection(server: try! ServerAddress("https://music.invalid/library"),
           userID: "invented", username: "Demo listener"))
     }
-  }
-  #Preview("Games — choose a folder") { CollectionPreview(section: .games) }
-  #Preview("Media chooser — signed in") {
-    NavigationStack {
-      MediaPicker(identity: "preview", isCurrent: { true }, select: { _ in })
-    }.tint(AppColor.tint)
   }
   #Preview("Library Timeline — horizontal year scrubber") { LibraryTimelinePreview() }
   #Preview("Library Timeline — open year collage") {
@@ -821,6 +904,14 @@
         MusicDurationLabel(seconds: 184)
       }
     }.padding(.horizontal, 16).background(AppColor.canvas)
+  }
+
+  #Preview("Photos — Coast toolbar after closing a picture") {
+    let camera = MediaLibrary(id: "demo", title: "Camera roll", section: .photos)
+    CollectionPreview(section: .photos, page: .library, folders: [
+      MediaFolder(id: "trips", name: "Trips", parentID: camera.id, library: camera),
+      MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: camera),
+    ]).preferredColorScheme(.dark)
   }
 
   #Preview("Photos — upload to an open folder") {

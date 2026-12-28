@@ -172,8 +172,6 @@ private struct PlaybackSlider: UIViewRepresentable {
 
   func makeUIView(context: Context) -> Control {
     let slider = Control()
-    slider.minimumTrackTintColor = UIColor(AppColor.tint)
-    slider.markers.fillColor = UIColor.systemGray.cgColor
     slider.markers.zPosition = 1
     slider.layer.addSublayer(slider.markers)
     slider.addTarget(slider, action: #selector(Control.begin), for: .touchDown)
@@ -184,6 +182,15 @@ private struct PlaybackSlider: UIViewRepresentable {
   }
 
   func updateUIView(_ slider: Control, context: Context) {
+    let tint = AppColor.tint.resolve(in: context.environment)
+    let canvas = AppColor.canvas.resolve(in: context.environment)
+    if slider.trackTint != tint || slider.canvas != canvas {
+      slider.trackTint = tint
+      slider.canvas = canvas
+      slider.minimumTrackTintColor = UIColor(cgColor: tint.cgColor)
+      slider.markers.fillColor = AppColor.tint.mix(with: AppColor.canvas, by: 0.5)
+        .resolve(in: context.environment).cgColor
+    }
     let direction: UISemanticContentAttribute = context.environment.layoutDirection == .rightToLeft
       ? .forceRightToLeft : .forceLeftToRight
     if slider.semanticContentAttribute != direction
@@ -200,6 +207,7 @@ private struct PlaybackSlider: UIViewRepresentable {
 
   final class Control: UISlider {
     var input: PlaybackSlider?
+    var trackTint, canvas: Color.Resolved?
     let markers = CAShapeLayer()
 
     @objc func begin() { input?.onEditingChanged(true) }

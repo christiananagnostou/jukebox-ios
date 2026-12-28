@@ -92,7 +92,7 @@ struct MusicBrowseSheetView: View {
               Text(browser.options.years.label).monospacedDigit()
             } label: {
               Label("Release year", systemImage: "calendar")
-            }.frame(minHeight: 36)
+            }.frame(minHeight: AppSize.control)
           }.accessibilityIdentifier("browse-release-years")
         }
       }
@@ -131,7 +131,8 @@ struct MusicBrowseSheetView: View {
       }
     }
     .accessibilityIdentifier("music-year-sheet")
-    .navigationTitle("Release year").navigationBarTitleDisplayMode(.inline)
+    .themeCanvas()
+    .navigationTitle("Release year").pageHeader()
     .toolbar {
       ToolbarItem(placement: .confirmationAction) {
         Button("Done", systemImage: "checkmark") { dismiss() }
@@ -150,7 +151,7 @@ struct MusicBrowseSheetView: View {
       let noun = input.category == .albums
         ? (count == 1 ? "album" : "albums") : (count == 1 ? "song" : "songs")
       let prefix = browser.options.favoritesOnly ? "Favorites · " : ""
-      Text("\(prefix)\(count) \(noun)").font(AppType.notice).foregroundStyle(.secondary)
+      Text("\(prefix)\(count) \(noun)").font(AppType.notice).foregroundStyle(AppColor.supporting)
         .changingCount(count).frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("music-year-count")
     }
@@ -174,7 +175,7 @@ struct MusicBrowseSheetView: View {
           }
         }.accessibilityHidden(true)
       } else {
-        Text("No dated releases").foregroundStyle(.secondary)
+        Text("No dated releases").foregroundStyle(AppColor.supporting)
       }
     }
   }

@@ -74,7 +74,7 @@ struct MediaSortSheet: View {
           }
         }
       }
-      if index.years.isEmpty { Text("No dated items").foregroundStyle(.secondary) }
+      if index.years.isEmpty { Text("No dated items").foregroundStyle(AppColor.supporting) }
     }
   }
 
@@ -91,7 +91,7 @@ struct MediaSortSheet: View {
           identifier: "media-filter-genre-" + genre.id
         ) { update { $0.genre = genre } }
       }
-      if index.genres.isEmpty { Text("No genres available").foregroundStyle(.secondary) }
+      if index.genres.isEmpty { Text("No genres available").foregroundStyle(AppColor.supporting) }
     }
   }
 
@@ -102,7 +102,7 @@ struct MediaSortSheet: View {
     NavigationLink {
       List {
         if let index = space.index {
-          choices(index)
+          choices(index).themeRow()
         } else if space.indexFailed {
           RetryNotice(message: "Couldn’t load \(title.lowercased()) choices.") {
             Task { await space.loadIndex() }
@@ -110,14 +110,15 @@ struct MediaSortSheet: View {
         } else {
           ForEach(0..<4) { _ in Skeleton().frame(height: AppSize.target) }
         }
-      }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+      }.themeListCanvas()
+        .navigationTitle(title).pageHeader()
         .task { await space.loadIndex() }
     } label: {
       LabeledContent {
         Text(value).lineLimit(1)
       } label: {
         Label(title, systemImage: symbol)
-      }.frame(minHeight: 36)
+      }.frame(minHeight: AppSize.control)
     }.accessibilityIdentifier("media-filter-" + id)
   }
 
@@ -136,7 +137,6 @@ private extension MediaSection {
     case .movies: [.title, .newest, .released, .rating, .time, .recent]
     case .photos: [.newest, .title, .released]
     case .books: [.title, .newest, .released, .rating]
-    case .games: []
     }
   }
 }

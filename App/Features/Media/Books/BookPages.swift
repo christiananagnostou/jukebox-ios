@@ -21,8 +21,9 @@ private struct BookSearchExcerpt: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .pagePadding().padding(.vertical, AppSpacing.block)
     }
+    .themeCanvas()
     .navigationTitle(title)
-    .navigationBarTitleDisplayMode(.inline)
+    .pageHeader()
     .safeAreaInset(edge: .bottom) {
       MediaStartButton(title: "Open page \(page + 1)", reading: true, identifier: "book-open-match", action: jump)
         .pagePadding().padding(.vertical, AppSpacing.compact)
@@ -103,7 +104,7 @@ struct BookPages: View {
       }
     case .searching:
       VStack(spacing: AppSpacing.group) {
-        Skeleton(radius: AppRadius.tile).frame(width: 96, height: 135)
+        Skeleton(radius: AppRadius.tile).frame(width: AppSize.bookPlaceholder.width, height: AppSize.bookPlaceholder.height)
         Text("Finding pages…").font(AppType.primary).foregroundStyle(.secondary)
       }
     case .matches(_, let matches):
@@ -137,15 +138,16 @@ struct BookPages: View {
             prompt: "Find text in this book")
         }
       }
+      .themeCanvas()
       .navigationTitle("Pages")
-      .navigationBarTitleDisplayMode(.inline)
+      .pageHeader()
       .navigationDestination(item: $excerpt) { match in
         BookSearchExcerpt(title: excerptTitle, page: match.page, text: match.body) { jump(match.page) }
       }
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          MusicSheetClose(title: "Close pages", symbol: "xmark", identifier: "close-book-pages")
-        }.sharedBackgroundVisibility(.hidden)
+        PageIconItem(placement: .cancellationAction) {
+          MusicSheetClose(title: "Close pages", symbol: AppSymbol.close, identifier: "close-book-pages")
+        }
       }
     }
     .task(id: requestedScan) {

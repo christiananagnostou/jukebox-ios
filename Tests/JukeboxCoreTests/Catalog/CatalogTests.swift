@@ -3822,6 +3822,30 @@ extension CatalogTests {
     XCTAssertEqual(query?.first(where: { $0.name == "ParentId" })?.value, "music")
     XCTAssertFalse(requests.contains { $0.url?.lastPathComponent == "Lyrics" })
   }
+  @MainActor func testPlayerSimilarArtistsUseTheTrackLibraryAndRetireWithPlayback() async throws {
+    let artists = ["other", "outside", "fixture-artist-0", "other"].map {
+      ["Id": $0, "Type": "MusicArtist", "Name": $0]
+    }
+    let track: [String: Any] = [
+      "Id": "song", "Type": "Audio", "ArtistItems": [["Id": "other", "Name": "Other"]],
+    ]
+    let http = ScriptedHTTP([(200, ["Items": artists]), (200, ["Items": [track]])], musicRoot: true)
+    let life = RenderLifetimeProbe()
+    let content = AlbumContent(
+      album: CatalogFixtures.tracks(CatalogFixtures.album(0))[0], library: "music",
+      service: try client(http), isCurrent: { life.live })
+    XCTAssertTrue(content.similarArtists.isEmpty)
+    await content.loadSimilarArtists()
+    XCTAssertEqual(content.similarArtists.map(\.id), ["other"])
+    await content.loadSimilarArtists()
+    let requests = await http.requests
+    XCTAssertEqual(requests.compactMap { $0.url?.path }, ["/base/UserViews", "/base/Artists/fixture-artist-0/Similar", "/base/Items"])
+    let proof = URLComponents(url: try XCTUnwrap(requests.last?.url), resolvingAgainstBaseURL: false)
+    XCTAssertEqual(proof?.queryItems?.first { $0.name == "ParentId" }?.value, "music")
+    life.live = false
+    XCTAssertTrue(content.similarArtists.isEmpty)
+  }
+
   @MainActor func testReopeningQueueLoadsArtistAlbumsWhileCancelledRequestDrains() async throws {
     let http = ScriptedHTTP([
       (200, musicViews("Music")),

@@ -136,7 +136,7 @@ struct PlayerQueuePanel: View {
       Group {
         QueueRestorationRows(store: store)
         if store.repeatMode == .one {
-          Text("Repeating this track").font(AppType.notice).foregroundStyle(.secondary)
+          Text("Repeating this track").font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
         if !upcoming.isEmpty {
           if let boundary {
@@ -146,7 +146,7 @@ struct PlayerQueuePanel: View {
         } else if !store.hasRemainingQueue && store.repeatMode != .one {
           Text(store.repeatMode == .all ? "The queue repeats at the end" : boundary == nil
             ? "End of queue" : "Last song on this album")
-            .font(AppType.notice).foregroundStyle(.secondary)
+            .font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
         if let card, let queued = card.boundary.queued {
           card.inQueue($expanded).padding(.vertical, AppSpacing.compact)
@@ -156,7 +156,7 @@ struct PlayerQueuePanel: View {
             tracks(tail[..<later], membership: contents.id, revision: revision)
           }
           if later < tail.endIndex {
-            Text("Later").font(AppType.secondary.weight(.semibold)).foregroundStyle(.secondary)
+            Text("Later").font(AppType.secondary.weight(.semibold)).foregroundStyle(AppColor.supporting)
             tracks(tail[later...], membership: contents.id, revision: revision, showArtists: true)
           }
         }
@@ -184,7 +184,7 @@ struct PlayerQueuePanel: View {
         Text("· \(minutes) min")
       }
     }
-    .font(AppType.secondary.weight(.medium)).foregroundStyle(.secondary)
+    .font(AppType.secondary.weight(.medium)).foregroundStyle(AppColor.supporting)
     .accessibilityElement(children: .combine)
   }
 
@@ -232,12 +232,12 @@ private struct UpcomingTrack: View {
       Button(action: play) {
         HStack(spacing: AppSpacing.group) {
           Text(showArtist || track.number <= 0 ? String(index + 1) : String(track.number))
-            .font(AppType.secondary.monospacedDigit()).foregroundStyle(.secondary).frame(minWidth: 20)
+            .font(AppType.secondary.monospacedDigit()).foregroundStyle(AppColor.supporting).frame(minWidth: AppSize.indexColumn)
           VStack(alignment: .leading, spacing: AppSpacing.detail) {
             Text(track.title).font(AppType.control)
               .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             if showArtist && !track.artist.isEmpty {
-              Text(track.artist).font(AppType.secondary).foregroundStyle(.secondary)
+              Text(track.artist).font(AppType.secondary).foregroundStyle(AppColor.supporting)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             }
             if typeSize.isAccessibilitySize { MusicDurationLabel(seconds: track.duration) }
@@ -265,7 +265,7 @@ private struct UpcomingTrack: View {
           }
           Button("Remove from queue", systemImage: "minus.circle", role: .destructive) { edit(.remove) }
         } label: {
-          Image(systemName: "line.3.horizontal").font(AppType.control).foregroundStyle(.secondary)
+          Image(systemName: "line.3.horizontal").font(AppType.control).foregroundStyle(AppColor.supporting)
             .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
         }
         .accessibilityLabel("Queue options for " + track.title)
@@ -280,7 +280,7 @@ private struct UpcomingTrack: View {
       }
     }
     .overlay(alignment: .bottom) {
-      if index < range.upperBound - 1 { Divider().padding(.leading, 32) }
+      if index < range.upperBound - 1 { Divider().padding(.leading, AppSpacing.wide) }
     }
   }
 }

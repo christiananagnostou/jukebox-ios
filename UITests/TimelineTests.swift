@@ -12,7 +12,7 @@ extension JukeboxUITests {
   @MainActor func testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog() throws
   {
     let app = launchPlaybackFixture()
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     let control = app.buttons["music-layout"]
     let menu = app.collectionViews.containing(.staticText, identifier: "Library view").firstMatch
     let rail = app.collectionViews["music-timeline"]
@@ -44,7 +44,7 @@ extension JukeboxUITests {
   @MainActor func testLibraryTimelineControlsStayAboveTheMiniPlayer() throws {
     let app = launchPlaybackFixture()
     loadPausedFixtureAlbum(app)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Artists"].tap()
     chooseBrowseLayout(app, "Timeline")
     let controls = app.buttons["timeline-controls"]
@@ -59,7 +59,7 @@ extension JukeboxUITests {
 
   @MainActor func testTimelineReturnsToTheSameScrolledAlbumList() throws {
     let app = launchPlaybackFixture()
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, "List")
     dragBrowsePage(app, points: -330)
@@ -103,7 +103,7 @@ extension JukeboxUITests {
   }
 
   @MainActor private func openLibraryTimeline(_ app: XCUIApplication) -> XCUIElement {
-    let library = app.tabBars.buttons["Library"]
+    let library = app.browseTabButtons["Library"]
     XCTAssertTrue(library.waitForExistence(timeout: 8))
     library.tap()
     chooseBrowseLayout(app, "Timeline")

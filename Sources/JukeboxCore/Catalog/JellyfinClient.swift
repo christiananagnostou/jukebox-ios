@@ -878,11 +878,12 @@ extension JellyfinClient: MusicCatalogServing {
     guard input.shelf == nil || input.category == input.shelf?.category else {
       throw ClientError.forbidden
     }
+    let browseArtists = input.category == .artists && input.ids.isEmpty
     let itemTypes: String
     switch input.shelf {
     case .artists: itemTypes = "Audio,MusicAlbum"
     case .favorites: itemTypes = "MusicAlbum,Audio"
-    default: itemTypes = input.category == .artists ? "MusicAlbum" : input.category.itemType
+    default: itemTypes = browseArtists ? "MusicAlbum" : input.category.itemType
     }
     var query: [URLQueryItem] = [
       .init(name: "ParentId", value: input.library),
@@ -952,7 +953,7 @@ extension JellyfinClient: MusicCatalogServing {
       ]
       if shelf == .favorites { query.append(.init(name: "Filters", value: "IsFavorite")) }
     }
-    if input.category == .artists && input.shelf != .artists {
+    if browseArtists && input.shelf != .artists {
       return try await directoryPage(input, query: query, limit: limit)
     }
     let data = try await request(input.shelf == .artists ? "Artists" : "Items", query: query)

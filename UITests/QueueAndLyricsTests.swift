@@ -45,15 +45,18 @@ extension JukeboxUITests {
     XCTAssertTrue(open.waitForExistence(timeout: 8))
     capture("library", app: app)
     open.tap()
-    let playAlbum = app.buttons["Play album"]
+    let album = app.scrollViews["album-scroll"]
+    let playAlbum = album.buttons["album-play"]
     XCTAssertTrue(playAlbum.waitForExistence(timeout: 5))
-    let first = app.buttons["Play First light"]
-    XCTAssertFalse(first.exists)
+    XCTAssertEqual(playAlbum.label, "Play album")
+    XCTAssertEqual(album.buttons.matching(songPlayButton).count, 0)
     XCTAssertFalse(playAlbum.isEnabled)
     let before = playAlbum.frame
     capture("album-loading", app: app)
     releaseListing(playAlbum)
+    let first = album.buttons["song-fixture-track-0"]
     XCTAssertTrue(first.waitForExistence(timeout: 5))
+    XCTAssertEqual(first.label, "Play First light")
     XCTAssertTrue(playAlbum.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     let delta = playAlbum.frame.minY - before.minY
     print("Loading geometry delta: \(delta) pt")
@@ -95,9 +98,15 @@ extension JukeboxUITests {
     let favorite = try headerFrame(app.buttons["player-favorite"])
     XCTAssertEqual(app.buttons["player-open-album"].label, title)
     XCTAssertEqual(artwork.midY, identity.midY, accuracy: 1)
-    XCTAssertEqual(favorite.midY, identity.midY, accuracy: 1)
+    let utilities = app.otherElements["player-utilities"].frame
+    XCTAssertEqual(favorite.midY, utilities.midY, accuracy: 1)
+    XCTAssertEqual(utilities.maxX, favorite.maxX, accuracy: 1)
+    let queue = try headerFrame(app.buttons["player-queue"])
+    XCTAssertEqual(queue.maxX, favorite.minX, accuracy: 1)
+    XCTAssertEqual(queue.width, favorite.width, accuracy: 1)
+    XCTAssertGreaterThan(favorite.minY, identity.maxY)
     XCTAssertLessThanOrEqual(artwork.maxX, identity.minX)
-    XCTAssertLessThanOrEqual(identity.maxX, favorite.minX)
+    XCTAssertGreaterThan(identity.maxX, favorite.minX)
     capture("queue-inline", app: app)
     app.buttons["queue-options-1"].tap()
     app.buttons["Remove from queue"].tap()
@@ -334,7 +343,7 @@ extension JukeboxUITests {
     let mini = app.buttons["mini-toggle"]
     XCTAssertTrue(mini.waitForExistence(timeout: 5))
     if mini.label == "Pause" { mini.tap() }
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertEqual(app.buttons["media-picker"].value as? String, "Live recordings")
     app.buttons["Open now playing"].tap()
@@ -345,7 +354,7 @@ extension JukeboxUITests {
     let firstShelfAlbum = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "player-album-open-")
     ).firstMatch
-    let shelfHeading = app.staticTexts["player-artist-shelf-heading"]
+    let shelfHeading = app.buttons["player-artist-shelf-heading"]
     if shelfHeading.exists { XCTAssertGreaterThanOrEqual(shelfHeading.frame.minY, utilities.frame.maxY) }
     XCTAssertTrue(app.buttons["player-queue"].isHittable)
     XCTAssertLessThanOrEqual(utilities.frame.maxY, app.frame.maxY)
@@ -356,10 +365,14 @@ extension JukeboxUITests {
     let queue = app.buttons["player-queue"]
     let cover = app.buttons["player-cover"]
     XCTAssertTrue(route.exists)
-    let centers = [lyrics.frame.midX, cover.frame.midX, queue.frame.midX]
-    XCTAssertEqual(centers[1] - centers[0], centers[2] - centers[1], accuracy: 3)
+    let favorite = app.buttons["player-favorite"]
+    let centers = [lyrics.frame.midX, cover.frame.midX, queue.frame.midX, favorite.frame.midX]
+    XCTAssertEqual(centers[1] - centers[0], centers[2] - centers[1], accuracy: 1)
+    XCTAssertEqual(centers[2] - centers[1], centers[3] - centers[2], accuracy: 1)
+    XCTAssertEqual((centers[0] + centers[3]) / 2, app.frame.midX, accuracy: 1)
+    XCTAssertTrue(cover.isSelected)
     for control in [
-      cover, lyrics, queue, app.buttons["player-shuffle"], app.buttons["player-repeat"],
+      cover, lyrics, queue, favorite, app.buttons["player-shuffle"], app.buttons["player-repeat"],
     ] {
       XCTAssertTrue(control.isHittable)
       XCTAssertGreaterThanOrEqual(control.frame.height + 1e-9, 44)
@@ -393,7 +406,9 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["queue-history"].waitForExistence(timeout: 3))
     let openAlbum = firstShelfAlbum
     let list = app.descendants(matching: .any).matching(identifier: "queue-upcoming").firstMatch
-    XCTAssertFalse(list.staticTexts["player-artist-shelf-heading"].exists)
+    XCTAssertFalse(list.buttons["player-artist-shelf-heading"].exists)
+    cover.tap()
+    XCTAssertTrue(cover.isSelected)
     revealArtistShelf(openAlbum, from: utilities)
     XCTAssertGreaterThanOrEqual(shelfHeading.frame.minY, utilities.frame.maxY)
     XCTAssertTrue(openAlbum.waitForExistence(timeout: 3))

@@ -2664,6 +2664,9 @@ struct PlaybackClock: Sendable {
     })
   }
   var listeningTimeRevision: UInt64 { listeningMeter.revision }
+  func listeningTimeIsCurrent(_ revision: UInt64) -> Bool {
+    listeningMeter.snapshotIsCurrent(revision)
+  }
   func flushListening() {
     if let access = mediaStorage { listeningMeter.flush(at: clock.now(), access: access) }
   }

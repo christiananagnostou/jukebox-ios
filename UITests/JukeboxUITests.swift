@@ -218,7 +218,7 @@ final class JukeboxUITests: XCTestCase {
   }
 
   @MainActor func showSearchField(_ app: XCUIApplication) -> XCUIElement {
-    app.tabBars.buttons["Search"].tap()
+    app.browseTabButtons["Search"].tap()
     let field = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 3))
     return field
@@ -271,8 +271,8 @@ final class JukeboxUITests: XCTestCase {
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(picker.waitForExistence(timeout: 3))
     XCTAssertGreaterThanOrEqual(picker.frame.height, 44)
-    picker.tap()
-    let sources = app.buttons["Music library"]
+    picker.mediaButtonCenter.press(forDuration: 0.85)
+    let sources = app.buttons["collection-music"]
     XCTAssertTrue(sources.waitForExistence(timeout: 3))
     sources.tap()
     XCTAssertTrue(app.buttons["Live recordings"].waitForExistence(timeout: 3))
@@ -288,7 +288,7 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func assertContinuousBrowseCanvas(
     _ app: XCUIApplication, controls: XCUIElement, viewport: XCUIElement
   ) throws {
-    let media = app.buttons["media-picker"]
+    let account = app.buttons["Accounts"]
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
     let window = app.frame
     let header = controls.frame
@@ -296,7 +296,7 @@ final class JukeboxUITests: XCTestCase {
       try screenColor(image, screen: window, y: y)
     }
     let canvas = try color(max(viewport.frame.minY, header.maxY) + 18)
-    for sample in [try color(media.frame.midY), try color(header.midY)] {
+    for sample in [try color(account.frame.midY), try color(header.midY)] {
       for channel in 0..<3 {
         XCTAssertLessThanOrEqual(
           abs(sample[channel] - canvas[channel]), 3,
@@ -429,7 +429,7 @@ final class JukeboxUITests: XCTestCase {
   ) {
     let top = app.navigationBars.firstMatch.frame.maxY
     let mini = app.buttons["Open now playing"]
-    let bottom = mini.exists ? mini.frame.minY : app.tabBars.firstMatch.frame.minY
+    let bottom = mini.exists ? mini.frame.minY : app.browseTabs.frame.minY
     lazy var step: CGFloat = (up ? -1 : 1) * min(240, app.frame.height * 0.28)
     for attempt in 0...12 {
       if element.exists {
@@ -498,24 +498,20 @@ final class JukeboxUITests: XCTestCase {
     openQuietHours(app)
     tapControl(app.buttons["Play album"], timeout: 5)
   }
+}
 
-  @MainActor func assertMusicToolbar(
-    _ app: XCUIApplication, media: XCUIElement, account: XCUIElement
-  ) {
-    let titleFont = UIFont.preferredFont(
-      forTextStyle: .title3,
-      compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
-    let titleWidth = ("Music" as NSString).size(
-      withAttributes: [.font: UIFont.systemFont(ofSize: titleFont.pointSize, weight: .semibold)]
-    ).width
-    XCTAssertGreaterThanOrEqual(
-      media.frame.width + 1e-6, titleWidth + 6,
-      "The selector must fit the rendered Music label and spacing, not just its AX value")
-    XCTAssertEqual(media.frame.midY, account.frame.midY, accuracy: 2)
-    XCTAssertLessThanOrEqual(media.frame.maxX, account.frame.minX + 2)
-    XCTAssertLessThanOrEqual(
-      media.frame.minX - app.frame.minX, 24, "The media title stays at the leading edge")
-    XCTAssertLessThanOrEqual(
-      app.frame.maxX - account.frame.maxX, 24, "Settings stays at the trailing edge")
+extension XCUIApplication {
+  @MainActor var browseTabButtons: XCUIElementQuery {
+    browseTabs.descendants(matching: .button)
+  }
+
+  @MainActor var browseTabs: XCUIElement {
+    descendants(matching: .any).matching(identifier: "browse-tabs").firstMatch
+  }
+}
+
+extension XCUIElement {
+  @MainActor var mediaButtonCenter: XCUICoordinate {
+    coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
   }
 }

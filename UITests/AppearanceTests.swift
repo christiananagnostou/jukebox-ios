@@ -2,6 +2,310 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor private func launchThemeFixture(largeText: Bool = false) -> XCUIApplication {
+    continueAfterFailure = false
+    let app = makeApp()
+    app.launchArguments = ["--fixture", "--muted"]
+      + (largeText ? ["--large-text"] : [transportArgument, "--paused-album"])
+    app.launchEnvironment["JUKEBOX_THEME_FIXTURE"] = UUID().uuidString
+    addTeardownBlock {
+      MainActor.assumeIsolated {
+        if app.state != .notRunning { app.terminate() }
+      }
+    }
+    app.launch()
+    tapControl(app.buttons["Accounts"])
+    XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    let row = app.buttons["settings-theme"]
+    revealThemeControl(row, in: app)
+    XCTAssertTrue(hasValue("Jukebox", in: row))
+    row.tap()
+    XCTAssertTrue(app.navigationBars["Theme"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.segmentedControls.buttons["System"].isSelected)
+    XCTAssertFalse(app.buttons["Save theme"].exists)
+    let gradient = app.switches["theme-mesh"].firstMatch
+    XCTAssertTrue(gradient.waitForExistence(timeout: 5))
+    XCTAssertTrue(hasValue("1", in: gradient))
+    return app
+  }
+
+  @MainActor private func revealThemeControl(
+    _ control: XCUIElement, in app: XCUIApplication, towardTop: Bool = false, line: UInt = #line
+  ) {
+    let top = app.navigationBars.firstMatch.frame.maxY
+    let screen = app.frame
+    for _ in 0..<5 {
+      if control.exists && control.isHittable, (top..<screen.maxY).contains(control.frame.midY) { return }
+      dragBrowsePage(app, points: screen.height * (towardTop ? 0.35 : -0.35))
+    }
+    XCTAssertTrue(control.isHittable, "Theme control out of reach: " + control.description, line: line)
+  }
+
+  @MainActor func testThemeCollectionAndMixer() throws {
+    let app = launchThemeFixture()
+    let appearance = app.segmentedControls.buttons
+    let gruvbox = app.buttons["theme-gruvbox"]
+    let gradient = app.switches["theme-mesh"].firstMatch
+    let mixer = app.buttons["theme-mixer"]
+    let point = app.buttons["theme-point-0"]
+    let intensity = app.sliders["theme-intensity"]
+    let albumColors = app.switches["theme-album-colors"].firstMatch
+    let row = app.buttons["settings-theme"]
+
+    func galleryEdge() throws -> [Int] {
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      let inset = app.navigationBars["Theme"].frame.minX - app.frame.minX + 6
+      return try screenColor(image, screen: app.frame, xOffset: inset, y: appearance["System"].frame.midY)
+    }
+
+    func checkDarkCanvas() throws {
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      let edge = try screenColor(image, screen: app.frame, y: app.buttons["Accounts"].frame.midY)
+      XCTAssertLessThan(edge.reduce(0, +), 3 * 128, "Expected a dark canvas at the header edge")
+    }
+
+    func openMixer() {
+      revealThemeControl(gradient, in: app, towardTop: true)
+      XCTAssertTrue(hasValue("1", in: gradient))
+      revealThemeControl(mixer, in: app)
+      mixer.tap()
+      XCTAssertTrue(app.navigationBars["Mixer"].waitForExistence(timeout: 5))
+      XCTAssertTrue(point.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    let jukebox = app.buttons["theme-jukebox"]
+    XCTAssertTrue(jukebox.isSelected)
+    XCTAssertTrue(hasValue("1", in: albumColors))
+    XCTAssertTrue(intensity.waitForExistence(timeout: 4))
+    XCTAssertEqual(intensity.normalizedSliderPosition, 0.1, accuracy: 0.01)
+    if app.navigationBars["Theme"].frame.width >= 390 {
+      let fourth = app.buttons["theme-nocturne"]
+      XCTAssertEqual(fourth.frame.midY, jukebox.frame.midY, accuracy: 2)
+      XCTAssertGreaterThanOrEqual(fourth.frame.width, 44)
+    }
+    capture("theme-gallery-default", app: app)
+    let initial = try galleryEdge()
+    let modes = initial.reduce(0, +) < 3 * 128 ? ["Dark", "Light"] : ["Light", "Dark"]
+    for name in modes {
+      tapControl(appearance[name])
+      XCTAssertTrue(appearance[name].isSelected)
+      XCTAssertEqual(try galleryEdge().reduce(0, +) < 3 * 128, name == "Dark")
+      tapControl(appearance["System"])
+      XCTAssertTrue(appearance["System"].isSelected)
+      for (channel, expected) in zip(try galleryEdge(), initial) {
+        XCTAssertEqual(channel, expected, accuracy: 5)
+      }
+    }
+    capture("theme-gallery-system-restored", app: app)
+    tapControl(appearance["Dark"])
+    revealThemeControl(gruvbox, in: app)
+    tapControl(gruvbox)
+    XCTAssertTrue(gruvbox.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    XCTAssertTrue(appearance["Dark"].isSelected)
+    capture("theme-gallery-gruvbox", app: app)
+    revealThemeControl(intensity, in: app, towardTop: true)
+    intensity.adjust(toNormalizedSliderPosition: 0)
+    XCTAssertEqual(intensity.normalizedSliderPosition, 0, accuracy: 0.01)
+    XCTAssertTrue(hasValue("1", in: gradient))
+    intensity.adjust(toNormalizedSliderPosition: 1)
+    XCTAssertEqual(intensity.normalizedSliderPosition, 1, accuracy: 0.01)
+    capture("theme-intensity-maximum", app: app)
+    intensity.adjust(toNormalizedSliderPosition: 0.65)
+    let saved = intensity.normalizedSliderPosition
+    XCTAssertEqual(saved, 0.65, accuracy: 0.08)
+    albumColors.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+    XCTAssertTrue(hasValue("0", in: albumColors))
+    openMixer()
+    XCTAssertFalse(intensity.exists)
+    let initialX = point.frame.midX
+    func movePoint() {
+      let start = point.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      start.press(forDuration: 0.12, thenDragTo: start.withOffset(CGVector(dx: 48, dy: 0)),
+        withVelocity: .slow, thenHoldForDuration: 0.15)
+      XCTAssertGreaterThan(point.frame.midX, initialX + 10)
+    }
+    movePoint()
+    tapControl(app.buttons["theme-restore-mix"])
+    XCTAssertEqual(point.frame.midX, initialX, accuracy: 2)
+    movePoint()
+    let movedX = point.frame.midX
+    capture("theme-mixer", app: app)
+    tapControl(app.navigationBars["Mixer"].buttons["BackButton"])
+    XCTAssertEqual(intensity.normalizedSliderPosition, saved, accuracy: 0.03)
+    returnToSettings(in: app)
+    XCTAssertTrue(hasValue("Gruvbox", in: row))
+    capture("theme-settings", app: app)
+    closeSettings(in: app)
+
+    XCTAssertTrue(app.browseTabButtons["Home"].isSelected)
+    let mini = app.buttons["Open now playing"]
+    XCTAssertTrue(mini.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    try checkDarkCanvas()
+    capture("theme-home", app: app)
+    tapControl(app.browseTabButtons["Library"])
+    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 6))
+    try checkDarkCanvas()
+    capture("theme-library", app: app)
+    openCollection("Books", app: app)
+    XCTAssertTrue(app.buttons["media-item-coast"].firstMatch.waitForExistence(timeout: 6))
+    capture("theme-books", app: app)
+
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["Accounts"].waitForExistence(timeout: 8))
+    try checkDarkCanvas()
+    tapControl(mini)
+    XCTAssertTrue(app.buttons["player-toggle"].wait(for: \.label, toEqual: "Play", timeout: 5))
+    capture("theme-player", app: app)
+    tapControl(app.buttons["close-player"])
+
+    openAccountAction("settings-theme", in: app)
+    XCTAssertTrue(gruvbox.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertTrue(appearance["Dark"].isSelected)
+    XCTAssertTrue(hasValue("0", in: albumColors))
+    XCTAssertEqual(intensity.normalizedSliderPosition, saved, accuracy: 0.03)
+    openMixer()
+    XCTAssertEqual(point.frame.midX, movedX, accuracy: 2)
+    tapControl(app.navigationBars["Mixer"].buttons["BackButton"])
+    let nord = app.buttons["theme-nord"]
+    revealThemeControl(nord, in: app)
+    tapControl(nord)
+    XCTAssertTrue(nord.isSelected)
+    revealThemeControl(appearance["Dark"], in: app, towardTop: true)
+    XCTAssertTrue(appearance["Dark"].isSelected)
+    XCTAssertEqual(intensity.normalizedSliderPosition, saved, accuracy: 0.03)
+    openMixer()
+    XCTAssertEqual(point.frame.midX, initialX, accuracy: 2)
+    capture("theme-mixer-nord", app: app)
+    tapControl(app.navigationBars["Mixer"].buttons["BackButton"])
+    gradient.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+    XCTAssertTrue(hasValue("0", in: gradient))
+    XCTAssertFalse(intensity.exists)
+    tapControl(app.buttons["theme-reset"])
+    tapControl(app.buttons["Reset Theme"])
+    XCTAssertTrue(jukebox.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertTrue(appearance["System"].isSelected)
+    XCTAssertTrue(hasValue("1", in: gradient))
+    XCTAssertTrue(hasValue("1", in: albumColors))
+    XCTAssertEqual(intensity.normalizedSliderPosition, 0.1, accuracy: 0.01)
+    capture("theme-gallery-reset", app: app)
+    tapControl(gruvbox)
+    openMixer()
+    XCTAssertEqual(point.frame.midX, initialX, accuracy: 2)
+  }
+
+  @MainActor func testThemePalettesAndFlatBackground() throws {
+    let app = launchThemeFixture()
+    let light = app.segmentedControls.buttons["Light"]
+    let gradient = app.switches["theme-mesh"].firstMatch
+    let row = app.buttons["settings-theme"]
+
+    func selectPalette(_ name: String) {
+      let tile = app.buttons["theme-" + name]
+      revealThemeControl(tile, in: app)
+      tapControl(tile)
+      XCTAssertTrue(tile.isSelected)
+    }
+
+    func checkFlatLightAppearance() {
+      XCTAssertTrue(light.wait(for: \.isSelected, toEqual: true, timeout: 5))
+      XCTAssertTrue(hasValue("0", in: gradient))
+      XCTAssertFalse(app.buttons["theme-mixer"].exists)
+    }
+
+    tapControl(light)
+    selectPalette("nord")
+    capture("theme-gallery-nord", app: app)
+    selectPalette("nocturne")
+    capture("theme-gallery-nocturne", app: app)
+    selectPalette("lagoon")
+    capture("theme-gallery-lagoon", app: app)
+    selectPalette("mochi")
+    capture("theme-gallery-mochi", app: app)
+    let sleep = app.buttons["Let Mochi sleep"]
+    revealThemeControl(sleep, in: app, towardTop: true)
+    tapControl(sleep)
+    XCTAssertTrue(app.buttons["Wake Mochi"].exists)
+    revealThemeControl(gradient, in: app, towardTop: true)
+    gradient.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+    XCTAssertTrue(hasValue("0", in: gradient))
+    XCTAssertFalse(app.buttons["theme-mixer"].exists)
+    returnToSettings(in: app)
+    XCTAssertTrue(hasValue("Mochi", in: row))
+    closeSettings(in: app)
+    app.terminate()
+    app.launch()
+    tapControl(app.browseTabButtons["Library"])
+    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 6))
+    capture("theme-flat-library", app: app)
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let screen = app.frame
+    for fraction in [0.28, 0.47, 0.66] {
+      let pixel = try screenColor(image, screen: screen, xOffset: 3, y: screen.height * fraction)
+      for (channel, expected) in zip(pixel, [255, 242, 241]) {
+        XCTAssertEqual(channel, expected, accuracy: 5)
+      }
+    }
+
+    openAccountAction("settings-theme", in: app)
+    checkFlatLightAppearance()
+    let mochi = app.buttons["theme-mochi"]
+    revealThemeControl(mochi, in: app)
+    XCTAssertTrue(mochi.isSelected)
+    for name in [
+      "espresso", "matcha", "indigo", "ember", "rosewater", "alpine", "aurora", "cove",
+      "solstice", "plum", "graphite", "arcade", "orchard", "twilight", "haze", "terrazzo",
+      "tide", "meadow", "cherry", "eclipse",
+    ] {
+      let tile = app.buttons["theme-" + name]
+      revealThemeControl(tile, in: app)
+      XCTAssertGreaterThanOrEqual(tile.frame.height, 44)
+      if name == "aurora" {
+        capture("theme-gallery-more", app: app)
+        let indigo = app.buttons["theme-indigo"]
+        if indigo.exists { XCTAssertFalse(indigo.isSelected, "A drag through the grid cannot change the palette") }
+      }
+    }
+    let eclipse = app.buttons["theme-eclipse"]
+    tapControl(eclipse)
+    XCTAssertTrue(eclipse.isSelected)
+    capture("theme-gallery-eclipse", app: app)
+    returnToSettings(in: app)
+    XCTAssertTrue(hasValue("Eclipse", in: row))
+    tapControl(row)
+    checkFlatLightAppearance()
+    capture("theme-gallery-flat-eclipse", app: app)
+  }
+
+  @MainActor func testThemeCollectionLargeText() {
+    let app = launchThemeFixture(largeText: true)
+    let light = app.segmentedControls.buttons["Light"]
+    tapControl(light)
+    XCTAssertTrue(light.isSelected)
+    let mixer = app.buttons["theme-mixer"]
+    revealThemeControl(mixer, in: app)
+    capture("theme-mesh-large", app: app)
+    mixer.tap()
+    XCTAssertTrue(app.navigationBars["Mixer"].waitForExistence(timeout: 5))
+    for index in 0...2 {
+      let point = app.buttons["theme-point-\(index)"]
+      XCTAssertTrue(point.wait(for: \.isHittable, toEqual: true, timeout: 4))
+      let frame = point.frame
+      XCTAssertGreaterThanOrEqual(min(frame.width, frame.height) + 1e-6, 44)
+    }
+    capture("theme-mixer-large", app: app)
+    tapControl(app.navigationBars["Mixer"].buttons["BackButton"])
+    for name in ["jukebox", "gruvbox", "nord", "nocturne", "lagoon", "mochi", "espresso", "matcha"] {
+      let choice = app.buttons["theme-" + name]
+      revealThemeControl(choice, in: app)
+      XCTAssertGreaterThanOrEqual(choice.frame.height, 44)
+      XCTAssertLessThanOrEqual(choice.frame.maxX, app.frame.maxX)
+    }
+    capture("theme-gallery-large", app: app)
+    returnToSettings(in: app)
+    XCTAssertTrue(hasValue("Jukebox", in: app.buttons["settings-theme"]), "Scrolling must never select a cover")
+  }
+
   @MainActor func testOverflowTextMotionLifecycleAndStableActions() throws {
     let app = launchFixture(transportArgument, "--text-layout", "--appearance-dark")
     let title = app.staticTexts["text-motion-reading"]
@@ -193,13 +497,13 @@ extension JukeboxUITests {
 
   @MainActor func testRootHeaderNativeEdgesAndMenus() throws {
     let app = launchPlaybackFixture()
-    let tabs = app.tabBars.firstMatch
-    XCTAssertTrue(tabs.buttons["Home"].waitForExistence(timeout: 8))
+    let tabs = app.browseTabButtons
+    XCTAssertTrue(tabs["Home"].waitForExistence(timeout: 8))
     let media = app.buttons["media-picker"]
     let account = app.buttons["Accounts"]
     let customize = app.buttons["home-customize"]
     for destination in ["Home", "Search", "Library"] {
-      let tab = tabs.buttons[destination]
+      let tab = tabs[destination]
       XCTAssertEqual(tab.label, destination)
       XCTAssertTrue(tab.isHittable)
       tab.tap()
@@ -220,14 +524,15 @@ extension JukeboxUITests {
       let profile = checkedControl(account)
       XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
       XCTAssertEqual(app.buttons.matching(identifier: "music-library-picker").count, 0)
-      XCTAssertLessThanOrEqual(picker.frame.minX - window.minX, 24)
-      XCTAssertLessThanOrEqual(window.maxX - profile.frame.maxX, 24)
-      XCTAssertLessThanOrEqual(picker.frame.maxX, profile.frame.minX + 2)
-      XCTAssertEqual(picker.frame.midY, profile.frame.midY, accuracy: 2)
+      XCTAssertFalse(app.navigationBars.buttons["media-picker"].exists)
+      XCTAssertLessThanOrEqual(profile.frame.minX - window.minX, 24)
+      XCTAssertGreaterThan(picker.frame.minX, tabs["Library"].frame.maxX)
+      XCTAssertEqual(picker.frame.midY, tab.frame.midY, accuracy: 2)
       if destination == "Home" {
-        XCTAssertTrue(customize.isHittable)
-        let frame = customize.frame
-        XCTAssertLessThanOrEqual(frame.maxX, profile.frame.minX + 2)
+        let frame = checkedControl(customize).frame
+        XCTAssertEqual(profile.frame.midX - window.minX, window.maxX - frame.midX, accuracy: 2)
+        XCTAssertLessThanOrEqual(profile.frame.maxX, frame.minX + 2)
+        XCTAssertLessThanOrEqual(window.maxX - frame.maxX, 24)
         XCTAssertEqual(frame.midY, profile.frame.midY, accuracy: 2)
       } else {
         XCTAssertFalse(customize.exists)
@@ -244,13 +549,13 @@ extension JukeboxUITests {
       attachment.name = "Header33-" + destination
       attachment.lifetime = .keepAlways
       add(attachment)
-      media.tap()
-      let selectedMusic = app.buttons["Music"]
-      XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
-      XCTAssertTrue(selectedMusic.isSelected)
+      media.mediaButtonCenter.tap()
+      let movies = app.buttons["collection-movies"]
+      XCTAssertTrue(movies.waitForExistence(timeout: 3))
+      XCTAssertTrue(media.isSelected)
       XCTAssertFalse(app.buttons["Search music"].exists)
-      selectedMusic.tap()
-      XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
+      media.mediaButtonCenter.tap()
+      XCTAssertTrue(movies.waitForNonExistence(timeout: 3))
       openMusicLibraries(app)
       let selectedLibrary = app.buttons["Music"]
       XCTAssertTrue(selectedLibrary.waitForExistence(timeout: 3))
@@ -263,7 +568,7 @@ extension JukeboxUITests {
       XCTAssertTrue(details.isHittable)
       closeSettings(in: app)
       XCTAssertTrue(details.waitForNonExistence(timeout: 3))
-      XCTAssertTrue(tabs.buttons[destination].isSelected)
+      XCTAssertTrue(tabs[destination].isSelected)
       if destination == "Search" {
         let field = app.textFields["global-search-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3))
@@ -273,10 +578,10 @@ extension JukeboxUITests {
         field.typeText(query)
         let empty = app.staticTexts["No matches"]
         XCTAssertTrue(empty.waitForExistence(timeout: 6))
-        media.tap()
-        XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
-        selectedMusic.tap()
-        XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
+        media.mediaButtonCenter.tap()
+        XCTAssertTrue(movies.waitForExistence(timeout: 3))
+        media.mediaButtonCenter.tap()
+        XCTAssertTrue(movies.waitForNonExistence(timeout: 3))
         openMusicLibraries(app)
         XCTAssertTrue(selectedLibrary.waitForExistence(timeout: 3))
         selectedLibrary.tap()
@@ -368,7 +673,7 @@ extension JukeboxUITests {
     let app = launchFixture(transportArgument, "--catalog-error")
     XCTAssertTrue(app.buttons["Retry"].firstMatch.waitForExistence(timeout: 8))
     capture("dashboard-error", app: app)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 5))
     let error = app.staticTexts["This music couldn’t load. Try again."]
     XCTAssertTrue(error.waitForExistence(timeout: 5))

@@ -8,7 +8,6 @@ struct MediaDetail: View {
   let store: PlayerStore
   var space: MediaSpace?
   @State private var resume: Double?
-  @State private var tone: ArtworkTone?
   @State private var film: ViewingSession?
   @State private var confirmClear = false
   @State private var clearing = false
@@ -19,35 +18,43 @@ struct MediaDetail: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: AppSpacing.block) {
-        MediaDetailHero(item: item, artwork: artwork, tone: $tone)
-        if let fraction = point.fraction, fraction > 0 {
-          Gauge(value: fraction) { Text("Progress") }.gaugeStyle(.linearCapacity).labelsHidden()
-            .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
+      MediaDetailColumn {
+        MediaDetailHero(item: item, artwork: artwork, progress: point.fraction) {
+          controls
+          if film?.state == .failed {
+            Text("The video couldn’t start. Check the connection to your server and try again.")
+              .font(AppType.primary).foregroundStyle(AppColor.supporting)
+          }
+          if let space {
+            let layout =
+              size.isAccessibilitySize
+              ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: AppSpacing.block))
+            layout {
+              MediaFavoriteButton(item: item, space: space, compact: true)
+              if MediaMark.played.allows(item.kind) {
+                MediaWatchedButton(item: item, space: space, compact: true)
+              }
+            }.font(AppType.control).buttonStyle(.borderless)
+          }
         }
-        controls
-        if film?.state == .failed {
-          Text("The video couldn’t start. Check the connection to your server and try again.")
-            .font(AppType.primary).foregroundStyle(.secondary)
-        }
-        if let space {
-          let layout =
-            size.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: AppSpacing.block))
-          layout {
-            MediaFavoriteButton(item: item, space: space, compact: true)
-            if MediaMark.played.allows(item.kind) {
-              MediaWatchedButton(item: item, space: space, compact: true)
-            }
-          }.font(AppType.control).buttonStyle(.borderless)
-        }
-        if let overview = item.overview, !overview.isEmpty {
-          Text(overview).font(AppType.body).lineSpacing(3).textSelection(.enabled)
-        }
-      }.padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity)
+      }.padding(.vertical, AppSpacing.section)
     }
-    .background { ArtworkToneGradient(tone: tone).background(AppColor.canvas).ignoresSafeArea() }
-    .navigationBarTitleDisplayMode(.inline)
+    .pageScrollEdges()
+    .themeCanvas()
+    .pageHeader()
+    .toolbar {
+      if point.seconds > 0 {
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu {
+            ClearProgressButton { confirmClear = true }
+          } label: {
+            PageActionLabel(title: "Progress options", symbol: AppSymbol.more)
+          }
+          .disabled(controlsDisabled || film?.state == .preparing)
+          .accessibilityIdentifier("progress-options")
+        }
+      }
+    }
     .background {
       if let film, film.state == .ready {
         FullScreenFilm(session: film) {
@@ -94,31 +101,24 @@ struct MediaDetail: View {
     }
   }
 
+  private var controlsDisabled: Bool { (resume == nil && access != nil) || clearing }
+
   private var controls: some View {
-    HStack(spacing: AppSpacing.compact) {
+    MediaDetailActions {
       if let film, film.state == .preparing {
         Label("Opening movie", systemImage: "play.fill")
           .symbolEffect(.pulse, isActive: !reduced).font(AppType.section)
-        Spacer()
-        Button("Cancel", systemImage: "xmark", action: closeFilm)
-          .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
+          .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
+        Button("Cancel", systemImage: AppSymbol.close, action: closeFilm).labelStyle(.iconOnly)
       } else {
         MediaStartButton(title: film?.state == .failed ? "Retry playback" : playTitle) { play() }
         if point.seconds > 0 {
-          Button("Start over", systemImage: "arrow.counterclockwise") {
-            play(restart: true)
-          }.labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
-            .accessibilityIdentifier("media-restart")
-          Menu {
-            ClearProgressButton { confirmClear = true }
-          } label: {
-            MusicUtilityLabel(title: "Progress options", symbol: "ellipsis")
-          }.accessibilityIdentifier("progress-options")
+          MediaRestartButton { play(restart: true) }
         }
       }
     }
-    .disabled((resume == nil && access != nil) || clearing)
-    .animation(reduced ? nil : .smooth(duration: 0.2), value: film?.state == .preparing)
+    .disabled(controlsDisabled)
+    .animation(reduced ? nil : AppMotion.presentation, value: film?.state == .preparing)
   }
 
   private var point: MediaResumePoint {
@@ -230,16 +230,16 @@ struct ListeningView: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Button("Close player", systemImage: "xmark") { dismiss() }
+        Button("Close player", systemImage: AppSymbol.close) { dismiss() }
           .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
           .accessibilityIdentifier("media-close")
         Text("Audiobook").font(AppType.section)
         Spacer()
-      }.padding(.horizontal, AppSpacing.block).padding(.vertical, 6)
+      }.padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.inset)
       Group {
         switch session.state {
         case .preparing:
-          MediaCover(item: item, artwork: artwork, aspect: 1, radius: 14).frame(maxWidth: 300)
+          MediaCover(item: item, artwork: artwork, aspect: 1, radius: AppRadius.album).frame(maxWidth: AppSize.previewWidth)
         case .failed:
           ContentUnavailableView {
             Label("Playback interrupted", systemImage: "play.slash")
@@ -255,7 +255,7 @@ struct ListeningView: View {
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .background(.black).preferredColorScheme(.dark)
+    .themeCanvas().preferredColorScheme(.dark)
     .onAppear { session.start(item, at: start, service: artwork.service, store: store, space: space) }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { session.recordPosition(item, access: store.mediaStorage) }

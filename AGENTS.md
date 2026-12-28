@@ -48,7 +48,7 @@ Keep one owner for a query, selection or navigation path. Check the existing bro
 4. Exercise the variants that affect the change. For a content reveal, compare the bounds of the same artwork, labels and row in the cold and populated states. Check a warm return, Reduce Motion, and a narrow or large-text layout. Compare the real Play hit target when its visible symbol gets smaller. If a preview draws example chrome or content, label it as a design study.
 5. Rebuild and relaunch for type or initializer changes, stored state, launch logic, assets, or persistence. Use the normal app and the relevant UI or device checks for navigation restoration, keyboard and audio routes, physical scroll performance, and release verification. A queue restoration check starts in a fresh process.
 
-On a shared Mac, use `python3 -B -m tools.ui_test` and `python3 -B -m tools.core` with `--jobs 1` for local checks. They share a native job slot across worktrees. For a direct command, prefix `xcodebuild` with `python3 -B -m tools.native_slot`. Coordinate any separate simulator sessions with other agents. Shut down only a simulator you created when you finish.
+On a shared Mac, use `python3 -B -m tools.ui_test` and `python3 -B -m tools.core` with `--jobs 1` for local checks. They share a native job slot across worktrees. For a direct command, prefix `xcodebuild` with `python3 -B -m tools.native_slot`. Coordinate any separate simulator sessions with other agents. Shut down only a simulator you created when you finish. If PosterBoard starts crashing, [match its report to your simulator](tools/local-validation.md#if-posterboard-quits-unexpectedly) before retrying. Keep Mac crash alerts enabled.
 
 ## Keep what you learn
 

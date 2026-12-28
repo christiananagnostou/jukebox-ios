@@ -25,16 +25,16 @@ struct SignInPage<Content: View>: View {
         content.font(AppType.body)
       }
       .pagePadding().padding(.vertical, AppSpacing.block)
-      .frame(maxWidth: 490, alignment: .leading).frame(maxWidth: .infinity)
+      .frame(maxWidth: AppSize.formWidth, alignment: .leading).frame(maxWidth: .infinity)
     }
-    .scrollDismissesKeyboard(.interactively).background(AppColor.canvas)
-    .navigationTitle("Jukebox").navigationBarTitleDisplayMode(.inline)
+    .scrollDismissesKeyboard(.interactively).themeCanvas()
+    .navigationTitle("Jukebox").pageHeader()
   }
 }
 
 enum SignInControl {
-  static let height: CGFloat = 52
-  static let textInset: CGFloat = 14
+  static let height = AppSize.largeControl
+  static let textInset = AppSpacing.edge
 }
 
 struct SignInForward: View {
@@ -46,7 +46,7 @@ struct SignInForward: View {
     Button(action: action) {
       Group {
         if busy {
-          Image(systemName: "ellipsis").font(AppType.section).foregroundStyle(AppColor.onTint)
+          Image(systemName: AppSymbol.more).font(AppType.section).foregroundStyle(AppColor.onTint)
         } else {
           Image(systemName: "arrow.forward").font(.title3.weight(.semibold))
             .foregroundStyle(AppColor.onTint)
@@ -88,7 +88,7 @@ extension View {
   }
 
   fileprivate func signInFieldSurface(focused: Bool) -> some View {
-    let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous)
     return background(AppColor.panel, in: shape)
       .overlay {
         shape.strokeBorder(focused ? AppColor.tint : AppColor.border, lineWidth: focused ? 2 : 1)
@@ -97,7 +97,7 @@ extension View {
   }
 
   func signInHelp() -> some View {
-    font(.footnote).foregroundStyle(.secondary)
+    font(.footnote).foregroundStyle(AppColor.supporting)
       .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
@@ -125,6 +125,8 @@ private struct CredentialInput: UIViewRepresentable {
   }
 
   final class Input: UITextField {
+    var restingBorder: CGColor?
+
     override func textRect(forBounds bounds: CGRect) -> CGRect {
       super.textRect(forBounds: bounds.insetBy(dx: SignInControl.textInset, dy: 0))
     }
@@ -133,8 +135,7 @@ private struct CredentialInput: UIViewRepresentable {
     }
     override func layoutSubviews() {
       super.layoutSubviews()
-      let color = UIColor(isFirstResponder ? AppColor.tint : AppColor.border)
-      layer.borderColor = color.resolvedColor(with: traitCollection).cgColor
+      layer.borderColor = isFirstResponder ? tintColor.cgColor : restingBorder
       layer.borderWidth = isFirstResponder ? 2 : 1
     }
   }
@@ -165,8 +166,6 @@ private struct CredentialInput: UIViewRepresentable {
     field.autocorrectionType = .no
     field.autocapitalizationType = .none
     field.spellCheckingType = .no
-    field.tintColor = UIColor(AppColor.tint)
-    field.backgroundColor = UIColor(AppColor.panel)
     field.layer.cornerRadius = 13
     field.layer.cornerCurve = .continuous
     switch purpose {
@@ -196,6 +195,11 @@ private struct CredentialInput: UIViewRepresentable {
   func updateUIView(_ field: Input, context: Context) {
     context.coordinator.input = self
     field.isEnabled = enabled
+    field.tintColor = UIColor(cgColor: AppColor.tint.resolve(in: context.environment).cgColor)
+    field.textColor = UIColor(cgColor: AppColor.onPanel.resolve(in: context.environment).cgColor)
+    field.backgroundColor = UIColor(cgColor: AppColor.panel.resolve(in: context.environment).cgColor)
+    field.restingBorder = AppColor.border.resolve(in: context.environment).cgColor
+    field.setNeedsLayout()
     if case .username(let username) = purpose, !field.isFirstResponder,
       field.text != username.wrappedValue
     {
@@ -221,11 +225,11 @@ struct SignInMethods: View {
         ? "Sign in on this iPad" : "Sign in on this iPhone"
     ) {
       Label(server.url.absoluteString, systemImage: "server.rack")
-        .font(AppType.primary).foregroundStyle(.secondary)
+        .font(AppType.primary).foregroundStyle(AppColor.supporting)
         .accessibilityIdentifier("sign-in-method-server")
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         Text("Already signed in elsewhere?").font(AppType.section)
-        Text("Use that browser or device to approve this sign-in.").foregroundStyle(.secondary)
+        Text("Use that browser or device to approve this sign-in.").foregroundStyle(AppColor.supporting)
         SignInActionRow(title: "Show a sign-in code", action: showCode)
           .accessibilityIdentifier("sign-in-show-code")
       }
@@ -255,10 +259,10 @@ struct PasswordSignIn: View {
   var body: some View {
     SignInPage("Sign in with a password") {
       if codesDisabled {
-        Text("This server has sign-in codes turned off.").foregroundStyle(.secondary)
+        Text("This server has sign-in codes turned off.").foregroundStyle(AppColor.supporting)
           .accessibilityIdentifier("sign-in-codes-disabled")
       }
-      Text("Use your Jellyfin account on \(server.url.absoluteString).").foregroundStyle(.secondary)
+      Text("Use your Jellyfin account on \(server.url.absoluteString).").foregroundStyle(AppColor.supporting)
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         Text("Username").font(AppType.control)
         CredentialInput(.username($username), fields: fields, submit: submit)

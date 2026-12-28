@@ -168,7 +168,7 @@ extension JukeboxUITests {
     tap(back)
     XCTAssertTrue(read.waitForExistence(timeout: 5))
     tap(back)
-    tap(app.tabBars.buttons["Library"])
+    tap(app.browseTabButtons["Library"])
     let shelf = app.buttons["book-tab-Finished"]
     XCTAssertTrue(app.buttons["book-tab-All"].waitForExistence(timeout: 5))
     revealBookTab(shelf, in: app)
@@ -186,15 +186,9 @@ extension JukeboxUITests {
     let back = app.navigationBars.buttons["Back"].firstMatch
     let finished = app.buttons["book-list-finished"]
 
-    let tablet = UIDevice.current.userInterfaceIdiom == .pad
-    if tablet {
-      let picker = app.buttons["media-picker"]
-      if !picker.waitForExistence(timeout: 3) { tap(app.buttons["Show Sidebar"].firstMatch) }
-      tap(picker)
-      tap(app.buttons["Books"])
-    } else {
-      openCollection("Books", app: app)
-    }
+    openCollection("Books", app: app)
+    XCTAssertTrue(book.waitForExistence(timeout: 6))
+    revealInBrowse(book, app: app)
     tap(book)
     tap(read)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 8))
@@ -214,7 +208,7 @@ extension JukeboxUITests {
     XCTAssertTrue(shelf.waitForExistence(timeout: 6))
     if !shelf.isHittable { revealInBrowse(shelf, app: app) }
     tap(shelf)
-    let library = tablet ? app.buttons["Library"].firstMatch : app.tabBars.buttons["Library"]
+    let library = app.browseTabButtons["Library"]
     XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 5))
     XCTAssertTrue(app.buttons["book-tab-Finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
 
@@ -246,7 +240,6 @@ extension JukeboxUITests {
     }
     let reading = app.buttons["book-tab-Reading"]
     revealBookTab(reading, in: app)
-    tap(reading)
     tap(audio)
     XCTAssertTrue(app.buttons["media-play"].wait(for: \.label, toEqual: "Resume at 0:06", timeout: 5))
     tap(back)

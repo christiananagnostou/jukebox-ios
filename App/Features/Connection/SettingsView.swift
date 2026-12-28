@@ -54,9 +54,7 @@ struct AccountSettings: View {
             Button("Sign out", role: .destructive) { signOut() }
             Button("Cancel", role: .cancel) {}
           } message: {
-            Text(
-              "Jukebox will remove this account’s downloads, bookmarks, reading lists, queue and listening history from this device. Your Jellyfin library stays intact."
-            )
+            Text(account.localRemovalWarning)
           }
         }
       }

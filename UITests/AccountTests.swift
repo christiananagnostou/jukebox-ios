@@ -718,10 +718,8 @@ extension JukeboxUITests {
     remove.tap()
     let confirmation = app.alerts["Remove this saved connection?"]
     XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-    XCTAssertTrue(
-      confirmation.staticTexts.matching(
-        NSPredicate(format: "label CONTAINS %@", "http://music.invalid/jellyfin")
-      ).firstMatch.exists)
+    capture("account-remove-confirmation", app: app)
+    assertRemovalWarning(confirmation, server: "http://music.invalid/jellyfin")
     confirmation.buttons["Cancel"].tap()
     XCTAssertTrue(remove.waitForExistence(timeout: 4))
     remove.tap()
@@ -775,6 +773,15 @@ extension JukeboxUITests {
     XCTAssertTrue(matches(visible.joined()), "Expected \(address) in \(visible)")
   }
 
+  @MainActor private func assertRemovalWarning(_ alert: XCUIElement, server: String) {
+    let message = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", server)).firstMatch
+    XCTAssertTrue(message.exists)
+    let label = message.label
+    for phrase in ["bookmarks", "reading lists", "listening history"] {
+      XCTAssertTrue(label.contains(phrase), "Missing local data warning for \(phrase)")
+    }
+  }
+
   @MainActor func testAccountMenuQuickConnectAndSignOutAppearance() throws {
     continueAfterFailure = false
     let app = savedConnectionsApp()
@@ -800,9 +807,7 @@ extension JukeboxUITests {
     let presented = warning.waitForExistence(timeout: 5)
     capture("account-sign-out-confirmation", app: app)
     XCTAssertTrue(presented)
-    XCTAssertTrue(
-      warning.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "bookmarks"))
-        .firstMatch.exists)
+    assertRemovalWarning(warning, server: "https://music.invalid/jellyfin")
     warning.buttons["Cancel"].tap()
     XCTAssertTrue(warning.waitForNonExistence(timeout: 4))
     XCTAssertTrue(approve.isHittable)

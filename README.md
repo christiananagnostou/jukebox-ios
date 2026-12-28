@@ -1,27 +1,17 @@
-<img src="App/Assets.xcassets/AppIcon.appiconset/AppIcon.png" align="right" width="88" height="88" alt="Jukebox app icon">
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" srcset="docs/jukebox.webp">
+  <img alt="Jukebox for iPhone showing album covers, playlists and a month of listening history" src="docs/jukebox.jpg" width="100%">
+</picture>
 
 # Jukebox for iOS
 
-**Jukebox is a free, native Jellyfin client for iPhone and iPad.** Stream your music, watch movies and home videos, browse photos, and read or listen to books from your own server.
+**Jukebox is a native Jellyfin client for iPhone and iPad.** Stream music and movies from your server, browse photos and download books and audiobooks for offline use.
 
-[Build the app](#build-the-app) · [User guide](#user-guide) · [Contribute](CONTRIBUTING.md)
+[Build from source](#build-the-app) · [User guide](#user-guide) · [Contribute](CONTRIBUTING.md)
 
-## Can I try Jukebox without a server?
+**Try it without a server.** Build the app on a Mac, then choose **Try invented music** on the connection screen to explore the demo without an account. Play an album, tap the mini player and open **Queue**.
 
-Yes. Choose **Try invented music** on the connection screen to explore the built-in library without a Jellyfin account. Play an album, tap the mini player and open **Queue**. Touch and hold a song to play it next.
-
-## Build the app
-
-On a Mac, install Xcode with the iOS 27 SDK, an iOS 27 simulator and Python 3. Run these commands in Terminal.
-
-```sh
-git clone https://github.com/christiananagnostou/jukebox-ios.git
-cd jukebox-ios
-python3 -B -m tools.prepare
-open Jukebox.xcodeproj
-```
-
-Select the **Jukebox** scheme, choose an iPhone or iPad simulator and press **⌘R**. To run on your own device, [set up signing](#build-and-run) first. You only need FFmpeg to regenerate missing encoded audio fixtures.
+**Waiting for TestFlight or the App Store?** There’s no public install link yet. Choose **Watch → Custom → Releases** above for [release notifications](https://github.com/christiananagnostou/jukebox-ios/releases).
 
 ## Using your Jellyfin library
 
@@ -150,7 +140,7 @@ You can also choose a folder in Files. For a network drive, open **Files → Bro
 
 ## Build and run
 
-For a physical iPhone or iPad, open the Jukebox target in Xcode. Under **Signing & Capabilities**, choose your development team and a bundle identifier you can sign. Choose the device as the run destination and press **⌘R**.
+See [Build the app](#build-the-app) for the simulator setup. For a physical iPhone or iPad, open the Jukebox target in Xcode. Under **Signing & Capabilities**, choose your development team and a bundle identifier you can sign. Choose the device as the run destination and press **⌘R**.
 
 ### Sign-in and saved accounts
 
@@ -204,6 +194,19 @@ To copy a playlist, open **Playlist actions (…) → Make an editable copy**, c
 On Jellyfin 12.4.0, check that an imported M3U shows the expected tracks in Jellyfin before copying it. In compatibility testing, Jellyfin returned zero tracks for an M3U containing three entries. The server also returned HTTP 500 when adding an individual playlist collaborator. [12.4 test results](https://github.com/christiananagnostou/jukebox-ios/pull/3)
 
 </details>
+
+## Build the app
+
+On a Mac, install Xcode with the iOS 27 SDK, an iOS 27 simulator and Python 3. Run these commands in Terminal.
+
+```sh
+git clone https://github.com/christiananagnostou/jukebox-ios.git
+cd jukebox-ios
+python3 -B -m tools.prepare
+open Jukebox.xcodeproj
+```
+
+Select the **Jukebox** scheme, choose an iPhone or iPad simulator and press **⌘R**. To run on your own device, [set up signing](#build-and-run) first. You only need FFmpeg to regenerate missing encoded audio fixtures.
 
 ## Contributing
 

@@ -1,26 +1,37 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Music Library — fitted sort and release year drawers") {
+    MusicDrawerPreview()
+  }
+
   #Preview("Music Library — active decade and sort order, large RTL") {
-    @Previewable @State var browser = MusicBrowser(
+    MusicDrawerPreview()
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
+      .preferredColorScheme(.light)
+  }
+
+  private struct MusicDrawerPreview: View {
+    @State private var browser = MusicBrowser(
       service: FixtureCatalog.preview(singleLibrary: true),
       preferences: CatalogBrowsePreferences(
         years: CatalogYearRange(lower: 1990, upper: 1999)!, sorts: [.albums: .recentlyAdded]))
-    @Previewable @State var showing = false
-    Button("Sort & filter") { showing = true }
-      .task {
-        await browser.start()
-        showing = true
-      }
-      .sheet(isPresented: $showing) {
-        MusicBrowseSheetView(
-          browser: browser,
-          input: MusicBrowseSheet(owner: browser.scope, category: browser.category, screen: .sort),
-          timeline: false)
-          .environment(\.dynamicTypeSize, .accessibility2)
-          .environment(\.layoutDirection, .rightToLeft)
-      }
-      .preferredColorScheme(.light)
+    @State private var showing = false
+
+    var body: some View {
+      Button("Sort & filter") { showing = true }
+        .task {
+          await browser.start()
+          showing = true
+        }
+        .sheet(isPresented: $showing) {
+          MusicBrowseSheetView(
+            browser: browser,
+            input: MusicBrowseSheet(owner: browser.scope, category: browser.category, screen: .sort),
+            timeline: false)
+        }
+    }
   }
 #endif
 
@@ -92,6 +103,7 @@ struct MusicBrowseSheetView: View {
       case .sort: sort
       case .years:
         PageDrawer { releaseYears.navigationTitle("Release year").pageHeader() }
+          .fittedDrawer()
       }
     }
     .onChange(of: current) { _, valid in if !valid { dismiss() } }
@@ -146,6 +158,7 @@ struct MusicBrowseSheetView: View {
         }.pagePadding().padding(.vertical, AppSpacing.group)
       }
     }
+    .drawerContent()
     .accessibilityIdentifier("music-year-sheet")
     .themeCanvas()
     .toolbar {

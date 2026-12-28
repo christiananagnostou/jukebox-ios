@@ -131,7 +131,7 @@ struct MusicInformationSheet<Content: View>: View {
           )
           .frame(maxWidth: .infinity)
       }
-      .themeCanvas().navigationTitle(title).pageHeader()
+      .drawerContent().themeCanvas().navigationTitle(title).pageHeader()
       .toolbar {
         PageIconItem(placement: .cancellationAction) {
           MusicSheetClose(

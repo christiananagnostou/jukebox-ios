@@ -130,7 +130,7 @@ struct PlaybackClock: Sendable {
     return current?.id == occurrence && !macSelected
   }
   var visibleError: (id: UUID, message: String)? {
-    guard let banner, banner.occurrence == nil || currentPlaybackError else { return nil }
+    guard let banner, banner.occurrence == nil || canRetryPlaybackError else { return nil }
     return (banner.id, banner.message)
   }
   var canRetryPlaybackError: Bool { currentPlaybackError && phase == .failed }

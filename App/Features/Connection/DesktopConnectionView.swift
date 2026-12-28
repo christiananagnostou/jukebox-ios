@@ -14,7 +14,7 @@ struct DesktopMonitor: View {
 
 struct DesktopConnectionView: View {
   enum Context {
-    case player, listening, settings((() -> Void)?)
+    case player, settings((() -> Void)?)
   }
 
   let context: Context
@@ -27,7 +27,6 @@ struct DesktopConnectionView: View {
   @State private var includeHistory = true
   @State private var inputError: String?
   @State private var confirmDisconnect = false
-  @State private var height: CGFloat = 260
 
   init(desktop: LinkedDesktop, store: PlayerStore, context: Context = .player, invitation: DesktopInvitation? = nil) {
     self.context = context
@@ -49,8 +48,7 @@ struct DesktopConnectionView: View {
           .navigationDestination(isPresented: $scanner) { scannerView }
       } else {
         content
-          .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height), .large])
-          .presentationDragIndicator(.visible)
+          .fittedDrawer()
           .sheet(isPresented: $scanner) {
             NavigationStack {
               scannerView.toolbar {
@@ -90,11 +88,9 @@ struct DesktopConnectionView: View {
           if let invitation { review(invitation) } else { start }
         case .paired, .removing:
           outputs
-          switch context {
-          case .player: EmptyView()
-          case .listening, .settings:
+          if case .settings(let open) = context {
             ListeningPreferences(store: store, desktop: desktop)
-            if case .settings(let open?) = context {
+            if let open {
               Button(action: open) {
                 HStack {
                   Label("View listening", systemImage: "chart.bar.fill").font(AppType.control)
@@ -112,11 +108,8 @@ struct DesktopConnectionView: View {
         }
       }
       .pagePadding().padding(.vertical, AppSpacing.block)
-      .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
-        if case .settings = context { return }
-        height = $0
-      }
     }
+    .drawerContent()
     .id(desktop.phase.showsDevices)
     .scrollBounceBehavior(.basedOnSize)
     .themeCanvas()

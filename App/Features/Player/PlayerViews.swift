@@ -128,7 +128,7 @@ struct PlayerScreen: View {
         }
       }
       .foregroundStyle(AppColor.foreground)
-      .safeAreaInset(edge: .top, spacing: 0) {
+      .overlay(alignment: .top) {
         ToastOverlay(store: store, pending: confirmation, edge: .top)
       }
       .navigationTitle("Now playing").pageHeader(.immersive)

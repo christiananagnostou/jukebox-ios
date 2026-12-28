@@ -5,16 +5,30 @@ import XCTest
 final class ToastMessageTests: XCTestCase {
   @MainActor func testToastSwipeRejectsBackScrollShortAndReversedDrags() {
     for direction in [LayoutDirection.leftToRight, .rightToLeft] {
-      let swipe = ToastSwipe(direction: direction)
+      let swipe = ToastSwipe.leading(direction)
       let leading: CGFloat = direction == .leftToRight ? -1 : 1
       let drag = CGSize(width: leading * 100, height: 10)
-      XCTAssertTrue(swipe.dismisses(drag, velocity: 0))
-      XCTAssertTrue(swipe.dismisses(CGSize(width: leading * 48, height: 2), velocity: leading * 500))
+      XCTAssertTrue(swipe.dismisses(drag, velocity: .zero))
+      let flick = CGSize(width: leading * 500, height: 0)
+      XCTAssertTrue(swipe.dismisses(CGSize(width: leading * 48, height: 2), velocity: flick))
       XCTAssertFalse(swipe.follows(CGSize(width: -drag.width, height: 0)))
       XCTAssertFalse(swipe.follows(CGSize(width: drag.width, height: 100)))
-      XCTAssertFalse(swipe.dismisses(CGSize(width: leading * 20, height: 0), velocity: leading * 500))
-      XCTAssertFalse(swipe.dismisses(drag, velocity: -leading * 200))
+      XCTAssertFalse(swipe.dismisses(CGSize(width: leading * 20, height: 0), velocity: flick))
+      XCTAssertFalse(swipe.dismisses(drag, velocity: CGSize(width: -leading * 200, height: 0)))
     }
+  }
+
+  @MainActor func testPlaybackSwipeOnlyDismissesUpAndRejectsShortOrReversedDrags() {
+    let swipe = ToastSwipe.up
+    let drag = CGSize(width: 5, height: -56)
+    let flick = CGSize(width: 0, height: -500)
+    XCTAssertTrue(swipe.dismisses(drag, velocity: .zero))
+    XCTAssertTrue(swipe.dismisses(CGSize(width: 0, height: -36), velocity: flick))
+    XCTAssertFalse(swipe.dismisses(CGSize(width: 0, height: -18), velocity: flick))
+    XCTAssertFalse(swipe.dismisses(drag, velocity: CGSize(width: 0, height: 200)))
+    XCTAssertFalse(swipe.follows(CGSize(width: 0, height: 90)))
+    XCTAssertFalse(swipe.follows(CGSize(width: 90, height: -80)))
+    XCTAssertFalse(swipe.follows(CGSize(width: -90, height: -20)))
   }
 
   @MainActor private func failedPlayer(desktop: LinkedDesktop? = nil) async throws -> PlayerStore {
@@ -73,8 +87,9 @@ final class ToastMessageTests: XCTestCase {
     let song = try XCTUnwrap(store.current)
     let failure = try XCTUnwrap(store.playbackBannerFailure)
     let notice = try XCTUnwrap(ToastMessage.current(in: store))
-    XCTAssertEqual(notice, .error(ClientError.unavailable.localizedDescription,
-      id: failure.id, retry: true, report: failure.id))
+    XCTAssertEqual(notice, .playback(id: failure.id))
+    XCTAssertEqual(notice.title, "Couldn’t play this track")
+    XCTAssertEqual(notice.style, .recovery)
     XCTAssertEqual(notice.id, failure.id)
     XCTAssertNotNil(store.playbackFailureReport(id: failure.id, appVersion: "1(1)"))
     store.enqueue(song.track, next: true)
@@ -93,7 +108,23 @@ final class ToastMessageTests: XCTestCase {
     await store.logout()
   }
 
-  @MainActor func testPlayerToastFitsNarrowWidthsAndReleasesItsInsetOnDismiss() async throws {
+  @MainActor func testPlaybackNoticeOnlyAppearsWhileTheTrackCanRetry() async throws {
+    let store = try await failedPlayer()
+    XCTAssertFalse(store.playbackRequested)
+    let notice = try XCTUnwrap(ToastMessage.current(in: store))
+    XCTAssertEqual(notice.style, .recovery)
+    store.yieldToMedia()
+    XCTAssertFalse(store.canRetryPlaybackError)
+    XCTAssertNil(ToastMessage.current(in: store))
+    notice.retry(in: store)
+    XCTAssertFalse(store.playbackRequested)
+    XCTAssertEqual(store.lastPlaybackFailure?.id, notice.id)
+    store.showError("Download unavailable")
+    XCTAssertEqual(ToastMessage.current(in: store)?.style, .error)
+    await store.logout()
+  }
+
+  @MainActor func testPlayerToastFitsNarrowWidthsAndCollapsesOnDismiss() async throws {
     let store = try await failedPlayer()
     func measure(_ size: DynamicTypeSize, width: CGFloat) -> CGSize {
       let overlay = ToastOverlay(store: store, pending: .constant(nil), edge: .top)
@@ -106,12 +137,19 @@ final class ToastMessageTests: XCTestCase {
     let normal = measure(.large, width: 375)
     XCTAssertLessThanOrEqual(normal.width, 375)
     XCTAssertGreaterThanOrEqual(normal.height, AppSize.target)
-    XCTAssertLessThanOrEqual(normal.height, 3 * AppSize.target)
+    XCTAssertLessThanOrEqual(normal.height, 2 * AppSize.target)
     let large = measure(.accessibility2, width: 320)
     XCTAssertLessThanOrEqual(large.width, 320)
     XCTAssertGreaterThan(large.height, normal.height)
-    store.dismissError()
+    let notice = try XCTUnwrap(ToastMessage.current(in: store))
+    store.showPlayer = true
+    notice.dismissError(in: store)
     XCTAssertEqual(measure(.large, width: 375).height, 0)
+    store.showPlayer = false
+    XCTAssertNil(ToastMessage.current(in: store))
+    notice.retry(in: store)
+    XCTAssertFalse(store.playbackRequested)
+    XCTAssertNotNil(store.playbackFailureReport(id: notice.id, appVersion: "1(1)"))
     await store.logout()
   }
 
@@ -171,6 +209,7 @@ final class ToastMessageTests: XCTestCase {
     store.showError(failure.title)
     let first = try XCTUnwrap(ToastMessage.current(in: store))
     XCTAssertNil(store.playbackBannerFailure)
+    XCTAssertEqual(first.style, .error)
     XCTAssertFalse(store.canRetryPlaybackError)
     store.showError(failure.title)
     let current = try XCTUnwrap(ToastMessage.current(in: store))

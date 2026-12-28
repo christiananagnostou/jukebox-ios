@@ -126,6 +126,7 @@ private struct ReleaseYearEditor: View {
       }.themeRow()
     }
     .themeListCanvas()
+    .drawerContent()
     .keyboardType(.numberPad).monospacedDigit()
     .navigationBarBackButtonHidden()
     .navigationTitle("Custom range").pageHeader()

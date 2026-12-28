@@ -214,7 +214,6 @@ private struct NextAlbumSheet<Record: View>: View {
   @State private var introduce: Bool
   @State private var saving = false
   @State private var errorText: String?
-  @State private var height = AppSize.albumSheet
 
   init(
     choices: NextAlbumChoices, @ViewBuilder cover: @escaping (MusicItem) -> Record,
@@ -267,13 +266,12 @@ private struct NextAlbumSheet<Record: View>: View {
         .pagePadding()
       }
       .padding(.vertical, AppSpacing.block)
-      .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { height = $0 }
     }
     .scrollBounceBehavior(.basedOnSize)
     .selectionHaptic(trigger: selection?.id)
     .tint(AppColor.tint)
-    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height), .large])
-    .presentationDragIndicator(.visible)
+    .drawerContent()
+    .fittedDrawer()
     .task(id: saving) {
       guard saving else { return }
       do {

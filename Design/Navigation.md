@@ -40,3 +40,13 @@ In **Wide rail**, place the Library tools or search field in the center of the t
 Use `.pageHeader()` on a navigation destination and supply its title and toolbar items on that page. Use `PageIconItem` with `PageActionLabel` for icon-only utilities and give the action a spoken name. Navigation, dismissal, download, disclosure and overflow symbols live in [AppTheme](../App/DesignSystem/AppTheme.swift). A native Back item retains its platform behavior. Keep image placeholders and state indicators tied to their own content.
 
 Use `.pageHeader(.immersive)` for Now Playing and book reading. [PageChrome](../App/DesignSystem/PageChrome.swift) supplies the edge treatment for pinned controls, paged reading and full-screen photo controls. Original and Reader use the same outer toolbar. Page theme, text scaling and progress remain inside the reading viewport. The photo viewer removes the entire backdrop when its controls hide. The full-screen film uses system transport controls.
+
+## Drawers
+
+For quick decisions, start with Settings as the visual reference. Reuse [LibrarySortSheet](../App/DesignSystem/LibraryFilters.swift) for sort and filter forms. It owns the title, Reset and the trailing close action. Use `LibraryFilterLink` to show each current value and `LibraryChoiceList` for its choices. Keep the native Back button on a pushed page. Open a second choice or the device list in the same navigation stack so its height can change without stacking sheets. Use the sheet touch target for custom toolbar actions because a floating sheet can scale down the entire bar. Use `MusicFormLabel` and the shared row insets for the same text hierarchy, icon size and touch targets as Settings.
+
+For a new short drawer, use [PageDrawer](../App/DesignSystem/PageChrome.swift) with `.fittedDrawer()` on the presentation and `.drawerContent()` on each visible scrolling list or form. The initial stop follows that page’s content. Leave the large stop available so people can drag up and back down. Measure the navigation area once. Let the system handle the bottom safe area. Keep a scrolling path for long lists, large text, landscape and the keyboard.
+
+Use the available height from the start when the surface itself is the task, as in Now Playing, a document or an editor. Book navigation needs room for its grid and a floating return action. Keep full-height scrolling behind the pinned tabs.
+
+Before delivery, capture a named preview of the shortest and longest states. On a phone, verify the last action is reachable, expand and collapse using the grabber, push a nested page and return. Repeat with larger text. Check for a jumping header, clipped controls and empty space below the last row. On a tablet, also inspect the native sheet presentation.

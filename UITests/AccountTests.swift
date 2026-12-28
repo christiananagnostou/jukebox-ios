@@ -264,22 +264,39 @@ extension JukeboxUITests {
     XCTAssertTrue(sharing.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("0", in: sharing))
     XCTAssertFalse(view.exists)
+    if UIDevice.current.userInterfaceIdiom == .phone {
+      XCTAssertTrue(explanation.appears(within: 4))
+      XCTAssertTrue(app.frame.contains(explanation.frame))
+      XCTAssertLessThan(app.frame.maxY - explanation.frame.maxY, 140)
+      capture("devices-listening-fitted", app: app)
+    }
     sharing.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertTrue(hasValue("1", in: sharing))
-    app.buttons["close-devices"].tap()
-    app.buttons["listening-sources-close"].tap()
+    backToDrawerRow("listening-sync", in: app)
+    tapControl(app.buttons["listening-sources-close"])
     app.navigationBars.buttons["Back"].firstMatch.tap()
     openSettings(in: app)
     capture("settings-paired", app: app)
     openMusicSettings(in: app)
-    app.buttons["Playback devices"].tap()
+    let devices = app.buttons["Playback devices"]
+    XCTAssertTrue(waitForButton(devices, in: app, timeout: 5))
+    let musicRow = devices.frame
+    capture("settings-music-fitted", app: app)
+    devices.tap()
     XCTAssertTrue(sharing.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("1", in: sharing))
     XCTAssertTrue(explanation.appears(within: 4))
     XCTAssertTrue(explanation.label.contains("combined rankings"))
+    XCTAssertTrue(waitForButton(view, in: app, timeout: 5))
+    if UIDevice.current.userInterfaceIdiom == .phone {
+      XCTAssertLessThan(app.frame.maxY - view.frame.maxY, 100)
+      XCTAssertLessThan(app.buttons["output-phone"].frame.minY, musicRow.minY - 44)
+    }
     capture("devices-history-on", app: app)
     XCTAssertFalse(app.buttons["close-devices"].exists)
     returnToMusicSettings(in: app)
+    XCTAssertTrue(waitForButton(devices, in: app, timeout: 5))
+    XCTAssertEqual(devices.frame.midY, musicRow.midY, accuracy: 2)
     returnToSettings(in: app)
   }
 
@@ -387,16 +404,22 @@ extension JukeboxUITests {
   }
 
   @MainActor func returnToMusicSettings(in app: XCUIApplication) {
-    backToSettingsRow("settings-player-appearance", in: app)
+    backToDrawerRow("settings-player-appearance", in: app)
   }
 
   @MainActor func returnToSettings(in app: XCUIApplication) {
-    backToSettingsRow("account-settings-done", in: app)
+    backToDrawerRow("account-settings-done", in: app)
   }
 
-  @MainActor private func backToSettingsRow(_ id: String, in app: XCUIApplication) {
-    let back = app.navigationBars.buttons["BackButton"].firstMatch
-    XCTAssertTrue(waitForButton(back, in: app, timeout: 5))
+  @MainActor func backToDrawerRow(_ id: String, in app: XCUIApplication) {
+    let bar = app.navigationBars.containing(.button, identifier: "BackButton").firstMatch
+    let back = bar.buttons["BackButton"].firstMatch
+    XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let frame = back.frame
+    XCTAssertTrue(app.frame.contains(frame))
+    let barScale = UIDevice.current.userInterfaceIdiom == .phone ? bar.frame.width / app.frame.width : 1
+    XCTAssertGreaterThan(barScale, 0)
+    XCTAssertGreaterThanOrEqual((min(frame.width, frame.height) / barScale).rounded(), 44)
     back.tap()
     let row = app.buttons[id]
     XCTAssertTrue((row.exists && row.isHittable) || row.wait(for: \.isHittable, toEqual: true, timeout: 5))

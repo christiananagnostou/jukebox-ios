@@ -37,6 +37,7 @@ Use atomic design to decide where a change belongs. Trace a similar screen in an
 - Compose repeated arrangements into reusable views. For example, a detail header can place artwork, identity and actions while each feature supplies the content and behavior. Keep media-specific decisions such as page navigation, album playback and photo zoom in their features. Prefer a small view builder over a growing list of flags or a dependency on an unrelated feature store.
 - Keep feature-only views beside their screen in `App/Features`. Promote a pattern to `App/DesignSystem` when it has real consumers across features. Exercise representative callers together when changing a shared component.
 - Use [PageChrome](App/DesignSystem/PageChrome.swift) for pinned controls. Add `.pageBar(.top)` or `.pageBar(.bottom)` to the page and place Library choices in `LibraryControlRow`. A standalone scroll view uses `.pageScrollEdges()`. `BrowseScrollViewport` already provides it. For a mix of scrolling and fixed pages, `PagedViewport` keeps the document in place when the controls hide. Check both edges with the mini player and check that hiding the controls leaves no tint.
+- For a short settings or choice drawer, follow the [drawer pattern](Design/Navigation.md#drawers). Start with the Settings form rows and `PageDrawer`. Reuse `LibrarySortSheet` for sorting and filters. Fit the initial height to the visible content and keep native expansion and collapse. Verify both heights, a nested choice and large text.
 
 ## Own state and resource lifetimes
 

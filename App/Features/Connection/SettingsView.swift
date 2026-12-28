@@ -1,5 +1,35 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Playback devices — Music settings with history on") {
+    @Previewable @State var store = PlayerStore.preview()
+    @Previewable @State var showing = false
+    Button("Settings") { showing = true }
+      .task {
+        guard let invitation = DesktopInvitation(DesktopFixture.invitation) else { return }
+        let desktop = LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture())
+        await store.enterFixture(service: FixtureCatalog.preview(), desktop: desktop)
+        await store.browser?.loadLibraries()
+        await desktop.restore()
+        await desktop.pair(invitation, catalog: store.transferCatalog, shareRankings: true)
+        await desktop.syncListening(store)?.value
+        showing = true
+      }
+      .sheet(isPresented: $showing) {
+        if let browser = store.browser, let account = store.active {
+          AccountSettings(previewDevices: store, browser: browser, account: account)
+        }
+      }
+  }
+
+  private extension AccountSettings {
+    init(previewDevices store: PlayerStore, browser: MusicBrowser, account: Connection) {
+      self.init(store: store, browser: browser, account: account, openListening: {})
+      _path = State(initialValue: [.music, .devices])
+    }
+  }
+#endif
+
 struct AccountSettings: View {
   let store: PlayerStore
   @Bindable var browser: MusicBrowser
@@ -76,7 +106,7 @@ struct AccountSettings: View {
       }
     }
     .tint(AppColor.tint)
-    .presentationDragIndicator(.visible)
+    .fittedDrawer()
   }
 
   @ViewBuilder private func detail(_ page: Destination) -> some View {
@@ -95,7 +125,7 @@ struct AccountSettings: View {
       let artwork = store.outputEntry.flatMap { entry in
         store.cover(entry.track, origin: store.playbackOrigin(library: entry.libraryID))
       }
-      PlayerAppearanceChoices(selection: $appearance, artwork: artwork)
+      PlayerAppearanceChoices(selection: $appearance, artwork: artwork).drawerContent()
     case .books: ReaderSettings(access: store.mediaStorage)
     case .devices:
       if let desktop = store.desktop {
@@ -125,6 +155,7 @@ struct AccountSettings: View {
       .themeRow()
     }
     .modifier(MusicFormSurface())
+    .drawerContent()
     .navigationTitle("Music").pageHeader()
   }
 

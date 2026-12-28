@@ -52,6 +52,8 @@ enum TransportControlLaunch {
           || options == ["--large-text", "--appearance-dark"]
           || options == ["--single-library", "--appearance-dark"]
           || options == ["--catalog-error"]
+          || options == ["--hold-transport", "--appearance-dark"]
+          || options == ["--hold-transport", "--paused-album"]
           || options == ["--hold-album"]
           || options == ["--hold-song"]
           || options == ["--retry-song-page"]

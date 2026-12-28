@@ -246,6 +246,10 @@ import SwiftUI
         if args.contains("--retry-song-page") { configured.songPageRetry = .init() }
         if args.contains("--hold-song") { configured.listingGate = .init(.song) }
         if args.contains("--hold-album") { configured.listingGate = .init(.album) }
+        if args.contains("--hold-transport") {
+          configured.listingGate = .init(.transport)
+          configured.playbackRetry = .init()
+        }
         configured.listingGate?.listenForRelease(in: run)
         if catalogFixture.catalogFailure != nil { configured.libraryRetry = .init() }
       }

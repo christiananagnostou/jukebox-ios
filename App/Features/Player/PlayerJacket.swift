@@ -31,7 +31,14 @@ struct PlayerJacket: View {
       }
       .appShadow(.subtle, enabled: style == .sleeve)
       .contentShape(.rect)
-      .accessibilityHidden(true)
+      #if DEBUG
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Album artwork")
+        .accessibilityIdentifier("player-jacket")
+        .accessibilityHidden(!store.isFixture || !ProcessInfo.processInfo.arguments.contains("--hold-transport"))
+      #else
+        .accessibilityHidden(true)
+      #endif
       .position(x: slot.midX, y: immersive ? slot.minY + height / 2 : slot.midY)
       .animation(reduced ? nil : AppMotion.feedback, value: style)
   }

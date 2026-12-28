@@ -190,7 +190,7 @@ struct ListeningChart: View {
         ListeningSyncControl(store: store, desktop: desktop)
       }
     }
-    .presentationDetents(type.isAccessibilitySize ? [.large] : [.medium, .large])
+    .fittedDrawer()
   }
 
   private func source(_ row: ListeningSeries?, total: Int) -> some View {

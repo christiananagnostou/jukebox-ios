@@ -147,7 +147,6 @@ enum AppSize {
   static let chartHeight: CGFloat = 162
   static let featuredCover: CGFloat = 168
   static let albumHero: CGFloat = 216
-  static let albumSheet: CGFloat = 440
   static let previewWidth: CGFloat = 300
   static let playerOptionsWidth: CGFloat = 400
   static let formWidth: CGFloat = 490

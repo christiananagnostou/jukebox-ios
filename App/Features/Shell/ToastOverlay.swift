@@ -17,13 +17,14 @@ enum ToastMessage: Equatable, Identifiable {
   }
 
   case confirmation(Confirmation)
-  case error(String, id: UUID, retry: Bool, report: UUID?)
+  case playback(id: UUID)
+  case error(String, id: UUID)
   case download(String, id: UUID)
 
   var id: UUID {
     switch self {
     case .confirmation(.queue(let addition)): addition.revision
-    case .confirmation(.playlist(let id)), .error(_, let id, _, _), .download(_, let id): id
+    case .confirmation(.playlist(let id)), .playback(let id), .error(_, let id), .download(_, let id): id
     }
   }
 
@@ -32,7 +33,7 @@ enum ToastMessage: Equatable, Identifiable {
   ) -> Self? {
     guard store.pendingSignOut == nil else { return nil }
     if let error = store.visibleError {
-      return .error(error.message, id: error.id, retry: store.canRetryPlaybackError, report: store.playbackBannerFailure?.id)
+      return store.canRetryPlaybackError ? .playback(id: error.id) : .error(error.message, id: error.id)
     }
     if let downloads = store.downloads, let message = downloads.failure {
       return .download(message, id: downloads.failureID)
@@ -46,7 +47,8 @@ enum ToastMessage: Equatable, Identifiable {
     switch self {
     case .confirmation(.playlist): "Added to playlist"
     case .confirmation(.queue(let addition)): addition.next ? "Queued next" : "Added to queue"
-    case .error(let message, _, _, _), .download(let message, _): message
+    case .playback: "Couldn’t play this track"
+    case .error(let message, _), .download(let message, _): message
     }
   }
 
@@ -55,22 +57,27 @@ enum ToastMessage: Equatable, Identifiable {
     return isError
   }
 
-  var isError: Bool {
-    if case .confirmation = self { return false }
-    return true
+  var style: ToastStyle {
+    switch self {
+    case .confirmation: .confirmation
+    case .playback: .recovery
+    case .error, .download: .error
+    }
   }
+
+  var isError: Bool { style != .confirmation }
 
   @MainActor func dismissError(in store: PlayerStore) {
     guard Self.current(in: store) == self else { return }
     switch self {
-    case .error: store.dismissError()
+    case .playback, .error: store.dismissError()
     case .download: store.downloads?.clearFailure()
     case .confirmation: break
     }
   }
 
   @MainActor func retry(in store: PlayerStore) {
-    guard case .error(_, _, true, _) = self, Self.current(in: store) == self, !store.outputBusy else { return }
+    guard case .playback = self, Self.current(in: store) == self, !store.outputBusy else { return }
     store.play()
   }
 }
@@ -116,11 +123,16 @@ struct ToastOverlay: View {
 
   var body: some View {
     let message = current
-    let offset = edge == .top ? -AppSpacing.compact : AppSpacing.compact
+    let atTop = edge == .top || message?.style == .recovery
+    let offset = atTop ? -AppSpacing.compact : AppSpacing.compact
     ZStack {
       if let message {
         Group {
-          if edge == .bottom, let footerTop {
+          if edge == .bottom, message.style == .recovery {
+            toast(message)
+              .padding(.top, AppBar.height + AppSpacing.compact)
+              .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+          } else if edge == .bottom, let footerTop {
             GeometryReader { area in
               let inset = max(0, area.frame(in: .global).maxY - footerTop)
               toast(message).padding(.bottom, inset)
@@ -148,7 +160,7 @@ struct ToastOverlay: View {
   }
 
   private func toast(_ message: ToastMessage) -> some View {
-    AppToast(title: message.title, isError: message.isError, dismiss: { dismiss(message) }) {
+    AppToast(title: message.title, style: message.style, dismiss: { dismiss(message) }) {
       switch message {
       case .confirmation(.queue(let addition)) where addition.canUndo:
         Button {
@@ -159,18 +171,12 @@ struct ToastOverlay: View {
         }
         .disabled(store.outputBusy)
         .accessibilityIdentifier("queue-undo")
-      case .error(_, _, let retry, let report):
-        if retry {
-          Button { message.retry(in: store) } label: {
-            ToastActionLabel(title: "Retry")
-          }
-          .disabled(store.outputBusy)
-          .accessibilityIdentifier("player-playback-retry")
+      case .playback:
+        Button { message.retry(in: store) } label: {
+          ToastActionLabel(title: "Retry")
         }
-        if let report {
-          PlaybackFailureCopyButton(
-            store: store, failureID: report, accessibilityID: "copy-playback-diagnostics")
-        }
+        .disabled(store.outputBusy)
+        .accessibilityIdentifier("player-playback-retry")
       default: EmptyView()
       }
     }
@@ -211,7 +217,11 @@ struct ToastOverlay: View {
     }
   }
 
-  #Preview("Playback failure — above the expanded player") {
+  #Preview("Playback failure — Now Playing over the artwork") {
+    PlaybackFailurePreview(player: true).preferredColorScheme(.dark)
+  }
+
+  #Preview("Playback failure — Home with the player closed") {
     PlaybackFailurePreview().preferredColorScheme(.light)
   }
 

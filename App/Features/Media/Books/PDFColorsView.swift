@@ -52,7 +52,7 @@ struct PDFColorsView: View {
   }
 
   private var choices: [(String, PDFColors)] {
-    [(forEPUB ? "White" : "Original", .original), ("Paper", .parchment), ("Sage", .sage), ("Mist", .mist),
+    [("Original", .original), ("Paper", .parchment), ("Sage", .sage), ("Mist", .mist),
       ("Slate", .slate), ("Dusk", .dusk), ("Night", .night), ("Amber", .amber), ("Black", .black)]
   }
 
@@ -131,7 +131,7 @@ struct PDFColorsView: View {
       .safeAreaInset(edge: .bottom) {
         if pinPreview && colors.contrast < 4.5 { warning }
       }
-      .navigationTitle(forEPUB ? "Page colors" : "PDF colors").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle("Page colors").navigationBarTitleDisplayMode(.inline)
       .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
       .toolbarBackgroundVisibility(.visible, for: .navigationBar)
       .toolbar {

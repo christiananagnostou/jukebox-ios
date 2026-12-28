@@ -640,9 +640,9 @@
   #Preview("Reader — Amber page thumbnails") {
     var guide = BookGuide()
     let _ = guide.update(count: 3, chapters: [])
-    let _ = guide.pdfColors = .amber
     let url = Bundle.main.resourceURL!.appendingPathComponent("Fixtures/shores.pdf")
-    BookPages(publication: .pdf(PDFPageIndex(url: url)), guide: guide, current: 1, choose: { _ in })
+    BookPages(publication: .pdf(PDFPageIndex(url: url)), guide: guide, current: 1,
+      preferences: ReaderPreferences(pageColors: .amber), choose: { _ in })
   }
 
   #Preview("Reader — search results, large text") {

@@ -81,7 +81,7 @@ struct ReadingPage: View {
           if let title {
             Text(title).font(.system(.title, design: preferences.face == .serif ? .serif : .default,
               weight: .semibold))
-              .foregroundStyle(epub?.ink ?? preferences.theme.ink)
+              .foregroundStyle(epub?.ink ?? preferences.ink)
               .accessibilityAddTraits(.isHeader)
           }
           ReaderDocument(content: content, typography: typography, width: width, interaction: interaction)
@@ -104,7 +104,7 @@ struct ReadingPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Footnote").navigationBarTitleDisplayMode(.inline)
-        .foregroundStyle(epub?.ink ?? .primary)
+        .foregroundStyle(epub?.ink ?? preferences.ink)
         .background { if let epub { epub.paper.ignoresSafeArea() } }
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
@@ -148,6 +148,7 @@ struct ReaderFooter<Finish: View>: View {
   let pages: () -> Void
   let scrub: (Int) -> Void
   let appearance: (() -> Void)?
+  var appearanceValue: String? = nil
   @ViewBuilder let finish: () -> Finish
   @Environment(\.layoutDirection) private var direction
   @Environment(\.scenePhase) private var scene
@@ -248,7 +249,8 @@ struct ReaderFooter<Finish: View>: View {
         finish()
         if let appearance {
           Button(action: appearance) { ReadingSettingsLabel() }
-            .accessibilityLabel("Reading settings").accessibilityIdentifier("book-appearance")
+            .accessibilityLabel("Reading settings").accessibilityValue(appearanceValue ?? "")
+            .accessibilityIdentifier("book-appearance")
         }
       }
       .buttonStyle(MusicButtonStyle())

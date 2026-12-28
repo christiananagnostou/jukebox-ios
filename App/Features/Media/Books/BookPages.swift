@@ -262,11 +262,11 @@ struct BookPagePreview: View {
   }
 
   private var epub: EPUBSettings? {
-    if case .epub = publication { guide.epub } else { nil }
+    if case .epub = publication { preferences.epubSettings } else { nil }
   }
 
   private var type: ReaderPreferences { epub?.type ?? preferences }
-  private var paper: Color { epub?.paper ?? type.theme.paper }
+  private var paper: Color { epub?.paper ?? type.paper }
 
   var body: some View {
     Group {
@@ -322,8 +322,8 @@ struct BookPagePreview: View {
     let large = margins != nil
     switch publication {
     case .pdf(let index) where preferences.mode == .original:
-      let raw = await index.thumbnail(page, large: large, trimmed: guide.pdfZoom?.trimmed == true)
-      return raw.map { .image($0, guide.pdfColors ?? .original) }
+      let raw = await index.thumbnail(page, large: large, trimmed: preferences.zoom.trimmed)
+      return raw.map { .image($0, preferences.palette(scheme)) }
     case .comic(let comic):
       return await comic.thumbnail(at: page).map { .image($0, nil) }
     case .pdf, .epub:
@@ -338,7 +338,7 @@ struct BookPagePreview: View {
         return textThumbnail(content, title: title).map { .image($0, nil) }
       }
       if case .pdf(let index) = publication, let image = await index.thumbnail(page, large: large) {
-        return .image(image, .original)
+        return .image(image, preferences.palette(scheme))
       }
       return nil
     }
@@ -350,7 +350,7 @@ struct BookPagePreview: View {
     let width = size.width - 2 * inset
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
-    let mode = epub?.scheme(scheme) ?? type.theme.scheme(following: scheme)
+    let mode = epub?.scheme(scheme) ?? type.scheme(following: scheme)
     let traits = UITraitCollection(userInterfaceStyle: mode == .dark ? .dark : .light)
     return UIGraphicsImageRenderer(size: size, format: format).image { context in
       traits.performAsCurrent {
@@ -360,7 +360,7 @@ struct BookPagePreview: View {
         if let title {
           (title as NSString).draw(in: CGRect(origin: area.origin, size: CGSize(width: width, height: 32)),
             withAttributes: [.font: UIFont.boldSystemFont(ofSize: 22),
-              .foregroundColor: UIColor(epub?.ink ?? type.theme.ink)])
+              .foregroundColor: UIColor(epub?.ink ?? type.ink)])
           area.origin.y += 48
         }
         ReaderTypography(preferences: type, base: 17, epub: epub).format(content, width: width)

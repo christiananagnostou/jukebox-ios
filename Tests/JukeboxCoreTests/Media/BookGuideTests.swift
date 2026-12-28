@@ -90,11 +90,8 @@ import XCTest
   }
 
   func testOriginalZoomScalesWithViewportAndLoadsPreZoomBookmarks() throws {
-    let data = Data(#"{"pageCount":3,"marks":[1],"chapters":[]}"#.utf8)
+    let data = Data(#"{"pageCount":3,"marks":[1],"chapters":[],"pdfZoom":{"trim":{}},"pdfColors":{"paper":0,"ink":16777215,"dim":0},"epub":{}}"#.utf8)
     let old = try JSONDecoder().decode(BookGuide.self, from: data)
-    XCTAssertNil(old.pdfZoom)
-    XCTAssertNil(old.pdfColors)
-    XCTAssertNil(old.epub)
     XCTAssertEqual(old.marks, [1])
     XCTAssertEqual(PDFZoom.page.scale(fit: 0.5, width: 1.5, maximum: 4), 0.5)
     XCTAssertEqual(PDFZoom.width.scale(fit: 0.5, width: 1.5, maximum: 4), 1.5)
@@ -242,6 +239,27 @@ import XCTest
     XCTAssertEqual(PDFColors(paper: 0x443322, ink: 0x443322).contrast, 1)
   }
 
+  func testSharedReaderSettingsDecodeLegacyAndRoundTripAcrossFormats() throws {
+    let legacy = Data(#"{"mode":"Original","theme":"Paper","face":"Serif","spacing":"Standard","size":19}"#.utf8)
+    var preferences = try JSONDecoder().decode(ReaderPreferences.self, from: legacy)
+    XCTAssertEqual(preferences, ReaderPreferences())
+    preferences.pageColors = .night
+    preferences.zoom = .trim
+    preferences.size = 24
+    preferences.flow.layout = .simple
+    preferences.flow.margins = .narrow
+    preferences.flow.justified = true
+    let restored = try JSONDecoder().decode(ReaderPreferences.self, from: JSONEncoder().encode(preferences))
+    XCTAssertEqual(restored, preferences)
+    XCTAssertEqual(restored.zoom, .trim)
+    XCTAssertEqual(restored.epubSettings.type.size, 24)
+    XCTAssertEqual(restored.epubSettings.colors, .night)
+    XCTAssertEqual(restored.epubSettings.layout, .simple)
+    XCTAssertEqual(restored.epubSettings.margins, .narrow)
+    XCTAssertTrue(restored.epubSettings.justified)
+    XCTAssertEqual(ReaderPreferences().zoom, .page)
+  }
+
   func testGuideAndAppearanceSurviveRelaunchWithAccountAndLibraryIsolation() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -250,13 +268,10 @@ import XCTest
     var guide = BookGuide()
     guide.update(count: 42, chapters: [.init(page: 2, title: "Chapter one")])
     guide.toggle(41)
-    guide.pdfZoom = .trimmedMagnification(1.45)
-    guide.pdfColors = .night
-    guide.pdfColors?.warmth = 0.4
-    guide.pdfColors?.contrastAdjustment = 0.23
-    guide.epub = EPUBSettings(type: ReaderPreferences(size: 21), colors: .night,
-      layout: .simple, margins: .narrow, paragraphs: .open, justified: true, hyphenate: true)
-    let preference = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
+    var preference = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
+    preference.pageColors = .night
+    preference.zoom = .trim
+    preference.flow.margins = .narrow
     try await storage.saveBookGuide(guide, for: book(), access: first)
     try await storage.saveReaderPreferences(preference, access: first)
 

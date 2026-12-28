@@ -24,7 +24,7 @@ extension JukeboxUITests {
     XCTAssertLessThan(sample[2], 12, "Amber thumbnails should have no blue: \(sample)")
     capture("amber-grid", app: app)
     tap(app.buttons["close-book-pages"])
-    tap(app.buttons["book-pdf-zoom"])
+    tap(app.buttons["book-appearance"])
     tap(app.buttons["Back to page 1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
   }
@@ -75,7 +75,7 @@ extension JukeboxUITests {
     revealInBrowse(book, app: app)
     tap(book)
     tap(app.buttons["book-read"])
-    let zoom = app.buttons["book-pdf-zoom"]
+    let zoom = app.buttons["book-appearance"]
     let position = app.staticTexts["book-position"]
     XCTAssertTrue(zoom.waitForExistence(timeout: 6))
     XCTAssertEqual(zoom.label, "Reading settings")
@@ -98,6 +98,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["200% of page"].exists)
     XCTAssertTrue(app.buttons["Back to page 1"].exists)
     tap(app.buttons["Trim Margins"])
+    tap(app.buttons["reader-style-done"])
     XCTAssertTrue(hasValue("Trim Margins", in: zoom))
     capture("pdf-trim", app: app)
     let trimmed = try XCTUnwrap(app.screenshot().image.cgImage)
@@ -109,7 +110,7 @@ extension JukeboxUITests {
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     XCTAssertTrue(hasValue("Trim Margins", in: zoom))
     tap(zoom)
-    tap(app.buttons["PDF Colors"])
+    tap(app.buttons["reader-colors"])
     tap(app.buttons["pdf-theme-Amber"])
     XCTAssertEqual(app.buttons["pdf-theme-Amber"].label, "Amber")
     XCTAssertTrue(hasValue("70%", in: app.sliders["pdf-warmth"]))
@@ -128,6 +129,7 @@ extension JukeboxUITests {
     capture("pdf-color-panel", app: app)
     tap(done)
     XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+    tap(app.buttons["reader-style-done"])
     capture("pdf-night", app: app)
     let night = try XCTUnwrap(app.screenshot().image.cgImage)
     tap(zoom)
@@ -140,10 +142,11 @@ extension JukeboxUITests {
     capture("pdf-night-reopen", app: app)
     let reopened = try XCTUnwrap(app.screenshot().image.cgImage)
     tap(zoom)
-    tap(app.buttons["PDF Colors"])
+    tap(app.buttons["reader-colors"])
     tap(app.buttons["pdf-theme-Original"])
     tap(done)
     XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+    tap(app.buttons["reader-style-done"])
     XCTAssertGreaterThan(try paper(XCTUnwrap(app.screenshot().image.cgImage))[0], 200)
     for image in [night, reopened] {
       let dark = try paper(image)
@@ -163,11 +166,12 @@ extension JukeboxUITests {
     revealInBrowse(book, app: app)
     tap(book)
     tap(app.buttons["book-read"])
-    let zoom = app.buttons["book-pdf-zoom"]
+    let zoom = app.buttons["book-appearance"]
     let position = app.staticTexts["book-position"]
     tap(app.buttons["Next page"])
     tap(zoom)
     tap(app.buttons["Trim Margins"])
+    tap(app.buttons["reader-style-done"])
     XCTAssertTrue(hasValue("Trim Margins", in: zoom))
     XCUIDevice.shared.orientation = .landscapeLeft
     XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -205,6 +209,7 @@ extension JukeboxUITests {
     XCTAssertEqual(position.label, "2 of 3")
     tap(zoom)
     tap(app.buttons["Fit Page"])
+    tap(app.buttons["reader-style-done"])
     XCTAssertTrue(hasValue("Fit Page", in: zoom))
     app.swipeRight()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
@@ -222,7 +227,7 @@ extension JukeboxUITests {
     tap(app.buttons["book-pages"])
     tap(app.buttons["book-page-2"])
     let position = app.staticTexts["book-position"]
-    let zoom = app.buttons["book-pdf-zoom"]
+    let zoom = app.buttons["book-appearance"]
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.5)).tap()
     if !zoom.waitForExistence(timeout: 2) {
@@ -236,6 +241,7 @@ extension JukeboxUITests {
     }
     tap(zoom)
     tap(app.buttons["Trim Margins"])
+    tap(app.buttons["reader-style-done"])
     app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
     tap(zoom)
@@ -252,7 +258,7 @@ extension JukeboxUITests {
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
   }
 
-  @MainActor func testOriginalPDFZoomFollowsBook() throws {
+  @MainActor func testOriginalPDFZoomPersistsAcrossOpen() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     defer {
@@ -265,7 +271,7 @@ extension JukeboxUITests {
     tap(book)
     let read = app.buttons["book-read"]
     tap(read)
-    let zoom = app.buttons["book-pdf-zoom"]
+    let zoom = app.buttons["book-appearance"]
     let position = app.staticTexts["book-position"]
     XCTAssertTrue(zoom.waitForExistence(timeout: 6))
     XCTAssertEqual(zoom.value as? String, "Fit Page")
@@ -278,6 +284,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Fit Width"].waitForExistence(timeout: 4))
     capture("pdf-zoom-choices", app: app, screen: true)
     tap(app.buttons["Fit Width"])
+    tap(app.buttons["reader-style-done"])
     XCTAssertTrue(hasValue("Fit Width", in: zoom))
     capture("pdf-fit-width", app: app, screen: true)
     tap(app.buttons["Next page"])
@@ -287,6 +294,7 @@ extension JukeboxUITests {
     XCUIDevice.shared.orientation = .portrait
     tap(zoom)
     tap(app.buttons["Fit Page"])
+    tap(app.buttons["reader-style-done"])
     app.pinch(withScale: 2.1, velocity: 1.2)
     let pinched = try XCTUnwrap(zoom.value as? String)
     XCTAssertTrue(pinched.hasSuffix("% of page"), pinched)
@@ -309,6 +317,7 @@ extension JukeboxUITests {
     let restored = try XCTUnwrap(app.screenshot().image.cgImage)
     tap(zoom)
     tap(app.buttons["Fit Page"])
+    tap(app.buttons["reader-style-done"])
     XCTAssertEqual(zoom.value as? String, "Fit Page")
     capture("pdf-reset", app: app)
     let reset = try XCTUnwrap(app.screenshot().image.cgImage)
@@ -408,7 +417,12 @@ extension JukeboxUITests {
     tap(book)
     tap(read)
     XCTAssertTrue(position.waitForExistence(timeout: 8))
-    XCTAssertFalse(appearance.exists)
+    XCTAssertTrue(appearance.exists)
+    tap(appearance)
+    tap(app.buttons["reader-colors"])
+    tap(app.buttons["pdf-theme-Original"])
+    tap(app.buttons["pdf-colors-done"])
+    tap(app.buttons["reader-style-done"])
     let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     let barCenters = [back.frame.midY, position.frame.midY]
     capture("original-controls", app: app)
@@ -457,6 +471,9 @@ extension JukeboxUITests {
     XCTAssertTrue(reader.isSelected)
     XCTAssertTrue(content.waitForExistence(timeout: 5))
     XCTAssertFalse(printed.exists)
+    tap(appearance)
+    tap(app.buttons["reader-theme-Paper"])
+    tap(app.buttons["reader-style-done"])
     capture("book-reader-paper", app: app)
     let paper = content.frame
     center.tap()

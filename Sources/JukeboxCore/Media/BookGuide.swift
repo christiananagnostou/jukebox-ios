@@ -16,6 +16,24 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
   var face = Face.serif
   var spacing = Spacing.standard
   var size = 19
+  var pageColors: PDFColors?
+  var pdfZoom: PDFZoom?
+  var epubLayout: EPUBLayoutPreferences?
+
+  var zoom: PDFZoom {
+    get { pdfZoom ?? .page }
+    set { pdfZoom = newValue == .page ? nil : newValue }
+  }
+
+  var flow: EPUBLayoutPreferences {
+    get { epubLayout ?? EPUBLayoutPreferences() }
+    set { epubLayout = newValue == EPUBLayoutPreferences() ? nil : newValue }
+  }
+
+  var epubSettings: EPUBSettings {
+    EPUBSettings(type: self, colors: pageColors, layout: flow.layout, margins: flow.margins,
+      paragraphs: flow.paragraphs, justified: flow.justified, hyphenate: flow.hyphenate)
+  }
 }
 
 enum PDFZoom: Codable, Hashable, Sendable {
@@ -181,6 +199,14 @@ struct EPUBSettings: Codable, Equatable, Sendable {
   }
 }
 
+struct EPUBLayoutPreferences: Codable, Equatable, Sendable {
+  var layout = EPUBSettings.Layout.illustrated
+  var margins = EPUBSettings.Margins.standard
+  var paragraphs = ReaderPreferences.Spacing.standard
+  var justified = false
+  var hyphenate = false
+}
+
 struct BookGuide: Codable, Equatable, Sendable {
   struct Chapter: Codable, Equatable, Identifiable, Sendable {
     let page: Int
@@ -192,9 +218,6 @@ struct BookGuide: Codable, Equatable, Sendable {
   private(set) var pageCount = 0
   private(set) var chapters: [Chapter] = []
   private(set) var marks: Set<Int> = []
-  var pdfZoom: PDFZoom?
-  var pdfColors: PDFColors?
-  var epub: EPUBSettings?
 
   static func load(_ item: LibraryMedia, access: CatalogSnapshotAccess?) async -> BookGuide {
     guard let access else { return BookGuide() }
@@ -202,7 +225,6 @@ struct BookGuide: Codable, Equatable, Sendable {
   }
 
   mutating func update(count: Int, chapters source: [Chapter], legacyPages: [Int] = []) {
-    if let epub, !ReaderPreferences.sizes.contains(epub.type.size) { self.epub = nil }
     if pageCount == legacyPages.count, pageCount != count, !legacyPages.isEmpty {
       marks = Set(marks.compactMap { legacyPages.indices.contains($0) ? legacyPages[$0] : nil })
     }

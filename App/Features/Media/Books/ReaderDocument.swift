@@ -40,7 +40,7 @@ import SwiftUI
       style.headIndent = size * 1.5
     }
     if role == .image { style.paragraphSpacing = size * 0.38 }
-    let ink = UIColor(epub?.ink ?? preferences.theme.ink)
+    let ink = UIColor(epub?.ink ?? preferences.ink)
     var values: [NSAttributedString.Key: Any] = [
       .font: font(role), .paragraphStyle: style,
       .foregroundColor: role == .caption && epub?.colors == nil ? ink.withAlphaComponent(0.8) : ink,

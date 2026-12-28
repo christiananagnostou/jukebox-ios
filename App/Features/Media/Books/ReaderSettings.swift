@@ -1,6 +1,15 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — unified PDF settings") {
+    NavigationStack { ReaderOptions(style: ReaderStyle(), format: .pdf) }
+  }
+
+  #Preview("Books — unified EPUB settings, large text") {
+    NavigationStack { ReaderOptions(style: ReaderStyle(), format: .epub) }
+      .environment(\.dynamicTypeSize, .accessibility2)
+  }
+
   #Preview("Books — Reader in Amber") {
     let style = ReaderStyle()
     let _ = style.value.theme = .amber
@@ -26,9 +35,11 @@ import SwiftUI
       save?.cancel()
       save = Task { [value] in
         do {
+          try Task.checkCancellation()
           try await access.storage.saveReaderPreferences(value, access: access)
+          if !Task.isCancelled { failed = false }
         } catch is CancellationError {
-        } catch { failed = true }
+        } catch { if !Task.isCancelled { failed = true } }
       }
     }
   }
@@ -56,12 +67,39 @@ extension ReaderPreferences.Theme {
 
   var paper: Color {
     if self == .amber { return PDFColors.amber.background }
-    return self == .paper ? Color(red: 0.972, green: 0.948, blue: 0.877) : AppColor.canvas
+    if self == .paper { return PDFColors.parchment.background }
+    if self == .light { return PDFColors.original.background }
+    if self == .dark { return PDFColors.black.background }
+    return AppColor.canvas
   }
 
   var ink: Color {
     if self == .amber { return PDFColors.amber.foreground }
-    return self == .paper ? Color(red: 0.2, green: 0.175, blue: 0.137) : .primary
+    if self == .paper { return PDFColors.parchment.foreground }
+    if self == .light { return PDFColors.original.foreground }
+    if self == .dark { return PDFColors.black.foreground }
+    return .primary
+  }
+}
+
+extension ReaderPreferences {
+  var paper: Color { pageColors?.background ?? theme.paper }
+  var ink: Color { pageColors?.foreground ?? theme.ink }
+
+  func scheme(following system: ColorScheme) -> ColorScheme {
+    if let pageColors { return pageColors.dark ? .dark : .light }
+    return theme.scheme(following: system)
+  }
+
+  func palette(_ system: ColorScheme) -> PDFColors {
+    if let pageColors { return pageColors }
+    switch theme {
+    case .paper: return .parchment
+    case .amber: return .amber
+    case .dark: return .black
+    case .light: return .original
+    case .system: return system == .dark ? .black : .original
+    }
   }
 }
 
@@ -77,7 +115,7 @@ struct ReaderText: View {
       .lineSpacing(type.leading)
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .foregroundStyle(preferences.theme.ink)
+      .foregroundStyle(preferences.ink)
   }
 }
 
@@ -86,7 +124,7 @@ struct ReaderSettings: View {
   @State private var style = ReaderStyle()
 
   var body: some View {
-    ReaderOptions(style: style, showDefaults: true)
+    ReaderOptions(style: style, format: .all)
       .navigationTitle("Books").navigationBarTitleDisplayMode(.inline)
       .disabled(!style.loaded)
       .task { await style.load(access) }
@@ -94,56 +132,99 @@ struct ReaderSettings: View {
 }
 
 struct ReaderOptions: View {
+  enum Format: Equatable { case pdf, epub, all }
   @Bindable var style: ReaderStyle
-  var showDefaults = false
+  var format = Format.all
+  var previous: Int?
+  var goBack: (() -> Void)?
+  @State private var showColors = false
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.colorScheme) private var colorScheme
 
+  private var fixed: Bool { format == .pdf && style.value.mode == .original }
+
   var body: some View {
     Form {
-      if showDefaults {
-        Section {
+      Section("Layout") {
+        if format != .epub {
           ReaderModePicker(mode: $style.value.mode)
-        } header: {
-          Text("Default PDF view")
-        } footer: {
-          Text("Reader adapts text and illustrations. Scans, complex pages and comics keep their original layout.")
+          PDFZoomChoices(zoom: $style.value.zoom)
+            .disabled(format == .pdf && !fixed)
+          if let previous, let goBack {
+            Button("Back to page \(previous + 1)", systemImage: "arrow.uturn.backward", action: goBack)
+          }
+        }
+        if format != .pdf {
+          choices("Layout", $style.value.flow.layout, EPUBSettings.Layout.allCases)
+            .accessibilityIdentifier("epub-layout")
+          Picker("Margins", selection: $style.value.flow.margins) {
+            ForEach(EPUBSettings.Margins.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          }.accessibilityIdentifier("epub-margins")
         }
       }
-      Section {
-        ReaderSample(preferences: style.value)
-          .listRowBackground(style.value.theme.paper
-            .environment(\.colorScheme, style.value.theme.scheme(following: colorScheme)))
-      } header: {
-        Text("Reader and EPUB")
-      }
       Section("Page color") {
+        Button {
+          showColors = true
+        } label: {
+          LabeledContent("Page colors") {
+            Text("Aa").font(.system(.body, design: .serif))
+              .foregroundStyle(style.value.ink)
+              .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.compact)
+              .background(style.value.paper, in: .rect(cornerRadius: AppRadius.tile))
+              .environment(\.colorScheme, style.value.scheme(following: colorScheme))
+            Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(.secondary)
+          }
+        }.foregroundStyle(.primary).accessibilityIdentifier("reader-colors")
+        ReaderSample(preferences: style.value)
+          .listRowBackground(style.value.paper.environment(\.colorScheme,
+            style.value.scheme(following: colorScheme)))
         LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 112 : 60))],
-          spacing: AppSpacing.group)
-        {
+          spacing: AppSpacing.group) {
           ForEach(ReaderPreferences.Theme.allCases, id: \.self) { theme in
-            Button { style.value.theme = theme } label: {
-              swatch(theme)
-            }
+            Button {
+              var preferences = style.value
+              preferences.theme = theme
+              preferences.pageColors = nil
+              style.value = preferences
+            } label: { swatch(theme) }
             .buttonStyle(.plain).accessibilityLabel(theme.rawValue)
             .accessibilityIdentifier("reader-theme-\(theme.rawValue)")
-            .accessibilityAddTraits(theme == style.value.theme ? .isSelected : [])
+            .accessibilityAddTraits(theme == style.value.theme && style.value.pageColors == nil ? .isSelected : [])
           }
         }.padding(.vertical, AppSpacing.compact)
       }
-      Section("Type") {
+      Section {
         Stepper("Text size · \(style.value.size)", value: $style.value.size, in: ReaderPreferences.sizes)
           .accessibilityIdentifier("reader-text-size")
         choices("Typeface", $style.value.face, ReaderPreferences.Face.allCases)
         choices("Line spacing", $style.value.spacing, ReaderPreferences.Spacing.allCases)
+      } header: {
+        Text("Type")
+      } footer: {
+        if fixed { Text("Typography is available in Reader mode, not on the original printed page.") }
+      }.disabled(fixed)
+      if format != .pdf {
+        Section("EPUB options") {
+          Picker("Paragraph spacing", selection: $style.value.flow.paragraphs) {
+            ForEach(ReaderPreferences.Spacing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          }
+          Toggle("Justify paragraphs", isOn: $style.value.flow.justified).accessibilityIdentifier("epub-justify")
+          Toggle("Hyphenation", isOn: $style.value.flow.hyphenate)
+        }
       }
+      Button("Restore reading defaults") { style.value = ReaderPreferences() }
+        .accessibilityIdentifier("reader-reset")
       if style.failed { Text("Couldn’t save reading preferences.").foregroundStyle(.secondary) }
     }
     .modifier(MusicFormSurface())
+    .sheet(isPresented: $showColors) {
+      PDFColorsView(colors: style.value.palette(colorScheme), forEPUB: format == .epub) { style.value.pageColors = $0 }
+        .environment(\.dynamicTypeSize, type)
+    }
   }
 
   private func swatch(_ theme: ReaderPreferences.Theme) -> some View {
-    let selected = theme == style.value.theme
+    let selected = theme == style.value.theme && style.value.pageColors == nil
     return VStack(spacing: AppSpacing.compact) {
       Text("Aa").font(.system(.title3, design: .serif)).foregroundStyle(theme.ink)
         .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget)
@@ -176,7 +257,7 @@ private struct ReaderSample: View {
       text: "The tide had taken all the footprints but one. It pointed out to sea from the last dry step of the landing.",
       preferences: preferences)
     .padding(.vertical, AppSpacing.compact)
-    .environment(\.colorScheme, preferences.theme.scheme(following: scheme))
+    .environment(\.colorScheme, preferences.scheme(following: scheme))
   }
 }
 

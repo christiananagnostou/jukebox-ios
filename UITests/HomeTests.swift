@@ -567,6 +567,8 @@ extension JukeboxUITests {
       XCTAssertTrue(collection.buttons["Play The quiet hours"].isHittable)
       XCTAssertFalse(app.buttons["Open now playing"].exists, layout)
     }
+    collection.buttons["Play The quiet hours"].tap()
+    XCTAssertTrue(app.staticTexts["mini-title"].wait(for: \.label, toEqual: "First light", timeout: 5))
   }
 
   @MainActor private func cancelAlbumReturn(_ app: XCUIApplication) {
@@ -575,6 +577,7 @@ extension JukeboxUITests {
       forDuration: 0.08, thenDragTo: edge.withOffset(CGVector(dx: 38, dy: 0)),
       withVelocity: .slow, thenHoldForDuration: 0.3)
     XCTAssertTrue(app.buttons["Play album"].isHittable)
+    XCTAssertFalse(app.buttons["Open now playing"].exists)
   }
 
   @MainActor func testRecentlyPlayedIsFirstAndOpensCanonicalAlbum() throws {

@@ -207,6 +207,11 @@ struct BrowserShell: View {
     }
   }
 
+  private func rootIsCurrent(_ page: MediaTab, scope: UUID) -> Bool {
+    mode == .music && tab == page && browser.scope == scope
+      && (sizeClass == .regular || activePath.wrappedValue.isEmpty)
+  }
+
   private var tabs: some View {
     GeometryReader { shell in
       let layout = SplitBarLayout(width: shell.size.width)
@@ -222,10 +227,7 @@ struct BrowserShell: View {
             DashboardView(
               store: store, browser: browser, canvas: browseBounds, positions: homePositions,
               feed: discovery,
-              isCurrent: {
-                mode == .music && tab == .home && (dashboardPath.isEmpty || sizeClass == .regular)
-                  && browser.scope == owner
-              },
+              isCurrent: { rootIsCurrent(.home, scope: owner) },
               open: open, openPlaylist: { append(.playlist($0, scope: owner)) },
               openGenre: { append(.genre($0, scope: owner)) },
               openShelf: { section in
@@ -265,7 +267,7 @@ struct BrowserShell: View {
             let owner = browser.scope
             MusicListView(
               store: store, browser: browser, open: open,
-              libraryBounds: browseBounds,
+              isCurrent: { rootIsCurrent(.library, scope: owner) }, libraryBounds: browseBounds,
               openCollection: { item, visibleScope in
                 guard tab == .library, browser.scope == visibleScope else { return }
                 switch item {
@@ -596,8 +598,10 @@ struct BrowserShell: View {
         }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
-          GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, canvas: canvas, open: open)
-            .id(route)
+          GenreAlbumsView(
+            store: store, browser: browser, scope: owner, genre: genre, canvas: canvas,
+            isCurrent: isFrontmost, open: open
+          ).id(route)
         }
       case .playlist(let playlist, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {

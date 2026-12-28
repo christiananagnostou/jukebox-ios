@@ -6,6 +6,7 @@ struct GenreAlbumsView: View {
   let scope: UUID
   let genre: HomeGenre
   let canvas: CGRect
+  let isCurrent: () -> Bool
   let open: (MusicItem, Namespace.ID?) -> Void
   @Namespace private var artwork
   @State private var offset = 0
@@ -46,7 +47,7 @@ struct GenreAlbumsView: View {
                 AlbumCard(
                   store: store, album: album, browser: browser,
                   artwork: artwork, open: open,
-                  isCurrent: { browser.scope == scope })
+                  isCurrent: { isCurrent() && browser.scope == scope && browser.metadataIsCurrent })
               }
             }
           }

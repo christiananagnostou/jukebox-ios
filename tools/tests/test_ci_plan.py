@@ -31,9 +31,21 @@ class PlanTests(unittest.TestCase):
         for path in ("App/Info.plist", "App/Resources/Example.plist", "Package.swift"):
             self.assertEqual(len(jobs([path])), 5)
             self.assertEqual(jobs([path], draft=True), [])
-        self.assertEqual(len(jobs(["UITests/HomeTests.swift"])), 2)
         self.assertEqual(len(jobs(["App/Features/Library/Timeline.swift"])), 1)
         self.assertEqual(len(jobs(["App/Features/Library/Timeline.swift", "App/Shared.swift"])), 4)
+
+    def test_home_checks_share_a_job_up_to_the_largest_suite_then_split(self):
+        limit = max(map(len, CI_SUITES.values()))
+        launch = set(CI_SUITES["launch"])
+        extra = sorted(set(selected_tests(CI_SUITES)) - launch)
+        for total in (limit, limit + 1):
+            cases = extra[:total - len(launch)]
+            with self.subTest(total=total), patch("tools.ui_ci.fixture_cases", return_value=cases):
+                planned = jobs(["UITests/HomeTests.swift"])
+                self.assertEqual(len(planned), 1 if total == limit else 2)
+                names = [check.rsplit(" (", 1)[0].split() for check in planned]
+                self.assertCountEqual([case for group in names for case in selected_tests(group)],
+                                      launch.union(cases))
 
     def test_local_entry_points_do_not_expand_a_runner_build_or_narrow_native_checks(self):
         commands = ["tools/ci_retry.py", "tools/local_batch.py", "tools/ui_failed.py"]

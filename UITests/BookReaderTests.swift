@@ -607,6 +607,63 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["book-mark-finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
   }
 
+  @MainActor func testLibraryBookmarksCombineBooksAndOpenSavedPages() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    app.tabBars.buttons["Library"].tap()
+    let position = app.staticTexts["book-position"]
+    let mark = app.buttons["book-bookmark"]
+    let back = app.navigationBars.buttons["Back"].firstMatch
+    func open(_ id: String) {
+      let book = app.buttons["media-item-" + id].firstMatch
+      revealInBrowse(book, app: app)
+      tap(book)
+      tap(app.buttons["book-read"])
+    }
+    func changeMark(to selected: Bool) {
+      tap(mark)
+      XCTAssertTrue(mark.wait(for: \.label, toEqual: selected ? "Remove bookmark" : "Bookmark page", timeout: 5))
+      XCTAssertTrue(mark.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    }
+    open("coast")
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    changeMark(to: true)
+    tap(back)
+    tap(back)
+    open("fieldwork")
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 5))
+    changeMark(to: true)
+    tap(back)
+    tap(back)
+
+    let tab = app.buttons["book-tab-Bookmarks"]
+    revealBookTab(tab, in: app)
+    let pdf = app.buttons["library-bookmark-demo-coast-2"]
+    let epub = app.buttons["library-bookmark-demo-fieldwork-1"]
+    XCTAssertTrue(epub.appears(within: 7))
+    if !pdf.isHittable { app.swipeUp() }
+    XCTAssertTrue(pdf.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    capture("library-bookmarks", app: app)
+    tap(pdf)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 6))
+    XCTAssertEqual(mark.label, "Remove bookmark")
+    changeMark(to: false)
+    tap(back)
+    XCTAssertTrue(pdf.waitForNonExistence(timeout: 7))
+    XCTAssertTrue(epub.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    tap(epub)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 6))
+    XCTAssertEqual(mark.label, "Remove bookmark")
+    changeMark(to: false)
+    tap(back)
+    XCTAssertTrue(app.staticTexts["No bookmarks yet"].appears(within: 7))
+    XCTAssertTrue(tab.isSelected)
+  }
+
   @MainActor func testSearchScannedPageOnDevice() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)

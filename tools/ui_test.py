@@ -101,6 +101,7 @@ VIEWERS = (
     "testPDFReaderFollowsPageNavigation",
     "testBookNavigationUsesSameDestinationsAcrossFormats",
     "testBookmarkRibbonMenuJumpsWithoutChangingMarks",
+    "testLibraryBookmarksCombineBooksAndOpenSavedPages",
     "testReaderAppearanceBookmarksAndFinishedShelf",
     "testFinishedBooksTimelineGridAndUndoPreserveResume",
     "testReadEPUBAndComicInLibrary",

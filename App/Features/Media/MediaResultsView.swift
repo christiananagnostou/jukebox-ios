@@ -137,6 +137,8 @@ struct MediaResultsView: View {
   @State private var pinched = false
   @State private var showingOptions = false
   @State private var loadedBookLibrary: String?
+  @State private var bookmarkRefresh = UUID()
+  @State private var bookmarkSelection: LibraryBookmarkSelection?
 
   private var discovering: Bool {
     page == .search && request.text.isEmpty && !request.filtered
@@ -144,6 +146,9 @@ struct MediaResultsView: View {
   private var photoLibrary: Bool { page == .library && section == .photos }
   private var finishedBooks: Bool {
     page == .library && section == .books && request.bookTab == .finished
+  }
+  private var showingBookmarks: Bool {
+    page == .library && section == .books && request.bookTab == .bookmarks
   }
   private var showingTimeline: Bool { finishedBooks && space.finishedTimeline }
   private var gridLayout: MediaLayout { finishedBooks ? .grid : layout }
@@ -169,7 +174,11 @@ struct MediaResultsView: View {
           space.configure(MediaQuery(library: request.library, credit: credit), on: page)
         }
       }
-      if photoLibrary && space.photoTab == .folders {
+      if showingBookmarks {
+        BookLibraryBookmarks(space: space, artwork: artwork, refresh: bookmarkRefresh) {
+          bookmarkSelection = $0
+        }
+      } else if photoLibrary && space.photoTab == .folders {
         FolderLinks(space: space, artwork: artwork).pagePadding()
       } else if showingIndex {
         MediaIndexView(space: space, request: request, artwork: artwork, search: discovering) { query in
@@ -183,8 +192,8 @@ struct MediaResultsView: View {
         results
       }
     }
-    .task(id: showingIndex ? nil : MediaLoad(request: request, refresh: browser.refreshToken)) {
-      guard !showingIndex else { return }
+    .task(id: showingIndex || showingBookmarks ? nil : MediaLoad(request: request, refresh: browser.refreshToken)) {
+      guard !showingIndex, !showingBookmarks else { return }
       await browser.prepare(request, debounce: page == .search && !request.text.isEmpty)
     }
     .task(id: request.library.id) {
@@ -196,8 +205,8 @@ struct MediaResultsView: View {
     .task(id: request.bookTab) {
       if request.bookTab == .reading { await space.loadReading() }
     }
-    .task(id: needsDirectory) {
-      if needsDirectory { await space.loadBookDirectory() }
+    .task(id: needsDirectory && !showingBookmarks) {
+      if needsDirectory && !showingBookmarks { await space.loadBookDirectory() }
     }
     .accessibilityIdentifier("media-results")
     .simultaneousGesture(
@@ -212,16 +221,18 @@ struct MediaResultsView: View {
           }
           pinched.toggle()
         },
-      isEnabled: !showingIndex && !finishedBooks && (layout == .grid || layout == .wall)
+      isEnabled: !showingIndex && !showingBookmarks && !finishedBooks && (layout == .grid || layout == .wall)
     )
     .selectionHaptic(trigger: pinched)
-    .scrollPosition(id: showingIndex ? .constant(nil) : $anchor, anchor: .top)
+    .scrollPosition(id: showingIndex || showingBookmarks ? .constant(nil) : $anchor, anchor: .top)
     .scrollDismissesKeyboard(.interactively)
     .pageScrollEdges()
     .revealAfterLoading(
-      waiting: !showingIndex && waiting, populated: !showingIndex && !browser.items.isEmpty)
+      waiting: !showingIndex && !showingBookmarks && waiting,
+      populated: !showingIndex && !showingBookmarks && !browser.items.isEmpty)
     .refreshable {
       await space.open(refresh: true)
+      if showingBookmarks { bookmarkRefresh = UUID(); return }
       guard space.selected == request.library else { return }
       if section == .books {
         await space.loadPlaces(space.access)
@@ -235,6 +246,10 @@ struct MediaResultsView: View {
       MediaSortSheet(
         space: space, request: request, reset: request.filtered || changedOrder ? { reset() } : nil)
     }
+    .navigationDestination(item: $bookmarkSelection) { selection in
+      LibraryBookmarkReader(selection: selection, source: space, artwork: artwork)
+    }
+    .onChange(of: bookmarkSelection) { if bookmarkSelection == nil { bookmarkRefresh = UUID() } }
     .onChange(of: space.searchText) {
       if page == .search { anchor = nil }
     }
@@ -247,11 +262,11 @@ struct MediaResultsView: View {
         focused: focused
       ).pagePadding().padding(.top, AppSpacing.compact)
     }
-    if page == .library, section == .books, space.libraries.count > 1 {
+    if page == .library, section == .books, !showingBookmarks, space.libraries.count > 1 {
       MediaLibraryName(space: space, title: request.library.title).pagePadding()
     }
     if !discovering { controls }
-    if !showingIndex && (request.hasFacetFilters || changedOrder) { filterBar }
+    if !showingIndex && !showingBookmarks && (request.hasFacetFilters || changedOrder) { filterBar }
   }
 
   private var controls: some View {
@@ -289,7 +304,7 @@ struct MediaResultsView: View {
         }
         Spacer(minLength: 0)
       }
-      if !showingIndex || (section != .books && !photoLibrary) {
+      if !showingBookmarks && (!showingIndex || (section != .books && !photoLibrary)) {
         LibraryControlGroup {
           if !showingIndex, page == .library {
             LibraryFavoriteToggle(selected: request.favorites, identifier: "media-favorites") {

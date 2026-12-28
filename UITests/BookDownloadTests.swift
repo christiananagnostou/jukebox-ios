@@ -25,6 +25,12 @@ extension JukeboxUITests {
     XCTAssertTrue(position.waitForExistence(timeout: 8))
     let page = app.sliders["Page"]
     XCTAssertTrue(page.waitForExistence(timeout: 5))
+    tapControl(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 6))
+    let ribbon = app.buttons["book-bookmark"]
+    tapControl(ribbon)
+    XCTAssertTrue(ribbon.wait(for: \.label, toEqual: "Remove bookmark", timeout: 5))
+    XCTAssertTrue(ribbon.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     page.adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 6))
     tapControl(app.navigationBars.buttons["Back"].firstMatch)
@@ -34,6 +40,23 @@ extension JukeboxUITests {
       predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Page 3 of 3", "Page 3 of 3"),
       object: saved)
     XCTAssertEqual(XCTWaiter.wait(for: [progress], timeout: 5), .completed)
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["Reconnect"].appears(within: 8))
+    tapControl(app.buttons["offline-books"])
+    tapControl(app.buttons["downloaded-book-bookmarks"])
+    let bookmark = app.buttons["library-bookmark-demo-coast-2"]
+    tapControl(bookmark)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 6))
+    XCTAssertEqual(ribbon.label, "Remove bookmark")
+    tapControl(ribbon)
+    XCTAssertTrue(ribbon.wait(for: \.label, toEqual: "Bookmark page", timeout: 5))
+    XCTAssertTrue(ribbon.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    tapControl(app.navigationBars.buttons["BackButton"].firstMatch)
+    XCTAssertTrue(app.staticTexts["No bookmarks yet"].appears(within: 7))
+    XCTAssertFalse(bookmark.exists)
+    tapControl(app.navigationBars.buttons["BackButton"].firstMatch)
+    XCTAssertTrue(saved.wait(for: \.isHittable, toEqual: true, timeout: 5))
     saved.tap()
     tapControl(app.buttons["book-download-remove"])
     let confirm = app.alerts["Remove download?"]

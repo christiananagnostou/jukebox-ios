@@ -1,6 +1,20 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — shared navigation and recent locations") {
+    var guide = BookGuide()
+    let _ = guide.update(count: 3, chapters: [
+      .init(page: 0, title: "Introduction"), .init(page: 1, title: "A changing shoreline"),
+    ])
+    let _ = guide.toggle(1)
+    let url = Bundle.main.resourceURL!.appendingPathComponent("Fixtures/shores.pdf")
+    var history = ReaderHistory()
+    let _ = history.record(0)
+    let _ = history.record(1)
+    BookPages(publication: .pdf(PDFPageIndex(url: url)), guide: guide, current: 2,
+      history: history.entries(from: 2), goBack: { _ in }, choose: { _ in }).tint(AppColor.tint)
+  }
+
   #Preview("Books — saved page ribbon on light and dark paper") {
     HStack(spacing: AppSpacing.block) {
       ForEach([Color.white, Color.black], id: \.self) { paper in
@@ -48,14 +62,19 @@ struct BookPages: View {
     case unavailable
   }
 
-  private enum Mode: String { case pages = "Pages", chapters = "Contents", marks = "Bookmarks" }
+  private enum Mode: String {
+    case pages = "Pages", chapters = "Contents", marks = "Bookmarks", search = "Search"
+  }
   let publication: BookPublication
   let guide: BookGuide
   let preferences: ReaderPreferences
   let current: Int
+  let bookmarksAvailable: Bool
+  let history: [ReaderHistory.Entry]
+  let goBack: ((ReaderHistory.Entry) -> Void)?
   let choose: (Int) -> Void
   @State private var text: String
-  @State private var mode = Mode.pages
+  @State private var mode: Mode
   @State private var result = Result.all
   @State private var excerpt: Excerpt?
   @State private var requestedScan: Int?
@@ -64,13 +83,19 @@ struct BookPages: View {
 
   init(publication: BookPublication, guide: BookGuide, current: Int,
     preferences: ReaderPreferences = ReaderPreferences(), text: String = "",
+    bookmarksAvailable: Bool = true, history: [ReaderHistory.Entry] = [],
+    goBack: ((ReaderHistory.Entry) -> Void)? = nil,
     choose: @escaping (Int) -> Void) {
     self.publication = publication
     self.guide = guide
     self.preferences = preferences
     self.current = current
+    self.bookmarksAvailable = bookmarksAvailable
+    self.history = history
+    self.goBack = goBack
     self.choose = choose
     _text = State(initialValue: text)
+    _mode = State(initialValue: text.isEmpty ? .pages : .search)
   }
 
   #if DEBUG
@@ -88,7 +113,14 @@ struct BookPages: View {
   }
 
   private var modes: [Mode] {
-    [.pages] + (guide.chapters.isEmpty ? [] : [.chapters]) + (guide.marks.isEmpty ? [] : [.marks])
+    if case .comic = publication {
+      return [.pages] + (guide.chapters.isEmpty ? [] : [.chapters]) + [.marks]
+    }
+    return [.pages, .chapters, .search, .marks]
+  }
+
+  private var activeQuery: String {
+    mode == .search ? text.trimmingCharacters(in: .whitespacesAndNewlines) : ""
   }
 
   private var excerptTitle: String {
@@ -96,24 +128,43 @@ struct BookPages: View {
     return "Recognized text"
   }
 
-  @ViewBuilder private var pages: some View {
+  @ViewBuilder private var destination: some View {
+    switch mode {
+    case .pages:
+      grid(0..<guide.pageCount, focus: current)
+    case .chapters:
+      if guide.chapters.isEmpty {
+        ContentUnavailableView("No contents", systemImage: "list.bullet",
+          description: Text("This book does not provide a table of contents."))
+      } else {
+        guideRows(guide.chapters)
+      }
+    case .marks:
+      if !bookmarksAvailable {
+        ContentUnavailableView("Bookmarks unavailable", systemImage: "bookmark.slash",
+          description: Text("Reopen the book to try again."))
+      } else if guide.marks.isEmpty {
+        ContentUnavailableView("No bookmarks", systemImage: "bookmark",
+          description: Text("Bookmark a page while reading to find it here."))
+      } else {
+        guideRows(guide.bookmarks)
+      }
+    case .search:
+      searchResults
+    }
+  }
+
+  private func guideRows(_ chapters: [BookGuide.Chapter]) -> some View {
+    ScrollView {
+      BookGuideRows(chapters: chapters, current: current, choose: jump).pagePadding()
+    }
+  }
+
+  @ViewBuilder private var searchResults: some View {
     switch result {
     case .all:
-      VStack(spacing: 0) {
-        if modes.count > 1 {
-          LibraryCategoryTabs(choices: modes, selection: mode, idPrefix: "book-pages-",
-            title: { $0.rawValue }, select: { mode = $0 }).pagePadding()
-        }
-        switch mode {
-        case .pages:
-          grid(0..<guide.pageCount, focus: current)
-        case .chapters, .marks:
-          ScrollView {
-            BookGuideRows(chapters: mode == .chapters ? guide.chapters : guide.bookmarks,
-              current: current, choose: jump).pagePadding()
-          }
-        }
-      }
+      ContentUnavailableView("Find text", systemImage: "magnifyingglass",
+        description: Text("Search for words or phrases in this book."))
     case .searching:
       VStack(spacing: AppSpacing.group) {
         Skeleton(radius: AppRadius.tile).frame(width: AppSize.bookPlaceholder.width, height: AppSize.bookPlaceholder.height)
@@ -135,23 +186,38 @@ struct BookPages: View {
     case .unavailable:
       ContentUnavailableView(
         "Search unavailable", systemImage: "text.magnifyingglass",
-        description: Text("Clear the search to browse by page."))
+        description: Text("Try the search again, or choose Pages to browse."))
     }
   }
 
   var body: some View {
     NavigationStack {
-      Group {
-        if case .comic = publication {
-          pages
-        } else {
-          pages.searchable(
-            text: $text, placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Find text in this book")
+      VStack(spacing: 0) {
+        LibraryCategoryTabs(choices: modes, selection: mode, idPrefix: "book-pages-",
+          title: { $0.rawValue }, select: { mode = $0 }).pagePadding()
+        if let previous = history.first, let goBack {
+          Button("Back to page \(previous.page + 1)", systemImage: "arrow.uturn.backward") {
+            goBack(previous)
+            dismiss()
+          }
+          .buttonStyle(.bordered)
+          .contextMenu {
+            ForEach(history) { entry in
+              Button(guide.locationMenuTitle(for: entry.page, action: "Return to page")) {
+                goBack(entry)
+                dismiss()
+              }
+            }
+          }
+          .menuOrder(.fixed)
+          .accessibilityHint("Touch and hold to see recent locations.")
+          .padding(.vertical, AppSpacing.compact)
         }
+        destination.frame(maxWidth: .infinity, maxHeight: .infinity)
       }
+      .modifier(BookNavigationSearch(active: mode == .search, text: $text))
       .themeCanvas()
-      .navigationTitle("Pages")
+      .navigationTitle("Book navigation")
       .pageHeader()
       .navigationDestination(item: $excerpt) { match in
         BookSearchExcerpt(title: excerptTitle, page: match.page, text: match.body) { jump(match.page) }
@@ -160,20 +226,20 @@ struct BookPages: View {
     .presentationDragIndicator(.visible)
     .accessibilityAction(.escape) { dismiss() }
     .task(id: requestedScan) {
-      guard let page = requestedScan, case .pdf(let pdf) = publication else { return }
+      guard mode == .search, let page = requestedScan, case .pdf(let pdf) = publication else { return }
       do {
         let body = try await pdf.recognizedText(at: page)
-        guard !Task.isCancelled, requestedScan == page else { return }
+        guard !Task.isCancelled, mode == .search, requestedScan == page else { return }
         if let body { excerpt = Excerpt(page: page, body: body) } else { jump(page) }
       } catch {
-        guard !Task.isCancelled, requestedScan == page else { return }
+        guard !Task.isCancelled, mode == .search, requestedScan == page else { return }
         result = .unavailable
       }
       requestedScan = nil
     }
-    .task(id: Search(query: text, revision: scanRevision)) {
+    .task(id: Search(query: activeQuery, revision: scanRevision)) {
       requestedScan = nil
-      let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      let query = activeQuery
       guard !query.isEmpty else {
         result = .all
         return
@@ -191,9 +257,9 @@ struct BookPages: View {
   private func search(_ query: String) async {
     do {
       let pages = try await publication.matches(query)
-      if !Task.isCancelled { result = .matches(query, pages) }
+      if !Task.isCancelled, activeQuery == query { result = .matches(query, pages) }
     } catch {
-      if !Task.isCancelled { result = .unavailable }
+      if !Task.isCancelled, activeQuery == query { result = .unavailable }
     }
   }
 
@@ -211,7 +277,7 @@ struct BookPages: View {
     PageGrid(position: focus) {
       ForEach(pages, id: \.self) { page in
         Button {
-          if case .matches(_, let hits) = result, let match = hits.excerpts[page] {
+          if mode == .search, case .matches(_, let hits) = result, let match = hits.excerpts[page] {
             switch match {
             case .footnote(let body): excerpt = Excerpt(page: page, body: body)
             case .scan: requestedScan = page
@@ -227,6 +293,20 @@ struct BookPages: View {
         .accessibilityAddTraits(page == current ? .isSelected : [])
         .accessibilityIdentifier("book-page-\(page + 1)")
       }
+    }
+  }
+}
+
+private struct BookNavigationSearch: ViewModifier {
+  let active: Bool
+  @Binding var text: String
+
+  @ViewBuilder func body(content: Content) -> some View {
+    if active {
+      content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
+        prompt: "Find text in this book")
+    } else {
+      content
     }
   }
 }

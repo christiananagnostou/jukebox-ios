@@ -18,6 +18,37 @@ import SwiftUI
       BookContents(guide: guide) { _ in }
     }.pagePadding()
   }
+  #Preview("Books — bookmark ribbon and saved locations") {
+    BookmarkRibbonPreview()
+  }
+
+  private struct BookmarkRibbonPreview: View {
+    @State private var guide: BookGuide = {
+      var guide = BookGuide()
+      guide.update(count: 180, chapters: [
+        .init(page: 0, title: "The blue crossing"),
+        .init(page: 35, title: "The sea wall"),
+      ])
+      guide.toggle(18)
+      guide.toggle(35)
+      return guide
+    }()
+    @State private var page = 35
+
+    var body: some View {
+      NavigationStack {
+        Text("Page \(page + 1)").font(AppType.identity)
+          .navigationTitle("On distant shores")
+          .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+              BookBookmarkRibbon(guide: guide, current: page, available: true, saving: false,
+                toggle: { guide.toggle(page) }, choose: { page = $0 })
+            }
+          }
+      }.tint(AppColor.tint)
+    }
+  }
+
   #Preview("Books — pages and timestamps, large text") {
     VStack {
       BookChapterLabel(title: "The blue crossing", location: "Page 36", current: true)
@@ -92,11 +123,64 @@ private struct BookGuidePicker<Label: View>: View {
 }
 
 extension BookGuide {
+  func chapterTitle(at page: Int) -> String? {
+    chapters.filter { $0.page <= page }.max { $0.page < $1.page }?.title
+  }
+
+  func locationMenuTitle(for page: Int, action: String) -> String {
+    let destination = "\(action) \(page + 1)"
+    return chapterTitle(at: page).map { destination + " · " + $0 } ?? destination
+  }
+
   var bookmarks: [Chapter] {
     marks.sorted().map { page in
-      let title = chapters.last { $0.page <= page }?.title ?? ""
-      return Chapter(page: page, title: title)
+      Chapter(page: page, title: chapterTitle(at: page) ?? "")
     }
+  }
+}
+
+struct BookBookmarkRibbon: View {
+  let guide: BookGuide
+  let current: Int
+  let available: Bool
+  let saving: Bool
+  let toggle: () -> Void
+  let choose: (Int) -> Void
+
+  var body: some View {
+    let marked = guide.marks.contains(current)
+    Menu {
+      if available && !saving {
+        if guide.marks.isEmpty {
+          Button("No bookmarks yet", systemImage: "bookmark") {}
+            .disabled(true)
+        } else {
+          ForEach(guide.bookmarks) { entry in
+            Button {
+              choose(entry.page)
+            } label: {
+              let title = guide.locationMenuTitle(for: entry.page, action: "Go to page")
+              if entry.page == current {
+                Label(title, systemImage: "checkmark")
+              } else {
+                Text(title)
+              }
+            }
+          }
+        }
+      }
+    } label: {
+      Label(marked ? "Remove bookmark" : "Bookmark page",
+        systemImage: marked ? "bookmark.fill" : "bookmark")
+    } primaryAction: {
+      if available && !saving { toggle() }
+    }
+    .menuIndicator(.hidden)
+    .menuOrder(.fixed)
+    .accessibilityIdentifier("book-bookmark")
+    .accessibilityHint("Touch and hold to see saved bookmarks.")
+    .accessibilityAddTraits(marked ? .isSelected : [])
+    .disabled(saving || !available)
   }
 }
 

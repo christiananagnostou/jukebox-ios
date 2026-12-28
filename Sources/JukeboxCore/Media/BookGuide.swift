@@ -109,6 +109,11 @@ struct PageScrub: Equatable {
 }
 
 struct ReaderHistory {
+  struct Entry: Identifiable, Equatable {
+    let id: Int
+    let page: Int
+  }
+
   private var pages: [Int] = []
 
   mutating func record(_ page: Int) {
@@ -118,6 +123,18 @@ struct ReaderHistory {
   }
 
   func previous(from page: Int) -> Int? { pages.last { $0 != page } }
+
+  func entries(from page: Int) -> [Entry] {
+    pages.indices.reversed().compactMap { index in
+      pages[index] == page ? nil : Entry(id: index, page: pages[index])
+    }
+  }
+
+  mutating func back(from page: Int, to entry: Entry) -> Int? {
+    guard pages.indices.contains(entry.id), pages[entry.id] == entry.page, entry.page != page else { return nil }
+    pages.removeSubrange(entry.id...)
+    return entry.page
+  }
 
   mutating func back(from page: Int) -> Int? {
     while pages.last == page { pages.removeLast() }

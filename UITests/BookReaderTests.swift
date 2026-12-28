@@ -2,7 +2,7 @@ import XCTest
 
 extension JukeboxUITests {
   @MainActor func dismissPages(in app: XCUIApplication) {
-    let bar = app.navigationBars["Pages"]
+    let bar = app.navigationBars["Book navigation"]
     XCTAssertTrue(bar.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["close-book-pages"].exists)
     let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
@@ -17,17 +17,20 @@ extension JukeboxUITests {
     tap(app.buttons["book-pages"])
     let grid = app.scrollViews["book-page-grid"]
     let current = app.buttons["book-page-126"]
-    func checkCenter() {
+    func checkCenter(_ name: String) {
       XCTAssertTrue(current.wait(for: \.isHittable, toEqual: true, timeout: 6))
       XCTAssertTrue(current.isSelected)
-      XCTAssertEqual(current.frame.midY, grid.frame.midY, accuracy: 24)
+      let row = current.frame
+      XCTAssertTrue(grid.frame.contains(row))
+      XCTAssertEqual(row.midY, grid.frame.midY, accuracy: row.height / 6,
+        "The grid midpoint should fall in the middle third of the current row")
+      capture(name, app: app)
     }
-    checkCenter()
-    capture("pages-current-row", app: app)
+    checkCenter("pages-current-row")
     grid.swipeUp()
     tap(app.buttons["book-pages-Bookmarks"])
     tap(app.buttons["book-pages-Pages"])
-    checkCenter()
+    checkCenter("pages-return-to-current-row")
     dismissPages(in: app)
     XCTAssertEqual(app.staticTexts["committed-page"].label, "Page 126")
   }
@@ -47,16 +50,18 @@ extension JukeboxUITests {
       XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of \(count)", timeout: 5))
       tap(settings)
       let back = app.buttons["Back to page 1"]
-      XCTAssertTrue(back.waitForExistence(timeout: 5))
       let size = app.descendants(matching: .any)["reader-text-size"].firstMatch
       XCTAssertTrue(size.waitForExistence(timeout: 5))
-      XCTAssertGreaterThan(back.frame.midY, size.frame.midY)
+      XCTAssertFalse(back.exists)
+      tap(app.buttons["reader-style-done"])
+      tap(app.buttons["book-pages"])
+      XCTAssertTrue(back.waitForExistence(timeout: 5))
       capture(pdf ? "reader-back" : "epub-back", app: app)
       tap(back)
       XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of \(count)", timeout: 5))
       tap(app.buttons["Next page"])
-      tap(settings)
-      XCTAssertTrue(app.buttons["reader-style-done"].waitForExistence(timeout: 5))
+      tap(app.buttons["book-pages"])
+      XCTAssertTrue(app.buttons["book-page-2"].waitForExistence(timeout: 5))
       XCTAssertFalse(back.exists)
     }
   }
@@ -91,8 +96,6 @@ extension JukeboxUITests {
     let sample = try screenColor(screenshot, screen: app.frame, xOffset: tile.midX, y: tile.minY + tile.width * 0.3)
     XCTAssertLessThan(sample[2], 12, "Amber thumbnails should have no blue: \(sample)")
     capture("amber-grid", app: app)
-    dismissPages(in: app)
-    tap(app.buttons["book-appearance"])
     tap(app.buttons["Back to page 1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
     tap(app.buttons["Next page"])
@@ -102,7 +105,8 @@ extension JukeboxUITests {
     tap(app.buttons["book-pages"])
     XCTAssertTrue(second.waitForExistence(timeout: 5))
     XCTAssertNotEqual(second.value as? String, "Bookmarked")
-    XCTAssertFalse(app.buttons["book-pages-Bookmarks"].exists)
+    tap(app.buttons["book-pages-Bookmarks"])
+    XCTAssertTrue(app.staticTexts["No bookmarks"].waitForExistence(timeout: 5))
   }
 
   @MainActor func testFinePageScrubInLongBook() throws {
@@ -124,15 +128,22 @@ extension JukeboxUITests {
       let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -35))
       start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
       let target = try XCTUnwrap(Int((slider.value as? String) ?? ""))
-      XCTAssertTrue((150...490).contains(target), "The lifted drag should travel less than half a book: \(target)")
+      let pointsPerPageAtFullPrecision = 12.0
+      let minimum = 126 + Int((slider.frame.width * 0.55 / pointsPerPageAtFullPrecision).rounded(.down))
+      XCTAssertGreaterThanOrEqual(target, minimum)
+      XCTAssertLessThanOrEqual(target, 490, "The lifted drag should travel less than half a book: \(target)")
       XCTAssertEqual(page.label, "Page \(target)")
       tap(back)
       XCTAssertEqual(page.label, "Page 126")
       XCTAssertFalse(back.isEnabled)
     }
     XCUIDevice.shared.orientation = .portrait
-    slider.adjust(toNormalizedSliderPosition: 1)
-    XCTAssertEqual(page.label, "Page 1,000")
+    XCTAssertTrue(slider.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.5))
+    let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+    thumb.press(forDuration: 0.12, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.12)
+    XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1,000", timeout: 5))
+    XCTAssertEqual(slider.value as? String, "1000")
     tap(back)
     XCTAssertEqual(page.label, "Page 126")
   }
@@ -181,7 +192,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Go to Page…"].exists)
     XCTAssertFalse(app.buttons["Zoom In"].exists)
     XCTAssertFalse(app.buttons["200% of page"].exists)
-    XCTAssertTrue(app.buttons["Back to page 1"].exists)
+    XCTAssertFalse(app.buttons["Back to page 1"].exists)
     tap(app.buttons["Trim Margins"])
     tap(app.buttons["reader-style-done"])
     XCTAssertTrue(hasValue("Trim Margins", in: zoom))
@@ -222,7 +233,7 @@ extension JukeboxUITests {
     XCTAssertTrue(done.waitForNonExistence(timeout: 4))
     capture("pdf-night", app: app)
     let night = try XCTUnwrap(app.screenshot().image.cgImage)
-    tap(zoom)
+    tap(app.buttons["book-pages"])
     tap(app.buttons["Back to page 1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 4))
     tap(app.navigationBars.buttons["Back"].firstMatch)
@@ -323,7 +334,7 @@ extension JukeboxUITests {
     }
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
     for number in [2, 1] {
-      tap(zoom)
+      tap(app.buttons["book-pages"])
       tap(app.buttons["Back to page \(number)"])
       XCTAssertTrue(position.wait(for: \.label, toEqual: "\(number) of 3", timeout: 5))
     }
@@ -332,7 +343,7 @@ extension JukeboxUITests {
     tap(app.buttons["reader-style-done"])
     app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
-    tap(zoom)
+    tap(app.buttons["book-pages"])
     tap(app.buttons["Back to page 1"])
     tap(app.buttons["Next page"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
@@ -341,9 +352,35 @@ extension JukeboxUITests {
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
     }
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
-    tap(zoom)
+    tap(app.buttons["book-pages"])
     tap(app.buttons["Back to page 2"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+
+    tap(app.buttons["book-pages"])
+    tap(app.buttons["book-page-1"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    tap(app.buttons["book-page-3"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    let recent = app.buttons["Back to page 1"]
+    XCTAssertTrue(recent.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    recent.press(forDuration: 0.8)
+    let newer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Return to page 1")).firstMatch
+    let older = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Return to page 2")).firstMatch
+    XCTAssertTrue(newer.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(older.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertLessThan(newer.frame.minY, older.frame.minY)
+    capture("book-navigation-history", app: app)
+    older.tap()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Back to page ")).firstMatch.exists)
+    dismissPages(in: app)
+    tap(app.buttons["Previous page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Back to page ")).firstMatch.exists)
   }
 
   @MainActor func testOriginalPDFZoomPersistsAcrossOpen() throws {
@@ -439,6 +476,137 @@ extension JukeboxUITests {
     capture("pdf-pinch-next", app: app)
   }
 
+  @MainActor func testBookNavigationUsesSameDestinationsAcrossFormats() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    app.browseTabButtons["Library"].tap()
+
+    let navigation = app.buttons["book-pages"]
+    let position = app.staticTexts["book-position"]
+    func open(_ id: String) {
+      let book = app.buttons["media-item-" + id].firstMatch
+      revealInBrowse(book, app: app)
+      tap(book)
+      tap(app.buttons["book-read"])
+      tap(navigation)
+      XCTAssertTrue(app.navigationBars["Book navigation"].waitForExistence(timeout: 5))
+      for title in ["Pages", "Contents", "Search", "Bookmarks"] {
+        XCTAssertTrue(app.buttons["book-pages-" + title].exists, title)
+      }
+    }
+
+    open("coast")
+    XCTAssertTrue(app.buttons["book-page-1"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(app.buttons["book-pages-Bookmarks"])
+    XCTAssertTrue(app.staticTexts["No bookmarks"].waitForExistence(timeout: 5))
+    tap(app.buttons["book-pages-Search"])
+    XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+    tap(app.buttons["book-pages-Pages"])
+    XCTAssertTrue(app.searchFields.firstMatch.waitForNonExistence(timeout: 5))
+    tap(app.buttons["book-page-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    tap(app.navigationBars.buttons["Back"].firstMatch)
+    tap(app.navigationBars.buttons["Back"].firstMatch)
+
+    open("fieldwork")
+    tap(app.buttons["book-pages-Contents"])
+    tap(app.buttons["book-jump-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    XCTAssertTrue(app.buttons["book-mark-finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(navigation)
+    let epubBack = app.buttons["Back to page 1"]
+    XCTAssertTrue(epubBack.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    epubBack.press(forDuration: 0.8)
+    tap(app.buttons["Return to page 1 · The lower meadow"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 5))
+    tap(navigation)
+    tap(app.buttons["book-pages-Contents"])
+    tap(app.buttons["book-jump-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    XCTAssertTrue(app.buttons["book-mark-finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(app.buttons["book-bookmark"])
+    XCTAssertTrue(app.buttons["book-bookmark"].wait(for: \.label, toEqual: "Remove bookmark", timeout: 5))
+    tap(navigation)
+    tap(app.buttons["book-page-1"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 5))
+    let ribbon = app.buttons["book-bookmark"]
+    XCTAssertTrue(ribbon.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    ribbon.press(forDuration: 0.8)
+    tap(app.buttons["Go to page 2 · At the gate"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    XCTAssertEqual(ribbon.label, "Remove bookmark")
+    tap(app.buttons["Previous page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 5))
+    XCTAssertEqual(ribbon.label, "Bookmark page")
+    tap(navigation)
+    tap(app.buttons["book-pages-Bookmarks"])
+    tap(app.buttons["book-jump-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    tap(navigation)
+    dismissPages(in: app)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+  }
+
+  @MainActor func testBookmarkRibbonMenuJumpsWithoutChangingMarks() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+
+    let ribbon = app.buttons["book-bookmark"]
+    let position = app.staticTexts["book-position"]
+    let navigation = app.buttons["book-pages"]
+    XCTAssertTrue(ribbon.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(ribbon.label, "Bookmark page")
+    ribbon.press(forDuration: 0.8)
+    let empty = app.buttons["No bookmarks yet"]
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    XCTAssertFalse(empty.isEnabled)
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.75)).tap()
+    XCTAssertTrue(ribbon.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(ribbon.label, "Bookmark page", "Opening an empty menu must not toggle the bookmark")
+
+    tap(ribbon)
+    XCTAssertTrue(ribbon.wait(for: \.label, toEqual: "Remove bookmark", timeout: 5))
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    XCTAssertTrue(ribbon.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    tap(ribbon)
+    XCTAssertTrue(ribbon.wait(for: \.label, toEqual: "Remove bookmark", timeout: 5))
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    XCTAssertTrue(ribbon.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertEqual(ribbon.label, "Bookmark page")
+
+    ribbon.press(forDuration: 0.8)
+    let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Go to page 1")).firstMatch
+    let second = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Go to page 2")).firstMatch
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(second.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertLessThan(first.frame.minY, second.frame.minY)
+    capture("book-ribbon-saved-locations", app: app)
+    first.tap()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    XCTAssertEqual(ribbon.label, "Remove bookmark")
+
+    XCTAssertTrue(ribbon.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    ribbon.press(forDuration: 0.8)
+    tap(first)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    XCTAssertEqual(ribbon.label, "Remove bookmark", "Selecting the current bookmark must not remove it")
+    tap(navigation)
+    tap(app.buttons["Back to page 3"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    XCTAssertEqual(ribbon.label, "Bookmark page", "Jumping from an unmarked page must not mark the origin")
+    XCTAssertTrue(app.buttons["book-mark-finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+  }
+
   @MainActor func testSearchScannedPageOnDevice() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
@@ -449,6 +617,7 @@ extension JukeboxUITests {
     tap(book)
     tap(app.buttons["book-read"])
     tap(app.buttons["book-pages"])
+    tap(app.buttons["book-pages-Search"])
     let field = app.searchFields.firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
@@ -477,6 +646,8 @@ extension JukeboxUITests {
     open.tap()
     XCTAssertTrue(app.staticTexts["book-position"].wait(for: \.label, toEqual: "1 of 3", timeout: 5))
     tap(app.buttons["book-pages"])
+    tap(app.buttons["book-pages-Search"])
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
     field.typeText("distant")
     XCTAssertTrue(app.buttons["book-page-2"].waitForNonExistence(timeout: 5))
@@ -580,12 +751,12 @@ extension JukeboxUITests {
     capture("book-reader-appearance", app: app)
     tap(app.buttons["reader-style-done"])
     tap(mark)
-    XCTAssertTrue(mark.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    XCTAssertTrue(mark.wait(for: \.label, toEqual: "Remove bookmark", timeout: 4))
     capture("book-reader-dark", app: app)
     checkReaderChrome(app, content: content, position: position, captureName: "reader-quiet")
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
-    XCTAssertFalse(mark.isSelected)
+    XCTAssertEqual(mark.label, "Bookmark page")
     XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 4))
     tap(app.buttons["book-pages"])
     tap(app.buttons["book-pages-Bookmarks"])
@@ -596,7 +767,7 @@ extension JukeboxUITests {
     tap(app.buttons["book-jump-2"])
     XCTAssertTrue(appearance.waitForExistence(timeout: 8))
     XCTAssertEqual(position.label, "2 of 3")
-    XCTAssertTrue(mark.isSelected)
+    XCTAssertEqual(mark.label, "Remove bookmark")
     tap(appearance)
     XCTAssertTrue(dark.wait(for: \.isSelected, toEqual: true, timeout: 6))
     tap(app.buttons["reader-style-done"])

@@ -94,12 +94,12 @@
               }
             }
           HStack {
-            Button("Previous page", systemImage: "chevron.backward") { commit(page - 1) }
+            Button("Previous page", systemImage: "chevron.backward") { page = max(0, page - 1) }
               .labelStyle(.iconOnly).disabled(page == 0)
             Spacer()
             Text("Committed: \(page + 1)").font(AppType.notice.monospacedDigit())
             Spacer()
-            Button("Next page", systemImage: "chevron.forward") { commit(page + 1) }
+            Button("Next page", systemImage: "chevron.forward") { page = min(count - 1, page + 1) }
               .labelStyle(.iconOnly).disabled(page == count - 1)
             Spacer()
             Button("Back", systemImage: "arrow.uturn.backward") {

@@ -18,6 +18,14 @@ import SwiftUI
       .environment(\.appTheme, theme).preferredColorScheme(.dark)
   }
 
+  #Preview("Theme Collection — first color below Album colors, AX3") {
+    @Previewable @State var theme = ThemeChoice()
+    NavigationStack { ThemeCollection(choice: $theme) }
+      .environment(\.appTheme, theme)
+      .environment(\.dynamicTypeSize, .accessibility3)
+      .preferredColorScheme(.light)
+  }
+
   #Preview("Theme Collection — large text, RTL") {
     @Previewable @State var theme = ThemeChoice(preset: .mochi)
     NavigationStack { ThemeCollection(choice: $theme) }
@@ -55,6 +63,7 @@ struct ThemeCollection: View {
       controls
       collection
     }
+    .selectionHaptic(trigger: choice.preset)
     .modifier(MusicFormSurface())
     .environment(\.appTheme, preview)
     .navigationTitle("Theme").pageHeader()
@@ -116,18 +125,24 @@ struct ThemeCollection: View {
 
   private var collection: some View {
     Section {
-      let column = type.isAccessibilitySize
-        ? GridItem(.flexible())
-        : GridItem(.adaptive(minimum: tileWidth), spacing: AppSpacing.group)
-      LazyVGrid(columns: [column], spacing: AppSpacing.group) {
+      if type.isAccessibilitySize {
         ForEach(ThemePreset.allCases) { preset in
-          ThemeTile(preset: preset, selected: choice.preset == preset) { choice.preset = preset }
+          tile(preset)
+            .padding(.vertical, AppSpacing.inset)
+            .padding(.horizontal, AppSpacing.detail)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
+      } else {
+        let column = GridItem(.adaptive(minimum: tileWidth), spacing: AppSpacing.group)
+        LazyVGrid(columns: [column], spacing: AppSpacing.group) {
+          ForEach(ThemePreset.allCases) { preset in tile(preset) }
+        }
+        .padding(AppSpacing.detail)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
       }
-      .selectionHaptic(trigger: choice.preset)
-      .padding(AppSpacing.detail)
-      .listRowInsets(EdgeInsets())
-      .listRowBackground(Color.clear)
     } header: {
       HStack {
         Text("Color theme").foregroundStyle(AppColor.supporting)
@@ -140,6 +155,10 @@ struct ThemeCollection: View {
         }
       }.frame(minHeight: AppSize.target)
     }
+  }
+
+  private func tile(_ preset: ThemePreset) -> some View {
+    ThemeTile(preset: preset, selected: choice.preset == preset) { choice.preset = preset }
   }
 
   private var preview: ThemeChoice {

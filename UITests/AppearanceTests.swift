@@ -307,6 +307,13 @@ extension JukeboxUITests {
       revealThemeControl(choice, in: app)
       XCTAssertGreaterThanOrEqual(choice.frame.height, 44)
       XCTAssertLessThanOrEqual(choice.frame.maxX, app.frame.maxX)
+      if name == "jukebox" {
+        let albumColors = app.switches["theme-album-colors"].firstMatch
+        XCTAssertTrue(albumColors.exists)
+        let gap = choice.frame.minY - albumColors.frame.maxY
+        XCTAssertGreaterThanOrEqual(gap, 0)
+        XCTAssertLessThanOrEqual(gap, 160, "Only the Color theme header should separate controls and themes")
+      }
     }
     capture("theme-gallery-large", app: app)
     returnToSettings(in: app)

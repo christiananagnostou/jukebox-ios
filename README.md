@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-reduced-motion: no-preference)" srcset="docs/jukebox.webp">
-  <img alt="Jukebox for iPhone showing album covers, playlists and a month of listening history" src="docs/jukebox.jpg" width="100%">
+  <img alt="Jukebox for iPhone showing recently played albums, Now Playing and a month of listening history" src="docs/jukebox.jpg" width="100%">
 </picture>
 
 # Jukebox for iOS

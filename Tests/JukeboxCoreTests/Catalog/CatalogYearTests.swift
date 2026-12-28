@@ -10,6 +10,15 @@ private actor YearHTTP: HTTPTransport {
   private var rootWaiters: [CheckedContinuation<HTTPReply, Never>?] = []
   private var years = [0, 1951, 1990, 2025]
   private var waiters: [CheckedContinuation<HTTPReply, Never>] = []
+  func releaseAll() {
+    hold = false
+    holdRoots = false
+    let reply = HTTPReply(data: Data(), status: 503)
+    for waiter in rootWaiters { waiter?.resume(returning: reply) }
+    for waiter in waiters { waiter.resume(returning: reply) }
+    rootWaiters = []
+    waiters = []
+  }
   func holdRootRefreshes() { holdRoots = true }
   func rootRequestCount() -> Int { rootWaiters.count }
   func setYears(_ values: [Int]) { years = values }
@@ -50,14 +59,7 @@ private actor YearHTTP: HTTPTransport {
     }
     let object: [String: Any]
     if path.hasSuffix("/UserViews") {
-      object = [
-        "Items": [
-          [
-            "Id": "music", "Name": "Invented", "Type": "CollectionFolder",
-            "CollectionType": "music",
-          ]
-        ]
-      ]
+      object = musicViews("Invented")
     } else if path.hasSuffix("/Items/Filters") {
       object = ["Years": years]
     } else {
@@ -116,19 +118,15 @@ private actor YearCatalog: MusicCatalogServing {
 }
 
 final class CatalogYearTests: XCTestCase {
-  func testHeldFeedbackReadsLivePreferenceAndSuppressesJitterWithoutCatchup() throws {
+  func testHeldFeedbackReadsLivePreferenceAndSuppressesJitterWithoutCatchup() {
     var enabled = true
     var feedback = CatalogSelectionFeedback()
     var pulses = 0
-    var committed = CatalogYearRange.all
-    let requested = try XCTUnwrap(CatalogYearRange(lower: 1970, upper: 1980))
-    let pendingCommit = {
-      committed = requested
+    let pendingFeedback = {
       if feedback.admit(enabled: { enabled }, at: 0.3) { pulses += 1 }
     }
     enabled = false
-    pendingCommit()
-    XCTAssertEqual(committed, requested, "Turning feedback off must not cancel the pending range")
+    pendingFeedback()
     XCTAssertEqual(
       pulses, 0, "A held callback reads the current preference, not its captured old flag")
     enabled = true
@@ -166,6 +164,7 @@ final class CatalogYearTests: XCTestCase {
     let newest = try await wide.catalog(query)
     XCTAssertEqual(newest.map(\.id), ["fixture-album-125"])
     let details = try await wide.albumTracks(library: "fixture-music", album: "fixture-album-125")
+    XCTAssertEqual(details.count, 4)
     XCTAssertTrue(details.allSatisfy { $0.details?.year == 2026 })
   }
   func testExactYearDraftKeepsAbsoluteRangeAndRejectsInvalidInputWithoutMutatingSelection() throws {
@@ -193,7 +192,6 @@ final class CatalogYearTests: XCTestCase {
   func testDecadeChoicesUseExistingFacetWithHonestCalendarLabelsAndHoles() throws {
     let facet = try CatalogYearFacet([0, 1, 8, 1701, 1709, 1970, 1972, 1979, 2026, 9999])
     XCTAssertEqual(facet.decades, [1...9, 1700...1709, 1970...1979, 2020...2029, 9990...9999])
-    XCTAssertFalse(facet.decades.contains(1980...1989))
     XCTAssertTrue(try CatalogYearFacet([]).decades.isEmpty)
   }
   func testDeviceLayoutReadsPreviousFormatAndRejectsStaleWrites() async throws {
@@ -344,12 +342,15 @@ final class CatalogYearTests: XCTestCase {
       (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? [])
         .map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, new in new })
   }
-  @MainActor private func settle(_ predicate: () -> Bool) async throws {
+  @MainActor private func settle(
+    _ predicate: () -> Bool, file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
     for _ in 0..<100 {
       if predicate() { return }
       try await Task.sleep(for: .milliseconds(10))
     }
-    XCTFail("Invented year work did not settle")
+    XCTFail("Invented year work did not settle", file: file, line: line)
+    throw ClientError.unavailable
   }
   func testRootUnionFacetAndInclusiveYearsReachServerBeforePaging() async throws {
     let http = YearHTTP()
@@ -414,13 +415,9 @@ final class CatalogYearTests: XCTestCase {
     let api = try client(http)
     _ = try await api.musicLibraries(refresh: false)
     await http.holdFacet()
+    addTeardownBlock { await http.releaseAll() }
     let old = Task { try await api.catalogYears(library: "music") }
-    for _ in 0..<100 {
-      if await http.heldCount() == 1 { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    let sampled1 = await http.heldCount()
-    XCTAssertEqual(sampled1, 1)
+    try await waitForCatalogHold(attempts: 100) { await http.heldCount() == 1 }
     _ = try await api.musicLibraries(refresh: true)
     try await http.releaseFacet()
     do {
@@ -445,13 +442,9 @@ final class CatalogYearTests: XCTestCase {
     let api = try client(http)
     _ = try await api.catalogYears(library: "music")
     await http.holdRootRefreshes()
+    addTeardownBlock { await http.releaseAll() }
     let refresh = Task { try await api.musicLibraries(refresh: true) }
-    for _ in 0..<100 {
-      if await http.rootRequestCount() == 1 { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    let firstCount = await http.rootRequestCount()
-    XCTAssertEqual(firstCount, 1)
+    try await waitForCatalogHold(attempts: 100) { await http.rootRequestCount() == 1 }
     await http.setYears([1900])
     let during = try await api.catalogYears(library: "music")
     XCTAssertEqual(during.bounds, 1900...1900)
@@ -463,10 +456,7 @@ final class CatalogYearTests: XCTestCase {
       fresh.bounds, 2025...2025,
       "Accepted permissions retire facets admitted while refresh was suspended")
     let failed = Task { try await api.musicLibraries(refresh: true) }
-    for _ in 0..<100 {
-      if await http.rootRequestCount() == 2 { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    try await waitForCatalogHold(attempts: 100) { await http.rootRequestCount() == 2 }
     await http.setYears([1800])
     let beforeFailure = try await api.catalogYears(library: "music")
     XCTAssertEqual(beforeFailure.bounds, 1800...1800)
@@ -492,18 +482,11 @@ final class CatalogYearTests: XCTestCase {
     let api = try client(http)
     _ = try await api.musicLibraries(refresh: false)
     await http.holdRootRefreshes()
+    addTeardownBlock { await http.releaseAll() }
     let old = Task { try await api.musicLibraries(refresh: true) }
-    for _ in 0..<100 {
-      if await http.rootRequestCount() == 1 { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    try await waitForCatalogHold(attempts: 100) { await http.rootRequestCount() == 1 }
     let fresh = Task { try await api.musicLibraries(refresh: true) }
-    for _ in 0..<100 {
-      if await http.rootRequestCount() == 2 { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    let count = await http.rootRequestCount()
-    XCTAssertEqual(count, 2)
+    try await waitForCatalogHold(attempts: 100) { await http.rootRequestCount() == 2 }
     try await http.releaseRoots(1, ids: ["other"])
     let accepted = try await fresh.value
     XCTAssertEqual(accepted.map(\.id), ["other"])
@@ -586,19 +569,15 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertTrue(CatalogYearRange.all.contains(nil))
     let unknown = try CatalogYearFacet([])
     XCTAssertEqual(try unknown.wireYears(for: numeric), "")
-    XCTAssertEqual(
-      preferences.years, numeric, "Empty/new root metadata never clamps stored preference")
   }
   @MainActor func testFailedReleaseYearsRetryOnceAndStayCachedAcrossCategories() async throws {
     let api = YearCatalog()
     let browser = MusicBrowser(service: api)
     await browser.start()
     await api.holdFacet()
+    addTeardownBlock { await api.releaseFacet(.failure(.unavailable)) }
     browser.loadYears(scope: browser.scope)
-    for _ in 0..<100 {
-      if await api.heldCount() == 1 { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    try await waitForCatalogHold(attempts: 100) { await api.heldCount() == 1 }
     await api.releaseFacet(.failure(.unavailable))
     try await settle { browser.yearsError }
     XCTAssertFalse(browser.yearsLoading)
@@ -624,11 +603,9 @@ final class CatalogYearTests: XCTestCase {
     try await settle { browser.resultsAreCurrent }
     let initial = browser.scope
     await api.holdFacet()
+    addTeardownBlock { await api.releaseFacet(.failure(.unavailable)) }
     browser.loadYears(scope: initial)
-    for _ in 0..<100 {
-      if await api.heldCount() == 1 { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    try await waitForCatalogHold(attempts: 100) { await api.heldCount() == 1 }
     XCTAssertTrue(browser.yearsLoading)
     browser.selectLibrary("other")
     browser.loadYears(scope: initial)

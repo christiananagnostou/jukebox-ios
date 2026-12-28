@@ -1,6 +1,14 @@
 import Darwin
 import Foundation
 
+func writeProtected(_ data: Data, to url: URL) throws {
+  #if os(iOS)
+    try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  #else
+    try data.write(to: url, options: .atomic)
+  #endif
+}
+
 struct CatalogSnapshotAccess: Sendable {
   let storage: LibraryStorage
   let account: String
@@ -31,6 +39,10 @@ actor LibraryStorage {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       generation = try container.decodeIfPresent(UUID.self, forKey: .queueGeneration)
       queue = try QueueState(from: decoder)
+      guard Set(queue.entries.lazy.map(\.id)).count == queue.entries.count else {
+        throw DecodingError.dataCorrupted(
+          .init(codingPath: decoder.codingPath, debugDescription: "Duplicate queue occurrence ID"))
+      }
     }
     func encode(to encoder: Encoder) throws {
       try queue.encode(to: encoder)
@@ -73,8 +85,8 @@ actor LibraryStorage {
   private var searchRevisions: [String: UInt64] = [:]
   private var devicePreferenceRevision: UInt64 = 0
   private var recentOrder: [String: [String: UInt64]] = [:]
-  private var artworkFolders: [URL: ArtworkFolder] = [:]
-  private var artworkLibraries: [String: [MediaSection: Set<String>]] = [:]
+  private var cacheFolders: [URL: MediaCacheFolder] = [:]
+  private var retainedLibraries: [String: [MediaSection: Set<String>]] = [:]
   private var memory: [URL: Data]?
   let directory: URL
   init(directory: URL) throws {
@@ -100,12 +112,7 @@ actor LibraryStorage {
       memory![url] = data
       return
     }
-    #if os(iOS)
-      try data.write(
-        to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    #else
-      try data.write(to: url, options: .atomic)
-    #endif
+    try writeProtected(data, to: url)
   }
   private func path(_ account: String) throws -> URL {
     guard account.count == 64, account.allSatisfy({ $0.isHexDigit }) else {
@@ -126,22 +133,21 @@ actor LibraryStorage {
   }
   func lease(account: String) -> UUID {
     let id = UUID()
-    leases[account] = id
-    artworkLibraries[account] = nil
-    revisions[account] = nil
-    browseRevisions[account] = nil
-    searchRevisions[account] = nil
-    recentOrder[account] = [:]
+    setLease(id, for: account)
     return id
   }
   func retire(account: String, erase: Bool) throws {
-    leases[account] = nil
-    artworkLibraries[account] = nil
+    setLease(nil, for: account)
+    if erase { try self.erase(account: account) }
+  }
+  private func setLease(_ lease: UUID?, for account: String) {
+    if leases[account] != nil { discardCacheIndexes(for: account) }
+    leases[account] = lease
+    retainedLibraries[account] = nil
     revisions[account] = nil
     browseRevisions[account] = nil
     searchRevisions[account] = nil
-    recentOrder[account] = nil
-    if erase { try self.erase(account: account) }
+    recentOrder[account] = lease == nil ? nil : [:]
   }
   func saveIfCurrent(_ state: QueueState, account: String, lease: UUID, revision: UInt64 = 0) throws
   {
@@ -210,7 +216,7 @@ actor LibraryStorage {
   func erase(account: String) throws {
     let catalogDirectory = try catalogDirectory(account)
     let readingDirectory = try readingDirectory(account)
-    artworkFolders = artworkFolders.filter { $0.key.deletingLastPathComponent().path != catalogDirectory.path }
+    discardCacheIndexes(for: account)
     let queueURL = try path(account)
     queueVersions[account] = nil
     if let memory {
@@ -240,7 +246,7 @@ actor LibraryStorage {
 
   func favoriteOrder(_ access: CatalogSnapshotAccess) throws -> FavoriteOrder {
     guard leases[access.account] == access.lease else { throw CancellationError() }
-    guard let data = try boundedData(favoritePath(access.account), maximum: 32_768),
+    guard let data = try durableData(favoritePath(access.account), maximum: 32_768),
       let order = try? JSONDecoder().decode(FavoriteOrder.self, from: data),
       order.entries.allSatisfy({ musicIdentifier($0.library) && musicIdentifier($0.id) })
     else { return FavoriteOrder() }
@@ -259,6 +265,7 @@ actor LibraryStorage {
     let album: String
   }
   private struct MediaPreferences: Codable {
+    static let byteLimit = 4_000_000
     struct Place: Codable {
       var library: String?
       let item: String
@@ -284,7 +291,7 @@ actor LibraryStorage {
   private func mediaPreferences(_ access: CatalogSnapshotAccess) throws -> MediaPreferences {
     guard leases[access.account] == access.lease else { throw CancellationError() }
     let url = try mediaPath(access.account)
-    guard let data = try boundedData(url, maximum: 4_000_000) else { return MediaPreferences() }
+    guard let data = try durableData(url, maximum: MediaPreferences.byteLimit) else { return MediaPreferences() }
     return try JSONDecoder().decode(MediaPreferences.self, from: data)
   }
   private func gamePath(_ account: String) throws -> URL {
@@ -322,7 +329,7 @@ actor LibraryStorage {
     guard (data?.count ?? 0) <= 32_000 else { throw ClientError.invalidResponse }
     var preferences = try mediaPreferences(access)
     preferences.photoDestination = data
-    try write(preferences, to: mediaPath(access.account))
+    try writeMediaPreferences(preferences, account: access.account)
   }
 
   func pinnedFolders(_ access: CatalogSnapshotAccess) throws -> [String] {
@@ -345,16 +352,13 @@ actor LibraryStorage {
     }
     var preferences = try mediaPreferences(access)
     preferences.pinnedFolders = ids
-    try write(preferences, to: mediaPath(access.account))
+    try writeMediaPreferences(preferences, account: access.account)
   }
   func saveGamesFolder(_ data: Data?, access: CatalogSnapshotAccess) throws {
     guard (data?.count ?? 0) <= 128_000 else { throw ClientError.invalidResponse }
     var preferences = try mediaPreferences(access)
     preferences.folder = data
-    try write(preferences, to: mediaPath(access.account))
-  }
-  func mediaPosition(_ item: String, access: CatalogSnapshotAccess) throws -> Double? {
-    try mediaPreferences(access).places.first { $0.item == item }?.position
+    try writeMediaPreferences(preferences, account: access.account)
   }
   func restoreBookPage(_ book: LibraryMedia, pageCount: Int, legacyPages: [Int] = [],
     access: CatalogSnapshotAccess) throws -> Int {
@@ -372,7 +376,7 @@ actor LibraryStorage {
       preferences.places[index] = .init(
         library: book.libraryID, item: book.id, position: Double(page), savedAt: saved.savedAt,
         pageCount: pageCount)
-      try? write(preferences, to: mediaPath(access.account))
+      try? writeMediaPreferences(preferences, account: access.account)
     }
     return page
   }
@@ -389,6 +393,21 @@ actor LibraryStorage {
       return MediaPlace(
         id: place.item, position: place.position, savedAt: place.savedAt, pageCount: place.pageCount)
     }
+  }
+
+  func downloadedBookPlaces(_ ids: Set<DownloadedBook.ID>, access: CatalogSnapshotAccess) throws
+    -> [DownloadedBook.ID: MediaPlace]
+  {
+    let preferences = try mediaPreferences(access)
+    var places: [DownloadedBook.ID: MediaPlace] = [:]
+    for place in preferences.places {
+      guard let library = place.library else { continue }
+      let id = DownloadedBook.ID(library: library, item: place.item)
+      guard ids.contains(id), places[id] == nil else { continue }
+      places[id] = MediaPlace(
+        id: place.item, position: place.position, savedAt: place.savedAt, pageCount: place.pageCount)
+    }
+    return places
   }
 
   func saveMediaPosition(
@@ -410,20 +429,16 @@ actor LibraryStorage {
       recent += 1
       return recent > 100
     }
-    let data = try JSONEncoder().encode(preferences)
-    guard data.count <= 4_000_000 else { throw ClientError.invalidResponse }
-    try writeData(data, to: mediaPath(access.account))
+    try writeMediaPreferences(preferences, account: access.account)
   }
-  private func readingDirectory(_ account: String) throws -> URL {
+  private func writeMediaPreferences(_ preferences: MediaPreferences, account: String) throws {
+    let data = try JSONEncoder().encode(preferences)
+    guard data.count <= MediaPreferences.byteLimit else { throw ClientError.invalidResponse }
+    try writeData(data, to: mediaPath(account))
+  }
+  func readingDirectory(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("reading")
       .appendingPathComponent("", isDirectory: true)
-  }
-  private func checkScanAccess(_ access: CatalogSnapshotAccess) throws {
-    try Task.checkCancellation()
-    guard access.storage === self, leases[access.account] == access.lease else {
-      throw CancellationError()
-    }
-    if memory != nil { throw ClientError.invalidResponse }
   }
 
   private func readingFile(_ access: CatalogSnapshotAccess, book: LibraryMedia? = nil,
@@ -446,7 +461,7 @@ actor LibraryStorage {
 
   func bookLists(in library: String, access: CatalogSnapshotAccess) throws -> BookLists {
     let file = try listsFile(library, access: access)
-    guard let data = try boundedData(file, maximum: 2_000_000) else { return BookLists() }
+    guard let data = try durableData(file, maximum: 2_000_000) else { return BookLists() }
     var lists = try JSONDecoder().decode(BookLists.self, from: data)
     lists.queueLegacyFinishes()
     return lists
@@ -491,7 +506,7 @@ actor LibraryStorage {
   }
 
   func bookGuide(_ item: LibraryMedia, access: CatalogSnapshotAccess) throws -> BookGuide {
-    guard let data = try boundedData(readingFile(access, book: item), maximum: 524_288) else {
+    guard let data = try durableData(readingFile(access, book: item), maximum: 524_288) else {
       return BookGuide()
     }
     var guide = try JSONDecoder().decode(BookGuide.self, from: data)
@@ -522,10 +537,6 @@ actor LibraryStorage {
     }
     guard data.count <= 32_768 else { return [] }
     return (try? JSONDecoder().decode([RecentAlbum].self, from: data)) ?? []
-  }
-  private func musicIdentifier(_ value: String) -> Bool {
-    !value.isEmpty && value.count <= 128
-      && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
   }
   func homeOpening(account: String) -> HomeOpening {
     let preferences = (try? catalogPreferences(account: account)) ?? CatalogBrowsePreferences()
@@ -583,17 +594,16 @@ actor LibraryStorage {
   }
   private func searchRows(account: String) throws -> [RecentSearchIdentity] {
     let url = try searchPath(account)
-    guard let data = try boundedData(url, maximum: 8192),
-      let decoded = try? JSONDecoder().decode([RecentSearchIdentity].self, from: data),
-      decoded.count <= RecentSearchIdentity.limit
-    else { return [] }
+    guard let data = try durableData(url, maximum: 8192) else { return [] }
+    let decoded = try JSONDecoder().decode([RecentSearchIdentity].self, from: data)
+    guard decoded.count <= RecentSearchIdentity.limit else { throw ClientError.invalidResponse }
     var seen = Set<RecentSearchIdentity>()
     return decoded.filter { seen.insert($0).inserted }
   }
   func searchRecents(account: String, lease: UUID, library: String) throws -> [RecentSearchIdentity]
   {
     guard leases[account] == lease else { return [] }
-    return try searchRows(account: account).filter { $0.library == library }
+    return ((try? searchRows(account: account)) ?? []).filter { $0.library == library }
   }
   func changeSearchRecent(
     _ value: RecentSearchIdentity, removing: Bool, account: String, lease: UUID, revision: UInt64
@@ -608,20 +618,28 @@ actor LibraryStorage {
     searchRevisions[account] = revision
   }
   func boundedData(_ url: URL, maximum: Int) throws -> Data? {
+    do { return try durableData(url, maximum: maximum) }
+    catch ClientError.invalidResponse { return nil }
+  }
+  func durableData(_ url: URL, maximum: Int) throws -> Data? {
     if let memory {
-      guard let data = memory[url], data.count <= maximum else { return nil }
+      guard let data = memory[url] else { return nil }
+      guard (1...maximum).contains(data.count) else { throw ClientError.invalidResponse }
       return data
     }
     let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard descriptor >= 0 else { return nil }
+    if descriptor < 0 {
+      guard errno != ENOENT else { return nil }
+      throw ClientError.invalidResponse
+    }
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     defer { try? handle.close() }
     var info = stat()
     guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-      info.st_nlink == 1, info.st_size > 0, info.st_size <= maximum
-    else { return nil }
-    let data = try handle.read(upToCount: maximum + 1) ?? Data()
-    return data.count <= maximum ? data : nil
+      info.st_nlink == 1, info.st_size > 0, info.st_size <= maximum,
+      let data = try handle.read(upToCount: maximum + 1), data.count == info.st_size
+    else { throw ClientError.invalidResponse }
+    return data
   }
   private var layoutURL: URL { directory.appendingPathComponent("music-layout.json") }
   func catalogLayout(migratingFeedbackFor account: String? = nil) throws -> CatalogLayout {
@@ -683,10 +701,14 @@ actor LibraryStorage {
     guard leases[access.account] == access.lease, musicIdentifier(library) else { return nil }
     return try catalogDirectory(access.account).appendingPathComponent(library + "." + suffix)
   }
+  private func allowsMedia(_ access: CatalogSnapshotAccess, section: MediaSection?, library: String?) -> Bool {
+    guard access.storage === self, leases[access.account] == access.lease else { return false }
+    guard let section, let library else { return true }
+    return retainedLibraries[access.account]?[section]?.contains(library) != false
+  }
+
   func allowsArtwork(_ key: ArtworkCache.Key, access: CatalogSnapshotAccess) -> Bool {
-    guard leases[access.account] == access.lease else { return false }
-    guard let section = key.section, let library = key.library else { return true }
-    return artworkLibraries[access.account]?[section]?.contains(library) != false
+    allowsMedia(access, section: key.section, library: key.library)
   }
 
   private func artworkSuffix(_ section: MediaSection?) -> String {
@@ -706,8 +728,7 @@ actor LibraryStorage {
     guard let file = try artworkURL(key, access: access),
       let data = try boundedData(file, maximum: 3_000_000) else { return nil }
     let folder = file.deletingLastPathComponent()
-    if artworkFolders[folder] == nil { artworkFolders[folder] = try? ArtworkFolder(at: folder) }
-    artworkFolders[folder]?.touch(file)
+    cacheFolders[folder, default: MediaCacheFolder(at: folder, kind: .covers)].touch(file)
     return data
   }
 
@@ -715,12 +736,22 @@ actor LibraryStorage {
     try Task.checkCancellation()
     guard !data.isEmpty, data.count <= 3_000_000,
       let file = try artworkURL(key, access: access) else { return }
+    try writeCache(data, to: file, kind: .covers)
+  }
+
+  private func writeCache(_ data: Data, to file: URL, kind: MediaCacheFolder.Kind) throws {
     let folder = file.deletingLastPathComponent()
-    if artworkFolders[folder] == nil {
+    if cacheFolders[folder] == nil || !FileManager.default.fileExists(atPath: folder.path) {
       try prepareCatalogFolder(for: file)
-      artworkFolders[folder] = try ArtworkFolder(at: folder)
+      cacheFolders[folder] = MediaCacheFolder(at: folder, kind: kind)
     }
-    try artworkFolders[folder]?.store(data, at: file)
+    try cacheFolders[folder]?.store(data, at: file)
+  }
+
+  private func discardCacheIndexes(for account: String) {
+    cacheFolders = cacheFolders.filter { url, _ in
+      url.deletingLastPathComponent().deletingPathExtension().lastPathComponent != account
+    }
   }
 
   func listeningTime(
@@ -728,7 +759,7 @@ actor LibraryStorage {
   ) throws -> ListeningDevice {
     guard leases[access.account] == access.lease else { throw CancellationError() }
     let url = try catalogDirectory(access.account).appendingPathComponent("listening-time")
-    let saved = try boundedData(url, maximum: 32_768)
+    let saved = try durableData(url, maximum: 32_768)
     var ledger = try saved.map { try PropertyListDecoder().decode(ListeningLedger.self, from: $0) }
       ?? ListeningLedger()
     let snapshot = ledger.update(delta, now: now)
@@ -746,7 +777,7 @@ actor LibraryStorage {
   }
   private static let timeMonths = (0..<13).map { "item-time-\($0)" }
   private func itemTime(_ url: URL) throws -> [String: [String: Double]] {
-    guard let data = try boundedData(url, maximum: ListeningHistory.monthByteLimit) else { return [:] }
+    guard let data = try durableData(url, maximum: ListeningHistory.monthByteLimit) else { return [:] }
     return try PropertyListDecoder().decode([String: [String: Double]].self, from: data)
   }
 
@@ -787,7 +818,7 @@ actor LibraryStorage {
 
   private func readListeningMonth(_ url: URL, now: Date) throws -> ListeningHistory {
     try Task.checkCancellation()
-    guard let data = try boundedData(url, maximum: ListeningHistory.monthByteLimit) else {
+    guard let data = try durableData(url, maximum: ListeningHistory.monthByteLimit) else {
       return ListeningHistory()
     }
     var history = try PropertyListDecoder().decode(ListeningHistory.self, from: data)
@@ -935,7 +966,7 @@ actor LibraryStorage {
     _ ids: Set<String>, access: CatalogSnapshotAccess, section: MediaSection? = nil
   ) throws {
     guard !Task.isCancelled, leases[access.account] == access.lease else { return }
-    if let section { artworkLibraries[access.account, default: [:]][section] = ids }
+    if let section { retainedLibraries[access.account, default: [:]][section] = ids }
     let artwork = artworkSuffix(section)
     let folder = try catalogDirectory(access.account)
     let urls: [URL]
@@ -952,7 +983,7 @@ actor LibraryStorage {
       guard musicIdentifier(library) else { continue }
       if suffix == artwork {
         guard !ids.contains(library) else { continue }
-        artworkFolders = artworkFolders.filter { $0.key.path != url.path }
+        cacheFolders = cacheFolders.filter { $0.key.path != url.path }
         try removeCatalogFile(url)
       } else if section != nil {
         continue
@@ -989,59 +1020,45 @@ actor LibraryStorage {
 }
 
 extension LibraryStorage {
+  func allowsReading(_ access: CatalogSnapshotAccess, in library: String?) -> Bool {
+    allowsMedia(access, section: .books, library: library)
+  }
+
   private func scanDirectory(_ cache: ScanCache) throws -> URL {
-    try checkScanAccess(cache.access)
+    try Task.checkCancellation()
+    guard allowsReading(cache.access, in: cache.library) else { throw CancellationError() }
+    if memory != nil { throw ClientError.invalidResponse }
     return try readingDirectory(cache.access.account).appendingPathComponent("Text", isDirectory: true)
   }
 
   func readScan(_ cache: ScanCache, at index: Int) throws -> ScannedPage? {
-    let url = try scanDirectory(cache).appendingPathComponent(cache.prefix + String(index))
-    guard index >= 0, let data = try boundedData(url, maximum: 100_000) else { return nil }
-    return try? JSONDecoder().decode(ScannedPage.self, from: data)
+    let folder = try scanDirectory(cache)
+    let url = folder.appendingPathComponent(cache.prefix + String(index))
+    guard index >= 0, let data = try boundedData(url, maximum: 100_000),
+      let page = try? JSONDecoder().decode(ScannedPage.self, from: data) else { return nil }
+    cacheFolders[folder, default: MediaCacheFolder(at: folder, kind: .scans)].touch(url)
+    return page
   }
 
-  func readScans(_ cache: ScanCache) throws -> [Int: ScannedPage] {
-    let folder = try scanDirectory(cache)
-    guard let urls = try? FileManager.default.contentsOfDirectory(
-      at: folder, includingPropertiesForKeys: nil) else { return [:] }
-    var result: [Int: ScannedPage] = [:]
-    var bytes = 0
-    for url in urls where url.lastPathComponent.hasPrefix(cache.prefix) {
-      try Task.checkCancellation()
-      guard let index = Int(url.lastPathComponent.dropFirst(cache.prefix.count)), index >= 0,
-        let data = try? boundedData(url, maximum: 100_000),
-        let page = try? JSONDecoder().decode(ScannedPage.self, from: data) else { continue }
-      bytes += data.count
-      if bytes > 8 * 1024 * 1024 { break }
-      result[index] = page
+  func storedScans(_ cache: ScanCache) throws -> Set<Int> {
+    if memory != nil {
+      guard allowsReading(cache.access, in: cache.library) else { throw CancellationError() }
+      return []
     }
-    return result
+    let folder = try scanDirectory(cache)
+    do {
+      let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+      return Set(names.compactMap(cache.index(of:)))
+    } catch CocoaError.fileReadNoSuchFile {
+      return []
+    }
   }
 
   func writeScan(_ page: ScannedPage, at index: Int, cache: ScanCache) throws {
-    var folder = try scanDirectory(cache)
+    let folder = try scanDirectory(cache)
+    guard index >= 0 else { return }
     let data = try JSONEncoder().encode(page)
-    guard index >= 0, data.count <= 100_000 else { return }
-    let files = FileManager.default
-    if !files.fileExists(atPath: folder.path) {
-      try files.createDirectory(at: folder, withIntermediateDirectories: true)
-      var values = URLResourceValues()
-      values.isExcludedFromBackup = true
-      try folder.setResourceValues(values)
-    }
-    let url = folder.appendingPathComponent(cache.prefix + String(index))
-    try writeData(data, to: url)
-    let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
-    let entries = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
-    guard entries.count > 240 else { return }
-    let order = entries.compactMap { entry -> (URL, Date, Int)? in
-      guard let value = try? entry.resourceValues(forKeys: keys) else { return nil }
-      return (entry, value.contentModificationDate ?? .distantPast, value.fileSize ?? 0)
-    }.sorted { $0.1 > $1.1 }
-    var bytes = 0
-    for (index, item) in order.enumerated() {
-      bytes += item.2
-      if index >= 2_048 || bytes > 24 * 1024 * 1024 { try? files.removeItem(at: item.0) }
-    }
+    guard data.count <= 100_000 else { return }
+    try writeCache(data, to: folder.appendingPathComponent(cache.prefix + String(index)), kind: .scans)
   }
 }

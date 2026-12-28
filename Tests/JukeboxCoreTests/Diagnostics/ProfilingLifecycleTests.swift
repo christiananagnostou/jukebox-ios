@@ -81,18 +81,8 @@ final class ProfilingCleanupTests: XCTestCase {
     ] {
       let input = ProfilingLaunch(arguments: args)
       XCTAssertTrue(input.isRejected)
-      XCTAssertEqual(
-        input.startup(
-          normal: {
-            XCTFail("Normal startup")
-            return 0
-          },
-          fixture: { _ in
-            XCTFail("Invalid profile run")
-            return 2
-          }, isolated: { 1 }), 1)
+      assertIsolated(input)
     }
-    XCTAssertFalse(ProfilingLaunch(arguments: ["--connect"]).isAttempted)
   }
 
   func testCleanupAndInspectionUseIsolatedFactoriesInAllBuilds() {
@@ -104,16 +94,7 @@ final class ProfilingCleanupTests: XCTestCase {
     ] {
       let input = ProfilingLaunch(arguments: flags)
       XCTAssertFalse(input.isRejected)
-      XCTAssertEqual(
-        input.startup(
-          normal: {
-            XCTFail("Normal Release bootstrap")
-            return 0
-          },
-          fixture: { _ in
-            XCTFail("Cleanup created a run")
-            return 2
-          }, isolated: { 1 }), 1)
+      assertIsolated(input)
     }
   }
   func testDanglingExactPathsRejectWithoutCreationOrDeletion() throws {
@@ -167,16 +148,16 @@ final class ProfilingCleanupTests: XCTestCase {
   }
   func testInspectionRejectsUnsafeLegacyReportAndExportsNoPayload() throws {
     for mode in 0..<5 {
-      let (root, _, documents, _, _) = try context()
+      let (root, _, documents, id, _) = try context()
       let report = documents.appendingPathComponent("profiling-report.json")
       let target = root.appendingPathComponent("invented-target")
       if mode == 0 || mode == 1 {
-        if mode == 0 { try Data("never read linked target".utf8).write(to: target) }
+        if mode == 0 { try self.report(id).write(to: target) }
         try FileManager.default.createSymbolicLink(at: report, withDestinationURL: target)
       } else if mode == 2 {
         try FileManager.default.createDirectory(at: report, withIntermediateDirectories: true)
       } else {
-        try Data(repeating: 0, count: mode == 3 ? 300_001 : 3).write(to: report)
+        try (mode == 3 ? self.report(id, size: 300_001) : Data([0])).write(to: report)
       }
       let request = UUID()
       try ProfilingFixtureFiles.inspectReport(documents: documents, requestID: request)
@@ -187,7 +168,7 @@ final class ProfilingCleanupTests: XCTestCase {
       XCTAssertNil(value.reportID)
       try ProfilingFixtureFiles.clearInspection(documents: documents, requestID: request)
       if mode == 0 {
-        XCTAssertEqual(try Data(contentsOf: target), Data("never read linked target".utf8))
+        XCTAssertEqual(try Data(contentsOf: target), try self.report(id))
       }
     }
   }
@@ -235,16 +216,7 @@ final class ProfilingCleanupTests: XCTestCase {
       let input = ProfilingLaunch(arguments: args)
       XCTAssertTrue(input.isAttempted)
       XCTAssertTrue(input.isRejected)
-      XCTAssertEqual(
-        input.startup(
-          normal: {
-            XCTFail("Normal storage/vault/ID accessed")
-            return 0
-          },
-          fixture: { _ in
-            XCTFail("Rejected UUID directory created")
-            return 2
-          }, isolated: { 1 }), 1)
+      assertIsolated(input)
     }
     XCTAssertFalse(ProfilingLaunch(arguments: ["--connect"]).isAttempted)
     for flags in [
@@ -267,6 +239,45 @@ final class ProfilingCleanupTests: XCTestCase {
     try FileManager.default.createSymbolicLink(
       at: folder.deletingLastPathComponent(), withDestinationURL: target)
     XCTAssertThrowsError(try ProfilingFixtureFiles.freshDirectory(support: root, runID: id))
+  }
+  private func assertIsolated(_ input: ProfilingLaunch, line: UInt = #line) {
+    let selected = input.startup(
+      normal: { XCTFail("Read normal storage", line: line); return false },
+      fixture: { _ in XCTFail("Created a profile run", line: line); return false },
+      isolated: { true })
+    XCTAssertTrue(selected, line: line)
+  }
+  private func report(_ id: UUID, size: Int = 0) throws -> Data {
+    var bytes = try JSONSerialization.data(withJSONObject: [
+      "marker": "JUKEBOX-PROFILE-1", "runID": id.uuidString,
+    ], options: .sortedKeys)
+    if size > bytes.count { bytes.append(Data(repeating: 32, count: size - bytes.count)) }
+    return bytes
+  }
+  @MainActor func testCleanupValidatesSavedPlaybackAndCatalogBeforeRemoval() async throws {
+    let (_, support, documents, id, folder) = try context()
+    let storage = try LibraryStorage(directory: folder)
+    let owner = await access(storage)
+    let queue = QueueState(entries: [QueueEntry(.fixtureTracks[0])], index: 0, position: 0, quality: .high)
+    try await storage.save(queue, account: owner.account)
+    try await storage.save(queue, account: owner.account)
+    try await storage.acceptRecentAlbum(
+      account: owner.account, lease: owner.lease, library: "fixture-music", album: "fixture-album")
+    _ = try await storage.listeningTime(owner, now: Date())
+    let key = ArtworkCache.Key(library: "fixture-music", image: "fixture-album", tag: "wide")
+    try await storage.cacheArtwork(Data([1]), key: key, access: owner)
+    let catalog = folder.appendingPathComponent(owner.account + ".playlists")
+    for directory in [catalog, catalog.appendingPathComponent("fixture-music.artwork")] {
+      let unexpected = directory.appendingPathComponent("foreign")
+      try Data([2]).write(to: unexpected)
+      XCTAssertThrowsError(try ProfilingFixtureFiles.cleanup(support: support, documents: documents, runID: id))
+      XCTAssertEqual(try Data(contentsOf: unexpected), Data([2]))
+      let cover = try await storage.cachedArtwork(key, access: owner)
+      XCTAssertEqual(cover, Data([1]))
+      try FileManager.default.removeItem(at: unexpected)
+    }
+    try ProfilingFixtureFiles.cleanup(support: support, documents: documents, runID: id)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
   }
   private func context() throws -> (URL, URL, URL, UUID, URL) {
     let root = temporaryFixtureURL()
@@ -331,10 +342,10 @@ final class ProfilingCleanupTests: XCTestCase {
       let report = documents.appendingPathComponent("profiling-report.json")
       if mode == 2 {
         let target = root.appendingPathComponent("invented-target")
-        try Data("preserve".utf8).write(to: target)
+        try self.report(id).write(to: target)
         try FileManager.default.createSymbolicLink(at: report, withDestinationURL: target)
       } else {
-        try Data(repeating: 0, count: mode == 0 ? 3 : 300_001).write(to: report)
+        try (mode == 0 ? Data([0]) : self.report(id, size: 300_001)).write(to: report)
       }
       XCTAssertThrowsError(
         try ProfilingFixtureFiles.cleanup(support: support, documents: documents, runID: id))

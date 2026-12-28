@@ -8,11 +8,24 @@ import XCTest
 
   private func player(_ api: HeldCatalog = HeldCatalog()) async throws -> (PlayerStore, DriverSpy, PlaybackOrigin) {
     let (store, driver) = memoryPlayer()
+    addTeardownBlock {
+      await api.releaseAll()
+      await api.releaseAllDetails()
+    }
     await api.respondWithArtwork(nil)
     await store.enterFixture(service: api)
     let browser = try XCTUnwrap(store.browser)
     await browser.start()
     return (store, driver, try XCTUnwrap(store.playbackOrigin(library: browser.authorizedLibrary)))
+  }
+
+  private func playingFirstAlbum(_ api: HeldCatalog = HeldCatalog()) async throws
+    -> (PlayerStore, DriverSpy, PlaybackOrigin)
+  {
+    let (store, driver, origin) = try await player(api)
+    store.playItems(CatalogFixtures.tracks(first), origin: origin)
+    try await wait { driver.prepared.count == 2 }
+    return (store, driver, origin)
   }
 
   private func timeline(_ store: PlayerStore, recommendations: AlbumRecommendations = .empty) -> AlbumTimeline? {
@@ -43,9 +56,7 @@ import XCTest
   }
 
   func testAlbumSeekPreservesPauseAndStartsAtExactOffsetAcrossOccurrences() async throws {
-    let (store, driver, origin) = try await player()
-    store.playItems(CatalogFixtures.tracks(first), origin: origin)
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, _) = try await playingFirstAlbum()
     let album = try XCTUnwrap(timeline(store))
     let entries = store.queue.entries
     store.pause()
@@ -69,9 +80,7 @@ import XCTest
   }
 
   func testAlbumSeekRejectsAnEditedQueueOrANativeAdvanceDuringDrag() async throws {
-    let (store, driver, origin) = try await player()
-    store.playItems(CatalogFixtures.tracks(first), origin: origin)
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, origin) = try await playingFirstAlbum()
     let original = try XCTUnwrap(timeline(store))
     store.enqueueSelection(PlaybackSelection(items: CatalogFixtures.tracks(second), origin: origin), next: false)
     let edited = try XCTUnwrap(timeline(store))
@@ -88,9 +97,7 @@ import XCTest
   }
 
   func testSongSleepRetiresNativeLookaheadAndOverridesRepeatOnce() async throws {
-    let (store, driver, origin) = try await player()
-    store.playItems(CatalogFixtures.tracks(first), origin: origin)
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, _) = try await playingFirstAlbum()
     let entries = store.queue.entries
     store.setSleepTimer(endOfSong: entries[0].id)
     XCTAssertEqual(driver.prepared, [entries[0].id])
@@ -110,9 +117,7 @@ import XCTest
   }
 
   func testAlbumSleepAllowsInternalAdvancesAndPreservesTheNextRecord() async throws {
-    let (store, driver, origin) = try await player()
-    store.playItems(CatalogFixtures.tracks(first), origin: origin)
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, origin) = try await playingFirstAlbum()
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
     store.setSleepTimer(endOfAlbum: boundary, occurrence: try XCTUnwrap(store.current?.id))
     try await store.setNextAlbum(second, at: boundary, announce: false)
@@ -133,9 +138,7 @@ import XCTest
   }
 
   func testSleepSelectionRejectsStaleCommandsAndExpiresOnSkipEditOrHandoff() async throws {
-    let (store, driver, origin) = try await player()
-    store.playItems(CatalogFixtures.tracks(first), origin: origin)
-    try await wait { driver.prepared.count == 2 }
+    let (store, driver, origin) = try await playingFirstAlbum()
     let entries = store.queue.entries
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
     driver.current = entries[1].id
@@ -258,9 +261,7 @@ import XCTest
 
   func testFailedSecondRecordOrLateResponseCannotOverwriteTheExistingSelection() async throws {
     let api = HeldCatalog()
-    let (store, driver, origin) = try await player(api)
-    store.playItems(CatalogFixtures.tracks(first), origin: origin)
-    try await wait { driver.prepared.count == 2 }
+    let (store, _, origin) = try await playingFirstAlbum(api)
     let initial = store.queue.entries
     await api.holdDetails()
     let pair = [first, second]
@@ -276,8 +277,10 @@ import XCTest
     XCTAssertEqual(store.albumPairState([second, first], origin: origin), .ready)
     store.toggleAlbumPair(pair, origin: origin)
     try await wait { await api.detailCalls == 3 }
+    let retired = store.deferredPlaybackSettlementForCheck()
     store.pause()
     await api.releaseAllDetails()
+    await retired()
     XCTAssertFalse(store.playbackRequested)
     XCTAssertEqual(store.albumPairState(pair, origin: origin), .ready)
     XCTAssertEqual(store.queue.entries, initial)
@@ -312,9 +315,7 @@ import XCTest
 
   func testManualQueueEditWinsOverAnAlbumRequestInFlight() async throws {
     let api = HeldCatalog()
-    let (store, driver, origin) = try await player(api)
-    store.playItems(CatalogFixtures.tracks(first), origin: origin)
-    try await wait { driver.prepared.count == 2 }
+    let (store, _, origin) = try await playingFirstAlbum(api)
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
     await api.holdDetails()
     let update = Task { try await store.setNextAlbum(second, at: boundary, announce: true) }
@@ -333,7 +334,7 @@ import XCTest
 
   func testExistingPairIsProtectedAndOnlyItsNaturalBoundaryCanSpeakOnce() async throws {
     let (store, driver, origin) = try await player()
-    let barrier = ControlledSleep()
+    let barrier = controlledSleep()
     var spoken: [String] = []
     store.introduceAlbum = { spoken.append($0); await barrier.hold() }
     store.toggleAlbumPair([first, second], origin: origin)
@@ -371,7 +372,7 @@ import XCTest
 
   func testManualSkipIsSilentAndPauseDuringIntroductionCannotResumeMusic() async throws {
     let (store, driver, origin) = try await player()
-    let barrier = ControlledSleep()
+    let barrier = controlledSleep()
     store.introduceAlbum = { _ in await barrier.hold() }
     for skip in [true, false] {
       store.playItems(CatalogFixtures.tracks(first), startAt: 3, origin: origin)
@@ -400,7 +401,7 @@ import XCTest
 
   func testSeekDuringAnIntroductionWinsEvenIfSpeechFinishesLate() async throws {
     let (store, driver, origin) = try await player()
-    let barrier = ControlledSleep()
+    let barrier = controlledSleep()
     store.introduceAlbum = { _ in await barrier.hold() }
     store.playItems(CatalogFixtures.tracks(first), startAt: 3, origin: origin)
     try await wait { store.playing }
@@ -470,6 +471,7 @@ import XCTest
   func testOutputChangeDuringDetailsDiscardsPendingAlbumAndContinuation() async throws {
     let desktop = LinkedDesktop(account: "invented", vault: MemoryVault(), transport: ScriptedHTTP(replies: []))
     let api = HeldCatalog()
+    addTeardownBlock { await api.releaseAllDetails() }
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: api, desktop: desktop)
     await store.browser?.start()

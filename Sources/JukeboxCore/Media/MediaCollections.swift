@@ -85,17 +85,28 @@ struct PhotoFolders: Sendable {
   }
 }
 
-extension MediaCatalogServing {
-  func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder] { [] }
-}
+struct MediaSortKey: Comparable {
+  let id: String
+  private let name: String
+  private let date: Date
+  private let priority: Double
 
-extension LibraryMedia {
-  func precedes(_ rhs: LibraryMedia) -> Bool {
-    if self.sortDate != rhs.sortDate {
-      return (self.sortDate ?? .distantPast) > (rhs.sortDate ?? .distantPast)
+  init(_ item: LibraryMedia, by sort: MediaQuery.Sort) {
+    id = item.id
+    name = item.sortName ?? item.title
+    date = item.sortDate ?? .distantPast
+    priority = switch sort {
+    case .rating where item.isBook: item.rating ?? -1
+    case .released where item.isBook: item.sortDate == nil ? Double(item.year ?? 0) : .infinity
+    default: 0
     }
-    let order = (self.sortName ?? self.title).localizedStandardCompare(rhs.sortName ?? rhs.title)
-    return order == .orderedSame ? self.id < rhs.id : order == .orderedAscending
+  }
+
+  static func < (lhs: Self, rhs: Self) -> Bool {
+    if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
+    if lhs.date != rhs.date { return lhs.date > rhs.date }
+    let order = lhs.name.localizedStandardCompare(rhs.name)
+    return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
   }
 }
 
@@ -148,7 +159,9 @@ struct CombinedPhotoPage {
       buffers.removeAll()
     } else {
       while items.count < query.limit,
-        let first = buffers.values.lazy.compactMap(\.first).min(by: { $0.precedes($1) }),
+        let first = buffers.values.lazy.compactMap(\.first).min(by: {
+          MediaSortKey($0, by: query.sort) < MediaSortKey($1, by: query.sort)
+        }),
         let id = first.libraryID
       {
         items.append(first)

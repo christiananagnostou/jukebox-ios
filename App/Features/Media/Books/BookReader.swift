@@ -117,6 +117,7 @@ struct BookReader: View {
   @State private var page = 0
   @State private var preview: Int?
   @State private var scheduledPage: Int?
+  @State private var bookmarksAvailable = false
   @State private var savingMark = false
   @State private var quiet = false
   @State private var window = ReaderWindow()
@@ -223,7 +224,7 @@ struct BookReader: View {
         let marked = guide.marks.contains(page)
         Button(marked ? "Remove bookmark" : "Bookmark page",
           systemImage: marked ? "bookmark.fill" : "bookmark", action: bookmark)
-          .accessibilityIdentifier("book-bookmark").disabled(savingMark)
+          .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable)
           .accessibilityAddTraits(marked ? .isSelected : [])
       }
     }
@@ -356,6 +357,7 @@ struct BookReader: View {
   }
 
   private func bookmark() {
+    guard bookmarksAvailable else { return }
     let saved = page
     guide.toggle(saved)
     guard let access = space.access else { return }
@@ -384,9 +386,9 @@ struct BookReader: View {
     guard let access = space.access, target != scheduledPage,
       (0..<guide.pageCount).contains(target) else { return }
     let pageCount = guide.pageCount
-    let previous = space.pendingBookSave
+    let previous = space.pendingPositionSave
     scheduledPage = target
-    space.pendingBookSave = Task { @MainActor [weak space, item, scheduled = $scheduledPage] in
+    space.pendingPositionSave = Task { @MainActor [weak space, item, scheduled = $scheduledPage] in
       await previous?.value
       do {
         try await access.storage.saveMediaPosition(
@@ -415,12 +417,22 @@ struct BookReader: View {
       #if DEBUG
         if let initialMode { style.value.mode = initialMode }
       #endif
-      let previous = await BookGuide.load(item, access: space.access)
+      let previous: BookGuide?
+      do {
+        previous = try await BookGuide.load(item, access: space.access)
+      } catch is CancellationError {
+        return
+      } catch {
+        previous = nil
+      }
+      try Task.checkCancellation()
       let book: BookPublication
       let updated: BookGuide
       do {
-        book = try await BookPublication.open(copy.url, scans: ScanCache(copy.source, access: space.access))
-        updated = try await book.guide(updating: previous)
+        book = try await BookPublication.open(copy.url, access: ReaderAccess(copy.source, access: space.access))
+        updated = try await book.guide(updating: previous ?? BookGuide())
+      } catch is CancellationError {
+        throw ClientError.forbidden
       } catch {
         if !Task.isCancelled {
           if copy.temporary { space.readingFiles.discard(copy.url) }
@@ -431,7 +443,7 @@ struct BookReader: View {
       try Task.checkCancellation()
       var saved = 0
       if let access = space.access {
-        await space.pendingBookSave?.value
+        await space.pendingPositionSave?.value
         try Task.checkCancellation()
         guard space.selected?.id == item.libraryID else { return }
         do {
@@ -447,13 +459,17 @@ struct BookReader: View {
           guard !Task.isCancelled, space.selected?.id == item.libraryID else { return }
           space.notice = "Couldn’t restore your reading position."
         }
-        if previous != updated && (!updated.chapters.isEmpty || previous.pageCount > 0) {
-          try? await access.storage.saveBookGuide(updated, for: item, access: access)
+        if let previous {
+          if previous != updated && (!updated.chapters.isEmpty || previous.pageCount > 0) {
+            try? await access.storage.saveBookGuide(updated, for: item, access: access)
+          }
+        } else {
+          space.notice = "Couldn’t load bookmarks. Reopen the book to try again."
         }
       }
       try Task.checkCancellation()
       let requested = initialPage.map { page in
-        if previous.pageCount == book.legacyPages.count, book.legacyPages.indices.contains(page) {
+        if previous?.pageCount == book.legacyPages.count, book.legacyPages.indices.contains(page) {
           return book.legacyPages[page]
         }
         return page
@@ -465,6 +481,7 @@ struct BookReader: View {
       }
       scheduledPage = saved
       guide = updated
+      bookmarksAvailable = previous != nil
       #if DEBUG
         if let initialColors { style.value.pageColors = initialColors }
         if let initialZoom { style.value.zoom = initialZoom }

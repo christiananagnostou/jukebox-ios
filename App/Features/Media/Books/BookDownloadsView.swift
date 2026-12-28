@@ -2,6 +2,7 @@ import SwiftUI
 
 #if DEBUG
   #Preview("Books — saved PDF and audiobook") {
+    @Previewable @State var downloads: BookDownloads?
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"))
     let storage = LibraryStorage()
@@ -14,15 +15,21 @@ import SwiftUI
       LibraryMedia(id: "sound", title: "A field recording", kind: .audioBook,
         duration: 18, imageTag: "portrait", format: "wav", libraryID: "demo"),
     ]
-    let downloads = BookDownloads(
-      saved: items.map { DownloadedBook(item: $0, bytes: 123_000, saved: .distantPast) },
-      access: CatalogSnapshotAccess(storage: storage, account: "preview", lease: UUID()),
-      service: catalog)
-    let space = MediaSpace(section: .books, service: catalog, bookDownloads: downloads)
     NavigationStack {
-      BookDownloadsView(
-        store: store, downloads: downloads, space: space, artwork: MediaArtwork(service: catalog))
-    }.tint(AppColor.tint)
+      if let downloads {
+        BookDownloadsView(store: store, downloads: downloads, artwork: MediaArtwork(service: catalog))
+      }
+    }.tint(AppColor.tint).task {
+      guard downloads == nil else { return }
+      let account = String(repeating: "a", count: 64)
+      let access = CatalogSnapshotAccess(
+        storage: storage, account: account, lease: await storage.lease(account: account))
+      try? await storage.saveMediaPosition(1, item: "coast", library: "demo", pageCount: 3, access: access)
+      try? await storage.saveMediaPosition(6, item: "sound", library: "demo", audiobook: true, access: access)
+      downloads = BookDownloads(
+        saved: items.map { DownloadedBook(item: $0, bytes: 123_000, saved: .distantPast) },
+        access: access, service: catalog)
+    }
   }
 #endif
 
@@ -72,6 +79,7 @@ struct BookDownloadsView: View {
   let downloads: BookDownloads
   @State private var space: MediaSpace
   @State private var artwork: MediaArtwork
+  @State private var places: DownloadedBookPlaces?
   @State private var search = ""
   @State private var selection: LibraryMedia?
   @State private var removing: LibraryMedia?
@@ -89,6 +97,7 @@ struct BookDownloadsView: View {
   }
 
   var body: some View {
+    let ids = Set(downloads.saved.map(\.id).filter { $0.library != space.selected?.id })
     List {
       let matches = downloads.saved.filter { self.matches($0.item) }
       let requests = downloads.requests.filter { self.matches($0.item) }
@@ -120,7 +129,8 @@ struct BookDownloadsView: View {
         Section("On this device · \(size)") {
           ForEach(matches) { book in
             let item = book.item
-            let place = item.libraryID == space.selected?.id ? space.localPlace(for: item) : nil
+            let place = item.libraryID == space.selected?.id
+              ? space.localPlace(for: item) : places?.place(for: book, access: downloads.access)
             Button { selection = item } label: {
               MediaTile(
                 item: item, space: space, layout: .list, artwork: artwork,
@@ -145,6 +155,13 @@ struct BookDownloadsView: View {
         }
       }
     }
+    .task(id: selection == nil ? ids : nil) {
+      guard selection == nil else { return }
+      guard !ids.isEmpty else { places = nil; return }
+      let saved = await DownloadedBookPlaces(ids, access: downloads.access, cached: places)
+      if !Task.isCancelled { places = saved }
+    }
+    .id(downloads.access.lease)
     .navigationTitle("Downloads")
     .navigationBarTitleDisplayMode(.inline)
     .searchable(text: $search, prompt: "Find a book or author")
@@ -188,13 +205,7 @@ private struct DownloadedBookDestination: View {
     Group {
       if let local {
         BookDetail(item: item, artwork: artwork, store: store, space: local)
-          .alert("Books", isPresented: Binding(
-            get: { local.notice != nil }, set: { if !$0 { local.notice = nil } })
-          ) {
-            Button("OK") {}
-          } message: {
-            Text(local.notice ?? "")
-          }
+          .modifier(MediaNotice(space: local))
       } else {
         ProgressView()
       }

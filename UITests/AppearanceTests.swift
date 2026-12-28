@@ -87,10 +87,16 @@ extension JukeboxUITests {
     action.tap()
     XCTAssertEqual(app.staticTexts["text-action-count"].label, "Actions: 1")
     let scroll = app.scrollViews["text-motion-scroll"]
-    scroll.swipeUp()
+    let viewport = scroll.frame
+    let lower = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+    let upper = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+    lower.press(forDuration: 0.1, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.2)
     XCTAssertFalse(title.isHittable)
     waitValue("static")
-    scroll.swipeDown()
+    let bottom = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+    upper.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 0.2)
+    XCTAssertTrue(viewport.contains(try visibleFrame(title, timeout: 4)))
+    XCTAssertTrue(title.isHittable)
     waitValue("moving")
     app.buttons["Retire"].tap()
     XCTAssertFalse(title.exists)
@@ -108,13 +114,7 @@ extension JukeboxUITests {
       app.launchArguments =
         ["--fixture", "--muted"] + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
-      XCTAssertTrue(
-        app.buttons[
-          "Open Tides and timber · Complete orchestral soundtrack and extended anniversary edition"
-        ].waitForExistence(timeout: 8))
-      app.buttons[
-        "Open Tides and timber · Complete orchestral soundtrack and extended anniversary edition"
-      ].tap()
+      openSoundtrack(app, timeout: 8)
       let row = app.buttons["song-fixture-album-2-track-0"]
       let more = app.buttons["song-actions-fixture-album-2-track-0"]
       if large { revealInBrowse(more, app: app) }
@@ -139,6 +139,7 @@ extension JukeboxUITests {
 
   @MainActor func testMusicMetadataDisclosureAndSharedConnectionSurface() throws {
     let app = makeApp()
+    var normalHeadingHeight: CGFloat?
     for large in [false, true] {
       app.launchArguments =
         ["--fixture", "--muted"]
@@ -159,7 +160,9 @@ extension JukeboxUITests {
       if large { revealInBrowse(details, app: app, up: false) }
       details.tap()
       XCTAssertTrue(app.staticTexts["music-overview"].waitForNonExistence(timeout: 3))
-      app.buttons["North Window"].tap()
+      let artist = app.buttons["North Window"]
+      if large { revealInBrowse(artist, app: app, up: false) }
+      artist.tap()
       let about = app.buttons["artist-information"]
       XCTAssertTrue(about.waitForExistence(timeout: 5))
       about.tap()
@@ -167,15 +170,22 @@ extension JukeboxUITests {
       capture(large ? "artist-about-accessibility" : "artist-about-expanded", app: app)
       app.buttons["close-artist-information"].tap()
       XCTAssertTrue(app.staticTexts["music-overview"].waitForNonExistence(timeout: 3))
-      app.buttons["Accounts"].tap()
-      app.buttons["Connection details"].tap()
+      openAccountAction("Connection details", in: app)
       XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 5))
       capture("connection-shared-surface", app: app)
       returnToSettings(in: app)
       app.terminate()
-      app.launchArguments = ["--connect"]
+      app.launchArguments = ["--fixture", "--muted", transportArgument, "--quick-connect-fixture"]
+      if large { app.launchArguments += ["--large-text", "--appearance-dark"] }
       app.launch()
       XCTAssertTrue(app.textFields["sign-in-server"].waitForExistence(timeout: 5))
+      let heading = app.staticTexts["Connect to Jellyfin"]
+      XCTAssertTrue(heading.waitForExistence(timeout: 3))
+      if large {
+        XCTAssertGreaterThan(heading.frame.height, try XCTUnwrap(normalHeadingHeight))
+      } else {
+        normalHeadingHeight = heading.frame.height
+      }
       capture(large ? "connect-shared-accessibility" : "connect-shared-surface", app: app)
       app.terminate()
     }
@@ -306,7 +316,7 @@ extension JukeboxUITests {
     XCTAssertTrue(available.waitForExistence(timeout: 8))
     capture("covers-initial", app: app)
     app.buttons["Load 80 more covers"].tap()
-    XCTAssertTrue(app.buttons["Cache filled"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.buttons["80 covers added, first evicted"].waitForExistence(timeout: 12))
     capture("covers-after-pressure", app: app)
     XCTAssertTrue(available.exists)
   }
@@ -317,35 +327,60 @@ extension JukeboxUITests {
     XCTAssertTrue(load.waitForExistence(timeout: 8))
     let label = app.staticTexts["art-label"]
     let before = label.frame
+    let covers = app.descendants(matching: .any).matching(identifier: "cover-art")
+    let initial = covers.allElementsBoundByIndex.map(\.frame)
+    XCTAssertEqual(initial.count, 3)
+    func samples() throws -> [[Int]] {
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      let screen = app.frame
+      return try initial.map { frame in
+        try screenColor(
+          image, screen: screen, xOffset: frame.minX - screen.minX + 0.63 * frame.width,
+          y: frame.minY + 0.25 * frame.height)
+      }
+    }
+    let placeholders = try samples()
     capture("art-placeholder", app: app)
     load.tap()
     for name in ["wide", "portrait", "square", "invalid"] {
       XCTAssertEqual(app.staticTexts["art-case"].label, name)
       XCTAssertEqual(label.frame, before)
-      let covers = app.descendants(matching: .any).matching(identifier: "cover-art")
-      XCTAssertEqual(covers.count, 3)
+      XCTAssertEqual(covers.allElementsBoundByIndex.map(\.frame), initial)
       for element in covers.allElementsBoundByIndex {
         XCTAssertEqual(element.frame.width, element.frame.height, accuracy: 0.5)
+        XCTAssertEqual(element.value as? String, "loaded")
+      }
+      for (rgb, placeholder) in zip(try samples(), placeholders) {
+        switch name {
+        case "wide": XCTAssertGreaterThan(rgb[2] - rgb[0], 25, "Expected blue sky")
+        case "portrait": XCTAssertGreaterThan(rgb[0] - rgb[2], 80, "Expected red sky")
+        case "square":
+          XCTAssertGreaterThan(rgb[1], 165)
+          XCTAssertGreaterThan(rgb[1] - rgb[2], 25, "Expected gold sun")
+        default: XCTAssertEqual(rgb, placeholder, "Invalid bytes should render the fallback")
+        }
       }
       capture("art-" + name, app: app)
       app.buttons["Next artwork case"].tap()
     }
   }
   @MainActor func testCatalogErrorHasTruthfulRetry() throws {
-    let app = launchFixture("--catalog-error")
+    let app = launchFixture(transportArgument, "--catalog-error")
     XCTAssertTrue(app.buttons["Retry"].firstMatch.waitForExistence(timeout: 8))
     capture("dashboard-error", app: app)
     app.tabBars.buttons["Library"].tap()
     XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 5))
-    app.buttons["Retry"].tap()
-    XCTAssertTrue(
-      app.staticTexts["This music couldn’t load. Try again."].waitForExistence(timeout: 5))
+    let error = app.staticTexts["This music couldn’t load. Try again."]
+    XCTAssertTrue(error.waitForExistence(timeout: 5))
     capture("music-error-retry", app: app)
+    app.buttons["Retry"].tap()
+    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(error.waitForNonExistence(timeout: 3))
     openSearch(app)
     let field = app.textFields["global-search-field"].firstMatch
     field.typeText("North Window")
     XCTAssertTrue(
-      app.staticTexts["This music couldn’t load. Try again."].firstMatch.waitForExistence(
+      app.staticTexts["Couldn’t load results. Try again."].firstMatch.waitForExistence(
         timeout: 5))
     app.scrollViews["music-collection"].coordinate(
       withNormalizedOffset: CGVector(dx: 0.985, dy: 0.6)
@@ -394,9 +429,7 @@ extension JukeboxUITests {
 
   @MainActor func testDarkLargeTextAlbum() throws {
     let app = launchFixture("--appearance-dark", "--large-text")
-    let open = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(open.waitForExistence(timeout: 8))
-    open.tap()
+    openQuietHours(app)
     XCTAssertTrue(app.buttons["Play First light"].waitForExistence(timeout: 5))
     capture("album-dark-large-text", app: app)
     let frame = app.buttons["Play album"].frame

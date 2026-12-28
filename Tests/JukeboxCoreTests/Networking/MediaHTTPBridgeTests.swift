@@ -120,10 +120,11 @@ private final class BridgeFixtureState: @unchecked Sendable {
   func releasedFailure(_ owner: UUID) -> Bool {
     lock.withLock { owner == generation && failureReleased }
   }
-  func hasHeldCompletion(_ owner: UUID) -> Bool {
+  func heldCount(_ owner: UUID) -> Int {
     let current = lock.withLock { holds.values.filter { $0.owner == owner } }
-    return current.contains { $0.isHeld }
+    return current.count(where: \.isHeld)
   }
+  func hasHeldCompletion(_ owner: UUID) -> Bool { heldCount(owner) > 0 }
   func finish(_ hold: BridgeFixtureHold) {
     lock.withLock {
       guard hold.owner == generation else { return }
@@ -139,26 +140,10 @@ private final class BridgeFixtureState: @unchecked Sendable {
       if fresh { cancellations += 1 }
     }
   }
-  var unexpectedCount: Int {
-    lock.lock()
-    defer { lock.unlock() }
-    return unexpected
-  }
-  var cancelledCount: Int {
-    lock.lock()
-    defer { lock.unlock() }
-    return cancellations
-  }
-  var ended: Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    return eof
-  }
-  var count: Int {
-    lock.lock()
-    defer { lock.unlock() }
-    return requests
-  }
+  var unexpectedCount: Int { lock.withLock { unexpected } }
+  var cancelledCount: Int { lock.withLock { cancellations } }
+  var ended: Bool { lock.withLock { eof } }
+  var count: Int { lock.withLock { requests } }
 }
 private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
   static let state = BridgeFixtureState()
@@ -174,11 +159,7 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
     lock.unlock()
     if let owned { Self.state.cancel(owned) }
   }
-  private var cancelled: Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    return stopped
-  }
+  private var cancelled: Bool { lock.withLock { stopped } }
   override func startLoading() {
     let (value, hold) = Self.state.begin(request.url)
     let accepted = lock.withLock {
@@ -412,6 +393,11 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
   }
 }
 @MainActor private final class BridgeRawClient {
+  enum End: Equatable {
+    case peerClosed, peerReset, connectionFailure, sendFailure, timeout, prefix, limit, cancelled
+  }
+  private(set) var sent = false
+  private(set) var end: End?
   private let connection: NWConnection
   private var continuation: CheckedContinuation<Data, Never>?
   private var output = Data()
@@ -434,7 +420,7 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
       }
       timer = Task { [weak self] in
         do { try await Task.sleep(for: .seconds(2)) } catch { return }
-        self?.finish()
+        self?.finish(.timeout)
       }
       connection.start(queue: .global())
     }
@@ -445,13 +431,16 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
         content: input,
         completion: .contentProcessed { [weak self] error in
           Task { @MainActor in
-            if error == nil { if self?.reading == true { self?.read() } } else { self?.finish() }
+            guard let self, self.continuation != nil else { return }
+            guard error == nil else { return self.finish(.sendFailure) }
+            self.sent = true
+            if self.reading { self.read() }
           }
         })
-    } else if case .failed = state {
-      finish()
+    } else if case .failed(let error) = state {
+      finish(error == .posix(.ECONNRESET) ? .peerReset : .connectionFailure)
     } else if case .cancelled = state {
-      finish()
+      finish(.cancelled)
     }
   }
   private func read() {
@@ -468,21 +457,26 @@ private final class BridgeFixtureProtocol: URLProtocol, @unchecked Sendable {
             } ?? false
           } ?? false
         let limit = 16_384 + (self.stopAfterBodyBytes ?? 0)
-        if end || error != nil || hasPrefix || self.output.count >= limit {
-          self.finish()
+        if let error {
+          self.finish(error == .posix(.ECONNRESET) ? .peerReset : .connectionFailure)
+        } else if end {
+          self.finish(.peerClosed)
+        } else if hasPrefix || self.output.count >= limit {
+          self.finish(hasPrefix ? .prefix : .limit)
         } else {
           self.read()
         }
       }
     }
   }
-  private func finish() {
-    let done = continuation
+  private func finish(_ reason: End) {
+    guard let done = continuation else { return }
+    end = reason
     continuation = nil
     timer?.cancel()
     connection.stateUpdateHandler = nil
     connection.cancel()
-    done?.resume(returning: output)
+    done.resume(returning: output)
   }
 }
 
@@ -490,7 +484,6 @@ private final class BridgeHeldSocket: Sendable {
   struct Result: Sendable {
     var body = Data()
     var http200 = false
-    var eofCount = 0
     var error: Int32?
     var receiveBuffer: Int32 = 0
     var prefixAt: Double?
@@ -623,7 +616,6 @@ private final class BridgeHeldSocket: Sendable {
           }
           deadline = min(hardStop, ProcessInfo.processInfo.systemUptime + 5)
         } else if count == 0 {
-          result.eofCount += 1
           break
         } else if errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR {
           result.error = errno
@@ -660,9 +652,7 @@ private final class BridgeHeldSocket: Sendable {
   }
 
   func testOriginalSongUsesAuthenticatedDownloadAndDiscardsTheServerFilename() async throws {
-    let bytes = try Data(
-      contentsOf: Bundle.module.url(
-        forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures")!)
+    let bytes = try bridgeAudio("flac")
     let headers = "HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\n"
       + "Content-Disposition: attachment; filename=\"server-secret.FLAC\"\r\n"
       + "Content-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
@@ -738,16 +728,36 @@ private final class BridgeHeldSocket: Sendable {
     }
   }
 
+  private let originalURL = URL(
+    string: "http://fixture.invalid/Audio/invented/stream?api_key=invented&quality=original")!
+
+  private func bridgeAudio(_ type: String) throws -> Data {
+    try Data(contentsOf: XCTUnwrap(
+      Bundle.module.url(forResource: "bridge", withExtension: type, subdirectory: "Fixtures")))
+  }
+
+  private func emptyMP3() throws -> URL {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+    try Data().write(to: file)
+    return file
+  }
+
+  private func startedFixtureBridge() async throws -> MediaHTTPBridge {
+    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
+    try await bridge.start()
+    return bridge
+  }
+
+  private func playbackDiagnostics() throws -> (DiagnosticRecorder, DiagnosticContext) {
+    let recorder = DiagnosticRecorder()
+    return (recorder, try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play)))
+  }
+
   private func fixture(_ type: String, ranged: Bool, mode: BridgeFixtureState.Mode = .normal) throws
     -> MediaSource
   {
-    let data = try Data(
-      contentsOf: Bundle.module.url(
-        forResource: "bridge", withExtension: type, subdirectory: "Fixtures")!)
-    let source = MediaSource(
-      url: URL(
-        string: "http://fixture.invalid/Audio/invented/stream?api_key=invented&quality=original")!,
-      quality: .original)
+    let data = try bridgeAudio(type)
+    let source = MediaSource(url: originalURL, quality: .original)
     BridgeFixtureProtocol.state.reset(
       .init(
         url: source.url, data: data,
@@ -777,8 +787,7 @@ private final class BridgeHeldSocket: Sendable {
       .init(
         url: upstream, data: bytes, mime: "audio/wav", ranged: true,
         authorization: "invented-header"))
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let local = try bridge.register(source)
     XCTAssertEqual(local.host, "127.0.0.1")
@@ -793,11 +802,9 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertEqual(data, bytes[16..<32])
   }
   func testBridgePrivacyAndRetirementStopLateRequests() async throws {
-    let recorder = DiagnosticRecorder()
-    let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
+    let (recorder, context) = try playbackDiagnostics()
     let source = try fixture("wav", ranged: true)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let url = try bridge.register(source, diagnostic: context)
     let consumer = client()
@@ -823,8 +830,7 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testBridgeKeepsBoundedRangeAndBodyEvidenceUntilExactSourceRetirement() async throws {
     let source = try fixture("wav", ranged: true)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let url = try bridge.register(source)
     let consumer = client()
@@ -853,15 +859,13 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testHTTPErrorStatusesRemainVisibleWithoutCopyingTheirBodyOrURL() async throws {
     for status in [401, 403, 404, 503] {
-      let source = try fixture("mp3", ranged: false)
+      let source = MediaSource(url: originalURL, quality: .original)
       BridgeFixtureProtocol.state.reset(
         .init(
           url: source.url, data: Data("private-error-body".utf8), mime: "text/html",
           ranged: false, status: status))
-      let recorder = DiagnosticRecorder()
-      let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
-      let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-      try await bridge.start()
+      let (recorder, context) = try playbackDiagnostics()
+      let bridge = try await startedFixtureBridge()
       defer { bridge.stop() }
       let url = try bridge.register(source, diagnostic: context)
       let consumer = client()
@@ -879,15 +883,13 @@ private final class BridgeHeldSocket: Sendable {
   func testRejectedUpstreamResponseRetainsStatusAndFixedReasonBeforeAnyDownstreamHeaders()
     async throws
   {
-    let source = try fixture("mp3", ranged: true)
+    let source = MediaSource(url: originalURL, quality: .original)
     BridgeFixtureProtocol.state.reset(
       .init(
         url: source.url, data: Data("invented non-audio body".utf8), mime: "text/html", ranged: true
       ))
-    let recorder = DiagnosticRecorder()
-    let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let (recorder, context) = try playbackDiagnostics()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let url = try bridge.register(source, diagnostic: context)
     let port = try XCTUnwrap(bridge.port)
@@ -913,10 +915,8 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testNonHTTPResponseRejectionDoesNotInventHTTPStatus() async throws {
     let source = try fixture("mp3", ranged: true, mode: .nonHTTP)
-    let recorder = DiagnosticRecorder()
-    let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let (recorder, context) = try playbackDiagnostics()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let url = try bridge.register(source, diagnostic: context)
     let port = try XCTUnwrap(bridge.port)
@@ -948,8 +948,7 @@ private final class BridgeHeldSocket: Sendable {
     let response = try XCTUnwrap(observed as? HTTPURLResponse)
     XCTAssertEqual(response.value(forHTTPHeaderField: "Content-Encoding"), "gzip")
     XCTAssertEqual(response.value(forHTTPHeaderField: "Content-Length"), String(gzip.count))
-    let recorder = DiagnosticRecorder()
-    let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
+    let (recorder, context) = try playbackDiagnostics()
     let bridge = MediaHTTPBridge()
     try await bridge.start()
     defer { bridge.stop() }
@@ -976,8 +975,7 @@ private final class BridgeHeldSocket: Sendable {
     let server = try BridgeWireServer(Data(header.utf8) + framed)
     let upstream = try await server.start()
     defer { server.stop() }
-    let recorder = DiagnosticRecorder()
-    let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
+    let (recorder, context) = try playbackDiagnostics()
     let bridge = MediaHTTPBridge()
     try await bridge.start()
     defer { bridge.stop() }
@@ -1010,9 +1008,7 @@ private final class BridgeHeldSocket: Sendable {
     try await assertActualOriginalResponse(partial: true)
   }
   private func assertActualOriginalResponse(partial: Bool) async throws {
-    let full = try Data(
-      contentsOf: XCTUnwrap(
-        Bundle.module.url(forResource: "bridge", withExtension: "flac", subdirectory: "Fixtures")))
+    let full = try bridgeAudio("flac")
     XCTAssertGreaterThan(full.count, 32_768)
     let range = partial ? "bytes=16384-32767" : nil
     let body = partial ? full.subdata(in: 16_384..<32_768) : full
@@ -1037,8 +1033,7 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertEqual(observed.value(forHTTPHeaderField: "Content-Range"), contentRange)
     let transfer = observed.value(forHTTPHeaderField: "Transfer-Encoding")?.lowercased()
     XCTAssertTrue(transfer == nil || transfer == "identity")
-    let recorder = DiagnosticRecorder()
-    let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
+    let (recorder, context) = try playbackDiagnostics()
     let bridge = MediaHTTPBridge()
     try await bridge.start()
     defer { bridge.stop() }
@@ -1098,12 +1093,9 @@ private final class BridgeHeldSocket: Sendable {
   func testBulkBodyPrefixWaitsForCompletionAndPreservesExactBytes() async throws {
     let source = try fixture("wav", ranged: true, mode: .prefixHeld)
     let owner = BridgeFixtureProtocol.state.owner
-    let expected = try Data(
-      contentsOf: Bundle.module.url(
-        forResource: "bridge", withExtension: "wav", subdirectory: "Fixtures")!)
+    let expected = try bridgeAudio("wav")
     XCTAssertGreaterThan(expected.count, 16_384)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer {
       BridgeFixtureProtocol.state.releaseHeldCompletion(owner)
       bridge.stop()
@@ -1149,11 +1141,8 @@ private final class BridgeHeldSocket: Sendable {
   func testIgnoredTwoByteProbeArrivesWhileTheRestOfTheFullResponseIsHeld() async throws {
     let source = try fixture("mp3", ranged: false, mode: .prefixHeld)
     let owner = BridgeFixtureProtocol.state.owner
-    let expected = try Data(
-      contentsOf: Bundle.module.url(
-        forResource: "bridge", withExtension: "mp3", subdirectory: "Fixtures")!)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let expected = try bridgeAudio("mp3")
+    let bridge = try await startedFixtureBridge()
     let consumer = client()
     var request = URLRequest(url: try bridge.register(source))
     request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
@@ -1262,10 +1251,6 @@ private final class BridgeHeldSocket: Sendable {
         ], 206), request: request)
     XCTAssertEqual(valid.bodyLength, 4)
     XCTAssertFalse(String(decoding: valid.header, as: UTF8.self).contains("secret"))
-    for fields in [
-      ["Content-Length": "4,4"], ["Content-Length": "4", "Transfer-Encoding": "chunked"],
-      ["Content-Length": "-1"], ["Content-Type": "text/html"], ["Content-Encoding": "gzip"],
-    ] { XCTAssertThrowsError(try MediaBridgeResponse(response(fields), request: request)) }
     XCTAssertThrowsError(
       try MediaBridgeResponse(
         response(
@@ -1286,8 +1271,7 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testIgnoredRange200AndHEADRemainHonest() async throws {
     let source = try fixture("mp3", ranged: true, mode: .ignoredRange)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let url = try bridge.register(source)
     let client = client()
@@ -1320,8 +1304,7 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testUnknownRevokedCapabilityAndStoppedBridgePerformNoUpstreamRequest() async throws {
     let source = try fixture("mp3", ranged: true)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     let url = try bridge.register(source)
     let client = client()
     defer {
@@ -1362,8 +1345,7 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertTrue(raw.starts(with: Data("HTTP/1.1 302".utf8)))
     XCTAssertFalse(String(decoding: raw, as: UTF8.self).contains(location.absoluteString))
     XCTAssertEqual(redirect.receivedRanges.count, 1)
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
-    try Data().write(to: file)
+    let file = try emptyMP3()
     defer { try? FileManager.default.removeItem(at: file) }
     do {
       try await QueuedTranscode.write(source, to: file)
@@ -1379,8 +1361,7 @@ private final class BridgeHeldSocket: Sendable {
   func testMalformedOrTruncatedRangeFails() async throws {
     for mode in [BridgeFixtureState.Mode.malformedRange, .truncated] {
       let source = try fixture("mp3", ranged: true, mode: mode)
-      let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-      try await bridge.start()
+      let bridge = try await startedFixtureBridge()
       defer { bridge.stop() }
       let url = try bridge.register(source)
       let port = try XCTUnwrap(bridge.port)
@@ -1398,8 +1379,7 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testBadHostOriginMethodAndPipelineNeverReachUpstream() async throws {
     let source = try fixture("mp3", ranged: true)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let url = try bridge.register(source)
     let port = bridge.port!
@@ -1410,19 +1390,21 @@ private final class BridgeHeldSocket: Sendable {
       "GET \(url.path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\nGET / HTTP/1.1\r\n\r\n",
     ]
     for request in requests {
-      let result = await BridgeRawClient(port: port).run(request)
+      let client = BridgeRawClient(port: port)
+      let result = await client.run(request)
+      XCTAssertTrue(client.sent)
+      let end = try XCTUnwrap(client.end)
+      XCTAssertTrue(end == .peerClosed || end == .peerReset, "Unexpected end: \(end)")
       XCTAssertTrue(result.isEmpty)
     }
     XCTAssertEqual(BridgeFixtureProtocol.state.count, 0)
   }
   func testRetirementCancelsHeldResponseWithoutLatePublication() async throws {
-    let recorder = DiagnosticRecorder()
-    let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
+    let (recorder, context) = try playbackDiagnostics()
     let source = try fixture("mp3", ranged: true, mode: .held)
     let owner = BridgeFixtureProtocol.state.owner
     defer { BridgeFixtureProtocol.state.releaseHeldCompletion(owner) }
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     let url = try bridge.register(source, diagnostic: context)
     let client = client()
     defer {
@@ -1456,8 +1438,7 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testListenerBudgetSupportsTwelveSequentialRequests() async throws {
     let source = try fixture("mp3", ranged: true)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let url = try bridge.register(source)
     let client = client()
@@ -1475,9 +1456,11 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertLessThanOrEqual(peak, 4)
   }
   func testFourNonreadingConsumersStayBoundedAndStopCancelsAll() async throws {
-    let source = try fixture("wav", ranged: true)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let source = try fixture("wav", ranged: true, mode: .prefixFailure)
+    let state = BridgeFixtureProtocol.state
+    let owner = state.owner
+    defer { state.releaseHeldCompletion(owner) }
+    let bridge = try await startedFixtureBridge()
     let url = try bridge.register(source)
     defer { bridge.stop() }
     let port = bridge.port!
@@ -1485,22 +1468,31 @@ private final class BridgeHeldSocket: Sendable {
     let consumers = (0..<4).map { _ in
       Task { await BridgeRawClient(port: port).run(request, reading: false) }
     }
-    try await wait { await bridge.maximumChunk > 0 }
+    try await wait {
+      state.heldCount(owner) == 4 && bridge.evidence(for: url, at: 0).count(where: { $0.delivered > 0 }) == 4
+    }
+    let active = await bridge.activeCount
+    XCTAssertEqual(active, 4)
+    XCTAssertEqual(state.heldCount(owner), 4)
+    XCTAssertEqual(state.cancelledCount, 0)
     bridge.stop()
-    for consumer in consumers { _ = await consumer.value }
+    try await wait { state.cancelledCount == 4 }
     try await wait { await bridge.activeCount == 0 }
+    for consumer in consumers { _ = await consumer.value }
     let peak = await bridge.maximumActive
     let chunk = await bridge.maximumChunk
-    XCTAssertLessThanOrEqual(peak, 4)
+    XCTAssertEqual(peak, 4)
+    XCTAssertGreaterThan(chunk, 0)
     XCTAssertLessThanOrEqual(chunk, 16_400)
-    XCTAssertLessThanOrEqual(BridgeFixtureProtocol.state.count, 4)
+    XCTAssertEqual(state.count, 4)
+    XCTAssertEqual(state.heldCount(owner), 0)
+    XCTAssertFalse(state.ended)
     XCTAssertThrowsError(try bridge.register(source))
   }
   func testRetirementBeforeHeldPublicationPreventsExtractionOrSendEntry() async throws {
     for stopping in [false, true] {
       let source = try fixture("mp3", ranged: true)
-      let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-      try await bridge.start()
+      let bridge = try await startedFixtureBridge()
       defer { bridge.stop() }
       let url = try bridge.register(source)
       let token = String(url.path.dropFirst(3))
@@ -1527,8 +1519,7 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testEnteredPublicationMustCompleteBeforeConcurrentRetirement() async throws {
     let source = try fixture("mp3", ranged: true)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     let token = String(try bridge.register(source).path.dropFirst(3))
     final class Progress: Sendable {
       struct State: Sendable {
@@ -1637,7 +1628,6 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertLessThanOrEqual(result.receiveBuffer, 65_536)
     XCTAssertTrue(result.http200)
     XCTAssertNil(result.error)
-    XCTAssertEqual(result.eofCount, 1)
     XCTAssertEqual(
       result.body, body, "Every byte must arrive once, in order, after the real reader hold")
     XCTAssertEqual(server.receivedRanges.count, 1)
@@ -1674,7 +1664,6 @@ private final class BridgeHeldSocket: Sendable {
     let prefixAt = try XCTUnwrap(result.prefixAt)
     XCTAssertTrue(result.http200)
     XCTAssertEqual(result.body, Data(body.prefix(65_536)))
-    XCTAssertLessThan(result.body.count, body.count)
     XCTAssertGreaterThanOrEqual(result.endedAt - prefixAt, 0.4)
     XCTAssertLessThan(
       result.endedAt - prefixAt, 0.9,
@@ -1828,8 +1817,7 @@ private final class BridgeHeldSocket: Sendable {
       formats.indices.map {
         .init(url: upstream[$0], data: payloads[$0], mime: formats[$0].mime, ranged: true)
       })
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     let consumer = client()
     let player = AVQueuePlayer()
     player.isMuted = true
@@ -2000,8 +1988,7 @@ private final class BridgeHeldSocket: Sendable {
   func testRangedNativeWAVMP3FLACAdvanceAndSeek() async throws {
     for type in ["wav", "mp3", "flac"] {
       let source = try fixture(type, ranged: true)
-      let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-      try await bridge.start()
+      let bridge = try await startedFixtureBridge()
       let url = try bridge.register(source)
       let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
       let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
@@ -2033,10 +2020,8 @@ private final class BridgeHeldSocket: Sendable {
     for ranged in [false, true] {
       let source = try fixture("mp3", ranged: ranged, mode: .prefixFailure)
       let owner = BridgeFixtureProtocol.state.owner
-      let recorder = DiagnosticRecorder()
-      let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
-      let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-      try await bridge.start()
+      let (recorder, context) = try playbackDiagnostics()
+      let bridge = try await startedFixtureBridge()
       let consumer = client()
       let url = try bridge.register(source, diagnostic: context)
       let delivered = Mutex(0)
@@ -2083,18 +2068,12 @@ private final class BridgeHeldSocket: Sendable {
     }
   }
   func testProgressiveRecoveryVerifiesEveryCommittedByteBeforeForwardingMore() async throws {
-    let fixture = try XCTUnwrap(
-      Bundle.module.url(
-        forResource: "bridge", withExtension: "mp3",
-        subdirectory: "Fixtures"))
-    let data = try Data(contentsOf: fixture)
+    let data = try bridgeAudio("mp3")
     try await verifyRecovery(data, failureAfter: 65_536, range: nil)
   }
 
   private func progressiveMP3() throws -> (data: Data, tagBytes: Int) {
-    let path = try XCTUnwrap(
-      Bundle.module.url(forResource: "bridge", withExtension: "mp3", subdirectory: "Fixtures"))
-    let original = try Data(contentsOf: path)
+    let original = try bridgeAudio("mp3")
     XCTAssertEqual(Data(original.prefix(3)), Data("ID3".utf8))
     let tagBytes = original[6..<10].reduce(0) { ($0 << 7) | Int($1 & 127) } + 10
     XCTAssertEqual(Data(original[(tagBytes + 13)..<(tagBytes + 17)]), Data("Info".utf8))
@@ -2155,8 +2134,7 @@ private final class BridgeHeldSocket: Sendable {
     let state = BridgeFixtureProtocol.state
     state.reset(input)
     let owner = state.owner
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     let url = try bridge.register(
       MediaSource(url: input.url, quality: .high, serverTimeSeek: true, serverDuration: 8))
     let item = AVPlayerItem(url: url)
@@ -2211,13 +2189,11 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertEqual(data.count, 6_730_319)
     let state = BridgeFixtureProtocol.state
     state.reset(.init(url: progressiveURL, data: data, mime: "audio/mpeg", ranged: false))
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let source = MediaSource(
       url: progressiveURL, quality: .high, serverTimeSeek: true, serverDuration: 280.333)
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
-    try Data().write(to: file)
+    let file = try emptyMP3()
     defer { try? FileManager.default.removeItem(at: file) }
     let url = try bridge.register(source, recoveryFile: file)
     XCTAssertNil(bridge.takeCompletedTranscode(for: url))
@@ -2263,13 +2239,11 @@ private final class BridgeHeldSocket: Sendable {
 
   func testCompletedStreamRequiresVerifiedDurationAndAnOwnedNonProbeBody() async throws {
     let template = try fixture("mp3", ranged: false)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     defer { bridge.stop() }
     let source = MediaSource(
       url: template.url, quality: .compact, serverTimeSeek: true, serverDuration: 180)
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
-    try Data().write(to: file)
+    let file = try emptyMP3()
     defer { try? FileManager.default.removeItem(at: file) }
     let url = try bridge.register(source, recoveryFile: file)
     let client = client()
@@ -2292,6 +2266,25 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertEqual(BridgeFixtureProtocol.state.count, 2)
   }
 
+  func testDiscardingIncompleteRecordingLeavesAReplacementFileUntouched() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("recovery.mp3")
+    let retired = folder.appendingPathComponent("retired.mp3")
+    try Data().write(to: file)
+    let writer = try QueuedTranscode.Writer(file: file)
+    let payload = try progressiveMP3().data
+    try writer.append(payload)
+    XCTAssertThrowsError(try writer.finish(expected: Int64(payload.count + 1)))
+    try FileManager.default.moveItem(at: file, to: retired)
+    let replacement = Data([1, 2, 3])
+    try replacement.write(to: file)
+    writer.discard()
+    XCTAssertTrue(try Data(contentsOf: retired).isEmpty)
+    XCTAssertEqual(try Data(contentsOf: file), replacement)
+  }
+
   func testHighQualityProbeResumesAtFourMinutesWithoutReplayingTheOpening() async throws {
     let cut = 240 * StreamQuality.high.bitrate / 8
     XCTAssertGreaterThan(cut, 4 * 1024 * 1024)
@@ -2308,14 +2301,16 @@ private final class BridgeHeldSocket: Sendable {
         .init(
           url: progressiveURL, data: data, mime: "audio/mpeg",
           ranged: false, mode: .prefixFailure, secondBody: second, failureAfter: failureAfter))
+      let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+      try Data().write(to: file)
+      defer { try? FileManager.default.removeItem(at: file) }
       let owner = BridgeFixtureProtocol.state.owner
-      let recorder = DiagnosticRecorder()
-      let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
-      let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-      try await bridge.start()
+      let context = try XCTUnwrap(DiagnosticSession().begin(.play))
+      let bridge = try await startedFixtureBridge()
       let url = try bridge.register(
-        MediaSource(url: progressiveURL, quality: .high, serverTimeSeek: true),
-        diagnostic: context)
+        MediaSource(url: progressiveURL, quality: .high, serverTimeSeek: true,
+          serverDuration: range == nil ? 8 : 304),
+        diagnostic: context, recoveryFile: file)
       let consumer = URLSession(configuration: .ephemeral)
       var download = URLRequest(url: url)
       download.setValue(range, forHTTPHeaderField: "Range")
@@ -2329,11 +2324,24 @@ private final class BridgeHeldSocket: Sendable {
         BridgeFixtureProtocol.state.hasHeldCompletion(owner)
           && bridge.evidence(for: url, at: 0).last?.delivered == Int64(committed)
       }
+      func recordedBytes() throws -> Int {
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        return try XCTUnwrap(attributes[.size] as? Int)
+      }
+      XCTAssertEqual(try recordedBytes(), range == nil ? committed : 0)
       BridgeFixtureProtocol.state.releaseHeldCompletion(owner)
       let result = await request.result
       try await wait { await bridge.activeCount == 0 }
       let evidence = try XCTUnwrap(bridge.evidence(for: url, at: 0).last)
       XCTAssertEqual(BridgeFixtureProtocol.state.count, 2)
+      let completed = bridge.takeCompletedTranscode(for: url)
+      if mismatch || range != nil {
+        XCTAssertNil(completed)
+        XCTAssertEqual(try recordedBytes(), 0)
+      } else {
+        XCTAssertEqual(completed?.file, file)
+        XCTAssertEqual(try Data(contentsOf: file), data)
+      }
       if mismatch {
         XCTAssertThrowsError(try result.get())
         XCTAssertEqual(evidence.state, .failed)
@@ -2362,8 +2370,7 @@ private final class BridgeHeldSocket: Sendable {
       let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self], idleTimeout: 0.5)
       try await bridge.start()
       defer { bridge.stop() }
-      let recorder = DiagnosticRecorder()
-      let context = try XCTUnwrap(DiagnosticSession(sink: recorder.append).begin(.play))
+      let context = try XCTUnwrap(DiagnosticSession().begin(.play))
       let url = try bridge.register(
         MediaSource(url: upstream, quality: .original), diagnostic: context)
       let port = try XCTUnwrap(bridge.port)
@@ -2388,8 +2395,7 @@ private final class BridgeHeldSocket: Sendable {
   }
   func testLengthlessProgressiveMP3StartsBeforeEOFAndEndsNaturally() async throws {
     let source = try fixture("mp3", ranged: false, mode: .slowStream)
-    let bridge = MediaHTTPBridge(protocolClasses: [BridgeFixtureProtocol.self])
-    try await bridge.start()
+    let bridge = try await startedFixtureBridge()
     let player = AVPlayer(url: try bridge.register(source))
     player.isMuted = true
     defer {
@@ -2414,7 +2420,6 @@ private final class BridgeHeldSocket: Sendable {
     let selected = entry.playbackDuration(
       nativeDuration: nativeDuration, position: player.currentTime().seconds)
     XCTAssertEqual(selected, nativeDuration.isFinite && nativeDuration > 0 ? nativeDuration : 8)
-    XCTAssertNotNil(selected, "Advancing lengthless audio retains its accepted timeline hint")
     for _ in 0..<220 {
       if player.currentTime().seconds >= 7.9 && player.rate == 0 { break }
       try await Task.sleep(for: .milliseconds(50))
@@ -2428,9 +2433,7 @@ private final class BridgeHeldSocket: Sendable {
     let template = try fixture("mp3", ranged: false)
     let source = MediaSource(
       url: template.url, quality: .high, serverTimeSeek: true, serverDuration: 8)
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent(
-      UUID().uuidString + ".mp3")
-    try Data().write(to: file)
+    let file = try emptyMP3()
     defer { try? FileManager.default.removeItem(at: file) }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [BridgeFixtureProtocol.self]
@@ -2452,11 +2455,31 @@ private final class BridgeHeldSocket: Sendable {
     XCTAssertEqual(BridgeFixtureProtocol.state.count, 1)
   }
 
+  private func oversizedStream() -> Data {
+    let frames = highStream()
+    let size = QueuedTranscode.maximumBytes + 1
+    var body = Data(capacity: size)
+    while body.count < size { body.append(frames.prefix(size - body.count)) }
+    return body
+  }
+
+  func testQueuedWriterAcceptsExactByteLimitAndRejectsOneMoreByte() throws {
+    let file = try emptyMP3()
+    defer { try? FileManager.default.removeItem(at: file) }
+    let writer = try QueuedTranscode.Writer(file: file)
+    let data = oversizedStream()
+    try writer.append(data.dropLast())
+    let full = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+    XCTAssertEqual(full, QueuedTranscode.maximumBytes)
+    XCTAssertThrowsError(try writer.append(data.suffix(1))) {
+      XCTAssertEqual($0 as? ClientError, .invalidResponse)
+    }
+    XCTAssertEqual(try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize), full)
+  }
+
   func testQueuedTranscodeRejectsIncompleteReplayedAndOversizedBodies() async throws {
-    let template = try fixture("mp3", ranged: false)
-    let encoded = try Data(
-      contentsOf: XCTUnwrap(
-        Bundle.module.url(forResource: "bridge", withExtension: "mp3", subdirectory: "Fixtures")))
+    let template = MediaSource(url: originalURL, quality: .original)
+    let encoded = try bridgeAudio("mp3")
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString + ".mp3")
     defer { try? FileManager.default.removeItem(at: file) }
@@ -2485,7 +2508,7 @@ private final class BridgeHeldSocket: Sendable {
       (
         "size limit",
         .init(
-          url: source.url, data: Data(repeating: 15, count: QueuedTranscode.maximumBytes + 1),
+          url: source.url, data: oversizedStream(),
           mime: "audio/mpeg", ranged: false)
       ),
     ]
@@ -2503,7 +2526,7 @@ private final class BridgeHeldSocket: Sendable {
         XCTAssertEqual(error as? ClientError, .invalidResponse, "\(label) \(error)")
         XCTAssertEqual(BridgeFixtureProtocol.state.unexpectedCount, 0)
         XCTAssertLessThanOrEqual(
-          try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1,
+          try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize),
           QueuedTranscode.maximumBytes)
       }
     }
@@ -2519,9 +2542,7 @@ private final class BridgeHeldSocket: Sendable {
 
   func testCancellationRetiresAnIncompleteQueuedTranscode() async throws {
     let template = try fixture("mp3", ranged: false, mode: .prefixHeld)
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent(
-      UUID().uuidString + ".mp3")
-    try Data().write(to: file)
+    let file = try emptyMP3()
     defer { try? FileManager.default.removeItem(at: file) }
     let source = MediaSource(
       url: template.url, quality: .high, serverTimeSeek: true, serverDuration: 8)

@@ -48,6 +48,8 @@ struct DownloadInventory: Sendable {
   var audio: [DownloadKey: DownloadedFile] = [:]
   var jobs: [MusicDownloadJob] = []
   var books: [DownloadedBook] = []
+  var blockedMusic: Set<DownloadCollection.ID>?
+  var blockedBooks: Set<DownloadedBook.ID>?
 
   var isEmpty: Bool { collections.isEmpty && books.isEmpty }
 }
@@ -95,15 +97,77 @@ extension SongExport {
 }
 
 extension LibraryStorage {
-  func downloadInventory(account: String) throws -> DownloadInventory {
-    guard let folder = try downloadsDirectory(account),
-      FileManager.default.fileExists(atPath: folder.path)
-    else { return DownloadInventory() }
-    let files = try FileManager.default.contentsOfDirectory(
-      at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-      options: [.skipsHiddenFiles])
+  enum DownloadManifest: String {
+    case music = "revoked-music"
+    case books = "revoked-books"
+
+    static let byteLimit = 4_000_000
+  }
+
+  func revokedDownloads(_ manifest: DownloadManifest, account: String) throws -> Set<String> {
+    let file = try readingDirectory(account).appendingPathComponent(manifest.rawValue)
+    guard let data = try durableData(file, maximum: DownloadManifest.byteLimit) else { return [] }
+    return try JSONDecoder().decode(Set<String>.self, from: data)
+  }
+
+  func saveRevocations(_ names: Set<String>, for manifest: DownloadManifest, account: String) throws {
+    let directory = try readingDirectory(account)
+    let data = try JSONEncoder().encode(names)
+    guard data.count <= DownloadManifest.byteLimit else { throw DownloadError.storage }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try writeProtected(data, to: directory.appendingPathComponent(manifest.rawValue))
+  }
+
+  func recordRevocations(_ names: Set<String>, for manifest: DownloadManifest, account: String) throws
+    -> Set<String>
+  {
+    let all = try revokedDownloads(manifest, account: account).union(names)
+    try saveRevocations(all, for: manifest, account: account)
+    return all
+  }
+
+  func revokeDownloads(_ ids: Set<DownloadCollection.ID>, access: CatalogSnapshotAccess) throws {
+    let folder = try checkedDownloadDirectory(access)
+    let names = Set(ids.map(\.filename))
+    let recorded = try? recordRevocations(names, for: .music, account: access.account)
+    let files = try downloadFiles(in: folder)
     var inventory = DownloadInventory()
-    inventory.books = try bookInventory(files)
+    let remaining = try musicInventory(files, folder: folder, revoked: recorded ?? names, into: &inventory)
+    if let recorded, remaining != recorded {
+      try saveRevocations(remaining, for: .music, account: access.account)
+    }
+    guard remaining.isDisjoint(with: names) else { throw DownloadError.storage }
+  }
+
+  private func downloadFiles(in folder: URL) throws -> [URL] {
+    do {
+      return try FileManager.default.contentsOfDirectory(
+        at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+        options: [.skipsHiddenFiles])
+    } catch CocoaError.fileReadNoSuchFile { return [] }
+  }
+
+  func retryDownloadInventory(_ access: CatalogSnapshotAccess) throws -> DownloadInventory {
+    _ = try checkedDownloadDirectory(access)
+    return try downloadInventory(account: access.account)
+  }
+
+  func downloadInventory(account: String) throws -> DownloadInventory {
+    guard let folder = try downloadsDirectory(account) else { return DownloadInventory() }
+    let files = try downloadFiles(in: folder)
+    var inventory = DownloadInventory()
+    try bookInventory(files, account: account, into: &inventory)
+    let revoked = try? revokedDownloads(.music, account: account)
+    let remaining = try musicInventory(files, folder: folder, revoked: revoked, into: &inventory)
+    if let revoked, remaining != revoked {
+      try? saveRevocations(remaining, for: .music, account: account)
+    }
+    return inventory
+  }
+
+  private func musicInventory(
+    _ files: [URL], folder: URL, revoked: Set<String>?, into inventory: inout DownloadInventory
+  ) throws -> Set<String> {
     var keys: [String: DownloadKey] = [:]
     let decoder = JSONDecoder()
     for file in files where file.pathExtension == "json" {
@@ -119,13 +183,20 @@ extension LibraryStorage {
         keys[key.stem] = key
       }
     }
+    guard let revoked else {
+      inventory.blockedMusic = Set(inventory.collections.map(\.id))
+      inventory.collections.removeAll()
+      return []
+    }
+    var candidates = [DownloadKey: [DownloadedFile]]()
     for file in files {
-      let parts = file.lastPathComponent.split(separator: ".")
+      let parts = file.lastPathComponent.split(separator: ".", omittingEmptySubsequences: false)
       guard parts.count == 3, let key = keys[String(parts[0])],
         let bytes = Int64(parts[1]), (1...MediaDownload.maximumBytes).contains(bytes),
-        SongExport.supportsFormat(String(parts[2]))
+        String(bytes) == parts[1], SongExport.supportsFormat(String(parts[2]))
       else { continue }
       let audio = DownloadedFile(url: file, bytes: bytes)
+      if !revoked.isEmpty { candidates[key, default: []].append(audio) }
       if audio.available() { inventory.audio[key] = audio }
     }
     inventory.collections.sort { $0.saved > $1.saved }
@@ -139,7 +210,34 @@ extension LibraryStorage {
       inventory.jobs.append(job)
     }
     inventory.jobs.sort { $0.started < $1.started }
-    return inventory
+    guard !revoked.isEmpty else { return [] }
+    return try cleanRevokedMusic(revoked, from: &inventory, files: files, folder: folder, candidates: candidates)
+  }
+
+  private func cleanRevokedMusic(
+    _ revoked: Set<String>, from inventory: inout DownloadInventory, files: [URL], folder: URL,
+    candidates: [DownloadKey: [DownloadedFile]]
+  ) throws -> Set<String> {
+    let discarded = inventory.collections.filter { revoked.contains($0.id.filename) }
+    inventory.collections.removeAll { revoked.contains($0.id.filename) }
+    let kept = Set(inventory.collections.flatMap { $0.tracks.map($0.key) })
+    let covers = Set(inventory.collections.lazy.flatMap(\.tracks).compactMap(\.downloadCoverKey))
+    let jobs = Dictionary(grouping: inventory.jobs, by: \.group)
+    inventory.jobs.removeAll { revoked.contains($0.group.filename) }
+    var remaining = revoked.intersection(files.map(\.lastPathComponent))
+    for group in discarded {
+      try Task.checkCancellation()
+      let keys = Set(group.tracks.map(group.key)).subtracting(kept)
+      for key in keys { inventory.audio[key] = nil }
+      let audio = keys.flatMap { candidates[$0] ?? [] }
+      let images = Set(group.tracks.compactMap(\.downloadCoverKey)).subtracting(covers)
+      do {
+        for job in jobs[group.id] ?? [] { try removeIfPresent(job.directory(in: folder)) }
+        try removeDownload(group.id, discarding: audio, coverKeys: images, folder: folder)
+        remaining.remove(group.id.filename)
+      } catch {}
+    }
+    return remaining
   }
 
   func enqueueDownload(_ job: MusicDownloadJob, access: CatalogSnapshotAccess) throws {
@@ -147,12 +245,7 @@ extension LibraryStorage {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     let data = try JSONEncoder().encode(job)
     let marker = directory.appendingPathComponent("intent")
-    #if os(iOS)
-      try data.write(
-        to: marker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    #else
-      try data.write(to: marker, options: .atomic)
-    #endif
+    try writeProtected(data, to: marker)
   }
 
   func finishDownload(_ job: MusicDownloadJob, access: CatalogSnapshotAccess) throws {
@@ -170,17 +263,17 @@ extension LibraryStorage {
     let data = try JSONEncoder().encode(collection)
     guard data.count <= Self.maxDownloadMetadata else { throw DownloadError.storage }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    if try revokedDownloads(.music, account: access.account).contains(collection.id.filename) {
+      try revokeDownloads([collection.id], access: access)
+      guard try !revokedDownloads(.music, account: access.account).contains(collection.id.filename)
+      else { throw DownloadError.storage }
+    }
     var attributes = URLResourceValues()
     attributes.isExcludedFromBackup = true
     try folder.setResourceValues(attributes)
     try Task.checkCancellation()
     let destination = folder.appendingPathComponent(collection.id.filename)
-    #if os(iOS)
-      try data.write(
-        to: destination, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    #else
-      try data.write(to: destination, options: .atomic)
-    #endif
+    try writeProtected(data, to: destination)
   }
 
   func installDownload(_ song: SongExport, key: DownloadKey, access: CatalogSnapshotAccess) throws
@@ -222,23 +315,36 @@ extension LibraryStorage {
     covers: [MusicItem], access: CatalogSnapshotAccess
   ) throws {
     let folder = try checkedDownloadDirectory(access)
-    let files = FileManager.default
-    let metadata = folder.appendingPathComponent(id.filename)
-    if files.fileExists(atPath: metadata.path) { try files.removeItem(at: metadata) }
+    try removeDownload(id, discarding: audio, coverKeys: Set(covers.compactMap(\.downloadCoverKey)), folder: folder)
+  }
+
+  private func removeIfPresent(_ url: URL) throws {
+    do { try FileManager.default.removeItem(at: url) } catch CocoaError.fileNoSuchFile {}
+  }
+
+  private func removeDownload(
+    _ id: DownloadCollection.ID, discarding audio: [DownloadedFile], coverKeys: Set<String>, folder: URL
+  ) throws {
     for file in audio
     where file.url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
-      try? files.removeItem(at: file.url)
+      do {
+        guard try file.url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        else { throw DownloadError.storage }
+        try removeIfPresent(file.url)
+      } catch CocoaError.fileReadNoSuchFile {}
     }
-    for track in covers {
-      if let url = try? downloadCoverURL(track, access: access) { try? files.removeItem(at: url) }
-    }
+    for key in coverKeys { try removeIfPresent(folder.appendingPathComponent(key + ".cover")) }
+    try removeIfPresent(folder.appendingPathComponent(id.filename))
   }
+}
+
+extension MusicItem {
+  var downloadCoverKey: String? { imageID.map { storageKey([$0, imageTag ?? ""]) } }
 }
 
 extension LibraryStorage {
   private func downloadCoverURL(_ track: MusicItem, access: CatalogSnapshotAccess) throws -> URL? {
-    guard let image = track.imageID else { return nil }
-    let key = storageKey([image, track.imageTag ?? ""])
+    guard let key = track.downloadCoverKey else { return nil }
     return try checkedDownloadDirectory(access).appendingPathComponent(key + ".cover")
   }
 

@@ -350,24 +350,26 @@ extension PlaylistEditingTests {
   func testCreateAndAppendSendRepeatedIDsInExactOrder() async throws {
     let wire = PlaylistWire()
     let api = try network(wire)
-    let song = MusicItem(
-      id: "one", title: "Song", artist: "Artist", album: "", duration: 18, number: 1, kind: "Audio",
-      imageID: nil, imageTag: nil)
+    let songs = ["two", "one", "one"].map {
+      MusicItem(
+        id: $0, title: "Song", artist: "Artist", album: "", duration: 18, number: 1, kind: "Audio",
+        imageID: nil, imageTag: nil)
+    }
     let created = try await api.changePlaylist(
-      library: "music", state: nil, change: .create("Private", [song, song]), isCurrent: { true })
+      library: "music", state: nil, change: .create("Private", songs), isCurrent: { true })
     XCTAssertEqual(created.id, "new")
     XCTAssertNil(created.notice)
     let state = try await api.playlistEditor(
       library: "music", playlist: .init(id: "mix", title: "Mix"), isCurrent: { true })
     let appended = try await api.changePlaylist(
-      library: "music", state: state, change: .append([song, song]), isCurrent: { true })
+      library: "music", state: state, change: .append(songs), isCurrent: { true })
     XCTAssertNil(appended.notice)
     let entries = await wire.entries
-    XCTAssertEqual(entries, ["one", "two", "one", "one", "one"])
+    XCTAssertEqual(entries, ["one", "two", "one", "two", "one", "one"])
     let writes = await wire.writes
     let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: writes[0].2) as? [String: Any])
     XCTAssertEqual(body["IsPublic"] as? Bool, false)
-    XCTAssertEqual(body["Ids"] as? [String], ["one", "one"])
+    XCTAssertEqual(body["Ids"] as? [String], ["two", "one", "one"])
   }
   func testCreatingWithRepeatsDoesNotSilentlyDropSongs() {
     let requested = ["a", "b", "a"]

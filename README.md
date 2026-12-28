@@ -46,13 +46,13 @@ Movies and home videos use the original stream when possible and Jellyfin’s H.
 
 On Books Home, swipe through **Continue reading** to find an unfinished book. Tap its cover for details or **Resume** to go straight to your page. Tap **Continue reading** to see the full list in Library. Audiobooks have their own row and play button.
 
-Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Turning or jumping to the last page of a PDF or EPUB marks it finished. Tap the filled checkmark to undo and keep your place. Reopening at the same page respects that choice. For a single-page document, use **Mark finished**. You can also mark a book or audiobook finished from its menu.
+Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Reaching the last page saves your place, even at 100%. Tap **Mark finished** there or use a book or audiobook’s menu. **Undo finished** keeps your saved place.
 
 Open **Finished** from Home or Library. Timeline groups titles by year, with **Date Unknown** at the end. Switch to Grid for a cover view. Both show one entry per item, newest first, and Jukebox remembers your view on this device.
 
 Finished uses your Jellyfin account’s played status. When you first open a Books library online after upgrading, Jukebox also sends any older finishes saved only on this device to that account. They become visible to other clients. Jukebox keeps Jellyfin’s existing activity dates for those titles. Titles without a date appear under **Date Unknown**.
 
-Timeline dates can change. Finishing a document records the completion time as its Jellyfin activity date. Revisiting the last page of a finished book keeps the existing date. Undo clears the played flag and leaves that date in place. Audiobooks keep their last playback date. Listening again or using another client can change the date, and Jellyfin can automatically mark an audiobook played near the end.
+Timeline dates can change. Marking a document finished records the time you tapped **Mark finished** as its Jellyfin activity date. Undo clears the played flag and leaves that date in place. Audiobooks keep their last playback date. Listening again or using another client can change the date, and Jellyfin can automatically mark an audiobook played near the end.
 
 Pull down to refresh after a change on another device. Changes made in offline Downloads sync when you next open the same Books library online. An offline change can replace a change made on another device in the meantime. **Want to read**, bookmarks and page positions stay private to this account on this device.
 
@@ -183,13 +183,15 @@ Ready runner-only edits compile both targets. A ready PR confined to [one mapped
 
 On a shared Mac, `tools.core` and `tools.ui_test` take turns automatically across worktrees for the same user. Run `python3 -B -m tools.native_slot status` to check availability or `python3 -B -m tools.native_slot xcodebuild …` for a foreground build. Add `--no-wait` before `xcodebuild` to return immediately with status 75 if busy. The system releases the lock on process exit. Independent Xcode, Swift and Simulator launches are outside the lock. Coordinate those separately and shut down only your own idle simulators.
 
+To inspect one named screenshot from a local fixture, run `python3 -B -m tools.ui_capture book-home-loading`. On a shared Mac, add `--simulator UUID` for your own device. The command takes the shared native slot, uses one build worker by default and verifies the single simulator case that calls `capture` with that literal name, then prints the PNG path under `.build/captures`. Add `--result path/to/Checks.xcresult` to extract the same capture from a saved run without launching a simulator. A saved image reflects that run only. Shared helpers, dynamic names and ambiguous captures need the regular test runner. Hosted builds disable fixture captures.
+
 For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
 
 To share a hosted build and simulator, enter several names separated by spaces in the Native UI **check** field, for example `testAudiobookPauseSkipAndResume testAudiobookChapterTimer`. The workflow validates every name before requesting a Mac and runs overlapping tests once. A batch of multiple selections must fit within the case count of the largest CI group. The weekly Settings, Listening and Library checks also share one Mac.
 
 If GitHub could not assign a hosted Mac, run `python3 -B -m tools.ci_retry RUN_ID` with the number after `/actions/runs/` in the run URL. This uses the signed-in GitHub CLI and previews the affected jobs. Add `--wait 120 --retry` to wait up to two hours and request one retry on a current, ready Core or Native UI PR. Every unsuccessful job must have zero steps and GitHub’s runner shortage annotation. A test failure, manual cancellation or new commit stops the retry. Check the resulting run before merging.
 
-To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test alternates empty and 40-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
+To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test cycles through empty, 40-entry and 7,790-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
 
 To repeat the Jellyfin 12.4 compatibility check on a Mac, unpack the stock server and Jellyfin FFmpeg and pass their executable paths to the test. [Jellyfin 12.4 release](https://github.com/jellyfin/jellyfin/releases/tag/v12.4)
 

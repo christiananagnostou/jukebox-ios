@@ -93,7 +93,6 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
     private func applyLayout() {
       let size = view.bounds.size
       guard !resizing, size.width > 0, size.height > 0 else { return }
-      let firstLayout = rendered == nil
       let differentCatalog = rendered !== input.timeline
       let changed = differentCatalog || viewport != size
       if changed {
@@ -114,7 +113,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
         resizing = false
         remember()
       }
-      updateCollage(animated: !firstLayout && !changed && view.window != nil)
+      updateCollage(animated: !changed && view.window != nil)
       if let command = input.command, command.id != lastCommand {
         lastCommand = command.id
         switch command.action {

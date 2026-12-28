@@ -27,7 +27,8 @@ def candidates(run):
         if job["conclusion"] == "success":
             continue
         name = job["name"]
-        if (job["conclusion"] != "cancelled" or job["steps"] != [] or job["runner_id"]
+        if (run["conclusion"] == "success" or job["conclusion"] != "cancelled"
+                or job["steps"] != [] or job["runner_id"]
                 or not (name == "core" or name.startswith("simulator ("))):
             raise ValueError(f"Review {name} ({job['conclusion']}) before retrying")
         notes = github(f"check-runs/{job['id']}/annotations")
@@ -35,7 +36,14 @@ def candidates(run):
         if failures != [UNASSIGNED]:
             raise ValueError(f"No clear hosted runner shortage for {name}")
         eligible.append(name)
-    if not eligible:
+    if run["conclusion"] == "success":
+        names = {job["name"] for job in page["jobs"]}
+        if run["path"] == ".github/workflows/core-tests.yml":
+            if "core" not in names:
+                raise ValueError("Missing Core job")
+        elif "plan" not in names or not any(name.startswith("simulator (") for name in names):
+            raise ValueError("Missing simulator plan or native job")
+    elif not eligible:
         raise ValueError("No unassigned jobs")
     return eligible
 
@@ -57,15 +65,15 @@ def recover(run_id, wait_minutes, retry):
         run = github(path)
         if run["run_attempt"] != attempt:
             raise ValueError("Another attempt has already started")
-    if run["conclusion"] == "success":
-        print("Run passed")
-        return
     names = candidates(run)
     number = run["pull_requests"][0]["number"]
     pr = github(f"pulls/{number}")
     if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
             or pr["head"]["sha"] != run["head_sha"]):
         raise ValueError("The run no longer matches an open, ready PR to main")
+    if run["conclusion"] == "success":
+        print(f"Run {run_id} passed for #{number} at {run['head_sha']}")
+        return
     print(f"#{number} attempt {attempt} never got a runner for " + ", ".join(names), flush=True)
     if not retry:
         print("Preview only. Pass --retry to request one retry of those jobs.")

@@ -1,100 +1,5 @@
 import Foundation
 import Observation
-import Synchronization
-
-@MainActor final class MediaRead {
-  private final class Request: Sendable {
-    let work: Task<Void, Never>
-    private let readers = Mutex(1)
-
-    init(_ load: @MainActor @escaping () async -> Void) {
-      work = Task { @MainActor in
-        if !Task.isCancelled { await load() }
-      }
-    }
-
-    func join() -> Bool {
-      readers.withLock { count in
-        guard count > 0 else { return false }
-        count += 1
-        return true
-      }
-    }
-
-    @MainActor func wait() async {
-      await withTaskCancellationHandler {
-        await work.value
-      } onCancel: {
-        let last = self.readers.withLock { count in
-          count -= 1
-          return count == 0
-        }
-        if last { self.work.cancel() }
-      }
-    }
-  }
-
-  private var pending: Request?
-  var isPending: Bool { pending != nil }
-
-  func cancel() {
-    pending?.work.cancel()
-    pending = nil
-  }
-
-  func run(replacing: Bool = false, _ load: @MainActor @escaping () async -> Void) async {
-    guard !Task.isCancelled else { return }
-    let request: Request
-    if !replacing, let pending, pending.join() {
-      request = pending
-    } else {
-      cancel()
-      request = Request(load)
-      pending = request
-    }
-    await request.wait()
-    if pending === request { pending = nil }
-  }
-}
-
-struct MediaPlace: Sendable, Equatable, Identifiable {
-  let id: String
-  let position: Double
-  var savedAt: Date?
-  var pageCount: Int?
-
-  var bookProgress: BookProgress? {
-    guard let index = Int(exactly: position), index > 0, index < Int.max else { return nil }
-    let page = index + 1
-    return BookProgress(page: page, pageCount: pageCount.flatMap { $0 >= page ? $0 : nil })
-  }
-
-  func prefersServer(_ item: LibraryMedia) -> Bool {
-    guard item.kind != .book, item.id == id, let lastPlayed = item.lastPlayed,
-      let savedAt, lastPlayed > savedAt, item.resume > 0 || (item.kind != .audioBook && item.played)
-    else { return false }
-    return true
-  }
-}
-
-struct BookProgress: Equatable, Sendable {
-  let page: Int
-  let pageCount: Int?
-
-  var fraction: Double? { pageCount.map { Double(page) / Double($0) } }
-
-  var pageLabel: String {
-    guard let pageCount else { return "Page \(page)" }
-    return "Page \(page) of \(pageCount)"
-  }
-
-  var accessibilityValue: String {
-    guard let fraction else { return pageLabel }
-    if fraction < 0.01 { return "\(pageLabel) - less than 1%" }
-    let percent = page == pageCount ? 100 : min(Int((fraction * 100).rounded()), 99)
-    return "\(pageLabel) - \(percent)%"
-  }
-}
 
 enum MediaLayout: String, CaseIterable, Sendable {
   case grid = "Grid"
@@ -108,23 +13,20 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   var id: Self { self }
 
-  func request(in library: MediaLibrary, places: [MediaPlace], lists: BookLists = .init()) -> MediaQuery? {
+  func request(in library: MediaLibrary, places: some Collection<MediaPlace>, lists: BookLists = .init()) -> MediaQuery? {
     var query = MediaQuery(library: library, sort: .newest, limit: FavoriteShelf.limit)
     switch self {
     case .local:
-      var pending = places.filter { $0.position > 0 }
-      if library.section == .books {
-        let finished = Set(lists.finished)
-        pending.removeAll { finished.contains($0.id) }
-        pending = pending.filter { $0.bookProgress?.fraction != 1 } + pending.filter { $0.bookProgress?.fraction == 1 }
-      }
-      guard !pending.isEmpty else { return nil }
-      if library.section == .books, pending.count > query.limit {
+      let ids = library.section == .books
+        ? MediaPositions.readingOrder(places, excluding: Set(lists.finished))
+        : places.lazy.filter { $0.position > 0 }.prefix(query.limit).map(\.id)
+      guard !ids.isEmpty else { return nil }
+      if ids.count > query.limit {
         query.bookTab = .reading
         query.sort = .recent
-        query.selection = pending.map(\.id)
+        query.selection = ids
       } else {
-        query.ids = pending.prefix(query.limit).map(\.id)
+        query.ids = ids
       }
     case .wanted, .finished:
       guard library.section == .books else { return nil }
@@ -174,8 +76,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   private let directoryRequest = MediaRead()
   private let readingRequest = MediaRead()
   private let finishedRequest = MediaRead()
-  private var loadedFinished = false
-  private(set) var finishedFailed = false
+  private enum FinishedSync { case stale, current, failed }
+  private var finishedSync = FinishedSync.stale
+  var finishedFailed: Bool { finishedSync == .failed }
   private var timelinePreference: Bool?
   var finishedTimeline: Bool {
     get { timelinePreference ?? true }
@@ -186,7 +89,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       }
     }
   }
-  private var serverReading: [String]?
+  private var serverReading: [ServerProgress]?
+  var progressRequests: [MediaShelf: (request: BookRequest, kind: LibraryMedia.Kind?)] = [:]
   private(set) var readingFailed = false
   var offlineBooks: Bool { service is OfflineBooksCatalog }
   let library: MediaBrowser
@@ -208,7 +112,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   @ObservationIgnored private let groups = NSHashTable<MediaBrowser>.weakObjects()
   private(set) var index: MediaIndex?
   private(set) var indexFailed = false
-  private(set) var places: [MediaPlace] = []
+  private var positions = MediaPositions()
+  var places: ReversedCollection<[MediaPlace]> { positions.latestFirst }
   private(set) var edits: Set<String> = []
   private var changes: [MediaMark: [String: Bool]] = [:]
   var notice: String?
@@ -224,7 +129,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   private let indexRequest = MediaRead()
   @ObservationIgnored private var placeRequest: UUID?
   @ObservationIgnored private var listRequest: UUID?
-  @ObservationIgnored var pendingBookSave: Task<Void, Never>?
+  @ObservationIgnored var pendingPositionSave: Task<Void, Never>?
   @ObservationIgnored var onArtworkRevoked: ((Set<String>) -> Void)?
 
   init(
@@ -276,17 +181,14 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     do {
       let available = try await service.mediaLibraries(for: section)
       guard !Task.isCancelled else { return }
+      let roots = available.filter { $0.section == section }
       let previous = selected
       let previousRoots = libraries
-      replaceLibraries(available.filter { $0.section == section })
-      if section == .books, !offlineBooks { bookDownloads?.retainLibraries(Set(libraries.map(\.id))) }
-      guard let next = libraries.first(where: { $0.id == previous?.id }) ?? libraries.first else {
-        reset()
-        phase = .empty
-        return
-      }
-      if previous != next {
-        select(next)
+      replaceLibraries(roots)
+      let next = libraries.first(where: { $0.id == previous?.id }) ?? libraries.first
+      if next == nil || previous != next {
+        reset(to: next)
+        phase = next == nil ? .empty : .ready
       } else {
         if !changes.isEmpty {
           for feed in feeds + groups.allObjects { feed.preserveMarks(changes) }
@@ -295,7 +197,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         invalidateBooks()
         invalidateFolders(clear: previousRoots != libraries)
         for group in groups.allObjects {
-          if let root = group.query?.library, !libraries.contains(root) || previousRoots != libraries {
+          if let query = group.query,
+            !libraries.contains(query.library) || (!query.sources.isEmpty && query.sources != libraries) {
             group.connect(nil)
           } else {
             group.markForRefresh()
@@ -303,6 +206,15 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         }
         invalidateIndex()
         for feed in feeds { feed.markForRefresh() }
+      }
+      if section == .books, !offlineBooks, let bookDownloads {
+        let owner = scope
+        do { try await bookDownloads.retainLibraries(Set(roots.map(\.id))) }
+        catch is CancellationError { return }
+        catch {
+          guard scope == owner, !Task.isCancelled else { return }
+          notice = "Couldn’t remove all offline books. Refresh to try again."
+        }
       }
     } catch {
       guard !Task.isCancelled else { return }
@@ -318,18 +230,18 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func select(_ target: MediaLibrary) {
     guard libraries.contains(target), target != selected else { return }
+    discovery.cancel()
     reset(to: target)
     phase = .ready
   }
 
   private func reset(to target: MediaLibrary? = nil) {
-    discovery.cancel()
     scope = UUID()
     invalidateIndex()
     placeRequest = nil
     listRequest = nil
     selected = target
-    places = []
+    positions = MediaPositions()
     bookLists = BookLists()
     savingBook = false
     invalidateBooks()
@@ -369,6 +281,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   private func revoke() {
+    discovery.cancel()
     replaceLibraries([])
     reset()
     phase = .failed("This library is unavailable. Check your account and try again.")
@@ -511,7 +424,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       guard access?.account == owner.account, access?.lease == owner.lease, access?.storage === owner.storage
       else { return }
     }
-    await pendingBookSave?.value
+    await pendingPositionSave?.value
     guard !Task.isCancelled, let selected else { return }
     let ticket = UUID()
     placeRequest = ticket
@@ -526,20 +439,34 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         let lists = try? await access.storage.bookLists(in: selected.id, access: access),
         !Task.isCancelled, ticket == listRequest, !savingBook, lists != bookLists {
         bookLists = lists
-        loadedFinished = false
+        finishedSync = .stale
       }
-      if !Task.isCancelled, ticket == placeRequest, let values, places != values { places = values }
+      if !Task.isCancelled, ticket == placeRequest, let values, !places.elementsEqual(values) {
+        positions = MediaPositions(values)
+      }
     }
     if sync, ticket == listRequest { await loadFinished() }
   }
 
-  func setLocalPosition(_ position: Double, for item: LibraryMedia, pageCount: Int? = nil) {
+  func clearBookProgress(_ item: LibraryMedia) async {
+    await pendingPositionSave?.value
     guard item.libraryID == selected?.id else { return }
+    do {
+      if let access {
+        try await access.storage.saveMediaPosition(0, item: item.id, library: item.libraryID,
+          pageCount: localPlace(for: item)?.pageCount, audiobook: item.kind == .audioBook, access: access)
+      }
+      setLocalPosition(0, for: item)
+    } catch {
+      if item.libraryID == selected?.id { notice = "Couldn’t clear progress on this device." }
+    }
+  }
+
+  func setLocalPosition(_ position: Double, for item: LibraryMedia, pageCount: Int? = nil) {
+    guard let selected, item.libraryID == selected.id, position.isFinite, position >= 0 else { return }
     placeRequest = nil
-    places.removeAll { $0.id == item.id }
-    places.insert(MediaPlace(id: item.id, position: position, savedAt: .now, pageCount: pageCount), at: 0)
+    positions.record(MediaPlace(id: item.id, position: position, savedAt: .now, pageCount: pageCount))
     if item.isBook {
-      serverReading?.removeAll { $0 == item.id }
       if position > 0, bookLists.contains(item.id, in: .wanted) {
         let owner = scope
         Task { [weak self] in
@@ -551,9 +478,14 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   func localPlace(for item: LibraryMedia) -> MediaPlace? {
-    guard let place = places.first(where: { $0.id == item.id }), !place.prefersServer(item)
+    guard let selected, item.libraryID == selected.id, let place = positions[item.id], !place.prefersServer(item)
     else { return nil }
     return place
+  }
+
+  func showsProgress(_ item: LibraryMedia, on shelf: MediaShelf) -> Bool {
+    if shelf == .local { return localPlace(for: item) != nil }
+    return localPlace(for: item) == nil && (section != .books || !bookLists.finished.contains(item.id))
   }
 
   func shelfItems(_ shelf: MediaShelf) -> [LibraryMedia] {
@@ -567,11 +499,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       let indexed = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
       items = query.ids.compactMap { indexed[$0] }
     }
-    if shelf == .local {
-      items.removeAll { localPlace(for: $0) == nil }
-    } else if shelf == .resume {
-      items.removeAll { localPlace(for: $0) != nil }
-      if section == .books { items.removeAll { bookLists.finished.contains($0.id) } }
+    if shelf == .local || shelf == .resume {
+      items.removeAll { !showsProgress($0, on: shelf) }
     }
     return items
   }
@@ -624,12 +553,12 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
 extension MediaSpace {
   private func invalidateBooks() {
+    progressRequests.removeAll()
     readingFiles.invalidate()
     directoryRequest.cancel()
     readingRequest.cancel()
     finishedRequest.cancel()
-    loadedFinished = false
-    finishedFailed = false
+    finishedSync = .stale
     bookDirectory = nil
     directoryFailed = false
     serverReading = nil
@@ -733,11 +662,11 @@ extension MediaSpace {
   }
 
   func loadFinished() async {
-    guard section == .books, !offlineBooks, !loadedFinished, !savingBook, let selected else { return }
+    guard section == .books, !offlineBooks, finishedSync != .current, !savingBook, let selected else { return }
     await finishedRequest.run { [self] in
       do {
         let attempted = try await sendPendingMarks(in: selected)
-        let query = MediaQuery(library: selected, sort: .recent, playback: .played, creditsOnly: true)
+        let query = MediaQuery(library: selected, sort: .recent, playback: .played, projection: .progress)
         var offset = 0
         var marks: [String: BookLists.Mark] = [:]
         while true {
@@ -754,12 +683,11 @@ extension MediaSpace {
         }
         try Task.checkCancellation()
         try await updateLists(in: selected) { [marks] in $0.reconcile(marks, attempted: attempted) }
-        finishedFailed = bookLists.shared?.values.contains { $0.pending != nil } == true
-        loadedFinished = !finishedFailed
+        finishedSync = bookLists.shared?.values.contains { $0.pending != nil } == true ? .failed : .current
       } catch {
         guard !Task.isCancelled else { return }
         if denied(error) { revoke() }
-        else { finishedFailed = true }
+        else { finishedSync = .failed }
       }
     }
   }
@@ -783,15 +711,22 @@ extension MediaSpace {
     await readingRequest.run { [self] in
       readingFailed = false
       do {
-        let request = MediaQuery(library: selected, sort: .recent, kind: .audioBook, playback: .resume)
-        var result: [String] = []
+        let request = MediaQuery(library: selected, sort: .recent, kind: .audioBook, playback: .resume,
+          projection: .progress)
+        var result: [ServerProgress] = []
+        var seen = Set<String>()
         var offset = 0
         while true {
           try Task.checkCancellation()
           let page = try await service.mediaPage(request, offset: offset)
-          result += page.items.filter { localPlace(for: $0) == nil }.map(\.id)
+          try Task.checkCancellation()
+          let before = seen.count
+          for item in page.items {
+            guard item.libraryID == selected.id, item.kind == .audioBook else { throw ClientError.invalidResponse }
+            if seen.insert(item.id).inserted { result.append(ServerProgress(item)) }
+          }
           guard let next = page.next else { break }
-          guard next > offset, !page.items.isEmpty else { throw ClientError.invalidResponse }
+          guard next > offset, seen.count > before else { throw ClientError.invalidResponse }
           offset = next
         }
         if !Task.isCancelled { serverReading = result }
@@ -805,33 +740,22 @@ extension MediaSpace {
   private func selectBooks(_ query: inout MediaQuery) {
     switch query.bookTab {
     case .reading:
-      var excluded = Set(bookLists.finished)
-      let local = places.filter { $0.position > 0 }.map(\.id)
-      let remote = serverReading ?? shelves[.resume]?.items.map(\.id) ?? []
-      query.selection = (local + remote).filter { excluded.insert($0).inserted }
+      let remote = serverReading ?? shelfItems(.resume).map(ServerProgress.init)
+      query.selection = positions.readingIDs(including: remote, excluding: bookLists.finished)
     case .wanted: query.selection = bookLists.wanted
     case .finished: query.selection = bookLists.finished
     case .all, .audio, .years, .genres: break
     }
     if let format = query.bookFormat {
       let matches = bookDirectory?.formats[format] ?? []
-      if let selection = query.selection {
-        let included = Set(matches)
-        query.selection = selection.filter(included.contains)
-      } else {
-        query.selection = matches
-      }
+      query.selection = query.selection?.filter(Set(matches).contains) ?? matches
     }
     if let credit = query.credit {
       let matches = bookDirectory?.ids(for: credit) ?? []
       if let selection = query.selection, query.bookTab == .finished {
-        let included = Set(matches)
-        query.selection = selection.filter(included.contains)
-      } else if let selection = query.selection {
-        let included = Set(selection)
-        query.selection = matches.filter(included.contains)
+        query.selection = selection.filter(Set(matches).contains)
       } else {
-        query.selection = matches
+        query.selection = query.selection.map { matches.filter(Set($0).contains) } ?? matches
       }
     }
   }

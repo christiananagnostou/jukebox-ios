@@ -38,17 +38,23 @@ extension JukeboxUITests {
   }
 
   @MainActor func testAlbumPlayerQueue() throws {
-    let app = launchPlaybackFixture(slow: true)
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--hold-album")
+    defer { app.terminate() }
     let open = app.buttons["Open The quiet hours"]
     XCTAssertTrue(open.waitForExistence(timeout: 8))
     capture("library", app: app)
     open.tap()
     let playAlbum = app.buttons["Play album"]
     XCTAssertTrue(playAlbum.waitForExistence(timeout: 5))
+    let first = app.buttons["Play First light"]
+    XCTAssertFalse(first.exists)
+    XCTAssertFalse(playAlbum.isEnabled)
     let before = playAlbum.frame
     capture("album-loading", app: app)
-    let first = app.buttons["Play First light"]
+    releaseListing(playAlbum)
     XCTAssertTrue(first.waitForExistence(timeout: 5))
+    XCTAssertTrue(playAlbum.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     let delta = playAlbum.frame.minY - before.minY
     print("Loading geometry delta: \(delta) pt")
     XCTAssertEqual(delta, 0, accuracy: 0)
@@ -231,15 +237,16 @@ extension JukeboxUITests {
     let slow = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Slow current")).firstMatch
     XCTAssertTrue(first.waitForNonExistence(timeout: 3))
     XCTAssertTrue(slow.waitForExistence(timeout: 3))
+    let summary = list.descendants(matching: .any)["queue-summary"].firstMatch
+    XCTAssertTrue(summary.wait(for: \.label, toEqual: "1 match", timeout: 3))
     capture("queue-search", app: app)
     XCTAssertTrue(slow.isEnabled)
-    XCTAssertTrue(slow.isHittable)
     func row(_ title: String, state: String) -> XCUIElement {
       list.buttons.matching(
         NSPredicate(format: "label CONTAINS %@ AND value == %@", title, state)
       ).firstMatch
     }
-    slow.tap()
+    tapControl(slow, "The one matching queue row must become tappable", timeout: 5)
     let playing = row("Slow current", state: "Playing")
     XCTAssertTrue(playing.waitForExistence(timeout: 5), "The selected queue result must start playing")
     let pause = app.buttons["player-toggle"]
@@ -255,17 +262,17 @@ extension JukeboxUITests {
     let jump = app.buttons["queue-current"]
     XCTAssertTrue(jump.waitForExistence(timeout: 3))
     capture("queue-after-search", app: app)
-    list.swipeUp()
+    list.swipeUp(velocity: .slow)
+    XCTAssertTrue(waitForToolbarButton(jump, in: app, timeout: 4))
     jump.tap()
-    XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4),
+      "Queue did not return to the paused result")
     XCTAssertTrue(queued.waitForExistence(timeout: 4))
   }
 
   @MainActor func testLyricsFollowAndBrowseIndependently() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
-    let album = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(album.waitForExistence(timeout: 10))
-    album.tap()
+    openQuietHours(app, timeout: 10)
     XCTAssertTrue(app.buttons["album-play"].waitForExistence(timeout: 5))
     app.buttons["album-play"].tap()
     let toggle = app.buttons["mini-toggle"]
@@ -305,13 +312,25 @@ extension JukeboxUITests {
     XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
   }
 
+  @MainActor func testOpenTrackInformationUpdatesWhenSongMetadataArrives() {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--hold-song")
+    defer { app.terminate() }
+    loadPausedFixtureAlbum(app)
+    tapControl(app.buttons["Open now playing"])
+    tapControl(app.buttons["player-more"])
+    tapControl(app.buttons["Track information"])
+    let loading = app.descendants(matching: .any)["player-information-loading"].firstMatch
+    XCTAssertTrue(loading.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["FLAC"].exists)
+    releaseListing(app.staticTexts["Original file"])
+    XCTAssertTrue(app.staticTexts["FLAC"].waitForExistence(timeout: 5))
+    XCTAssertFalse(loading.exists)
+  }
+
   @MainActor func testFocusPlayerConditionalLyricsArtistShelfAndQueue() throws {
     let app = launchPlaybackFixture()
-    let album = app.buttons["Open The quiet hours"]
-    XCTAssertTrue(album.waitForExistence(timeout: 8))
-    album.tap()
-    XCTAssertTrue(app.buttons["Play album"].waitForExistence(timeout: 5))
-    app.buttons["Play album"].tap()
+    playQuietHours(app)
     let mini = app.buttons["mini-toggle"]
     XCTAssertTrue(mini.waitForExistence(timeout: 5))
     if mini.label == "Pause" { mini.tap() }
@@ -361,14 +380,7 @@ extension JukeboxUITests {
     XCTAssertTrue(line.waitForExistence(timeout: 3))
     line.tap()
     app.buttons["player-cover"].tap()
-    XCTAssertEqual(
-      XCTWaiter.wait(
-        for: [
-          XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", "0:06"),
-            object: app.staticTexts["player-elapsed"]
-          )
-        ], timeout: 3), .completed)
+    XCTAssertTrue(app.staticTexts["player-elapsed"].wait(for: \.label, toEqual: "0:06", timeout: 3))
     playerQualityMenu(app).tap()
     XCTAssertTrue(app.buttons["Original"].waitForExistence(timeout: 3))
     app.buttons["Original"].tap()
@@ -417,14 +429,7 @@ extension JukeboxUITests {
     let toggle = app.buttons["player-toggle"]
     cover.tap()
     XCTAssertTrue(toggle.isHittable)
-    XCTAssertEqual(
-      XCTWaiter.wait(
-        for: [
-          XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", playedTitle),
-            object: app.staticTexts["player-album-context"]
-          )
-        ], timeout: 5), .completed)
+    XCTAssertTrue(app.staticTexts["player-album-context"].wait(for: \.label, toEqual: playedTitle, timeout: 5))
     if toggle.label == "Pause" { toggle.tap() }
     let expandedHeight = stage.frame.height
     app.buttons["player-next"].tap()

@@ -141,6 +141,67 @@ struct MediaResumePoint: Equatable, Sendable, Identifiable {
   }
 }
 
+@MainActor final class MediaCheckpoint {
+  let item: LibraryMedia
+  let access: CatalogSnapshotAccess?
+  private(set) var seconds: Double?
+  private(set) var pending: Task<Void, Error>?
+  private var needsRetry = false
+
+  init(item: LibraryMedia, access: CatalogSnapshotAccess?) {
+    self.item = item
+    self.access = access
+  }
+
+  func record(_ value: Double) {
+    guard value != seconds || needsRetry else { return }
+    seconds = value
+    guard let access else { return }
+    pending?.cancel()
+    needsRetry = false
+    pending = Task {
+      do {
+        try await access.storage.saveMediaPosition(
+          value, item: item.id, library: item.libraryID, audiobook: item.kind == .audioBook, access: access)
+        try Task.checkCancellation()
+      } catch {
+        if !Task.isCancelled, !(error is CancellationError) { needsRetry = true }
+        throw error
+      }
+    }
+  }
+
+  func finish() async throws -> Double? {
+    guard let seconds else { return nil }
+    do {
+      try await pending?.value
+    } catch {
+      guard needsRetry, seconds == self.seconds, !Task.isCancelled else { throw error }
+      record(seconds)
+      try await pending?.value
+    }
+    try Task.checkCancellation()
+    return seconds == self.seconds ? seconds : nil
+  }
+
+  func close(in space: MediaSpace?, current: @escaping @MainActor () -> Bool, update: (Double) -> Void) {
+    guard let seconds, current() else { return }
+    update(seconds)
+    let previous = space?.pendingPositionSave
+    let save = Task {
+      await previous?.value
+      do {
+        _ = try await finish()
+      } catch is CancellationError {
+      } catch {
+        guard current(), let space, space.libraries.contains(where: { $0.id == item.libraryID }) else { return }
+        space.notice = "Couldn’t save your playback position."
+      }
+    }
+    space?.pendingPositionSave = save
+  }
+}
+
 struct MediaIndex: Sendable, Equatable {
   struct Genre: Identifiable, Decodable, Sendable, Hashable {
     let id: String
@@ -179,6 +240,10 @@ enum MediaMark: Sendable {
 }
 
 struct MediaQuery: Hashable, Sendable {
+  enum Projection: Sendable {
+    case display, credits, sortKeys, progress
+  }
+
   enum Playback: String, Sendable, CaseIterable {
     case any = "Any"
     case unplayed = "Unplayed"
@@ -209,7 +274,7 @@ struct MediaQuery: Hashable, Sendable {
   var credit: BookCredit?
   var bookFormat: BookFormat?
   var selection: [String]?
-  var creditsOnly = false
+  var projection = Projection.display
   var limit = MediaPage.size
 
   var kinds: [LibraryMedia.Kind] {
@@ -323,6 +388,7 @@ struct PhotoSequence: Sendable {
   @ObservationIgnored private var seen = Set<String>()
   @ObservationIgnored private var combined = CombinedPhotoPage()
   @ObservationIgnored private var selectionCursor = SelectedBooks()
+  private let firstPage = MediaRead()
   private(set) var refreshToken = 0
 
   private let favoriteShelf: FavoriteShelf?
@@ -365,6 +431,7 @@ struct PhotoSequence: Sendable {
   }
 
   func connect(_ target: MediaLibrary?) {
+    firstPage.cancel()
     generation = UUID()
     library = target?.section == section ? target : nil
     query = nil
@@ -382,18 +449,22 @@ struct PhotoSequence: Sendable {
   }
 
   func markForRefresh() {
+    firstPage.cancel()
     generation = UUID()
     needsRefresh = true
     refreshToken &+= 1
   }
 
   func prepare(_ request: MediaQuery, debounce: Bool = false) async {
-    if !needsRefresh, query == request { return }
+    if query == request {
+      guard needsRefresh else { return }
+      if await firstPage.join() { return }
+    }
     await reload(request, debounce: debounce)
   }
 
   func reload(_ request: MediaQuery, debounce: Bool = false) async {
-    guard library == request.library else { return }
+    guard !Task.isCancelled, library == request.library else { return }
     let ticket = UUID()
     generation = ticket
     phase = .opening
@@ -401,10 +472,12 @@ struct PhotoSequence: Sendable {
     nextOffset = nil
     if query != request { resetItems() }
     query = request
-    do {
-      if debounce { try await Task.sleep(for: .milliseconds(250)) }
-      try await fetch(request, offset: 0, ticket: ticket)
-    } catch { fail(error, ticket: ticket) }
+    await firstPage.run(replacing: true) { [self] in
+      do {
+        if debounce { try await Task.sleep(for: .milliseconds(250)) }
+        try await fetch(request, offset: 0, ticket: ticket)
+      } catch { fail(error, ticket: ticket) }
+    }
   }
 
   func pendingPhotoPage(near id: String?) -> Int? {

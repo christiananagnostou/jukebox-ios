@@ -104,10 +104,13 @@ import XCTest
     do {
       _ = try await catalog(transport).pdfCover(sample)
       XCTFail("An incomplete page must not be cached")
-    } catch {
-      let requests = await transport.requests
-      XCTAssertLessThanOrEqual(requests.count, PDFCover.maximumBlocks)
+    } catch URLError.dataLengthExceedsMaximum {
+    } catch ClientError.invalidResponse {
     }
+    let requests = await transport.requests
+    XCTAssertEqual(requests.count, PDFCover.maximumBlocks)
+    let ranges = try requests.map { try XCTUnwrap($0.value(forHTTPHeaderField: "Range")) }
+    XCTAssertEqual(Set(ranges).count, PDFCover.maximumBlocks)
   }
 
   func testSkipsServerArtworkOtherFormatsAndBadIDs() async throws {

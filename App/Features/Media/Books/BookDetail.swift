@@ -35,7 +35,11 @@ struct BookDetail: View {
     .background { ArtworkToneGradient(tone: tone).background(AppColor.canvas).ignoresSafeArea() }
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if !space.offlineBooks { MediaFavoriteAction(item: item, space: space) }
+      if !space.offlineBooks {
+        ToolbarItem(placement: .topBarTrailing) {
+          MediaFavoriteButton(item: item, space: space)
+        }
+      }
       ToolbarItem(placement: .topBarTrailing) {
         BookDownloadButton(item: item, space: space).labelStyle(.iconOnly)
       }
@@ -53,7 +57,9 @@ struct BookDetail: View {
     }
     .task(id: item.id) {
       await space.loadPlaces(space.access, sync: false)
-      if reading { guide = await BookGuide.load(item, access: space.access) }
+      if reading, let saved = try? await BookGuide.load(item, access: space.access), !Task.isCancelled {
+        guide = saved
+      }
       await space.loadFinished()
     }
     .task(id: item.libraryID) {
@@ -66,23 +72,17 @@ struct BookDetail: View {
       BookDetail(item: other, artwork: artwork, store: store, space: space, showLibrary: showLibrary)
     }
     .fullScreenCover(item: $selection) { start in
-      ListeningView(item: item, artwork: artwork, store: store, start: start) {
-        space.setLocalPosition($0, for: item)
-      }
+      ListeningView(item: item, artwork: artwork, store: store, start: start, space: space)
     }
     .confirmationDialog("Clear progress on this device?", isPresented: $confirmClear, titleVisibility: .visible) {
-      Button("Clear progress", role: .destructive) { Task { await clear() } }
+      Button("Clear progress", role: .destructive) { Task { await space.clearBookProgress(item) } }
     }
-  }
-
-  private var availableLink: ((BookCredit) -> Void)? {
-    guard showLibrary != nil else { return nil }
-    return browse
   }
 
   private var overview: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.block) {
-      MediaDetailHero(item: item, artwork: artwork, tone: $tone, browse: availableLink)
+    let link: ((BookCredit) -> Void)? = showLibrary.map { _ in browse }
+    return VStack(alignment: .leading, spacing: AppSpacing.block) {
+      MediaDetailHero(item: item, artwork: artwork, tone: $tone, browse: link)
       if started {
         if let value = reading ? progress?.fraction : point.fraction {
           ProgressView(value: value).tint(AppColor.tint).accessibilityLabel("Progress")
@@ -158,18 +158,5 @@ struct BookDetail: View {
     guard let root = space.selected, let showLibrary else { return }
     space.configure(MediaQuery(library: root, credit: credit), on: .library)
     showLibrary()
-  }
-
-  private func clear() async {
-    await space.pendingBookSave?.value
-    do {
-      if let access = space.access {
-        try await access.storage.saveMediaPosition(0, item: item.id, library: item.libraryID,
-          pageCount: place?.pageCount, audiobook: !reading, access: access)
-      }
-      space.setLocalPosition(0, for: item)
-    } catch {
-      space.notice = "Couldn’t clear progress on this device."
-    }
   }
 }

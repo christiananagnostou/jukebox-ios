@@ -47,6 +47,7 @@ struct BookPages: View {
   @State private var mode = Mode.pages
   @State private var result = Result.all
   @State private var excerpt: Excerpt?
+  @State private var requestedScan: Int?
   @State private var scanRevision = 0
   @Environment(\.dismiss) private var dismiss
   @ScaledMetric private var columnWidth = 96.0
@@ -150,7 +151,20 @@ struct BookPages: View {
         }.sharedBackgroundVisibility(.hidden)
       }
     }
+    .task(id: requestedScan) {
+      guard let page = requestedScan, case .pdf(let pdf) = publication else { return }
+      do {
+        let body = try await pdf.recognizedText(at: page)
+        guard !Task.isCancelled, requestedScan == page else { return }
+        if let body { excerpt = Excerpt(page: page, body: body) } else { jump(page) }
+      } catch {
+        guard !Task.isCancelled, requestedScan == page else { return }
+        result = .unavailable
+      }
+      requestedScan = nil
+    }
     .task(id: Search(query: text, revision: scanRevision)) {
+      requestedScan = nil
       let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !query.isEmpty else {
         result = .all
@@ -194,8 +208,11 @@ struct BookPages: View {
         ) {
           ForEach(pages, id: \.self) { page in
             Button {
-              if case .matches(_, let hits) = result, let body = hits.excerpts[page] {
-                excerpt = Excerpt(page: page, body: body)
+              if case .matches(_, let hits) = result, let match = hits.excerpts[page] {
+                switch match {
+                case .footnote(let body): excerpt = Excerpt(page: page, body: body)
+                case .scan: requestedScan = page
+                }
               } else { jump(page) }
             } label: {
               PageThumbnail(publication: publication, page: page, guide: guide,

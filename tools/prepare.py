@@ -17,20 +17,33 @@ def tone(path):
     rate = 48_000
     fade = rate // 10
     frames = 18 * rate
+    sample = struct.Struct('<h')
+    params = (1, sample.size, rate, frames, 'NONE', 'not compressed')
+    try:
+        with wave.open(str(path), 'rb') as stream:
+            if stream.getparams() == params:
+                stream.setpos(frames - 1)
+                if len(stream.readframes(1)) == sample.size:
+                    return
+    except (FileNotFoundError, EOFError, RuntimeError, wave.Error, struct.error):
+        pass
 
     def block(start, end):
         data = bytearray()
         for i in range(start, end):
             gain = min(1, i / fade, (frames - i) / fade)
             value = round(600 * gain * math.sin(2 * math.pi * 220 * i / rate))
-            data.extend(struct.pack('<hh', value, value))
+            data.extend(sample.pack(value))
         return data
 
-    with wave.open(str(path), 'wb') as stream:
-        stream.setparams((2, 2, rate, frames, 'NONE', 'not compressed'))
-        stream.writeframesraw(block(0, fade))
-        stream.writeframesraw(block(fade, fade * 2) * (frames // fade - 2))
-        stream.writeframes(block(frames - fade, frames))
+    with TemporaryDirectory(dir=path.parent) as folder:
+        staged = Path(folder) / path.name
+        with wave.open(str(staged), 'wb') as stream:
+            stream.setparams(params)
+            stream.writeframesraw(block(0, fade))
+            stream.writeframesraw(block(fade, fade * 2) * (frames // fade - 2))
+            stream.writeframes(block(frames - fade, frames))
+        staged.replace(path)
 
 
 def png(width, height, sky, horizon):
@@ -138,8 +151,7 @@ def main(arguments=None):
     argparse.ArgumentParser(description='Generate demo fixtures.').parse_args(arguments)
     folder = ROOT / 'Resources/Fixtures'
     folder.mkdir(parents=True, exist_ok=True)
-    if not (folder / 'tone.wav').exists():
-        tone(folder / 'tone.wav')
+    tone(folder / 'tone.wav')
     for sample in ("Console/Cloud Relay.m3u", "Harbor Rally.m3u", "Drift Circuit.m3u"):
         disc_set = folder / "Sample collection" / sample
         disc_set.parent.mkdir(parents=True, exist_ok=True)

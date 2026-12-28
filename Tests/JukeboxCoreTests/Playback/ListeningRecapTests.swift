@@ -59,10 +59,34 @@ import XCTest
     XCTAssertEqual(results.discovered.map(\.id), [try XCTUnwrap(b.artistCredits?.first?.id)])
     XCTAssertEqual(results.rediscovered.map(\.id), [try XCTUnwrap(a.albumID)])
     XCTAssertEqual(results.rediscovered.first?.plays, 2)
+    var known = tracks
+    XCTAssertEqual(results.missingAlbums(in: known), Set([a, b, c].compactMap(\.albumID)))
+    known[try XCTUnwrap(a.albumID)] = CatalogFixtures.album(0)
+    XCTAssertEqual(results.missingAlbums(in: known), Set([b, c].compactMap(\.albumID)))
+    known[try XCTUnwrap(b.albumID)] = CatalogFixtures.album(1)
+    known[try XCTUnwrap(c.albumID)] = CatalogFixtures.album(2)
+    XCTAssertTrue(results.missingAlbums(in: known).isEmpty)
     XCTAssertFalse(results.partial)
     let resultsWithGaps = ListeningHighlights(window: .init(.month, now: now), items: items, tracks: [b.id: b])
     XCTAssertTrue(resultsWithGaps.partial)
     XCTAssertEqual(resultsWithGaps.plays, 2)
+  }
+
+  func testRediscoveryNeedsMetadataEvenOutsideTheTopSixAlbums() throws {
+    let now = try XCTUnwrap(ListeningDay.parse("2026-04-16"))
+    let albums = (0...6).map { CatalogFixtures.album($0) }
+    let songs = albums.map { CatalogFixtures.tracks($0)[0] }
+    let tracks = Dictionary(uniqueKeysWithValues: songs.map { ($0.id, $0) })
+    var items = ListeningItems(items: songs.map {
+      .init(date: "2026-04-02", itemId: $0.id, listenedMs: 60_000, plays: $0.id == songs[6].id ? 1 : 2)
+    })
+    items.items.append(.init(date: "2026-03-03", itemId: songs[6].id, listenedMs: 60_000, plays: 1))
+    let results = ListeningHighlights(window: .init(.month, now: now), items: items, tracks: tracks)
+    var known = Dictionary(uniqueKeysWithValues: albums.prefix(6).map { ($0.id, $0) })
+    XCTAssertEqual(Set(results.albums.map(\.id)), Set(known.keys))
+    XCTAssertEqual(results.missingAlbums(in: known), [albums[6].id])
+    known[albums[6].id] = albums[6]
+    XCTAssertTrue(results.missingAlbums(in: known).isEmpty)
   }
 
   func testLegacyPlaysAndDailyTimeMergeAndOnlyCanonicalIDsLeaveThePhone() throws {

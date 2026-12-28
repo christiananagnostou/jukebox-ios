@@ -104,16 +104,21 @@ final class JukeboxUITests: XCTestCase {
     _ app: XCUIApplication, returningTo destination: XCUIElement,
     file: StaticString = #filePath, line: UInt = #line
   ) {
-    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.45))
+    let back = app.navigationBars.buttons.element(boundBy: 0)
+    guard waitForToolbarButton(back, in: app, timeout: 5) else {
+      return XCTFail("Navigation bar was not ready for a back swipe", file: file, line: line)
+    }
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.45))
     start.press(
-      forDuration: 0.08,
+      forDuration: 0.12,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
-      withVelocity: .fast, thenHoldForDuration: 0.08)
-    guard destination.waitForExistence(timeout: 5) else {
-      return XCTFail("Back did not restore the previous view", file: file, line: line)
+      withVelocity: .fast, thenHoldForDuration: 0.15)
+    guard destination.exists || destination.waitForExistence(timeout: 5) else {
+      let state = back.exists ? "Back button still visible (\(back.label))" : "No back button"
+      return XCTFail("Swipe did not restore the previous view. \(state)", file: file, line: line)
     }
     XCTAssertTrue(
-      destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      destination.isHittable || destination.wait(for: \.isHittable, toEqual: true, timeout: 5),
       "Back did not reach \(destination.identifier)", file: file, line: line)
   }
 
@@ -164,6 +169,9 @@ final class JukeboxUITests: XCTestCase {
     {
       return XCTFail("Keyboard appeared but its \(requiredKey) key is blocked", file: file, line: line)
     }
+    if verticalOffset != 0 {
+      _ = try await settledFieldFrame(field, in: app)
+    }
     field.typeText(text)
     if let value, !hasValue(value, in: field) {
       let actual = field.value as? String
@@ -177,20 +185,36 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func tapSettledField(
     _ field: XCUIElement, in app: XCUIApplication, verticalOffset: CGFloat
   ) async throws {
-    var previousFrame = field.frame
+    let frame = try await settledFieldFrame(field, in: app)
+    let point = CGPoint(x: frame.midX, y: frame.midY + verticalOffset)
+    guard frame.contains(point) else {
+      return XCTFail("Tap outside the text field. Point: \(point), field: \(frame)")
+    }
+    let window = app.frame
+    app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: point.x - window.minX, dy: point.y - window.minY)
+    ).tap()
+  }
+
+  @MainActor private func settledFieldFrame(
+    _ field: XCUIElement, in app: XCUIApplication
+  ) async throws -> CGRect {
+    let window = app.frame
+    var previousFrame = (try? field.snapshot().frame) ?? .null
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: .seconds(15))
     repeat {
-      try await Task.sleep(for: .milliseconds(180))
-      let frame = field.frame
-      if frame == previousFrame, !frame.isEmpty, app.frame.contains(frame), field.isHittable {
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-          .withOffset(CGVector(dx: 0, dy: verticalOffset)).tap()
-        return
+      try await Task.sleep(for: .milliseconds(100))
+      let frame = (try? field.snapshot().frame) ?? .null
+      if !frame.isEmpty, window.contains(frame), frame == previousFrame, field.isHittable {
+        return frame
       }
       previousFrame = frame
     } while clock.now < deadline
-    XCTFail("Text field did not settle or become hittable. Last frame: \(previousFrame), window: \(app.frame)")
+    XCTContext.runActivity(named: "Last text field frame: \(previousFrame), window: \(window)") { _ in
+      XCTFail("The text field did not settle inside the app window")
+    }
+    throw URLError(.timedOut)
   }
 
   @MainActor func showSearchField(_ app: XCUIApplication) -> XCUIElement {
@@ -407,13 +431,14 @@ final class JukeboxUITests: XCTestCase {
     let mini = app.buttons["Open now playing"]
     let bottom = mini.exists ? mini.frame.minY : app.tabBars.firstMatch.frame.minY
     lazy var step: CGFloat = (up ? -1 : 1) * min(240, app.frame.height * 0.28)
-    for _ in 0..<12 {
+    for attempt in 0...12 {
       if element.exists {
         let frame = element.frame
         if !frame.isEmpty, frame.midY > top + 4, frame.midY < bottom - 4, element.isHittable {
           return
         }
       }
+      if attempt == 12 { break }
       dragBrowsePage(app, points: step)
     }
     XCTFail("Scroll view did not reveal " + element.description)
@@ -426,6 +451,71 @@ final class JukeboxUITests: XCTestCase {
     play.tap()
     let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    if toggle.label == "Pause" { toggle.tap() }
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    toggle.tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 3))
+  }
+
+  @MainActor func tapControl(
+    _ button: XCUIElement, _ message: String = "", timeout: TimeInterval = 8,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertTrue(
+      button.wait(for: \.isHittable, toEqual: true, timeout: timeout), message, file: file, line: line)
+    button.tap()
+  }
+
+  @MainActor func checkReaderChrome(
+    _ app: XCUIApplication, content: XCUIElement, position: XCUIElement, captureName: String
+  ) {
+    let frame = content.frame
+    let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    center.tap()
+    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    capture(captureName, app: app)
+    XCTAssertEqual(content.frame.minY, frame.minY, accuracy: 1)
+    XCTAssertEqual(content.frame.width, frame.width, accuracy: 1)
+    center.tap()
+    XCTAssertTrue(position.waitForExistence(timeout: 4))
+    XCTAssertEqual(content.frame.minY, frame.minY, accuracy: 1)
+    XCTAssertEqual(content.frame.width, frame.width, accuracy: 1)
+  }
+
+  @MainActor func openSoundtrack(_ app: XCUIApplication, timeout: TimeInterval) {
+    let title = "Open Tides and timber · Complete orchestral soundtrack and extended anniversary edition"
+    let album = app.buttons[title]
+    XCTAssertTrue(album.waitForExistence(timeout: timeout), title)
+    album.tap()
+  }
+
+  @MainActor func openQuietHours(_ app: XCUIApplication, timeout: TimeInterval = 8) {
+    let album = app.buttons["Open The quiet hours"]
+    XCTAssertTrue(album.appears(within: timeout))
+    album.tap()
+  }
+
+  @MainActor func playQuietHours(_ app: XCUIApplication) {
+    openQuietHours(app)
+    tapControl(app.buttons["Play album"], timeout: 5)
+  }
+
+  @MainActor func assertMusicToolbar(
+    _ app: XCUIApplication, media: XCUIElement, account: XCUIElement
+  ) {
+    let titleFont = UIFont.preferredFont(
+      forTextStyle: .title3,
+      compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+    let titleWidth = ("Music" as NSString).size(
+      withAttributes: [.font: UIFont.systemFont(ofSize: titleFont.pointSize, weight: .semibold)]
+    ).width
+    XCTAssertGreaterThanOrEqual(
+      media.frame.width + 1e-6, titleWidth + 6,
+      "The selector must fit the rendered Music label and spacing, not just its AX value")
+    XCTAssertEqual(media.frame.midY, account.frame.midY, accuracy: 2)
+    XCTAssertLessThanOrEqual(media.frame.maxX, account.frame.minX + 2)
+    XCTAssertLessThanOrEqual(
+      media.frame.minX - app.frame.minX, 24, "The media title stays at the leading edge")
+    XCTAssertLessThanOrEqual(
+      app.frame.maxX - account.frame.maxX, 24, "Settings stays at the trailing edge")
   }
 }

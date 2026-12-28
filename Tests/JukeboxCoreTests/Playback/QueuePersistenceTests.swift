@@ -44,6 +44,21 @@ final class QueuePersistenceTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: base), snapshot)
   }
 
+  func testRestoreRejectsDuplicateOccurrenceIDsButAllowsRepeatedSongs() async throws {
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    var state = repeatedQueue
+    state.index = 0
+    try await storage.save(state, account: account)
+    let restored = try await storage.restore(account: account)
+    XCTAssertEqual(restored, state)
+    state.entries[2] = QueueEntry(state.entries[2].track, id: state.entries[1].id)
+    try await storage.save(state, account: account)
+    do {
+      _ = try await storage.restore(account: account)
+      XCTFail("Duplicate queue occurrence IDs should make the saved queue unreadable")
+    } catch DecodingError.dataCorrupted {}
+  }
+
   func testReplacingOrRevertingOrderCannotReplayAnOlderProgressFile() async throws {
     let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)

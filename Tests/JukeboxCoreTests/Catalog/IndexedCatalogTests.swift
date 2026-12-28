@@ -149,12 +149,15 @@
       let browser = MusicBrowser(service: service)
       await browser.start()
       browser.selectCategory(.songs)
-      func settle(_ model: MusicBrowser) async throws {
+      func settle(
+        _ model: MusicBrowser, file: StaticString = #filePath, line: UInt = #line
+      ) async throws {
         for _ in 0..<10_000 {
           if model.resultsAreCurrent && !model.window.loading { return }
           await Task.yield()
         }
-        XCTFail("Invented page did not settle")
+        XCTFail("Invented page did not settle", file: file, line: line)
+        throw ClientError.unavailable
       }
       try await settle(browser)
       for offset in stride(from: 40, to: 50_000, by: 40) {
@@ -195,12 +198,13 @@
       let browser = MusicBrowser(service: service)
       await browser.start()
       browser.selectCategory(.songs)
-      func settle() async throws {
+      func settle(file: StaticString = #filePath, line: UInt = #line) async throws {
         for _ in 0..<200 {
           if browser.window.loaded && !browser.window.loading { return }
           try await Task.sleep(for: .milliseconds(5))
         }
-        XCTFail("Bounded fixture did not settle")
+        XCTFail("Bounded fixture did not settle", file: file, line: line)
+        throw ClientError.unavailable
       }
       try await settle()
       for offset in stride(from: 40, through: 200, by: 40) {

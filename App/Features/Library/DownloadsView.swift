@@ -72,25 +72,6 @@ struct DownloadAction: View {
   let title: String
   var isCurrent: () -> Bool = { true }
 
-  init(
-    store: PlayerStore, selection: PlaybackSelection, kind: DownloadCollection.Kind,
-    itemID: String, title: String, isCurrent: @escaping () -> Bool = { true }
-  ) {
-    self.store = store
-    self.selection = selection
-    self.kind = kind
-    self.itemID = itemID
-    self.title = title
-    self.isCurrent = isCurrent
-  }
-
-  init(store: PlayerStore, song: MusicItem, origin: PlaybackOrigin, isCurrent: @escaping () -> Bool)
-  {
-    self.init(
-      store: store, selection: PlaybackSelection(items: [song], origin: origin),
-      kind: .song, itemID: song.id, title: song.title, isCurrent: isCurrent)
-  }
-
   var body: some View {
     if let downloads = store.downloads, downloads.canDownload {
       let id = DownloadCollection.ID(library: selection.origin.library, kind: kind, item: itemID)
@@ -123,6 +104,15 @@ struct DownloadAction: View {
 
   private func download() {
     if isCurrent() { store.download(selection, kind: kind, id: itemID, title: title) }
+  }
+}
+
+extension DownloadAction {
+  init(store: PlayerStore, song: MusicItem, origin: PlaybackOrigin, isCurrent: @escaping () -> Bool)
+  {
+    self.init(
+      store: store, selection: PlaybackSelection(items: [song], origin: origin),
+      kind: .song, itemID: song.id, title: song.title, isCurrent: isCurrent)
   }
 }
 

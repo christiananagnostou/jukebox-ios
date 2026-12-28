@@ -53,13 +53,9 @@ extension StoreTests {
     await store.logout()
   }
 
-  func testDeferredOriginalFirstPositiveSeekReplacesThenUsesPreciseNativeSeeks() async throws {
-    let (storage, vault, driver) = try diskStoreContext()
-    let api = HeldCatalog()
-    await api.useDeferredPrecision()
-    defer { Task { await api.releaseAll() } }
-    driver.acceptsPlaybackReplacement = true
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+  private func startDeferredSong(_ store: PlayerStore, _ api: HeldCatalog, _ driver: DriverSpy)
+    async throws
+  {
     await store.enterFixture(service: api)
     await store.browser?.start()
     let selection = try XCTUnwrap(
@@ -67,12 +63,20 @@ extension StoreTests {
         [CatalogFixtures.tracks(.fixtureAlbum)[0]], library: "fixture-music"))
     store.playSelection(selection)
     try await wait { driver.starts == 1 }
+  }
+
+  func testDeferredOriginalFirstPositiveSeekReplacesThenUsesPreciseNativeSeeks() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let api = HeldCatalog()
+    await api.useDeferredPrecision()
+    defer { Task { await api.releaseAll() } }
+    driver.acceptsPlaybackReplacement = true
+    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
+    try await startDeferredSong(store, api, driver)
     let occurrence = try XCTUnwrap(store.current?.id)
     let original = try XCTUnwrap(driver.startedSources.last)
     XCTAssertFalse(original.preferPreciseTiming)
     XCTAssertTrue(original.preciseSeekingRequired)
-    XCTAssertFalse(driver.requiresSourceReplacementForSeek(occurrence: UUID(), position: 8))
-    XCTAssertFalse(driver.requiresSourceReplacementForSeek(occurrence: occurrence, position: 0))
     driver.onEvent?(.position(occurrence, 2))
     store.seek(0)
     XCTAssertEqual(driver.lastSeek, 0)
@@ -110,13 +114,7 @@ extension StoreTests {
     let api = HeldCatalog()
     await api.useDeferredPrecision()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
-    await store.enterFixture(service: api)
-    await store.browser?.start()
-    store.playSelection(
-      try XCTUnwrap(
-        store.playbackSelection(
-          [CatalogFixtures.tracks(.fixtureAlbum)[0]], library: "fixture-music")))
-    try await wait { driver.starts == 1 }
+    try await startDeferredSong(store, api, driver)
     let occurrence = try XCTUnwrap(store.current?.id)
     driver.onEvent?(.position(occurrence, 2))
     store.pause()
@@ -153,20 +151,16 @@ extension StoreTests {
       defer { Task { await api.releaseAll() } }
       driver.acceptsPlaybackReplacement = true
       let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
-      await store.enterFixture(service: api)
-      await store.browser?.start()
-      store.playSelection(
-        try XCTUnwrap(
-          store.playbackSelection(
-            [CatalogFixtures.tracks(.fixtureAlbum)[0]], library: "fixture-music")))
-      try await wait { driver.starts == 1 }
+      try await startDeferredSong(store, api, driver)
       let occurrence = try XCTUnwrap(store.current?.id)
       driver.onEvent?(.position(occurrence, 2))
       await api.hold()
       store.seek(8)
       try await wait { await api.pendingRequests.count == 1 }
+      let forward = store.deferredPlaybackSettlementForCheck()
       store.seek(4)
       try await wait { await api.pendingRequests.count == 2 }
+      let reverse = store.deferredPlaybackSettlementForCheck()
       let retired = await api.pendingRequests
       XCTAssertEqual(store.queue.position, 2)
       XCTAssertEqual(store.playbackPosition, 4)
@@ -175,7 +169,8 @@ extension StoreTests {
       XCTAssertEqual(store.playbackPosition, 2, "Pause cancels an unacknowledged source target")
       if let pausedTarget { store.seek(pausedTarget) }
       for request in retired.reversed() { await api.release(request) }
-      try await Task.sleep(for: .milliseconds(20))
+      await reverse()
+      await forward()
       XCTAssertEqual(driver.starts, 1)
       XCTAssertFalse(store.playbackRequested)
       XCTAssertEqual(store.queue.position, pausedTarget ?? 2)
@@ -212,14 +207,16 @@ extension StoreTests {
       let first = try XCTUnwrap(store.current?.id)
       driver.onEvent?(.position(first, 2))
       if replacement == "root" {
+        try await wait { driver.prepared.count == 2 }
         await api.hold()
         store.seek(8)
         try await wait { !(await api.pendingRequests).isEmpty }
+        let seek = store.deferredPlaybackSettlementForCheck()
         await api.setLibraries(["fixture-concerts"])
         await browser.loadLibraries()
         XCTAssertFalse(store.playbackRequested)
         for request in await api.pendingRequests { await api.release(request) }
-        try await Task.sleep(for: .milliseconds(20))
+        await seek()
         XCTAssertEqual(driver.starts, 1)
         XCTAssertNil(driver.pending)
       } else if replacement == "newPlay" {
@@ -249,43 +246,19 @@ extension StoreTests {
     }
   }
 
-  func testAlbumCardDetailRepliesKeepLatestPlayAndPauseIntent() async throws {
+  private func withAlbumStore(
+    _ operation: (PlayerStore, HeldCatalog, DriverSpy, MusicBrowser, PlaybackOrigin) async throws -> Void
+  ) async throws {
     let api = HeldCatalog()
     await api.respondWithArtwork(nil)
-    let (store, _) = memoryPlayer()
-    await store.enterFixture(service: api)
-    let browser = try XCTUnwrap(store.browser)
-    await browser.start()
-    await api.holdDetails()
-    let firstAlbum = CatalogFixtures.album(0)
-    let latestAlbum = CatalogFixtures.album(1)
-    let origin = try XCTUnwrap(store.playbackOrigin(library: browser.authorizedLibrary))
+    let (store, driver) = memoryPlayer()
     do {
-      store.playAlbum(firstAlbum, origin: origin)
-      try await wait { await api.detailCalls == 1 }
-      store.playAlbum(latestAlbum, origin: origin)
-      try await wait { await api.detailCalls == 2 }
-      await api.releaseDetail(2)
-      try await wait { store.current?.track.albumID == latestAlbum.id }
-      await api.releaseDetail(1)
-      try await wait { !store.isPreparingAlbum(latestAlbum.id, origin: origin) }
-      XCTAssertEqual(
-        store.current?.track.albumID, latestAlbum.id, "Late A must not replace newer B")
-      store.playAlbum(firstAlbum, origin: origin)
-      try await wait { await api.detailCalls == 3 }
-      store.pause()
-      await api.releaseDetail(3)
-      try await Task.sleep(for: .milliseconds(20))
-      XCTAssertFalse(
-        store.playbackRequested, "A detail reply must not override newer explicit Pause")
-      let calls = await api.detailCalls
-      store.playAlbum(firstAlbum, origin: origin)
-      store.pause()
-      try await Task.sleep(for: .milliseconds(20))
-      let afterImmediatePause = await api.detailCalls
-      XCTAssertEqual(afterImmediatePause, calls)
-      XCTAssertFalse(store.isPreparingAlbum(firstAlbum.id, origin: origin))
-      XCTAssertFalse(store.playbackRequested)
+      await store.enterFixture(service: api)
+      let browser = try XCTUnwrap(store.browser)
+      await browser.start()
+      let origin = try XCTUnwrap(store.playbackOrigin(library: browser.authorizedLibrary))
+      XCTAssertEqual(origin.library, "fixture-music")
+      try await operation(store, api, driver, browser, origin)
       await api.releaseAllDetails()
       await store.logout()
     } catch {
@@ -295,15 +268,46 @@ extension StoreTests {
       throw error
     }
   }
+
+  func testAlbumCardDetailRepliesKeepLatestPlayAndPauseIntent() async throws {
+    try await withAlbumStore { store, api, _, _, origin in
+      await api.holdDetails()
+      let firstAlbum = CatalogFixtures.album(0)
+      let latestAlbum = CatalogFixtures.album(1)
+      store.playAlbum(firstAlbum, origin: origin)
+      try await wait { await api.detailCalls == 1 }
+      let superseded = store.deferredPlaybackSettlementForCheck()
+      store.playAlbum(latestAlbum, origin: origin)
+      try await wait { await api.detailCalls == 2 }
+      await api.releaseDetail(2)
+      try await wait { store.current?.track.albumID == latestAlbum.id }
+      await api.releaseDetail(1)
+      await superseded()
+      try await wait { !store.isPreparingAlbum(latestAlbum.id, origin: origin) }
+      XCTAssertEqual(
+        store.current?.track.albumID, latestAlbum.id, "Late A must not replace newer B")
+      store.playAlbum(firstAlbum, origin: origin)
+      try await wait { await api.detailCalls == 3 }
+      let paused = store.deferredPlaybackSettlementForCheck()
+      store.pause()
+      await api.releaseDetail(3)
+      await paused()
+      XCTAssertFalse(
+        store.playbackRequested, "A detail reply must not override newer explicit Pause")
+      let calls = await api.detailCalls
+      store.playAlbum(firstAlbum, origin: origin)
+      let immediate = store.deferredPlaybackSettlementForCheck()
+      store.pause()
+      await api.releaseAllDetails()
+      await immediate()
+      let afterImmediatePause = await api.detailCalls
+      XCTAssertEqual(afterImmediatePause, calls)
+      XCTAssertFalse(store.isPreparingAlbum(firstAlbum.id, origin: origin))
+      XCTAssertFalse(store.playbackRequested)
+    }
+  }
   func testAlbumPlayKeepsNativeLeaseAndCapturedRootAcrossNaturalAdvanceAndBrowsing() async throws {
-    let api = HeldCatalog()
-    await api.respondWithArtwork(nil)
-    let (store, driver) = memoryPlayer()
-    do {
-      await store.enterFixture(service: api)
-      let browser = try XCTUnwrap(store.browser)
-      await browser.start()
-      let origin = try XCTUnwrap(store.playbackOrigin(library: browser.authorizedLibrary))
+    try await withAlbumStore { store, api, driver, browser, origin in
       let old = CatalogFixtures.album(0)
       let target = CatalogFixtures.album(1)
       store.playSelection(PlaybackSelection(items: CatalogFixtures.tracks(old), origin: origin))
@@ -355,24 +359,11 @@ extension StoreTests {
         "Terminal old completion must not cancel newer Play")
       await api.releaseDetail(2)
       try await wait { store.current?.track.albumID == finalTarget.id && store.playing }
-      await api.releaseAllDetails()
-      await store.logout()
-    } catch {
-      store.pause()
-      await api.releaseAllDetails()
-      await store.logout()
-      throw error
     }
   }
   func testAlbumPlayIsSupersededByEveryExplicitBoundCommand() async throws {
     for command in ["pause", "play", "seek", "next", "select", "quality"] {
-      let api = HeldCatalog()
-      await api.respondWithArtwork(nil)
-      let (store, driver) = memoryPlayer()
-      do {
-        await store.enterFixture(service: api)
-        await store.browser?.start()
-        let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
+      try await withAlbumStore { store, api, driver, _, origin in
         let old = CatalogFixtures.album(0)
         let target = CatalogFixtures.album(1)
         store.playSelection(PlaybackSelection(items: CatalogFixtures.tracks(old), origin: origin))
@@ -380,6 +371,7 @@ extension StoreTests {
         await api.holdDetails()
         store.playAlbum(target, origin: origin)
         try await wait { await api.detailCalls == 1 }
+        let retired = store.deferredPlaybackSettlementForCheck()
         switch command {
         case "pause": store.pause()
         case "play": store.play()
@@ -391,28 +383,14 @@ extension StoreTests {
         }
         XCTAssertFalse(store.isPreparingAlbum(target.id, origin: origin), command)
         await api.releaseDetail(1)
-        try await Task.sleep(for: .milliseconds(20))
+        await retired()
         XCTAssertEqual(store.current?.track.albumID, old.id, command)
         XCTAssertEqual(store.playbackRequested, command != "pause", command)
-        await api.releaseAllDetails()
-        await store.logout()
-      } catch {
-        store.pause()
-        await api.releaseAllDetails()
-        await store.logout()
-        throw error
       }
     }
   }
   func testAlbumPlayRetirementAndFailureCannotStealSuccessorOrPreventRetry() async throws {
-    let api = HeldCatalog()
-    await api.respondWithArtwork(nil)
-    let (store, driver) = memoryPlayer()
-    do {
-      await store.enterFixture(service: api)
-      let browser = try XCTUnwrap(store.browser)
-      await browser.start()
-      let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
+    try await withAlbumStore { store, api, driver, browser, origin in
       let target = CatalogFixtures.album(1)
       await api.holdDetails()
       store.playAlbum(target, origin: origin)
@@ -423,6 +401,7 @@ extension StoreTests {
       XCTAssertEqual(driver.starts, 0)
       store.playAlbum(target, origin: origin)
       try await wait { await api.detailCalls == 2 }
+      let retiredRoot = store.deferredPlaybackSettlementForCheck()
       await api.setLibraries(["fixture-concerts"])
       await browser.loadLibraries()
       XCTAssertFalse(store.isPreparingAlbum(target.id, origin: origin))
@@ -432,7 +411,7 @@ extension StoreTests {
       store.playAlbum(target, origin: fresh)
       try await wait { await api.detailCalls == 3 }
       await api.releaseDetail(2)
-      try await Task.sleep(for: .milliseconds(20))
+      await retiredRoot()
       XCTAssertTrue(
         store.isPreparingAlbum(target.id, origin: fresh),
         "Retired root reply must not clear a new owner")
@@ -453,8 +432,10 @@ extension StoreTests {
       let afterRetiredCallback = await api.detailCalls
       XCTAssertEqual(afterRetiredCallback, 3)
       store.playAlbum(target, origin: fresh)
+      let retiredAccount = store.deferredPlaybackSettlementForCheck()
       store.addConnection()
-      try await Task.sleep(for: .milliseconds(20))
+      await api.releaseAllDetails()
+      await retiredAccount()
       let calls = await api.detailCalls
       XCTAssertEqual(calls, 3)
       await store.enterFixture(service: api)
@@ -470,26 +451,12 @@ extension StoreTests {
       XCTAssertFalse(store.isPreparingAlbum(target.id, origin: fresh))
       let finalCalls = await api.detailCalls
       XCTAssertEqual(finalCalls, 3)
-      await api.releaseAllDetails()
-      await store.logout()
-    } catch {
-      store.pause()
-      await api.releaseAllDetails()
-      await store.logout()
-      throw error
     }
   }
   func testForbiddenDetailRetiresCapturedRootBeforeRefreshAndOldCallbackCannotReplaceSuccessor()
     async throws
   {
-    let api = HeldCatalog()
-    await api.respondWithArtwork(nil)
-    let (store, driver) = memoryPlayer()
-    do {
-      await store.enterFixture(service: api)
-      let browser = try XCTUnwrap(store.browser)
-      await browser.start()
-      let old = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
+    try await withAlbumStore { store, api, driver, browser, old in
       store.playSelection(
         PlaybackSelection(items: CatalogFixtures.tracks(CatalogFixtures.album(0)), origin: old))
       try await wait { store.playing }
@@ -518,20 +485,12 @@ extension StoreTests {
       XCTAssertTrue(store.playbackRequested)
       let calls = await api.detailCalls
       XCTAssertEqual(calls, 1, "Rejected callback cannot enter old detail work")
-      await api.releaseAllDetails()
-      await store.logout()
-    } catch {
-      store.pause()
-      await api.releaseAllDetails()
-      await store.logout()
-      throw error
     }
   }
   func testColdAlbumReplacementEntersPendingOwnerBeforeFreshMedia() async throws {
     let (store, driver) = memoryPlayer()
     await store.enterFixture(
       service: FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!))
-    await store.browser?.start()
     store.playSelection(try await acceptedAlbumSelection(store, album: CatalogFixtures.album(0)))
     try await wait { driver.starts == 1 }
     let stops = driver.stops
@@ -564,8 +523,10 @@ extension StoreTests {
         await api.hold()
         store.playSelection(selection)
         try await wait { await api.pendingRequests.count == 1 }
+        let original = store.deferredPlaybackSettlementForCheck()
         store.seek(6)
         try await wait { await api.pendingRequests.count == 2 }
+        let forward = store.deferredPlaybackSettlementForCheck()
         store.seek(2)
         try await wait { await api.pendingRequests.count == 3 }
         XCTAssertEqual(store.queue.position, 0)
@@ -583,7 +544,8 @@ extension StoreTests {
         XCTAssertEqual(driver.startedSources.last?.timeOrigin, 2)
         await api.release(requests[0], error: .unavailable)
         await api.release(requests[1])
-        try await Task.sleep(for: .milliseconds(30))
+        await original()
+        await forward()
         XCTAssertEqual(driver.starts, 1)
         XCTAssertTrue(store.playbackRequested)
         XCTAssertNotEqual(store.phase, .failed)
@@ -592,8 +554,10 @@ extension StoreTests {
         try await wait { (try? await storage.restore(account: account))?.position == 2 }
         store.playSelection(selection)
         try await wait { await api.pendingRequests.count == 1 }
+        let replay = store.deferredPlaybackSettlementForCheck()
         store.seek(6)
         try await wait { await api.pendingRequests.count == 2 }
+        let priorSeek = store.deferredPlaybackSettlementForCheck()
         store.seek(0)
         try await wait { await api.pendingRequests.count == 3 }
         let zeroRequests = await api.pendingRequests
@@ -603,6 +567,11 @@ extension StoreTests {
         XCTAssertEqual(driver.startedSources.last?.timeOrigin, 0)
         store.pause()
         await api.releaseAll()
+        await replay()
+        await priorSeek()
+        XCTAssertEqual(driver.starts, 2)
+        XCTAssertEqual(store.phase, .paused)
+        XCTAssertEqual(store.playbackPosition, 0)
         await store.logout()
       } catch {
         store.pause()
@@ -628,14 +597,17 @@ extension StoreTests {
       await api.hold()
       store.playSelection(a)
       try await wait { await api.pendingRequests.count == 1 }
+      let first = store.deferredPlaybackSettlementForCheck()
       store.playSelection(b)
       try await wait { await api.pendingRequests.count == 2 }
+      let second = store.deferredPlaybackSettlementForCheck()
       store.playSelection(a)
       try await wait { await api.pendingRequests.count == 3 }
       let requests = await api.pendingRequests
       await api.release(requests[1], error: .forbidden)
       await api.release(requests[0])
-      try await Task.sleep(for: .milliseconds(30))
+      await second()
+      await first()
       XCTAssertEqual(driver.starts, 0)
       XCTAssertEqual(store.current?.track.id, a.items[0].id)
       XCTAssertEqual(store.phase, .preparing)
@@ -643,9 +615,10 @@ extension StoreTests {
       try await wait { driver.starts == 1 }
       store.playSelection(b)
       try await wait { await api.pendingRequests.count == 1 }
+      let paused = store.deferredPlaybackSettlementForCheck()
       store.pause()
       await api.releaseAll()
-      try await Task.sleep(for: .milliseconds(30))
+      await paused()
       XCTAssertEqual(driver.starts, 1)
       XCTAssertFalse(store.playbackRequested)
       XCTAssertNil(driver.pending)
@@ -676,7 +649,6 @@ extension StoreTests {
     do {
       await store.enterFixture(service: api)
       let browser = try XCTUnwrap(store.browser)
-      await browser.start()
       let captured = try await acceptedAlbumSelection(store, album: CatalogFixtures.album(0))
       driver.acceptsPlaybackReplacement = true
       browser.selectLibrary("fixture-concerts")
@@ -691,6 +663,7 @@ extension StoreTests {
       await api.hold()
       store.playSelection(captured)
       try await wait { !(await api.pendingRequests).isEmpty }
+      let source = store.deferredPlaybackSettlementForCheck()
       await browser.loadLibraries()
       XCTAssertTrue(store.playbackRequested, "Healthy refresh retains the source root")
       await api.setLibraries(["fixture-concerts"])
@@ -699,7 +672,7 @@ extension StoreTests {
       XCTAssertNil(driver.pending)
       let starts = driver.starts
       await api.releaseAll()
-      try await Task.sleep(for: .milliseconds(30))
+      await source()
       XCTAssertEqual(driver.starts, starts)
       store.playSelection(captured)
       XCTAssertFalse(
@@ -728,7 +701,6 @@ extension StoreTests {
       store.playbackSelection(
         [CatalogFixtures.tracks(CatalogFixtures.album(0))[0]], library: "fixture-music"))
     await store.enterFixture(service: api)
-    await store.browser?.start()
     store.playSelection(try await acceptedAlbumSelection(store, album: CatalogFixtures.album(1)))
     try await wait { store.playing }
     let successor = store.current
@@ -747,7 +719,6 @@ extension StoreTests {
     let fixture = FixtureCatalog(source: URL(string: "https://fixture.invalid/audio")!)
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: fixture)
-    await store.browser?.start()
     store.playSelection(try await acceptedAlbumSelection(store, album: CatalogFixtures.album(0)))
     try await wait { driver.starts == 1 && !driver.appended.isEmpty }
     let prepared = store.queue.entries[1]
@@ -758,8 +729,9 @@ extension StoreTests {
     XCTAssertEqual(driver.replacements.last?.target, prepared)
     XCTAssertEqual(driver.replacements.last?.authority.library, prepared.libraryID)
     XCTAssertEqual(store.current?.id, prepared.id)
+    let selection = store.deferredPlaybackSettlementForCheck()
     store.pause()
-    try await Task.sleep(for: .milliseconds(50))
+    await selection()
     XCTAssertEqual(driver.starts, 1, "Pause cancels the replacement source before it can start")
     XCTAssertFalse(store.playbackRequested)
     let unprepared = store.queue.entries[2]
@@ -769,13 +741,17 @@ extension StoreTests {
     await store.logout()
     XCTAssertGreaterThan(driver.stops, stops, "Account retirement always stops the driver")
   }
-  func testPendingOriginalSeekPersistsOnlyAcceptedNativeClockAndRejectsOldOccurrence() async throws
-  {
+  private func playingPersistedAlbum() async throws -> (LibraryStorage, PlayerStore, DriverSpy) {
     let (storage, vault, driver) = try diskStoreContext()
     let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
     await store.enterFixture(service: ControlledCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { driver.starts == 1 }
+    return (storage, store, driver)
+  }
+  func testPendingOriginalSeekPersistsOnlyAcceptedNativeClockAndRejectsOldOccurrence() async throws
+  {
+    let (storage, store, driver) = try await playingPersistedAlbum()
     let current = try XCTUnwrap(store.current)
     driver.onEvent?(.position(current.id, 2))
     store.seek(4)
@@ -801,12 +777,7 @@ extension StoreTests {
   func testHeldSeekPresentationDoesNotReturnToOldClockAcrossRapidReverseAndPausedCompletion()
     async throws
   {
-    let (storage, vault, driver) = try diskStoreContext()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
-    await store.enterFixture(service: ControlledCatalog())
-    let selection = try await acceptedAlbumSelection(store)
-    store.playSelection(selection)
-    try await wait { driver.starts == 1 }
+    let (storage, store, driver) = try await playingPersistedAlbum()
     let occurrence = try XCTUnwrap(store.current?.id)
     let account = try XCTUnwrap(store.active?.id)
     driver.onEvent?(.position(occurrence, 2))
@@ -840,12 +811,7 @@ extension StoreTests {
     await store.logout()
   }
   func testFailedSeekAndReplacementRetirePresentationWithoutAcceptingTarget() async throws {
-    let (storage, vault, driver) = try diskStoreContext()
-    let store = PlayerStore(storage: storage, vault: vault, driver: driver, deviceID: "test")
-    await store.enterFixture(service: ControlledCatalog())
-    let selection = try await acceptedAlbumSelection(store)
-    store.playSelection(selection)
-    try await wait { driver.starts == 1 }
+    let (_, store, driver) = try await playingPersistedAlbum()
     let occurrence = try XCTUnwrap(store.current?.id)
     driver.onEvent?(.position(occurrence, 2))
     store.seek(8)

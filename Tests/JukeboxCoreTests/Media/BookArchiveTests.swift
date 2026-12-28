@@ -1,4 +1,4 @@
-import ImageIO
+import CoreGraphics
 import XCTest
 import zlib
 
@@ -106,6 +106,34 @@ import zlib
     XCTAssertEqual((section.blocks[note.block].text as NSString).substring(with: note.range), "[1]")
   }
 
+  func testSupplementalEPUBNotesKeepRepeatedLinksAndPlainParagraphFallbacks() async throws {
+    let package = """
+      <package><manifest>
+      <item id="story" media-type="application/xhtml+xml" href="story.xhtml"/>
+      <item id="notes" media-type="application/xhtml+xml" href="notes.xhtml"/>
+      <item id="more" media-type="application/xhtml+xml" href="more.xhtml"/>
+      </manifest><spine><itemref idref="story"/></spine></package>
+      """
+    let story = """
+      <html><body><p>Sea <a href="notes.xhtml#a">A</a> and <a href="notes.xhtml#a">again</a>.
+      Land <a href="more.xhtml#a">B</a>, <a href="more.xhtml#b">C</a>.</p></body></html>
+      """
+    let notes = "<html><body><aside id='a'>High tide.</aside><aside id='unused'>Other.</aside></body></html>"
+    let more = """
+      <html><body><aside id="a"><p>Hill.</p><p>Cliff.</p></aside><p id="b">Dunes.</p></body></html>
+      """
+    let url = try file([
+      ("META-INF/container.xml", Data("<container><rootfile full-path='book.opf'/></container>".utf8)),
+      ("book.opf", Data(package.utf8)), ("story.xhtml", Data(story.utf8)),
+      ("notes.xhtml", Data(notes.utf8)), ("more.xhtml", Data(more.utf8)),
+    ])
+    let book = try await EPUBBook.open(url)
+    XCTAssertEqual(book.pages.count, 1)
+    let page = await book.content(at: 0)
+    XCTAssertEqual(page.references.map(\.label), ["A", "again", "B", "C"])
+    XCTAssertEqual(page.references.compactMap(\.body), ["High tide.", "High tide.", "Hill.\n\nCliff.", "Dunes."])
+  }
+
   func testNCXFragmentLinksNavigateAndAnInlineFootnoteStaysLocal() async throws {
     let toc = """
       <ncx><navMap>
@@ -135,6 +163,47 @@ import zlib
     guard case .page(1) = book.pages.first?.links.first?.target,
       case .page(0) = book.pages.last?.links.last?.target else { return XCTFail("Missing internal page link") }
     XCTAssertEqual(book.pages.last?.links.first?.body, "At the estuary.")
+  }
+
+  func testEPUBSectionAtAutomaticPageBreakKeepsChapterAndLegacyLocations() async throws {
+    let package = """
+      <package><manifest>
+      <item id="story" media-type="application/xhtml+xml" href="story.xhtml"/>
+      <item id="nav" media-type="application/xhtml+xml" href="nav.xhtml" properties="nav"/>
+      </manifest><spine><itemref idref="story"/></spine></package>
+      """
+    let nav = """
+      <html><body><nav role="doc-toc"><a href="story.xhtml">River</a>
+      <a href="story.xhtml#mouth">Estuary</a></nav></body></html>
+      """
+    for (count, gap, legacy) in [(1399, " ", [0]), (1400, " ", [0, 1]), (1799, "", [0]), (1800, "", [0, 1])] {
+      let first = String(repeating: "水", count: count)
+      let story = "<html><body><p>\(first)\(gap)<span id='mouth'>潮</span></p></body></html>"
+      let url = try file([
+        ("META-INF/container.xml", Data("<container><rootfile full-path='book.opf'/></container>".utf8)),
+        ("book.opf", Data(package.utf8)), ("nav.xhtml", Data(nav.utf8)), ("story.xhtml", Data(story.utf8)),
+      ])
+      let book = try await EPUBBook.open(url)
+      XCTAssertEqual(try EPUBBook.validate(BookArchive(url)), 2)
+      XCTAssertEqual(book.pages.map(\.text), [first, "潮"])
+      XCTAssertEqual(book.pages.map(\.title), ["River", "Estuary"])
+      XCTAssertEqual(book.pages.map(\.chapter), [0, 1], "Anchor after \(count) characters")
+      XCTAssertEqual(book.legacyPages, legacy)
+    }
+  }
+
+  func testEPUBFootnoteEndsAtItsOwnClosingElementAcrossNestedDivisions() async throws {
+    let story = """
+      <html><body><p>See <a role="doc-noteref" href="#n">[1]</a> and <a href="#m">[2]</a>.</p>
+      <div id="n" role="doc-footnote">
+        <div><p>Old tide marker.</p></div><div hidden="hidden">Draft</div>
+        <div><p>Removed in 1910.</p></div>
+      </div><p>Back in the text.</p><aside id="m"><p>Second note.</p></aside></body></html>
+      """
+    let book = try await EPUBBook.open(publication(story))
+    let page = await book.content(at: 0)
+    XCTAssertEqual(page.references.map(\.label), ["[1]", "[2]"])
+    XCTAssertEqual(page.references.compactMap(\.body), ["Old tide marker.\n\nRemoved in 1910.", "Second note."])
   }
 
   func testEPUBImageOnlyPageDoesNotReplaceFirstTextLocation() async throws {
@@ -242,19 +311,97 @@ import zlib
     XCTAssertLessThanOrEqual(page.illustrations.values.reduce(0) { $0 + $1.width * $1.height }, 2_500_000)
   }
 
+  func testOfflineValidationRejectsMissingOrMalformedLaterChapters() async throws {
+    let first = "<html><body>First chapter.</body></html>"
+    for second in [nil, "<html><body>Broken"] {
+      let url = try publication(first, second: second)
+      XCTAssertThrowsError(try BookArchive.validate(url, format: "epub"))
+      do {
+        _ = try await EPUBBook.open(url)
+        XCTFail("The reader accepted an incomplete spine.")
+      } catch ClientError.invalidResponse {}
+    }
+  }
+
+  func testOfflinePageCountMatchesTheReaderAcrossImagesTextAndBlankChapters() async throws {
+    let noFile = "<img alt='No file'/>"
+    let picture = "<img src='shore.png'/>"
+    let limit = ReaderPageContent.imageLimit
+    let samples = [
+      ("", 0), ("<p hidden='hidden'>Hidden</p>", 0), ("<h1>Heading only</h1>", 1),
+      (picture, 1), (noFile, 0), ("<svg><image href='map.jpg'/></svg>", 1),
+      (String(repeating: noFile, count: limit) + picture, 0),
+      (String(repeating: noFile, count: limit - 1) + picture, 1),
+      ("<ol><li>One</li><li>Two <em>again</em>.</li></ol>", 1),
+      ("<aside id='end'><p>First</p><p>Second</p></aside>", 1),
+      (String(repeating: "e\u{301}", count: 1800) + "z", 2),
+      (String(repeating: "湖", count: 1400) + "<br/>next", 2),
+      (String(repeating: "ab ", count: 1400) + picture, 2),
+    ]
+    for (sample, firstChapterPages) in samples {
+      let url = try publication("<html><body>\(sample)</body></html>")
+      let count = try EPUBBook.validate(BookArchive(url))
+      let book = try await EPUBBook.open(url)
+      XCTAssertEqual(count, firstChapterPages + 1, String(sample.prefix(32)))
+      XCTAssertEqual(count, book.pages.count)
+    }
+  }
+
+  func testOfflineValidationEnforcesThePageLimitAcrossChapterBoundaries() throws {
+    let container = "<container><rootfile full-path='book.opf'/></container>"
+    let sections = 100
+    let contents = (0..<sections).map { "<a href='story.xhtml#part\($0)'>Part \($0)</a>" }.joined()
+    let nav = "<html><body><nav role='doc-toc'>\(contents)</nav></body></html>"
+    let parts = (0..<sections).map { "<p id='part\($0)'>Sample \($0)</p>" }.joined()
+    let chapter = "<html><body>\(parts)</body></html>"
+    func volume(_ chapters: Int, extraPage: Bool = false) throws -> URL {
+      let order = String(repeating: "<itemref idref='story'/>", count: chapters)
+      let tail = extraPage ? "<itemref idref='end'/>" : ""
+      let package = """
+        <package><manifest>
+        <item id="story" media-type="application/xhtml+xml" href="story.xhtml"/>
+        <item id="end" media-type="application/xhtml+xml" href="end.xhtml"/>
+        <item id="nav" media-type="application/xhtml+xml" href="nav.xhtml" properties="nav"/>
+        </manifest><spine>\(order)\(tail)</spine></package>
+        """
+      return try file([
+        ("META-INF/container.xml", Data(container.utf8)), ("book.opf", Data(package.utf8)),
+        ("nav.xhtml", Data(nav.utf8)), ("story.xhtml", Data(chapter.utf8)),
+        ("end.xhtml", Data("<html><body>The end.</body></html>".utf8)),
+      ])
+    }
+    let limit = EPUBBook.pageLimit / sections
+    XCTAssertEqual(try EPUBBook.validate(BookArchive(volume(limit))), EPUBBook.pageLimit)
+    let overByOne = try volume(limit, extraPage: true)
+    XCTAssertThrowsError(try BookArchive.validate(overByOne, format: "epub"))
+    let tooLong = try volume(limit + 1)
+    XCTAssertThrowsError(try BookArchive.validate(tooLong, format: "epub"))
+  }
+
   func testEPUBRejectsExternalPathsAndEntityDeclarations() async throws {
     let valid = "<html><body>Sample.</body></html>"
     let entity = "<!DOCTYPE html [<!ENTITY name 'Example'>]><html><body>&name;</body></html>"
+    let external = "https://invalid.example/Texts/Part%201.xhtml"
+    XCTAssertThrowsError(try EPUBBook.resolve(external, relativeTo: "OPS/book.opf"))
     for url in [
-      try publication(valid, href: "https://invalid.example/other"),
-      try publication(valid, href: "../../Texts/sample.xhtml"),
+      try publication(valid, href: external),
+      try publication(valid, href: "../../Texts/Part%201.xhtml"),
       try publication(entity),
+      try publication("<html><body>first\0second</body></html>"),
     ] {
       do {
         _ = try await EPUBBook.open(url)
         XCTFail("Invalid content was accepted.")
       } catch ClientError.invalidResponse {}
     }
+  }
+
+  func testEPUBKeepsUnicodeTextAndDecodesNamedPunctuationExactlyOnce() async throws {
+    let body = "海&nbsp;A&mdash;B&ndash;C&hellip; &lsquo;D&rsquo; &ldquo;E&rdquo; &copy; &amp;copy; &#233; e\u{301}"
+    let url = try publication("<html><body><p>\(body)</p></body></html>")
+    let book = try await EPUBBook.open(url)
+    let line = try XCTUnwrap(book.pages.first?.text)
+    XCTAssertEqual(Array(line.utf8), Array("海 A—B–C… ‘D’ “E” © &copy; é e\u{301}".utf8))
   }
 
   func testComicNaturalOrderBoundedPageAndThumbnailAndIsolatedCorruption() async throws {
@@ -304,15 +451,11 @@ import zlib
       data: nil, width: 2304, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
     let image = try XCTUnwrap(canvas.makeImage())
-    let output = NSMutableData()
-    let writer = try XCTUnwrap(
-      CGImageDestinationCreateWithData(output, "public.png" as CFString, 1, nil))
-    CGImageDestinationAddImage(writer, image, nil)
-    XCTAssertTrue(CGImageDestinationFinalize(writer))
-    return output as Data
+    return try XCTUnwrap(artworkPNG(image))
   }
 
   private func publication(_ first: String, href: String = "../Texts/Part%201.xhtml#intro",
+    second: String? = "<html><head><title>Second</title></head><body>A quiet morning.</body></html>",
     images: [(String, Data)] = []) throws -> URL {
     let container = """
       <container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>
@@ -324,11 +467,12 @@ import zlib
       </manifest><spine><itemref idref="one"/><itemref linear="no" idref="bonus"/>
       <itemref idref="two"/></spine></package>
       """
-    let second = "<html><head><title>Second</title></head><body>A quiet morning.</body></html>"
-    return try file([
+    var entries = [
       ("META-INF/container.xml", Data(container.utf8)), ("OPS/book.opf", Data(package.utf8)),
-      ("OPS/second.xhtml", Data(second.utf8)), ("Texts/Part 1.xhtml", Data(first.utf8)),
-    ] + images)
+      ("Texts/Part 1.xhtml", Data(first.utf8)),
+    ]
+    if let second { entries.append(("OPS/second.xhtml", Data(second.utf8))) }
+    return try file(entries + images)
   }
 
   private func file(_ entries: [(String, Data)], deflated: Data? = nil) throws -> URL {

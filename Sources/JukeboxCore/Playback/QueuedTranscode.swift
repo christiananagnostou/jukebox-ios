@@ -100,8 +100,12 @@ enum QueuedTranscode {
       count += data.count
     }
 
+    func discard() {
+      try? handle.truncate(atOffset: 0)
+      try? handle.close()
+    }
+
     func finish(expected: Int64?) throws -> Completed {
-      try handle.close()
       guard count > 0, expected.map({ $0 == Int64(count) }) ?? true, let parser,
         AudioFileStreamParseBytes(parser, 0, nil, []) == noErr
       else { throw ClientError.invalidResponse }
@@ -112,6 +116,7 @@ enum QueuedTranscode {
         format.mFormatID == kAudioFormatMPEGLayer3, format.mSampleRate > 0,
         format.mFramesPerPacket > 0, packets > 0
       else { throw ClientError.invalidResponse }
+      try handle.close()
       return Completed(
         file: file, encodedDuration: Double(packets) * Double(format.mFramesPerPacket) / format.mSampleRate)
     }
@@ -180,6 +185,7 @@ enum QueuedTranscode {
         guard let writer else { throw ClientError.invalidResponse }
         completion.resume(returning: try writer.finish(expected: expected))
       } catch {
+        writer?.discard()
         completion.resume(throwing: error)
       }
     }

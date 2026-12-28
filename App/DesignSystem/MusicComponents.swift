@@ -158,14 +158,13 @@ struct MusicUtilityLabel: View {
 
   let title: String
   let symbol: String
-  var secondary = false
   var body: some View {
     Label {
       Text(title)
     } icon: {
       MusicTransportSymbol(name: symbol, size: 18)
     }.labelStyle(.iconOnly).font(AppType.control)
-      .foregroundStyle(secondary ? Color.secondary : AppColor.tint)
+      .foregroundStyle(AppColor.tint)
       .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
       .accessibilityElement(children: .ignore).accessibilityLabel(title)
   }
@@ -313,21 +312,15 @@ private struct MusicHeaderIdentity: Hashable {
   let account: String?
   let root: UUID?
   let source: UUID?
-  let context: AnyHashable
 }
 
 struct MusicHeaderActions: ToolbarContent {
   let store: PlayerStore
   let browser: MusicBrowser?
-  let context: AnyHashable
   let isCurrent: () -> Bool
   @Binding var shellSheet: ShellSheet?
-  var backgroundVisibility: Visibility = .hidden
   private var identity: MusicHeaderIdentity {
-    MusicHeaderIdentity(
-      account: store.active?.id, root: store.browser?.scope, source: browser?.scope,
-      context: context
-    )
+    MusicHeaderIdentity(account: store.active?.id, root: store.browser?.scope, source: browser?.scope)
   }
   var body: some ToolbarContent {
     let owner = identity
@@ -340,7 +333,7 @@ struct MusicHeaderActions: ToolbarContent {
       }
       .buttonStyle(MusicButtonStyle())
       .accessibilityLabel("Settings").accessibilityIdentifier("Accounts")
-    }.sharedBackgroundVisibility(backgroundVisibility)
+    }.sharedBackgroundVisibility(.hidden)
   }
 }
 

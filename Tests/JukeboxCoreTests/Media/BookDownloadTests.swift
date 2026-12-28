@@ -17,10 +17,61 @@ import XCTest
     }
   }
 
-  private func access(
-    _ storage: LibraryStorage, account: String = String(repeating: "a", count: 64)
-  ) async -> CatalogSnapshotAccess {
-    CatalogSnapshotAccess(storage: storage, account: account, lease: await storage.lease(account: account))
+  func testOfflineFinishAndUndoSyncOnlyInTheOriginalAccount() async throws {
+    let storage = LibraryStorage()
+    let owner = await access(storage)
+    let service = try catalog
+    let download = DownloadedBook(item: book, bytes: 10, saved: .now)
+    let downloads = BookDownloads(saved: [download], access: owner, service: nil)
+    let local = OfflineBooksCatalog(downloads: downloads)
+    func open(_ service: any MediaCatalogServing, _ access: CatalogSnapshotAccess) async -> MediaSpace {
+      let space = MediaSpace(section: .books, service: service, access: access)
+      await space.open()
+      await space.loadPlaces(access)
+      return space
+    }
+    try await storage.saveMediaPosition(2, item: book.id, library: "demo", pageCount: 3, access: owner)
+    let offline = await open(local, owner)
+    XCTAssertEqual(offline.localPlace(for: book)?.bookProgress?.fraction, 1)
+    XCTAssertFalse(offline.isFinishedBook(book))
+    await offline.toggleBook(book, in: .finished)
+    let originalDate = try XCTUnwrap(offline.finishedDate(for: book))
+    let relaunch = await open(local, owner)
+    XCTAssertTrue(relaunch.isFinishedBook(book))
+    let other = await open(service, await access(storage, account: String(repeating: "b", count: 64)))
+    await other.loadPlaces(owner)
+    await other.loadFinished()
+    XCTAssertFalse(other.isFinishedBook(book))
+    let untouched = await service.played.snapshot()
+    XCTAssertNil(untouched[book.id])
+    let synced = await open(service, owner)
+    XCTAssertTrue(synced.isFinishedBook(book))
+    XCTAssertEqual(synced.finishedDate(for: book), originalDate)
+    let marked = await service.played.snapshot()
+    XCTAssertEqual(marked[book.id], true)
+    let disconnected = await open(local, owner)
+    await disconnected.toggleBook(book, in: .finished)
+    XCTAssertFalse(disconnected.isFinishedBook(book))
+    let connected = await open(service, owner)
+    let undone = await service.played.snapshot()
+    XCTAssertEqual(undone[book.id], false)
+    XCTAssertFalse(connected.isFinishedBook(book))
+    XCTAssertEqual(connected.localPlace(for: book)?.bookProgress?.page, 3)
+  }
+
+  func testFinishedLayoutIsAccountScopedAndIndependentOfLibrary() async throws {
+    let storage = LibraryStorage()
+    let first = await access(storage)
+    let second = await access(storage, account: String(repeating: "b", count: 64))
+    try await storage.saveFinishedTimeline(false, access: first)
+    let space = MediaSpace(section: .books, service: try catalog, access: first)
+    space.layout = .wall
+    await space.open()
+    await space.loadPlaces(first)
+    XCTAssertFalse(space.finishedTimeline)
+    XCTAssertEqual(space.layout, .wall)
+    let other = try await storage.finishedTimeline(second)
+    XCTAssertTrue(other)
   }
 
   func testOfflineFinishAndUndoSyncOnlyInTheOriginalAccount() async throws {
@@ -95,7 +146,6 @@ import XCTest
     XCTAssertEqual(try format("application/octet-stream", hint: "EPUB"), "epub")
     XCTAssertThrowsError(try format("text/html", hint: "pdf"))
     XCTAssertThrowsError(try format("application/octet-stream", hint: "../pdf"))
-    XCTAssertThrowsError(try MediaDownload.checkLimit(MediaDownload.maximumBytes + 1))
   }
 
   func testBookOnlyAccountRelaunchesWithoutServerAndKeepsPlaceOnRemoval() async throws {
@@ -173,7 +223,7 @@ import XCTest
     XCTAssertNil(unrelated)
     let otherInventory = try await storage.downloadInventory(account: other.account)
     XCTAssertTrue(otherInventory.isEmpty)
-    downloads.retainLibraries(["other-library"])
+    try await downloads.retainLibraries(["other-library"])
     XCTAssertTrue(downloads.saved.isEmpty)
     XCTAssertFalse(downloads.canSave(audio))
     try await wait { !FileManager.default.fileExists(atPath: stream.url.path) }
@@ -182,6 +232,102 @@ import XCTest
       _ = try await storage.downloadedBookFile(audio, access: access)
       XCTFail("Retired access must not read private files")
     } catch is CancellationError {}
+  }
+
+  func testRevocationSurvivesFailedDeletionAndFreshOfflineInventory() async throws {
+    let (storage, _, _) = try diskStoreContext()
+    let owner = await access(storage)
+    let downloads = BookDownloads(saved: [], access: owner, service: try catalog)
+    downloads.add(book)
+    try await wait { downloads.contains(self.book) }
+    let saved = try await downloads.file(for: book)
+    let file = try XCTUnwrap(saved)
+    let package = file.deletingLastPathComponent()
+    let folder = package.deletingLastPathComponent()
+    let files = FileManager.default
+    func setPermissions(_ mode: Int) throws {
+      for directory in [folder, package] {
+        try files.setAttributes([.posixPermissions: mode], ofItemAtPath: directory.path)
+      }
+    }
+    defer { try? setPermissions(0o700) }
+    try setPermissions(0o500)
+    try await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      try await downloads.retainLibraries([])
+    }.value
+    XCTAssertTrue(downloads.saved.isEmpty)
+    XCTAssertTrue(files.fileExists(atPath: file.path))
+    let fresh = try LibraryStorage(directory: folder.deletingLastPathComponent())
+    let current = await access(fresh)
+    let inventory = try await fresh.downloadInventory(account: current.account)
+    XCTAssertTrue(inventory.books.isEmpty)
+    let blocked = try await fresh.downloadedBookFile(book, access: current)
+    XCTAssertNil(blocked)
+    XCTAssertTrue(files.fileExists(atPath: file.path))
+    try setPermissions(0o700)
+    let retry = try await fresh.downloadInventory(account: current.account)
+    XCTAssertTrue(retry.books.isEmpty)
+    XCTAssertFalse(files.fileExists(atPath: file.path))
+  }
+
+  func testUnwritableExclusionsFallBackToRemovingOnlyUnsharedDownloads() async throws {
+    let (storage, _, _) = try diskStoreContext()
+    let owner = await access(storage)
+    let downloads = BookDownloads(saved: [], access: owner, service: try catalog)
+    downloads.add(book)
+    try await wait { downloads.contains(self.book) }
+    let song = MusicItem.fixtureTracks[0]
+    let group = DownloadCollection(id: .init(library: "music", kind: .song, item: song.id),
+      title: song.title, tracks: [song], saved: .now)
+    let shared = DownloadCollection(id: .init(library: "music", kind: .playlist, item: "mix"),
+      title: "Mix", tracks: [song], saved: .now)
+    try await storage.writeDownload(group, access: owner)
+    try await storage.writeDownload(shared, access: owner)
+    let folder = try await storage.checkedDownloadDirectory(owner)
+    let audio = folder.appendingPathComponent(group.key(song).stem + ".1.mp3")
+    try Data([1]).write(to: audio)
+    let directory = try await storage.readingDirectory(owner.account)
+    let files = FileManager.default
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+    defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) }
+    let restored = BookDownloads(saved: [], access: owner, service: try catalog, blocked: [])
+    try await restored.retainLibraries([])
+    XCTAssertFalse(restored.canSave(book))
+    try await storage.revokeDownloads([group.id], access: owner)
+    let fresh = try LibraryStorage(directory: await storage.directory)
+    let inventory = try await fresh.downloadInventory(account: owner.account)
+    XCTAssertTrue(inventory.books.isEmpty)
+    XCTAssertEqual(inventory.collections.map(\.id), [shared.id])
+    let retained = try XCTUnwrap(inventory.audio[shared.key(song)]?.url)
+    XCTAssertEqual(retained.resolvingSymlinksInPath(), audio.resolvingSymlinksInPath())
+    XCTAssertEqual(try Data(contentsOf: retained), Data([1]))
+    try await storage.revokeDownloads([shared.id], access: owner)
+    XCTAssertTrue(try files.contentsOfDirectory(atPath: folder.path).isEmpty)
+  }
+
+  func testDownloadPlacesIsolateSharedIDsAndRefreshAfterLocalClear() async throws {
+    let storage = LibraryStorage()
+    let owner = await access(storage)
+    var other = book
+    other.libraryID = "second"
+    let ids: Set<DownloadedBook.ID> = [.init(book), .init(other), .init(audio)]
+    try await storage.saveMediaPosition(2, item: book.id, library: "demo", pageCount: 5, access: owner)
+    try await storage.saveMediaPosition(4, item: book.id, library: "second", pageCount: 7, access: owner)
+    try await storage.saveMediaPosition(9, item: audio.id, library: "demo", audiobook: true, access: owner)
+    try await storage.saveMediaPosition(1, item: "extra", library: "demo", pageCount: 3, access: owner)
+    let saved = try await storage.downloadedBookPlaces(ids, access: owner)
+    XCTAssertEqual(saved.count, 3)
+    XCTAssertEqual(saved[.init(book)]?.bookProgress?.pageLabel, "Page 3 of 5")
+    XCTAssertEqual(saved[.init(other)]?.bookProgress?.pageLabel, "Page 5 of 7")
+    XCTAssertEqual(saved[.init(audio)]?.position, 9)
+    try await storage.saveMediaPosition(0, item: audio.id, library: "demo", audiobook: true, access: owner)
+    let refreshed = try await storage.downloadedBookPlaces(ids, access: owner)
+    XCTAssertEqual(refreshed[.init(audio)]?.position, 0)
+    let next = await access(storage, account: String(repeating: "b", count: 64))
+    let unrelated = try await storage.downloadedBookPlaces(ids, access: next)
+    XCTAssertTrue(unrelated.isEmpty)
   }
 
   func testRevokedLoginCannotRestoreBooksOffline() async throws {

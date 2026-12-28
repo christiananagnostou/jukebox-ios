@@ -41,9 +41,7 @@ import SwiftUI
     var initialTopic: DiscoveryTopic = .time
     @State private var seeded = false
     @State private var feed = DiscoveryFeed()
-    @State private var store = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(),
-      driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+    @State private var store = PlayerStore.preview()
     nonisolated static func sampleDays(_ base: Int) -> [String: Double] {
       Dictionary(uniqueKeysWithValues: (0..<30).map { index in
         let date = ListeningDay.calendar.date(byAdding: .day, value: -index, to: .now) ?? .now
@@ -75,9 +73,7 @@ import SwiftUI
       .task {
         guard !seeded else { return }
         let desktop = LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture())
-        await store.enterFixture(service: FixtureCatalog(
-          source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
-          singleLibrary: !multipleLibraries), desktop: desktop)
+        await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: !multipleLibraries), desktop: desktop)
         if paired, let invitation = DesktopInvitation(DesktopFixture.invitation) {
           await desktop.restore()
           await desktop.pair(invitation, catalog: store.transferCatalog)
@@ -150,15 +146,26 @@ struct DiscoveryView: View {
   let feed: DiscoveryFeed
   var page = Page.music(.top)
   @State private var positioned = false
-  private struct RankingRequest: Equatable {
+  private struct RankingContext: Equatable {
+    let scope: UUID
     let window: ListeningWindow
     let revision: UInt64
     let device: String?
     let sharedRevision: Int?
+  }
+  private struct RankingRequest: Equatable {
+    let context: RankingContext
     let attempt: Int
   }
+  private var rankingRequest: RankingRequest {
+    RankingRequest(context: .init(scope: scope, window: window, revision: store.listeningRevision,
+      device: selectedDevice, sharedRevision: store.desktop?.rankingSync.revision), attempt: rankingAttempt)
+  }
+  private func current(_ request: RankingRequest, library: String) -> Bool {
+    !Task.isCancelled && request == rankingRequest && browser.metadataIsCurrent(scope: scope, library: library)
+  }
   private enum Rankings {
-    case loading, ready(ListeningHighlights, [String: MusicItem]), failed
+    case loading, ready(ListeningHighlights, RankingRequest), failed
   }
   @State private var metadata: [String: MusicItem] = [:]
   @State private var newArtistsOnly = false
@@ -190,9 +197,7 @@ struct DiscoveryView: View {
               ListeningDashboard(store: store, highlight: highlight, window: $window, selected: $selectedDevice)
               if selectedPeer == nil || shared?.devices.contains(where: { $0.deviceId == selectedPeer?.id }) == true {
                 VStack(alignment: .leading, spacing: AppSpacing.block) { listeningHistory }
-                  .task(id: RankingRequest(window: window, revision: store.listeningRevision,
-                    device: selectedDevice, sharedRevision: store.desktop?.rankingSync.revision, attempt: rankingAttempt)
-                  ) { await loadRankings() }
+                  .task(id: rankingRequest) { await loadRankings() }
               }
             }
           }
@@ -324,8 +329,8 @@ struct DiscoveryView: View {
   private var shared: RankingExchange? { store.desktop?.rankingSync.state.results }
 
   private var highlight: ListeningHighlight? {
-    guard case .ready(let summary, let known) = rankings,
-      let favorite = summary.songs.first, let song = known[favorite.id] else { return nil }
+    guard case .ready(let summary, _) = rankings,
+      let favorite = summary.songs.first, let song = metadata[favorite.id] else { return nil }
     return ListeningHighlight(scope: historyTitle, song: song.title, artist: song.artist, count: playCount(favorite.plays))
   }
 
@@ -336,6 +341,12 @@ struct DiscoveryView: View {
 
   private func loadRankings() async {
     guard let library = browser.authorizedLibrary else { return }
+    let request = rankingRequest
+    if case .ready(let summary, let prior) = rankings, prior.context == request.context,
+      prior.attempt != request.attempt {
+      await loadAlbums(summary, known: metadata, request: request, library: library)
+      return
+    }
     let period = window
     let exchange = shared
     let device = selectedDevice
@@ -355,18 +366,23 @@ struct DiscoveryView: View {
         known.merge(tracks) { _, new in new }
       }
       let summary = await ListeningHighlights.build(window: period, items: entries, tracks: known)
-      guard !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library) else { return }
-      let wanted = Set((summary.albums + summary.rediscovered.prefix(6)).map(\.id)).subtracting(known.keys)
-      if !wanted.isEmpty {
-        let albums = try? await browser.rankingMetadata(wanted.sorted(), category: .albums, scope: scope)
-        known.merge(albums ?? [:]) { _, new in new }
-      }
-      guard !Task.isCancelled, browser.metadataIsCurrent(scope: scope, library: library) else { return }
-      metadata = known
-      rankings = .ready(summary, known)
+      await loadAlbums(summary, known: known, request: request, library: library)
     } catch {
-      if !Task.isCancelled { rankings = .failed }
+      if current(request, library: library) { rankings = .failed }
     }
+  }
+
+  private func loadAlbums(_ summary: ListeningHighlights, known: [String: MusicItem],
+    request: RankingRequest, library: String) async {
+    guard current(request, library: library) else { return }
+    let wanted = summary.missingAlbums(in: known)
+    var known = known
+    if !wanted.isEmpty, let albums = try? await browser.rankingMetadata(wanted.sorted(), category: .albums, scope: scope) {
+      known.merge(albums) { _, new in new }
+    }
+    guard current(request, library: library) else { return }
+    metadata = known
+    rankings = .ready(summary, request)
   }
 
   @ViewBuilder private var listeningHistory: some View {
@@ -374,7 +390,8 @@ struct DiscoveryView: View {
     case .loading: Skeleton(radius: AppRadius.feature).frame(height: AppSize.musicShelfItem).pagePadding()
     case .failed:
       RetryNotice(message: "Listening history couldn’t load.") { rankingAttempt += 1 }.pagePadding()
-    case .ready(let summary, let known):
+    case .ready(let summary, _):
+      let known = metadata
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         Divider()
         let layout = typeSize.isAccessibilitySize
@@ -401,6 +418,9 @@ struct DiscoveryView: View {
           }
         }
       }.pagePadding()
+      if !summary.missingAlbums(in: known).isEmpty {
+        RetryNotice(message: "Some albums couldn’t load.") { rankingAttempt += 1 }.pagePadding()
+      }
       let albums = summary.albums
       albumShelf("Top albums", albums.compactMap { known[$0.id] },
         counts: Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0.plays) }))

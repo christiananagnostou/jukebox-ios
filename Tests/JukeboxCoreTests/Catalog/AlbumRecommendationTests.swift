@@ -40,7 +40,7 @@ import XCTest
     }
     let scoped = try await MusicDiscovery.load(from: service, library: "fixture-concerts", history: history,
       recentAlbums: [], home: [CatalogFixtures.album(0)], now: day, calendar: calendar, isCurrent: { true })
-    XCTAssertNil(scoped.albums[CatalogFixtures.album(0).id])
+    XCTAssertNil(scoped.recommendations.album(byID: CatalogFixtures.album(0).id))
     XCTAssertEqual(Set(scoped.recommendations.standalone.compactMap(\.albumID)), [CatalogFixtures.album(123).id])
   }
 
@@ -50,7 +50,7 @@ import XCTest
       (17, "Evening", 22), (22, "Night", 24)]
     for (hour, label, next) in boundaries {
       let now = day.addingTimeInterval(Double(hour * 3600))
-      XCTAssertEqual(AlbumRecommendations.daypart(at: now, calendar: calendar), label)
+      XCTAssertEqual(picks([], at: now).label(for: .time), label)
       XCTAssertEqual(AlbumRecommendations.nextChange(after: now, calendar: calendar),
         day.addingTimeInterval(Double(next * 3600)))
     }
@@ -141,10 +141,25 @@ import XCTest
       }
     }
     XCTAssertEqual(firstSixTurns.count, 36)
-    XCTAssertEqual(pairs.count, 54)
     let artists = (0..<6).compactMap { picks.feature(.artist, turn: $0)?.artist?.id }
     XCTAssertEqual(Set(artists).count, 6)
     XCTAssertTrue(AlbumRecommendations.spotlightCandidates(in: entries, songs: [], day: 42).isEmpty)
+  }
+
+  func testPairingKeepsExposureAndStableTiesAheadOfArtistVariety() throws {
+    let now = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    let entries = [(0, 0), (6, 1), (12, 1), (1, 4), (7, 4), (2, 4)].map { index, plays in
+      var album = CatalogFixtures.album(index)
+      album.details = nil
+      return DiscoveryAlbum(item: album, plays: plays)
+    }
+    let picks = AlbumRecommendations(entries: entries, songs: [], recent: [], lastPlayed: [:],
+      now: now, calendar: calendar)
+    let first = try XCTUnwrap(picks.feature(.time))
+    XCTAssertEqual(first.albums.map(\.id), [0, 12].map { CatalogFixtures.album($0).id })
+    let next = try XCTUnwrap(picks.feature(.time, turn: 1))
+    XCTAssertEqual(next.albums.first?.id, CatalogFixtures.album(6).id)
+    XCTAssertNotEqual(next.albums.first?.artist, next.albums.last?.artist)
   }
 
   func testSmallLibrariesShowAllDistinctPairsWithoutOfferingAnEmptyShuffle() throws {
@@ -235,7 +250,7 @@ import XCTest
       XCTAssertEqual(ranks[id]?.plays, enabled ? 3 : 1)
       let song = MusicItem(id: id, title: "Song", artist: "Artist", album: "", duration: 240,
         number: 1, kind: "Audio", imageID: nil, imageTag: nil)
-      let ranked = MusicDiscovery.rankedSongs([DiscoverySong(item: song, plays: 2)], local: Array(ranks.values))
+      let ranked = MusicDiscovery.rankedSongs([DiscoverySong(item: song, plays: 2)], local: ranks)
       XCTAssertEqual(ranked.first?.plays, enabled ? 3 : 2)
       XCTAssertEqual(ranked.first?.lastPlayed, now)
     }

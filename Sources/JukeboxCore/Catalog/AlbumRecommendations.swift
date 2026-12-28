@@ -107,8 +107,10 @@ struct AlbumRecommendations: Sendable {
     topic == .time ? period.label : topic.rawValue.capitalized
   }
 
-  static func daypart(at date: Date, calendar: Calendar = .current) -> String {
-    Daypart(hour: calendar.component(.hour, from: date)).label
+  static func rotated<T>(_ values: [T], by seed: Int) -> [T] {
+    guard !values.isEmpty else { return [] }
+    let offset = seed % values.count
+    return Array(values.dropFirst(offset) + values.prefix(offset))
   }
 
   static func nextChange(after date: Date, calendar: Calendar = .current) -> Date {
@@ -220,12 +222,6 @@ private extension AlbumRecommendations {
     }
   }
 
-  static func rotated<T>(_ values: [T], by seed: Int) -> [T] {
-    guard !values.isEmpty else { return [] }
-    let offset = seed % values.count
-    return Array(values.dropFirst(offset) + values.prefix(offset))
-  }
-
   static func credits(_ item: MusicItem) -> [MusicCredit] {
     let ids = item.albumArtistIDs ?? []
     return (item.artistCredits ?? []).filter { ids.isEmpty || ids.contains($0.id) }
@@ -324,12 +320,12 @@ private extension AlbumRecommendations {
     var pairs = Set<Set<String>>()
 
     mutating func deal(_ records: [MusicItem], title: String) -> [AlbumFeature] {
-      var remaining = records.sorted { shown[$0.id, default: 0] < shown[$1.id, default: 0] }
+      var remaining = ArraySlice(records.sorted { shown[$0.id, default: 0] < shown[$1.id, default: 0] })
       var result: [AlbumFeature] = []
       while remaining.count >= 2 {
         let first = remaining.removeFirst()
         guard let index = partner(for: first, in: remaining) else { continue }
-        let second = remaining.remove(at: index)
+        let second = index == remaining.startIndex ? remaining.removeFirst() : remaining.remove(at: index)
         pairs.insert([first.id, second.id])
         let seconds = first.duration + second.duration
         let hasTime = first.duration > 0 && second.duration > 0 && seconds < 86400
@@ -339,16 +335,22 @@ private extension AlbumRecommendations {
       return result
     }
 
-    func partner(for first: MusicItem, in choices: [MusicItem]) -> Int? {
-      let group = choices.prefix { shown[$0.id] == shown[first.id] }
+    func partner(for first: MusicItem, in choices: ArraySlice<MusicItem>) -> Int? {
+      let group = choices.prefix(4).prefix { shown[$0.id] == shown[first.id] }
       let finalThree = group.count == 3 ? Set(group.map(\.id)) : nil
-      func priority(_ other: MusicItem) -> (Int, Int, Int, Int) {
+      var best: (index: Int, rank: (Int, Int, Int, Int))?
+      for index in choices.indices {
+        let other = choices[index]
+        guard !pairs.contains([first.id, other.id]) else { continue }
         let repeatsLastPair = finalThree.map { pairs.contains($0.subtracting([other.id])) } == true
-        return (shown[other.id, default: 0], repeatsLastPair ? 1 : 0,
-          exposure[other.id, default: 0], sameArtist(first, other) ? 1 : 0)
+        let repeatsArtist = sameArtist(first, other)
+        let rank = (shown[other.id, default: 0], repeatsLastPair ? 1 : 0,
+          exposure[other.id, default: 0], repeatsArtist ? 1 : 0)
+        if let best, best.rank <= rank { continue }
+        if !repeatsLastPair && !repeatsArtist { return index }
+        best = (index, rank)
       }
-      return choices.indices.filter { !pairs.contains([first.id, choices[$0].id]) }
-        .min { priority(choices[$0]) < priority(choices[$1]) }
+      return best?.index
     }
   }
 }

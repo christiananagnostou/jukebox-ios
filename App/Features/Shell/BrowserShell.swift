@@ -90,8 +90,7 @@ struct BrowserShell: View {
   @State private var searchPath: [BrowseStep] = []
   @State private var shellSheet: ShellSheet?
   @Environment(\.scenePhase) private var scenePhase
-  @State private var pendingRoute: MusicItem?
-  @State private var relatedError: String?
+  @State private var pendingRoute: (item: MusicItem, origin: PlaybackOrigin, scope: UUID)?
   @State private var searchModel: MusicBrowser?
   @State private var discovery = DiscoveryFeed()
   @State private var homePositions = HomeScrollPositions()
@@ -122,7 +121,7 @@ struct BrowserShell: View {
                 }
               }
               MusicHeaderActions(
-                store: store, browser: nil, context: menuIdentity,
+                store: store, browser: nil,
                 isCurrent: { store.isOffline && store.browser === browser }, shellSheet: $shellSheet)
             }
         }
@@ -194,9 +193,9 @@ struct BrowserShell: View {
                       && store.active?.id == account && browser.scope == owner
                   })
               } else {
-                CatalogLoadingRows()
+                MusicSearchPage.placeholder(browser) { _ = ensureSearch() }
               }
-            }.task(id: owner) { _ = ensureSearch() }
+            }
           }
         } label: {
           Image(systemName: "magnifyingglass")
@@ -242,8 +241,11 @@ struct BrowserShell: View {
       searchPath = []
       shellSheet = nil
       if let pendingRoute {
-        musicPath = [BrowseStep(route: .item(pendingRoute), artwork: nil)]
         self.pendingRoute = nil
+        guard browser.metadataIsCurrent(scope: pendingRoute.scope, library: pendingRoute.origin.library),
+          store.playbackOrigin(library: pendingRoute.origin.library) == pendingRoute.origin
+        else { return }
+        openRelated(pendingRoute.item)
       }
     }
     .onChange(of: searchModel?.scope) { _, _ in searchPath = [] }
@@ -277,14 +279,6 @@ struct BrowserShell: View {
       .overlay(alignment: .bottom) { MusicConfirmation(store: store) }
       .playlistActions(store: store)
       .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
-    }
-    .alert(
-      "Music couldn’t open",
-      isPresented: Binding(get: { relatedError != nil }, set: { if !$0 { relatedError = nil } })
-    ) {
-      Button("OK") { relatedError = nil }
-    } message: {
-      Text(relatedError ?? "")
     }
   }
   private var searchRootIsVisible: Bool {
@@ -408,12 +402,10 @@ struct BrowserShell: View {
           musicPath = []
           tab = .library
         }, route: $mediaRoutes[page], player: player)
+    } else if store.mediaCatalog != nil {
+      MediaPlaceholders(section: section, page: page, layout: .grid)
     } else {
-      if section != .games, store.mediaCatalog != nil {
-        MediaPlaceholders(section: section, page: page, layout: .grid)
-      } else {
-        ContentUnavailableView("Library unavailable", systemImage: section.symbol)
-      }
+      ContentUnavailableView("Library unavailable", systemImage: section.symbol)
     }
   }
 
@@ -438,10 +430,7 @@ struct BrowserShell: View {
     ToolbarItem(placement: .topBarLeading) {
       MediaPicker(
         mode: mode, identity: context, isCurrent: { menuIdentity == context && representedBrowser === source },
-        select: { section in
-          guard menuIdentity == context else { return }
-          switchMedia(to: section)
-        },
+        select: switchMedia(to:),
         browser: source,
         playerIsHidden: { hiddenPlayer != nil && hiddenPlayer == store.outputEntry?.id },
         restorePlayer: {
@@ -492,9 +481,9 @@ struct BrowserShell: View {
       }.sharedBackgroundVisibility(background)
     }
     MusicHeaderActions(
-      store: store, browser: source, context: context,
+      store: store, browser: source,
       isCurrent: { menuIdentity == context && representedBrowser === source },
-      shellSheet: $shellSheet, backgroundVisibility: background)
+      shellSheet: $shellSheet)
   }
   @ViewBuilder private func destination(_ step: BrowseStep, canvas: CGRect) -> some View {
     let route = step.route
@@ -656,13 +645,6 @@ struct BrowserShell: View {
     }
   }
 
-  private func openSearch() {
-    guard mode != .music || ensureSearch() != nil else { return }
-    mediaRoutes[.search] = nil
-    if mode != .music { searchPath = [] }
-    tab = .search
-    headerSearchFocused = searchPath.isEmpty
-  }
   private func find(_ value: String, _ category: MusicCategory) {
     find(value, category, source: browser, owner: browser.scope)
   }
@@ -674,15 +656,25 @@ struct BrowserShell: View {
       model.seedSearch(value, category: category, from: source, scope: owner)
     else { return }
     searchPath = []
-    openSearch()
+    mediaRoutes[.search] = nil
+    tab = .search
+    headerSearchFocused = true
   }
   private func related(_ item: MusicItem, origin: PlaybackOrigin) {
     guard store.playbackOrigin(library: origin.library) == origin else { return }
     switchMedia(to: .music)
     let owner = browser.scope
     browser.selectLibrary(origin.library)
+    guard browser.authorizedLibrary == origin.library else { return }
     store.showPlayer = false
     tab = .library
+    if browser.scope != owner {
+      pendingRoute = (item, origin, browser.scope)
+    } else {
+      openRelated(item)
+    }
+  }
+  private func openRelated(_ item: MusicItem) {
     let target: MusicItem
     if item.kind == "Audio" {
       guard let id = item.albumID else {
@@ -698,7 +690,6 @@ struct BrowserShell: View {
     } else {
       target = item
     }
-    if browser.scope != owner { pendingRoute = target }
     open(target)
   }
 }

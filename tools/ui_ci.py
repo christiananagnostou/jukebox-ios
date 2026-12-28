@@ -18,6 +18,11 @@ FOCUSED = {
     "launch": ("App/Features/Dashboard/", "UITests/HomeTests.swift"),
 }
 
+SETTINGS_HELPER_USERS = {
+    "testRootHeaderNativeEdgesAndMenus", "testSearchDarkLargeFocusAndOrigin",
+    "testPlayerAppearancePersistsAndSwitchesDuringLyrics",
+}
+
 
 def changes(head):
     if not head:
@@ -49,6 +54,8 @@ def focused_checks(suite, paths):
         if source.is_symlink() or not source.is_file():
             return list(CI_SUITES)
         declared.update(fixture_cases(source))
+        if path == Path("UITests/AccountTests.swift"):
+            declared.update(SETTINGS_HELPER_USERS)
     if not declared:
         return [suite]
     selected = set(selected_tests([suite]))
@@ -96,7 +103,8 @@ def owned_by(suite, path):
 
 
 def pr_checks(paths, base=None):
-    tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/core.py", "tools/verify.py", "tools/ci_plan.py",
+    tooling = {"tools/ui_ci.py", "tools/ui_test.py", "tools/ui_capture.py", "tools/core.py",
+               "tools/verify.py", "tools/ci_plan.py",
                ".github/workflows/library-timeline.yml", ".github/workflows/core-tests.yml"}
     if not paths:
         return list(CI_SUITES)
@@ -105,7 +113,8 @@ def pr_checks(paths, base=None):
         if p not in tooling and p != "tools/native_slot.py"
         and not p.startswith("tools/tests/") and not p.endswith(".md")
     ]
-    if not changed:
+    local_commands = {Path("tools/ci_retry.py"), Path("tools/local_batch.py"), Path("tools/ui_failed.py")}
+    if set(changed) <= local_commands:
         return []
     if len(changed) > 1 and Path("App/Info.plist") in changed and build_number_only(base):
         changed.remove(Path("App/Info.plist"))

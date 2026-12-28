@@ -349,7 +349,7 @@ extension JellyfinClient: MediaCatalogServing {
     guard kind.map(library.section.kinds.contains) ?? true,
       JellyfinID.valid(id), JellyfinID.valid(library.id)
     else { throw ClientError.forbidden }
-    let query = MediaQuery(library: library, kind: kind, ids: [id], limit: 1)
+    let query = MediaQuery(library: library, kind: kind, ids: [id], projection: .progress, limit: 1)
     guard let current = try await mediaPage(query, offset: 0).items.first,
       current.id == id, query.kinds.contains(current.kind), current.libraryID == library.id else {
       throw ClientError.forbidden
@@ -404,25 +404,31 @@ extension JellyfinClient: MediaCatalogServing {
     guard !kinds.isEmpty, JellyfinID.valid(query.library.id), (0...Int(Int32.max)).contains(offset)
     else { throw ClientError.invalidResponse }
     let sort = query.sort.fields
-    let fields: String = switch query.library.section {
-    case .photos: "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height"
-    case .books where query.creditsOnly: query.ids.isEmpty ? "People,Tags" : "SortName,DateCreated"
-    case .books: "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated,Etag"
-    default: "Overview,MediaSources,Genres"
+    let fields: String? = switch (query.projection, query.library.section) {
+    case (.progress, _): nil
+    case (.credits, _): "People,Tags"
+    case (.sortKeys, _): "SortName,DateCreated"
+    case (.display, .photos): "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height"
+    case (.display, .books):
+      "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated,Etag"
+        + (query.sort == .released && !query.ids.isEmpty ? ",SortName" : "")
+    case (.display, _): "Overview,MediaSources,Genres"
     }
     var params = [
       URLQueryItem(name: "UserId", value: connection.userID),
       .init(name: "ParentId", value: query.folder?.id ?? query.library.id),
       .init(name: "Recursive", value: "true"),
       .init(name: "IncludeItemTypes", value: kinds.map(\.rawValue).joined(separator: ",")),
-      .init(name: "Fields", value: fields),
       .init(name: "EnableUserData", value: "true"),
-      .init(name: "EnableImageTypes", value: "Primary"),
       .init(name: "StartIndex", value: String(offset)),
       .init(name: "Limit", value: String(query.limit)),
       .init(name: "SortBy", value: sort.map(\.name).joined(separator: ",")),
       .init(name: "SortOrder", value: sort.map(\.direction.rawValue).joined(separator: ",")),
     ]
+    if let fields { params.append(.init(name: "Fields", value: fields)) }
+    params.append(query.projection == .display
+      ? .init(name: "EnableImageTypes", value: "Primary")
+      : .init(name: "EnableImages", value: "false"))
     let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
     if !text.isEmpty { params.append(.init(name: "SearchTerm", value: text)) }
     if let year = query.year { params.append(.init(name: "Years", value: String(year))) }

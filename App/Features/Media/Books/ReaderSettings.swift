@@ -28,7 +28,7 @@ import SwiftUI
   private var access: CatalogSnapshotAccess?
   private var save: Task<Void, Never>?
   private(set) var loaded = false
-  var failed = false
+  private(set) var failed = false
   var value = ReaderPreferences() {
     didSet {
       guard let access, oldValue != value else { return }
@@ -39,7 +39,9 @@ import SwiftUI
           try await access.storage.saveReaderPreferences(value, access: access)
           if !Task.isCancelled { failed = false }
         } catch is CancellationError {
-        } catch { if !Task.isCancelled { failed = true } }
+        } catch {
+          if !Task.isCancelled { failed = true }
+        }
       }
     }
   }

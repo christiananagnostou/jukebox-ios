@@ -6,8 +6,12 @@ struct DownloadedBook: Identifiable, Codable, Sendable {
     let item: String
 
     init(_ media: LibraryMedia) {
-      library = media.libraryID ?? ""
-      item = media.id
+      self.init(library: media.libraryID ?? "", item: media.id)
+    }
+
+    init(library: String, item: String) {
+      self.library = library
+      self.item = item
     }
 
     var valid: Bool { JellyfinID.valid(library) && JellyfinID.valid(item) }
@@ -55,14 +59,41 @@ extension LibraryStorage {
     return book
   }
 
-  func bookInventory(_ files: [URL]) throws -> [DownloadedBook] {
-    var books = [DownloadedBook]()
+  func revokeBooks(_ ids: Set<DownloadedBook.ID>, access: CatalogSnapshotAccess) throws {
+    let root = try checkedDownloadDirectory(access)
+    let names = Set(ids.map(\.directory))
+    let recorded = try? recordRevocations(names, for: .books, account: access.account)
+    var remaining = recorded ?? names
+    for id in ids {
+      do { try FileManager.default.removeItem(at: root.appendingPathComponent(id.directory)) }
+      catch CocoaError.fileNoSuchFile {}
+      catch { continue }
+      remaining.remove(id.directory)
+    }
+    if let recorded {
+      if remaining != recorded { try? saveRevocations(remaining, for: .books, account: access.account) }
+    } else if !remaining.isEmpty { throw DownloadError.storage }
+  }
+
+  func bookInventory(_ files: [URL], account: String, into inventory: inout DownloadInventory) throws {
+    let revoked = try? revokedDownloads(.books, account: account)
+    var remaining = revoked ?? []
+    if revoked == nil { inventory.blockedBooks = [] }
     for directory in files where directory.pathExtension == "book" {
       try Task.checkCancellation()
-      guard let book = bookMetadata(in: directory), book.file(in: directory) != nil else { continue }
-      books.append(book)
+      if remaining.contains(directory.lastPathComponent) {
+        do {
+          try FileManager.default.removeItem(at: directory)
+          remaining.remove(directory.lastPathComponent)
+        } catch {}
+        continue
+      }
+      guard let book = bookMetadata(in: directory) else { continue }
+      if revoked == nil { inventory.blockedBooks?.insert(book.id) }
+      else if book.file(in: directory) != nil { inventory.books.append(book) }
     }
-    return books.sorted { $0.saved > $1.saved }
+    if let revoked, remaining != revoked { try? saveRevocations(remaining, for: .books, account: account) }
+    inventory.books.sort { $0.saved > $1.saved }
   }
 
   func downloadedBookFile(
@@ -71,7 +102,8 @@ extension LibraryStorage {
     let id = DownloadedBook.ID(item)
     guard id.valid, item.isBook, item.canDownload != false else { return nil }
     let folder = try checkedDownloadDirectory(access).appendingPathComponent(id.directory)
-    guard let book = bookMetadata(in: folder), book.item.kind == item.kind,
+    guard try !revokedDownloads(.books, account: access.account).contains(folder.lastPathComponent),
+      let book = bookMetadata(in: folder), book.item.kind == item.kind,
       !matchingRevision || book.item.revision == item.revision else { return nil }
     return book.file(in: folder)
   }
@@ -80,7 +112,8 @@ extension LibraryStorage {
     guard item.imageTag != nil else { return nil }
     let folder = try checkedDownloadDirectory(access)
       .appendingPathComponent(DownloadedBook.ID(item).directory)
-    guard let book = bookMetadata(in: folder), book.item.kind == item.kind,
+    guard try !revokedDownloads(.books, account: access.account).contains(folder.lastPathComponent),
+      let book = bookMetadata(in: folder), book.item.kind == item.kind,
       book.item.imageTag == item.imageTag else { return nil }
     return try boundedData(folder.appendingPathComponent("cover"), maximum: 3_000_000)
   }
@@ -89,6 +122,7 @@ extension LibraryStorage {
     _ item: LibraryMedia, staged: URL, cover: Data?, access: CatalogSnapshotAccess
   ) throws -> DownloadedBook {
     let root = try checkedDownloadDirectory(access)
+    var revoked = try revokedDownloads(.books, account: access.account)
     var media = item
     media.format = staged.pathExtension.lowercased()
     guard DownloadedBook.supports(media), media.format?.isEmpty == false,
@@ -125,6 +159,9 @@ extension LibraryStorage {
       _ = try files.replaceItemAt(destination, withItemAt: package)
     } else {
       try files.moveItem(at: package, to: destination)
+    }
+    if revoked.remove(book.id.directory) != nil {
+      try saveRevocations(revoked, for: .books, account: access.account)
     }
     return book
   }

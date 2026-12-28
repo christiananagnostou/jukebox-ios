@@ -62,8 +62,7 @@ extension JukeboxUITests {
   }
 
   @MainActor private func tap(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), file: file, line: line)
-    button.tap()
+    tapControl(button, timeout: 6, file: file, line: line)
   }
 
   @MainActor func testPDFTrimNightColorsAndPageJump() throws {
@@ -475,14 +474,7 @@ extension JukeboxUITests {
     tap(app.buttons["reader-theme-Paper"])
     tap(app.buttons["reader-style-done"])
     capture("book-reader-paper", app: app)
-    let paper = content.frame
-    center.tap()
-    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
-    capture("reader-paper-quiet", app: app)
-    XCTAssertEqual(content.frame.minY, paper.minY, accuracy: 1)
-    center.tap()
-    XCTAssertTrue(position.waitForExistence(timeout: 4))
-    XCTAssertEqual(content.frame.minY, paper.minY, accuracy: 1)
+    checkReaderChrome(app, content: content, position: position, captureName: "reader-paper-quiet")
     let top = content.coordinate(withNormalizedOffset: .zero)
     let firstWord = top.withOffset(CGVector(dx: 13, dy: 15))
     let endHandle = top.withOffset(CGVector(dx: 26, dy: 34))
@@ -513,15 +505,7 @@ extension JukeboxUITests {
     tap(mark)
     XCTAssertTrue(mark.wait(for: \.isSelected, toEqual: true, timeout: 4))
     capture("book-reader-dark", app: app)
-    let start = content.frame
-    center.tap()
-    XCTAssertTrue(position.waitForNonExistence(timeout: 4))
-    capture("reader-quiet", app: app)
-    XCTAssertEqual(content.frame.minY, start.minY, accuracy: 1)
-    XCTAssertEqual(content.frame.width, start.width, accuracy: 1)
-    center.tap()
-    XCTAssertTrue(position.waitForExistence(timeout: 4))
-    XCTAssertEqual(content.frame.minY, start.minY, accuracy: 1)
+    checkReaderChrome(app, content: content, position: position, captureName: "reader-quiet")
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
     XCTAssertFalse(mark.isSelected)

@@ -10,8 +10,6 @@ struct PlaybackClock: Sendable {
       try await Task.sleep(for: .seconds(deadline.timeIntervalSinceNow))
     }
   }
-
-  func waitForPreparationTimeout() async throws { try await sleep(preparationTimeout) }
 }
 
 @MainActor @Observable final class PlayerStore {
@@ -113,8 +111,16 @@ struct PlaybackClock: Sendable {
     if devicePreferenceRevision == revision { catalogLayout = layout ?? .grid }
   }
   private(set) var busy = false
-  private(set) var error: String?
+  private var banner: (message: String, occurrence: UUID?)?
+  private(set) var error: String? {
+    get { banner?.message }
+    set { banner = newValue.map { ($0, nil) } }
+  }
   private(set) var lastPlaybackFailure: PlaybackFailure?
+  var playbackBannerFailure: PlaybackFailure? {
+    guard let occurrence = banner?.occurrence, current?.id == occurrence else { return nil }
+    return lastPlaybackFailure
+  }
   private typealias CoverKey = ArtworkCache.Key
   private let covers = ArtworkCache()
   private let artworkTone: @Sendable (Data) async -> ArtworkTone?
@@ -181,7 +187,7 @@ struct PlaybackClock: Sendable {
   @ObservationIgnored private var nativeDiagnosticOwner: DiagnosticOwner?
   @ObservationIgnored private var failureDiagnosticOwner: DiagnosticOwner?
   private var diagnosticOwner: DiagnosticOwner {
-    DiagnosticOwner(account: epoch, library: browser?.diagnosticScope)
+    DiagnosticOwner(account: epoch, library: browser?.scope)
   }
   private func clearPlaybackDiagnostics() {
     diagnostics.clearPlaybackTrace()
@@ -189,9 +195,12 @@ struct PlaybackClock: Sendable {
     failureDiagnosticOwner = nil
   }
   private func recordPlaybackFailure(
-    _ detail: ConnectionStepError, owner: DiagnosticOwner, diagnostic: DiagnosticRecord? = nil
+    _ detail: ConnectionStepError, message: String, owner: DiagnosticOwner?, diagnostic: DiagnosticRecord? = nil
   ) {
-    guard active != nil, owner == diagnosticOwner else { return }
+    guard let owner, active != nil, owner == diagnosticOwner else {
+      error = message
+      return
+    }
     var captured = detail
     captured.playbackEvidence?.acceptedClock = queue.position
     let record =
@@ -199,6 +208,7 @@ struct PlaybackClock: Sendable {
       ?? playbackDiagnostic?.event(.playback, .failure(captured, stage: .native))
     lastPlaybackFailure = PlaybackFailure(detail: captured, time: Date(), diagnostic: record)
     failureDiagnosticOwner = owner
+    banner = (message, current?.id)
   }
   func playbackFailureReport(id: UUID, appVersion: String) -> String? {
     guard active != nil, failureDiagnosticOwner == diagnosticOwner,
@@ -299,7 +309,7 @@ struct PlaybackClock: Sendable {
     sourceDuration = nil
     seekableEnd = nil
   }
-  func playbackDeviceError(_ message: String) { error = message }
+  func showError(_ message: String) { error = message }
   func dismissError() { error = nil }
   @discardableResult private func stopDriver(
     replacing replacement: PlaybackReplacement? = nil, reason: DiagnosticReason = .sourceRetired,
@@ -920,6 +930,8 @@ struct PlaybackClock: Sendable {
     let generation = epoch
     if inventory == nil {
       error = "Downloads couldn’t open on this device. You can still stream music."
+    } else if inventory?.blockedMusic != nil || inventory?.blockedBooks != nil {
+      error = "Some downloads couldn’t open on this device. Refresh your libraries to try again."
     }
     if let snapshot = catalogAccess(connection), let inventory,
       service is any OriginalSongDownloading || service is OfflineCatalog
@@ -930,7 +942,7 @@ struct PlaybackClock: Sendable {
       }
       bookDownloads = BookDownloads(
         saved: inventory.books, access: snapshot, service: service as? any MediaCatalogServing,
-        expired: expired)
+        blocked: inventory.blockedBooks, expired: expired)
       let library = MusicDownloads(
         inventory: inventory, access: snapshot, service: service as? any OriginalSongDownloading,
         transfers: musicTransfers,
@@ -1070,6 +1082,15 @@ struct PlaybackClock: Sendable {
     return { await self.logout(ifCurrent: generation) }
   }
   #if DEBUG
+    var queueRestorationForCheck: Task<Void, Never>? { restoringQueue?.task }
+    var playbackArtworkTaskForCheck: Task<Void, Never>? { artworkTask }
+    func coverRequestForCheck(_ item: MusicItem, library: String? = nil) -> (
+      consumers: Int, producer: Task<Void, Never>?, cached: Bool
+    ) {
+      let key = coverKey(item, library: library ?? browser?.libraryID)
+      let request = coverRequests[key]
+      return (request?.consumers.count ?? 0, request?.producer, covers[key] != nil)
+    }
     func deferredAuthorizationLogoutForCheck() -> @MainActor @Sendable () async -> Void {
       authorizationLogoutOperation()
     }
@@ -1205,9 +1226,16 @@ struct PlaybackClock: Sendable {
     failedPair = nil
     consumeElapsedSleepTimer()
     cancelAlbumPlay()
-    if case .introduction = preparation { phase = .paused }
-    preparation.cancel()
-    retireSuccessor(.superseded)
+    if phase == .preparing {
+      let generation = epoch
+      let occurrence = current?.id
+      phase = .paused
+      let stopped = stopDriver(reason: .superseded)
+      guard ownsCommand(generation, stopped, occurrence), accepts(origin) else { return }
+    } else {
+      preparation.cancel()
+      retireSuccessor(.superseded)
+    }
     let log = diagnostics.begin(.play, quality: DiagnosticQuality(queue.quality))
     log?.event(.intent, .init(.detail, .started))
     let request = PlaybackPreparation.AlbumRequest(
@@ -1301,8 +1329,11 @@ struct PlaybackClock: Sendable {
         repeatMode = .off
         replaceQueueTarget(entries: entries, at: 0, canonicalOrder: entries.map(\.id), shuffle: false)
       } else {
-        guard retainCurrentBeforeFutureEdit(), batch.current() else { throw TransferError.changed }
-        insert(entries, next: edit == .playNext)
+        let next = edit == .playNext
+        guard retainCurrentBeforeInsertion(next: next), batch.current() else {
+          throw TransferError.changed
+        }
+        insert(entries, next: next)
       }
     case .transport(let operation):
       guard let current, JellyfinID.valid(current.track.id) else { throw TransferError.changed }
@@ -1427,11 +1458,9 @@ struct PlaybackClock: Sendable {
   }
   func playItems(
     _ items: [MusicItem], startAt index: Int = 0, origin: PlaybackOrigin? = nil,
-    library: String? = nil, diagnostic: DiagnosticContext? = nil
+    library: String? = nil
   ) {
-    adoptItems(
-      items, startAt: index, origin: origin, library: library,
-      diagnostic: diagnostic, continuingIntent: false)
+    adoptItems(items, startAt: index, origin: origin, library: library, continuingIntent: false)
   }
   private func adoptItems(
     _ items: [MusicItem], startAt index: Int = 0, origin: PlaybackOrigin? = nil,
@@ -1529,13 +1558,11 @@ struct PlaybackClock: Sendable {
       return
     }
     if afterQueueRestoration({ $0.enqueueSelection(selection, next: next) }) { return }
-    guard
-      retainCurrentBeforeFutureEdit(keeping: {
-        next ? nil : queue.lookahead(repeating: repeatMode)?.id
-      }),
-      accepts(selection.origin)
-    else { return }
+    guard retainCurrentBeforeInsertion(next: next), accepts(selection.origin) else { return }
     insert(selection.items.map { QueueEntry($0, libraryID: selection.origin.library) }, next: next)
+  }
+  private func retainCurrentBeforeInsertion(next: Bool) -> Bool {
+    retainCurrentBeforeFutureEdit { next ? nil : queue.lookahead(repeating: repeatMode)?.id }
   }
   private var acceptsContinuation: Bool {
     !macSelected && !shuffleEnabled && repeatMode == .off && !hasRemainingQueue && !queueRestoreFailed
@@ -1957,7 +1984,7 @@ struct PlaybackClock: Sendable {
     let failureOwner = diagnosticOwner
     log?.event(.playback, .init(.source, .preparing))
     let deadline = Task { [weak self, clock] in
-      do { try await clock.waitForPreparationTimeout() } catch { return }
+      do { try await clock.sleep(clock.preparationTimeout) } catch { return }
       guard let self, !Task.isCancelled, self.ownsCommand(generation, request, current.id),
         self.playbackRequested
       else { return }
@@ -1967,8 +1994,8 @@ struct PlaybackClock: Sendable {
       guard self.ownsCommand(generation, stopped, current.id), self.phase == .failed else { return }
       self.recordPlaybackFailure(
         ConnectionStepError(step: .preparationDeadline, error: PlaybackProblem.stalled),
+        message: "Playback couldn’t prepare. Check your connection and tap Play to retry.",
         owner: failureOwner, diagnostic: record)
-      self.error = "Playback couldn’t prepare. Check your connection and tap Play to retry."
       self.persist()
     }
     let sourceLibrary = current.libraryID
@@ -2035,18 +2062,16 @@ struct PlaybackClock: Sendable {
         guard let self, preparationIsCurrent(), !Task.isCancelled,
           sourceOwner.map(self.acceptsLibraryOwner) ?? true
         else { return }
-        let record = log?.event(.playback) {
-          .failure(ConnectionStepError(step: step, error: error), stage: .source)
-        }
+        lazy var detail = ConnectionStepError(step: step, error: error)
+        let record = log?.event(.playback) { .failure(detail, stage: .source) }
         self.phase = .failed
         let stopped = self.stopDriver()
         guard self.ownsCommand(generation, stopped, current.id), self.phase == .failed else {
           return
         }
         self.recordPlaybackFailure(
-          ConnectionStepError(step: step, error: error), owner: failureOwner, diagnostic: record)
-        self.error = self.message(
-          error is URLError ? ConnectionStepError(step: step, error: error) : error)
+          detail, message: self.message(error is URLError ? detail : error),
+          owner: failureOwner, diagnostic: record)
         self.persist()
         if error as? ClientError == .unauthorized { await self.logout(ifCurrent: self.epoch) }
         if error as? ClientError == .forbidden {
@@ -2550,14 +2575,19 @@ struct PlaybackClock: Sendable {
       guard current?.id == id else { return }
       finishCurrent()
     case .failure, .failureDetails:
-      if case .failureDetails(let occurrence, let detail) = event {
+      let detail: ConnectionStepError
+      if case .failureDetails(let occurrence, let failure) = event {
         guard current?.id == occurrence else { return }
-        if let owner = nativeDiagnosticOwner { recordPlaybackFailure(detail, owner: owner) }
-      } else if let owner = nativeDiagnosticOwner {
-        recordPlaybackFailure(
-          ConnectionStepError(step: .playbackAudio, error: PlaybackProblem.nativeStart),
-          owner: owner)
+        detail = failure
+      } else {
+        detail = ConnectionStepError(step: .playbackAudio, error: PlaybackProblem.nativeStart)
       }
+      let expired = detail.category == .expiredAudioSession
+        || (detail.diagnosticDomain == .avFoundation && detail.code == -11819)
+      recordPlaybackFailure(
+        detail, message: expired ? detail.localizedDescription
+          : "Playback stopped. Check your connection and tap Play to retry.",
+        owner: nativeDiagnosticOwner)
       cancelAlbumPlay()
       playID = UUID()
       preparation.cancel()
@@ -2566,14 +2596,6 @@ struct PlaybackClock: Sendable {
       seekPresentation = nil
       phase = .failed
       playbackReports?.stop(current?.id, failed: true)
-      if case .failureDetails(_, let detail) = event,
-        detail.category == .expiredAudioSession
-          || (detail.diagnosticDomain == .avFoundation && detail.code == -11819)
-      {
-        error = detail.localizedDescription
-      } else {
-        error = "Playback stopped. Check your connection and tap Play to retry."
-      }
       persist()
     }
   }

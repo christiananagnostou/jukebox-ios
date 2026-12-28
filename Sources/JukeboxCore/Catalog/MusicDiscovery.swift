@@ -39,10 +39,8 @@ struct MusicDiscovery: Sendable {
   let onRepeat: [MusicItem]
   let rediscover: [MusicItem]
   let repeatAlbums: [MusicItem]
-  var periods: [ListeningPeriod: ListeningSummary]
-  let tracks: [String: MusicItem]
-  let albums: [String: MusicItem]
-  var recommendations: AlbumRecommendations = .empty
+  let periods: [ListeningPeriod: ListeningSummary]
+  let recommendations: AlbumRecommendations
 
   static func load(
     from service: any DiscoveryServing, library: String, history: ListeningHistory?,
@@ -72,7 +70,7 @@ struct MusicDiscovery: Sendable {
       pool += tracks.filter { missing.contains(playlistTrackKey($0.id)) }.map { DiscoverySong(item: $0) }
       try await check()
     }
-    let ranked = rankedSongs(pool, local: pool.compactMap { ranks[playlistTrackKey($0.item.id)] })
+    let ranked = rankedSongs(pool, local: ranks)
     let cutoff = calendar.date(byAdding: .day, value: -30, to: now) ?? now
     var latest = history?.lastPlayedByAlbum ?? [:]
     for song in ranked {
@@ -98,15 +96,17 @@ struct MusicDiscovery: Sendable {
     candidates += home.lazy.filter { $0.kind == "MusicAlbum" }.prefix(6).map(\.id)
     candidates += ranked.compactMap(\.item.albumID)
     candidates += recentAlbums.sorted()
-    var seen = Set<String>()
-    let wanted = candidates.filter { JellyfinID.valid($0) && seen.insert($0).inserted }
+    var allowed = Set<String>()
+    var ids: [String] = []
+    for id in candidates where JellyfinID.valid(id) && allowed.insert(id).inserted {
+      ids.append(id)
+      if ids.count == CatalogQuery.batchSize { break }
+    }
     var entries: [DiscoveryAlbum] = []
-    if !wanted.isEmpty {
+    if !ids.isEmpty {
       try await check()
-      let ids = Array(wanted.prefix(CatalogQuery.batchSize))
       let result = try await service.discoveryAlbums(library: library, ids: ids, isCurrent: isCurrent)
       try await check()
-      let allowed = Set(ids)
       entries = result.filter { $0.item.kind == "MusicAlbum" && allowed.contains($0.item.id) }
     }
     let artists = AlbumRecommendations.spotlightCandidates(in: entries, songs: ranked, day: day)
@@ -123,7 +123,6 @@ struct MusicDiscovery: Sendable {
       }
       try await check()
     }
-    let albums = Dictionary(entries.map { ($0.item.id, $0.item) }, uniquingKeysWith: { first, _ in first })
     for album in entries {
       if let date = album.lastPlayed { latest[album.item.id] = max(date, latest[album.item.id] ?? date) }
     }
@@ -133,17 +132,14 @@ struct MusicDiscovery: Sendable {
     })
     let repeats = ranked.filter { $0.plays >= 2 }
     let repeatIDs = albumIDs(repeats).filter { !old.contains($0) }
-    let daily = mix(ranked, day: day)
-    let onRepeat = repeats.prefix(6).map(\.item)
-    let songIDs = Set(topSongs + daily.map(\.id) + onRepeat.map(\.id))
-    let tracks = ranked.map(\.item).filter { songIDs.contains($0.id) }
+    let recommendations = AlbumRecommendations(
+      entries: entries, songs: ranked, recent: recentAlbums, lastPlayed: latest,
+      now: now, calendar: calendar)
     return Self(
-      daily: daily, onRepeat: onRepeat,
-      rediscover: old.compactMap { albums[$0] }, repeatAlbums: repeatIDs.compactMap { albums[$0] },
-      periods: periods, tracks: Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) }),
-      albums: albums, recommendations: AlbumRecommendations(
-        entries: entries, songs: ranked, recent: recentAlbums, lastPlayed: latest,
-        now: now, calendar: calendar))
+      daily: mix(ranked, day: day), onRepeat: repeats.prefix(6).map(\.item),
+      rediscover: old.compactMap { recommendations.album(byID: $0) },
+      repeatAlbums: repeatIDs.compactMap { recommendations.album(byID: $0) },
+      periods: periods, recommendations: recommendations)
   }
 
   static func listeningRanks(history: ListeningHistory?, shared: RankingExchange?, now: Date,
@@ -177,11 +173,16 @@ struct MusicDiscovery: Sendable {
 
   private static func albumIDs(_ songs: [DiscoverySong], limit: Int = 8) -> [String] {
     var seen = Set<String>()
-    return Array(songs.compactMap(\.item.albumID).filter { seen.insert($0).inserted }.prefix(limit))
+    var ids: [String] = []
+    for song in songs {
+      guard let id = song.item.albumID, seen.insert(id).inserted else { continue }
+      ids.append(id)
+      if ids.count == limit { break }
+    }
+    return ids
   }
 
-  static func rankedSongs(_ samples: [DiscoverySong], local: [ListeningRank]) -> [DiscoverySong] {
-    let local = Dictionary(local.map { (playlistTrackKey($0.id), $0) }, uniquingKeysWith: { first, _ in first })
+  static func rankedSongs(_ samples: [DiscoverySong], local: [String: ListeningRank]) -> [DiscoverySong] {
     var songs: [String: DiscoverySong] = [:]
     for song in samples where song.item.kind == "Audio" && !song.item.id.isEmpty {
       let id = playlistTrackKey(song.item.id)
@@ -198,9 +199,7 @@ struct MusicDiscovery: Sendable {
 
   static func mix(_ ranked: [DiscoverySong], day: Int) -> [MusicItem] {
     func rotate(_ songs: [DiscoverySong]) -> [MusicItem] {
-      guard !songs.isEmpty else { return [] }
-      let start = day % songs.count
-      return (songs.dropFirst(start) + songs.prefix(start)).map(\.item)
+      AlbumRecommendations.rotated(songs, by: day).map(\.item)
     }
     var familiar = rotate(ranked.filter { $0.plays > 0 || $0.item.favorite == true })
     var new = rotate(ranked.filter { $0.plays == 0 && $0.item.favorite != true })

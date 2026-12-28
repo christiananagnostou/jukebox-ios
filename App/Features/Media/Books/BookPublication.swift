@@ -26,8 +26,13 @@ import UIKit
 }
 
 struct BookSearchResults: Sendable {
+  enum Excerpt: Sendable {
+    case footnote(String)
+    case scan
+  }
+
   var pages: [Int] = []
-  var excerpts: [Int: String] = [:]
+  var excerpts: [Int: Excerpt] = [:]
   var candidates: [Int] = []
 }
 
@@ -41,9 +46,10 @@ enum BookPublication: Sendable {
     return []
   }
 
-  static func open(_ url: URL, scans: ScanCache?) async throws -> BookPublication {
+  static func open(_ url: URL, access: ReaderAccess?) async throws -> BookPublication {
+    if let access, !(await access.isAccessible) { throw CancellationError() }
     switch url.pathExtension.lowercased() {
-    case "pdf": return .pdf(PDFPageIndex(url: url, cache: scans))
+    case "pdf": return .pdf(PDFPageIndex(url: url, access: access))
     case "epub": return .epub(try await EPUBBook.open(url))
     case "cbz", "zip": return .comic(try await ComicBook.open(url))
     default: throw ClientError.invalidResponse
@@ -82,7 +88,7 @@ enum BookPublication: Sendable {
           result.pages.append(index)
         } else if let note = page.links.compactMap(\.body).first(where: { $0.localizedStandardContains(query) }) {
           result.pages.append(index)
-          result.excerpts[index] = note
+          result.excerpts[index] = .footnote(note)
         }
       }
       return result
@@ -96,18 +102,25 @@ actor PDFPageIndex {
   private lazy var document = PDFDocument(url: url)
   private let thumbnails = NSCache<NSNumber, UIImage>()
   private var contentBounds: [Int: CGRect] = [:]
-  private let cache: ScanCache?
-  private var scans: [Int: ScannedPage] = [:]
-  private var restored = false
-  private var recognizing: [Int: Task<ScannedPage, Error>] = [:]
+  private let access: ReaderAccess?
+  private var cache: ScanCache? { access?.cache }
+  private var scans = ScanWindow()
+  private typealias Recognition = SharedMediaRead<ScannedPage, Error>
+  private var recognizing: [Int: Recognition] = [:]
 
-  init(url: URL, cache: ScanCache? = nil) {
+  #if DEBUG
+    private var retryWaiting: (@Sendable () -> Void)?
+    func observeRetry(_ waiting: @escaping @Sendable () -> Void) { retryWaiting = waiting }
+  #endif
+
+  init(url: URL, access: ReaderAccess? = nil) {
     self.url = url
-    self.cache = cache
+    self.access = access
     thumbnails.totalCostLimit = 8 * 1024 * 1024
   }
 
-  func outline() throws -> (Int, [BookGuide.Chapter]) {
+  func outline() async throws -> (Int, [BookGuide.Chapter]) {
+    try await checkAccess()
     guard let document, !document.isLocked, document.pageCount > 0 else {
       throw ClientError.invalidResponse
     }
@@ -132,68 +145,108 @@ actor PDFPageIndex {
     return (document.pageCount, chapters)
   }
 
-  private func restoreScans() async throws {
-    guard !restored, let cache, document?.allowsCopying == true else { return }
-    do {
-      let saved = try await cache.read()
-      try Task.checkCancellation()
-      scans.merge(saved) { current, _ in current }
-    } catch is CancellationError {
+  private func checkAccess() async throws {
+    if let access, !(await access.isAccessible) {
+      for request in recognizing.values { request.cancel() }
+      recognizing.removeAll()
+      scans = ScanWindow()
+      thumbnails.removeAllObjects()
+      contentBounds.removeAll()
       throw CancellationError()
-    } catch {}
-    restored = true
-  }
-
-  private func cached(_ index: Int, rotation: Int) async -> ScannedPage? {
-    if scans[index] == nil, let cache, let saved = try? await cache.read(at: index),
-      !Task.isCancelled, scans[index] == nil {
-      remember(saved, at: index)
     }
-    guard let existing = scans[index], existing.rotation == rotation else { return nil }
-    return existing
+    try Task.checkCancellation()
   }
 
-  private func remember(_ scan: ScannedPage, at index: Int) {
-    if scans.count >= 2_048, let first = scans.keys.min() { scans.removeValue(forKey: first) }
-    scans[index] = scan
+  private func cached(_ index: Int, rotation: Int, searching: Bool = false) async throws -> ScannedPage? {
+    if let existing = scans[index] {
+      return existing.rotation == rotation ? existing : nil
+    }
+    guard let cache else { return nil }
+    do {
+      let saved = try await cache.read(at: index)
+      try await checkAccess()
+      if let existing = scans[index] { return existing.rotation == rotation ? existing : nil }
+      guard let saved, saved.rotation == rotation else { return nil }
+      scans.store(saved, at: index, searching: searching)
+      return saved
+    } catch is CancellationError { throw CancellationError() }
+    catch {
+      if searching { throw error }
+      return nil
+    }
   }
 
-  func recognize(_ index: Int) async throws -> ScannedPage {
+  func recognizedText(at index: Int) async throws -> String? {
+    try await checkAccess()
+    guard let page = document?.page(at: index), document?.allowsCopying == true else { return nil }
+    let scan = try await cached(index, rotation: page.rotation)
+    try await checkAccess()
+    return scan?.text
+  }
+
+  func recognize(
+    _ index: Int,
+    using scan: @escaping @Sendable (CGImage, Int) async throws -> ScannedPage = ScannedPage.recognize
+  ) async throws -> ScannedPage {
+    try await checkAccess()
     guard let document, document.allowsCopying, (0..<document.pageCount).contains(index),
       let page = document.page(at: index) else { throw ClientError.invalidResponse }
-    if let scan = await cached(index, rotation: page.rotation) { return scan }
-    try Task.checkCancellation()
-    if let pending = recognizing[index] { return try await pending.value }
-    guard let image = ScannedPage.image(of: page) else { throw ClientError.invalidResponse }
-    let task = Task { [rotation = page.rotation] in
-      try await ScannedPage.recognize(image, rotation: rotation)
+    let cachedScan = try await cached(index, rotation: page.rotation)
+    try await checkAccess()
+    if let cachedScan { return cachedScan }
+    while let pending = recognizing[index] {
+      if pending.join() { return try await finish(pending, at: index) }
+      #if DEBUG
+        retryWaiting?()
+        retryWaiting = nil
+      #endif
+      _ = await pending.result()
+      if recognizing[index] === pending { recognizing[index] = nil }
+      try await checkAccess()
+      if let saved = scans[index], saved.rotation == page.rotation { return saved }
     }
-    recognizing[index] = task
-    defer { recognizing.removeValue(forKey: index) }
-    let pageText = try await task.value
-    try Task.checkCancellation()
-    remember(pageText, at: index)
-    try? await cache?.write(pageText, at: index)
-    return pageText
+    guard let image = ScannedPage.image(of: page) else { throw ClientError.invalidResponse }
+    let read = Recognition(Task { [rotation = page.rotation] in
+      try Task.checkCancellation()
+      let text = try await scan(image, rotation)
+      try await checkAccess()
+      do { try await cache?.write(text, at: index) }
+      catch is CancellationError { throw CancellationError() }
+      catch {}
+      try await checkAccess()
+      scans.store(text, at: index)
+      return text
+    })
+    recognizing[index] = read
+    return try await finish(read, at: index)
+  }
+
+  private func finish(_ read: Recognition, at index: Int) async throws -> ScannedPage {
+    let result = await read.result()
+    if recognizing[index] === read { recognizing[index] = nil }
+    try await checkAccess()
+    return try result.get()
   }
 
   func setReaderPreference(_ preferred: Bool, for index: Int) async {
-    guard var scan = scans[index], scan.readerPreferred != preferred,
+    guard (try? await checkAccess()) != nil, let page = document?.page(at: index),
+      var scan = try? await cached(index, rotation: page.rotation), scan.readerPreferred != preferred,
       !scan.paragraphs.isEmpty else { return }
     scan.readerPreferred = preferred
-    scans[index] = scan
+    scans.store(scan, at: index)
     try? await cache?.write(scan, at: index)
   }
 
   func display(at index: Int) async -> ReaderLeaf.Display {
-    guard !Task.isCancelled, let page = document?.page(at: index) else { return .printed }
+    guard (try? await checkAccess()) != nil, let page = document?.page(at: index) else { return .printed }
     if let content = ReaderPageContent(page) { return .text(content) }
-    if let scan = await cached(index, rotation: page.rotation),
+    if document?.allowsCopying == true, let scan = try? await cached(index, rotation: page.rotation),
       scan.readerPreferred, !scan.paragraphs.isEmpty { return .recognized(scan.content) }
     return .printed
   }
 
-  func croppedBounds(at index: Int) -> CGRect? {
+  func croppedBounds(at index: Int) async -> CGRect? {
+    guard (try? await checkAccess()) != nil else { return nil }
     if let result = contentBounds[index] { return result }
     guard !Task.isCancelled, let page = document?.page(at: index),
       let image = page.thumbnail(of: CGSize(width: 480, height: 640), for: .cropBox).cgImage
@@ -205,8 +258,8 @@ actor PDFPageIndex {
     return rect
   }
 
-  func thumbnail(_ page: Int, large: Bool = false, trimmed: Bool = false) -> CGImage? {
-    guard !Task.isCancelled else { return nil }
+  func thumbnail(_ page: Int, large: Bool = false, trimmed: Bool = false) async -> CGImage? {
+    guard (try? await checkAccess()) != nil else { return nil }
     let key = NSNumber(value: page * 4 + (large ? 2 : 0) + (trimmed ? 1 : 0))
     if let thumbnail = thumbnails.object(forKey: key) { return thumbnail.cgImage }
     guard let page = document?.page(at: page) else { return nil }
@@ -222,28 +275,57 @@ actor PDFPageIndex {
   }
 
   func matches(_ text: String) async throws -> BookSearchResults {
+    try await checkAccess()
     guard let document, !document.isLocked, document.allowsCopying else { throw ClientError.invalidResponse }
-    try await restoreScans()
+    let stored = try await cache?.storedPages() ?? []
     var matches = BookSearchResults()
     for page in 0..<document.pageCount {
       try Task.checkCancellation()
-      autoreleasepool {
-        guard let source = document.page(at: page) else { return }
-        let original = source.string ?? ""
-        if original.localizedStandardContains(text) {
+      guard let (original, rotation) = autoreleasepool(invoking: {
+        document.page(at: page).map { ($0.string ?? "", $0.rotation) }
+      }) else { continue }
+      if original.localizedStandardContains(text) {
+        matches.pages.append(page)
+      } else if (scans[page] != nil || stored.contains(page)),
+        let scan = try await cached(page, rotation: rotation, searching: true) {
+        if scan.text.localizedStandardContains(text) {
           matches.pages.append(page)
-        } else if let scan = scans[page], scan.rotation == source.rotation {
-          let recognized = scan.text
-          if recognized.localizedStandardContains(text) {
-            matches.pages.append(page)
-            matches.excerpts[page] = recognized
-          }
-        } else if matches.candidates.count < 12 && !PDFReadingText.canRead(original) {
-          matches.candidates.append(page)
+          matches.excerpts[page] = .scan
         }
+      } else if matches.candidates.count < 12 && !PDFReadingText.canRead(original) {
+        matches.candidates.append(page)
       }
-      if page.isMultiple(of: 16) { await Task.yield() }
+      if page.isMultiple(of: 16) {
+        await Task.yield()
+        try await checkAccess()
+      }
     }
+    try await checkAccess()
     return matches
+  }
+}
+
+private struct ScanWindow {
+  private var pages: [Int: ScannedPage] = [:]
+  private var bytes = 0
+
+  subscript(index: Int) -> ScannedPage? { pages[index] }
+
+  mutating func store(_ page: ScannedPage, at index: Int, searching: Bool = false) {
+    let size = byteCount(page)
+    let limit = 8 * 1024 * 1024
+    guard size <= limit else { return }
+    if let replaced = pages.removeValue(forKey: index) { bytes -= byteCount(replaced) }
+    while bytes > limit - size || pages.count >= 2_048 {
+      guard !searching, let victim = pages.keys.min(),
+        let removed = pages.removeValue(forKey: victim) else { return }
+      bytes -= byteCount(removed)
+    }
+    pages[index] = page
+    bytes += size
+  }
+
+  private func byteCount(_ page: ScannedPage) -> Int {
+    page.paragraphs.reduce(0) { $0 + $1.utf8.count }
   }
 }

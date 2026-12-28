@@ -13,6 +13,8 @@ from tools.project import check_inputs, sources
 
 
 class NativeWorkflowTests(unittest.TestCase):
+    settings_users = {"testRootHeaderNativeEdgesAndMenus", "testSearchDarkLargeFocusAndOrigin",
+                      "testPlayerAppearancePersistsAndSwitchesDuringLyrics"}
     ready = {"pull_request": {"base": {"sha": "old"}, "head": {"sha": "topic"}, "draft": False}}
 
     def test_shared_or_unrecognized_changes_run_all_groups_even_with_tool_edits(self):
@@ -20,12 +22,13 @@ class NativeWorkflowTests(unittest.TestCase):
                      "Jukebox.xcodeproj/project.pbxproj", "Tests/JukeboxCoreTests/Fixtures/media",
                      "tools/prepare.py", "UITests/JukeboxUITests.swift", "App/JukeboxApp.swift",
                      "UITests/PlayerTests.swift.old", "unknown"):
-            with self.subTest(path=path), patch("tools.ui_ci.changes", return_value=["tools/ui_test.py", path]):
+            changes = ["tools/ui_capture.py", "tools/ui_test.py", path]
+            with self.subTest(path=path), patch("tools.ui_ci.changes", return_value=changes):
                 self.assertEqual(groups(self.ready), list(CI_SUITES))
 
     def test_only_one_known_area_runs_inline_and_mixed_changes_run_in_full(self):
         for suite, paths in {
-            "accounts": ["App/Acceptance/QuickConnectFixtureHTTP.swift", "UITests/AccountTests.swift"],
+            "accounts": ["App/Acceptance/QuickConnectFixtureHTTP.swift", "App/Features/Connection/SignIn.swift"],
             "catalog": ["App/Features/Library/Timeline.swift", "UITests/LibraryTests.swift"],
             "media": ["Sources/JukeboxCore/Media/Book.swift"],
             "playback": ["App/Features/Player/Player.swift", "UITests/QueueAndLyricsTests.swift",
@@ -42,6 +45,14 @@ class NativeWorkflowTests(unittest.TestCase):
             self.assertEqual(plan(groups(self.ready)), list(CI_SUITES))
         self.assertEqual(plan([]), ["build"])
 
+    def test_account_helpers_keep_cross_suite_consumers_in_a_single_job(self):
+        paths = ["UITests/AccountTests.swift", "App/Acceptance/QuickConnectFixtureHTTP.swift"]
+        expected = [*SUITES["accounts"], *self.settings_users]
+        for changes in (paths[:1], paths):
+            batch, = pr_checks(changes)
+            self.assertCountEqual(selected_tests(batch.split()), expected)
+        self.assertEqual(pr_checks(paths[1:]), ["accounts"])
+
     def test_focused_file_includes_its_cases_from_other_ci_groups_exactly_once(self):
         full = set(selected_tests(CI_SUITES))
         for suite, paths in FOCUSED.items():
@@ -52,6 +63,8 @@ class NativeWorkflowTests(unittest.TestCase):
                     source = (ROOT / path).read_text()
                     required = {case for case in full if f"func {case}(" in source}
                     jobs = [selected_tests(check.split()) for check in groups(self.ready)]
+                    if path == "UITests/AccountTests.swift":
+                        required.update(self.settings_users)
                     self.assertCountEqual([case for job in jobs for case in job], required | set(SUITES[suite]))
                     self.assertTrue(all(len(job) <= max(map(len, CI_SUITES.values())) for job in jobs))
 
@@ -103,7 +116,7 @@ class NativeWorkflowTests(unittest.TestCase):
 
     def test_tooling_only_builds_both_targets_and_manual_runs_validate_names(self):
         with patch("tools.ui_ci.changes", return_value=[
-            "tools/ui_ci.py", "tools/core.py", "tools/ui_test.py", "tools/native_slot.py",
+            "tools/ui_ci.py", "tools/core.py", "tools/ui_test.py", "tools/ui_capture.py", "tools/native_slot.py",
             "tools/tests/x.py", "README.md",
         ]):
             self.assertEqual(groups(self.ready), [])
@@ -164,8 +177,11 @@ class SimulatorTests(unittest.TestCase):
                       for name in SUITES[suite]]
             order = []
 
+            self.slot.return_value.__enter__.side_effect = lambda: order.append("enter")
+            self.slot.return_value.__exit__.side_effect = lambda *_: order.append("exit")
+
             def boot(udid, keyboard):
-                self.assertEqual(order, ["build"])
+                self.assertEqual(order, ["enter", "build"])
                 order.append("boot")
                 if error:
                     raise error
@@ -188,12 +204,12 @@ class SimulatorTests(unittest.TestCase):
                 if error:
                     with self.assertRaisesRegex(RuntimeError, "boot failed"):
                         main()
+                    self.assertEqual(order, ["enter", "build", "boot", "exit"])
                     launch.assert_not_called()
                     session.assert_not_called()
                 else:
                     main()
-                    self.assertTrue(self.slot.called)
-                    self.assertEqual(order, ["build", "boot", "xctest", "audio"])
+                    self.assertEqual(order, ["enter", "build", "boot", "xctest", "audio", "exit"])
                     session.assert_called_once_with(
                         "phone", Path(root).resolve() / "Build/Products/Debug-iphonesimulator/Jukebox.app",
                         disposable=True)
@@ -300,6 +316,13 @@ class SimulatorTests(unittest.TestCase):
         ]))
         self.assertIn("  OfflineQueue.checkpoint, referenced from:", report)
         self.assertIn("    PlayerStore.o", report)
+
+    def test_failure_details_never_pass_through_timed_input_or_labels(self):
+        for heading in ("Testing failed:", "Failing tests:", "Undefined symbols for architecture arm64:"):
+            report = list(diagnostic_lines([
+                heading, "    t = 2.0s Type 'invented'", "  t = 3.0s Find private title", "detail",
+            ]))
+            self.assertEqual(report, [heading, "detail"])
 
     def test_only_failed_cases_show_recent_activity_without_input_or_labels(self):
         report = list(diagnostic_lines([

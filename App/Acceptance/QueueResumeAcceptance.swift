@@ -51,7 +51,7 @@
         }
       }
     }
-    private var account: Connection {
+    private static var account: Connection {
       get throws {
         Connection(
           server: try ServerAddress("https://fixture.invalid"), userID: "benchmark",
@@ -131,7 +131,7 @@
         ("many", QueueState(entries: entries, index: cursor, position: 12)),
       ] {
         try await LibraryStorage(directory: directory.appendingPathComponent(name)).save(
-          state, account: account.id)
+          state, account: Self.account.id)
       }
     }
     private func measure() async throws -> String {
@@ -142,7 +142,7 @@
       try files.copyItem(at: base, to: work)
       defer { try? files.removeItem(at: work) }
       let storage = try LibraryStorage(directory: work)
-      let account = try account
+      let account = try Self.account
       try await storage.saveConnections([account])
       let vault = MemoryVault()
       await vault.write("fixture", account: account.id)
@@ -207,9 +207,7 @@
         }
         return try files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
       }
-      let account = Connection(
-        server: try ServerAddress("https://fixture.invalid"), userID: "benchmark",
-        username: "Fixture")
+      let account = try Self.account
       let names: Set<String> = [
         account.id + ".json", account.id + ".progress.json", account.id + ".recent.json",
         "connections.json",

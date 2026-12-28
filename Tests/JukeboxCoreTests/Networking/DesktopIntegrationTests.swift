@@ -201,6 +201,8 @@
       guard case .active(let held) = updated.playback else { return XCTFail() }
       XCTAssertEqual(held.current.id, sought.current.id)
       XCTAssertEqual(held.status, .paused)
+      var previous = held.upNext.map(\.id)
+      XCTAssertFalse(previous.isEmpty)
       for (index, action) in [PlaybackAction.QueueEdit.append, .playNext].enumerated() {
         let edit = try DesktopCommand(.items(action, [song.itemId]), access: XCTUnwrap(updated.transfer))
         updated = try await client.command(edit, pairing: pairing)
@@ -210,8 +212,13 @@
         XCTAssertEqual(edited.positionMs, held.positionMs)
         let queue = try await client.queue(pairing, version: edited.queue.id, offset: 0)
         XCTAssertEqual(queue.upNext.count, sought.upNext.count + index + 1)
-        XCTAssertEqual(Set(queue.upNext.map(\.id)).count, queue.upNext.count)
+        let ids = queue.upNext.map(\.id)
+        XCTAssertEqual(Set(ids).count, queue.upNext.count)
+        XCTAssertEqual(Array(action == .append ? ids.dropLast() : ids.dropFirst()), previous)
+        let added = try XCTUnwrap(action == .append ? queue.upNext.last : queue.upNext.first)
+        XCTAssertEqual(added.source, first.current.source)
         XCTAssertEqual(queue.upNext.first?.source, first.current.source)
+        previous = ids
       }
       try await client.unpair(pairing)
       do {

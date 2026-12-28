@@ -521,8 +521,12 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPDFReaderFollowsPageNavigation() throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: false)
-    loadPausedFixtureAlbum(app)
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--paused-album")
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(waitForButton(toggle, in: app, timeout: 10))
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+    XCTAssertTrue(app.staticTexts["mini-title"].wait(for: \.label, toEqual: "First light", timeout: 5))
     openCollection("Books", app: app)
     let book = app.buttons["media-item-coast"]
     XCTAssertTrue(book.waitForExistence(timeout: 4))
@@ -585,6 +589,8 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
     XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 4))
+    XCTAssertEqual(toggle.label, "Play")
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
     let shelf = app.buttons["media-all-local"]
     XCTAssertTrue(shelf.waitForExistence(timeout: 6))
     XCTAssertEqual(shelf.label, "See all continue reading")

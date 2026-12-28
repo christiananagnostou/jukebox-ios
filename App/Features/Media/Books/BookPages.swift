@@ -1,15 +1,18 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Books — shared navigation with pages, contents, bookmarks and search") {
+  #Preview("Books — shared navigation and recent locations") {
     var guide = BookGuide()
     let _ = guide.update(count: 3, chapters: [
       .init(page: 0, title: "Introduction"), .init(page: 1, title: "A changing shoreline"),
     ])
     let _ = guide.toggle(1)
     let url = Bundle.main.resourceURL!.appendingPathComponent("Fixtures/shores.pdf")
-    BookPages(publication: .pdf(PDFPageIndex(url: url)), guide: guide, current: 1,
-      previous: 0, goBack: {}, choose: { _ in }).tint(AppColor.tint)
+    var history = ReaderHistory()
+    let _ = history.record(0)
+    let _ = history.record(1)
+    BookPages(publication: .pdf(PDFPageIndex(url: url)), guide: guide, current: 2,
+      history: history.entries(from: 2), goBack: { _ in }, choose: { _ in }).tint(AppColor.tint)
   }
 
   #Preview("Books — scanned search result in dark mode") {
@@ -56,8 +59,8 @@ struct BookPages: View {
   let preferences: ReaderPreferences
   let current: Int
   let bookmarksAvailable: Bool
-  let previous: Int?
-  let goBack: (() -> Void)?
+  let history: [ReaderHistory.Entry]
+  let goBack: ((ReaderHistory.Entry) -> Void)?
   let choose: (Int) -> Void
   @State private var text: String
   @State private var mode: Mode
@@ -70,14 +73,15 @@ struct BookPages: View {
 
   init(publication: BookPublication, guide: BookGuide, current: Int,
     preferences: ReaderPreferences = ReaderPreferences(), text: String = "",
-    bookmarksAvailable: Bool = true, previous: Int? = nil, goBack: (() -> Void)? = nil,
+    bookmarksAvailable: Bool = true, history: [ReaderHistory.Entry] = [],
+    goBack: ((ReaderHistory.Entry) -> Void)? = nil,
     choose: @escaping (Int) -> Void) {
     self.publication = publication
     self.guide = guide
     self.preferences = preferences
     self.current = current
     self.bookmarksAvailable = bookmarksAvailable
-    self.previous = previous
+    self.history = history
     self.goBack = goBack
     self.choose = choose
     _text = State(initialValue: text)
@@ -96,6 +100,12 @@ struct BookPages: View {
   private func jump(_ selected: Int) {
     choose(selected)
     dismiss()
+  }
+
+  private func historyTitle(_ entry: ReaderHistory.Entry) -> String {
+    let destination = "Return to page \(entry.page + 1)"
+    let chapter = guide.chapters.filter { $0.page <= entry.page }.max { $0.page < $1.page }
+    return chapter.map { destination + " · " + $0.title } ?? destination
   }
 
   private var modes: [Mode] {
@@ -181,12 +191,22 @@ struct BookPages: View {
       VStack(spacing: 0) {
         LibraryCategoryTabs(choices: modes, selection: mode, idPrefix: "book-pages-",
           title: { $0.rawValue }, select: { mode = $0 }).pagePadding()
-        if let previous, let goBack {
-          Button("Back to page \(previous + 1)", systemImage: "arrow.uturn.backward") {
-            goBack()
+        if let previous = history.first, let goBack {
+          Button("Back to page \(previous.page + 1)", systemImage: "arrow.uturn.backward") {
+            goBack(previous)
             dismiss()
           }
           .buttonStyle(.bordered)
+          .contextMenu {
+            ForEach(history) { entry in
+              Button(historyTitle(entry)) {
+                goBack(entry)
+                dismiss()
+              }
+            }
+          }
+          .menuOrder(.fixed)
+          .accessibilityHint("Touch and hold to see recent locations.")
           .padding(.vertical, AppSpacing.compact)
         }
         destination.frame(maxWidth: .infinity, maxHeight: .infinity)

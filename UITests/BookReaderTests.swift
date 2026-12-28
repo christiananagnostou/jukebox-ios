@@ -253,6 +253,32 @@ extension JukeboxUITests {
     tap(app.buttons["book-pages"])
     tap(app.buttons["Back to page 2"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+
+    tap(app.buttons["book-pages"])
+    tap(app.buttons["book-page-1"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    tap(app.buttons["book-page-3"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    let recent = app.buttons["Back to page 1"]
+    XCTAssertTrue(recent.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    recent.press(forDuration: 0.8)
+    let newer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Return to page 1")).firstMatch
+    let older = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Return to page 2")).firstMatch
+    XCTAssertTrue(newer.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(older.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertLessThan(newer.frame.minY, older.frame.minY)
+    capture("book-navigation-history", app: app)
+    older.tap()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Back to page ")).firstMatch.exists)
+    tap(app.buttons["close-book-pages"])
+    tap(app.buttons["Previous page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tap(app.buttons["book-pages"])
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Back to page ")).firstMatch.exists)
   }
 
   @MainActor func testOriginalPDFZoomPersistsAcrossOpen() throws {
@@ -385,6 +411,17 @@ extension JukeboxUITests {
     tap(app.navigationBars.buttons["Back"].firstMatch)
 
     open("fieldwork")
+    tap(app.buttons["book-pages-Contents"])
+    tap(app.buttons["book-jump-2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    XCTAssertTrue(app.buttons["book-mark-finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(navigation)
+    let epubBack = app.buttons["Back to page 1"]
+    XCTAssertTrue(epubBack.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    epubBack.press(forDuration: 0.8)
+    tap(app.buttons["Return to page 1 · The lower meadow"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 5))
+    tap(navigation)
     tap(app.buttons["book-pages-Contents"])
     tap(app.buttons["book-jump-2"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))

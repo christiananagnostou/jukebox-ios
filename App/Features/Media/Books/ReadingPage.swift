@@ -4,7 +4,7 @@ import SwiftUI
   struct LongBookPreview: View {
     @State private var page = 125
     @State private var preview: Int?
-    @State private var history = PDFHistory()
+    @State private var history = ReaderHistory()
 
     var body: some View {
       PagedViewport(hidden: false) { _ in

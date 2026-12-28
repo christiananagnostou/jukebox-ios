@@ -239,10 +239,8 @@ import XCTest
     XCTAssertEqual(PDFColors(paper: 0x443322, ink: 0x443322).contrast, 1)
   }
 
-  func testSharedReaderSettingsDecodeLegacyAndRoundTripAcrossFormats() throws {
-    let legacy = Data(#"{"mode":"Original","theme":"Paper","face":"Serif","spacing":"Standard","size":19}"#.utf8)
-    var preferences = try JSONDecoder().decode(ReaderPreferences.self, from: legacy)
-    XCTAssertEqual(preferences, ReaderPreferences())
+  func testSharedReaderSettingsRoundTripAcrossFormats() throws {
+    var preferences = ReaderPreferences()
     preferences.pageColors = .night
     preferences.zoom = .trim
     preferences.size = 24

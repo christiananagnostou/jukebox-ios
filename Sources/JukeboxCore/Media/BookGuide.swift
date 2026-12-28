@@ -17,18 +17,8 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
   var spacing = Spacing.standard
   var size = 19
   var pageColors: PDFColors?
-  var pdfZoom: PDFZoom?
-  var epubLayout: EPUBLayoutPreferences?
-
-  var zoom: PDFZoom {
-    get { pdfZoom ?? .page }
-    set { pdfZoom = newValue == .page ? nil : newValue }
-  }
-
-  var flow: EPUBLayoutPreferences {
-    get { epubLayout ?? EPUBLayoutPreferences() }
-    set { epubLayout = newValue == EPUBLayoutPreferences() ? nil : newValue }
-  }
+  var zoom = PDFZoom.page
+  var flow = EPUBLayoutPreferences()
 
   var epubSettings: EPUBSettings {
     EPUBSettings(type: self, colors: pageColors, layout: flow.layout, margins: flow.margins,

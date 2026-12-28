@@ -2,6 +2,10 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor private func pageColors(in app: XCUIApplication) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Page colors")).firstMatch
+  }
+
   @MainActor func revealReaderSetting(_ element: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, line: UInt = #line) {
     for _ in 0..<4 where !element.isHittable { app.swipeUp() }
@@ -10,10 +14,10 @@ extension JukeboxUITests {
 
   @MainActor func openReaderColorSettings(in app: XCUIApplication, file: StaticString = #filePath,
     line: UInt = #line) {
-    let advanced = app.buttons["reader-advanced-appearance"]
+    let advanced = app.buttons["Advanced appearance"]
     revealReaderSetting(advanced, in: app, file: file, line: line)
     advanced.tap()
-    let colors = app.buttons["reader-colors"]
+    let colors = pageColors(in: app)
     revealReaderSetting(colors, in: app, file: file, line: line)
     colors.tap()
   }
@@ -41,7 +45,7 @@ extension JukeboxUITests {
     trim.tap()
     XCTAssertFalse(app.descendants(matching: .any)["reader-text-size"].exists,
       "Fixed PDF pages do not support typography")
-    XCTAssertFalse(app.buttons["reader-colors"].exists, "Advanced appearance is collapsed by default")
+    XCTAssertFalse(pageColors(in: app).exists, "Advanced appearance is collapsed by default")
     let amber = app.buttons["reader-theme-Amber"]
     expose(amber)
     amber.tap()
@@ -56,7 +60,7 @@ extension JukeboxUITests {
     open("fieldwork")
     settings()
     expose(app.descendants(matching: .any)["reader-text-size"].firstMatch)
-    XCTAssertFalse(app.buttons["reader-colors"].exists)
+    XCTAssertFalse(pageColors(in: app).exists)
     expose(amber)
     XCTAssertTrue(amber.isSelected, "EPUB should inherit PDF appearance")
     let dark = app.buttons["reader-theme-Dark"]
@@ -64,11 +68,12 @@ extension JukeboxUITests {
     dark.tap()
     XCTAssertTrue(dark.isSelected)
     capture("unified-epub-settings", app: app)
-    let advancedLayout = app.buttons["reader-advanced-layout"]
+    let advancedLayout = app.buttons["Advanced layout"]
     expose(advancedLayout)
-    XCTAssertFalse(app.switches["epub-justify"].exists)
+    let justify = app.switches["Justify paragraphs"]
+    XCTAssertFalse(justify.exists)
     advancedLayout.tap()
-    expose(app.switches["epub-justify"])
+    expose(justify)
     capture("unified-epub-advanced-layout", app: app)
     app.buttons["reader-style-done"].tap()
     app.navigationBars.buttons["Back"].firstMatch.tap()

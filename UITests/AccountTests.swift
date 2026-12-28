@@ -628,6 +628,9 @@ extension JukeboxUITests {
     XCTAssertEqual(app.staticTexts["connection-server-address"].label, input)
     returnToSettings(in: app)
     app.buttons["Sign out"].tap()
+    let confirm = app.alerts["Sign out of Jukebox?"].buttons["Sign out"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    confirm.tap()
     XCTAssertTrue(address.waitForExistence(timeout: 15))
     XCTAssertFalse(accounts.exists)
     XCTAssertFalse(app.buttons[expected].exists)
@@ -791,7 +794,22 @@ extension JukeboxUITests {
     XCTAssertTrue(app.textFields["quick-connect-input"].waitForExistence(timeout: 6))
     returnToSettings(in: app)
     XCTAssertTrue(signOut.waitForExistence(timeout: 4))
+    capture("account-before-sign-out", app: app)
     signOut.tap()
+    let warning = app.alerts["Sign out of Jukebox?"]
+    let presented = warning.waitForExistence(timeout: 5)
+    capture("account-sign-out-confirmation", app: app)
+    XCTAssertTrue(presented)
+    XCTAssertTrue(
+      warning.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "bookmarks"))
+        .firstMatch.exists)
+    warning.buttons["Cancel"].tap()
+    XCTAssertTrue(warning.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(approve.isHittable)
+    XCTAssertFalse(app.textFields["sign-in-server"].exists)
+    signOut.tap()
+    XCTAssertTrue(warning.waitForExistence(timeout: 5))
+    warning.buttons["Sign out"].tap()
     XCTAssertTrue(app.textFields["sign-in-server"].waitForExistence(timeout: 8))
     XCTAssertEqual(
       app.buttons.matching(NSPredicate(format: "label == %@", "Demo listener")).count, 2)

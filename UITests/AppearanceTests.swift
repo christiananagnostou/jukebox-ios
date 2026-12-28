@@ -104,22 +104,23 @@ extension JukeboxUITests {
     XCTAssertTrue(appearance["Dark"].isSelected)
     capture("theme-gallery-gruvbox", app: app)
     revealThemeControl(intensity, in: app, towardTop: true)
-    func dragIntensity(from start: CGFloat, past end: CGFloat) {
+    func dragIntensity(from start: CGFloat, to end: CGFloat) {
       let thumb = intensity.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5))
       let edge = intensity.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5))
       thumb.press(forDuration: 0.12, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 0.12)
     }
-    dragIntensity(from: 0.16, past: -0.1)
+    dragIntensity(from: 0.16, to: -0.1)
     XCTAssertTrue(hasValue("0 percent", in: intensity))
     XCTAssertEqual(intensity.normalizedSliderPosition, 0)
     XCTAssertTrue(hasValue("1", in: gradient))
-    dragIntensity(from: 0.1, past: 1.1)
+    dragIntensity(from: 0.1, to: 1.1)
     XCTAssertTrue(hasValue("100 percent", in: intensity))
     XCTAssertEqual(intensity.normalizedSliderPosition, 1)
     capture("theme-intensity-maximum", app: app)
-    intensity.adjust(toNormalizedSliderPosition: 0.65)
+    dragIntensity(from: 0.9, to: 0.62)
     let saved = intensity.normalizedSliderPosition
     XCTAssertEqual(saved, 0.65, accuracy: 0.08)
+    XCTAssertTrue(hasValue("\(Int((saved * 100).rounded())) percent", in: intensity))
     albumColors.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertTrue(hasValue("0", in: albumColors))
     openMixer()

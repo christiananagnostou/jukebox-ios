@@ -211,6 +211,49 @@ private actor RecentArtistHTTP: HTTPTransport {
     XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: path.path), sentinel.path)
     XCTAssertEqual(try Data(contentsOf: sentinel), bytes)
   }
+  func testDelayedSearchActionsCannotSelectOrRemoveHiddenRows() async throws {
+    let parent = MusicBrowser(service: RecentCatalog())
+    await parent.start()
+    var changes: [Bool] = []
+    parent.changeSearchHistory = { _, removing in changes.append(removing) }
+    let search = try XCTUnwrap(parent.searchBrowser())
+    let scope = search.scope
+    let library = search.authorizedLibrary
+    let query = "North Window"
+    search.updateSearchText(query)
+    try await settle { search.searchCategories.allSatisfy { search.searchWindow($0).loaded } }
+    let song = try XCTUnwrap(search.searchWindow(.songs).items.first)
+    var actions = 0
+    func choose(_ term: String) -> Bool {
+      search.performSearchAction(scope: scope, library: library, query: term, item: song) {
+        actions += 1
+      }
+    }
+
+    search.selectSearchCategory(.artists)
+    XCTAssertTrue(search.searchWindow(.songs).items.contains(song))
+    XCTAssertFalse(choose(query))
+    search.selectSearchCategory(.songs)
+    XCTAssertTrue(choose(query))
+    search.updateSearchText("")
+    XCTAssertEqual(search.searchRecents, [song])
+    search.selectSearchCategory(.artists)
+    XCTAssertTrue(search.searchRecents.isEmpty)
+    XCTAssertFalse(choose(""))
+    search.removeSearchRecent(song, scope: scope, library: library)
+    search.selectSearchCategory(nil)
+    XCTAssertEqual(search.searchRecents, [song])
+    search.updateSearchText("Another search")
+    search.removeSearchRecent(song, scope: scope, library: library)
+    search.updateSearchText("")
+    XCTAssertEqual(search.searchRecents, [song])
+    XCTAssertEqual(actions, 1)
+    XCTAssertEqual(changes, [false])
+    search.removeSearchRecent(song, scope: scope, library: library)
+    XCTAssertEqual(changes, [false, true])
+    XCTAssertTrue(parent.metadataIsCurrent)
+  }
+
   func testStoreRecordsOnlyAcceptedSearchSelectionsAndRestoresTypedRecentsWithoutPlayback()
     async throws
   {

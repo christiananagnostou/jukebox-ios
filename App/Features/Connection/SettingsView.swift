@@ -52,21 +52,17 @@ struct AccountSettings: View {
         .themeRow()
         Section {
           Button(role: .destructive) {
-            if store.downloads?.collections.isEmpty == false || store.bookDownloads?.saved.isEmpty == false {
-              confirmingSignOut = true
-            }
-            else { signOut() }
+            confirmingSignOut = true
           } label: {
             Label("Sign out", systemImage: "arrow.right.circle").foregroundStyle(AppColor.danger.mix(with: AppColor.foreground, by: 0.44))
               .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
           }
           .listRowInsets(insets)
-          .confirmationDialog(
-            "Sign out and remove downloads?", isPresented: $confirmingSignOut, titleVisibility: .visible
-          ) {
-            Button("Sign out and remove downloads", role: .destructive) { signOut() }
+          .alert("Sign out of Jukebox?", isPresented: $confirmingSignOut) {
+            Button("Sign out", role: .destructive) { signOut() }
+            Button("Cancel", role: .cancel) {}
           } message: {
-            Text("This account’s downloaded music and books will be removed from this device. Your Jellyfin library stays intact.")
+            Text(account.localRemovalWarning)
           }
         }
         .themeRow()

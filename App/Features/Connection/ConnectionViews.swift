@@ -166,6 +166,12 @@ struct LoginScreen: View {
   }
 }
 
+extension Connection {
+  var localRemovalWarning: LocalizedStringKey {
+    "\(username) · \(server.url.absoluteString)\n\nThis removes the saved sign-in, downloads, bookmarks, reading lists, queue, listening history and account preferences from this device. Your Jellyfin library stays intact."
+  }
+}
+
 struct ConnectionDetails: View {
   let store: PlayerStore
   let connection: Connection
@@ -345,9 +351,7 @@ struct ConnectionDetails: View {
         }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text(
-          "This removes the saved sign-in, downloads, queue, and preferences for \(connection.username) at \(connection.server.url.absoluteString) from this device. Your Jellyfin account and music stay on the server."
-        )
+        Text(connection.localRemovalWarning)
       }
   }
 }

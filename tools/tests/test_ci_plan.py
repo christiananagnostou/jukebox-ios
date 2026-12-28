@@ -31,7 +31,9 @@ class PlanTests(unittest.TestCase):
         for path in ("App/Info.plist", "App/Resources/Example.plist", "Package.swift"):
             self.assertEqual(len(jobs([path])), 5)
             self.assertEqual(jobs([path], draft=True), [])
-        self.assertEqual(len(jobs(["UITests/HomeTests.swift"])), 2)
+        home = jobs(["UITests/HomeTests.swift"])
+        self.assertEqual(len(home), 1)
+        self.assertTrue(home[0].endswith("(25 UI tests)"))
         self.assertEqual(len(jobs(["App/Features/Library/Timeline.swift"])), 1)
         self.assertEqual(len(jobs(["App/Features/Library/Timeline.swift", "App/Shared.swift"])), 4)
 

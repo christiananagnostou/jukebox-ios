@@ -5,6 +5,7 @@ extension BookTab {
     switch self {
     case .reading: "Nothing in progress"
     case .wanted: "Save a book for later"
+    case .bookmarks: "No bookmarks yet"
     case .finished: "No finished books yet"
     case .audio: "No audiobooks"
     case .years: "No years available"
@@ -17,6 +18,7 @@ extension BookTab {
     switch self {
     case .reading: "Start reading or listening to pick up where you left off."
     case .wanted: "Choose Want to read on a book to keep it here."
+    case .bookmarks: "Bookmark a page while reading to find it here."
     case .finished: "Choose Mark finished on a book when you’re done."
     case .audio: "Audiobooks from this Jellyfin library appear here."
     case .all, .years, .genres: "Pull down to refresh."

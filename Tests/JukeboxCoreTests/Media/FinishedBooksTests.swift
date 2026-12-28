@@ -93,35 +93,22 @@ import XCTest
     XCTAssertEqual(space.library.items.map(\.id), ["crossings", "coast"])
   }
 
-  func testOnlyReachingTheLastPageFinishesOnceWithoutRestampingOrUndoing() async throws {
-    let space = await opened()
-    await space.reachedBookPage(0, count: 1, for: coast)
-    await space.reachedBookPage(998, count: 1_000, for: coast)
-    await space.reachedBookPage(1_000, count: 1_000, for: coast)
-    await space.reachedBookPage(1, count: 2, for: sound)
-    XCTAssertTrue(space.bookLists.finished.isEmpty)
-    await space.reachedBookPage(999, count: 1_000, for: coast)
-    let date = try XCTUnwrap(space.finishedDate(for: coast))
-    await space.reachedBookPage(999, count: 1_000, for: coast)
-    await space.reachedBookPage(30, count: 1_000, for: coast)
-    XCTAssertEqual(space.finishedDate(for: coast), date)
-    let remote = await opened()
-    XCTAssertTrue(remote.isFinishedBook(coast))
-    await remote.toggleBook(coast, in: .finished)
-    let updated = await opened()
-    XCTAssertFalse(updated.isFinishedBook(coast))
-  }
-
-  func testLastPageOfflineQueuesCompletionAndAllowsUndoBeforeSync() async {
+  func testLastPageProgressDoesNotFinishOnReconnect() async throws {
     let access = await newAccess()
     let local = await offline(access)
-    await local.reachedBookPage(1, count: 2, for: fieldwork)
-    await local.reachedBookPage(2, count: 3, for: coast)
-    XCTAssertTrue(local.isFinishedBook(fieldwork))
-    XCTAssertTrue(local.isFinishedBook(coast))
-    await local.toggleBook(coast, in: .finished)
+    for (item, count) in [(coast, 3), (fieldwork, 2)] {
+      let page = Double(count - 1)
+      try await access.storage.saveMediaPosition(page, item: item.id, library: item.libraryID,
+        pageCount: count, access: access)
+      local.setLocalPosition(page, for: item, pageCount: count)
+      XCTAssertEqual(local.localPlace(for: item)?.bookProgress?.page, count)
+      XCTAssertFalse(local.isFinishedBook(item))
+    }
     let online = await opened(access: access)
-    XCTAssertEqual(online.bookLists.finished, [fieldwork.id])
+    XCTAssertEqual(online.localPlace(for: coast)?.bookProgress?.page, 3)
+    XCTAssertEqual(online.localPlace(for: fieldwork)?.bookProgress?.page, 2)
+    XCTAssertTrue(online.bookLists.finished.isEmpty)
+    await online.toggleBook(fieldwork, in: .finished)
     let fresh = await opened()
     XCTAssertEqual(fresh.bookLists.finished, [fieldwork.id])
   }

@@ -511,6 +511,9 @@ extension JukeboxUITests {
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
     XCTAssertFalse(mark.isSelected)
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: false, timeout: 4),
+      "Reading to the last PDF page does not mark the book finished")
+    tap(finished)
     XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 4))
     tap(app.buttons["book-pages"])
     tap(app.buttons["book-pages-Bookmarks"])

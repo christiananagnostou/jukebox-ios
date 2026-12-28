@@ -258,9 +258,6 @@ struct BookReader: View {
       await window.show(page, in: book, count: guide.pageCount, simple: simple)
       await window.prepareNeighbors(in: book)
     }
-    .onChange(of: page) { _, target in
-      checkCompletion(target, in: book)
-    }
     .task(id: page) { [page] in
       guard page != scheduledPage else { return }
       if scene == .active { try? await Task.sleep(for: .milliseconds(250)) }
@@ -375,13 +372,6 @@ struct BookReader: View {
     }
   }
 
-  private func checkCompletion(_ target: Int, in book: BookPublication) {
-    if case .comic = book { return }
-    let count = guide.pageCount
-    guard target == count - 1 else { return }
-    Task { [space, item] in await space.reachedBookPage(target, count: count, for: item) }
-  }
-
   private func savePage(_ target: Int) {
     guard let access = space.access, target != scheduledPage,
       (0..<guide.pageCount).contains(target) else { return }
@@ -487,10 +477,7 @@ struct BookReader: View {
         if let initialZoom { style.value.zoom = initialZoom }
       #endif
       state = .ready(copy, book)
-      if page != saved {
-        savePage(page)
-        checkCompletion(page, in: book)
-      }
+      if page != saved { savePage(page) }
       guard copy.temporary else { return }
       if case .pdf = book { await artwork.rememberFirstPage(copy.url, for: item) }
       if case .comic(let comic) = book { await artwork.rememberFirstPage(comic, for: item) }

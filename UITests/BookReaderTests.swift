@@ -128,8 +128,8 @@ extension JukeboxUITests {
       let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -35))
       start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
       let target = try XCTUnwrap(Int((slider.value as? String) ?? ""))
-      // A busy simulator can deliver the first movement at full precision (12 points per page).
-      let minimum = 126 + Int((slider.frame.width * 0.55 / 12).rounded(.down))
+      let pointsPerPageAtFullPrecision = 12.0
+      let minimum = 126 + Int((slider.frame.width * 0.55 / pointsPerPageAtFullPrecision).rounded(.down))
       XCTAssertGreaterThanOrEqual(target, minimum)
       XCTAssertLessThanOrEqual(target, 490, "The lifted drag should travel less than half a book: \(target)")
       XCTAssertEqual(page.label, "Page \(target)")

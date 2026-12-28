@@ -89,11 +89,13 @@ extension JukeboxUITests {
     let justify = app.switches["Justify paragraphs"]
     XCTAssertFalse(justify.exists)
     advancedLayout.tap()
-    expose(justify)
-    justify.tap()
     let hyphenation = app.switches["Hyphenation"]
-    expose(hyphenation)
-    hyphenation.tap()
+    for control in [justify, hyphenation] {
+      expose(control)
+      XCTAssertTrue(hasValue("0", in: control))
+      control.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.5)).tap()
+      XCTAssertTrue(hasValue("1", in: control), "\(control.label) should be on in EPUB")
+    }
     XCTAssertLessThan(done.frame.midY, app.frame.height * 0.2)
     capture("unified-epub-advanced-layout", app: app)
     app.buttons["reader-style-done"].tap()

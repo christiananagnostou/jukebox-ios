@@ -208,7 +208,7 @@ struct BookReader: View {
         .environment(\.colorScheme, mode)
     } footer: {
       ReaderFooter(count: guide.pageCount, page: $page, preview: $preview, leaf: leaf, chapters: guide.chapters,
-        pages: { panel = .pages }, scrub: choose,
+        marks: guide.marks, pages: { panel = .pages }, scrub: choose,
         appearance: isComic(book) ? nil : { panel = .appearance },
         appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label) {
           if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
@@ -226,10 +226,10 @@ struct BookReader: View {
       ToolbarItemGroup(placement: .topBarTrailing) {
         Button("Book information", systemImage: "info.circle") { panel = .information }
           .accessibilityIdentifier("book-info")
-        let marked = guide.marks.contains(page)
+        let marked = guide.marks.contains(preview ?? page)
         Button(marked ? "Remove bookmark" : "Bookmark page",
           systemImage: marked ? "bookmark.fill" : "bookmark", action: bookmark)
-          .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable)
+          .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable || preview != nil)
           .accessibilityAddTraits(marked ? .isSelected : [])
       }
     }

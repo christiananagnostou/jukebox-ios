@@ -1,6 +1,15 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — shared layout switches on, dark") {
+    let style = ReaderStyle()
+    let _ = style.value.mode = .reader
+    let _ = style.value.flow.justified = true
+    let _ = style.value.flow.hyphenate = true
+    NavigationStack { ReaderOptions(style: style, format: .pdf, advancedLayout: true) }
+      .preferredColorScheme(.dark)
+  }
+
   #Preview("Books — unified PDF settings") {
     NavigationStack { ReaderOptions(style: ReaderStyle(), format: .pdf) }
   }
@@ -146,7 +155,7 @@ struct ReaderOptions: View {
   var initialAdvancedAppearance = false
   @State private var unreadableColors: PDFColors?
   @State private var advancedAppearance = false
-  @State private var advancedLayout = false
+  @State var advancedLayout = false
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.colorScheme) private var colorScheme
 
@@ -217,8 +226,10 @@ struct ReaderOptions: View {
               ForEach(ReaderPreferences.Spacing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             Toggle("Justify paragraphs", isOn: $style.value.flow.justified)
+              .tint(AppColor.switchOn)
               .accessibilityIdentifier("epub-justify")
             Toggle("Hyphenation", isOn: $style.value.flow.hyphenate)
+              .tint(AppColor.switchOn)
           }
         }
       } footer: {

@@ -1,6 +1,16 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — saved page ribbon on light and dark paper") {
+    HStack(spacing: AppSpacing.block) {
+      ForEach([Color.white, Color.black], id: \.self) { paper in
+        RoundedRectangle(cornerRadius: AppRadius.artwork)
+          .fill(paper).aspectRatio(0.708, contentMode: .fit)
+          .overlay(alignment: .topTrailing) { SavedPageRibbon() }
+      }
+    }.padding().background(AppColor.panel)
+  }
+
   #Preview("Books — scanned search result in dark mode") {
     NavigationStack {
       BookSearchExcerpt(title: "Recognized text", page: 0, text: "The first light over the meadow.") {}
@@ -220,6 +230,7 @@ struct BookPages: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Page \(page + 1)")
+            .accessibilityValue(guide.marks.contains(page) ? "Bookmarked" : "")
             .accessibilityAddTraits(page == current ? .isSelected : [])
             .accessibilityIdentifier("book-page-\(page + 1)")
           }
@@ -230,6 +241,18 @@ struct BookPages: View {
         if let focus { proxy.scrollTo(focus, anchor: .center) }
       }
     }
+  }
+}
+
+private struct SavedPageRibbon: View {
+  var body: some View {
+    Image(systemName: "bookmark.fill")
+      .font(AppType.notice.weight(.semibold))
+      .foregroundStyle(.primary)
+      .padding(AppSpacing.detail + 2)
+      .background(.regularMaterial, in: .circle)
+      .padding(AppSpacing.detail)
+      .accessibilityHidden(true)
   }
 }
 
@@ -250,6 +273,9 @@ private struct PageThumbnail: View {
             .allowsHitTesting(false).accessibilityHidden(true)
         }
         .clipShape(.rect(cornerRadius: AppRadius.artwork))
+        .overlay(alignment: .topTrailing) {
+          if guide.marks.contains(page) { SavedPageRibbon() }
+        }
         .overlay {
           if selected {
             RoundedRectangle(cornerRadius: AppRadius.tile)

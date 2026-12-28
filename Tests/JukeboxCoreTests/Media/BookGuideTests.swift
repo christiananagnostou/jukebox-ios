@@ -272,20 +272,22 @@ import XCTest
 
   func testScrubSlowsContinuouslyAndVerticalMovementPreservesTheTarget() {
     var drag = PageScrub(page: 125, count: 1_000, x: 25, width: 200)
-    drag.move(x: 86, lift: 8)
+    drag.move(x: 86, lift: 4)
     XCTAssertEqual(drag.page, 430)
     var previous = Int.max
-    for lift in stride(from: 10.0, through: 110, by: 20) {
+    for lift in stride(from: 5.0, through: 55, by: 10) {
       drag.move(x: 86, lift: lift)
+      XCTAssertEqual(drag.precision, (2 * lift - 10) / 100, accuracy: 0.0001)
       XCTAssertEqual(drag.page, 430)
       var sample = drag
       sample.move(x: 158, lift: lift)
       XCTAssertLessThan(sample.page, previous)
       previous = sample.page
     }
-    for x in 87...158 { drag.move(x: Double(x), lift: 150) }
+    for x in 87...158 { drag.move(x: Double(x), lift: 55) }
     XCTAssertEqual(drag.page, 436)
     drag.move(x: 146, lift: 110)
+    XCTAssertEqual(drag.precision, 1)
     XCTAssertEqual(drag.page, 435)
     drag.move(x: 146, lift: 0)
     XCTAssertEqual(drag.page, 435)

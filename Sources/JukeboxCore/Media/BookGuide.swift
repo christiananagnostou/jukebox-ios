@@ -93,7 +93,7 @@ struct PageScrub: Equatable {
 
   mutating func move(x: Double, lift: Double) {
     defer { previousX = x }
-    precision = min(1, max(0, (lift - 10) / 100))
+    precision = min(1, max(0, (lift - 5) / 50))
     if precision > 0 {
       let broad = last / width
       let rate = broad / pow(max(1, broad * 12), precision)

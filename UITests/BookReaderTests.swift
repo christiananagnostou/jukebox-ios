@@ -7,9 +7,15 @@ extension JukeboxUITests {
     defer { app.terminate() }
     let slider = app.sliders["Page"]
     XCTAssertTrue(slider.waitForExistence(timeout: 6))
+    tap(app.buttons["Next page"])
+    let bookmark = app.buttons["book-bookmark"]
+    tap(bookmark)
+    XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    tap(app.buttons["Previous page"])
+    XCTAssertFalse(bookmark.isSelected)
     let track = slider.frame
     let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
-    let end = start.withOffset(CGVector(dx: track.width * 0.46, dy: -130))
+    let end = start.withOffset(CGVector(dx: track.width * 0.46, dy: -55))
     start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.2)
     let position = app.staticTexts["book-position"]
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
@@ -18,6 +24,8 @@ extension JukeboxUITests {
     tap(app.buttons["book-pages"])
     let second = app.buttons["book-page-2"]
     XCTAssertTrue(second.wait(for: \.isSelected, toEqual: true, timeout: 6))
+    XCTAssertTrue(hasValue("Bookmarked", in: second))
+    XCTAssertNotEqual(app.buttons["book-page-1"].value as? String, "Bookmarked")
     let tile = second.frame
     let screenshot = try XCTUnwrap(app.screenshot().image.cgImage)
     let sample = try screenColor(screenshot, screen: app.frame, xOffset: tile.midX, y: tile.minY + tile.width * 0.3)
@@ -27,6 +35,13 @@ extension JukeboxUITests {
     tap(app.buttons["book-appearance"])
     tap(app.buttons["Back to page 1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(bookmark.isSelected)
+    tap(bookmark)
+    tap(app.buttons["book-pages"])
+    XCTAssertTrue(second.waitForExistence(timeout: 5))
+    XCTAssertNotEqual(second.value as? String, "Bookmarked")
+    XCTAssertFalse(app.buttons["book-pages-Bookmarks"].exists)
   }
 
   @MainActor func testFinePageScrubInLongBook() throws {
@@ -45,7 +60,7 @@ extension JukeboxUITests {
       XCUIDevice.shared.orientation = orientation
       XCTAssertTrue(slider.wait(for: \.isHittable, toEqual: true, timeout: 4))
       let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.5))
-      let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -155))
+      let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -78))
       start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
       let target = try XCTUnwrap(Int((slider.value as? String) ?? ""))
       XCTAssertTrue((150...490).contains(target), "The lifted drag should travel less than half a book: \(target)")

@@ -102,7 +102,7 @@ struct DesktopConnectionView: View {
                   Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).foregroundStyle(AppColor.supporting)
                 }
                 .padding(.horizontal, AppSpacing.block).frame(minHeight: AppSize.sheetTarget)
-                .themePanel()
+                .themePanel().contentShape(.rect)
               }.buttonStyle(.plain).accessibilityIdentifier("view-listening")
             }
           }

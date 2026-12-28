@@ -643,7 +643,7 @@ extension JukeboxUITests {
         XCTAssertEqual(field.value as? String, query)
         XCTAssertEqual(media.value as? String, root)
         if !searchKeyboard(app).exists { field.tap() }
-        tapVisibleSearchGap(app, anchor: empty)
+        tapVisibleSearchGap(app, anchor: empty, trailing: true)
         assertSearchKeyboardDismissed(app)
         XCTAssertEqual(field.value as? String, query)
         XCTAssertEqual(media.value as? String, root)

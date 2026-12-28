@@ -121,7 +121,7 @@ struct NextAlbumCard: View {
           .foregroundStyle(AppColor.supporting)
       }
       .padding(AppSpacing.group)
-      .themePanel(radius: AppRadius.panel)
+      .themePanel().contentShape(.rect)
     }
     .buttonStyle(.plain)
     .accessibilityLabel("Next album, " + (album?.title ?? "Stop after this album"))

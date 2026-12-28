@@ -544,13 +544,12 @@ extension JukeboxUITests {
   @MainActor private func returnToPhotoFolders(
     in app: XCUIApplication, coast: XCUIElement, trips: XCUIElement
   ) {
-    edgeBack(app, returningTo: coast)
+    edgeBack(app, leaving: app.navigationBars["Coast"], returningTo: coast)
     let parent = app.navigationBars["Trips"]
-    XCTAssertTrue(app.navigationBars["Coast"].waitForNonExistence(timeout: 4))
-    XCTAssertTrue(parent.waitForExistence(timeout: 4))
+    XCTAssertTrue(waitForButton(parent.buttons["BackButton"], in: app, timeout: 4))
     XCTAssertTrue(hasValue("Trips", in: app.buttons["photo-add"]))
-    edgeBack(app, returningTo: trips)
-    XCTAssertTrue(parent.waitForNonExistence(timeout: 4))
+    edgeBack(app, leaving: parent, returningTo: trips)
+    XCTAssertTrue(app.buttons["photo-tab-Folders"].isSelected)
   }
 
   @MainActor private func assertOppositeSettings(

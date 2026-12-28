@@ -731,6 +731,18 @@
       .environment(\.dynamicTypeSize, .accessibility1)
   }
 
+  #Preview("Books — PDF page and progress after returning from search") {
+    MediaDetailColumn {
+      MediaDetailHero(
+        item: LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
+        artwork: MediaArtwork(service: FixtureCatalog.preview()),
+        bookProgress: BookProgress(page: 2, pageCount: 3)
+      ) {
+        MediaStartButton(title: "Resume", reading: true) {}
+      }
+    }
+  }
+
   #Preview("Books — PDF first page and supplied cover") {
     let service = FixtureCatalog.preview()
     let artwork = MediaArtwork(service: service)

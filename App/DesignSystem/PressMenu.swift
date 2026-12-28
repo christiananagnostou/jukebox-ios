@@ -44,9 +44,10 @@ import UIKit
     if active == anchor { rows[choice] = frame }
   }
 
-  func track(_ point: CGPoint, from anchor: Anchor) {
+  func track(_ point: CGPoint, distance: CGFloat, from anchor: Anchor) {
     guard active == anchor else { return }
-    let hovered = viewport.contains(point) ? rows.first { $0.value.contains(point) }?.key : nil
+    let sliding = distance > AppMenu.slop && viewport.contains(point)
+    let hovered = sliding ? rows.first { $0.value.contains(point) }?.key : nil
     if highlight != hovered { highlight = hovered }
   }
 }
@@ -70,7 +71,7 @@ struct MenuPress<Anchor: Equatable, Choice: Hashable, Label: View>: View {
             menu.show(anchor)
           case .changed, .ended:
             guard menu.active == anchor else { return }
-            menu.track(point, from: anchor)
+            menu.track(point, distance: distance, from: anchor)
             if state == .ended {
               if let choice = menu.highlight { perform(choice) }
               else if distance > AppSize.target / 2 { menu.dismiss() }

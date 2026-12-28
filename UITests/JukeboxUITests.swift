@@ -432,7 +432,14 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func revealInBrowse(
     _ element: XCUIElement, app: XCUIApplication, up: Bool = true
   ) {
-    let top = app.navigationBars.firstMatch.frame.maxY
+    let bar = app.navigationBars.firstMatch
+    let rail = app.buttons.matching(
+      NSPredicate(format: "identifier IN %@", ["music-category-Albums", "book-tab-All", "photo-tab-All"]))
+    let header = bar.exists ? bar : rail.firstMatch
+    guard let frame = try? header.snapshot().frame, !frame.isEmpty else {
+      return XCTFail("Missing the navigation bar or Library controls above the scroll view")
+    }
+    let top = frame.maxY
     let mini = app.buttons["Open now playing"]
     let bottom = mini.exists ? mini.frame.minY : app.browseTabs.frame.minY
     lazy var step: CGFloat = (up ? -1 : 1) * min(240, app.frame.height * 0.28)

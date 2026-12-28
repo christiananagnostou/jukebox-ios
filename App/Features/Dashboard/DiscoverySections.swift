@@ -286,7 +286,7 @@ private struct DiscoveryRecord: View {
           .foregroundStyle(AppColor.supporting)
       }
       .padding(AppSpacing.group)
-      .themePanel(radius: AppRadius.panel)
+      .themePanel().contentShape(.rect)
     }
     .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
     .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))

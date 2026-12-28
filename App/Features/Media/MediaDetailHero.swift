@@ -28,7 +28,7 @@ struct MediaDetailHero<Actions: View>: View {
           .accessibilityHidden(bookProgress != nil)
       }
       if let bookProgress {
-        BookPageLabel(progress: bookProgress).font(AppType.notice).foregroundStyle(AppColor.supporting)
+        Text(bookProgress.pageLabel).font(AppType.notice).foregroundStyle(AppColor.supporting)
           .accessibilityLabel(bookProgress.accessibilityValue)
       }
       actions()

@@ -605,9 +605,10 @@ extension JukeboxUITests {
     ]
     let toggle = app.buttons["mini-toggle"]
     let currentArtist = app.staticTexts["mini-artist"]
-    XCTAssertTrue(app.buttons["Play The quiet hours"].appears(within: 5))
+    let collection = app.collectionViews["music-collection"]
+    XCTAssertTrue(collection.buttons["Play The quiet hours"].appears(within: 5))
     for (title, artist) in albums {
-      let play = app.buttons["Play " + title]
+      let play = collection.buttons["Play " + title]
       revealInBrowse(play, app: app)
       play.tap()
       XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5), title)
@@ -792,12 +793,16 @@ extension JukeboxUITests {
     XCTAssertTrue(app.navigationBars["Instrumental"].appears(within: 5))
     func page(_ label: String) {
       let button = app.buttons[label]
-      for _ in 0..<6 {
-        if button.exists && button.isHittable { break }
+      let bottom = app.browseTabs.frame.minY
+      for _ in 0..<12 {
+        if button.exists, button.frame.maxY <= bottom, button.isHittable {
+          button.tap()
+          return
+        }
         app.swipeUp(velocity: .fast)
       }
-      XCTAssertTrue(button.isHittable)
-      button.tap()
+      let frame = try? button.snapshot().frame
+      XCTFail("Could not reveal \(label) above the navigation at \(bottom). Last frame \(String(describing: frame))")
     }
     let album = app.buttons["Open The quiet hours"]
     XCTAssertTrue(album.appears(within: 5))

@@ -2,6 +2,22 @@ import XCTest
 @testable import Jukebox
 
 final class PressMenuTests: XCTestCase {
+  @MainActor func testOpeningRowCannotSelectItselfUnderAStationaryFinger() {
+    let menu = BarMenu()
+    let row = CGRect(x: 0, y: 0, width: AppMenu.width, height: AppMenu.row)
+    let point = CGPoint(x: row.midX, y: row.midY)
+    menu.show(.player)
+    menu.limit(to: row, for: .player)
+    menu.register(.hide, frame: row, for: .player)
+    menu.track(point, distance: 0, from: .player)
+    XCTAssertNil(menu.highlight)
+    menu.track(point, distance: row.height, from: .player)
+    XCTAssertEqual(menu.highlight, .hide)
+    menu.track(point, distance: AppMenu.slop, from: .player)
+    XCTAssertNil(menu.highlight)
+    XCTAssertEqual(menu.active, .player)
+  }
+
   func testNewSelectionCancelsThePreviousCloseEvenWhenTheMenuIsAlreadyHidden() async {
     let stale = expectation(description: "The replaced choice must not open")
     stale.isInverted = true

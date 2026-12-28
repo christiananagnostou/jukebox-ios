@@ -7,6 +7,12 @@ import SwiftUI
       .environment(\.appTheme, theme).preferredColorScheme(theme.mode.scheme)
   }
 
+  #Preview("Theme — dark Mochi with the whole first row visible") {
+    @Previewable @State var theme = ThemeChoice(preset: .mochi)
+    NavigationStack { ThemeCollection(choice: $theme) }
+      .environment(\.appTheme, theme).preferredColorScheme(.dark)
+  }
+
   #Preview("Theme — narrow phone with Gradient off") {
     @Previewable @State var theme: ThemeChoice = {
       var value = ThemeChoice(preset: .espresso)
@@ -47,6 +53,7 @@ struct ThemeCollection: View {
   @Environment(\.scenePhase) private var phase
   @State private var confirmingReset = false
   @State private var sleeping = false
+  @State private var columns = 4
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric(relativeTo: .footnote) private var tileWidth: CGFloat = AppSize.primaryAction + AppSpacing.detail
 
@@ -135,11 +142,24 @@ struct ThemeCollection: View {
             .listRowSeparator(.hidden)
         }
       } else {
-        let column = GridItem(.adaptive(minimum: tileWidth), spacing: AppSpacing.group)
-        LazyVGrid(columns: [column], spacing: AppSpacing.group) {
-          ForEach(ThemePreset.allCases) { preset in tile(preset) }
+        let presets = ThemePreset.allCases
+        let gap = AppSpacing.group
+        let minimum = tileWidth
+        Grid(horizontalSpacing: gap, verticalSpacing: gap) {
+          ForEach(Array(stride(from: 0, to: presets.count, by: columns)), id: \.self) { start in
+            GridRow(alignment: .top) {
+              ForEach(presets.dropFirst(start).prefix(columns)) { preset in
+                tile(preset).frame(minWidth: 0, maxWidth: .infinity)
+              }
+            }
+          }
         }
-        .padding(AppSpacing.group)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: Int.self) { proxy in
+          max(1, Int((proxy.size.width + gap) / (minimum + gap)))
+        } action: { columns = $0 }
+        .padding(gap)
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
       }

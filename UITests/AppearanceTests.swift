@@ -41,6 +41,45 @@ extension JukeboxUITests {
     XCTAssertTrue(control.isHittable, "Theme control out of reach: " + control.description, line: line)
   }
 
+  @MainActor func testThemeFirstRowAfterScrollingAndChangingAppearance() throws {
+    let app = launchThemeFixture()
+    let first = app.buttons["theme-jukebox"]
+    let next = app.buttons["theme-gruvbox"]
+
+    func checkPrints() throws {
+      revealThemeControl(first, in: app, towardTop: true)
+      XCTAssertEqual(first.frame.minY, next.frame.minY, accuracy: 1)
+      let screen = app.frame
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      func top(of button: XCUIElement) throws -> [Int] {
+        let frame = button.frame
+        return try screenColor(image, screen: screen,
+          xOffset: frame.minX - screen.minX + 14, y: frame.minY + 4)
+      }
+      let colors = try zip(top(of: first), top(of: next))
+      XCTAssertGreaterThan(colors.reduce(0) { $0 + abs($1.0 - $1.1) }, 120,
+        "The top of both prints should show distinct artwork above their labels")
+    }
+
+    try checkPrints()
+    capture("theme-grid-first", app: app)
+    tapControl(app.segmentedControls.buttons["Dark"])
+    let mochi = app.buttons["theme-mochi"]
+    revealThemeControl(mochi, in: app)
+    tapControl(mochi)
+    XCTAssertTrue(mochi.isSelected)
+    dragBrowsePage(app, points: -app.frame.height * 0.25)
+    try checkPrints()
+    capture("theme-grid-mochi", app: app)
+    let last = app.buttons["theme-eclipse"]
+    revealThemeControl(last, in: app)
+    XCTAssertTrue(last.isHittable)
+    revealThemeControl(app.segmentedControls.buttons["Dark"], in: app, towardTop: true)
+    try checkPrints()
+    XCTAssertTrue(mochi.isSelected)
+    capture("theme-grid-return", app: app)
+  }
+
   @MainActor func testThemeCollectionAndMixer() throws {
     let app = launchThemeFixture()
     let appearance = app.segmentedControls.buttons

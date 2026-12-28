@@ -196,7 +196,7 @@ struct PlaylistCreateForm: View {
                 if saved.notice == nil { created(saved) } else { savedWithNotice = saved }
               } catch {
                 guard browser.scope == scope, browser.metadataIsCurrent else { return }
-                creationUnknown = error as? PlaylistEditError == .copyUnconfirmed
+                creationUnknown = error as? PlaylistEditError == .creationUnconfirmed
                 self.error = playlistMessage(error)
               }
             }

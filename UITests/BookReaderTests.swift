@@ -1,6 +1,63 @@
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func dismissPages(in app: XCUIApplication) {
+    let bar = app.navigationBars["Pages"]
+    XCTAssertTrue(bar.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["close-book-pages"].exists)
+    let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+    start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.65)))
+    XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+  }
+
+  @MainActor func testPagesDrawerCentersCurrentRow() {
+    continueAfterFailure = false
+    let app = launchFixture("--long-book-slider", "--appearance-light")
+    defer { app.terminate() }
+    tap(app.buttons["book-pages"])
+    let grid = app.scrollViews["book-page-grid"]
+    let current = app.buttons["book-page-126"]
+    func checkCenter() {
+      XCTAssertTrue(current.wait(for: \.isHittable, toEqual: true, timeout: 6))
+      XCTAssertTrue(current.isSelected)
+      XCTAssertEqual(current.frame.midY, grid.frame.midY, accuracy: 24)
+    }
+    checkCenter()
+    capture("pages-current-row", app: app)
+    grid.swipeUp()
+    tap(app.buttons["book-pages-Bookmarks"])
+    tap(app.buttons["book-pages-Pages"])
+    checkCenter()
+    dismissPages(in: app)
+    XCTAssertEqual(app.staticTexts["committed-page"].label, "Page 126")
+  }
+
+  @MainActor func testReaderAndEPUBBackAfterPageJump() {
+    continueAfterFailure = false
+    for fixture in ["--amber-reader", "--epub-reader"] {
+      let app = launchFixture(fixture, "--appearance-dark")
+      defer { app.terminate() }
+      let pdf = fixture == "--amber-reader"
+      if pdf { switchPDFMode("Reader", in: app) }
+      let position = app.staticTexts["book-position"]
+      let settings = app.buttons["book-appearance"]
+      let count = pdf ? 3 : 2
+      tap(app.buttons["book-pages"])
+      tap(app.buttons["book-page-2"])
+      XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of \(count)", timeout: 5))
+      tap(settings)
+      let back = app.buttons["Back to page 1"]
+      XCTAssertTrue(back.waitForExistence(timeout: 5))
+      capture(pdf ? "reader-back" : "epub-back", app: app)
+      tap(back)
+      XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of \(count)", timeout: 5))
+      tap(app.buttons["Next page"])
+      tap(settings)
+      XCTAssertTrue(app.buttons["reader-style-done"].waitForExistence(timeout: 5))
+      XCTAssertFalse(back.exists)
+    }
+  }
+
   @MainActor func testScrubAndBrowseAmberPages() throws {
     continueAfterFailure = false
     let app = launchFixture("--amber-reader", "--appearance-dark")
@@ -15,7 +72,7 @@ extension JukeboxUITests {
     XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Bookmark page", timeout: 4))
     let track = slider.frame
     let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
-    let end = start.withOffset(CGVector(dx: track.width * 0.46, dy: -55))
+    let end = start.withOffset(CGVector(dx: track.width * 0.46, dy: -35))
     start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.2)
     let position = app.staticTexts["book-position"]
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
@@ -31,7 +88,7 @@ extension JukeboxUITests {
     let sample = try screenColor(screenshot, screen: app.frame, xOffset: tile.midX, y: tile.minY + tile.width * 0.3)
     XCTAssertLessThan(sample[2], 12, "Amber thumbnails should have no blue: \(sample)")
     capture("amber-grid", app: app)
-    tap(app.buttons["close-book-pages"])
+    dismissPages(in: app)
     tap(app.buttons["book-appearance"])
     tap(app.buttons["Back to page 1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
@@ -61,7 +118,7 @@ extension JukeboxUITests {
       XCUIDevice.shared.orientation = orientation
       XCTAssertTrue(slider.wait(for: \.isHittable, toEqual: true, timeout: 4))
       let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.5))
-      let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -78))
+      let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -35))
       start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
       let target = try XCTUnwrap(Int((slider.value as? String) ?? ""))
       XCTAssertTrue((150...490).contains(target), "The lifted drag should travel less than half a book: \(target)")

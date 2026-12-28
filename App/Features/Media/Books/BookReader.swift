@@ -124,7 +124,7 @@ struct BookReader: View {
   @State private var style = ReaderStyle()
   @State private var panel: Panel?
   @State private var guide = BookGuide()
-  @State private var history = PDFHistory()
+  @State private var history = ReaderHistory()
   @State private var page = 0
   @State private var preview: Int?
   @State private var scheduledPage: Int?
@@ -191,7 +191,7 @@ struct BookReader: View {
     } else if case .pdf = book { colors.background } else { AppColor.canvas }
     let hidden = quiet && !voiceOver
     let choose: (Int) -> Void = { target in
-      if case .pdf = book, !adjustable { jump(to: target) } else { page = target }
+      if isComic(book) { page = target } else { jump(to: target) }
     }
     return PagedViewport(hidden: hidden) { margins in
       pageView(book, copy: copy, margins: margins)
@@ -244,7 +244,7 @@ struct BookReader: View {
       case .appearance:
         NavigationStack {
           ReaderOptions(style: style, format: isPDF(book) ? .pdf : .epub,
-            previous: isPDF(book) && !adjustable ? history.previous(from: page) : nil,
+            previous: history.previous(from: page),
             goBack: {
               if let previous = history.back(from: page) { page = previous }
               panel = nil
@@ -305,7 +305,7 @@ struct BookReader: View {
               .pageMargins(margins)
           } else if let document = copy.original {
             if leaf.isFixed || leaf.id == page {
-              PDFPages(document: document, leaf: leaf)
+              PDFPages(document: document, leaf: leaf, jump: jump)
                 .modifier(PDFPageColors(colors: style.value.palette(scheme)))
                 .padding(margins)
                 .accessibilityIdentifier("book-printed-page")
@@ -318,7 +318,7 @@ struct BookReader: View {
         .onChange(of: active.interaction.destination) { _, number in
           guard let number else { return }
           active.interaction.destination = nil
-          if page == active.id, (0..<guide.pageCount).contains(number) { page = number }
+          if page == active.id { jump(to: number) }
         }
     } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls).padding(margins)

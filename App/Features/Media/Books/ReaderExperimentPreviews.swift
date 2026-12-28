@@ -35,7 +35,7 @@
     @State private var page = 125
     @State private var drag: StudyScrub?
     @State private var haptics = true
-    @State private var history = PDFHistory()
+    @State private var history = ReaderHistory()
     @GestureState private var tracking = false
     @Environment(\.scenePhase) private var scene
     @Environment(\.layoutDirection) private var direction
@@ -55,7 +55,7 @@
             .foregroundStyle(.secondary)
           Toggle("Precision haptics", isOn: $haptics)
             .font(AppType.primary)
-          Button("Reset to page 126") { page = 125; drag = nil; history = PDFHistory() }
+          Button("Reset to page 126") { page = 125; drag = nil; history = ReaderHistory() }
             .font(AppType.primary)
         }
         Divider()

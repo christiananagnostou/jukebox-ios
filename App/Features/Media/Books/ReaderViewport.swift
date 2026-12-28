@@ -160,9 +160,9 @@ struct PDFPages: UIViewRepresentable {
     view.document = document
     view.autoScales = true
     if let initial = document.page(at: leaf.id) { view.go(to: initial) }
+    view.jump = jump
     if zoom != nil {
       view.zoom = zoom
-      view.jump = jump
       NotificationCenter.default.addObserver(
         view, selector: #selector(ReadingPDFView.scaleChanged),
         name: .PDFViewScaleChanged, object: view)

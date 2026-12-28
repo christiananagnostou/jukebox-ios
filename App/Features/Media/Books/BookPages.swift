@@ -60,7 +60,6 @@ struct BookPages: View {
   @State private var requestedScan: Int?
   @State private var scanRevision = 0
   @Environment(\.dismiss) private var dismiss
-  @ScaledMetric private var columnWidth = 96.0
 
   init(publication: BookPublication, guide: BookGuide, current: Int,
     preferences: ReaderPreferences = ReaderPreferences(), text: String = "",
@@ -155,12 +154,9 @@ struct BookPages: View {
       .navigationDestination(item: $excerpt) { match in
         BookSearchExcerpt(title: excerptTitle, page: match.page, text: match.body) { jump(match.page) }
       }
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          MusicSheetClose(title: "Close pages", symbol: "xmark", identifier: "close-book-pages")
-        }.sharedBackgroundVisibility(.hidden)
-      }
     }
+    .presentationDragIndicator(.visible)
+    .accessibilityAction(.escape) { dismiss() }
     .task(id: requestedScan) {
       guard let page = requestedScan, case .pdf(let pdf) = publication else { return }
       do {
@@ -210,37 +206,46 @@ struct BookPages: View {
   }
 
   private func grid<Pages: RandomAccessCollection<Int>>(_ pages: Pages, focus: Int?) -> some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        LazyVGrid(
-          columns: [.init(.adaptive(minimum: min(columnWidth, 170)), spacing: AppSpacing.block)],
-          spacing: AppSpacing.section
-        ) {
-          ForEach(pages, id: \.self) { page in
-            Button {
-              if case .matches(_, let hits) = result, let match = hits.excerpts[page] {
-                switch match {
-                case .footnote(let body): excerpt = Excerpt(page: page, body: body)
-                case .scan: requestedScan = page
-                }
-              } else { jump(page) }
-            } label: {
-              PageThumbnail(publication: publication, page: page, guide: guide,
-                preferences: preferences, selected: page == current)
+    PageGrid(position: focus) {
+      ForEach(pages, id: \.self) { page in
+        Button {
+          if case .matches(_, let hits) = result, let match = hits.excerpts[page] {
+            switch match {
+            case .footnote(let body): excerpt = Excerpt(page: page, body: body)
+            case .scan: requestedScan = page
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Page \(page + 1)")
-            .accessibilityValue(guide.marks.contains(page) ? "Bookmarked" : "")
-            .accessibilityAddTraits(page == current ? .isSelected : [])
-            .accessibilityIdentifier("book-page-\(page + 1)")
-          }
-        }.pagePadding().padding(.vertical, AppSpacing.block)
-      }
-      .scrollDismissesKeyboard(.interactively)
-      .onAppear {
-        if let focus { proxy.scrollTo(focus, anchor: .center) }
+          } else { jump(page) }
+        } label: {
+          PageThumbnail(publication: publication, page: page, guide: guide,
+            preferences: preferences, selected: page == current)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Page \(page + 1)")
+        .accessibilityValue(guide.marks.contains(page) ? "Bookmarked" : "")
+        .accessibilityAddTraits(page == current ? .isSelected : [])
+        .accessibilityIdentifier("book-page-\(page + 1)")
       }
     }
+  }
+}
+
+private struct PageGrid<Content: View>: View {
+  @State var position: Int?
+  @ViewBuilder let content: () -> Content
+  @ScaledMetric private var columnWidth = 96.0
+
+  var body: some View {
+    ScrollView {
+      LazyVGrid(
+        columns: [.init(.adaptive(minimum: min(columnWidth, 170)), spacing: AppSpacing.block)],
+        spacing: AppSpacing.section, content: content
+      )
+      .scrollTargetLayout()
+      .pagePadding().padding(.vertical, AppSpacing.block)
+    }
+    .scrollPosition(id: $position, anchor: .center)
+    .scrollDismissesKeyboard(.interactively)
+    .accessibilityIdentifier("book-page-grid")
   }
 }
 

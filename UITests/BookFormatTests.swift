@@ -198,7 +198,7 @@ extension JukeboxUITests {
       xOffset: tile.frame.minX + 3, y: tile.frame.midY)
     XCTAssertGreaterThan(sample[0], sample[2], "Night paper should be warm: \(sample)")
     XCTAssertLessThan(sample[0], 55)
-    press(app.buttons["close-book-pages"])
+    dismissPages(in: app)
     text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 36, dy: 14)).tap()
     press(app.buttons["book-note-close"])
     press(app.navigationBars.buttons["Back"].firstMatch)

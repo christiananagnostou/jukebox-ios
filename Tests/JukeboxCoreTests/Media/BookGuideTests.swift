@@ -275,16 +275,16 @@ import XCTest
     drag.move(x: 86, lift: 4)
     XCTAssertEqual(drag.page, 430)
     var previous = Int.max
-    for lift in stride(from: 5.0, through: 55, by: 10) {
+    for lift in stride(from: 5.0, through: 35, by: 6) {
       drag.move(x: 86, lift: lift)
-      XCTAssertEqual(drag.precision, (2 * lift - 10) / 100, accuracy: 0.0001)
+      XCTAssertEqual(drag.precision, (lift - 5) / 30, accuracy: 0.0001)
       XCTAssertEqual(drag.page, 430)
       var sample = drag
       sample.move(x: 158, lift: lift)
       XCTAssertLessThan(sample.page, previous)
       previous = sample.page
     }
-    for x in 87...158 { drag.move(x: Double(x), lift: 55) }
+    for x in 87...158 { drag.move(x: Double(x), lift: 35) }
     XCTAssertEqual(drag.page, 436)
     drag.move(x: 146, lift: 110)
     XCTAssertEqual(drag.precision, 1)
@@ -311,8 +311,8 @@ import XCTest
     XCTAssertEqual(PageScrub(page: 0, count: 3, x: 80, width: 160).page, 1)
   }
 
-  func testPDFHistoryBackSkipsCurrentPageAndPopsWithoutAddingReturnTrips() {
-    var history = PDFHistory()
+  func testReaderHistoryBackSkipsCurrentPageAndPopsWithoutAddingReturnTrips() {
+    var history = ReaderHistory()
     history.record(7)
     history.record(7)
     history.record(56)

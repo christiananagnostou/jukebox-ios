@@ -65,6 +65,16 @@ extension JukeboxUITests {
     tapControl(button, timeout: 6, file: file, line: line)
   }
 
+  @MainActor private func switchPDFMode(_ mode: String, in app: XCUIApplication) {
+    tap(app.buttons["book-appearance"])
+    let button = app.segmentedControls["book-mode"].buttons[mode]
+    tap(button)
+    XCTAssertTrue(button.isSelected)
+    tap(app.buttons["reader-style-done"])
+    XCTAssertTrue(app.buttons["reader-style-done"].waitForNonExistence(timeout: 5))
+    XCTAssertFalse(app.segmentedControls["book-mode"].exists)
+  }
+
   @MainActor func testPDFTrimNightColorsAndPageJump() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
@@ -109,26 +119,31 @@ extension JukeboxUITests {
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     XCTAssertTrue(hasValue("Trim Margins", in: zoom))
     tap(zoom)
+    chooseReaderPreset("Amber", in: app)
     openReaderColorSettings(in: app)
-    tap(app.buttons["pdf-theme-Amber"])
-    XCTAssertEqual(app.buttons["pdf-theme-Amber"].label, "Amber")
     XCTAssertTrue(hasValue("70%", in: app.sliders["pdf-warmth"]))
-    XCTAssertTrue(app.buttons["pdf-colors-done"].isEnabled)
     capture("pdf-amber", app: app)
-    tap(app.buttons["pdf-theme-Sage"])
+    let done = app.buttons["reader-style-done"]
+    tap(done)
+    tap(zoom)
+    chooseReaderPreset("Sage", in: app)
+    openReaderColorSettings(in: app)
     XCTAssertTrue(hasValue("6%", in: app.sliders["pdf-warmth"]))
     app.sliders["pdf-warmth"].adjust(toNormalizedSliderPosition: 0.5)
+    revealReaderSetting(app.sliders["pdf-contrast"], in: app)
     app.sliders["pdf-contrast"].adjust(toNormalizedSliderPosition: 0.8)
     capture("pdf-sage-adjusted", app: app)
-    tap(app.buttons["pdf-theme-Night"])
+    tap(done)
+    tap(zoom)
+    chooseReaderPreset("Night", in: app)
+    openReaderColorSettings(in: app)
     XCTAssertTrue(hasValue("56%", in: app.sliders["pdf-warmth"]))
+    revealReaderSetting(app.sliders["pdf-contrast"], in: app)
     XCTAssertTrue(hasValue("8%", in: app.sliders["pdf-contrast"]))
-    let done = app.buttons["pdf-colors-done"]
     XCTAssertTrue(done.isEnabled)
     capture("pdf-color-panel", app: app)
     tap(done)
     XCTAssertTrue(done.waitForNonExistence(timeout: 4))
-    tap(app.buttons["reader-style-done"])
     capture("pdf-night", app: app)
     let night = try XCTUnwrap(app.screenshot().image.cgImage)
     tap(zoom)
@@ -141,11 +156,9 @@ extension JukeboxUITests {
     capture("pdf-night-reopen", app: app)
     let reopened = try XCTUnwrap(app.screenshot().image.cgImage)
     tap(zoom)
-    openReaderColorSettings(in: app)
-    tap(app.buttons["pdf-theme-Original"])
+    chooseReaderPreset("Original", in: app)
     tap(done)
     XCTAssertTrue(done.waitForNonExistence(timeout: 4))
-    tap(app.buttons["reader-style-done"])
     XCTAssertGreaterThan(try paper(XCTUnwrap(app.screenshot().image.cgImage))[0], 200)
     for image in [night, reopened] {
       let dark = try paper(image)
@@ -302,10 +315,9 @@ extension JukeboxUITests {
     XCTAssertTrue(hasValue(pinched, in: zoom))
     capture("pdf-enlarged", app: app)
     let enlarged = try XCTUnwrap(app.screenshot().image.cgImage)
-    let modes = app.segmentedControls["book-mode"].buttons
-    tap(modes.element(boundBy: 1))
-    XCTAssertTrue(zoom.waitForNonExistence(timeout: 4))
-    tap(modes.element(boundBy: 0))
+    switchPDFMode("Reader", in: app)
+    XCTAssertTrue(app.descendants(matching: .any)["reader-content"].firstMatch.waitForExistence(timeout: 5))
+    switchPDFMode("Original", in: app)
     XCTAssertTrue(zoom.waitForExistence(timeout: 5))
     XCTAssertEqual(zoom.value as? String, pinched)
     tap(app.navigationBars.buttons["Back"].firstMatch)
@@ -404,7 +416,7 @@ extension JukeboxUITests {
     let position = app.staticTexts["book-position"]
     let read = app.buttons["book-read"]
     let appearance = app.buttons["book-appearance"]
-    let dark = app.buttons["reader-theme-Dark"]
+    let dark = app.buttons["reader-theme-Black"]
     let mark = app.buttons["book-bookmark"]
     let finished = app.buttons["book-mark-finished"]
     let back = app.navigationBars.buttons["Back"].firstMatch
@@ -418,9 +430,7 @@ extension JukeboxUITests {
     XCTAssertTrue(position.waitForExistence(timeout: 8))
     XCTAssertTrue(appearance.exists)
     tap(appearance)
-    openReaderColorSettings(in: app)
-    tap(app.buttons["pdf-theme-Original"])
-    tap(app.buttons["pdf-colors-done"])
+    chooseReaderPreset("Original", in: app)
     tap(app.buttons["reader-style-done"])
     let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     let barCenters = [back.frame.midY, position.frame.midY]
@@ -441,15 +451,12 @@ extension JukeboxUITests {
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     capture("book-original-folio", app: app)
-    let modes = app.segmentedControls["book-mode"].buttons
-    let reader = modes.element(boundBy: 1)
-    tap(reader)
+    switchPDFMode("Reader", in: app)
     XCTAssertTrue(appearance.waitForExistence(timeout: 6))
     let content = app.descendants(matching: .any).matching(identifier: "reader-content").firstMatch
     XCTAssertTrue(content.waitForExistence(timeout: 5))
     app.swipeRight()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
-    XCTAssertTrue(reader.isSelected)
     let printed = app.staticTexts["book-printed-label"]
     XCTAssertTrue(printed.waitForExistence(timeout: 3))
     capture("reader-printed", app: app)
@@ -461,18 +468,16 @@ extension JukeboxUITests {
     capture("reader-recognized", app: app)
     recognize.tap()
     XCTAssertTrue(printed.waitForExistence(timeout: 4))
-    tap(modes.element(boundBy: 0))
-    XCTAssertTrue(appearance.waitForNonExistence(timeout: 4))
-    tap(reader)
+    switchPDFMode("Original", in: app)
+    XCTAssertTrue(printed.waitForNonExistence(timeout: 4))
+    switchPDFMode("Reader", in: app)
     XCTAssertTrue(appearance.waitForExistence(timeout: 4))
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
-    XCTAssertTrue(reader.isSelected)
     XCTAssertTrue(content.waitForExistence(timeout: 5))
     XCTAssertFalse(printed.exists)
     tap(appearance)
-    revealReaderSetting(app.buttons["reader-theme-Paper"], in: app)
-    tap(app.buttons["reader-theme-Paper"])
+    chooseReaderPreset("Paper", in: app)
     tap(app.buttons["reader-style-done"])
     capture("book-reader-paper", app: app)
     checkReaderChrome(app, content: content, position: position, captureName: "reader-paper-quiet")
@@ -495,13 +500,9 @@ extension JukeboxUITests {
     capture("reader-selection-cleared", app: app)
     XCTAssertEqual(appearance.label, "Reading settings")
     tap(appearance)
-    let amber = app.buttons["reader-theme-Amber"]
-    revealReaderSetting(amber, in: app)
-    tap(amber)
-    XCTAssertTrue(amber.isSelected)
+    chooseReaderPreset("Amber", in: app)
     capture("book-reader-amber", app: app)
-    tap(dark)
-    XCTAssertTrue(dark.isSelected)
+    chooseReaderPreset("Black", in: app)
     capture("book-reader-appearance", app: app)
     tap(app.buttons["reader-style-done"])
     tap(mark)

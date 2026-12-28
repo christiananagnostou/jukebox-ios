@@ -74,7 +74,7 @@ struct ReadingPage: View {
   var body: some View {
     @Bindable var navigation = interaction
     GeometryReader { proxy in
-      let width = max(1, min(650, proxy.size.width - 2 * (epub?.inset ?? AppSpacing.section)))
+      let width = max(1, min(650, proxy.size.width - 2 * preferences.flow.inset))
       let typography = ReaderTypography(preferences: preferences, base: base, epub: epub)
       ScrollView {
         VStack(alignment: .leading, spacing: AppSpacing.section) {

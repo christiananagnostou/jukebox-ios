@@ -363,7 +363,7 @@ struct BookPagePreview: View {
 
   private func textThumbnail(_ content: ReaderPageContent, title: String?) -> CGImage? {
     let size = CGSize(width: 360, height: 508)
-    let inset = epub?.inset ?? AppSpacing.section
+    let inset = type.flow.inset
     let width = size.width - 2 * inset
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1

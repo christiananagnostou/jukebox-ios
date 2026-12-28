@@ -27,10 +27,11 @@ import SwiftUI
     let style = NSMutableParagraphStyle()
     style.lineSpacing = leading
     let entry = role == .listItem || role == .subentry
-    style.paragraphSpacing = size * (entry ? 0.32 : epub?.paragraphScale ?? 0.75)
-    if role == .paragraph, let epub {
-      if epub.justified { style.alignment = .justified }
-      if epub.hyphenate { style.hyphenationFactor = 1 }
+    let flow = preferences.flow
+    style.paragraphSpacing = size * (entry ? 0.32 : flow.paragraphScale)
+    if role == .paragraph {
+      if flow.justified { style.alignment = .justified }
+      if flow.hyphenate { style.hyphenationFactor = 1 }
     }
     if role == .image || role == .equation { style.alignment = .center }
     if role == .subentry { style.firstLineHeadIndent = size }

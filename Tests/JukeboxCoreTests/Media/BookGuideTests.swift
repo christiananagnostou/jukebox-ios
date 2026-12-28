@@ -374,6 +374,39 @@ import XCTest
     XCTAssertEqual(PDFColors(paper: 0x443322, ink: 0x443322).contrast, 1)
   }
 
+  func testSharedReaderPresetsKeepExistingSelectionsAndResetOnlyAdjustments() throws {
+    var settings = ReaderPreferences(mode: .reader, theme: .dark, size: 23)
+    XCTAssertEqual(settings.preset, .black)
+    settings.theme = .light
+    XCTAssertEqual(settings.preset, .original)
+    var seen = [PDFColors]()
+    for preset in ReaderPreset.allCases {
+      settings.select(preset)
+      XCTAssertEqual(settings.preset, preset)
+      XCTAssertEqual(settings.mode, .reader)
+      XCTAssertEqual(settings.size, 23)
+      if preset == .system {
+        XCTAssertEqual(settings.theme, .system)
+        XCTAssertNil(settings.pageColors)
+        continue
+      }
+      let colors = try XCTUnwrap(preset.colors)
+      XCTAssertFalse(seen.contains(colors))
+      seen.append(colors)
+      XCTAssertGreaterThanOrEqual(colors.contrast, 4.5)
+      settings.pageColors = colors
+      settings.pageColors?.dim = 0.16
+      XCTAssertEqual(settings.preset, preset)
+      XCTAssertEqual(settings.pageColors?.baseline, colors)
+    }
+    XCTAssertEqual(seen.count, 9)
+    let custom = PDFColors(paper: 0xffeedd, ink: 0x222222)
+    settings.pageColors = custom
+    settings.pageColors?.warmth = 0.4
+    XCTAssertNil(settings.preset)
+    XCTAssertEqual(settings.pageColors?.baseline, custom)
+  }
+
   func testSharedReaderSettingsRoundTripAcrossFormats() throws {
     var preferences = ReaderPreferences()
     preferences.pageColors = .night
@@ -382,6 +415,8 @@ import XCTest
     preferences.flow.layout = .simple
     preferences.flow.margins = .narrow
     preferences.flow.justified = true
+    preferences.flow.hyphenate = true
+    preferences.flow.paragraphs = .open
     let restored = try JSONDecoder().decode(ReaderPreferences.self, from: JSONEncoder().encode(preferences))
     XCTAssertEqual(restored, preferences)
     XCTAssertEqual(restored.zoom, .trim)
@@ -390,6 +425,9 @@ import XCTest
     XCTAssertEqual(restored.epubSettings.layout, .simple)
     XCTAssertEqual(restored.epubSettings.margins, .narrow)
     XCTAssertTrue(restored.epubSettings.justified)
+    XCTAssertTrue(restored.epubSettings.hyphenate)
+    XCTAssertEqual(restored.flow.paragraphScale, 1.2)
+    XCTAssertEqual(restored.epubSettings.type.flow, restored.flow)
     XCTAssertEqual(ReaderPreferences().zoom, .page)
   }
 

@@ -116,10 +116,11 @@ struct LibrarySortSheet<Content: View>: View {
 }
 
 struct LibrarySheetPresentation: ViewModifier {
+  var fraction: CGFloat = 0.58
   @Environment(\.dynamicTypeSize) private var type
 
   func body(content: Content) -> some View {
-    content.presentationDetents(type.isAccessibilitySize ? [.large] : [.fraction(0.58), .large])
+    content.presentationDetents(type.isAccessibilitySize ? [.large] : [.fraction(fraction), .large])
       .presentationDragIndicator(.visible)
   }
 }

@@ -739,6 +739,32 @@ extension JukeboxUITests {
     app.browseTabButtons["Home"].tap()
   }
 
+  @MainActor func testReadingActionWhileBooksLoadAtAccessibilitySize() throws {
+    continueAfterFailure = false
+    let app = makeApp()
+    defer { app.terminate() }
+    app.launchArguments = heldHomeArguments + ["--large-text", "--appearance-dark"]
+    app.launch()
+    openCollection("Books", app: app)
+    let loading = app.descendants(matching: .any).matching(identifier: "book-feature-loading").firstMatch
+    XCTAssertTrue(loading.waitForExistence(timeout: 8))
+    let audio = app.descendants(matching: .any).matching(identifier: "book-audio-loading").firstMatch
+    let baselineRow = try visibleFrame(audio, timeout: 5)
+    XCTAssertFalse(app.buttons["book-continue"].exists)
+    XCTAssertFalse(app.buttons["book-read"].exists)
+    capture("book-large-loading", app: app)
+    releaseListing(in: app)
+    let read = app.buttons["book-continue"]
+    let play = app.buttons["book-continue-audio"]
+    let readFrame = try visibleFrame(read, timeout: 8)
+    let playFrame = try visibleFrame(play, timeout: 8)
+    XCTAssertFalse(loading.exists)
+    capture("book-large-populated", app: app)
+    XCTContext.runActivity(named: "Books geometry cold=\(baselineRow), read=\(readFrame), play=\(playFrame)") { _ in }
+    XCTAssertGreaterThanOrEqual(readFrame.height, 44)
+    XCTAssertEqual(baselineRow.midY, playFrame.midY, accuracy: 1)
+  }
+
   @MainActor func testBooksHomeReservesTheReaderAndAudioRow() throws {
     continueAfterFailure = false
     let app = makeApp()

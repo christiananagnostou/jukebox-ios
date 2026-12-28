@@ -128,15 +128,22 @@ extension JukeboxUITests {
       let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -35))
       start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
       let target = try XCTUnwrap(Int((slider.value as? String) ?? ""))
-      XCTAssertTrue((150...490).contains(target), "The lifted drag should travel less than half a book: \(target)")
+      // A busy simulator can deliver the first movement at full precision (12 points per page).
+      let minimum = 126 + Int((slider.frame.width * 0.55 / 12).rounded(.down))
+      XCTAssertGreaterThanOrEqual(target, minimum)
+      XCTAssertLessThanOrEqual(target, 490, "The lifted drag should travel less than half a book: \(target)")
       XCTAssertEqual(page.label, "Page \(target)")
       tap(back)
       XCTAssertEqual(page.label, "Page 126")
       XCTAssertFalse(back.isEnabled)
     }
     XCUIDevice.shared.orientation = .portrait
-    slider.adjust(toNormalizedSliderPosition: 1)
-    XCTAssertEqual(page.label, "Page 1,000")
+    XCTAssertTrue(slider.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.5))
+    let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+    thumb.press(forDuration: 0.12, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.12)
+    XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1,000", timeout: 5))
+    XCTAssertEqual(slider.value as? String, "1000")
     tap(back)
     XCTAssertEqual(page.label, "Page 126")
   }

@@ -224,7 +224,7 @@ private struct ScrubGlass: Shape {
   }
 }
 
-private struct PageScale: View, Animatable {
+nonisolated private struct PageScale: View, Animatable {
   let page: Int
   let count: Int
   var precision: Double

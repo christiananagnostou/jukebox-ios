@@ -1,6 +1,15 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — shared layout switches on, dark") {
+    let style = ReaderStyle()
+    let _ = style.value.mode = .reader
+    let _ = style.value.flow.justified = true
+    let _ = style.value.flow.hyphenate = true
+    NavigationStack { ReaderOptions(style: style, format: .pdf, advancedLayout: true) }
+      .preferredColorScheme(.dark)
+  }
+
   #Preview("Books — unified PDF settings") {
     NavigationStack { ReaderOptions(style: ReaderStyle(), format: .pdf) }
   }
@@ -142,13 +151,26 @@ struct ReaderOptions: View {
   @Bindable var style: ReaderStyle
   var format = Format.all
   var initialAdvancedAppearance = false
-  @State private var showColors = false
+  @State private var unreadableColors: PDFColors?
   @State private var advancedAppearance = false
-  @State private var advancedLayout = false
+  @State var advancedLayout = false
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.colorScheme) private var colorScheme
 
   private var fixed: Bool { format == .pdf && style.value.mode == .original }
+
+  private var adjustments: Binding<PDFColors> {
+    Binding {
+      unreadableColors ?? style.value.palette(colorScheme).editablePreset
+    } set: { colors in
+      guard colors.contrast >= 4.5 else {
+        unreadableColors = colors
+        return
+      }
+      unreadableColors = nil
+      style.value.pageColors = colors
+    }
+  }
 
   var body: some View {
     Form {
@@ -156,100 +178,69 @@ struct ReaderOptions: View {
         if format != .epub {
           ReaderModePicker(mode: $style.value.mode)
           if format == .all || fixed {
-            PDFZoomChoices(zoom: $style.value.zoom)
+            PDFLayoutChoices(zoom: $style.value.zoom)
           }
         }
         if format != .pdf {
-          choices("Layout", $style.value.flow.layout, EPUBSettings.Layout.allCases)
+          choices("EPUB layout", $style.value.flow.layout, EPUBSettings.Layout.allCases)
             .accessibilityIdentifier("epub-layout")
+        }
+        if !fixed {
           Picker("Margins", selection: $style.value.flow.margins) {
             ForEach(EPUBSettings.Margins.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-          }.accessibilityIdentifier("epub-margins")
-        }
-      }
-      if !fixed {
-        Section("Type") {
+          }.accessibilityIdentifier("reader-margins")
           Stepper("Text size · \(style.value.size)", value: $style.value.size, in: ReaderPreferences.sizes)
             .accessibilityIdentifier("reader-text-size")
         }
       }
       Section("Page color") {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 112 : 60))],
-          spacing: AppSpacing.group) {
-          ForEach(ReaderPreferences.Theme.allCases, id: \.self) { theme in
-            Button {
-              var preferences = style.value
-              preferences.theme = theme
-              preferences.pageColors = nil
-              style.value = preferences
-            } label: { swatch(theme) }
-            .buttonStyle(.plain).accessibilityLabel(theme.rawValue)
-            .accessibilityIdentifier("reader-theme-\(theme.rawValue)")
-            .accessibilityAddTraits(theme == style.value.theme && style.value.pageColors == nil ? .isSelected : [])
-          }
-        }.padding(.vertical, AppSpacing.compact)
+        ReaderPresetRow(selected: style.value.preset) { preset in
+          unreadableColors = nil
+          style.value.select(preset)
+        }
       }
-      Section("Advanced") {
+      Section {
         DisclosureGroup("Advanced appearance", isExpanded: $advancedAppearance) {
-          Button {
-            showColors = true
-          } label: {
-            LabeledContent("Page colors") {
-              Text("Aa").font(.system(.body, design: .serif))
-                .foregroundStyle(style.value.ink)
-                .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.compact)
-                .background(style.value.paper, in: .rect(cornerRadius: AppRadius.tile))
-                .environment(\.colorScheme, style.value.scheme(following: colorScheme))
-              Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(.secondary)
-            }
-          }.foregroundStyle(.primary).accessibilityIdentifier("reader-colors")
           if !fixed {
             choices("Typeface", $style.value.face, ReaderPreferences.Face.allCases)
             choices("Line spacing", $style.value.spacing, ReaderPreferences.Spacing.allCases)
-            if format != .pdf {
-              Picker("Paragraph spacing", selection: $style.value.flow.paragraphs) {
-                ForEach(ReaderPreferences.Spacing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-              }
-            }
+          }
+          if format == .all {
             ReaderSample(preferences: style.value)
               .listRowBackground(style.value.paper.environment(\.colorScheme,
                 style.value.scheme(following: colorScheme)))
           }
-        }.accessibilityIdentifier("reader-advanced-appearance")
-        if format != .pdf {
+          ReaderColorAdjustments(colors: adjustments)
+          if unreadableColors != nil {
+            Button("Use last readable colors") { unreadableColors = nil }
+          }
+        }
+        if !fixed {
           DisclosureGroup("Advanced layout", isExpanded: $advancedLayout) {
+            Picker("Paragraph spacing", selection: $style.value.flow.paragraphs) {
+              ForEach(ReaderPreferences.Spacing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
             Toggle("Justify paragraphs", isOn: $style.value.flow.justified)
+              .tint(AppColor.switchOn)
               .accessibilityIdentifier("epub-justify")
             Toggle("Hyphenation", isOn: $style.value.flow.hyphenate)
-          }.accessibilityIdentifier("reader-advanced-layout")
+              .tint(AppColor.switchOn)
+          }
+        }
+      } footer: {
+        if advancedAppearance {
+          Text("Page colors affect the entire printed PDF. EPUB illustrations keep their colors.")
         }
       }
-      Button("Restore reading defaults") { style.value = ReaderPreferences() }
-        .accessibilityIdentifier("reader-reset")
+      Button("Restore reading defaults") {
+        unreadableColors = nil
+        style.value = ReaderPreferences()
+      }.accessibilityIdentifier("reader-reset")
       if style.failed { Text("Couldn’t save reading preferences.").foregroundStyle(.secondary) }
     }
     .modifier(MusicFormSurface())
     .onAppear {
       if initialAdvancedAppearance { advancedAppearance = true }
-    }
-    .sheet(isPresented: $showColors) {
-      PDFColorsView(colors: style.value.palette(colorScheme), forEPUB: format == .epub) { style.value.pageColors = $0 }
-        .environment(\.dynamicTypeSize, type)
-    }
-  }
-
-  private func swatch(_ theme: ReaderPreferences.Theme) -> some View {
-    let selected = theme == style.value.theme && style.value.pageColors == nil
-    return VStack(spacing: AppSpacing.compact) {
-      Text("Aa").font(.system(.title3, design: .serif)).foregroundStyle(theme.ink)
-        .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget)
-        .background(theme.paper, in: .rect(cornerRadius: AppRadius.tile))
-        .environment(\.colorScheme, theme.scheme(following: colorScheme))
-        .overlay {
-          RoundedRectangle(cornerRadius: AppRadius.tile).inset(by: selected ? -2 : 0)
-            .stroke(selected ? AppColor.tint : AppColor.border, lineWidth: selected ? 2 : 1)
-        }
-      Text(theme.rawValue).font(AppType.secondary)
     }
   }
 

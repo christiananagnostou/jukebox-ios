@@ -18,7 +18,30 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
   var size = 19
   var pageColors: PDFColors?
   var zoom = PDFZoom.page
-  var flow = EPUBLayoutPreferences()
+  var flow = ReadingLayoutPreferences()
+
+  var preset: ReaderPreset? {
+    if let pageColors { return pageColors.editablePreset.basePreset }
+    switch theme {
+    case .system: return .system
+    case .light: return .original
+    case .paper: return .paper
+    case .dark: return .black
+    case .amber: return .amber
+    }
+  }
+
+  mutating func select(_ preset: ReaderPreset) {
+    pageColors = nil
+    switch preset {
+    case .system: theme = .system
+    case .original: theme = .light
+    case .paper: theme = .paper
+    case .black: theme = .dark
+    case .amber: theme = .amber
+    default: pageColors = preset.colors
+    }
+  }
 
   var epubSettings: EPUBSettings {
     EPUBSettings(type: self, colors: pageColors, layout: flow.layout, margins: flow.margins,
@@ -70,7 +93,7 @@ struct PageScrub: Equatable {
 
   mutating func move(x: Double, lift: Double) {
     defer { previousX = x }
-    precision = min(1, max(0, (lift - 10) / 100))
+    precision = min(1, max(0, (lift - 5) / 30))
     if precision > 0 {
       let broad = last / width
       let rate = broad / pow(max(1, broad * 12), precision)
@@ -119,6 +142,26 @@ struct ReaderHistory {
   }
 }
 
+enum ReaderPreset: String, CaseIterable, Sendable {
+  case system = "System", original = "Original", paper = "Paper", sage = "Sage", mist = "Mist"
+  case slate = "Slate", dusk = "Dusk", night = "Night", amber = "Amber", black = "Black"
+
+  var colors: PDFColors? {
+    switch self {
+    case .system: nil
+    case .original: .original
+    case .paper: .parchment
+    case .sage: .sage
+    case .mist: .mist
+    case .slate: .slate
+    case .dusk: .dusk
+    case .night: .night
+    case .amber: .amber
+    case .black: .black
+    }
+  }
+}
+
 struct PDFColors: Codable, Equatable, Sendable {
   var paper: UInt32 = 0xffffff
   var ink: UInt32 = 0
@@ -135,6 +178,14 @@ struct PDFColors: Codable, Equatable, Sendable {
   static let night = PDFColors(paper: 0x191413, ink: 0xf5d4b7, dim: 0.14, warmth: 0.56, contrastAdjustment: 0.08)
   static let amber = PDFColors(paper: 0x120900, ink: 0xffc300, dim: 0.12, warmth: 0.70)
   static let black = PDFColors(paper: 0, ink: 0xf7f7f7, dim: 0.06, contrastAdjustment: -0.08)
+
+  var basePreset: ReaderPreset? {
+    ReaderPreset.allCases.first { $0.colors?.paper == paper && $0.colors?.ink == ink }
+  }
+
+  var baseline: PDFColors {
+    basePreset?.colors ?? PDFColors(paper: paper, ink: ink)
+  }
 
   var editablePreset: PDFColors {
     guard warmth == nil, contrastAdjustment == nil else { return self }
@@ -196,6 +247,14 @@ struct EPUBSettings: Codable, Equatable, Sendable {
   var paragraphs = ReaderPreferences.Spacing.standard
   var justified = false
   var hyphenate = false
+}
+
+struct ReadingLayoutPreferences: Codable, Equatable, Sendable {
+  var layout = EPUBSettings.Layout.illustrated
+  var margins = EPUBSettings.Margins.standard
+  var paragraphs = ReaderPreferences.Spacing.standard
+  var justified = false
+  var hyphenate = false
 
   var paragraphScale: Double {
     switch paragraphs {
@@ -204,14 +263,6 @@ struct EPUBSettings: Codable, Equatable, Sendable {
     case .open: 1.2
     }
   }
-}
-
-struct EPUBLayoutPreferences: Codable, Equatable, Sendable {
-  var layout = EPUBSettings.Layout.illustrated
-  var margins = EPUBSettings.Margins.standard
-  var paragraphs = ReaderPreferences.Spacing.standard
-  var justified = false
-  var hyphenate = false
 }
 
 struct BookGuide: Codable, Equatable, Sendable {

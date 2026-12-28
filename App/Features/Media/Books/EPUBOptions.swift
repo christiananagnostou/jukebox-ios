@@ -8,7 +8,9 @@ extension EPUBSettings {
     if let colors { return colors.dark ? .dark : .light }
     return type.theme.scheme(following: system)
   }
+}
 
+extension ReadingLayoutPreferences {
   var inset: CGFloat {
     switch margins {
     case .narrow: AppSpacing.compact + AppSpacing.detail

@@ -15,6 +15,16 @@ import SwiftUI
       history: history.entries(from: 2), goBack: { _ in }, choose: { _ in }).tint(AppColor.tint)
   }
 
+  #Preview("Books — saved page ribbon on light and dark paper") {
+    HStack(spacing: AppSpacing.block) {
+      ForEach([Color.white, Color.black], id: \.self) { paper in
+        RoundedRectangle(cornerRadius: AppRadius.artwork)
+          .fill(paper).aspectRatio(0.708, contentMode: .fit)
+          .overlay(alignment: .topTrailing) { SavedPageRibbon() }
+      }
+    }.padding().background(AppColor.panel)
+  }
+
   #Preview("Books — scanned search result in dark mode") {
     NavigationStack {
       BookSearchExcerpt(title: "Recognized text", page: 0, text: "The first light over the meadow.") {}
@@ -69,7 +79,6 @@ struct BookPages: View {
   @State private var requestedScan: Int?
   @State private var scanRevision = 0
   @Environment(\.dismiss) private var dismiss
-  @ScaledMetric private var columnWidth = 96.0
 
   init(publication: BookPublication, guide: BookGuide, current: Int,
     preferences: ReaderPreferences = ReaderPreferences(), text: String = "",
@@ -211,12 +220,9 @@ struct BookPages: View {
       .navigationDestination(item: $excerpt) { match in
         BookSearchExcerpt(title: excerptTitle, page: match.page, text: match.body) { jump(match.page) }
       }
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          MusicSheetClose(title: "Close book navigation", symbol: "xmark", identifier: "close-book-pages")
-        }.sharedBackgroundVisibility(.hidden)
-      }
     }
+    .presentationDragIndicator(.visible)
+    .accessibilityAction(.escape) { dismiss() }
     .task(id: requestedScan) {
       guard mode == .search, let page = requestedScan, case .pdf(let pdf) = publication else { return }
       do {
@@ -266,34 +272,24 @@ struct BookPages: View {
   }
 
   private func grid<Pages: RandomAccessCollection<Int>>(_ pages: Pages, focus: Int?) -> some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        LazyVGrid(
-          columns: [.init(.adaptive(minimum: min(columnWidth, 170)), spacing: AppSpacing.block)],
-          spacing: AppSpacing.section
-        ) {
-          ForEach(pages, id: \.self) { page in
-            Button {
-              if mode == .search, case .matches(_, let hits) = result, let match = hits.excerpts[page] {
-                switch match {
-                case .footnote(let body): excerpt = Excerpt(page: page, body: body)
-                case .scan: requestedScan = page
-                }
-              } else { jump(page) }
-            } label: {
-              PageThumbnail(publication: publication, page: page, guide: guide,
-                preferences: preferences, selected: page == current)
+    PageGrid(position: focus) {
+      ForEach(pages, id: \.self) { page in
+        Button {
+          if mode == .search, case .matches(_, let hits) = result, let match = hits.excerpts[page] {
+            switch match {
+            case .footnote(let body): excerpt = Excerpt(page: page, body: body)
+            case .scan: requestedScan = page
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Page \(page + 1)")
-            .accessibilityAddTraits(page == current ? .isSelected : [])
-            .accessibilityIdentifier("book-page-\(page + 1)")
-          }
-        }.pagePadding().padding(.vertical, AppSpacing.block)
-      }
-      .scrollDismissesKeyboard(.interactively)
-      .onAppear {
-        if let focus { proxy.scrollTo(focus, anchor: .center) }
+          } else { jump(page) }
+        } label: {
+          PageThumbnail(publication: publication, page: page, guide: guide,
+            preferences: preferences, selected: page == current)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Page \(page + 1)")
+        .accessibilityValue(guide.marks.contains(page) ? "Bookmarked" : "")
+        .accessibilityAddTraits(page == current ? .isSelected : [])
+        .accessibilityIdentifier("book-page-\(page + 1)")
       }
     }
   }
@@ -310,6 +306,38 @@ private struct BookNavigationSearch: ViewModifier {
     } else {
       content
     }
+  }
+}
+
+private struct PageGrid<Content: View>: View {
+  @State var position: Int?
+  @ViewBuilder let content: () -> Content
+  @ScaledMetric private var columnWidth = 96.0
+
+  var body: some View {
+    ScrollView {
+      LazyVGrid(
+        columns: [.init(.adaptive(minimum: min(columnWidth, 170)), spacing: AppSpacing.block)],
+        spacing: AppSpacing.section, content: content
+      )
+      .scrollTargetLayout()
+      .pagePadding().padding(.vertical, AppSpacing.block)
+    }
+    .scrollPosition(id: $position, anchor: .center)
+    .scrollDismissesKeyboard(.interactively)
+    .accessibilityIdentifier("book-page-grid")
+  }
+}
+
+private struct SavedPageRibbon: View {
+  var body: some View {
+    Image(systemName: "bookmark.fill")
+      .font(AppType.notice.weight(.semibold))
+      .foregroundStyle(.primary)
+      .padding(AppSpacing.detail + 2)
+      .background(.regularMaterial, in: .circle)
+      .padding(AppSpacing.detail)
+      .accessibilityHidden(true)
   }
 }
 
@@ -330,6 +358,9 @@ private struct PageThumbnail: View {
             .allowsHitTesting(false).accessibilityHidden(true)
         }
         .clipShape(.rect(cornerRadius: AppRadius.artwork))
+        .overlay(alignment: .topTrailing) {
+          if guide.marks.contains(page) { SavedPageRibbon() }
+        }
         .overlay {
           if selected {
             RoundedRectangle(cornerRadius: AppRadius.tile)
@@ -443,7 +474,7 @@ struct BookPagePreview: View {
 
   private func textThumbnail(_ content: ReaderPageContent, title: String?) -> CGImage? {
     let size = CGSize(width: 360, height: 508)
-    let inset = epub?.inset ?? AppSpacing.section
+    let inset = type.flow.inset
     let width = size.width - 2 * inset
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1

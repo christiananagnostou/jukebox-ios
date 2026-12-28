@@ -5,14 +5,14 @@ import SwiftUI
   @MainActor func bookReaderPreview(
     item: LibraryMedia = LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
     singleLibrary: Bool = false, page: Int? = nil, mode: ReaderPreferences.Mode? = nil,
-    colors: PDFColors? = nil, zoom: PDFZoom? = nil
+    colors: PDFColors? = nil, zoom: PDFZoom? = nil, settings: Bool = false
   ) -> some View {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: singleLibrary)
     return NavigationStack {
       BookReader(
         item: item, artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog),
-        initialPage: page, initialMode: mode, initialColors: colors, initialZoom: zoom)
+        initialPage: page, initialMode: mode, initialColors: colors, initialZoom: zoom, initialSettings: settings)
     }.tint(AppColor.tint)
   }
 
@@ -20,7 +20,15 @@ import SwiftUI
     bookReaderPreview(singleLibrary: true, page: 0, mode: .original).preferredColorScheme(.dark)
   }
 
-  #Preview("Books — Original PDF zoom controls in landscape", traits: .landscapeLeft) {
+  #Preview("Books — Layout and page color over a PDF") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .original, settings: true)
+  }
+
+  #Preview("Books — PDF Reader text margins and page color") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .reader, settings: true)
+  }
+
+  #Preview("Books — Original PDF layout controls in landscape", traits: .landscapeLeft) {
     bookReaderPreview(singleLibrary: true, page: 1, mode: .original)
   }
 
@@ -39,7 +47,7 @@ import SwiftUI
   #Preview("Books — EPUB reading settings") {
     bookReaderPreview(
       item: LibraryMedia(id: "fieldwork", title: "Fieldwork", kind: .book, format: "epub"),
-      singleLibrary: true, page: 0)
+      singleLibrary: true, page: 0, settings: true)
   }
 
   #Preview("Books — opening a long PDF") {
@@ -89,12 +97,15 @@ struct BookReader: View {
     var initialMode: ReaderPreferences.Mode?
     var initialColors: PDFColors?
     var initialZoom: PDFZoom?
+    var initialSettings = false
   #endif
 
   private enum Panel: Int, Identifiable {
     case pages, information, appearance
     var id: Int { rawValue }
   }
+
+  private static let settingsFraction: CGFloat = 0.68
 
   private struct PageRequest: Equatable {
     let number: Int
@@ -197,7 +208,7 @@ struct BookReader: View {
         .environment(\.colorScheme, mode)
     } footer: {
       ReaderFooter(count: guide.pageCount, page: $page, preview: $preview, leaf: leaf, chapters: guide.chapters,
-        pages: { panel = .pages }, scrub: choose,
+        marks: guide.marks, pages: { panel = .pages }, scrub: choose,
         appearance: isComic(book) ? nil : { panel = .appearance },
         appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label) {
           if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
@@ -212,18 +223,12 @@ struct BookReader: View {
     .background { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
     .environment(\.colorScheme, controlsScheme)
     .toolbar {
-      if case .pdf = book {
-        ToolbarItem(placement: .principal) {
-          ReaderModePicker(mode: $style.value.mode)
-            .fixedSize(horizontal: true, vertical: false)
-        }
-      }
       ToolbarItemGroup(placement: .topBarTrailing) {
         Button("Book information", systemImage: "info.circle") { panel = .information }
           .accessibilityIdentifier("book-info")
-        BookBookmarkRibbon(guide: guide, current: page, available: bookmarksAvailable, saving: savingMark,
-          toggle: bookmark) { target in
-            guard bookmarksAvailable, !savingMark, guide.marks.contains(target) else { return }
+        BookBookmarkRibbon(guide: guide, current: preview ?? page,
+          available: bookmarksAvailable && preview == nil, saving: savingMark, toggle: bookmark) { target in
+            guard preview == nil, bookmarksAvailable, !savingMark, guide.marks.contains(target) else { return }
             choose(target)
           }
       }
@@ -232,8 +237,7 @@ struct BookReader: View {
       switch selection {
       case .pages:
         BookPages(publication: book, guide: guide, current: page, preferences: style.value,
-          bookmarksAvailable: bookmarksAvailable,
-          history: history.entries(from: page),
+          bookmarksAvailable: bookmarksAvailable, history: history.entries(from: page),
           goBack: { entry in
             if let previous = history.back(from: page, to: entry) { page = previous }
           }, choose: choose)
@@ -250,7 +254,10 @@ struct BookReader: View {
                 MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "reader-style-done")
               }.sharedBackgroundVisibility(.hidden)
             }
-        }.presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
+        .modifier(LibrarySheetPresentation(fraction: Self.settingsFraction))
+        .presentationBackgroundInteraction(.enabled(upThrough: .fraction(Self.settingsFraction)))
+        .environment(\.dynamicTypeSize, typeSize)
       }
     }
     .task(id: adjustable ? PageRequest(number: page, simple: simple) : nil) { [page] in
@@ -487,6 +494,7 @@ struct BookReader: View {
       #if DEBUG
         if let initialColors { style.value.pageColors = initialColors }
         if let initialZoom { style.value.zoom = initialZoom }
+        if initialSettings { panel = .appearance }
       #endif
       state = .ready(copy, book)
       if page != saved {

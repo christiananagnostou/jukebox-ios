@@ -13,17 +13,17 @@ extension PDFZoom {
   }
 }
 
-struct PDFZoomChoices: View {
+struct PDFLayoutChoices: View {
   @Binding var zoom: PDFZoom
 
   var body: some View {
-    Picker("PDF zoom", selection: $zoom) {
+    Picker("Page fit", selection: $zoom) {
       ForEach([PDFZoom.page, .width, .trim], id: \.self) { option in
         Text(option.label).tag(option)
       }
       if zoom != .page && zoom != .width && zoom != .trim {
         Text(zoom.label).tag(zoom)
       }
-    }.pickerStyle(.inline)
+    }.pickerStyle(.inline).labelsHidden()
   }
 }

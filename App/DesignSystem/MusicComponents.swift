@@ -97,6 +97,31 @@ struct MusicFocusDismissal: ViewModifier {
   }
 }
 
+#if DEBUG
+  #Preview("Music Library — album and track labels in light Mochi") {
+    let theme: ThemeChoice = {
+      var choice = ThemeChoice(preset: .mochi)
+      choice.gradient = false
+      return choice
+    }()
+    VStack(alignment: .leading, spacing: AppSpacing.block) {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        CoverArt(data: nil, demo: false, fallbackTitle: "Soft geometry")
+        AlbumCardLabels(title: "Soft geometry", artist: "Aki Sato")
+      }
+      .frame(width: AppSize.musicShelfItem)
+      HStack {
+        MusicIdentityLabel(title: "First light", subtitle: "North Window")
+        MusicDurationLabel(seconds: 238)
+      }
+    }
+    .padding(AppSpacing.roomy)
+    .themeCanvas()
+    .environment(\.appTheme, theme)
+    .preferredColorScheme(.light)
+  }
+#endif
+
 struct AlbumCardLabels: View {
   static let minimumHeight = AppSize.control
   let title: String
@@ -106,9 +131,9 @@ struct AlbumCardLabels: View {
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
       MusicOverflowText(text: title, context: context).font(AppType.control)
-        .foregroundStyle(.primary)
+        .foregroundStyle(AppColor.foreground)
       MusicOverflowText(text: artist, context: context).font(AppType.secondary)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(AppColor.supporting)
     }.frame(maxWidth: .infinity, minHeight: reservedHeight, alignment: .topLeading)
   }
 }
@@ -122,9 +147,9 @@ struct MusicIdentityLabel: View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
       MusicOverflowText(text: title, context: context)
         .font(AppType.primary.weight(current ? .semibold : .regular))
-        .foregroundStyle(.primary)
-      MusicOverflowText(text: subtitle, context: context).font(AppType.secondary).foregroundStyle(
-        .secondary)
+        .foregroundStyle(AppColor.foreground)
+      MusicOverflowText(text: subtitle, context: context).font(AppType.secondary)
+        .foregroundStyle(AppColor.supporting)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }
@@ -329,7 +354,7 @@ struct MusicDurationLabel: View {
   var body: some View {
     let text = seconds > 0 ? musicTimeText(seconds) : nil
     Text(text ?? "—")
-      .font(AppType.secondary.monospacedDigit()).foregroundStyle(.secondary)
+      .font(AppType.secondary.monospacedDigit()).foregroundStyle(AppColor.supporting)
       .accessibilityLabel(text.map { "Duration: " + $0 } ?? "Duration unavailable")
   }
 }

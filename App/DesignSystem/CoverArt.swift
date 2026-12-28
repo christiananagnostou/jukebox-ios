@@ -110,9 +110,9 @@ struct CoverArt: View {
         } else {
           Rectangle().fill(AppColor.placeholder)
           if let initial = fallbackTitle?.trimmingCharacters(in: .whitespacesAndNewlines).first {
-            Text(String(initial)).font(.title.weight(.medium)).foregroundStyle(.secondary)
+            Text(String(initial)).font(.title.weight(.medium)).foregroundStyle(AppColor.foreground)
           } else {
-            Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.secondary)
+            Image(systemName: "music.note").font(.largeTitle).foregroundStyle(AppColor.foreground)
           }
         }
       }

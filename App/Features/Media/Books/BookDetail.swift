@@ -90,7 +90,7 @@ struct BookDetail: View {
       }
       if space.bookDownloads?.contains(item) == true {
         Label("Available offline", systemImage: "checkmark.circle")
-          .font(AppType.notice).foregroundStyle(.secondary)
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
       }
       if reading {
         BookContents(guide: guide) { page = Page(index: $0) }

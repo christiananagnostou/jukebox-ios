@@ -464,10 +464,10 @@ struct BrowserShell: View {
         } detail: {
           NavigationStack(path: path) {
             VStack(spacing: AppSpacing.block) {
-              Image(systemName: "opticaldisc").font(.largeTitle).foregroundStyle(.secondary)
+              Image(systemName: "opticaldisc").font(.largeTitle).foregroundStyle(AppColor.supporting)
               Text("Find your next album").font(AppType.section)
               Text("Choose an album or artist to explore your music.").font(AppType.primary)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppColor.supporting)
             }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
               .padding(AppSpacing.wide).frame(maxWidth: .infinity, maxHeight: .infinity)
               .themeCanvas()

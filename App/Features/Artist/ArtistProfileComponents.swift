@@ -150,7 +150,7 @@ struct ArtistProfileActions: View {
       if failed {
         Text("The artist’s songs couldn’t load. Tap Play or Shuffle to retry.").font(
           AppType.notice
-        ).foregroundStyle(.secondary)
+        ).foregroundStyle(AppColor.supporting)
       }
     }
     .onDisappear {
@@ -205,7 +205,7 @@ struct ArtistHighlightRow: View {
   private var label: some View {
     HStack(spacing: AppSpacing.compact) {
       Text(String(rank)).font(AppType.secondary.monospacedDigit())
-        .foregroundStyle(.secondary).frame(minWidth: AppSymbol.inlineSize)
+        .foregroundStyle(AppColor.supporting).frame(minWidth: AppSymbol.inlineSize)
       Group {
         if let song { song.cover } else { Skeleton(radius: AppRadius.artwork) }
       }.frame(width: AppSize.target, height: AppSize.target)

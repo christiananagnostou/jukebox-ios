@@ -37,7 +37,7 @@ struct AudiobookPlayer: View {
             VStack(spacing: AppSpacing.detail) {
               Text(item.title).font(AppType.identity).accessibilityAddTraits(.isHeader)
               if !item.authors.isEmpty {
-                Text(item.authors.joined(separator: ", ")).foregroundStyle(.secondary)
+                Text(item.authors.joined(separator: ", ")).foregroundStyle(AppColor.supporting)
               }
             }.multilineTextAlignment(.center)
             ListeningControls(session: session, item: item)
@@ -92,7 +92,7 @@ private struct ListeningControls: View {
             .accessibilityIdentifier("book-elapsed")
           Spacer()
           if length > 0 { Text(listeningTime(length) ?? "") }
-        }.monospacedDigit().font(AppType.notice).foregroundStyle(.secondary)
+        }.monospacedDigit().font(AppType.notice).foregroundStyle(AppColor.supporting)
       }
       HStack(spacing: AppSpacing.section) {
         Button("Back 15 seconds", systemImage: "gobackward.15") { skip(-15) }

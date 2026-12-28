@@ -64,7 +64,7 @@ struct FinishedTimeline: View {
 
   private func activityDate(_ date: Date) -> some View {
     Text(date, format: .dateTime.month(.abbreviated).day())
-      .font(AppType.notice).foregroundStyle(.secondary)
+      .font(AppType.notice).foregroundStyle(AppColor.supporting)
       .fixedSize(horizontal: false, vertical: true)
   }
 
@@ -88,7 +88,7 @@ struct FinishedTimeline: View {
           if let date = row.date, dateWidth == nil { activityDate(date) }
           Text(book.title).font(AppType.section)
           if !book.authors.isEmpty {
-            Text(book.authors.joined(separator: ", ")).font(AppType.primary).foregroundStyle(.secondary)
+            Text(book.authors.joined(separator: ", ")).font(AppType.primary).foregroundStyle(AppColor.supporting)
           }
         }
         .multilineTextAlignment(.leading)

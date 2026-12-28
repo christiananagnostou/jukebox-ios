@@ -153,7 +153,7 @@ struct BookHomeView: View {
       Text(item.title).font(AppType.identity).lineLimit(2)
         .accessibilityAddTraits(.isHeader)
       if !item.authors.isEmpty {
-        Text(item.authors.joined(separator: ", ")).font(AppType.primary).lineLimit(1).foregroundStyle(.secondary)
+        Text(item.authors.joined(separator: ", ")).font(AppType.primary).lineLimit(1).foregroundStyle(AppColor.supporting)
       }
       if let progress {
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
@@ -276,7 +276,7 @@ private struct BookAudioLabel: View {
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
       Text(title).font(AppType.section).lineLimit(1)
-      Label(subtitle, systemImage: "headphones").font(AppType.notice).foregroundStyle(.secondary)
+      Label(subtitle, systemImage: "headphones").font(AppType.notice).foregroundStyle(AppColor.supporting)
         .lineLimit(2)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }

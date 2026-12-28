@@ -107,7 +107,7 @@ struct BookDownloadsView: View {
             HStack(spacing: AppSpacing.group) {
               VStack(alignment: .leading, spacing: AppSpacing.detail) {
                 Text(request.item.title).font(AppType.section)
-                Text(status(request.phase)).font(AppType.secondary).foregroundStyle(.secondary)
+                Text(status(request.phase)).font(AppType.secondary).foregroundStyle(AppColor.supporting)
               }
               Spacer()
               if case .failed = request.phase {

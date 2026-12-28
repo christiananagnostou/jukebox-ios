@@ -365,7 +365,7 @@
     @State private var search: MusicBrowser?
     private let storage: LibraryStorage
     enum Screen {
-      case queue, lyrics, player, playerSheet, modes, photos, home, halfway, transports, crossing, artist, devices, connectedPlayer, connectedQueue
+      case queue, lyrics, player, playerSheet, modes, photos, home, confirmation, halfway, transports, crossing, artist, devices, connectedPlayer, connectedQueue
       case pairMac, reviewMac, pairingEnded, library, discovery, genre, settings, playbackReport, liveSearch, remotePhotos, noMusic, collections
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
@@ -415,8 +415,15 @@
           BrowserShell(store: store, browser: browser, previewCollectionsFrom: .library).tint(AppColor.tint)
         } else if [.liveSearch, .noMusic].contains(screen), let browser = store.browser, let search {
           BrowserShell(store: store, browser: browser, previewSearch: search).tint(AppColor.tint)
-        } else if [.photos, .remotePhotos, .home, .playerSheet].contains(screen), let browser = store.browser {
+        } else if [.photos, .remotePhotos, .home, .playerSheet, .confirmation].contains(screen), let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDocked: docked).tint(AppColor.tint)
+            .overlay {
+              if screen == .confirmation {
+                Button("Queue a song") {
+                  store.enqueue(CatalogFixtures.tracks(CatalogFixtures.album(0))[1], next: true)
+                }.buttonStyle(.borderedProminent)
+              }
+            }
         } else if [.library, .discovery, .genre].contains(screen),
           let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
@@ -501,6 +508,9 @@
     }
   }
 
+  #Preview("Queue — tap to check Undo above the player (study)") {
+    QueuePreview(.confirmation)
+  }
   #Preview("Instrumental — album paging above the mini player") {
     QueuePreview(.genre)
   }

@@ -300,10 +300,10 @@ extension JukeboxUITests {
     }
     func checkDock(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
       XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 4), file: file, line: line)
+      XCTAssertEqual(toggle.label, label, file: file, line: line)
+      XCTAssertEqual(open.value as? String, song, file: file, line: line)
       XCTAssertFalse(next.exists && next.isHittable, "Next accepted input while docked", file: file, line: line)
       XCTAssertFalse(app.buttons["player-toggle"].exists, "Full player opened while docking", file: file, line: line)
-      XCTAssertEqual(open.value as? String, song, file: file, line: line)
-      XCTAssertEqual(toggle.label, label, file: file, line: line)
       XCTAssertEqual(mini.frame.midY, picker.frame.midY, accuracy: 1, file: file, line: line)
       XCTAssertTrue(open.frame.intersection(toggle.frame).isEmpty)
       XCTAssertLessThan(mini.frame.maxX, picker.frame.minX)
@@ -322,6 +322,13 @@ extension JukeboxUITests {
       let play = app.buttons["player-toggle"]
       XCTAssertTrue(play.waitForExistence(timeout: 5))
       XCTAssertEqual(play.label, "Play")
+      if frame == wide {
+        let mode = app.buttons["player-repeat"]
+        for value in ["all", "one"] {
+          mode.tap()
+          XCTAssertEqual(mode.value as? String, value)
+        }
+      }
       app.buttons["close-player"].tap()
       XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 4))
       XCTAssertEqual(mini.frame, frame)

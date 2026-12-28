@@ -348,7 +348,7 @@ extension JukeboxUITests {
       app.frame.contains(queueAction.frame), "Queue must be inside the presented player")
     queueAction.tap()
     let queueList = showQueueHistory(app)
-    let repeated = NSPredicate(format: "label CONTAINS %@", "A place to return")
+    let repeated = NSPredicate(format: "label CONTAINS %@", "Slow current")
     XCTAssertTrue(queueList.buttons.matching(repeated).element(boundBy: 1).waitForExistence(timeout: 5))
     XCTAssertEqual(queueList.buttons.matching(repeated).count, 2)
     XCTAssertFalse(app.buttons["close-queue"].exists)

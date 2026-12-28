@@ -3,6 +3,7 @@ import SwiftUI
 struct MusicConfirmation: View {
   let store: PlayerStore
   @Environment(\.playlistPicker) private var picker
+  @Environment(\.pageFooterTop) private var footerTop
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.scenePhase) private var scene
@@ -23,30 +24,15 @@ struct MusicConfirmation: View {
   var body: some View {
     ZStack {
       if let notice {
-        HStack(spacing: AppSpacing.compact) {
-          Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
-          Text(notice.title).font(AppType.primary)
-            .fixedSize(horizontal: false, vertical: true).textSwap(notice.title)
-          if case .queue(let addition) = notice, addition.canUndo {
-            Button {
-              guard self.notice == notice else { return }
-              store.undoAddition(addition)
-            } label: {
-              Text("Undo").font(AppType.control)
-                .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
-            }
-            .buttonStyle(.plain).accessibilityIdentifier("queue-undo")
-          }
+        GeometryReader { area in
+          let inset = footerTop.map { max(0, area.frame(in: .global).maxY - $0) } ?? 0
+          banner(notice)
+            .pagePadding().padding(.bottom, inset + AppSpacing.compact)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(minHeight: AppSize.target).padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.detail)
-        .foregroundStyle(AppColor.onTint).background(AppColor.tint, in: .rect(cornerRadius: AppRadius.menu))
-        .appShadow(.subtle)
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(.escape) { self.notice = nil }
         .transition(reduced ? .identity : .opacity.combined(with: .offset(y: 8)))
       }
     }
-    .pagePadding().padding(.bottom, AppSpacing.compact)
     .animation(reduced ? nil : AppMotion.reveal, value: notice != nil)
     .onChange(of: store.lastAddition) { _, addition in
       if let addition { notice = .queue(addition) } else if case .queue = notice { notice = nil }
@@ -62,5 +48,28 @@ struct MusicConfirmation: View {
       do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
       if self.notice == notice { self.notice = nil }
     }
+  }
+
+  private func banner(_ notice: Notice) -> some View {
+    HStack(spacing: AppSpacing.compact) {
+      Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+      Text(notice.title).font(AppType.primary)
+        .fixedSize(horizontal: false, vertical: true).textSwap(notice.title)
+      if case .queue(let addition) = notice, addition.canUndo {
+        Button {
+          guard self.notice == notice else { return }
+          store.undoAddition(addition)
+        } label: {
+          Text("Undo").font(AppType.control)
+            .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("queue-undo")
+      }
+    }
+    .frame(minHeight: AppSize.target).padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.detail)
+    .foregroundStyle(AppColor.onTint).background(AppColor.tint, in: .rect(cornerRadius: AppRadius.menu))
+    .appShadow(.subtle)
+    .accessibilityElement(children: .contain)
+    .accessibilityAction(.escape) { self.notice = nil }
   }
 }

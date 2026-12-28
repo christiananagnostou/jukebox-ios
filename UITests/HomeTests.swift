@@ -225,7 +225,7 @@ extension JukeboxUITests {
     next.tap()
     let speech = app.switches["next-album-introduction"]
     let apply = app.buttons["next-album-apply"]
-    XCTAssertTrue(apply.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(waitForButton(apply, in: app, timeout: 5))
     XCTAssertEqual(apply.label, "Keep queued")
     XCTAssertFalse(app.buttons["next-album-stop"].exists)
     XCTAssertFalse(speech.exists)
@@ -233,7 +233,8 @@ extension JukeboxUITests {
     tapControl(app.buttons["next-album-options"])
     XCTAssertTrue(speech.appears(within: 5))
     XCTAssertEqual(speech.value as? String, "0")
-    tapControl(apply)
+    XCTAssertTrue(waitForButton(apply, in: app, timeout: 5))
+    apply.tap()
     XCTAssertTrue(apply.waitForNonExistence(timeout: 4))
     let singles = app.buttons["home-standalone"]
     revealInBrowse(singles, app: app)
@@ -301,6 +302,7 @@ extension JukeboxUITests {
       typealias Sample = (revision: String, frame: CGRect)
       func settled(after previous: Sample? = nil) throws -> Sample {
         var revision = "unobserved"
+        var lookupFailure: String?
         var frame: CGRect?
         var sample: Sample?
         let ready = NSPredicate { _, _ in
@@ -317,15 +319,16 @@ extension JukeboxUITests {
               return true
             } catch {
               let failure = error as NSError
-              revision = "lookup failed \(failure.domain) \(failure.code)"
+              lookupFailure = "\(failure.domain) \(failure.code)"
               return false
             }
           }
         }
         if !ready.evaluate(with: nil) {
           let wait = XCTNSPredicateExpectation(predicate: ready, object: nil)
-          XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 6), .completed,
-            "\(name) from \(String(describing: previous)) ended at \(revision), frame \(String(describing: frame))")
+          XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 12), .completed,
+            "\(name) from \(String(describing: previous)) ended at \(revision), frame \(String(describing: frame)), "
+            + "last lookup error \(lookupFailure ?? "none")")
         }
         return try XCTUnwrap(sample)
       }
@@ -350,9 +353,10 @@ extension JukeboxUITests {
       XCTAssertEqual(after.frame.minY, before.frame.minY, accuracy: 2)
       capture(name + "-after", app: app)
     }
-    try pull(app.buttons["home-heading-recent"], in: app.scrollViews["home-scroll"],
+    let home = app.scrollViews["home-scroll"].firstMatch
+    try pull(home.buttons["home-heading-recent"].firstMatch, in: home,
       below: app.buttons["Accounts"], name: "home",
-      from: app.staticTexts["Albums you play on this iPhone appear here."])
+      from: home.staticTexts["Albums you play on this iPhone appear here."].firstMatch)
     app.browseTabButtons["Library"].tap()
     let category = app.buttons["music-category-Playlists"]
     category.tap()

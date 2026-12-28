@@ -290,18 +290,24 @@ extension JukeboxUITests {
     let lyrics = app.buttons["player-lyrics"]
     XCTAssertTrue(lyrics.waitForExistence(timeout: 5))
     lyrics.tap()
-    let line = app.buttons["Seek to Paper windows catch the light"]
+    let stage = app.otherElements["player-stage"]
+    let pane = stage.scrollViews.firstMatch
+    let line = pane.buttons["Seek to Paper windows catch the light"]
     XCTAssertTrue(line.waitForExistence(timeout: 5))
-    if !line.isHittable { app.swipeUp() }
+    if !line.isHittable { pane.swipeUp() }
     line.tap()
     let elapsed = app.staticTexts["player-elapsed"]
     XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:06", timeout: 5))
     XCTAssertTrue(line.isSelected)
     XCTAssertTrue(line.isHittable)
     capture("lyrics-six-seconds", app: app)
-    app.scrollViews.containing(.button, identifier: "Seek to Paper windows catch the light").firstMatch.swipeUp()
+    let stageTop = stage.frame.minY
+    pane.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(
+      forDuration: 0.08, thenDragTo: pane.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24)),
+      withVelocity: .slow, thenHoldForDuration: 0.12)
     let follow = app.buttons["lyrics-follow"]
-    XCTAssertTrue(follow.waitForExistence(timeout: 4))
+    XCTAssertTrue(follow.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertEqual(stage.frame.minY, stageTop, accuracy: 2)
     capture("lyrics-browsing", app: app)
     follow.tap()
     XCTAssertTrue(follow.waitForNonExistence(timeout: 4))

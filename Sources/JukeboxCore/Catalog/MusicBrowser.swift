@@ -21,6 +21,7 @@ import Observation
   }
   @ObservationIgnored var preferencesChanged: (@MainActor (CatalogBrowsePreferences) -> Void)?
   private var preferenceRoot: MusicBrowser { preferenceOwner ?? self }
+  private let albumPages = AlbumPageCache()
   var selectionHapticsEnabled: Bool {
     get { preferenceRoot.browsePreferences.selectionHaptics ?? true }
     set {
@@ -878,6 +879,7 @@ import Observation
   }
   func retryListing() { loadListing(offset: window.requestedOffset, force: true) }
   func loadListing(offset: Int? = nil, debounce: Bool = false, force: Bool = false) {
+    if force && category == .albums { preferenceRoot.albumPages.invalidate(libraryID) }
     if isSearch, offset == nil {
       loadSearch(debounce: debounce, force: force)
       return
@@ -1010,6 +1012,7 @@ import Observation
   }
 
   func loadDashboard(force: Bool = false) {
+    if force { preferenceRoot.albumPages.invalidate(libraryID) }
     for shelf in CatalogShelf.allCases
     where !homeLayout.hidden.contains(shelf.section) && (shelf != .artists || shelves[shelf] != nil)
     {
@@ -1464,13 +1467,17 @@ import Observation
   func detail(_ album: MusicItem) -> AlbumContent? {
     guard ownerIsCurrent(), let service, let libraryID = authorizedLibrary else { return nil }
     let owner = scope
+    let root = preferenceRoot
+    let favorite = root.favorite(for: album, library: libraryID)
+    let query = album.kind == "MusicAlbum"
+      ? root.albumPages.query(library: libraryID, album: album, favorite: favorite) : nil
     return AlbumContent(
       album: album, library: libraryID, service: service,
       isCurrent: { [weak self] in
         self?.scope == owner && self?.service != nil && self?.ownerIsCurrent() == true
       },
       rejected: { [weak self] reason in _ = self?.rejectAuthorization(reason) },
-      favorite: preferenceRoot.favorite(for: album, library: libraryID))
+      favorite: favorite, query: query)
   }
 
   func favorite(for item: MusicItem, library: String) -> MusicFavorite {
@@ -1685,6 +1692,7 @@ import Observation
     loadingLibraries = false
   }
   private func invalidateLibraryScope() {
+    albumPages.clear()
     scope = UUID()
     searchOrderQuery = nil
     request = UUID()

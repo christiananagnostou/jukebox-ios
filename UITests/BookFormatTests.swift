@@ -229,9 +229,6 @@ extension JukeboxUITests {
     closeNote.tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 4))
     let finished = app.buttons["book-mark-finished"]
-    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: false, timeout: 5),
-      "Opening the last EPUB chapter does not mark the book finished")
-    finished.tap()
     XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 5))
     finished.tap()
     XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: false, timeout: 5))

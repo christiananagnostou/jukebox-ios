@@ -7,7 +7,7 @@ extension JukeboxUITests {
   ) {
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(
-      waitForToolbarButton(picker, in: app, timeout: 20),
+      waitForButton(picker, in: app, timeout: 20),
       "Media picker unavailable before choosing \(title), app state \(app.state.rawValue)",
       file: file, line: line)
     picker.tap()
@@ -442,7 +442,7 @@ extension JukeboxUITests {
       app.descendants(matching: .any).matching(identifier: "book-home-loading").firstMatch, timeout: 6)
     XCTAssertFalse(app.buttons["book-continue"].exists)
     capture("book-home-loading", app: app)
-    releaseListing(loading)
+    releaseListing(in: app)
     let read = app.buttons["book-continue"]
     let play = app.buttons["book-continue-audio"]
     let cover = try visibleFrame(app.buttons["media-item-coast"].firstMatch, timeout: 8)
@@ -463,7 +463,6 @@ extension JukeboxUITests {
   @MainActor func testBooksMediaPickerTabsAndSeparateIndexes() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
-    defer { app.terminate() }
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(picker.waitForExistence(timeout: 8))
     let homeY = picker.frame.midY
@@ -707,7 +706,7 @@ extension JukeboxUITests {
     let picker = app.buttons["media-picker"]
     let control = app.buttons["media-layout"]
     XCTAssertTrue(
-      waitForToolbarButton(picker, in: app, timeout: 5),
+      waitForButton(picker, in: app, timeout: 5),
       "Library root unavailable before choosing \(choice)", file: file, line: line)
     tapVisible(control, in: app, file: file, line: line)
     let option = app.buttons[choice].firstMatch
@@ -850,8 +849,8 @@ extension JukeboxUITests {
     XCTAssertTrue(watched.wait(for: \.label, toEqual: "Mark watched", timeout: 4))
     favorite.tap()
     XCTAssertTrue(favorite.wait(for: \.label, toEqual: "Add to favorites", timeout: 4))
-    edgeBack(app, returningTo: result)
-    edgeBack(app, returningTo: year)
+    edgeBack(app, leaving: favorite, returningTo: result)
+    edgeBack(app, leaving: result, returningTo: year)
     chooseMediaLayout("List", in: app)
     capture("movie-list", app: app)
     result.tap()

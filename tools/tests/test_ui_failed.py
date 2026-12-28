@@ -31,6 +31,12 @@ class FailedUITests(unittest.TestCase):
         launch.assert_not_called()
         self.assertEqual([line for line in preview.getvalue().splitlines() if line.startswith("test")], [self.three])
 
+    def test_reproduction_from_a_hosted_log_uses_the_hosted_capture_mode(self):
+        with patch.object(failed, "job_cases", return_value=[(self.one, "failed")]), \
+                patch("subprocess.call", return_value=0) as run, redirect_stdout(io.StringIO()):
+            failed.main(["123", "--simulator", str(uuid4())])
+        self.assertIn("--no-captures", run.call_args.args[0])
+
     def test_bundle_reruns_only_failures_on_the_selected_simulator_and_propagates_status(self):
         with TemporaryDirectory() as base:
             bundle = Path(base, "First run.xcresult")

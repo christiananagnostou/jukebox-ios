@@ -240,12 +240,13 @@ import SwiftUI
       readOnlyMix: fixtureMode && args.contains("--read-only-mix"))
     #if DEBUG
       var configured = catalogFixture
-      if case .interactive = transport {
+      if case .interactive(let run) = transport {
         if args.contains("--hold-library") { configured.listingGate = .init(.library) }
         if args.contains("--hold-home") { configured.listingGate = .init(.home) }
         if args.contains("--retry-song-page") { configured.songPageRetry = .init() }
         if args.contains("--hold-song") { configured.listingGate = .init(.song) }
         if args.contains("--hold-album") { configured.listingGate = .init(.album) }
+        configured.listingGate?.listenForRelease(in: run)
         if catalogFixture.catalogFailure != nil { configured.libraryRetry = .init() }
       }
       fixture = configured
@@ -292,11 +293,7 @@ import SwiftUI
   @ViewBuilder private var presentation: some View {
     let screen = AppPresentation(store: store, fixture: fixture, arguments: arguments)
     #if DEBUG
-      if let gate = fixture.listingGate {
-        screen.contentShape(Rectangle()).simultaneousGesture(
-          TapGesture(count: 2).onEnded { gate.release() })
-          .environment(\.fixtureListingGate, gate)
-      } else if let disconnectOnTap {
+      if let disconnectOnTap {
         screen.contentShape(Rectangle()).simultaneousGesture(
           TapGesture().onEnded { _ in disconnectOnTap.finish() })
       } else {

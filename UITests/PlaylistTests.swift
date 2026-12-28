@@ -16,7 +16,6 @@ extension JukeboxUITests {
   @MainActor func testOfflineDownloadsSurviveRelaunchAndPlayRepeatedSongs() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")
-    defer { app.terminate() }
     func tap(_ id: String) { tapControl(app.buttons[id].firstMatch, id) }
     openDownloadFixtureAlbum(in: app)
     tap("album-actions")
@@ -227,7 +226,7 @@ extension JukeboxUITests {
     let menuFrame = menu.frame
     capture("playlist-songs-loading", app: app)
     XCTAssertTrue(menu.isHittable)
-    releaseListing(loading)
+    releaseListing(in: app)
     let first = app.buttons["playlist-track-1"]
     let repeatRow = app.buttons["playlist-track-3"]
     XCTAssertTrue(repeatRow.waitForExistence(timeout: 10))
@@ -247,7 +246,6 @@ extension JukeboxUITests {
   @MainActor func testReadOnlyPlaylistOpensEditableCopyWithOriginalOrderAndRepeats() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--read-only-mix")
-    defer { app.terminate() }
     let library = app.tabBars.buttons["Library"]
     XCTAssertTrue(library.waitForExistence(timeout: 8))
     library.tap()
@@ -320,7 +318,6 @@ extension JukeboxUITests {
   @MainActor func testPlaylistCreateAddRenameAndDelete() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--retry-song-page")
-    defer { app.terminate() }
     app.tabBars.buttons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     app.buttons["playlist-create"].tap()

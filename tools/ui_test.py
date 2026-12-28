@@ -157,13 +157,22 @@ def simulator_cases():
     return {name for path in (ROOT / "UITests").glob("*.swift") for name in fixture_cases(path)}
 
 
+def expand_checks(names):
+    tests = {}
+    for name in names:
+        members = SUITES.get(name, (name,))
+        if not members:
+            raise ValueError(f"Empty UI suite: {name}")
+        tests.update(dict.fromkeys(members))
+    return list(tests)
+
+
 def selected_tests(names):
-    available = {case: (case,) for case in simulator_cases()}
-    available.update(SUITES)
-    unknown = set(names) - available.keys()
+    tests = expand_checks(names)
+    unknown = set(tests) - simulator_cases()
     if unknown:
         raise ValueError("Unknown suite or check: " + ", ".join(sorted(unknown)))
-    return list(dict.fromkeys(case for name in names for case in available[name]))
+    return tests
 
 
 def destination(devices, requested):
@@ -200,11 +209,24 @@ def cases(node):
                 yield from cases(child)
 
 
-def verify(results, tests):
-    actual = Counter(cases(results))
-    expected = Counter((name, "Passed") for name in tests)
+def checked_cases(results, tests):
+    recorded = list(cases(results))
+    actual = Counter(name for name, _ in recorded)
+    expected = Counter(tests)
+    if not expected or len(expected) != len(tests):
+        raise RuntimeError("Empty or duplicate UI selection")
     if actual != expected:
-        raise RuntimeError(f"Unexpected UI results {actual - expected}. Missing {expected - actual}.")
+        missing = sorted((expected - actual).elements())
+        extra = sorted((actual - expected).elements())
+        raise RuntimeError(f"Expected {len(tests)} UI cases, recorded {len(recorded)}. "
+                           f"Missing {missing}. Unexpected or duplicate {extra}.")
+    return recorded
+
+
+def verify(results, tests):
+    incomplete = [name for name, status in checked_cases(results, tests) if status != "Passed"]
+    if incomplete:
+        raise RuntimeError(f"UI cases without a pass: {', '.join(incomplete)}")
 
 
 KEYBOARD = "XCTAssertTrue failed - Search keyboard remained visible"
@@ -212,7 +234,6 @@ SNAPSHOT_TIMEOUT = "Failed to get matching snapshots: Timed out while evaluating
 TRANSIENT = {
     HEADER_MENUS: {KEYBOARD},
     "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches": {KEYBOARD},
-    "testDashboardLoadingCardGeometry": {"XCTAssertTrue failed - Held dashboard did not load"},
     "testQuickConnectSignInCancellationAndDeviceApproval": {
         "failed - The text field did not settle inside the app window",
         SNAPSHOT_TIMEOUT,
@@ -227,20 +248,19 @@ TRANSIENT = {
         "XCTAssertTrue failed - Queue did not return to the paused result",
         "failed - The text field did not settle inside the app window",
     },
-    "testAlbumArtworkReturnsToShelfGridAndList": {"failed - Back did not restore the previous view"},
     "testMovieStartsAndReturnsToMusic": {"XCTAssertTrue failed - Movie did not open. Play control visible false"},
 }
 
 
 def retry_selection(tests, results, summary):
-    recorded = list(cases(results))
+    recorded = checked_cases(results, tests)
     failed = {name for name, status in recorded if status == "Failed"}
-    expected = Counter((name, "Failed" if name in failed else "Passed") for name in tests)
-    if not failed or Counter(recorded) != expected:
+    if not failed or any(status not in ("Passed", "Failed") for _, status in recorded):
         raise RuntimeError("Cannot retry an incomplete or inconsistent XCTest run")
-    if (summary["result"] != "Failed" or summary["totalTestCount"] != len(tests)
-            or summary["failedTests"] != len(failed) or summary["passedTests"] != len(tests) - len(failed)
-            or summary["skippedTests"] or summary["expectedFailures"]):
+    counts = {"totalTestCount": len(tests), "failedTests": len(failed), "passedTests": len(tests) - len(failed),
+              "skippedTests": 0, "expectedFailures": 0}
+    if summary["result"] != "Failed" or any(
+            type(summary.get(key)) is not int or summary[key] != count for key, count in counts.items()):
         raise RuntimeError("XCTest summary disagrees with the selected tests")
     matched = set()
     for issue in summary["testFailures"]:
@@ -248,7 +268,8 @@ def retry_selection(tests, results, summary):
         if (issue["targetName"] != "JukeboxUITests"
                 or issue["testIdentifierString"] != f"JukeboxUITests/{name}()"
                 or name not in failed or issue["failureText"] not in TRANSIENT.get(name, ())):
-            raise RuntimeError("Unrecognized test failure. Inspect the original result.")
+            raise RuntimeError("Unrecognized test failure. No automatic retry. Failed cases: "
+                               + ", ".join(sorted(failed)))
         matched.add(name)
     if matched != failed:
         raise RuntimeError("Missing XCTest failure details")
@@ -359,15 +380,15 @@ def xcode(command, results=None):
         raise SystemExit(f"Xcode failed with status {process.returncode}")
 
 
-def build_settings(derived, jobs):
+def build_settings(derived, jobs, *, no_captures=False):
     settings = [
         "-project", "Jukebox.xcodeproj", "-scheme", "Jukebox", "-configuration", "Debug",
         "-derivedDataPath", str(derived), "-jobs", str(jobs),
         "CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "COMPILER_INDEX_STORE_ENABLE=NO",
         "SWIFT_OPTIMIZATION_LEVEL=-Onone", "DEBUG_INFORMATION_FORMAT=dwarf",
     ]
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        settings.append("OTHER_SWIFT_FLAGS=$(inherited) -DJUKEBOX_CI")
+    if no_captures or os.environ.get("GITHUB_ACTIONS") == "true":
+        settings.append("JUKEBOX_UI_CONDITIONS=JUKEBOX_CI")
     return settings
 
 
@@ -380,10 +401,11 @@ def prepare_simulator(udid, keyboard):
         ], check=True, timeout=300)
 
 
-def build(derived, jobs):
+def build(derived, jobs, *, no_captures=False):
     start = time.monotonic()
     subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
-    xcode(["build-for-testing", *build_settings(derived, jobs), "-destination", "generic/platform=iOS Simulator",
+    xcode(["build-for-testing", *build_settings(derived, jobs, no_captures=no_captures),
+           "-destination", "generic/platform=iOS Simulator",
            f"ARCHS={platform.machine()}"])
     check_build(derived)
     print(f"Both simulator targets built and checked in {time.monotonic() - start:.1f}s.", flush=True)
@@ -395,6 +417,8 @@ def main(arguments=None):
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
     parser.add_argument("--repeat", type=int, default=1, help="Run the same build N times, stopping on any failure")
     parser.add_argument("--simulator", type=UUID, help="iPhone simulator ID")
+    parser.add_argument("--no-captures", action="store_true",
+                        help="Match hosted runs by skipping optional screenshot attachments")
     parser.add_argument("--wait-for-boot", action="store_true",
                         help="Start the selected simulator before Xcode’s app launch timeout")
     parser.add_argument("--prepare-ci-simulator", action="store_true",
@@ -407,6 +431,8 @@ def main(arguments=None):
     modes.add_argument("--build-only", action="store_true", help="Build for the host simulator architecture")
     modes.add_argument("--xctestrun", type=Path, help="Run the supplied build without recompiling")
     args = parser.parse_args(arguments)
+    if args.no_captures and args.xctestrun:
+        parser.error("A supplied build already has its capture mode set")
     if args.retry_flakes and (not args.prepare_ci_simulator or args.repeat != 1 or args.xctestrun
                               or args.build_only or args.list):
         parser.error("--retry-flakes requires a fresh --prepare-ci-simulator test run without --repeat")
@@ -433,7 +459,7 @@ def execute(args, tests):
     derived = args.derived_data.resolve()
     derived.mkdir(exist_ok=True, parents=True)
     if args.build_only:
-        build(derived, args.jobs)
+        build(derived, args.jobs, no_captures=args.no_captures)
         return
     start = time.monotonic()
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
@@ -441,7 +467,7 @@ def execute(args, tests):
     audio_check = args.prepare_ci_simulator and not args.xctestrun and any(
         suite in args.checks for suite in ("playback", "now-playing"))
     if args.prepare_ci_simulator and not args.xctestrun:
-        build(derived, args.jobs)
+        build(derived, args.jobs, no_captures=args.no_captures)
         prepare_simulator(udid, True)
         args.xctestrun, = (derived / "Build/Products").glob("*.xctestrun")
     elif args.wait_for_boot or args.prepare_ci_simulator:
@@ -450,7 +476,7 @@ def execute(args, tests):
         command = ["test-without-building", "-xctestrun", str(args.xctestrun.resolve(strict=True))]
     else:
         subprocess.run([sys.executable, "-B", "-m", "tools.prepare"], cwd=ROOT, check=True)
-        command = ["test", *build_settings(derived, args.jobs)]
+        command = ["test", *build_settings(derived, args.jobs, no_captures=args.no_captures)]
     print(f"Ready for XCTest after {time.monotonic() - start:.1f}s.", flush=True)
     options = [
         "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",

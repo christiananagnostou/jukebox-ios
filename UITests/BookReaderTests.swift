@@ -610,7 +610,6 @@ extension JukeboxUITests {
   @MainActor func testSearchScannedPageOnDevice() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
-    defer { app.terminate() }
     openCollection("Books", app: app)
     let book = app.buttons["media-item-coast"].firstMatch
     XCTAssertTrue(book.waitForExistence(timeout: 6))
@@ -659,7 +658,6 @@ extension JukeboxUITests {
   @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
-    defer { app.terminate() }
     let position = app.staticTexts["book-position"]
     let read = app.buttons["book-read"]
     let appearance = app.buttons["book-appearance"]
@@ -786,7 +784,6 @@ extension JukeboxUITests {
   @MainActor func testFinishedBooksTimelineGridAndUndoPreserveResume() {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
-    defer { app.terminate() }
     let book = app.buttons["media-item-coast"].firstMatch
     let audio = app.buttons["media-item-sound"].firstMatch
     let read = app.buttons["book-read"]

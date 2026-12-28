@@ -6,7 +6,7 @@ import subprocess
 
 from tools.project import ROOT
 from tools.ui_ci import plan, pr_checks
-from tools.ui_test import selected_tests
+from tools.ui_test import expand_checks
 
 
 def local_changes(base):
@@ -59,7 +59,7 @@ def jobs(paths, draft=False, base=None):
             if check == "build":
                 result.append("Simulator build only")
             else:
-                result.append(f"{check} ({len(selected_tests(check.split()))} UI tests)")
+                result.append(f"{check} ({len(expand_checks(check.split()))} UI tests)")
     return result
 
 

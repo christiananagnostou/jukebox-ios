@@ -10,9 +10,9 @@ extension JukeboxUITests {
     for large in [false, true] {
       app.launchArguments = heldLibraryArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
-      XCTAssertTrue(library.waitForExistence(timeout: 8))
+      XCTAssertTrue(library.appears(within: 8))
       library.tap()
-      XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 12))
+      XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 12))
       chooseBrowseLayout(app, large ? "Grid" : "List")
       let name = large ? "Artists" : "Songs"
       let category = app.buttons["music-category-" + name]
@@ -23,16 +23,16 @@ extension JukeboxUITests {
       category.tap()
       let visibleContent = try visibleFrame(loading, timeout: 4)
       capture("library-loading-" + name, app: app, screen: true)
-      releaseListing(loading)
+      releaseListing(in: app)
       let first = app.buttons[large ? "artist-fixture-artist-0" : "song-fixture-track-0"]
-      XCTAssertTrue(first.waitForExistence(timeout: 10))
+      XCTAssertTrue(first.appears(within: 10))
       capture("library-populated-" + name, app: app, screen: true)
       let button = first.frame
       XCTAssertEqual(visibleContent.minY, button.minY, accuracy: 1)
       if large {
         let columns = max(1, Int((visibleContent.width / max(1, button.width)).rounded()))
         let next = app.buttons["artist-fixture-artist-\(columns)"]
-        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.appears(within: 5))
         let secondRow = next.frame
         XCTAssertEqual(button.minX, secondRow.minX, accuracy: 1)
         XCTAssertEqual(button.width, secondRow.width, accuracy: 1)
@@ -51,7 +51,6 @@ extension JukeboxUITests {
   @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")
-    defer { app.terminate() }
     func tap(_ title: String) { tapControl(app.buttons[title].firstMatch, title) }
     openDownloadFixtureAlbum(in: app)
     tap("song-actions-fixture-track-0")
@@ -63,7 +62,7 @@ extension JukeboxUITests {
     XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
     row.tap()
     tap("mini-toggle")
-    XCTAssertTrue(player.waitForExistence(timeout: 5))
+    XCTAssertTrue(player.appears(within: 5))
     let playerTop = player.frame.minY
     let alert = app.alerts.firstMatch
     let remove = alert.buttons["Remove"]
@@ -89,7 +88,7 @@ extension JukeboxUITests {
     confirmPresentation("remove-download-after-swipe")
     remove.tap()
     XCTAssertTrue(row.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["No downloads yet"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["No downloads yet"].appears(within: 5))
     XCTAssertTrue(player.exists)
   }
 
@@ -108,7 +107,7 @@ extension JukeboxUITests {
   }
   @MainActor private func replaceYear(_ app: XCUIApplication, id: String, value: String) {
     let field = app.textFields[id]
-    XCTAssertTrue(field.waitForExistence(timeout: 3))
+    XCTAssertTrue(field.appears(within: 3))
     field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
     let previous = field.value as? String ?? ""
     field.typeText(
@@ -119,13 +118,13 @@ extension JukeboxUITests {
     app.buttons["music-sort-filter"].tap()
     app.buttons["browse-release-years"].tap()
     let all = app.buttons["browse-years-all"]
-    XCTAssertTrue(all.waitForExistence(timeout: 5))
+    XCTAssertTrue(all.appears(within: 5))
     XCTAssertTrue(all.isHittable)
   }
 
   @MainActor func testLibraryHubHeaderMenusAndIndependentScopes() throws {
     let app = launchPlaybackFixture()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
     let tabs = app.tabBars.firstMatch
     XCTAssertEqual(tabs.buttons.count, 3)
     XCTAssertLessThan(tabs.buttons["Home"].frame.midX, tabs.buttons["Search"].frame.midX)
@@ -143,7 +142,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Music library"].exists)
     media.tap()
     let selectedMusic = app.buttons["Music"]
-    XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
+    XCTAssertTrue(selectedMusic.appears(within: 3))
     XCTAssertTrue(selectedMusic.isSelected)
     XCTAssertFalse(app.buttons["Done"].exists, "Menus have no Done footer")
     for title in ["Movies", "Photos", "Books", "Games"] {
@@ -152,14 +151,14 @@ extension JukeboxUITests {
     selectedMusic.tap()
     XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
     openMusicLibraries(app)
-    XCTAssertTrue(app.buttons["Music"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Music"].appears(within: 3))
     XCTAssertTrue(app.buttons["Music"].isSelected)
     XCTAssertFalse(app.buttons["Done"].exists)
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.82)).tap()
     XCTAssertTrue(app.buttons["Music"].waitForNonExistence(timeout: 3))
     XCTAssertFalse(app.buttons["Play album"].exists, "Outside dismissal does not activate a card")
     account.tap()
-    XCTAssertTrue(app.buttons["Connection details"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Connection details"].appears(within: 3))
     closeSettings(in: app)
     XCTAssertTrue(app.buttons["Connection details"].waitForNonExistence(timeout: 3))
     tabs.buttons["Library"].tap()
@@ -173,12 +172,12 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["search-done"].exists)
     let searchLibraryBeforeMenu = try XCTUnwrap(media.value as? String)
     media.tap()
-    XCTAssertTrue(selectedMusic.waitForExistence(timeout: 3))
+    XCTAssertTrue(selectedMusic.appears(within: 3))
     XCTAssertTrue(selectedMusic.isSelected)
     XCTAssertFalse(app.buttons["Done"].exists)
     selectedMusic.tap()
     XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
-    XCTAssertTrue(field.waitForExistence(timeout: 3))
+    XCTAssertTrue(field.appears(within: 3))
     XCTAssertTrue(field.isHittable)
     XCTAssertEqual(field.value as? String, "Mira Sol")
     XCTAssertEqual(media.value as? String, searchLibraryBeforeMenu)
@@ -197,7 +196,7 @@ extension JukeboxUITests {
   }
   @MainActor func testVisibleLibraryTabsCompactHomeAndSingleRoot() throws {
     let app = launchFixture()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
     XCTAssertFalse(app.navigationBars.staticTexts["Dashboard"].exists)
     let heading = app.buttons["home-heading-discover"]
     let defaultHeadingHeight = heading.frame.height
@@ -213,16 +212,16 @@ extension JukeboxUITests {
     capture("home-compact", app: app)
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(library.value as? String == "Live recordings")
-    XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open After the last train"].appears(within: 5))
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
-    XCTAssertTrue(app.buttons["home-heading-favorites"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["home-heading-favorites"].appears(within: 3))
     revealInBrowse(heading, app: app)
     XCTAssertFalse(app.staticTexts["Recently added"].exists)
     capture("home-live-root", app: app)
     openSearch(app)
-    XCTAssertTrue(app.textFields["global-search-field"].firstMatch.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.textFields["global-search-field"].firstMatch.appears(within: 3))
     XCTAssertTrue(library.value as? String == "Live recordings")
     XCTAssertFalse(app.navigationBars.staticTexts["Search music"].exists)
     dismissSearchKeyboard(app)
@@ -231,7 +230,7 @@ extension JukeboxUITests {
     selectMusicLibrary("Live recordings", in: app)
     selectMusicLibrary("Music", in: app)
     XCTAssertTrue(library.value as? String == "Music")
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
     app.tabBars.buttons["Library"].tap()
@@ -246,19 +245,19 @@ extension JukeboxUITests {
     XCTAssertTrue(songs.isSelected)
     if fullyVisible { XCTAssertEqual(songs.frame.midX, before.midX, accuracy: 1) }
     XCTAssertFalse(albums.isSelected)
-    XCTAssertTrue(app.buttons["Play First light"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Play First light"].firstMatch.appears(within: 5))
     albums.tap()
     XCTAssertTrue(albums.isSelected)
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     app.terminate()
     app.launchArguments = ["--fixture", "--muted", "--single-library"]
     app.launch()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
     XCTAssertFalse(app.buttons["music-library-picker"].exists)
     library.tap()
-    XCTAssertTrue(app.buttons["Movies"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Movies"].appears(within: 3))
     XCTAssertFalse(app.buttons["Music library"].exists)
     app.buttons["Music"].tap()
     capture("home-single-root", app: app)
@@ -267,7 +266,7 @@ extension JukeboxUITests {
       "--fixture", "--muted", "--single-library", "--large-text", "--appearance-dark",
     ]
     app.launch()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
     XCTAssertGreaterThanOrEqual(heading.frame.height, defaultHeadingHeight)
     XCTAssertLessThanOrEqual(heading.frame.maxY, app.scrollViews["home-rail-discover"].frame.minY)
     capture("home-accessibility-growth", app: app)
@@ -275,14 +274,15 @@ extension JukeboxUITests {
     let largeSongs = app.buttons["music-category-Songs"]
     selectLibraryTab(largeSongs, in: app, strip: "music-category-tabs")
     XCTAssertGreaterThanOrEqual(largeSongs.frame.height, 44)
-    XCTAssertTrue(app.buttons["Play First light"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Play First light"].firstMatch.appears(within: 5))
     capture("music-categories-accessibility", app: app)
   }
 
   @MainActor private func openUnfilteredSearch(_ app: XCUIApplication) async throws {
     try await tapSettledField(showSearchField(app), in: app, verticalOffset: 0)
+    XCTAssertTrue(searchKeyboard(app, wait: true).exists, "Fresh search did not present its keyboard")
     let allResults = app.buttons["search-filter-All"]
-    XCTAssertTrue(allResults.waitForExistence(timeout: 5))
+    XCTAssertTrue(allResults.appears(within: 5))
     XCTAssertTrue(allResults.isSelected)
   }
 
@@ -295,7 +295,7 @@ extension JukeboxUITests {
     let music = app.tabBars.buttons["Library"]
     music.tap()
     chooseBrowseLayout(app, "Grid")
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     let layout = app.buttons["music-layout"]
     let filters = app.buttons["music-sort-filter"]
     let category = app.buttons["music-category-Albums"]
@@ -320,7 +320,7 @@ extension JukeboxUITests {
     capture("music-browse-sort-filter-sheet", app: app, screen: true)
     app.buttons["browse-sort-year"].tap()
     let summary = app.buttons["music-sort-summary"]
-    XCTAssertTrue(summary.waitForExistence(timeout: 5))
+    XCTAssertTrue(summary.appears(within: 5))
     XCTAssertEqual(summary.value as? String, "Newest year")
     XCTAssertFalse(filters.isSelected)
     let heart = app.buttons["music-favorites"]
@@ -328,7 +328,7 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(heart.frame.height, 44)
     heart.tap()
     XCTAssertTrue(heart.isSelected)
-    XCTAssertTrue(app.buttons["Open A field guide to distant weather"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open A field guide to distant weather"].appears(within: 5))
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     XCTAssertTrue((app.buttons["music-sort-filter"].value as? String ?? "").contains("Favorites"))
@@ -342,11 +342,11 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["browse-sort-year"].isSelected)
     app.buttons["browse-sort-title"].tap()
     XCTAssertTrue(summary.waitForNonExistence(timeout: 4))
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     XCTAssertEqual(mini.label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, playing)
     app.buttons["music-category-Artists"].tap()
-    XCTAssertTrue(app.buttons["artist-fixture-artist-0"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["artist-fixture-artist-0"].appears(within: 5))
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     chooseBrowseLayout(app, "Grid")
     capture("music-browse-artist-grid", app: app, screen: true)
@@ -357,9 +357,9 @@ extension JukeboxUITests {
     app.buttons["close-browse-sheet"].tap()
     heart.tap()
     let artist = app.buttons["artist-fixture-artist-0"]
-    XCTAssertTrue(artist.waitForExistence(timeout: 5))
+    XCTAssertTrue(artist.appears(within: 5))
     artist.tap()
-    XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["artist-heading"].appears(within: 5))
     XCTAssertEqual(app.staticTexts["artist-heading"].label, "North Window")
     revealInBrowse(app.buttons["artist-all-albums"], app: app)
     app.buttons["artist-all-albums"].tap()
@@ -369,12 +369,12 @@ extension JukeboxUITests {
     heart.tap()
     XCTAssertFalse(heart.isSelected)
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["artist-heading"].appears(within: 3))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(app.buttons["music-category-Artists"].isSelected)
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     app.buttons["music-category-Songs"].tap()
-    XCTAssertTrue(app.buttons["song-fixture-track-0"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["song-fixture-track-0"].appears(within: 5))
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     chooseBrowseLayout(app, "Grid")
     XCTAssertGreaterThanOrEqual(app.buttons["song-fixture-track-0"].frame.height, 44)
@@ -384,7 +384,7 @@ extension JukeboxUITests {
     app.buttons["browse-sort-album"].tap()
     XCTAssertEqual(summary.value as? String, "Album A–Z")
     heart.tap()
-    XCTAssertTrue(app.buttons["song-fixture-album-1-track-0"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["song-fixture-album-1-track-0"].appears(within: 5))
     XCTAssertFalse(app.buttons["song-fixture-track-0"].exists)
     try await openUnfilteredSearch(app)
     dismissSearchKeyboard(app)
@@ -399,14 +399,14 @@ extension JukeboxUITests {
       "--fixture", "--muted", "--single-library", "--appearance-dark", "--large-text",
     ]
     app.launch()
-    XCTAssertTrue(music.waitForExistence(timeout: 8))
+    XCTAssertTrue(music.appears(within: 8))
     music.tap()
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "Grid")
     XCTAssertTrue((app.buttons["music-sort-filter"].value as? String ?? "").contains("Favorites"))
     XCTAssertTrue(heart.isSelected)
     heart.tap()
     XCTAssertFalse(heart.isSelected)
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     XCTAssertTrue(app.buttons["media-picker"].exists)
     let categoryStrip = app.descendants(matching: .any).matching(identifier: "music-category-tabs")
       .firstMatch
@@ -416,11 +416,11 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(artistCategory.frame.height, 44)
     XCTAssertEqual(artistCategory.frame.midY, app.buttons["music-layout"].frame.midY, accuracy: 2)
     artistCategory.tap()
-    XCTAssertTrue(app.buttons["artist-fixture-artist-0"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["artist-fixture-artist-0"].appears(within: 5))
     let albumCategory = app.buttons["music-category-Albums"]
     if !albumCategory.isHittable { categoryStrip.swipeRight() }
     albumCategory.tap()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     capture("music-browse-grid-dark-large", app: app, screen: true)
     chooseBrowseLayout(app, "List")
     XCTAssertGreaterThanOrEqual(app.buttons["Open The quiet hours"].frame.height, 44)
@@ -428,22 +428,22 @@ extension JukeboxUITests {
     app.terminate()
     app.launchArguments = heldLibraryArguments
     app.launch()
-    XCTAssertTrue(music.waitForExistence(timeout: 8))
+    XCTAssertTrue(music.appears(within: 8))
     music.tap()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
     app.buttons["music-category-Artists"].tap()
     let loading = app.descendants(matching: .any).matching(identifier: "music-loading").firstMatch
-    XCTAssertTrue(loading.waitForExistence(timeout: 5))
+    XCTAssertTrue(loading.appears(within: 5))
     XCTAssertFalse(app.staticTexts["Loading artists…"].exists)
     capture("music-browse-reserved-skeleton", app: app, screen: true)
-    releaseListing(loading)
-    XCTAssertTrue(app.buttons["artist-fixture-artist-0"].waitForExistence(timeout: 8))
+    releaseListing(in: app)
+    XCTAssertTrue(app.buttons["artist-fixture-artist-0"].appears(within: 8))
     app.terminate()
     app.launchArguments = ["--fixture", "--muted", transportArgument, "--catalog-error"]
     app.launch()
-    XCTAssertTrue(music.waitForExistence(timeout: 8))
+    XCTAssertTrue(music.appears(within: 8))
     music.tap()
-    XCTAssertTrue(app.buttons["Retry"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Retry"].firstMatch.appears(within: 5))
     XCTAssertGreaterThanOrEqual(app.buttons["Retry"].firstMatch.frame.height, 44)
     capture("music-browse-retry", app: app, screen: true)
   }
@@ -451,7 +451,7 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = launchFixture()
     let music = app.tabBars.buttons["Library"]
-    XCTAssertTrue(music.waitForExistence(timeout: 8))
+    XCTAssertTrue(music.appears(within: 8))
     music.tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, "List")
@@ -471,13 +471,13 @@ extension JukeboxUITests {
     XCTAssertFalse(year.exists)
     capture("music-release-years-all", app: app, screen: true)
     app.buttons["close-browse-sheet"].tap()
-    XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open After the last train"].appears(within: 5))
     XCTAssertTrue(app.buttons["Open A field guide to distant weather"].exists)
     showYearChoices(app)
     if !decade.isHittable { sheet.swipeUp() }
     decade.tap()
     XCTAssertTrue(decade.isSelected)
-    XCTAssertTrue(year.waitForExistence(timeout: 4))
+    XCTAssertTrue(year.appears(within: 4))
     XCTAssertEqual(caption.label, "1990s")
     if !year.isHittable { sheet.swipeUp() }
     year.tap()
@@ -493,13 +493,13 @@ extension JukeboxUITests {
     heart.tap()
     XCTAssertEqual(chip.value as? String, "1998", "Favorites must preserve the year")
     heart.tap()
-    XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     XCTAssertFalse(
       app.buttons["Open After the last train"].exists, "Numeric ranges exclude undated")
     XCTAssertFalse(app.buttons["Open A field guide to distant weather"].exists)
     app.buttons["music-category-Artists"].tap()
     let artist = app.buttons["artist-fixture-artist-0"]
-    XCTAssertTrue(artist.waitForExistence(timeout: 5))
+    XCTAssertTrue(artist.appears(within: 5))
     app.buttons["music-sort-filter"].tap()
     XCTAssertFalse(
       app.descendants(matching: .any).matching(identifier: "browse-release-years").firstMatch.exists
@@ -507,20 +507,20 @@ extension JukeboxUITests {
     XCTAssertFalse(decade.exists)
     app.buttons["close-browse-sheet"].tap()
     artist.tap()
-    XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["artist-heading"].appears(within: 5))
     revealInBrowse(app.buttons["artist-all-albums"], app: app)
     app.buttons["artist-all-albums"].tap()
     showYearChoices(app)
     XCTAssertEqual(caption.label, "1998")
     app.buttons["close-browse-sheet"].tap()
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(app.staticTexts["artist-heading"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["artist-heading"].appears(within: 3))
     app.navigationBars.buttons["Back"].firstMatch.tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, "Timeline")
-    XCTAssertTrue(app.collectionViews["music-timeline"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.collectionViews["music-timeline"].appears(within: 5))
     app.buttons["music-category-Songs"].tap()
-    XCTAssertTrue(app.buttons["song-fixture-track-0"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["song-fixture-track-0"].appears(within: 5))
     XCTAssertFalse(app.buttons["song-fixture-album-1-track-0"].exists)
     chip.tap()
     XCTAssertTrue(app.staticTexts["music-year-count"].wait(for: \.label, toEqual: "24 songs", timeout: 5))
@@ -529,7 +529,7 @@ extension JukeboxUITests {
       "--fixture", "--muted", "--appearance-dark", "--large-text", "--fixture-rtl",
     ]
     app.launch()
-    XCTAssertTrue(music.waitForExistence(timeout: 8))
+    XCTAssertTrue(music.appears(within: 8))
     music.tap()
     showYearChoices(app)
     XCTAssertEqual(caption.label, "1998")
@@ -543,14 +543,14 @@ extension JukeboxUITests {
     all.tap()
     XCTAssertTrue(all.isSelected)
     app.buttons["close-browse-sheet"].tap()
-    XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open After the last train"].appears(within: 5))
     try await openUnfilteredSearch(app)
     XCTAssertTrue(app.staticTexts["Search your music"].exists)
     dismissSearchKeyboard(app)
     app.terminate()
     app.launchArguments = ["--fixture", "--muted", "--single-library"]
     app.launch()
-    XCTAssertTrue(music.waitForExistence(timeout: 8))
+    XCTAssertTrue(music.appears(within: 8))
     music.tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, "List")
@@ -573,10 +573,10 @@ extension JukeboxUITests {
     XCTAssertFalse(all.isSelected)
     app.buttons["close-browse-sheet"].tap()
     let widen = app.buttons["music-widen-results"]
-    XCTAssertTrue(widen.waitForExistence(timeout: 5))
+    XCTAssertTrue(widen.appears(within: 5))
     widen.tap()
     XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open After the last train"].appears(within: 5))
     showYearChoices(app)
     let earliest = app.buttons["browse-years-decade-1700"]
     if !earliest.isHittable { sheet.swipeUp() }
@@ -587,7 +587,7 @@ extension JukeboxUITests {
     exact.tap()
     XCTAssertEqual(caption.label, "1700")
     app.buttons["close-browse-sheet"].tap()
-    XCTAssertTrue(app.buttons["Open Soft geometry · Volume 16"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open Soft geometry · Volume 16"].appears(within: 5))
     chip.tap()
     XCTAssertEqual(caption.label, "1700")
     capture("music-release-years-wide-exact", app: app, screen: true)
@@ -598,7 +598,7 @@ extension JukeboxUITests {
     app.buttons["music-sort-filter"].tap()
     app.buttons["browse-sort-year"].tap()
     let order = app.buttons["music-sort-summary"]
-    XCTAssertTrue(order.waitForExistence(timeout: 5))
+    XCTAssertTrue(order.appears(within: 5))
     heart.tap()
     XCTAssertTrue(heart.isSelected)
     reset.tap()
@@ -607,6 +607,6 @@ extension JukeboxUITests {
     XCTAssertFalse(order.exists)
     XCTAssertFalse(heart.isSelected)
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
-    XCTAssertTrue(app.buttons["Open After the last train"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open After the last train"].appears(within: 5))
   }
 }

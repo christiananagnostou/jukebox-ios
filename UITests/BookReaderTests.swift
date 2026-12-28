@@ -17,17 +17,20 @@ extension JukeboxUITests {
     tap(app.buttons["book-pages"])
     let grid = app.scrollViews["book-page-grid"]
     let current = app.buttons["book-page-126"]
-    func checkCenter() {
+    func checkCenter(_ name: String) {
       XCTAssertTrue(current.wait(for: \.isHittable, toEqual: true, timeout: 6))
       XCTAssertTrue(current.isSelected)
-      XCTAssertEqual(current.frame.midY, grid.frame.midY, accuracy: 24)
+      let row = current.frame
+      XCTAssertTrue(grid.frame.contains(row))
+      XCTAssertEqual(row.midY, grid.frame.midY, accuracy: row.height / 6,
+        "The grid midpoint should fall in the middle third of the current row")
+      capture(name, app: app)
     }
-    checkCenter()
-    capture("pages-current-row", app: app)
+    checkCenter("pages-current-row")
     grid.swipeUp()
     tap(app.buttons["book-pages-Bookmarks"])
     tap(app.buttons["book-pages-Pages"])
-    checkCenter()
+    checkCenter("pages-return-to-current-row")
     dismissPages(in: app)
     XCTAssertEqual(app.staticTexts["committed-page"].label, "Page 126")
   }

@@ -172,7 +172,7 @@ import XCTest
 
   func testBookContainerWhenThereAreNoMediaSources() async throws {
     let transport = ScriptedHTTP([(200, ["Items": [
-      ["Id": "paper", "Type": "Book", "Container": "PDF"],
+      ["Id": "paper", "Type": "Book", "Container": "PDF", "Etag": "rev-1"],
       ["Id": "unknown", "Type": "Book"],
       ["Id": "novel", "Type": "Book", "Container": "EPUB"],
       ["Id": "provided", "Type": "Book", "Container": "PDF", "ImageTags": ["Primary": "photo"]],
@@ -180,6 +180,13 @@ import XCTest
     let library = MediaLibrary(id: "shelf", title: "Shelf", section: .books)
     let page = try await catalog(transport).mediaPage(MediaQuery(library: library), offset: 0)
     XCTAssertEqual(page.items.map(\.needsPDFCover), [true, true, false, false])
+    let requests = await transport.requests
+    let url = try XCTUnwrap(requests.first?.url)
+    let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+    let fields = try XCTUnwrap(params?.first { $0.name == "Fields" }?.value).split(separator: ",")
+    XCTAssertTrue(fields.contains("Etag"))
+    XCTAssertEqual(page.items.first?.revision, "rev-1")
+    XCTAssertNil(page.items[1].revision)
   }
 
   func testMalformedOrUnauthorizedResponseCannotRender() async throws {

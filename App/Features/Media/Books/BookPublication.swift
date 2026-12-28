@@ -3,20 +3,25 @@ import UIKit
 
 @MainActor final class ReadingCopy {
   private let file: ReadingFile
+  let source: LibraryMedia
   var url: URL { file.url }
   var temporary: Bool { file.temporary }
   lazy var original = url.pathExtension.lowercased() == "pdf" ? PDFDocument(url: url) : nil
 
-  private init(_ file: ReadingFile) { self.file = file }
+  private init(_ file: ReadingFile, source: LibraryMedia) {
+    self.file = file
+    self.source = source
+  }
 
   static func open(_ item: LibraryMedia, in space: MediaSpace) async throws -> ReadingCopy {
-    if let url = try await space.bookDownloads?.file(for: item) {
-      return ReadingCopy(ReadingFile(url, temporary: false))
+    if let downloads = space.bookDownloads, let url = try await downloads.file(for: item),
+      let saved = downloads.savedItem(for: item) {
+      return ReadingCopy(ReadingFile(url, temporary: false), source: saved)
     }
     let file = try await space.readingFiles.open(item) { [service = space.service] in
       try await service.document(item)
     }
-    return ReadingCopy(file)
+    return ReadingCopy(file, source: item)
   }
 }
 
@@ -90,20 +95,13 @@ enum BookPublication: Sendable {
     case .comic: return BookSearchResults()
     }
   }
-
-  func thumbnail(_ page: Int) async -> CGImage? {
-    switch self {
-    case .pdf(let index): await index.thumbnail(page)
-    case .comic(let book): await book.thumbnail(at: page)
-    case .epub(let book): await book.thumbnail(at: page)
-    }
-  }
 }
 
 actor PDFPageIndex {
   private let url: URL
   private lazy var document = PDFDocument(url: url)
   private let thumbnails = NSCache<NSNumber, UIImage>()
+  private var contentBounds: [Int: CGRect] = [:]
   private let access: ReaderAccess?
   private var cache: ScanCache? { access?.cache }
   private var scans = ScanWindow()
@@ -153,6 +151,7 @@ actor PDFPageIndex {
       recognizing.removeAll()
       scans = ScanWindow()
       thumbnails.removeAllObjects()
+      contentBounds.removeAll()
       throw CancellationError()
     }
     try Task.checkCancellation()
@@ -246,16 +245,33 @@ actor PDFPageIndex {
     return .printed
   }
 
-  func thumbnail(_ page: Int) async -> CGImage? {
+  func croppedBounds(at index: Int) async -> CGRect? {
     guard (try? await checkAccess()) != nil else { return nil }
-    let key = NSNumber(value: page)
+    if let result = contentBounds[index] { return result }
+    guard !Task.isCancelled, let page = document?.page(at: index),
+      let image = page.thumbnail(of: CGSize(width: 480, height: 640), for: .cropBox).cgImage
+    else { return nil }
+    let rect = PDFMargins.crop(PDFMargins.content(in: image), within: page.bounds(for: .cropBox),
+      transform: page.transform(for: .cropBox))
+    if contentBounds.count >= 128 { contentBounds.removeAll(keepingCapacity: true) }
+    contentBounds[index] = rect
+    return rect
+  }
+
+  func thumbnail(_ page: Int, large: Bool = false, trimmed: Bool = false) async -> CGImage? {
+    guard (try? await checkAccess()) != nil else { return nil }
+    let key = NSNumber(value: page * 4 + (large ? 2 : 0) + (trimmed ? 1 : 0))
     if let thumbnail = thumbnails.object(forKey: key) { return thumbnail.cgImage }
     guard let page = document?.page(at: page) else { return nil }
-    let preview = page.thumbnail(of: CGSize(width: 126, height: 178), for: .cropBox)
-    if let image = preview.cgImage {
-      thumbnails.setObject(preview, forKey: key, cost: image.bytesPerRow * image.height)
+    let size = large ? CGSize(width: 480, height: 640) : CGSize(width: 126, height: 178)
+    guard var image = page.thumbnail(of: size, for: .cropBox).cgImage else { return nil }
+    if trimmed {
+      let bounds = PDFMargins.content(in: image)
+      let pixels = bounds.applying(.init(scaleX: CGFloat(image.width), y: CGFloat(image.height)))
+      image = image.cropping(to: pixels.integral) ?? image
     }
-    return preview.cgImage
+    thumbnails.setObject(UIImage(cgImage: image), forKey: key, cost: image.bytesPerRow * image.height)
+    return image
   }
 
   func matches(_ text: String) async throws -> BookSearchResults {

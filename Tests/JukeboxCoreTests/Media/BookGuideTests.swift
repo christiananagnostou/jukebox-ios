@@ -224,6 +224,215 @@ import XCTest
     }
   }
 
+  func testOriginalZoomScalesWithViewportAndLoadsPreZoomBookmarks() throws {
+    let data = Data(#"{"pageCount":3,"marks":[1],"chapters":[],"pdfZoom":{"trim":{}},"pdfColors":{"paper":0,"ink":16777215,"dim":0},"epub":{}}"#.utf8)
+    let old = try JSONDecoder().decode(BookGuide.self, from: data)
+    XCTAssertEqual(old.marks, [1])
+    XCTAssertEqual(PDFZoom.page.scale(fit: 0.5, width: 1.5, maximum: 4), 0.5)
+    XCTAssertEqual(PDFZoom.width.scale(fit: 0.5, width: 1.5, maximum: 4), 1.5)
+    XCTAssertEqual(PDFZoom.magnification(2).scale(fit: 0.5, width: 1.5, maximum: 4), 1)
+    XCTAssertEqual(PDFZoom.magnification(2).scale(fit: 1.25, width: 1.5, maximum: 4), 2.5)
+    XCTAssertEqual(PDFZoom.magnification(20).scale(fit: 1, width: 2, maximum: 4), 4)
+    XCTAssertEqual(PDFZoom.magnification(-1).scale(fit: 1, width: 2, maximum: 4), 1)
+  }
+
+  func testPDFMarginFitRetainsFoliosAndIgnoresBlankOrDarkPages() {
+    func detect(_ pixels: [UInt8]) -> CGRect {
+      pixels.withUnsafeBufferPointer { PDFMargins.content($0, width: 100, height: 120) }
+    }
+    var pixels = [UInt8](repeating: 238, count: 12_000)
+    XCTAssertEqual(detect(pixels), .unitPage)
+    XCTAssertEqual(detect([UInt8](repeating: 44, count: pixels.count)), .unitPage)
+    for y in 20..<95 {
+      for x in 16..<91 { pixels[y * 100 + x] = 50 }
+    }
+    pixels[114 * 100 + 50] = 73
+    let rect = detect(pixels)
+    XCTAssertEqual(rect.minX, 0.142, accuracy: 0.001)
+    XCTAssertEqual(rect.maxX, 0.928, accuracy: 0.001)
+    XCTAssertLessThan(rect.minY, 20.0 / 120)
+    XCTAssertGreaterThan(rect.maxY, 115.0 / 120)
+    XCTAssertGreaterThan(PDFZoom.trim.scale(fit: 1, width: 1 / rect.width, maximum: 8), 1.2)
+    pixels[0] = 0
+    XCTAssertEqual(detect(pixels).origin, .zero)
+  }
+
+  func testCropAccountsForPageRotationAndOriginalCropOffset() {
+    let box = CGRect(x: 10, y: 15, width: 400, height: 600)
+    let content = CGRect(x: 0.125, y: 0.25, width: 0.75, height: 0.625)
+    let translation = CGAffineTransform(translationX: -10, y: -15)
+    XCTAssertEqual(PDFMargins.crop(content, within: box, transform: translation),
+      CGRect(x: 60, y: 90, width: 300, height: 375))
+    let quarterTurn = CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: -15, ty: 410)
+    XCTAssertEqual(PDFMargins.crop(content, within: box, transform: quarterTurn),
+      CGRect(x: 110, y: 90, width: 250, height: 450))
+    XCTAssertEqual(PDFMargins.crop(.unitPage, within: box, transform: quarterTurn), box)
+    XCTAssertEqual(PDFZoom.trimmedMagnification(2).scale(fit: 0.5, width: 1.5, maximum: 4), 3)
+  }
+
+  func testScrubSlowsContinuouslyAndVerticalMovementPreservesTheTarget() {
+    var drag = PageScrub(page: 125, count: 1_000, x: 25, width: 200)
+    drag.move(x: 86, lift: 4)
+    XCTAssertEqual(drag.page, 430)
+    var previous = Int.max
+    for lift in stride(from: 5.0, through: 35, by: 6) {
+      drag.move(x: 86, lift: lift)
+      XCTAssertEqual(drag.precision, (lift - 5) / 30, accuracy: 0.0001)
+      XCTAssertEqual(drag.page, 430)
+      var sample = drag
+      sample.move(x: 158, lift: lift)
+      XCTAssertLessThan(sample.page, previous)
+      previous = sample.page
+    }
+    for x in 87...158 { drag.move(x: Double(x), lift: 35) }
+    XCTAssertEqual(drag.page, 436)
+    drag.move(x: 146, lift: 110)
+    XCTAssertEqual(drag.precision, 1)
+    XCTAssertEqual(drag.page, 435)
+    drag.move(x: 146, lift: 0)
+    XCTAssertEqual(drag.page, 435)
+    drag.move(x: 200, lift: 0)
+    XCTAssertEqual(drag.page, 999)
+    drag.move(x: 0, lift: 0)
+    XCTAssertEqual(drag.page, 0)
+  }
+
+  func testScrubClampsBothEndsAndKeepsTheThumbUnderAnOffCenterPress() {
+    var drag = PageScrub(page: 0, count: 1_000, x: 10, width: 180)
+    XCTAssertEqual(drag.page, 0)
+    drag.move(x: 220, lift: 0)
+    XCTAssertEqual(drag.page, 999)
+    drag.move(x: 220, lift: 110)
+    drag.move(x: 208, lift: 110)
+    XCTAssertEqual(drag.page, 998)
+    drag.move(x: 208, lift: 0)
+    drag.move(x: -30, lift: 0)
+    XCTAssertEqual(drag.page, 0)
+    XCTAssertEqual(PageScrub(page: 0, count: 3, x: 80, width: 160).page, 1)
+  }
+
+  func testReaderHistoryBackSkipsCurrentPageAndPopsWithoutAddingReturnTrips() {
+    var history = ReaderHistory()
+    history.record(7)
+    history.record(7)
+    history.record(56)
+    history.record(89)
+    XCTAssertEqual(history.previous(from: 89), 56)
+    XCTAssertEqual(history.back(from: 89), 56)
+    XCTAssertEqual(history.back(from: 56), 7)
+    XCTAssertNil(history.back(from: 7))
+    for page in 0..<150 { history.record(page) }
+    for page in (50..<150).reversed() { XCTAssertEqual(history.back(from: 150), page) }
+    XCTAssertNil(history.previous(from: 150))
+  }
+
+  func testExistingPresetsExposeTheirAdjustmentsWithoutRecoloringSavedBooks() {
+    let pairs: [(PDFColors, PDFColors)] = [
+      (.init(paper: 0xf6e7c7, ink: 0x37281e), .parchment),
+      (.init(paper: 0xe1ebdb, ink: 0x213c32), .sage),
+      (.init(paper: 0xe5ebf1, ink: 0x213348), .mist),
+      (.init(paper: 0x202833, ink: 0xd3e2ed), .slate),
+      (.init(paper: 0x302a26, ink: 0xeee1cc), .dusk),
+      (.init(paper: 0x19120e, ink: 0xf6c48a, dim: 0.14), .night),
+      (.init(paper: 0x120800, ink: 0xffad00, dim: 0.12), .amber),
+      (.init(paper: 0, ink: 0xd6d6d6), .black),
+    ]
+    for (old, new) in pairs {
+      XCTAssertEqual(old.editablePreset, new)
+      XCTAssertEqual(new.editablePreset, new)
+      XCTAssertTrue(new.warmth != nil || new.contrastAdjustment != nil)
+      for shift in [0, 8, 16] {
+        XCTAssertEqual(old.channel(old.paper, shift), new.channel(new.paper, shift), accuracy: 1.0 / 255)
+        XCTAssertEqual(old.channel(old.ink, shift), new.channel(new.ink, shift), accuracy: 1.0 / 255)
+      }
+      var custom = old
+      custom.warmth = 0.31
+      XCTAssertEqual(custom.editablePreset, custom)
+    }
+  }
+
+  func testPDFColorContrastAndNightBrightness() throws {
+    for palette in [PDFColors.original, .parchment, .sage, .mist, .slate, .dusk, .night, .amber, .black] {
+      XCTAssertGreaterThanOrEqual(palette.contrast, 4.5)
+    }
+    XCTAssertEqual(PDFColors.amber.channel(PDFColors.amber.paper, 0), 0)
+    XCTAssertEqual(PDFColors.amber.channel(PDFColors.amber.ink, 0), 0)
+    let old = try JSONDecoder().decode(PDFColors.self, from: Data(#"{"paper":16777215,"ink":0,"dim":0}"#.utf8))
+    XCTAssertEqual(old, .original)
+    var warmed = PDFColors.sage
+    warmed.warmth = 0.6
+    XCTAssertEqual(warmed.channel(warmed.paper, 16), PDFColors.sage.channel(warmed.paper, 16))
+    XCTAssertLessThan(warmed.channel(warmed.paper, 0), PDFColors.sage.channel(warmed.paper, 0))
+    for palette in [PDFColors.sage, .night] {
+      var adjusted = palette
+      adjusted.contrastAdjustment = -0.3
+      XCTAssertLessThan(adjusted.contrast, palette.contrast)
+      adjusted.contrastAdjustment = 0.3
+      XCTAssertGreaterThan(adjusted.contrast, palette.contrast)
+    }
+    XCTAssertLessThan(PDFColors.night.luminance(PDFColors.night.paper), 0.02)
+    XCTAssertLessThan(PDFColors.night.channel(PDFColors.night.ink, 0),
+      PDFColors.night.channel(PDFColors.night.ink, 16))
+    XCTAssertEqual(PDFColors(paper: 0x443322, ink: 0x443322).contrast, 1)
+  }
+
+  func testSharedReaderPresetsKeepExistingSelectionsAndResetOnlyAdjustments() throws {
+    var settings = ReaderPreferences(mode: .reader, theme: .dark, size: 23)
+    XCTAssertEqual(settings.preset, .black)
+    settings.theme = .light
+    XCTAssertEqual(settings.preset, .original)
+    var seen = [PDFColors]()
+    for preset in ReaderPreset.allCases {
+      settings.select(preset)
+      XCTAssertEqual(settings.preset, preset)
+      XCTAssertEqual(settings.mode, .reader)
+      XCTAssertEqual(settings.size, 23)
+      if preset == .system {
+        XCTAssertEqual(settings.theme, .system)
+        XCTAssertNil(settings.pageColors)
+        continue
+      }
+      let colors = try XCTUnwrap(preset.colors)
+      XCTAssertFalse(seen.contains(colors))
+      seen.append(colors)
+      XCTAssertGreaterThanOrEqual(colors.contrast, 4.5)
+      settings.pageColors = colors
+      settings.pageColors?.dim = 0.16
+      XCTAssertEqual(settings.preset, preset)
+      XCTAssertEqual(settings.pageColors?.baseline, colors)
+    }
+    XCTAssertEqual(seen.count, 9)
+    let custom = PDFColors(paper: 0xffeedd, ink: 0x222222)
+    settings.pageColors = custom
+    settings.pageColors?.warmth = 0.4
+    XCTAssertNil(settings.preset)
+    XCTAssertEqual(settings.pageColors?.baseline, custom)
+  }
+
+  func testSharedReaderSettingsRoundTripAcrossFormats() throws {
+    var preferences = ReaderPreferences()
+    preferences.pageColors = .night
+    preferences.zoom = .trim
+    preferences.size = 24
+    preferences.flow.layout = .simple
+    preferences.flow.margins = .narrow
+    preferences.flow.justified = true
+    preferences.flow.hyphenate = true
+    preferences.flow.paragraphs = .open
+    let restored = try JSONDecoder().decode(ReaderPreferences.self, from: JSONEncoder().encode(preferences))
+    XCTAssertEqual(restored, preferences)
+    XCTAssertEqual(restored.zoom, .trim)
+    XCTAssertEqual(restored.epubSettings.type.size, 24)
+    XCTAssertEqual(restored.epubSettings.colors, .night)
+    XCTAssertEqual(restored.epubSettings.layout, .simple)
+    XCTAssertEqual(restored.epubSettings.margins, .narrow)
+    XCTAssertTrue(restored.epubSettings.justified)
+    XCTAssertTrue(restored.epubSettings.hyphenate)
+    XCTAssertEqual(restored.flow.paragraphScale, 1.2)
+    XCTAssertEqual(restored.epubSettings.type.flow, restored.flow)
+    XCTAssertEqual(ReaderPreferences().zoom, .page)
+  }
+
   func testGuideAndAppearanceSurviveRelaunchWithAccountAndLibraryIsolation() async throws {
     let directory = temporaryFixtureURL()
     let storage = try LibraryStorage(directory: directory)
@@ -231,7 +440,10 @@ import XCTest
     var guide = BookGuide()
     guide.update(count: 42, chapters: [.init(page: 2, title: "Chapter one")])
     guide.toggle(41)
-    let preference = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
+    var preference = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
+    preference.pageColors = .night
+    preference.zoom = .trim
+    preference.flow.margins = .narrow
     try await storage.saveBookGuide(guide, for: book(), access: first)
     try await storage.saveReaderPreferences(preference, access: first)
 

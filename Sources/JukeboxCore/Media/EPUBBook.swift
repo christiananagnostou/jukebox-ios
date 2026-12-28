@@ -33,15 +33,16 @@ struct EPUBBook: Sendable {
     return try? ComicBook.decode(data, edge: 240)
   }
 
-  @concurrent func content(at page: Int) async -> ReaderPageContent {
+  @concurrent func content(at page: Int, simple: Bool = false) async -> ReaderPageContent {
     guard pages.indices.contains(page), !Task.isCancelled else {
       return ReaderPageContent(blocks: [], illustrations: [:])
     }
     let source = pages[page]
+    let textOnly = simple && source.blocks.contains { $0.kind != .image && !$0.text.isEmpty }
     var bytes = 8 * 1024 * 1024
     var pixels = ReaderPageContent.pixelBudget
     var images: [Int: CGImage] = [:]
-    for index in source.pictures.keys.sorted() {
+    for index in source.pictures.keys.sorted() where !textOnly {
       guard !Task.isCancelled, pixels > 0, bytes > 0 else { break }
       guard let path = source.pictures[index],
         let data = try? archive.data(path, limit: min(bytes, 4 * 1024 * 1024)) else { continue }
@@ -52,7 +53,14 @@ struct EPUBBook: Sendable {
       pixels -= image.width * image.height
       images[index] = image
     }
-    return ReaderPageContent(blocks: source.blocks, illustrations: images, references: source.links)
+    var blocks = source.blocks
+    for index in blocks.indices {
+      if simple { blocks[index].emphasis = [] }
+      if blocks[index].kind == .image, images[index] == nil, blocks[index].text.isEmpty, !textOnly {
+        blocks[index].text = "Illustration unavailable"
+      }
+    }
+    return ReaderPageContent(blocks: blocks, illustrations: images, references: source.links)
   }
 
   @concurrent static func open(_ url: URL) async throws -> Self {

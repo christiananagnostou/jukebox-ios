@@ -4,19 +4,50 @@ import SwiftUI
 #if DEBUG
   @MainActor func bookReaderPreview(
     item: LibraryMedia = LibraryMedia(id: "coast", title: "On distant shores", kind: .book, format: "pdf"),
-    singleLibrary: Bool = false, page: Int? = nil, mode: ReaderPreferences.Mode? = nil
+    singleLibrary: Bool = false, page: Int? = nil, mode: ReaderPreferences.Mode? = nil,
+    colors: PDFColors? = nil, zoom: PDFZoom? = nil, settings: Bool = false
   ) -> some View {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: singleLibrary)
     return NavigationStack {
       BookReader(
         item: item, artwork: MediaArtwork(service: catalog), space: MediaSpace(section: .books, service: catalog),
-        initialPage: page, initialMode: mode)
+        initialPage: page, initialMode: mode, initialColors: colors, initialZoom: zoom, initialSettings: settings)
     }.tint(AppColor.tint)
   }
 
   #Preview("Books — Original with floating controls, dark system") {
     bookReaderPreview(singleLibrary: true, page: 0, mode: .original).preferredColorScheme(.dark)
+  }
+
+  #Preview("Books — Layout and page color over a PDF") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .original, settings: true)
+  }
+
+  #Preview("Books — PDF Reader text margins and page color") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .reader, settings: true)
+  }
+
+  #Preview("Books — Original PDF layout controls in landscape", traits: .landscapeLeft) {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .original)
+  }
+
+  #Preview("Books — Original PDF with amber ink at night") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .original, colors: .night)
+  }
+
+  #Preview("Books — PDF with cropped margins") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .original, zoom: .trim)
+  }
+
+  #Preview("Books — PDF reading settings on the last page") {
+    bookReaderPreview(singleLibrary: true, page: 2, mode: .original)
+  }
+
+  #Preview("Books — EPUB reading settings") {
+    bookReaderPreview(
+      item: LibraryMedia(id: "fieldwork", title: "Fieldwork", kind: .book, format: "epub"),
+      singleLibrary: true, page: 0, settings: true)
   }
 
   #Preview("Books — opening a long PDF") {
@@ -64,11 +95,21 @@ struct BookReader: View {
   var initialPage: Int?
   #if DEBUG
     var initialMode: ReaderPreferences.Mode?
+    var initialColors: PDFColors?
+    var initialZoom: PDFZoom?
+    var initialSettings = false
   #endif
 
   private enum Panel: Int, Identifiable {
     case pages, information, appearance
     var id: Int { rawValue }
+  }
+
+  private static let settingsFraction: CGFloat = 0.68
+
+  private struct PageRequest: Equatable {
+    let number: Int
+    let simple: Bool
   }
 
   private enum ReadingState {
@@ -83,8 +124,9 @@ struct BookReader: View {
   @State private var style = ReaderStyle()
   @State private var panel: Panel?
   @State private var guide = BookGuide()
+  @State private var history = ReaderHistory()
   @State private var page = 0
-  @State private var scrubPage: Int?
+  @State private var preview: Int?
   @State private var scheduledPage: Int?
   @State private var bookmarksAvailable = false
   @State private var savingMark = false
@@ -93,6 +135,15 @@ struct BookReader: View {
   @Environment(\.scenePhase) private var scene
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  private var controlsScheme: ColorScheme {
+    if case .ready(_, .epub) = state, style.value.palette(scheme).dark { return .dark }
+    if case .ready(_, .pdf) = state, style.value.mode == .original, style.value.palette(scheme).dark {
+      return .dark
+    }
+    return scheme
+  }
 
   var body: some View {
     Group {
@@ -121,7 +172,7 @@ struct BookReader: View {
     }
     .background(AppColor.canvas)
     .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
-    .toolbarColorScheme(scheme, for: .navigationBar)
+    .toolbarColorScheme(controlsScheme, for: .navigationBar)
     .toolbarVisibility(.hidden, for: .tabBar)
     .task(id: attempt) { await open() }
     .task(id: item.id) { await space.loadFinished() }
@@ -129,73 +180,94 @@ struct BookReader: View {
 
   private func reader(_ book: BookPublication, copy: ReadingCopy) -> some View {
     let adjustable = usesType(book)
+    let epub: EPUBSettings? = if case .epub = book { style.value.epubSettings } else { nil }
+    let simple = epub?.layout == .simple
     let leaf = adjustable ? window.displayed(at: page) : nil
     let printed = leaf?.isFixed == true
-    let mode = adjustable ? style.value.theme.scheme(following: scheme) : scheme
-    let paper: Color = if adjustable {
-      style.value.theme.paper
-    } else if case .pdf = book { .white } else { AppColor.canvas }
+    let colors = style.value.palette(scheme)
+    let mode = epub?.scheme(scheme) ?? (adjustable ? style.value.scheme(following: scheme) : controlsScheme)
+    let paper: Color = if let epub { epub.paper } else if adjustable {
+      style.value.paper
+    } else if case .pdf = book { colors.background } else { AppColor.canvas }
     let hidden = quiet && !voiceOver
+    let choose: (Int) -> Void = { target in
+      if isComic(book) { page = target } else { jump(to: target) }
+    }
     return PagedViewport(hidden: hidden) { margins in
       pageView(book, copy: copy, margins: margins)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay {
+          if let preview, preview != page {
+            BookPagePreview(publication: book, page: preview, guide: guide, preferences: style.value,
+              margins: margins)
+              .allowsHitTesting(false).accessibilityHidden(true)
+          }
+        }
         .clipped()
         .background(paper, ignoresSafeAreaEdges: [])
         .environment(\.colorScheme, mode)
     } footer: {
-      ReaderFooter(count: guide.pageCount, page: $page, scrubPage: $scrubPage, leaf: leaf,
-        pages: { panel = .pages }, appearance: adjustable ? { panel = .appearance } : nil) {
+      ReaderFooter(count: guide.pageCount, page: $page, preview: $preview, leaf: leaf, chapters: guide.chapters,
+        marks: guide.marks, pages: { panel = .pages }, scrub: choose,
+        appearance: isComic(book) ? nil : { panel = .appearance },
+        appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label) {
           if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
             copy.original?.allowsCopying == true {
             ScanAction(leaf: leaf, pdf: pdf).id(leaf.id)
           }
           if page + 1 == guide.pageCount {
-            FinishBookButton(item: item, space: space).labelStyle(.iconOnly).frame(minWidth: AppSize.target)
+            FinishBookButton(item: item, space: space).labelStyle(.iconOnly)
           }
         }
     }
     .background { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
+    .environment(\.colorScheme, controlsScheme)
     .toolbar {
-      if case .pdf = book {
-        ToolbarItem(placement: .principal) {
-          ReaderModePicker(mode: $style.value.mode)
-            .fixedSize(horizontal: true, vertical: false)
-        }
-      }
       ToolbarItemGroup(placement: .topBarTrailing) {
         Button("Book information", systemImage: "info.circle") { panel = .information }
           .accessibilityIdentifier("book-info")
-        let marked = guide.marks.contains(page)
+        let marked = guide.marks.contains(preview ?? page)
         Button(marked ? "Remove bookmark" : "Bookmark page",
           systemImage: marked ? "bookmark.fill" : "bookmark", action: bookmark)
-          .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable)
+          .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable || preview != nil)
           .accessibilityAddTraits(marked ? .isSelected : [])
       }
     }
     .sheet(item: $panel) { selection in
       switch selection {
       case .pages:
-        BookPages(publication: book, guide: guide, current: page) { page = $0 }
+        BookPages(publication: book, guide: guide, current: page, preferences: style.value, choose: choose)
       case .information:
         BookInformation(item: item, pages: guide.pageCount,
           attributes: copy.original?.documentAttributes ?? [:], file: copy.url, space: space,
           originalOnly: printed)
       case .appearance:
         NavigationStack {
-          ReaderOptions(style: style).navigationTitle("Reading appearance")
-            .navigationBarTitleDisplayMode(.inline)
+          ReaderOptions(style: style, format: isPDF(book) ? .pdf : .epub,
+            previous: history.previous(from: page),
+            goBack: {
+              if let previous = history.back(from: page) { page = previous }
+              panel = nil
+            })
+            .navigationTitle("Reading settings").navigationBarTitleDisplayMode(.inline)
             .toolbar {
               ToolbarItem(placement: .confirmationAction) {
                 MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "reader-style-done")
               }.sharedBackgroundVisibility(.hidden)
             }
-        }.modifier(LibrarySheetPresentation())
+        }
+        .modifier(LibrarySheetPresentation(fraction: Self.settingsFraction))
+        .presentationBackgroundInteraction(.enabled(upThrough: .fraction(Self.settingsFraction)))
+        .environment(\.dynamicTypeSize, typeSize)
       }
     }
-    .task(id: adjustable ? page : nil) { [page] in
+    .task(id: adjustable ? PageRequest(number: page, simple: simple) : nil) { [page] in
       guard adjustable else { return window.leaveReader() }
-      await window.show(page, in: book, count: guide.pageCount)
+      await window.show(page, in: book, count: guide.pageCount, simple: simple)
       await window.prepareNeighbors(in: book)
+    }
+    .onChange(of: page) { _, target in
+      checkCompletion(target, in: book)
     }
     .task(id: page) { [page] in
       guard page != scheduledPage else { return }
@@ -204,9 +276,9 @@ struct BookReader: View {
       savePage(page)
     }
     .onChange(of: scene) { _, phase in
-      if phase != .active { flushPage() }
+      if phase != .active { savePage(page) }
     }
-    .onDisappear { flushPage() }
+    .onDisappear { savePage(page) }
   }
 
   private func usesType(_ book: BookPublication) -> Bool {
@@ -226,12 +298,15 @@ struct BookReader: View {
             let title: String? = if case .epub = book {
               guide.chapters.first { $0.page == leaf.id }?.title
             } else { nil }
-            ReadingPage(title: title, content: content, preferences: style.value,
-              interaction: leaf.interaction, toggleControls: toggleControls)
+            let epub: EPUBSettings? = if case .epub = book { style.value.epubSettings } else { nil }
+            ReadingPage(title: title, content: content, preferences: epub?.type ?? style.value,
+              interaction: leaf.interaction, toggleControls: toggleControls, epub: epub)
+              .id(epub?.layout)
               .pageMargins(margins)
           } else if let document = copy.original {
             if leaf.isFixed || leaf.id == page {
-              PDFPages(document: document, page: .constant(leaf.id), fixed: leaf)
+              PDFPages(document: document, leaf: leaf, jump: jump)
+                .modifier(PDFPageColors(colors: style.value.palette(scheme)))
                 .padding(margins)
                 .accessibilityIdentifier("book-printed-page")
                 .simultaneousGesture(tapToToggle)
@@ -243,12 +318,14 @@ struct BookReader: View {
         .onChange(of: active.interaction.destination) { _, number in
           guard let number else { return }
           active.interaction.destination = nil
-          if page == active.id, (0..<guide.pageCount).contains(number) { page = number }
+          if page == active.id { jump(to: number) }
         }
     } else if case .comic(let comic) = book {
       ComicPages(book: comic, page: $page, toggleControls: toggleControls).padding(margins)
-    } else if let document = copy.original {
-      PDFPages(document: document, page: $page)
+    } else if case .pdf(let index) = book, let document = copy.original, !usesType(book) {
+      OriginalPDF(document: document, index: index, page: $page, zoom: pdfZoom, jump: jump)
+        .id(pdfZoom.wrappedValue.trimmed)
+        .modifier(PDFPageColors(colors: style.value.palette(scheme)))
         .padding(margins)
         .simultaneousGesture(tapToToggle)
     } else {
@@ -265,6 +342,26 @@ struct BookReader: View {
   private func toggleControls() {
     guard !voiceOver else { return }
     quiet.toggle()
+  }
+
+  private func jump(to target: Int) {
+    guard (0..<guide.pageCount).contains(target), page != target else { return }
+    history.record(page)
+    page = target
+  }
+
+  private func isPDF(_ book: BookPublication) -> Bool {
+    if case .pdf = book { return true }
+    return false
+  }
+
+  private func isComic(_ book: BookPublication) -> Bool {
+    if case .comic = book { return true }
+    return false
+  }
+
+  private var pdfZoom: Binding<PDFZoom> {
+    Binding(get: { style.value.zoom }, set: { style.value.zoom = $0 })
   }
 
   private func bookmark() {
@@ -286,13 +383,11 @@ struct BookReader: View {
     }
   }
 
-  private func flushPage() {
-    let target = scrubPage ?? page
-    if scrubPage != nil {
-      page = target
-      scrubPage = nil
-    }
-    savePage(target)
+  private func checkCompletion(_ target: Int, in book: BookPublication) {
+    if case .comic = book { return }
+    let count = guide.pageCount
+    guard target == count - 1 else { return }
+    Task { [space, item] in await space.reachedBookPage(target, count: count, for: item) }
   }
 
   private func savePage(_ target: Int) {
@@ -342,7 +437,7 @@ struct BookReader: View {
       let book: BookPublication
       let updated: BookGuide
       do {
-        book = try await BookPublication.open(copy.url, access: ReaderAccess(item, access: space.access))
+        book = try await BookPublication.open(copy.url, access: ReaderAccess(copy.source, access: space.access))
         updated = try await book.guide(updating: previous ?? BookGuide())
       } catch is CancellationError {
         throw ClientError.forbidden
@@ -389,14 +484,22 @@ struct BookReader: View {
       }
       page = requested.flatMap { (0..<updated.pageCount).contains($0) ? $0 : nil } ?? saved
       if usesType(book) {
-        await window.show(page, in: book, count: updated.pageCount)
+        await window.show(page, in: book, count: updated.pageCount, simple: !isPDF(book) && style.value.flow.layout == .simple)
         try Task.checkCancellation()
       }
       scheduledPage = saved
       guide = updated
       bookmarksAvailable = previous != nil
+      #if DEBUG
+        if let initialColors { style.value.pageColors = initialColors }
+        if let initialZoom { style.value.zoom = initialZoom }
+        if initialSettings { panel = .appearance }
+      #endif
       state = .ready(copy, book)
-      if page != saved { savePage(page) }
+      if page != saved {
+        savePage(page)
+        checkCompletion(page, in: book)
+      }
       guard copy.temporary else { return }
       if case .pdf = book { await artwork.rememberFirstPage(copy.url, for: item) }
       if case .comic(let comic) = book { await artwork.rememberFirstPage(comic, for: item) }
@@ -501,11 +604,12 @@ private struct FinishBookButton: View {
     } label: {
       Label(done ? "Finished" : "Mark finished",
         systemImage: done ? "checkmark.circle.fill" : "checkmark.circle")
-        .font(AppType.control).frame(minHeight: AppSize.target).contentShape(.rect)
+        .font(AppType.control).frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
     }
     .accessibilityHint(done ? "Undo finished" : "Add to Finished")
     .accessibilityIdentifier("book-mark-finished")
     .accessibilityAddTraits(done ? .isSelected : [])
+    .accessibilityRemoveTraits(done ? [] : .isSelected)
     .disabled(space.savingBook)
   }
 }

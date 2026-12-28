@@ -93,6 +93,39 @@ import XCTest
     XCTAssertEqual(space.library.items.map(\.id), ["crossings", "coast"])
   }
 
+  func testOnlyReachingTheLastPageFinishesOnceWithoutRestampingOrUndoing() async throws {
+    let space = await opened()
+    await space.reachedBookPage(0, count: 1, for: coast)
+    await space.reachedBookPage(998, count: 1_000, for: coast)
+    await space.reachedBookPage(1_000, count: 1_000, for: coast)
+    await space.reachedBookPage(1, count: 2, for: sound)
+    XCTAssertTrue(space.bookLists.finished.isEmpty)
+    await space.reachedBookPage(999, count: 1_000, for: coast)
+    let date = try XCTUnwrap(space.finishedDate(for: coast))
+    await space.reachedBookPage(999, count: 1_000, for: coast)
+    await space.reachedBookPage(30, count: 1_000, for: coast)
+    XCTAssertEqual(space.finishedDate(for: coast), date)
+    let remote = await opened()
+    XCTAssertTrue(remote.isFinishedBook(coast))
+    await remote.toggleBook(coast, in: .finished)
+    let updated = await opened()
+    XCTAssertFalse(updated.isFinishedBook(coast))
+  }
+
+  func testLastPageOfflineQueuesCompletionAndAllowsUndoBeforeSync() async {
+    let access = await newAccess()
+    let local = await offline(access)
+    await local.reachedBookPage(1, count: 2, for: fieldwork)
+    await local.reachedBookPage(2, count: 3, for: coast)
+    XCTAssertTrue(local.isFinishedBook(fieldwork))
+    XCTAssertTrue(local.isFinishedBook(coast))
+    await local.toggleBook(coast, in: .finished)
+    let online = await opened(access: access)
+    XCTAssertEqual(online.bookLists.finished, [fieldwork.id])
+    let fresh = await opened()
+    XCTAssertEqual(fresh.bookLists.finished, [fieldwork.id])
+  }
+
   func testExplicitFinishAndUndoReachFreshClientsWithoutRestampingAudio() async throws {
     await catalog.played.finish("sound", on: earlier)
     await catalog.played.set("sound", false)

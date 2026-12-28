@@ -14,6 +14,16 @@ struct ReaderReference: Identifiable, Sendable {
 }
 
 struct ReadingBlock: Equatable, Sendable {
+  struct Emphasis: Equatable, Sendable {
+    struct Style: OptionSet, Sendable {
+      let rawValue: UInt8
+      static let bold = Style(rawValue: 1)
+      static let italic = Style(rawValue: 2)
+      static let code = Style(rawValue: 4)
+    }
+    var range: NSRange
+    let style: Style
+  }
   enum Kind: Equatable, Sendable {
     case paragraph, heading, listItem, subentry, code, caption, equation, image
   }
@@ -21,6 +31,7 @@ struct ReadingBlock: Equatable, Sendable {
   let kind: Kind
   var text: String
   var bounds: CGRect
+  var emphasis: [Emphasis] = []
 }
 
 struct ReaderPageContent: Sendable {

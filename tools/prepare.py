@@ -135,7 +135,7 @@ def books(folder):
             'by one corner. On the reverse, the damp grass had made another drawing all its own.'),
         'Text/gate.xhtml': chapter(
             'At the gate', '<a href="notes.xhtml#beetle">Field note 1</a>',
-            'When I walked back through the gate, a small black beetle '
+            'When I walked back through the gate, a <em>small</em> <strong>black beetle</strong> '
             'sat on my sleeve, looking for the way home.',
             illustration='<figure><img src="../Images/meadow.png" alt="Pale sun above a green meadow"/>'
                          '<figcaption>The lower meadow, seen from the gate.</figcaption></figure>'),

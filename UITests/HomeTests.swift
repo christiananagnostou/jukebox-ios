@@ -294,7 +294,10 @@ extension JukeboxUITests {
 
   @MainActor func testHomeAndPlaylistPullToRefresh() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
-    func pull(_ marker: XCUIElement, in list: XCUIElement, name: String, from origin: XCUIElement? = nil) throws {
+    func pull(
+      _ marker: XCUIElement, in list: XCUIElement, below header: XCUIElement,
+      name: String, from origin: XCUIElement? = nil
+    ) throws {
       typealias Sample = (revision: String, frame: CGRect)
       func settled(after previous: Sample? = nil) throws -> Sample {
         var revision = "unobserved"
@@ -328,8 +331,9 @@ extension JukeboxUITests {
       }
       XCTAssertTrue((origin ?? marker).appears(within: 8), "\(name) pull origin missing")
       let before = try settled()
-      let header = app.navigationBars.firstMatch.frame.maxY
-      XCTAssertGreaterThanOrEqual(before.frame.minY, header)
+      let headerFrame = try header.snapshot().frame
+      XCTAssertFalse(headerFrame.isEmpty, "\(name) header has no visible bounds")
+      XCTAssertGreaterThanOrEqual(before.frame.minY, headerFrame.maxY)
       capture(name + "-before", app: app)
       let anchor = try origin?.snapshot().frame ?? before.frame
       let window = app.frame
@@ -346,15 +350,18 @@ extension JukeboxUITests {
       XCTAssertEqual(after.frame.minY, before.frame.minY, accuracy: 2)
       capture(name + "-after", app: app)
     }
-    try pull(app.buttons["home-heading-recent"], in: app.scrollViews["home-scroll"], name: "home",
+    try pull(app.buttons["home-heading-recent"], in: app.scrollViews["home-scroll"],
+      below: app.buttons["Accounts"], name: "home",
       from: app.staticTexts["Albums you play on this iPhone appear here."])
     app.browseTabButtons["Library"].tap()
-    app.buttons["music-category-Playlists"].tap()
+    let category = app.buttons["music-category-Playlists"]
+    category.tap()
     let playlist = app.buttons["playlist-fixture-playlist-long"]
-    try pull(playlist, in: app.scrollViews["playlist-collection"], name: "playlists")
+    try pull(playlist, in: app.scrollViews["playlist-collection"], below: category, name: "playlists")
     playlist.tap()
     let songs = app.descendants(matching: .any)["playlist-detail-songs"].firstMatch
-    try pull(app.staticTexts["playlist-heading"], in: songs, name: "playlist-detail")
+    try pull(app.staticTexts["playlist-heading"], in: songs,
+      below: app.navigationBars.firstMatch, name: "playlist-detail")
   }
 
   @MainActor func testFavoriteAlbumAppearsFirstOnHomeAndCanBeRemovedThere() throws {

@@ -31,6 +31,11 @@ extension JukeboxUITests {
     XCTAssertTrue(current.appears(within: 6))
     XCTAssertEqual(current.label, title)
     capture("page-daily-playing", app: app)
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    tapControl(toggle)
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+    XCTAssertEqual(current.label, title)
     revealInBrowse(app.buttons["daily-tracks"], app: app, up: false)
     app.buttons["daily-tracks"].tap()
     app.swipeUp()

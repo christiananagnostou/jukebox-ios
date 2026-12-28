@@ -1933,16 +1933,9 @@ extension JellyfinClient: MusicPlaylistEditing {
       })
     else { throw ClientError.forbidden }
     let order = try await verifiedPlaylistOrder(source.id, candidate: candidate, read: read)
-    let id: String
-    do {
-      id = try await createPrivatePlaylist(name: name, ids: order, read: read)
-    } catch ClientError.forbidden { throw ClientError.forbidden } catch ClientError.unauthorized {
-      throw ClientError.unauthorized
-    } catch is CancellationError { throw CancellationError() } catch {
-      throw PlaylistEditError.copyUnconfirmed
-    }
+    let id = try await createPrivatePlaylist(name: name, ids: order, read: read)
     guard playlistTrackKey(id) != playlistTrackKey(source.id) else {
-      throw PlaylistEditError.copyUnconfirmed
+      throw PlaylistEditError.creationUnconfirmed
     }
 
     struct CopyDetails: Decodable {
@@ -1989,13 +1982,27 @@ extension JellyfinClient: MusicPlaylistEditing {
   private func createPrivatePlaylist(name: String, ids: [String], read: PlaylistRead) async throws
     -> String
   {
-    let data = try await readPlaylistValue(read) {
-      try await request(
-        "Playlists",
-        body: [
-          "Name": name, "UserId": connection.userID, "MediaType": "Audio", "IsPublic": false,
-          "Ids": ids,
-        ])
+    let data: Data
+    do {
+      data = try await readPlaylistValue(read) {
+        try await request(
+          "Playlists",
+          body: [
+            "Name": name, "UserId": connection.userID, "MediaType": "Audio", "IsPublic": false,
+            "Ids": ids,
+          ])
+      }
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch let error as ClientError where error == .forbidden || error == .unauthorized {
+      throw error
+    } catch PlaybackProblem.httpStatus(let code) where (400..<500).contains(code) {
+      throw PlaybackProblem.httpStatus(code)
+    } catch let error as URLError where [.notConnectedToInternet, .cannotConnectToHost,
+      .cannotFindHost, .dnsLookupFailed].contains(error.code) {
+      throw error
+    } catch {
+      throw PlaylistEditError.creationUnconfirmed
     }
     struct Created: Decodable {
       let id: String
@@ -2003,7 +2010,7 @@ extension JellyfinClient: MusicPlaylistEditing {
     }
     guard let id = try? JSONDecoder().decode(Created.self, from: data).id,
       JellyfinID.valid(id)
-    else { throw PlaylistEditError.uncertain }
+    else { throw PlaylistEditError.creationUnconfirmed }
     return id
   }
   private func confirmPlaylistAddition(

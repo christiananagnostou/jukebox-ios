@@ -21,6 +21,7 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
   let items: [Item]
   @Binding var selection: Item.ID?
   var canSwipe: (() -> Bool)? = nil
+  var prioritizeHorizontalSwipe = false
   @ViewBuilder let content: (Item) -> Content
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.layoutDirection) private var direction
@@ -53,7 +54,7 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
       guard edge == .trailing || edge == .leading else { return }
       settle(at: index + (edge == .trailing ? 1 : -1))
     }
-    .gesture(FeatureSwipe(canSwipe: canSwipe) { pan in
+    .gesture(FeatureSwipe(canSwipe: canSwipe, prioritize: prioritizeHorizontalSwipe) { pan in
       let delta = pan.translation(in: pan.view).x
       let target = index + (delta * sign < 0 ? 1 : -1)
       switch pan.state {
@@ -81,6 +82,7 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
 
 private struct FeatureSwipe: UIGestureRecognizerRepresentable {
   let canSwipe: (() -> Bool)?
+  let prioritize: Bool
   let action: (UIPanGestureRecognizer) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Axis { Axis() }
@@ -89,6 +91,7 @@ private struct FeatureSwipe: UIGestureRecognizerRepresentable {
     let pan = UIPanGestureRecognizer()
     pan.maximumNumberOfTouches = 1
     context.coordinator.canSwipe = canSwipe
+    context.coordinator.prioritize = prioritize
     pan.delegate = context.coordinator
     return pan
   }
@@ -103,6 +106,13 @@ private struct FeatureSwipe: UIGestureRecognizerRepresentable {
 
   final class Axis: NSObject, UIGestureRecognizerDelegate {
     var canSwipe: (() -> Bool)?
+    var prioritize = false
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+      shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+      guard prioritize, let parent = gesture.view, let scroll = other.view as? UIScrollView else { return false }
+      return other === scroll.panGestureRecognizer && scroll.isDescendant(of: parent)
+    }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
       canSwipe?() != false

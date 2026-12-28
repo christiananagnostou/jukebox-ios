@@ -408,7 +408,7 @@ extension JellyfinClient: MediaCatalogServing {
     case (.sortKeys, _): "SortName,DateCreated"
     case (.display, .photos): "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height"
     case (.display, .books):
-      "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated"
+      "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated,Etag"
         + (query.sort == .released && !query.ids.isEmpty ? ",SortName" : "")
     case (.display, _): "Overview,MediaSources,Genres"
     }

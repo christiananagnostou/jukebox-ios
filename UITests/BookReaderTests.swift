@@ -1,8 +1,442 @@
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func dismissPages(in app: XCUIApplication) {
+    let bar = app.navigationBars["Pages"]
+    XCTAssertTrue(bar.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["close-book-pages"].exists)
+    let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+    start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.65)))
+    XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+  }
+
+  @MainActor func testPagesDrawerCentersCurrentRow() {
+    continueAfterFailure = false
+    let app = launchFixture("--long-book-slider", "--appearance-light")
+    defer { app.terminate() }
+    tap(app.buttons["book-pages"])
+    let grid = app.scrollViews["book-page-grid"]
+    let current = app.buttons["book-page-126"]
+    func checkCenter() {
+      XCTAssertTrue(current.wait(for: \.isHittable, toEqual: true, timeout: 6))
+      XCTAssertTrue(current.isSelected)
+      XCTAssertEqual(current.frame.midY, grid.frame.midY, accuracy: 24)
+    }
+    checkCenter()
+    capture("pages-current-row", app: app)
+    grid.swipeUp()
+    tap(app.buttons["book-pages-Bookmarks"])
+    tap(app.buttons["book-pages-Pages"])
+    checkCenter()
+    dismissPages(in: app)
+    XCTAssertEqual(app.staticTexts["committed-page"].label, "Page 126")
+  }
+
+  @MainActor func testReaderAndEPUBBackAfterPageJump() {
+    continueAfterFailure = false
+    for fixture in ["--amber-reader", "--epub-reader"] {
+      let app = launchFixture(fixture, "--appearance-dark")
+      defer { app.terminate() }
+      let pdf = fixture == "--amber-reader"
+      if pdf { switchPDFMode("Reader", in: app) }
+      let position = app.staticTexts["book-position"]
+      let settings = app.buttons["book-appearance"]
+      let count = pdf ? 3 : 2
+      tap(app.buttons["book-pages"])
+      tap(app.buttons["book-page-2"])
+      XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of \(count)", timeout: 5))
+      tap(settings)
+      let back = app.buttons["Back to page 1"]
+      XCTAssertTrue(back.waitForExistence(timeout: 5))
+      let size = app.descendants(matching: .any)["reader-text-size"].firstMatch
+      XCTAssertTrue(size.waitForExistence(timeout: 5))
+      XCTAssertGreaterThan(back.frame.midY, size.frame.midY)
+      capture(pdf ? "reader-back" : "epub-back", app: app)
+      tap(back)
+      XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of \(count)", timeout: 5))
+      tap(app.buttons["Next page"])
+      tap(settings)
+      XCTAssertTrue(app.buttons["reader-style-done"].waitForExistence(timeout: 5))
+      XCTAssertFalse(back.exists)
+    }
+  }
+
+  @MainActor func testScrubAndBrowseAmberPages() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--amber-reader", "--appearance-dark")
+    defer { app.terminate() }
+    let slider = app.sliders["Page"]
+    XCTAssertTrue(slider.waitForExistence(timeout: 6))
+    tap(app.buttons["Next page"])
+    let bookmark = app.buttons["book-bookmark"]
+    tap(bookmark)
+    XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Remove bookmark", timeout: 4))
+    tap(app.buttons["Previous page"])
+    XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Bookmark page", timeout: 4))
+    let track = slider.frame
+    let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+    let end = start.withOffset(CGVector(dx: track.width * 0.46, dy: -35))
+    start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.2)
+    let position = app.staticTexts["book-position"]
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    XCTAssertLessThan(position.frame.maxY, slider.frame.minY + 1)
+    capture("amber-after-scrub", app: app)
+    tap(app.buttons["book-pages"])
+    let second = app.buttons["book-page-2"]
+    XCTAssertTrue(second.wait(for: \.isSelected, toEqual: true, timeout: 6))
+    XCTAssertTrue(hasValue("Bookmarked", in: second))
+    XCTAssertNotEqual(app.buttons["book-page-1"].value as? String, "Bookmarked")
+    let tile = second.frame
+    let screenshot = try XCTUnwrap(app.screenshot().image.cgImage)
+    let sample = try screenColor(screenshot, screen: app.frame, xOffset: tile.midX, y: tile.minY + tile.width * 0.3)
+    XCTAssertLessThan(sample[2], 12, "Amber thumbnails should have no blue: \(sample)")
+    capture("amber-grid", app: app)
+    dismissPages(in: app)
+    tap(app.buttons["book-appearance"])
+    tap(app.buttons["Back to page 1"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Remove bookmark", timeout: 4))
+    tap(bookmark)
+    XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Bookmark page", timeout: 4))
+    tap(app.buttons["book-pages"])
+    XCTAssertTrue(second.waitForExistence(timeout: 5))
+    XCTAssertNotEqual(second.value as? String, "Bookmarked")
+    XCTAssertFalse(app.buttons["book-pages-Bookmarks"].exists)
+  }
+
+  @MainActor func testFinePageScrubInLongBook() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--long-book-slider", "--appearance-light")
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      app.terminate()
+    }
+    let slider = app.sliders["Page"]
+    let page = app.staticTexts["committed-page"]
+    let back = app.buttons["Back"]
+    XCTAssertTrue(slider.waitForExistence(timeout: 6))
+    XCTAssertEqual(page.label, "Page 126")
+    for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+      XCUIDevice.shared.orientation = orientation
+      XCTAssertTrue(slider.wait(for: \.isHittable, toEqual: true, timeout: 4))
+      let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.5))
+      let end = start.withOffset(CGVector(dx: slider.frame.width * 0.55, dy: -35))
+      start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
+      let target = try XCTUnwrap(Int((slider.value as? String) ?? ""))
+      XCTAssertTrue((150...490).contains(target), "The lifted drag should travel less than half a book: \(target)")
+      XCTAssertEqual(page.label, "Page \(target)")
+      tap(back)
+      XCTAssertEqual(page.label, "Page 126")
+      XCTAssertFalse(back.isEnabled)
+    }
+    XCUIDevice.shared.orientation = .portrait
+    slider.adjust(toNormalizedSliderPosition: 1)
+    XCTAssertEqual(page.label, "Page 1,000")
+    tap(back)
+    XCTAssertEqual(page.label, "Page 126")
+  }
+
   @MainActor private func tap(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
     tapControl(button, timeout: 6, file: file, line: line)
+  }
+
+  @MainActor private func switchPDFMode(_ mode: String, in app: XCUIApplication) {
+    tap(app.buttons["book-appearance"])
+    let button = app.segmentedControls["book-mode"].buttons[mode]
+    tap(button)
+    XCTAssertTrue(button.isSelected)
+    tap(app.buttons["reader-style-done"])
+    XCTAssertTrue(app.buttons["reader-style-done"].waitForNonExistence(timeout: 5))
+    XCTAssertFalse(app.segmentedControls["book-mode"].exists)
+  }
+
+  @MainActor func testPDFTrimNightColorsAndPageJump() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+    let zoom = app.buttons["book-appearance"]
+    let position = app.staticTexts["book-position"]
+    XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+    XCTAssertEqual(zoom.label, "Reading settings")
+    app.sliders["Page"].adjust(toNormalizedSliderPosition: 0.5)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
+    let frame = app.frame
+    func edge(_ image: CGImage) throws -> Int {
+      try screenColor(image, screen: frame, xOffset: frame.width * 0.055, y: frame.height * 0.5)[0]
+    }
+    func paper(_ image: CGImage) throws -> [Int] {
+      try screenColor(image, screen: frame, xOffset: frame.width / 2, y: frame.height * 0.37)
+    }
+    capture("pdf-whole", app: app)
+    let whole = try XCTUnwrap(app.screenshot().image.cgImage)
+    XCTAssertGreaterThan(try edge(whole), 200)
+    tap(zoom)
+    capture("pdf-tools", app: app, screen: true)
+    XCTAssertFalse(app.buttons["Go to Page…"].exists)
+    XCTAssertFalse(app.buttons["Zoom In"].exists)
+    XCTAssertFalse(app.buttons["200% of page"].exists)
+    XCTAssertTrue(app.buttons["Back to page 1"].exists)
+    tap(app.buttons["Trim Margins"])
+    tap(app.buttons["reader-style-done"])
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom))
+    capture("pdf-trim", app: app)
+    let trimmed = try XCTUnwrap(app.screenshot().image.cgImage)
+    XCTAssertLessThan(try edge(trimmed), 170, "Trimming should expand the illustration toward the left edge")
+    XCTAssertGreaterThan(try paper(trimmed)[0], 200)
+    app.swipeLeft()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    app.swipeRight()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom))
+    tap(zoom)
+    chooseReaderPreset("Amber", in: app)
+    openReaderColorSettings(in: app)
+    XCTAssertTrue(hasValue("70%", in: app.sliders["pdf-warmth"]))
+    capture("pdf-amber", app: app)
+    let done = app.buttons["reader-style-done"]
+    tap(done)
+    tap(zoom)
+    chooseReaderPreset("Sage", in: app)
+    openReaderColorSettings(in: app)
+    XCTAssertTrue(hasValue("6%", in: app.sliders["pdf-warmth"]))
+    app.sliders["pdf-warmth"].adjust(toNormalizedSliderPosition: 0.5)
+    revealReaderSetting(app.sliders["pdf-contrast"], in: app)
+    app.sliders["pdf-contrast"].adjust(toNormalizedSliderPosition: 0.8)
+    capture("pdf-sage-adjusted", app: app)
+    tap(done)
+    tap(zoom)
+    chooseReaderPreset("Night", in: app)
+    openReaderColorSettings(in: app)
+    XCTAssertTrue(hasValue("56%", in: app.sliders["pdf-warmth"]))
+    revealReaderSetting(app.sliders["pdf-contrast"], in: app)
+    XCTAssertTrue(hasValue("8%", in: app.sliders["pdf-contrast"]))
+    XCTAssertTrue(done.isEnabled)
+    capture("pdf-color-panel", app: app)
+    tap(done)
+    XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+    capture("pdf-night", app: app)
+    let night = try XCTUnwrap(app.screenshot().image.cgImage)
+    tap(zoom)
+    tap(app.buttons["Back to page 1"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 4))
+    tap(app.navigationBars.buttons["Back"].firstMatch)
+    tap(app.buttons["book-read"])
+    XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom))
+    capture("pdf-night-reopen", app: app)
+    let reopened = try XCTUnwrap(app.screenshot().image.cgImage)
+    tap(zoom)
+    chooseReaderPreset("Original", in: app)
+    tap(done)
+    XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+    XCTAssertGreaterThan(try paper(XCTUnwrap(app.screenshot().image.cgImage))[0], 200)
+    for image in [night, reopened] {
+      let dark = try paper(image)
+      XCTAssertLessThan(dark.max() ?? 255, 90, "The PDF itself should be dark")
+    }
+  }
+
+  @MainActor func testPDFTrimScrollAndPinch() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      app.terminate()
+    }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+    let zoom = app.buttons["book-appearance"]
+    let position = app.staticTexts["book-position"]
+    tap(app.buttons["Next page"])
+    tap(zoom)
+    tap(app.buttons["Trim Margins"])
+    tap(app.buttons["reader-style-done"])
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom))
+    XCUIDevice.shared.orientation = .landscapeLeft
+    XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    capture("pdf-trim-top", app: app, screen: true)
+    func sample() throws -> [Int] {
+      let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+      let frame = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+      return try (3...7).flatMap { x in
+        try screenColor(image, screen: frame, xOffset: frame.width * CGFloat(x) / 10, y: frame.midY)
+      }
+    }
+    let top = try sample()
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
+    start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.2)
+    XCTAssertEqual(position.label, "2 of 3")
+    capture("pdf-trim-scroll", app: app, screen: true)
+    let scrolled = try sample()
+    let changed = zip(top, scrolled).filter { abs($0 - $1) > 40 }
+    XCTAssertFalse(changed.isEmpty, "Expected a scroll from title to artwork: \(top) → \(scrolled)")
+    XCTAssertTrue(hasValue("Trim Margins", in: zoom), "\(String(describing: zoom.value))")
+    let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5))
+    let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.5))
+    right.press(forDuration: 0.08, thenDragTo: left, withVelocity: .fast, thenHoldForDuration: 0)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    XCUIDevice.shared.orientation = .portrait
+    tap(app.buttons["Previous page"])
+    app.pinch(withScale: 1.8, velocity: 1.2)
+    app.swipeLeft()
+    let value = try XCTUnwrap(zoom.value as? String)
+    XCTAssertTrue(value.hasSuffix("% of trimmed width"), value)
+    app.swipeLeft()
+    app.swipeRight()
+    app.swipeRight()
+    XCTAssertEqual(position.label, "2 of 3")
+    tap(zoom)
+    tap(app.buttons["Fit Page"])
+    tap(app.buttons["reader-style-done"])
+    XCTAssertTrue(hasValue("Fit Page", in: zoom))
+    app.swipeRight()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+  }
+
+  @MainActor func testPDFBackFollowsLocalLinkAndBrowser() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+    tap(app.buttons["book-pages"])
+    tap(app.buttons["book-page-2"])
+    let position = app.staticTexts["book-position"]
+    let zoom = app.buttons["book-appearance"]
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.5)).tap()
+    if !zoom.waitForExistence(timeout: 2) {
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+    }
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    for number in [2, 1] {
+      tap(zoom)
+      tap(app.buttons["Back to page \(number)"])
+      XCTAssertTrue(position.wait(for: \.label, toEqual: "\(number) of 3", timeout: 5))
+    }
+    tap(zoom)
+    tap(app.buttons["Trim Margins"])
+    tap(app.buttons["reader-style-done"])
+    app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    tap(zoom)
+    tap(app.buttons["Back to page 1"])
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.79, dy: 0.54)).tap()
+    if !zoom.waitForExistence(timeout: 2) {
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+    }
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    tap(zoom)
+    tap(app.buttons["Back to page 2"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+  }
+
+  @MainActor func testOriginalPDFZoomPersistsAcrossOpen() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      app.terminate()
+    }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    let read = app.buttons["book-read"]
+    tap(read)
+    let zoom = app.buttons["book-appearance"]
+    let position = app.staticTexts["book-position"]
+    XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+    XCTAssertEqual(zoom.value as? String, "Fit Page")
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
+    XCUIDevice.shared.orientation = .landscapeLeft
+    XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    capture("pdf-fit-page", app: app, screen: true)
+    tap(zoom)
+    XCTAssertTrue(app.buttons["Fit Width"].waitForExistence(timeout: 4))
+    capture("pdf-zoom-choices", app: app, screen: true)
+    tap(app.buttons["Fit Width"])
+    tap(app.buttons["reader-style-done"])
+    XCTAssertTrue(hasValue("Fit Width", in: zoom))
+    capture("pdf-fit-width", app: app, screen: true)
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
+    XCTAssertTrue(hasValue("Fit Width", in: zoom))
+    capture("pdf-width-next", app: app, screen: true)
+    XCUIDevice.shared.orientation = .portrait
+    tap(zoom)
+    tap(app.buttons["Fit Page"])
+    tap(app.buttons["reader-style-done"])
+    app.pinch(withScale: 2.1, velocity: 1.2)
+    let pinched = try XCTUnwrap(zoom.value as? String)
+    XCTAssertTrue(pinched.hasSuffix("% of page"), pinched)
+    tap(app.buttons["Previous page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
+    XCTAssertTrue(hasValue(pinched, in: zoom))
+    capture("pdf-enlarged", app: app)
+    let enlarged = try XCTUnwrap(app.screenshot().image.cgImage)
+    switchPDFMode("Reader", in: app)
+    XCTAssertTrue(app.descendants(matching: .any)["reader-content"].firstMatch.waitForExistence(timeout: 5))
+    switchPDFMode("Original", in: app)
+    XCTAssertTrue(zoom.waitForExistence(timeout: 5))
+    XCTAssertEqual(zoom.value as? String, pinched)
+    tap(app.navigationBars.buttons["Back"].firstMatch)
+    tap(read)
+    XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+    XCTAssertEqual(zoom.value as? String, pinched)
+    capture("pdf-restored", app: app)
+    let restored = try XCTUnwrap(app.screenshot().image.cgImage)
+    tap(zoom)
+    tap(app.buttons["Fit Page"])
+    tap(app.buttons["reader-style-done"])
+    XCTAssertEqual(zoom.value as? String, "Fit Page")
+    capture("pdf-reset", app: app)
+    let reset = try XCTUnwrap(app.screenshot().image.cgImage)
+    let frame = app.frame
+    func samples(_ image: CGImage) throws -> [Int] {
+      try (3...7).flatMap { y in
+        try (1...9).flatMap { x in
+          try screenColor(image, screen: frame, xOffset: CGFloat(x) * frame.width / 10,
+            y: CGFloat(y) * frame.height / 10)
+        }
+      }
+    }
+    let whole = try samples(reset)
+    for image in [enlarged, restored] {
+      let changed = zip(whole, try samples(image)).filter { abs($0 - $1) > 40 }
+      XCTAssertGreaterThan(changed.count, 12, "The illustration should visibly enlarge after a turn or reopen")
+    }
+    app.pinch(withScale: 1.6, velocity: 1.2)
+    app.swipeLeft()
+    app.swipeLeft()
+    XCTAssertEqual(position.label, "2 of 3")
+    app.swipeRight()
+    app.swipeRight()
+    XCTAssertEqual(position.label, "2 of 3")
+    XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    capture("pdf-pinch", app: app)
+    let custom = try XCTUnwrap(zoom.value as? String)
+    XCTAssertTrue(custom.hasSuffix("% of page"), custom)
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
+    XCTAssertTrue(hasValue(custom, in: zoom))
+    capture("pdf-pinch-next", app: app)
   }
 
   @MainActor func testSearchScannedPageOnDevice() throws {
@@ -56,7 +490,7 @@ extension JukeboxUITests {
     let position = app.staticTexts["book-position"]
     let read = app.buttons["book-read"]
     let appearance = app.buttons["book-appearance"]
-    let dark = app.buttons["reader-theme-Dark"]
+    let dark = app.buttons["reader-theme-Black"]
     let mark = app.buttons["book-bookmark"]
     let finished = app.buttons["book-mark-finished"]
     let back = app.navigationBars.buttons["Back"].firstMatch
@@ -68,7 +502,10 @@ extension JukeboxUITests {
     tap(book)
     tap(read)
     XCTAssertTrue(position.waitForExistence(timeout: 8))
-    XCTAssertFalse(appearance.exists)
+    XCTAssertTrue(appearance.exists)
+    tap(appearance)
+    chooseReaderPreset("Original", in: app)
+    tap(app.buttons["reader-style-done"])
     let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     let barCenters = [back.frame.midY, position.frame.midY]
     capture("original-controls", app: app)
@@ -88,15 +525,12 @@ extension JukeboxUITests {
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
     capture("book-original-folio", app: app)
-    let modes = app.segmentedControls["book-mode"].buttons
-    let reader = modes.element(boundBy: 1)
-    tap(reader)
+    switchPDFMode("Reader", in: app)
     XCTAssertTrue(appearance.waitForExistence(timeout: 6))
     let content = app.descendants(matching: .any).matching(identifier: "reader-content").firstMatch
     XCTAssertTrue(content.waitForExistence(timeout: 5))
     app.swipeRight()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
-    XCTAssertTrue(reader.isSelected)
     let printed = app.staticTexts["book-printed-label"]
     XCTAssertTrue(printed.waitForExistence(timeout: 3))
     capture("reader-printed", app: app)
@@ -108,15 +542,17 @@ extension JukeboxUITests {
     capture("reader-recognized", app: app)
     recognize.tap()
     XCTAssertTrue(printed.waitForExistence(timeout: 4))
-    tap(modes.element(boundBy: 0))
-    XCTAssertTrue(appearance.waitForNonExistence(timeout: 4))
-    tap(reader)
+    switchPDFMode("Original", in: app)
+    XCTAssertTrue(printed.waitForNonExistence(timeout: 4))
+    switchPDFMode("Reader", in: app)
     XCTAssertTrue(appearance.waitForExistence(timeout: 4))
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
-    XCTAssertTrue(reader.isSelected)
     XCTAssertTrue(content.waitForExistence(timeout: 5))
     XCTAssertFalse(printed.exists)
+    tap(appearance)
+    chooseReaderPreset("Paper", in: app)
+    tap(app.buttons["reader-style-done"])
     capture("book-reader-paper", app: app)
     checkReaderChrome(app, content: content, position: position, captureName: "reader-paper-quiet")
     let top = content.coordinate(withNormalizedOffset: .zero)
@@ -136,9 +572,11 @@ extension JukeboxUITests {
     XCTAssertTrue(copy.waitForNonExistence(timeout: 4))
     XCTAssertTrue(position.exists, "Dismissing a selection must leave the page controls visible")
     capture("reader-selection-cleared", app: app)
+    XCTAssertEqual(appearance.label, "Reading settings")
     tap(appearance)
-    tap(dark)
-    XCTAssertTrue(dark.isSelected)
+    chooseReaderPreset("Amber", in: app)
+    capture("book-reader-amber", app: app)
+    chooseReaderPreset("Black", in: app)
     capture("book-reader-appearance", app: app)
     tap(app.buttons["reader-style-done"])
     tap(mark)
@@ -148,7 +586,6 @@ extension JukeboxUITests {
     app.swipeLeft()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
     XCTAssertFalse(mark.isSelected)
-    tap(finished)
     XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 4))
     tap(app.buttons["book-pages"])
     tap(app.buttons["book-pages-Bookmarks"])

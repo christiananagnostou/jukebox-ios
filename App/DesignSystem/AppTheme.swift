@@ -34,8 +34,6 @@ enum AppColor {
   static let warning = Color.orange
   static let document = adaptive(0xFAFAFA, 0x121212)
   static let raised = Color(ThemeRole.raised)
-  static let paper = Color(red: 0.972, green: 0.948, blue: 0.877)
-  static let onPaper = Color(red: 0.2, green: 0.175, blue: 0.137)
   static let scrim = Color.black
   static let tint = Color(ThemeRole.accent)
   static let switchOn = Color(ThemeRole.switchOn)

@@ -564,6 +564,11 @@ extension MediaSpace {
     readingFailed = false
   }
 
+  func reachedBookPage(_ page: Int, count: Int, for item: LibraryMedia) async {
+    guard count > 1, page == count - 1, item.kind == .book, !isFinishedBook(item) else { return }
+    await toggleBook(item, in: .finished)
+  }
+
   func toggleBook(_ item: LibraryMedia, in list: ReadingList, removingOnly: Bool = false) async {
     guard !savingBook, section == .books, item.isBook, let library = selected,
       item.libraryID == library.id, !removingOnly || bookLists.contains(item.id, in: list) else { return }

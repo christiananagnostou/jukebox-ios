@@ -108,6 +108,8 @@ import XCTest
     let file = try XCTUnwrap(path)
     var updated = book
     updated.revision = "second-edition"
+    XCTAssertEqual(downloads.savedItem(for: updated)?.revision, downloads.saved[0].item.revision)
+    XCTAssertNotEqual(downloads.savedItem(for: updated)?.revision, updated.revision)
     let stale = try await storage.downloadedBookFile(updated, access: original, matchingRevision: true)
     XCTAssertNil(stale)
     let source = try XCTUnwrap(

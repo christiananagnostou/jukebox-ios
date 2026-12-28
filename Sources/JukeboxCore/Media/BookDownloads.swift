@@ -82,8 +82,12 @@ import Observation
   }
 
   func contains(_ item: LibraryMedia) -> Bool {
+    savedItem(for: item) != nil
+  }
+
+  func savedItem(for item: LibraryMedia) -> LibraryMedia? {
     let id = DownloadedBook.ID(item)
-    return saved.contains { $0.id == id && $0.item.kind == item.kind }
+    return saved.first { $0.id == id && $0.item.kind == item.kind }?.item
   }
 
   func file(for item: LibraryMedia) async throws -> URL? {

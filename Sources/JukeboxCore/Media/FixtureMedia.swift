@@ -203,6 +203,14 @@ extension FixtureCatalog: MediaCatalogServing {
     {
       pdf.removePage(at: 0)
       pdf.insert(cover, at: 0)
+      if let second = pdf.page(at: 1), let last = pdf.page(at: 2) {
+        let link = PDFAnnotation(bounds: CGRect(x: 275, y: 250, width: 95, height: 100),
+          forType: .link, withProperties: nil)
+        link.action = PDFActionGoTo(destination: PDFDestination(page: last, at: CGPoint(x: 0, y: 600)))
+        link.border = PDFBorder()
+        link.border?.lineWidth = 0
+        second.addAnnotation(link)
+      }
       guard pdf.write(to: copy) else { throw ClientError.unavailable }
     } else {
       try FileManager.default.copyItem(at: book, to: copy)

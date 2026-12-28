@@ -838,8 +838,12 @@ extension JukeboxUITests {
   }
 
   @MainActor func testPDFReaderFollowsPageNavigation() throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: false)
-    loadPausedFixtureAlbum(app)
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--paused-album")
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(waitForButton(toggle, in: app, timeout: 10))
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+    XCTAssertTrue(app.staticTexts["mini-title"].wait(for: \.label, toEqual: "First light", timeout: 5))
     openCollection("Books", app: app)
     let book = app.buttons["media-item-coast"]
     XCTAssertTrue(book.waitForExistence(timeout: 4))
@@ -863,6 +867,16 @@ extension JukeboxUITests {
     let page = app.sliders["Page"]
     XCTAssertTrue(page.waitForExistence(timeout: 5), "Page scrubber missing from the PDF")
     XCTAssertTrue(page.isHittable)
+    let last = page.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+    let middle = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    last.press(forDuration: 0.7, thenDragTo: middle)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 4))
+    app.buttons["book-info"].tap()
+    let finish = app.buttons["book-mark-finished"]
+    XCTAssertTrue(finish.waitForExistence(timeout: 5))
+    XCTAssertFalse(finish.isSelected, "Previewing the last page must not finish a book")
+    app.buttons["close-book-information"].tap()
+    XCTAssertTrue(page.wait(for: \.isHittable, toEqual: true, timeout: 5))
     page.adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
     XCTAssertFalse(app.buttons["mini-toggle"].exists)
@@ -874,6 +888,10 @@ extension JukeboxUITests {
     capture("book-information", app: app)
     close.tap()
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 4))
+    let finished = app.buttons["book-mark-finished"]
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    finished.tap()
+    XCTAssertTrue(finished.wait(for: \.isSelected, toEqual: false, timeout: 5))
     app.buttons["book-pages"].tap()
     let second = app.buttons["book-page-2"]
     XCTAssertTrue(second.waitForExistence(timeout: 4))
@@ -894,6 +912,8 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(book.waitForExistence(timeout: 6), "Back did not return to Books")
     XCTAssertTrue(app.buttons["mini-toggle"].waitForExistence(timeout: 4))
+    XCTAssertEqual(toggle.label, "Play")
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
     let shelf = app.buttons["media-all-local"]
     XCTAssertTrue(shelf.waitForExistence(timeout: 6))
     XCTAssertEqual(shelf.label, "See all continue reading")
@@ -960,9 +980,9 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(read.waitForExistence(timeout: 5))
     app.navigationBars.buttons["Back"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["media-all-local"].waitForExistence(timeout: 6))
-    XCTAssertEqual(book.value as? String, "A. Rowan, Page 3 of 3 - 100%")
-    capture("book-continue-large", app: app)
+    XCTAssertTrue(app.buttons["media-all-finished"].waitForExistence(timeout: 6))
+    XCTAssertFalse(app.buttons["media-all-local"].exists)
+    capture("book-finished-large", app: app)
   }
 
   @MainActor func testAudiobookPauseSkipAndResume() throws {

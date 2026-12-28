@@ -2,10 +2,29 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func assertLibraryToolbar(
+    in app: XCUIApplication, actions: [String], trailing: String, above category: XCUIElement,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let frames = (["Accounts"] + actions + [trailing]).map { id in
+      let control = app.buttons[id]
+      XCTAssertTrue(control.isHittable, file: file, line: line)
+      return control.frame
+    }
+    let toolbar = frames.reduce(CGRect.null) { $0.union($1) }
+    let group = frames.dropFirst().dropLast().reduce(CGRect.null) { $0.union($1) }
+    for (left, right) in zip(frames, frames.dropFirst()) {
+      XCTAssertEqual(right.midY, frames[0].midY, accuracy: 2, file: file, line: line)
+      XCTAssertLessThanOrEqual(left.maxX, right.minX + 1, file: file, line: line)
+    }
+    XCTAssertEqual(group.midX, toolbar.midX, accuracy: 3, file: file, line: line)
+    XCTAssertGreaterThanOrEqual(category.frame.minY, toolbar.maxY - 1, file: file, line: line)
+  }
+
   @MainActor func testLibraryLoadingReservesSongRowsAndLargeArtistGrid() throws {
     let app = makeApp()
     defer { app.terminate() }
-    let library = app.tabBars.buttons["Library"]
+    let library = app.browseTabButtons["Library"]
     let loading = app.descendants(matching: .any).matching(identifier: "music-loading").firstMatch
     for large in [false, true] {
       app.launchArguments = heldLibraryArguments + (large ? ["--large-text", "--appearance-dark"] : [])
@@ -55,7 +74,7 @@ extension JukeboxUITests {
     openDownloadFixtureAlbum(in: app)
     tap("song-actions-fixture-track-0")
     tap("Download for offline")
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     tap("music-downloads")
     let row = app.buttons["download-group-fixture-track-0"]
     let player = app.buttons["Open now playing"]
@@ -125,43 +144,63 @@ extension JukeboxUITests {
   @MainActor func testLibraryHubHeaderMenusAndIndependentScopes() throws {
     let app = launchPlaybackFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
-    let tabs = app.tabBars.firstMatch
-    XCTAssertEqual(tabs.buttons.count, 3)
-    XCTAssertLessThan(tabs.buttons["Home"].frame.midX, tabs.buttons["Search"].frame.midX)
-    XCTAssertLessThan(tabs.buttons["Search"].frame.midX, tabs.buttons["Library"].frame.midX)
+    let tabs = app.browseTabButtons
+    XCTAssertEqual(tabs.count, 3)
+    XCTAssertFalse(tabs["Collections"].exists)
+    XCTAssertLessThan(tabs["Home"].frame.midX, tabs["Search"].frame.midX)
+    XCTAssertLessThan(tabs["Search"].frame.midX, tabs["Library"].frame.midX)
     let media = app.buttons["media-picker"]
     let account = app.buttons["Accounts"]
     for control in [media, account] {
       XCTAssertTrue(control.isHittable)
       XCTAssertGreaterThanOrEqual(control.frame.height + 1e-9, 44)
     }
-    capture("library-hub-visible-title", app: app)
+    capture("library-hub-split-bar", app: app)
     XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
     XCTAssertEqual(app.buttons.matching(identifier: "music-library-picker").count, 0)
-    assertMusicToolbar(app, media: media, account: account)
+    XCTAssertFalse(app.navigationBars.buttons["media-picker"].exists)
+    XCTAssertEqual(media.frame.midY, tabs["Library"].frame.midY, accuracy: 2)
+    XCTAssertGreaterThan(media.frame.minX, tabs["Library"].frame.maxX)
+    XCTAssertLessThanOrEqual(account.frame.minX - app.frame.minX, 24)
     XCTAssertFalse(app.buttons["Music library"].exists)
-    media.tap()
-    let selectedMusic = app.buttons["Music"]
-    XCTAssertTrue(selectedMusic.appears(within: 3))
-    XCTAssertTrue(selectedMusic.isSelected)
-    XCTAssertFalse(app.buttons["Done"].exists, "Menus have no Done footer")
-    for title in ["Movies", "Photos", "Books", "Games"] {
-      XCTAssertTrue(app.buttons[title].isEnabled)
+    media.mediaButtonCenter.tap()
+    let movies = app.buttons["collection-movies"]
+    XCTAssertTrue(movies.appears(within: 3))
+    XCTAssertTrue(media.isSelected)
+    let music = app.buttons["collection-music"]
+    XCTAssertTrue(music.isSelected)
+    let musicFrame = music.frame
+    for title in ["movies", "photos", "books"] {
+      XCTAssertTrue(app.buttons["collection-" + title].isHittable)
     }
-    selectedMusic.tap()
-    XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
-    openMusicLibraries(app)
-    XCTAssertTrue(app.buttons["Music"].appears(within: 3))
-    XCTAssertTrue(app.buttons["Music"].isSelected)
-    XCTAssertFalse(app.buttons["Done"].exists)
+    let current = app.buttons["Music"]
+    let live = app.buttons["Live recordings"]
+    func checkLibraries() {
+      XCTAssertTrue(live.wait(for: \.isHittable, toEqual: true, timeout: 3))
+      XCTAssertTrue(current.isSelected)
+      XCTAssertFalse(live.isSelected)
+      XCTAssertTrue(movies.waitForNonExistence(timeout: 3))
+      XCTAssertFalse(app.buttons["Done"].exists)
+    }
+    music.tap()
+    checkLibraries()
+    capture("music-library-menu", app: app)
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.82)).tap()
-    XCTAssertTrue(app.buttons["Music"].waitForNonExistence(timeout: 3))
+    XCTAssertTrue(live.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(media.wait(for: \.isSelected, toEqual: false, timeout: 3))
+    let start = media.mediaButtonCenter
+    let target = start.withOffset(CGVector(
+      dx: musicFrame.midX - media.frame.midX, dy: musicFrame.midY - media.frame.midY))
+    start.press(forDuration: 0.4, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.12)
+    checkLibraries()
+    current.tap()
+    XCTAssertTrue(live.waitForNonExistence(timeout: 3))
     XCTAssertFalse(app.buttons["Play album"].exists, "Outside dismissal does not activate a card")
     account.tap()
     XCTAssertTrue(app.buttons["Connection details"].appears(within: 3))
     closeSettings(in: app)
     XCTAssertTrue(app.buttons["Connection details"].waitForNonExistence(timeout: 3))
-    tabs.buttons["Library"].tap()
+    tabs["Library"].tap()
     XCTAssertTrue(app.buttons["music-category-Albums"].isSelected)
     XCTAssertEqual(app.buttons.matching(identifier: "music-sort-filter").count, 1)
     XCTAssertEqual(app.buttons.matching(identifier: "music-layout").count, 1)
@@ -171,12 +210,12 @@ extension JukeboxUITests {
     field.typeText("Mira Sol")
     XCTAssertFalse(app.buttons["search-done"].exists)
     let searchLibraryBeforeMenu = try XCTUnwrap(media.value as? String)
-    media.tap()
-    XCTAssertTrue(selectedMusic.appears(within: 3))
-    XCTAssertTrue(selectedMusic.isSelected)
+    media.mediaButtonCenter.tap()
+    XCTAssertTrue(movies.appears(within: 3))
+    XCTAssertTrue(media.isSelected)
     XCTAssertFalse(app.buttons["Done"].exists)
-    selectedMusic.tap()
-    XCTAssertTrue(selectedMusic.waitForNonExistence(timeout: 3))
+    media.mediaButtonCenter.tap()
+    XCTAssertTrue(movies.waitForNonExistence(timeout: 3))
     XCTAssertTrue(field.appears(within: 3))
     XCTAssertTrue(field.isHittable)
     XCTAssertEqual(field.value as? String, "Mira Sol")
@@ -184,11 +223,11 @@ extension JukeboxUITests {
     selectMusicLibrary("Music", in: app)
     XCTAssertEqual(field.value as? String, "Mira Sol")
     dismissSearchKeyboard(app)
-    XCTAssertTrue(tabs.buttons["Library"].isHittable)
-    tabs.buttons["Library"].tap()
-    XCTAssertTrue(tabs.buttons["Library"].isSelected)
+    XCTAssertTrue(tabs["Library"].isHittable)
+    tabs["Library"].tap()
+    XCTAssertTrue(tabs["Library"].isSelected)
     XCTAssertEqual(media.value as? String, "Live recordings")
-    tabs.buttons["Search"].tap()
+    tabs["Search"].tap()
     XCTAssertEqual(media.value as? String, "Music")
     XCTAssertEqual(field.value as? String, "Mira Sol")
     assertSearchKeyboardDismissed(app)
@@ -225,7 +264,7 @@ extension JukeboxUITests {
     XCTAssertTrue(library.value as? String == "Live recordings")
     XCTAssertFalse(app.navigationBars.staticTexts["Search music"].exists)
     dismissSearchKeyboard(app)
-    app.tabBars.buttons["Home"].tap()
+    app.browseTabButtons["Home"].tap()
     selectMusicLibrary("Music", in: app)
     selectMusicLibrary("Live recordings", in: app)
     selectMusicLibrary("Music", in: app)
@@ -233,14 +272,15 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, currentTitle)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     XCTAssertEqual(app.buttons["media-picker"].value as? String, "Music")
     let albums = app.buttons["music-category-Albums"]
     let songs = app.buttons["music-category-Songs"]
     XCTAssertTrue(albums.isSelected)
     XCTAssertGreaterThanOrEqual(songs.frame.height, 44)
     let before = songs.frame
-    let fullyVisible = before.maxX < app.buttons["music-favorites"].frame.minX
+    let strip = app.descendants(matching: .any).matching(identifier: "music-category-tabs").firstMatch
+    let fullyVisible = strip.frame.intersection(app.frame).contains(before)
     songs.tap()
     XCTAssertTrue(songs.isSelected)
     if fullyVisible { XCTAssertEqual(songs.frame.midX, before.midX, accuracy: 1) }
@@ -256,10 +296,12 @@ extension JukeboxUITests {
     app.launch()
     XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
     XCTAssertFalse(app.buttons["music-library-picker"].exists)
-    library.tap()
-    XCTAssertTrue(app.buttons["Movies"].appears(within: 3))
+    library.mediaButtonCenter.tap()
+    XCTAssertTrue(app.buttons["collection-movies"].appears(within: 3))
     XCTAssertFalse(app.buttons["Music library"].exists)
-    app.buttons["Music"].tap()
+    app.buttons["collection-music"].tap()
+    XCTAssertTrue(library.wait(for: \.isSelected, toEqual: false, timeout: 3))
+    XCTAssertFalse(app.buttons["Live recordings"].exists)
     capture("home-single-root", app: app)
     app.terminate()
     app.launchArguments = [
@@ -270,7 +312,7 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(heading.frame.height, defaultHeadingHeight)
     XCTAssertLessThanOrEqual(heading.frame.maxY, app.scrollViews["home-rail-discover"].frame.minY)
     capture("home-accessibility-growth", app: app)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     let largeSongs = app.buttons["music-category-Songs"]
     selectLibraryTab(largeSongs, in: app, strip: "music-category-tabs")
     XCTAssertGreaterThanOrEqual(largeSongs.frame.height, 44)
@@ -286,27 +328,42 @@ extension JukeboxUITests {
     XCTAssertTrue(allResults.isSelected)
   }
 
+  @MainActor func assertFilterDrawer(_ app: XCUIApplication, closeID: String, first: String) {
+    let done = app.buttons[closeID]
+    let row = app.buttons[first]
+    XCTAssertTrue(done.appears(within: 5))
+    XCTAssertTrue(row.appears(within: 5))
+    XCTAssertEqual(done.label, "Done")
+    XCTAssertEqual(row.label, "Release year")
+    XCTAssertEqual(row.value as? String, "All years")
+    XCTAssertLessThan(done.frame.midY, app.frame.minY + app.frame.height / 3)
+    XCTAssertGreaterThanOrEqual(row.frame.minY, done.frame.maxY - 1)
+    XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+  }
+
   @MainActor func testMusicBrowseLayoutsSortFilterAndRetention() async throws {
     continueAfterFailure = false
     let app = launchFixture()
     loadPausedFixtureAlbum(app)
     let mini = app.buttons["mini-toggle"]
     let playing = app.staticTexts["mini-title"].label
-    let music = app.tabBars.buttons["Library"]
+    let music = app.browseTabButtons["Library"]
     music.tap()
     chooseBrowseLayout(app, "Grid")
     XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
-    let layout = app.buttons["music-layout"]
     let filters = app.buttons["music-sort-filter"]
     let category = app.buttons["music-category-Albums"]
-    XCTAssertEqual(layout.frame.midY, filters.frame.midY, accuracy: 2)
-    XCTAssertEqual(filters.frame.midY, category.frame.midY, accuracy: 2)
+    let tools = ["music-favorites", "music-sort-filter", "music-layout"]
+    assertLibraryToolbar(in: app, actions: tools, trailing: "music-downloads", above: category)
+    let categoryStrip = app.descendants(matching: .any).matching(identifier: "music-category-tabs")
+      .firstMatch
     XCTAssertGreaterThanOrEqual(filters.frame.height, 44)
     let collection = app.collectionViews["music-collection"]
+    XCTAssertGreaterThanOrEqual(categoryStrip.frame.width, collection.frame.width - 48)
     XCTAssertLessThan(collection.frame.minY, category.frame.minY)
     XCTAssertGreaterThan(collection.frame.maxY, music.frame.minY)
     XCTAssertGreaterThanOrEqual(
-      app.buttons["Open The quiet hours"].frame.minY, filters.frame.maxY - 1)
+      app.buttons["Open The quiet hours"].frame.minY, category.frame.maxY - 1)
     capture("music-browse-album-grid", app: app, screen: true)
     chooseBrowseLayout(app, "List")
     XCTAssertGreaterThanOrEqual(app.buttons["Open The quiet hours"].frame.height, 44)
@@ -317,6 +374,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["browse-sort-album"].exists)
     XCTAssertFalse(app.buttons["browse-years-all"].exists)
     XCTAssertFalse(app.buttons["browse-favorites-only"].exists)
+    assertFilterDrawer(app, closeID: "close-browse-sheet", first: "browse-release-years")
     capture("music-browse-sort-filter-sheet", app: app, screen: true)
     app.buttons["browse-sort-year"].tap()
     let summary = app.buttons["music-sort-summary"]
@@ -332,7 +390,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     XCTAssertTrue((app.buttons["music-sort-filter"].value as? String ?? "").contains("Favorites"))
-    app.tabBars.buttons["Home"].tap()
+    app.browseTabButtons["Home"].tap()
     music.tap()
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     XCTAssertFalse(app.buttons["Open The quiet hours"].exists)
@@ -373,7 +431,12 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(app.buttons["music-category-Artists"].isSelected)
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
-    app.buttons["music-category-Songs"].tap()
+    let songs = app.buttons["music-category-Songs"]
+    tapControl(songs)
+    XCTAssertTrue(songs.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tapControl(filters)
+    tapControl(app.buttons["browse-sort-title"])
+    XCTAssertTrue(summary.waitForNonExistence(timeout: 4))
     XCTAssertTrue(app.buttons["song-fixture-track-0"].appears(within: 5))
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     chooseBrowseLayout(app, "Grid")
@@ -408,13 +471,11 @@ extension JukeboxUITests {
     XCTAssertFalse(heart.isSelected)
     XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 5))
     XCTAssertTrue(app.buttons["media-picker"].exists)
-    let categoryStrip = app.descendants(matching: .any).matching(identifier: "music-category-tabs")
-      .firstMatch
     XCTAssertTrue(categoryStrip.isHittable)
     let artistCategory = app.buttons["music-category-Artists"]
     if !artistCategory.isHittable { categoryStrip.swipeLeft() }
     XCTAssertGreaterThanOrEqual(artistCategory.frame.height, 44)
-    XCTAssertEqual(artistCategory.frame.midY, app.buttons["music-layout"].frame.midY, accuracy: 2)
+    assertLibraryToolbar(in: app, actions: tools, trailing: "music-downloads", above: artistCategory)
     artistCategory.tap()
     XCTAssertTrue(app.buttons["artist-fixture-artist-0"].appears(within: 5))
     let albumCategory = app.buttons["music-category-Albums"]
@@ -450,7 +511,7 @@ extension JukeboxUITests {
   @MainActor func testReleaseYearsSharedRangeAllAndArtistExclusion() async throws {
     continueAfterFailure = false
     let app = launchFixture()
-    let music = app.tabBars.buttons["Library"]
+    let music = app.browseTabButtons["Library"]
     XCTAssertTrue(music.appears(within: 8))
     music.tap()
     app.buttons["music-category-Albums"].tap()

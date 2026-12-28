@@ -10,6 +10,13 @@ struct AlbumFeature: Sendable {
   let caption: String
   let albums: [MusicItem]
   var artist: MusicItem?
+
+  static func pair(_ first: MusicItem, _ second: MusicItem, title: String) -> Self {
+    let seconds = first.duration + second.duration
+    let hasTime = first.duration > 0 && second.duration > 0 && seconds < 86400
+    let caption = hasTime ? "2 albums · \(max(1, Int((seconds / 60).rounded()))) min" : "2 albums"
+    return Self(title: title, caption: caption, albums: [first, second])
+  }
 }
 
 struct AlbumFollowUp: Sendable {
@@ -120,9 +127,13 @@ struct AlbumRecommendations: Sendable {
     }.first { $0 > date } ?? calendar.date(byAdding: .day, value: 1, to: day) ?? .distantFuture
   }
 
-  func feature(_ topic: DiscoveryTopic, turn: Int = 0) -> AlbumFeature? {
+  func feature(_ topic: DiscoveryTopic, turn: Int = 0, secondTurn: Int? = nil) -> AlbumFeature? {
     guard let choices = features[topic], !choices.isEmpty else { return nil }
-    return choices[max(0, turn) % choices.count]
+    let first = choices[max(0, turn) % choices.count]
+    guard topic != .artist, let secondTurn, secondTurn != turn,
+      let left = first.albums.first,
+      let right = choices[max(0, secondTurn) % choices.count].albums.last else { return first }
+    return .pair(left, right, title: first.title)
   }
 
   func canShuffle(_ topic: DiscoveryTopic) -> Bool { (features[topic]?.count ?? 0) > 1 }
@@ -327,10 +338,7 @@ private extension AlbumRecommendations {
         guard let index = partner(for: first, in: remaining) else { continue }
         let second = index == remaining.startIndex ? remaining.removeFirst() : remaining.remove(at: index)
         pairs.insert([first.id, second.id])
-        let seconds = first.duration + second.duration
-        let hasTime = first.duration > 0 && second.duration > 0 && seconds < 86400
-        let caption = hasTime ? "2 albums · \(max(1, Int((seconds / 60).rounded()))) min" : "2 albums"
-        result.append(AlbumFeature(title: title, caption: caption, albums: [first, second]))
+        result.append(.pair(first, second, title: title))
       }
       return result
     }

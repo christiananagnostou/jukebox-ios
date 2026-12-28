@@ -94,7 +94,7 @@ struct BookCreditLinks: View {
         HStack {
           Text(credit.name)
           Spacer()
-          Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+          Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).foregroundStyle(.secondary)
         }.font(AppType.primary).frame(minHeight: AppSize.target).contentShape(.rect)
       }.buttonStyle(.plain)
     }

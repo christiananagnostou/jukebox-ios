@@ -10,6 +10,9 @@ import SwiftUI
   #Preview("For you — album pair and daily mix") {
     DiscoveryPreview()
   }
+  #Preview("For You — opened from Songs on their own") {
+    DiscoveryPreview(initialShelf: .standalone)
+  }
   #Preview("For You — opened from Artist on Home") {
     DiscoveryPreview(initialTopic: .artist).preferredColorScheme(.dark)
   }
@@ -17,6 +20,9 @@ import SwiftUI
     DiscoveryPreview()
       .environment(\.dynamicTypeSize, .accessibility1)
       .environment(\.layoutDirection, .rightToLeft)
+  }
+  #Preview("Listening — ranked artists and missing portraits") {
+    DiscoveryPreview(showTime: true, paired: false).preferredColorScheme(.dark)
   }
   #Preview("Listening — Mac and iPhone this week") {
     DiscoveryPreview(showTime: true)
@@ -39,6 +45,7 @@ import SwiftUI
     var home = false
     var multipleLibraries = false
     var initialTopic: DiscoveryTopic = .time
+    var initialShelf: DiscoveryAnchor = .top
     @State private var seeded = false
     @State private var feed = DiscoveryFeed()
     @State private var store = PlayerStore.preview()
@@ -64,7 +71,7 @@ import SwiftUI
             NavigationStack {
               DiscoveryView(
                 store: store, browser: browser, scope: browser.scope, isCurrent: { true },
-                open: { _, _ in }, find: { _, _ in }, feed: feed, page: showTime ? .listening : .music(.top))
+                open: { _, _ in }, find: { _, _ in }, feed: feed, page: showTime ? .listening : .music(initialShelf))
                 .modifier(DiscoverySource(feed: feed, store: store, browser: browser))
             }
           }
@@ -81,11 +88,17 @@ import SwiftUI
         await store.browser?.loadLibraries()
         guard let library = store.browser?.authorizedLibrary, let access = store.mediaStorage else { return }
         for index in (0..<21).reversed() {
-          let song = CatalogFixtures.tracks(CatalogFixtures.album(index % 5))[index % 3]
-          let play = ListeningHistory.Play(
-            song: song.id, album: song.albumID, date: .now.addingTimeInterval(-Double(index) * 172800))
+          let album = showTime ? (index < 4 ? index : index % 3) : index % 5
+          let song = CatalogFixtures.tracks(CatalogFixtures.album(album))[index % 3]
+          let daysAgo = showTime ? max(0, index - 3) : index * 2
+          let date = ListeningDay.calendar.date(byAdding: .day, value: -daysAgo, to: .now) ?? .now
+          let play = ListeningHistory.Play(song: song.id, album: song.albumID, date: date)
           try? await access.storage.recordListening(
             play, occurrence: UUID(), start: .new, in: library, access: access)
+          if showTime, index < 4 {
+            let slice = ListeningSlice(day: ListeningDay.key(date), library: library)
+            try? await access.storage.addItemTime([song.id: Double(50 - index * 12)], for: slice, now: .now, access: access)
+          }
         }
         _ = try? await access.storage.listeningTime(access, adding: Self.sampleDays(125), now: .now)
         feed.picks.topic = initialTopic
@@ -100,11 +113,9 @@ struct MixArtwork: View {
     Canvas { context, size in
       let unit = size.width
       let center = CGPoint(x: unit / 2, y: unit / 2)
-      let ink = Color(red: 0.13, green: 0.08, blue: 0.15)
-      let gold = Color(red: 1, green: 0.82, blue: 0.53)
-      let rose = Color(red: 0.92, green: 0.38, blue: 0.35)
       context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-        Gradient(colors: [gold, rose]), startPoint: .zero, endPoint: CGPoint(x: unit, y: unit)))
+        Gradient(colors: [AppColor.desktopTime, AppColor.phoneTime]),
+        startPoint: .zero, endPoint: CGPoint(x: unit, y: unit)))
       for index in 0..<14 {
         let t = Double(index) / 13
         let rect = CGRect(x: unit * (0.08 + 0.46 * t), y: unit * 0.12,
@@ -112,7 +123,7 @@ struct MixArtwork: View {
         let path = Path(ellipseIn: rect).applying(
           CGAffineTransform(translationX: center.x, y: center.y)
             .rotated(by: -.pi / 5).translatedBy(x: -center.x, y: -center.y))
-        context.stroke(path, with: .color(ink), lineWidth: unit * 0.012)
+        context.stroke(path, with: .color(AppColor.canvas), lineWidth: unit * 0.012)
       }
     }
     .aspectRatio(1, contentMode: .fit)
@@ -128,7 +139,7 @@ struct DiscoveryLoading: View {
       if let home {
         DiscoveryShelfSkeleton(anchor: home)
       } else {
-        DiscoveryHeroSkeleton(home: false)
+        DiscoveryHeroSkeleton()
         DiscoveryShelfSkeleton(anchor: .gems, home: false)
       }
     }.accessibilityElement(children: .ignore).accessibilityLabel("Loading recommendations")
@@ -145,6 +156,7 @@ struct DiscoveryView: View {
   enum Page: Hashable { case music(DiscoveryAnchor), listening }
   let feed: DiscoveryFeed
   var page = Page.music(.top)
+  var canvas: CGRect?
   @State private var positioned = false
   private struct RankingContext: Equatable {
     let scope: UUID
@@ -169,6 +181,8 @@ struct DiscoveryView: View {
   }
   @State private var metadata: [String: MusicItem] = [:]
   @State private var newArtistsOnly = false
+  private static let artistPageSize = 6
+  @State private var artistPage = 1
   @State private var window = ListeningWindow(.week)
   @State private var selectedDevice: String?
   @State private var rankingAttempt = 0
@@ -179,10 +193,12 @@ struct DiscoveryView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    BrowseScrollViewport { insets, _ in
+    BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollViewReader { proxy in
+        let loaded = feed.content.loaded
+        let expectsHeader = canvas != nil
         ScrollView {
-          VStack(alignment: .leading, spacing: AppSpacing.section) {
+          VStack(alignment: .leading, spacing: page == .listening ? AppSpacing.compact : AppSpacing.section) {
             switch page {
             case .music:
               Group {
@@ -194,8 +210,10 @@ struct DiscoveryView: View {
                 }
               }
             case .listening:
-              ListeningDashboard(store: store, highlight: highlight, window: $window, selected: $selectedDevice)
-              if selectedPeer == nil || shared?.devices.contains(where: { $0.deviceId == selectedPeer?.id }) == true {
+              let available = rankingSources.permits(selectedPeer)
+              ListeningDashboard(store: store, highlight: available ? highlight : nil, rankingsAvailable: available,
+                window: $window, selected: $selectedDevice)
+              if available {
                 VStack(alignment: .leading, spacing: AppSpacing.block) { listeningHistory }
                   .task(id: rankingRequest) { await loadRankings() }
               }
@@ -203,21 +221,28 @@ struct DiscoveryView: View {
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.top, AppSpacing.compact)
-          .padding(.bottom, insets.bottom + AppSpacing.section)
+          .padding(.bottom, AppSpacing.section)
         }
-        .onChange(of: feed.content.loaded, initial: true) { _, ready in
+        .pageMargins(insets)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+          loaded && geometry.contentSize.height > 0 && (!expectsHeader || geometry.contentInsets.top > 0)
+        } action: { _, ready in
           guard ready, !positioned, case .music(let anchor) = page, anchor != .top else { return }
-          positioned = true
           proxy.scrollTo(anchor, anchor: .top)
+          positioned = true
         }
       }
     }
-    .onChange(of: window) { rankings = .loading; newArtistsOnly = false }
-    .onChange(of: selectedDevice) { rankings = .loading; newArtistsOnly = false }
-    .onChange(of: store.desktop?.rankingSync.revision) {
-      if shared == nil { rankings = .loading; metadata = [:] }
+    .onChange(of: window) { resetRankings() }
+    .onChange(of: selectedDevice) { resetRankings() }
+    .onChange(of: rankingSources) { prior, current in
+      if !current.retains(prior) {
+        rankings = .loading
+        metadata = [:]
+      }
     }
-    .navigationTitle(page == .listening ? "Listening" : "For You").navigationBarTitleDisplayMode(.inline)
+    .themeCanvas()
+    .navigationTitle(page == .listening ? "Listening" : "For You").pageHeader()
   }
 
   @ViewBuilder private func selections(_ music: MusicDiscovery) -> some View {
@@ -258,7 +283,7 @@ struct DiscoveryView: View {
       MixArtwork().frame(width: AppSize.sheetTarget * 2)
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         Text("Daily mix").font(AppType.identity)
-        Text(artists).font(AppType.notice).foregroundStyle(.secondary).lineLimit(2)
+        Text(artists).font(AppType.notice).foregroundStyle(AppColor.supporting).lineLimit(2)
         Button {
           withAnimation(reduceMotion ? nil : AppMotion.feedback) { expanded.toggle() }
         } label: {
@@ -282,7 +307,7 @@ struct DiscoveryView: View {
         .accessibilityLabel("Play daily mix").accessibilityIdentifier("daily-play")
     }
     .padding(AppSpacing.block)
-    .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
+    .themePanel(radius: AppRadius.feature)
   }
 
   private func songs(_ items: [MusicItem], counts: [String: Int] = [:]) -> some View {
@@ -303,7 +328,7 @@ struct DiscoveryView: View {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         VStack(alignment: .leading, spacing: 0) {
           ShelfTitle(title: name, showsChevron: false)
-          if let caption { Text(caption).font(AppType.notice).foregroundStyle(.secondary) }
+          if let caption { Text(caption).font(AppType.notice).foregroundStyle(AppColor.supporting) }
         }.pagePadding()
         CardShelf {
           ForEach(albums) { album in
@@ -327,6 +352,7 @@ struct DiscoveryView: View {
   }
 
   private var shared: RankingExchange? { store.desktop?.rankingSync.state.results }
+  private var rankingSources: ListeningHighlights.Sources { .init(shared) }
 
   private var highlight: ListeningHighlight? {
     guard case .ready(let summary, _) = rankings,
@@ -337,6 +363,12 @@ struct DiscoveryView: View {
   private var historyTitle: String {
     if let selectedPeer { return "On " + selectedPeer.name }
     return selectedDevice == nil && shared?.devices.isEmpty == false ? "All devices" : "On this iPhone"
+  }
+
+  private func resetRankings() {
+    rankings = .loading
+    newArtistsOnly = false
+    artistPage = 1
   }
 
   private func loadRankings() async {
@@ -392,39 +424,31 @@ struct DiscoveryView: View {
       RetryNotice(message: "Listening history couldn’t load.") { rankingAttempt += 1 }.pagePadding()
     case .ready(let summary, _):
       let known = metadata
-      VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        Divider()
-        let layout = typeSize.isAccessibilitySize
-          ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
-          : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: AppSpacing.compact))
-        layout {
-          Text(historyTitle).font(AppType.identity).frame(maxWidth: .infinity, alignment: .leading)
-          let albums = summary.albumCount == 1 ? "1 album" : "\(summary.albumCount.formatted()) albums"
-          Text(playCount(summary.plays) + " · " + albums).font(AppType.notice).foregroundStyle(.secondary)
-        }.padding(.top, AppSpacing.compact)
-        if browser.libraries.count > 1, let library = browser.libraries.first(where: { $0.id == browser.authorizedLibrary }) {
-          Text(library.title).font(AppType.notice).foregroundStyle(.secondary)
-        }
-        if summary.partial {
-          Text("Some plays are outside this library or unavailable.").font(AppType.notice).foregroundStyle(.secondary)
-        }
-        if summary.plays == 0 {
-          Text("No plays in this period.").font(AppType.primary).foregroundStyle(.secondary)
-        } else {
-          let top = summary.songs
-          VStack(alignment: .leading, spacing: 0) {
-            ShelfTitle(title: "Top songs", showsChevron: false)
-            songs(top.compactMap { known[$0.id] }, counts: Dictionary(uniqueKeysWithValues: top.map { ($0.id, $0.plays) }))
-          }
-        }
-      }.pagePadding()
+      if !summary.artists.isEmpty { artists(summary) }
       if !summary.missingAlbums(in: known).isEmpty {
         RetryNotice(message: "Some albums couldn’t load.") { rankingAttempt += 1 }.pagePadding()
       }
       let albums = summary.albums
-      albumShelf("Top albums", albums.compactMap { known[$0.id] },
+      albumShelf("Albums", albums.compactMap { known[$0.id] },
         counts: Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0.plays) }))
-      if !summary.artists.isEmpty { artists(summary) }
+      VStack(alignment: .leading, spacing: 0) {
+        if summary.plays == 0 {
+          Text("No plays in this period.").font(AppType.primary).foregroundStyle(AppColor.supporting)
+        } else {
+          let top = summary.songs
+          ShelfTitle(title: "Songs", showsChevron: false)
+          songs(top.compactMap { known[$0.id] }, counts: Dictionary(uniqueKeysWithValues: top.map { ($0.id, $0.plays) }))
+        }
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          let albums = summary.albumCount == 1 ? "1 album" : "\(summary.albumCount.formatted()) albums"
+          Text(historyTitle)
+          Text(playCount(summary.plays) + " · " + albums)
+          if browser.libraries.count > 1, let library = browser.libraries.first(where: { $0.id == browser.authorizedLibrary }) {
+            Text(library.title)
+          }
+          if summary.partial { Text("Some plays are outside this library or unavailable.") }
+        }.font(AppType.notice).foregroundStyle(AppColor.supporting).padding(.top, AppSpacing.group)
+      }.pagePadding()
       if !summary.rediscovered.isEmpty {
         let found = summary.rediscovered.prefix(6)
         albumShelf("Back in rotation", found.compactMap { known[$0.id] },
@@ -435,35 +459,67 @@ struct DiscoveryView: View {
   }
 
   private func artists(_ summary: ListeningHighlights) -> some View {
-    let fresh = newArtistsOnly && !summary.discovered.isEmpty
-    return VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      HStack {
-        ShelfTitle(title: fresh ? "New artists" : "Top artists", showsChevron: false)
-        if !summary.discovered.isEmpty {
+    let all = newArtistsOnly ? summary.discovered : summary.artists
+    let ranks = Array(all.prefix(artistPage * Self.artistPageSize))
+    let layout = typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+    return VStack(alignment: .leading, spacing: AppSpacing.group) {
+      layout {
+        ShelfTitle(title: "Artists", showsChevron: false)
+        Picker("Artist ranking", selection: $newArtistsOnly) {
+          Text("Top").tag(false)
+          Text("New").tag(true)
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+        .frame(minWidth: AppSize.target * 2, minHeight: AppSize.target)
+        .accessibilityIdentifier("listening-artists")
+        .onChange(of: newArtistsOnly) { artistPage = 1 }
+      }
+      if newArtistsOnly {
+        Text(ranks.isEmpty ? "No new artists this period." : "First heard this period, based on the last 365 days.")
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
+          .accessibilityIdentifier("listening-first-heard")
+      } else if selectedDevice == nil && shared?.devices.isEmpty != false && store.desktop?.listeningPeers.isEmpty == false {
+        Text("Rankings from this iPhone").font(AppType.notice).foregroundStyle(AppColor.supporting)
+      }
+      ForEach(ranks) { rank in
+        if let credit = summary.credits[rank.id] {
+          let artist = metadata[rank.id] ?? credit.item
           Button {
-            newArtistsOnly.toggle()
+            if isCurrent() { open(artist, nil) }
           } label: {
-            Text(fresh ? "Show top" : "\(summary.discovered.count) new")
-              .font(AppType.control).frame(minHeight: AppSize.target)
-          }.buttonStyle(.plain).accessibilityIdentifier("listening-artists")
-        }
-      }.pagePadding()
-      if fresh {
-        Text("First heard this \(window.period.title.lowercased()) in the last 365 days of history.")
-          .font(AppType.notice).foregroundStyle(.secondary).pagePadding()
-      }
-      CardShelf {
-        ForEach(fresh ? summary.discovered : summary.artists) { rank in
-          if let credit = summary.credits[rank.id] {
-            HomeTile(title: credit.name, subtitle: playCount(rank.plays), actionLabel: "Open " + credit.name,
-              action: { if isCurrent() { open(credit.item, nil) } }
-            ) {
-              CatalogCover(store: store, item: credit.item, origin: store.playbackOrigin(library: browser.authorizedLibrary))
-                .clipShape(.circle)
-            }.frame(width: AppSize.musicShelfItem)
+            HStack(spacing: AppSpacing.group) {
+              CatalogCover(store: store, item: artist, origin: store.playbackOrigin(library: browser.authorizedLibrary))
+                .frame(width: AppSize.recentAlbumCover, height: AppSize.recentAlbumCover)
+              layout {
+                Text(credit.name).font(AppType.control).multilineTextAlignment(.leading)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                Text(rank.listenedMs > 0 ? listeningDuration(rank.listenedMs) : playCount(rank.plays))
+                  .font(AppType.notice.monospacedDigit()).foregroundStyle(AppColor.supporting)
+              }
+            }.contentShape(.rect)
           }
+          .buttonStyle(.plain).accessibilityLabel("Open " + credit.name)
+          .accessibilityValue(playCount(rank.plays)
+            + (rank.listenedMs > 0 ? ", " + listeningDuration(rank.listenedMs, width: .wide) : ""))
         }
       }
+      if ranks.count < all.count {
+        Button("Show more artists") { artistPage += 1 }
+          .font(AppType.control).frame(minHeight: AppSize.target)
+      }
+    }
+    .pagePadding()
+    .task(id: ranks.map(\.id)) {
+      let request = rankingRequest
+      let ids = ranks.map(\.id).filter { metadata[$0] == nil }
+      guard !ids.isEmpty, let library = browser.authorizedLibrary,
+        current(request, library: library),
+        let portraits = try? await browser.rankingMetadata(ids, category: .artists, scope: scope),
+        current(request, library: library) else { return }
+      metadata.merge(portraits) { _, fresh in fresh }
     }
   }
 }

@@ -8,7 +8,6 @@ struct MediaLibraryScreen: View {
   let focused: FocusState<Bool>.Binding
   let showLibrary: () -> Void
   @Binding var route: LibraryMedia?
-  var player: MiniPlayer?
   @State private var continuation: LibraryMedia?
   @State private var recording: LibraryMedia?
 
@@ -64,8 +63,8 @@ struct MediaLibraryScreen: View {
         }
       }
     }
-    .background(AppColor.canvas)
-    .navigationBarTitleDisplayMode(.inline)
+    .themeCanvas()
+    .pageHeader()
     .task { await space.open() }
     .onChange(of: space.selected) {
       route = nil
@@ -93,7 +92,6 @@ struct MediaLibraryScreen: View {
         group.request.sources.isEmpty || group.request.sources == space.libraries
       {
         MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
-          .modifier(PlaybackInset(player: player))
       }
     }
     .modifier(MediaNotice(space: space))
@@ -150,7 +148,9 @@ private struct MediaGroupView<Detail: View>: View {
       }
     }
     .refreshable { await feed?.reload(group.request) }
-    .navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
+    .pageScrollEdges()
+    .themeCanvas()
+    .navigationTitle(group.title).pageHeader()
     .toolbar {
       if let folder = group.request.folder {
         ToolbarItem(placement: .topBarTrailing) {
@@ -182,12 +182,13 @@ struct MediaWatchedButton: View {
 
   var body: some View {
     let watched = space.has(.played, on: item)
-    Button(
-      compact
-        ? (watched ? "Watched" : "Mark watched") : (watched ? "Mark unwatched" : "Mark watched"),
-      systemImage: watched ? "checkmark.circle.fill" : "checkmark.circle"
-    ) {
+    let title = watched ? (compact ? "Watched" : "Mark unwatched") : "Mark watched"
+    Button {
       Task { await space.toggle(.played, on: item) }
+    } label: {
+      Label(title, systemImage: watched ? "checkmark.circle.fill" : "checkmark.circle")
+        .frame(minWidth: AppSize.target, minHeight: AppSize.target)
+        .contentShape(.rect)
     }
     .symbolSwap(watched)
     .disabled(space.edits.contains(item.id))
@@ -227,10 +228,9 @@ struct MediaLibraryName: View {
       } label: {
         HStack(spacing: AppSpacing.compact) {
           Text(current.title).lineLimit(1)
-          Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(
-            .secondary)
+          Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(AppColor.supporting)
         }.font(AppType.section).frame(minHeight: AppSize.target).contentShape(.rect)
-      }.foregroundStyle(.primary)
+      }.foregroundStyle(AppColor.foreground)
         .accessibilityLabel("Change library").accessibilityValue(current.title)
         .accessibilityIdentifier("media-library")
     } else {

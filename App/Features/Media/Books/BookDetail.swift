@@ -11,10 +11,8 @@ struct BookDetail: View {
   @State private var page: Page?
   @State private var selection: MediaResumePoint?
   @State private var related: LibraryMedia?
-  @State private var tone: ArtworkTone?
   @State private var guide = BookGuide()
   @State private var confirmClear = false
-  @Environment(\.dynamicTypeSize) private var type
 
   private var place: MediaPlace? { space.localPlace(for: item) }
   private var point: MediaResumePoint { MediaResumePoint(place?.position ?? item.resume, duration: item.duration) }
@@ -32,8 +30,9 @@ struct BookDetail: View {
         }
       }.padding(.vertical, AppSpacing.section)
     }
-    .background { ArtworkToneGradient(tone: tone).background(AppColor.canvas).ignoresSafeArea() }
-    .navigationBarTitleDisplayMode(.inline)
+    .pageScrollEdges()
+    .themeCanvas()
+    .pageHeader()
     .toolbar {
       if !space.offlineBooks {
         ToolbarItem(placement: .topBarTrailing) {
@@ -51,7 +50,7 @@ struct BookDetail: View {
             ClearProgressButton { confirmClear = true }
           }
         } label: {
-          MusicUtilityLabel(title: "Book options", symbol: "ellipsis")
+          PageActionLabel(title: "Book options", symbol: AppSymbol.more)
         }.accessibilityIdentifier("progress-options")
       }
     }
@@ -80,48 +79,34 @@ struct BookDetail: View {
   }
 
   private var overview: some View {
-    let link: ((BookCredit) -> Void)? = showLibrary.map { _ in browse }
-    return VStack(alignment: .leading, spacing: AppSpacing.block) {
-      MediaDetailHero(item: item, artwork: artwork, tone: $tone, browse: link)
-      if started {
-        if let value = reading ? progress?.fraction : point.fraction {
-          ProgressView(value: value).tint(AppColor.tint).accessibilityLabel("Progress")
-        }
-        if let progress { BookPageLabel(progress: progress).font(AppType.notice).foregroundStyle(.secondary) }
-      }
-      actions
-      if let overview = item.overview, !overview.isEmpty {
-        Text("About").font(AppType.section).accessibilityAddTraits(.isHeader)
-        Text(overview).font(AppType.body).lineSpacing(3).textSelection(.enabled)
+    let availableLink: ((BookCredit) -> Void)? = showLibrary.map { _ in browse }
+    return MediaDetailColumn {
+      MediaDetailHero(item: item, artwork: artwork, browse: availableLink,
+        progress: reading ? nil : point.fraction, bookProgress: progress) {
+        actions
       }
       ForEach(item.narrators, id: \.self) { name in
-        Button { browse(BookCredit(role: .narrator, name: name)) } label: {
-          Label("Narrated by \(name)", systemImage: "headphones").font(AppType.control)
-        }.disabled(showLibrary == nil)
+        BookCreditLabel(credit: BookCredit(role: .narrator, name: name), browse: availableLink)
       }
       if space.bookDownloads?.contains(item) == true {
         Label("Available offline", systemImage: "checkmark.circle")
-          .font(AppType.notice).foregroundStyle(.secondary)
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
       }
       if reading {
         BookContents(guide: guide) { page = Page(index: $0) }
       } else if !item.chapters.isEmpty {
         chapters
       }
-    }.pagePadding().frame(maxWidth: 640).frame(maxWidth: .infinity)
+    }
   }
 
   private var actions: some View {
-    let layout = type.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.compact))
-      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
-    return layout {
+    MediaDetailActions {
       MediaStartButton(title: actionTitle, reading: reading) {
         if reading { page = Page(index: nil) } else { selection = point }
       }
       if started, !reading {
-        Button("Start over", systemImage: "arrow.counterclockwise") { jump(0) }
-          .labelStyle(.iconOnly).accessibilityIdentifier("media-restart")
+        MediaRestartButton { jump(0) }
       } else if finished || !started {
         BookListAction(item: item, space: space, list: finished ? .finished : .wanted, compact: true)
           .font(AppType.control)
@@ -129,7 +114,7 @@ struct BookDetail: View {
       if reading {
         BookBookmarksButton(guide: guide) { page = Page(index: $0) }.labelStyle(.iconOnly)
       }
-    }.controlSize(.large).buttonStyle(.glass)
+    }
   }
 
   private var actionTitle: String {

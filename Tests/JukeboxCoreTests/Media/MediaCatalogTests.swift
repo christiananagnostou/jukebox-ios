@@ -433,30 +433,20 @@ import XCTest
       try MediaBridgeResponse(response, request: request, content: .video).bodyLength, 55)
   }
 
-  func testGamesReadMetadataOnlyAndIgnoreHiddenUnrelatedOrLinkedFiles() async throws {
-    let folder = temporaryFixtureURL()
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-    for name in ["Race 10.ISO", "Race 2.chd", "notes.txt", ".hidden.iso"] {
-      try Data([1, 2]).write(to: folder.appendingPathComponent(name))
-    }
-    try FileManager.default.createSymbolicLink(
-      at: folder.appendingPathComponent("link.iso"),
-      withDestinationURL: folder.appendingPathComponent("notes.txt"))
-    let console = folder.appendingPathComponent("Console")
-    try FileManager.default.createDirectory(at: console, withIntermediateDirectories: false)
-    try FileManager.default.createSymbolicLink(
-      at: folder.appendingPathComponent("linked folder"), withDestinationURL: console)
-    try Data([0]).write(to: console.appendingPathComponent("Cloud Relay.iso"))
-    let listing = try await GameDirectory.read(folder)
-    XCTAssertEqual(listing.folders.map(\.lastPathComponent), ["Console"])
-    let nested = try await GameDirectory.read(XCTUnwrap(listing.folders.first))
-    XCTAssertEqual(nested.games.map(\.title), ["Cloud Relay"])
-    let games = listing.games
-    XCTAssertEqual(games.map(\.title), ["Race 2", "Race 10"])
-    XCTAssertEqual(games.map(\.bytes), [2, 2])
+  func testRetiringAnAccountErasesOnlyItsLegacyCatalogCache() async throws {
+    let root = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: root)
+    let account = String(repeating: "a", count: 64)
+    let own = root.appendingPathComponent(account + ".games.json")
+    let other = root.appendingPathComponent(String(repeating: "b", count: 64) + ".games.json")
+    try Data([1]).write(to: own)
+    try Data([2]).write(to: other)
+    try await storage.retire(account: account, erase: true)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: own.path))
+    XCTAssertEqual(try Data(contentsOf: other), Data([2]))
   }
 
-  func testMediaPositionsPinsAndFolderBookmarksAreAccountScopedAndErased() async throws {
+  func testMediaPositionsPinsAndPhotoDestinationAreAccountScopedAndErased() async throws {
     let storage = LibraryStorage()
     let account = String(repeating: "a", count: 64)
     let other = String(repeating: "b", count: 64)
@@ -465,7 +455,6 @@ import XCTest
     }
     let access = await scope(account)
     try await storage.saveMediaPosition(42.25, item: "movie", access: access)
-    try await storage.saveGamesFolder(Data([3]), access: access)
     try await storage.savePhotoDestination(Data([4]), access: access)
     try await storage.savePinnedFolders(["shore"], access: access)
     let original = try await storage.photoDestination(access)
@@ -477,21 +466,17 @@ import XCTest
     let movie = LibraryMedia(id: "movie", title: "Sea", kind: .movie, resume: 7, libraryID: "films")
     let reading = try await storage.resumePosition(movie, access: access)
     XCTAssertEqual(reading, 42.25)
-    let separate = try await storage.gamesFolder(scope(other))
-    XCTAssertNil(separate)
     try await storage.retire(account: account, erase: true)
     let next = await scope(account)
     do {
       try await storage.saveMediaPosition(100, item: "movie", access: access)
       XCTFail("Old writes must be discarded")
     } catch is CancellationError {}
-    let folder = try await storage.gamesFolder(next)
     let photos = try await storage.photoDestination(next)
     let pins = try await storage.pinnedFolders(next)
     XCTAssertNil(photos)
     XCTAssertTrue(pins.isEmpty)
     let resumed = try await storage.resumePosition(movie, access: next)
-    XCTAssertNil(folder)
     XCTAssertEqual(resumed, movie.resume)
   }
 
@@ -878,34 +863,6 @@ import XCTest
     XCTAssertEqual(MediaShelf.resume.request(in: library, places: [])?.playback, .resume)
   }
 
-  func testSearchSubfoldersStaysBoundedAndSkipsLinks() async throws {
-    let root = temporaryFixtureURL()
-    for name in ["A", "B"] {
-      let folder = root.appendingPathComponent(name)
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try Data().write(to: folder.appendingPathComponent("Relay.iso"))
-      try FileManager.default.createSymbolicLink(
-        at: folder.appendingPathComponent("loop"),
-        withDestinationURL: root)
-    }
-    let directory = try await GameDirectory.read(root)
-    let limited = try await directory.subfolderIndex(maximumFolders: 1)
-    XCTAssertEqual(limited.games.count, 1)
-    XCTAssertTrue(limited.incomplete)
-    let all = try await directory.subfolderIndex()
-    XCTAssertEqual(all.games.count, 2)
-    XCTAssertEqual(Set(all.games.map(\.id)).count, 2)
-    XCTAssertFalse(all.incomplete)
-    XCTAssertEqual(all.revision, directory.revision)
-    try Data().write(to: root.appendingPathComponent("B/New arrival.iso"))
-    let refreshed = try await GameDirectory.read(root)
-    XCTAssertEqual(refreshed.folders, directory.folders)
-    XCTAssertNotEqual(refreshed.revision, all.revision)
-    let updated = try await refreshed.subfolderIndex()
-    XCTAssertEqual(updated.revision, refreshed.revision)
-    XCTAssertEqual(updated.games.count, 3)
-  }
-
   func testHomeKeepsFavoritesVisibleEvenWhenAlsoFeaturedOrRecentlyAdded() async throws {
     for section in [MediaSection.movies, .books, .photos] {
       let catalog = FixtureCatalog(source: URL(fileURLWithPath: "/sample"))
@@ -954,18 +911,23 @@ import XCTest
     let lease = await storage.lease(account: account)
     var prefs = CatalogBrowsePreferences()
     prefs.favoritesOnly = true
-    for (index, section) in MediaSection.allCases.enumerated() {
-      prefs.mediaMode = .collection(section)
+    XCTAssertEqual(MediaMode.allCases.map(\.title), ["Music", "Movies", "Photos", "Books"])
+    for (index, mode) in MediaMode.allCases.enumerated() {
+      prefs.mediaMode = mode
       try await storage.saveCatalogPreferencesIfCurrent(
         prefs, account: account, lease: lease, revision: UInt64(index + 1))
       let saved = try await storage.catalogPreferences(account: account)
-      XCTAssertEqual(saved.mediaMode, .collection(section))
+      XCTAssertEqual(saved.mediaMode, mode)
       XCTAssertTrue(saved.favoritesOnly)
     }
     let first = try await storage.catalogPreferences(account: String(repeating: "b", count: 64))
     XCTAssertEqual(first.mediaMode, .music)
     prefs.lastSection = "Unrecognized"
-    XCTAssertEqual(prefs.mediaMode, .music)
+    try await storage.saveCatalogPreferencesIfCurrent(
+      prefs, account: account, lease: lease, revision: UInt64(MediaMode.allCases.count + 1))
+    let restored = try await storage.catalogPreferences(account: account)
+    XCTAssertEqual(restored.mediaMode, .music)
+    XCTAssertTrue(restored.favoritesOnly)
     prefs.mediaMode = .music
     XCTAssertNil(prefs.lastSection)
   }
@@ -1363,33 +1325,6 @@ import XCTest
     XCTAssertEqual(space.request(for: .library)?.selection, ["new"])
     let count = await http.requests.count
     XCTAssertEqual(count, 2)
-  }
-
-  func testCatalogContainsNoLocalLaunchURLsAndIsRemovedWithItsAccount() async throws {
-    let entry = GameCatalog.Entry(
-      title: "Cloud Relay", system: "Console", format: "iso", bytes: 1024)
-    let encoder = JSONEncoder()
-    let catalog = try GameCatalog.parse(
-      encoder.encode(GameCatalog(version: 1, games: [entry, entry])))
-    let files = await catalog.directory().games
-    XCTAssertNil(files.first?.url)
-    XCTAssertEqual(Set(files.map(\.id)).count, 2)
-    XCTAssertThrowsError(
-      try GameCatalog.parse(encoder.encode(GameCatalog(version: 9, games: [entry]))))
-    let invalid = GameCatalog.Entry(title: "../title", system: "", format: "iso", bytes: 10)
-    XCTAssertThrowsError(
-      try GameCatalog.parse(encoder.encode(GameCatalog(version: 1, games: [invalid]))))
-    let storage = LibraryStorage()
-    let account = String(repeating: "d", count: 64)
-    let access = CatalogSnapshotAccess(
-      storage: storage, account: account, lease: await storage.lease(account: account))
-    try await storage.saveGameCatalog(catalog, access: access)
-    let saved = try await storage.gameCatalog(access)
-    let restored = await saved?.directory()
-    XCTAssertEqual(restored?.games.map(\.id), files.map(\.id))
-    try await storage.erase(account: account)
-    let after = try await storage.gameCatalog(access)
-    XCTAssertNil(after)
   }
 
   func testProfileMenuOnlyDisambiguatesNamesakes() throws {

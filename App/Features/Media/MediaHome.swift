@@ -130,7 +130,7 @@ private struct MediaHomeShelf: View {
         Button {
           Task { await feed.reload(request) }
         } label: {
-          MusicUtilityLabel(title: "Shuffle photos", symbol: "shuffle")
+          PageActionLabel(title: "Shuffle photos", symbol: "shuffle")
         }.disabled(feed.phase == .opening).accessibilityIdentifier("media-reshuffle")
       }
     } else if !request.sources.isEmpty || space.section == .photos && shelf != .local {
@@ -162,8 +162,7 @@ private struct MediaHomeShelf: View {
         if waiting {
           MediaShelfPlaceholder(section: space.section, featured: featuredShelf)
         } else if collage, feed.phase == .ready {
-          ContentUnavailableView("No photos yet", systemImage: "photo",
-            description: Text("Use the plus button to add photos."))
+          PhotoEmptyState()
         } else if shelf == .newest, feed.phase == .ready, feed.items.isEmpty {
           ContentUnavailableView(
             "Library empty", systemImage: space.section.symbol,
@@ -239,11 +238,11 @@ struct MediaHighlightLayout<Cover: View, Details: View>: View {
 private struct MediaHighlightPlaceholder: View {
   var body: some View {
     MediaHighlightLayout {
-      Skeleton(radius: 10).aspectRatio(MediaHighlight.aspect, contentMode: .fit)
+      Skeleton(radius: AppRadius.panel).aspectRatio(MediaHighlight.aspect, contentMode: .fit)
     } details: {
       Text("Featured title").font(AppType.identity)
       Text("Details").font(AppType.primary)
-    }.redacted(reason: .placeholder).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
+    }.redacted(reason: .placeholder).themePanel(radius: AppRadius.feature)
   }
 }
 
@@ -255,16 +254,16 @@ private struct MediaHighlight: View {
 
   var body: some View {
     MediaHighlightLayout {
-      MediaCover(item: item, artwork: artwork, aspect: Self.aspect, radius: 10) { tone = $0 }
+      MediaCover(item: item, artwork: artwork, aspect: Self.aspect, radius: AppRadius.panel) { tone = $0 }
     } details: {
       if let genre = item.genres.first {
-        Text(genre.genreTitle).font(AppType.secondary).foregroundStyle(.secondary)
+        Text(genre.genreTitle).font(AppType.secondary).foregroundStyle(AppColor.supporting)
       }
       Text(item.title).font(AppType.identity).lineLimit(3)
-      Text(item.subtitle).font(AppType.primary).foregroundStyle(.secondary).lineLimit(2)
+      Text(item.subtitle).font(AppType.primary).foregroundStyle(AppColor.supporting).lineLimit(2)
       if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
       if let overview = item.overview {
-        Text(overview).font(AppType.notice).foregroundStyle(.secondary).lineLimit(3)
+        Text(overview).font(AppType.notice).foregroundStyle(AppColor.supporting).lineLimit(3)
       }
     }
     .background {

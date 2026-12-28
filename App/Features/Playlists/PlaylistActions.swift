@@ -75,10 +75,10 @@ private struct PlaylistDestinationPicker: View {
             finished(saved.notice == nil)
           }
         } label: {
-          Label("New playlist", systemImage: "plus")
-        }
+          Label("New playlist", systemImage: AppSymbol.add)
+        }.themeRow()
         if let error {
-          Text(error).foregroundStyle(.secondary).accessibilityIdentifier("playlist-add-error")
+          Text(error).foregroundStyle(AppColor.supporting).accessibilityIdentifier("playlist-add-error")
         }
         if let lists = browser.playlistIndex.items {
           ForEach(lists) { list in
@@ -98,10 +98,10 @@ private struct PlaylistDestinationPicker: View {
               HStack {
                 PlaylistCover(store: store, playlist: list, library: browser.authorizedLibrary)
                   .frame(width: AppSize.target, height: AppSize.target)
-                Text(list.title).foregroundStyle(.primary)
+                Text(list.title).foregroundStyle(AppColor.foreground)
               }
             }.accessibilityIdentifier("playlist-destination-" + list.id)
-          }
+          }.themeRow()
         } else if let message = browser.playlistIndex.error {
           RetryNotice(message: message) {
             Task { await browser.loadPlaylistIndex(scope: scope, refresh: true) }
@@ -109,10 +109,11 @@ private struct PlaylistDestinationPicker: View {
         } else {
           MusicLoadingRows(label: "Loading playlists")
         }
-      }.navigationTitle("Add to playlist")
+      }.themeListCanvas()
+        .navigationTitle("Add to playlist").pageHeader()
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel", systemImage: "xmark") { finished(false) }.labelStyle(.iconOnly)
+            Button("Cancel", systemImage: AppSymbol.close) { finished(false) }.labelStyle(.iconOnly)
           }
         }
         .disabled(busy).interactiveDismissDisabled(busy)
@@ -166,18 +167,19 @@ struct PlaylistCreateForm: View {
         } else {
           Text("Only you can see this playlist until you share it.")
         }
-      }
+      }.themeRow()
       if let error {
-        Text(error).foregroundStyle(.secondary).accessibilityIdentifier("playlist-create-error")
+        Text(error).foregroundStyle(AppColor.supporting).accessibilityIdentifier("playlist-create-error")
       }
-      if busy && source != nil { Text("Copying playlist…").font(AppType.notice).foregroundStyle(.secondary) }
-    }.navigationTitle(source == nil ? "New playlist" : "Make an editable copy")
-      .navigationBarTitleDisplayMode(.inline)
+      if busy && source != nil { Text("Copying playlist…").font(AppType.notice).foregroundStyle(AppColor.supporting) }
+    }.themeListCanvas()
+      .navigationTitle(source == nil ? "New playlist" : "Make an editable copy")
+      .pageHeader()
       .navigationBarBackButtonHidden(busy || source != nil)
       .toolbar {
         if source != nil {
           ToolbarItem(placement: .cancellationAction) {
-            Button(creationUnknown ? "Close" : "Cancel", systemImage: "xmark") { dismiss() }
+            Button(creationUnknown ? "Close" : "Cancel", systemImage: AppSymbol.close) { dismiss() }
               .labelStyle(.iconOnly).disabled(busy)
           }
         }

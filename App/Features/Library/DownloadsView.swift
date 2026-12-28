@@ -23,7 +23,7 @@ struct DownloadCaption: View {
       } else {
         Text(subtitle)
       }
-    }.font(AppType.secondary).foregroundStyle(.secondary)
+    }.font(AppType.secondary).foregroundStyle(AppColor.supporting)
   }
 }
 
@@ -83,19 +83,19 @@ struct DownloadAction: View {
           if isCurrent() { downloads.pause(id) }
         }
       case .failed, .paused:
-        Button("Resume download", systemImage: "arrow.down.circle") {
+        Button("Resume download", systemImage: AppSymbol.downloads) {
           if isCurrent() { downloads.resume(id) }
         }
       case .removing:
         Text("Removing download…")
       case nil:
         if selection.items.count > 50 {
-          Menu("Download \(kind.rawValue)", systemImage: "arrow.down.circle") {
+          Menu("Download \(kind.rawValue)", systemImage: AppSymbol.downloads) {
             Button("Download \(selection.items.count.formatted()) songs", action: download)
           }
         } else {
           Button(kind == .song ? "Download for offline" : "Download \(kind.rawValue)",
-            systemImage: "arrow.down.circle", action: download)
+            systemImage: AppSymbol.downloads, action: download)
             .accessibilityIdentifier("download-" + kind.rawValue)
         }
       }
@@ -127,7 +127,7 @@ struct DownloadsView: View {
       if store.isOffline {
         Section {
           HStack {
-            Label("Offline", systemImage: "wifi.slash").foregroundStyle(.secondary)
+            Label("Offline", systemImage: "wifi.slash").foregroundStyle(AppColor.supporting)
             Spacer()
             Button(store.busy ? "Connecting…" : "Reconnect") {
               if let account = store.active { Task { await store.activate(account) } }
@@ -140,12 +140,12 @@ struct DownloadsView: View {
               Label("Books and audiobooks", systemImage: "books.vertical")
             }.accessibilityIdentifier("offline-books")
           }
-        }
+        }.themeRow()
       }
       if downloads.collections.isEmpty {
         if !store.isOffline || store.bookDownloads?.saved.isEmpty != false {
           ContentUnavailableView {
-            Label("No downloads yet", systemImage: "arrow.down.circle")
+            Label("No downloads yet", systemImage: AppSymbol.downloads)
           } description: {
             Text(
               "Open the ••• menu on a song, album or playlist and choose Download to listen offline.")
@@ -161,7 +161,7 @@ struct DownloadsView: View {
         } else {
           Section {
             Text(summary).font(AppType.primary).changingCount(downloads.songCount)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(AppColor.supporting)
           }.listRowBackground(Color.clear)
           section("Playlists", groups: matches.filter { $0.id.kind == .playlist })
           section("Albums", groups: matches.filter { $0.id.kind == .album })
@@ -169,8 +169,9 @@ struct DownloadsView: View {
         }
       }
     }
+    .themeListCanvas()
     .navigationTitle("Downloads")
-    .navigationBarTitleDisplayMode(.inline)
+    .pageHeader()
     .searchable(text: $search, prompt: "Search downloads")
     .alert(
       "Remove download?",
@@ -224,7 +225,7 @@ struct DownloadsView: View {
             removeAction(group)
           }
         }
-      }
+      }.themeRow()
     }
   }
 
@@ -238,14 +239,14 @@ struct DownloadsView: View {
         CatalogCover(
           store: store, item: item, origin: store.playbackOrigin(library: group.id.library)
         )
-        .frame(width: 52, height: 52)
+        .frame(width: AppSize.largeControl, height: AppSize.largeControl)
       }
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         Text(group.title).font(AppType.section).lineLimit(2)
         DownloadStatus(
           activity: downloads.activity[group.id], saved: downloads.completed[group.id, default: 0],
           total: group.tracks.count, subtitle: subtitle(group), detailed: true
-        ).font(AppType.primary).foregroundStyle(.secondary).lineLimit(2)
+        ).font(AppType.primary).foregroundStyle(AppColor.supporting).lineLimit(2)
       }.frame(maxWidth: .infinity, alignment: .leading)
     }.contentShape(.rect)
   }
@@ -268,13 +269,13 @@ struct DownloadsView: View {
         Button {
           downloads.pause(group.id)
         } label: {
-          MusicUtilityLabel(title: "Pause download", symbol: "pause.circle")
+          PageActionLabel(title: "Pause download", symbol: "pause.circle")
         }.buttonStyle(.borderless)
       case .paused, .failed:
         Button {
           downloads.resume(group.id)
         } label: {
-          MusicUtilityLabel(title: "Resume download", symbol: "arrow.down.circle")
+          PageActionLabel(title: "Resume download", symbol: AppSymbol.downloads)
         }.buttonStyle(.borderless)
       default: EmptyView()
       }
@@ -305,7 +306,7 @@ private struct DownloadTracksView: View {
             Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity, minHeight: 32)
           }.buttonStyle(.bordered)
         }.disabled(downloads.completed[group.id, default: 0] == 0)
-          .listRowSeparator(.hidden)
+          .listRowSeparator(.hidden).listRowBackground(Color.clear)
       }
       let indices =
         query.isEmpty
@@ -322,7 +323,7 @@ private struct DownloadTracksView: View {
         } label: {
           HStack(spacing: AppSpacing.group) {
             CatalogCover(store: store, item: song, origin: store.playbackOrigin(library: library))
-              .frame(width: 46, height: 46)
+              .frame(width: AppSize.recentAlbumCover, height: AppSize.recentAlbumCover)
             MusicIdentityLabel(title: song.title, subtitle: song.artist)
             if playable {
               MusicDurationLabel(seconds: song.duration)
@@ -333,9 +334,10 @@ private struct DownloadTracksView: View {
         }.buttonStyle(.plain).disabled(!playable)
           .accessibilityIdentifier("download-track-\(index + 1)")
           .accessibilityValue("Track \(index + 1) of \(tracks.count)")
-      }
+      }.listRowBackground(Color.clear)
     }
-    .listStyle(.plain).navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
+    .themeListCanvas()
+    .listStyle(.plain).navigationTitle(group.title).pageHeader()
     .searchable(text: $query, prompt: "Find a song or artist")
   }
 }
@@ -368,7 +370,7 @@ private struct DownloadTracksView: View {
         downloads.activity[song.id] == .ready
       {
         DownloadsView(previewing: song, store: store, downloads: downloads)
-          .modifier(PlaybackInset(player: MiniPlayer(store: store, dock: .constant(nil), hide: {})))
+          .modifier(PlaybackInset(player: MiniPlayer(store: store, compact: .constant(false), hide: {}).standalone))
       }
     }
     .tint(AppColor.tint)

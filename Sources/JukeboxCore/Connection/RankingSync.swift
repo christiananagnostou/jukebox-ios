@@ -4,11 +4,13 @@ import Observation
 @MainActor @Observable final class RankingSync {
   enum State: Equatable {
     case waiting, unsupported, off, needsDesktop, removing, unavailable
-    case shared(RankingExchange)
+    case shared(RankingExchange), cached(RankingExchange)
 
     var results: RankingExchange? {
-      if case .shared(let result) = self { return result }
-      return nil
+      switch self {
+      case .shared(let result), .cached(let result): result
+      default: nil
+      }
     }
   }
 
@@ -22,6 +24,7 @@ import Observation
     }
   }
   func needsRetry(for revision: UInt64) -> Bool {
+    if case .cached = state { return true }
     if let acknowledged { return acknowledged.revision != revision }
     return state == .removing || state == .unavailable
   }
@@ -58,6 +61,16 @@ import Observation
     state = consent == .pendingRemoval ? .removing : .waiting
   }
 
+  func useCached(_ rankings: RankingExchange) {
+    guard enabled, !storageError, !saving else { return }
+    acknowledged = nil
+    state = .cached(rankings)
+  }
+
+  func pause() {
+    if case .shared(let results) = state { useCached(results) }
+  }
+
   func restore(_ pairing: DesktopPairing) async {
     let ticket = generation
     do {
@@ -79,7 +92,7 @@ import Observation
     try? await vault.erase(account: key)
   }
 
-  func save(_ value: Bool, pairing: DesktopPairing) async {
+  func save(_ value: Bool, pairing: DesktopPairing, access: CatalogSnapshotAccess? = nil) async {
     generation = UUID()
     let ticket = generation
     let next: Consent = value ? .sharing : (consent == .off ? .off : .pendingRemoval)
@@ -94,6 +107,10 @@ import Observation
       guard ticket == generation else { return }
       consent = next
       resetExchange()
+      if !value, let access {
+        try await access.storage.clearDesktopRankings(access)
+        guard ticket == generation else { return }
+      }
       storageError = false
     } catch {
       guard ticket == generation else { return }
@@ -119,6 +136,9 @@ import Observation
       return
     }
     let peers = Set(report.devices.map(\.id)).subtracting([phone.id])
+    if let prior = state.results, !Set(prior.devices.map(\.deviceId)).isSubset(of: peers) {
+      resetExchange()
+    }
     if let acknowledged, let prior = state.results, report.rankingsShared == true,
       Set(prior.devices.map(\.deviceId)) == peers, acknowledged.time.duration(to: clock()) < .seconds(60) {
       return
@@ -143,11 +163,19 @@ import Observation
         state = pairing.rankingsManagedByPhone == true ? .unavailable : .needsDesktop
       } else {
         acknowledged = local.map { ($0, listeningRevision, clock()) }
-        if state.results != result { state = .shared(result) }
+        if state != .shared(result) { state = .shared(result) }
       }
     } catch {
       guard !Task.isCancelled, ticket == generation, player.desktop?.pairing == pairing else { return }
-      state = enabled ? .unavailable : .removing
+      if error as? TransferError == .revoked || error as? ClientError == .unauthorized {
+        await player.desktop?.disconnect(revoked: true)
+      } else if error as? TransferError == .permission || error as? ClientError == .forbidden {
+        state = enabled ? .needsDesktop : .removing
+      } else if enabled, let prior = state.results {
+        useCached(prior)
+      } else {
+        state = enabled ? .unavailable : .removing
+      }
     }
   }
 }

@@ -52,11 +52,11 @@ struct PlayerAppearanceChoices: View {
         }
       }
       .selectionHaptic(trigger: selection)
-      .frame(maxWidth: 400).padding(AppSpacing.block).frame(maxWidth: .infinity)
+      .frame(maxWidth: AppSize.playerOptionsWidth).padding(AppSpacing.block).frame(maxWidth: .infinity)
     }
     .scrollBounceBehavior(.basedOnSize)
-    .background(AppColor.canvas)
-    .navigationTitle("Player appearance").navigationBarTitleDisplayMode(.inline)
+    .themeCanvas()
+    .navigationTitle("Player appearance").pageHeader()
   }
 
   private func choice(_ style: PlayerAppearance) -> some View {
@@ -73,7 +73,7 @@ struct PlayerAppearanceChoices: View {
           Image(systemName: selected ? "checkmark.circle.fill" : "circle").symbolSwap(selected)
           Text(style.title)
         }.font(AppType.section)
-        Text(style.description).font(AppType.notice).foregroundStyle(.secondary)
+        Text(style.description).font(AppType.notice).foregroundStyle(AppColor.supporting)
           .fixedSize(horizontal: false, vertical: true)
       }
       .multilineTextAlignment(.center)
@@ -101,7 +101,7 @@ struct PlayerAppearanceChoices: View {
             }
         }
       }
-      Capsule().fill(.tertiary).frame(height: 2).padding(.horizontal, AppSpacing.group)
+      Capsule().fill(AppColor.progressTrack).frame(height: AppSpacing.hair).padding(.horizontal, AppSpacing.group)
       HStack(spacing: AppSpacing.block) {
         Image(systemName: "backward.end.fill")
         Image(systemName: "play.circle.fill").imageScale(.large)

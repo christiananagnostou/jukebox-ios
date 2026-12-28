@@ -38,12 +38,12 @@ struct AlbumCard: View {
           CatalogCover(store: store, item: album, origin: origin, cornerRadius: AppRadius.album)
             .overlay {
               RoundedRectangle(cornerRadius: AppRadius.album, style: .continuous)
-                .strokeBorder(.white.opacity(0.11), lineWidth: 0.7)
+                .strokeBorder(AppColor.artworkStroke, lineWidth: 0.7)
             }
             .matchedTransitionSource(id: album.id, in: artwork) {
               $0.clipShape(.rect(cornerRadius: AppRadius.album))
             }
-            .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+            .appShadow(.subtle)
         }
         .buttonStyle(MusicButtonStyle()).accessibilityLabel("Open \(album.title)")
         AlbumPlaybackControl(

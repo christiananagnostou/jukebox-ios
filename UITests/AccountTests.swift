@@ -57,13 +57,15 @@ extension JukeboxUITests {
     XCTAssertTrue(devices.waitForExistence(timeout: 4))
     let toggle = app.buttons["player-toggle"]
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
-    XCTAssertTrue(hasValue("This iPhone", in: devices))
+    let localName = UIDevice.current.userInterfaceIdiom == .pad ? "This iPad" : "This iPhone"
+    XCTAssertTrue(hasValue(localName, in: devices))
     XCTAssertEqual(currentPlayerTitle(app), "First light")
     devices.tap()
     let mac = app.buttons["output-desktop"]
     XCTAssertTrue(mac.waitForExistence(timeout: 4))
     XCTAssertTrue(mac.isEnabled)
     XCTAssertTrue(app.buttons["output-phone"].isSelected)
+    XCTAssertEqual(app.buttons["output-phone"].label, localName)
     let airPlay = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
     XCTAssertTrue(airPlay.waitForExistence(timeout: 4))
     XCTAssertEqual(airPlay.frame.width, mac.frame.width, accuracy: 4)
@@ -80,6 +82,30 @@ extension JukeboxUITests {
     add(destination)
     app.buttons["close-player"].tap()
     XCTAssertTrue(app.staticTexts["mini-title"].wait(for: \.label, toEqual: "First light", timeout: 5))
+    XCTAssertTrue(miniToggle.wait(for: \.label, toEqual: "Pause on Studio", timeout: 5))
+    let mini = app.otherElements["mini-player"]
+    let center = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    center.press(
+      forDuration: 0.08, thenDragTo: center.withOffset(CGVector(dx: 0, dy: 62)),
+      withVelocity: .fast, thenHoldForDuration: 0)
+    let cover = app.buttons["Open now playing"]
+    XCTAssertTrue(cover.waitForExistence(timeout: 4))
+    XCTAssertTrue(try XCTUnwrap(cover.value as? String).contains("Studio"))
+    for button in [cover, miniToggle] {
+      XCTAssertTrue(button.isHittable)
+      XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+      XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+    }
+    XCTAssertTrue(cover.frame.intersection(miniToggle.frame).isEmpty)
+    XCTAssertEqual(miniToggle.label, "Pause on Studio")
+    capture("Compact player — controlling Studio", app: app)
+    miniToggle.tap()
+    XCTAssertTrue(miniToggle.wait(for: \.label, toEqual: "Play on Studio", timeout: 5))
+    let start = cover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    start.press(forDuration: 0.06, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -78)),
+      withVelocity: .slow, thenHoldForDuration: 0.2)
+    XCTAssertTrue(title.waitForExistence(timeout: 4))
+    XCTAssertEqual(title.label, "First light")
   }
 
   @MainActor private func pairDesktop(in app: XCUIApplication, history: Bool = true) {
@@ -224,8 +250,14 @@ extension JukeboxUITests {
     let sharing = app.switches["listening-share"].firstMatch
     XCTAssertTrue(view.waitForExistence(timeout: 8))
     XCTAssertTrue(hasValue("0", in: sharing))
+    let explanation = app.staticTexts["listening-sharing-detail"]
+    XCTAssertTrue(explanation.appears(within: 4))
+    XCTAssertTrue(explanation.label.contains("daily totals"))
     capture("devices-totals-only", app: app)
     view.tap()
+    let sources = app.buttons["listening-sources"]
+    XCTAssertTrue(sources.waitForExistence(timeout: 8))
+    sources.tap()
     let status = app.buttons["listening-sync"]
     XCTAssertTrue(status.waitForExistence(timeout: 8))
     status.tap()
@@ -235,6 +267,7 @@ extension JukeboxUITests {
     sharing.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertTrue(hasValue("1", in: sharing))
     app.buttons["close-devices"].tap()
+    app.buttons["listening-sources-close"].tap()
     app.navigationBars.buttons["Back"].firstMatch.tap()
     openSettings(in: app)
     capture("settings-paired", app: app)
@@ -242,6 +275,8 @@ extension JukeboxUITests {
     app.buttons["Playback devices"].tap()
     XCTAssertTrue(sharing.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("1", in: sharing))
+    XCTAssertTrue(explanation.appears(within: 4))
+    XCTAssertTrue(explanation.label.contains("combined rankings"))
     capture("devices-history-on", app: app)
     XCTAssertFalse(app.buttons["close-devices"].exists)
     returnToMusicSettings(in: app)
@@ -279,7 +314,7 @@ extension JukeboxUITests {
     XCTAssertTrue(hasValue("0", in: setting))
     done.tap()
     XCTAssertTrue(setting.waitForNonExistence(timeout: 4))
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     openSettings(in: app)
     XCTAssertTrue(setting.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("0", in: setting))
@@ -310,11 +345,14 @@ extension JukeboxUITests {
   @MainActor func testAccountMenuReopensConnectionDetailsAcrossTabs() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument)
-    let tabs = app.tabBars.firstMatch
+    let tabs = app.browseTabButtons
     for title in ["Home", "Library", "Search"] {
-      let tab = tabs.buttons[title]
+      let tab = tabs[title]
       XCTAssertTrue(tab.waitForExistence(timeout: 8))
       tab.tap()
+      let settings = app.buttons["Accounts"]
+      XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      XCTAssertLessThan(settings.frame.midX, app.frame.midX)
       openAccountAction("Connection details", in: app)
       let address = app.staticTexts["connection-server-address"]
       XCTAssertTrue(address.waitForExistence(timeout: 4))

@@ -29,7 +29,7 @@ struct PlayerJacket: View {
           stops: [.init(color: .black, location: 0.55), .init(color: immersive ? .clear : .black, location: 1)],
           startPoint: .top, endPoint: .bottom)
       }
-      .shadow(color: .black.opacity(style == .sleeve ? 0.15 : 0), radius: 8, y: 3)
+      .appShadow(.subtle, enabled: style == .sleeve)
       .contentShape(.rect)
       .accessibilityHidden(true)
       .position(x: slot.midX, y: immersive ? slot.minY + height / 2 : slot.midY)
@@ -51,9 +51,9 @@ struct LiveLyric: View {
           Text(line.text).font(AppType.identity).lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentTransition(.opacity)
-          Image(systemName: "chevron.forward").font(AppType.secondary.weight(.semibold))
+          Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(AppColor.foreground)
         .frame(minHeight: AppSize.target).contentShape(.rect)
         .animation(reduced ? nil : AppMotion.feedback, value: line.id)
       }
@@ -76,8 +76,8 @@ enum PlayerPanel: String, CaseIterable, Identifiable {
   var symbol: String {
     switch self {
     case .lyrics: "quote.bubble"
-    case .cover: "waveform"
-    case .queue: "list.bullet"
+    case .cover: "opticaldisc"
+    case .queue: "music.note.list"
     }
   }
 }
@@ -86,6 +86,8 @@ struct PlayerPanelPicker: View {
   @Binding var selection: PlayerPanel
   let appearance: PlayerAppearance
   let hasLyrics: Bool
+  var showsFavorite = false
+  var favorite: MusicFavoriteAction?
   @State private var activation = false
 
   var body: some View {
@@ -99,21 +101,28 @@ struct PlayerPanelPicker: View {
           selection = panel
         } label: {
           Image(systemName: panel.symbol)
-            .font(AppType.section)
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(active ? Color.primary : .secondary)
-            .frame(width: 72, height: AppSize.target)
-            .overlay(alignment: .bottom) {
-              SelectionMark(active: active).frame(width: AppSpacing.block)
-            }
+            .symbolVariant(active ? .fill : .none)
+            .fontWeight(active ? .bold : .regular)
+            .foregroundStyle(active ? AppColor.tint : AppColor.supporting)
+            .frame(minWidth: AppSize.target, maxWidth: .infinity, minHeight: AppSize.target)
+            .contentShape(.rect)
         }
         .accessibilityLabel(panel.title)
         .accessibilityValue(panel == .cover ? appearance.title : "")
         .accessibilityIdentifier("player-" + panel.rawValue)
         .accessibilityAddTraits(active ? .isSelected : [])
       }
+      if showsFavorite {
+        if let favorite {
+          favorite
+        } else {
+          Color.clear.frame(height: AppSize.target).frame(minWidth: AppSize.target, maxWidth: .infinity)
+        }
+      }
     }
-    .buttonStyle(SelectionButtonStyle())
+    .font(AppSymbol.toolbar)
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .buttonStyle(.plain)
     .selectionHaptic(trigger: activation)
     .accessibilityElement(children: .contain).accessibilityIdentifier("player-utilities")
   }

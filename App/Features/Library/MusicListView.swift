@@ -1,5 +1,13 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Wide rail — Music Library at full height") {
+    QueuePreview(.library)
+      .environment(\.appTheme, ThemeChoice(preset: .gruvbox))
+      .preferredColorScheme(.dark)
+  }
+#endif
+
 struct MusicListView: View {
   enum CollectionItem {
     case playlist(MusicPlaylist)
@@ -27,6 +35,23 @@ struct MusicListView: View {
   private var showingTimeline: Bool { supportsTimeline && browser.libraryPresentation == .timeline }
 
   private func openItem(_ item: MusicItem) { open(item, nil) }
+
+  private var libraryTools: some View {
+    LibraryControlGroup {
+      if browser.libraryCollection == .playlists {
+        Button {
+          createPlaylist = true
+        } label: {
+          PageActionLabel(title: "New playlist", symbol: AppSymbol.add)
+        }
+        .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
+      } else if showingCatalog, browser.authorizedLibrary != nil {
+        favoriteButton
+        if !showingTimeline || browser.category != .artists { filterButton }
+      }
+      LibraryLayoutMenu(store: store, browser: browser, supportsTimeline: supportsTimeline)
+    }
+  }
 
   var body: some View {
     BrowseScrollViewport(canvas: libraryBounds) { insets, _ in
@@ -63,27 +88,16 @@ struct MusicListView: View {
         catalog(insets: insets)
       }
     }
+    .toolbarVisibility(artist ? .automatic : .hidden, for: .navigationBar)
     .pageBar(.top) {
-      LibraryBrowseControls(browser: browser, artist: artist) {
-        if browser.libraryCollection == .playlists {
-          Button {
-            createPlaylist = true
-          } label: {
-            MusicUtilityLabel(title: "New playlist", symbol: "plus")
-          }
-          .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-        } else if showingCatalog, browser.authorizedLibrary != nil {
-          favoriteButton
-          if !showingTimeline || browser.category != .artists { filterButton }
-        }
-        LibraryLayoutMenu(store: store, browser: browser, supportsTimeline: supportsTimeline)
-      }
+      if artist { libraryTools } else { BrowseToolbar { libraryTools } }
+      LibraryBrowseControls(browser: browser, artist: artist)
       if showingCatalog, browser.authorizedLibrary != nil {
         ActiveMusicFilters(browser: browser, timeline: showingTimeline, show: present)
       }
     }
-    .background(AppColor.canvas)
-    .navigationTitle(artistTitle ?? "").navigationBarTitleDisplayMode(.inline)
+    .themeCanvas()
+    .navigationTitle(artistTitle ?? "").pageHeader()
     .task(id: artist && browser.category == .albums ? browser.scope : nil) {
       if artist, browser.category == .albums, browser.appearancePage == nil {
         await browser.loadAppearances()
@@ -111,7 +125,7 @@ struct MusicListView: View {
           createPlaylist = false
         }.toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel", systemImage: "xmark") { createPlaylist = false }.labelStyle(.iconOnly)
+            Button("Cancel", systemImage: AppSymbol.close) { createPlaylist = false }.labelStyle(.iconOnly)
           }
         }
       }.presentationDragIndicator(.visible)
@@ -301,7 +315,7 @@ struct MusicListView: View {
       }
     } else {
       MusicEmptyState(
-        title: "No \(noun) yet", systemImage: "magnifyingglass",
+        title: "No \(noun) yet", systemImage: AppSymbol.search,
         message: "Try another music library.")
     }
   }

@@ -30,7 +30,7 @@ struct MusicMetadataContent: View {
         ) {
           ForEach(fields) { fact in
             VStack(alignment: .leading, spacing: AppSpacing.detail) {
-              Text(fact.title).font(AppType.secondary).foregroundStyle(.secondary)
+              Text(fact.title).font(AppType.secondary).foregroundStyle(AppColor.supporting)
               Text(fact.value).font(AppType.primary).textSelection(.enabled)
             }.frame(maxWidth: .infinity, alignment: .leading)
           }
@@ -64,7 +64,7 @@ struct MusicMetadataContent: View {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.group) {
               Text(credit.name).font(AppType.primary).frame(
                 maxWidth: .infinity, alignment: .leading)
-              Text(credit.role).font(AppType.secondary).foregroundStyle(.secondary)
+              Text(credit.role).font(AppType.secondary).foregroundStyle(AppColor.supporting)
             }.textSelection(.enabled)
           }
         }
@@ -93,7 +93,7 @@ struct MusicMetadataContent: View {
     return credits.filter { seen.insert($0).inserted }
   }
   private func sectionTitle(_ title: String) -> some View {
-    Text(title).font(AppType.control).foregroundStyle(.secondary)
+    Text(title).font(AppType.control).foregroundStyle(AppColor.supporting)
   }
   private func textSection(_ title: String, value: String) -> some View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
@@ -123,7 +123,7 @@ struct MusicInformationSheet<Content: View>: View {
   let closeID: String
   @ViewBuilder let content: Content
   var body: some View {
-    NavigationStack {
+    PageDrawer {
       ScrollView {
         VStack(alignment: .leading, spacing: AppSpacing.section) { content }
           .pagePadding().padding(.vertical, AppSpacing.section).frame(
@@ -131,14 +131,14 @@ struct MusicInformationSheet<Content: View>: View {
           )
           .frame(maxWidth: .infinity)
       }
-      .background(AppColor.canvas).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+      .themeCanvas().navigationTitle(title).pageHeader()
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
+        PageIconItem(placement: .cancellationAction) {
           MusicSheetClose(
-            title: "Close " + title.lowercased(), symbol: "xmark", identifier: closeID)
-        }.sharedBackgroundVisibility(.hidden)
+            title: "Close " + title.lowercased(), symbol: AppSymbol.close, identifier: closeID)
+        }
       }
-    }.presentationDragIndicator(.visible)
+    }
   }
 }
 private struct MusicDisclosureStyle: DisclosureGroupStyle {
@@ -146,7 +146,7 @@ private struct MusicDisclosureStyle: DisclosureGroupStyle {
   func makeBody(configuration: Configuration) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Button {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+        withAnimation(reduceMotion ? nil : AppMotion.feedback) {
           configuration.isExpanded.toggle()
         }
       } label: {
@@ -154,8 +154,8 @@ private struct MusicDisclosureStyle: DisclosureGroupStyle {
           configuration.label
           Spacer(minLength: 12)
           Image(systemName: configuration.isExpanded ? "chevron.up" : "chevron.down")
-            .font(AppType.support).foregroundStyle(.secondary)
-        }.foregroundStyle(.primary).frame(minHeight: AppSize.target).contentShape(.rect)
+            .font(AppType.support).foregroundStyle(AppColor.supporting)
+        }.foregroundStyle(AppColor.foreground).frame(minHeight: AppSize.target).contentShape(.rect)
       }.buttonStyle(MusicButtonStyle()).accessibilityValue(
         configuration.isExpanded ? "Expanded" : "Collapsed")
       if configuration.isExpanded { configuration.content.padding(.top, AppSpacing.detail).padding(.bottom, AppSpacing.group) }
@@ -177,14 +177,15 @@ func musicTechnicalFacts(_ value: MusicTechnicalInfo) -> [MusicFact] {
 struct MusicFavoriteAction: View {
   let content: AlbumContent
   let identifier: String
+  var fillsWidth = false
   var isCurrent: () -> Bool = { true }
   var body: some View {
-    FavoriteButton(selected: content.favoriteValue == true) {
+    FavoriteButton(selected: content.favoriteValue == true, fillsWidth: fillsWidth) {
       guard isCurrent() else { return }
       content.toggleFavorite()
     }.labelStyle(.iconOnly)
       .buttonStyle(MusicButtonStyle()).disabled(content.favoriteValue == nil)
-      .foregroundStyle(content.favoriteValue == true ? AppColor.tint : .primary)
+      .foregroundStyle(content.favoriteValue == true ? AppColor.tint : AppColor.foreground)
       .opacity(content.favoritePending ? 0.6 : 1)
       .accessibilityValue(
         content.favoritePending ? "Saving" : (content.favoriteValue == nil ? "Unavailable" : "")

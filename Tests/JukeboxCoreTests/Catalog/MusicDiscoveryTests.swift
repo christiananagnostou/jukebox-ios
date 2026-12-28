@@ -266,11 +266,37 @@ import XCTest
     XCTAssertEqual(queries.compactMap { $0["Ids"] }, ["juniper,canal"])
   }
 
+  func testRankedArtistPortraitsUseOneLibraryScopedLookup() async throws {
+    let portrait: [String: Any] = [
+      "Id": "studio", "Name": "Studio", "Type": "MusicArtist", "ImageTags": ["Primary": "face"],
+    ]
+    let http = ScriptedHTTP([(200, ["Items": [portrait]])], musicRoot: true)
+    let result = try await client(http).catalog(
+      CatalogQuery(library: "music", category: .artists, ids: ["studio", "missing"]))
+    XCTAssertEqual(result.map(\.imageID), ["studio"])
+    XCTAssertEqual(result.first?.imageTag, "face")
+    let requests = await http.requests
+    let lookups = requests.filter { query($0)["Ids"] != nil }
+    XCTAssertEqual(lookups.count, 1)
+    let lookup = try XCTUnwrap(lookups.first)
+    XCTAssertEqual(lookup.url?.lastPathComponent, "Items")
+    XCTAssertEqual(query(lookup)["ParentId"], "music")
+    XCTAssertEqual(query(lookup)["Ids"], "studio,missing")
+    XCTAssertEqual(query(lookup)["IncludeItemTypes"], "MusicArtist")
+  }
+
   func testRankingsFetchAcrossWindowsAndRejectRetiredLibrary() async throws {
     let browser = MusicBrowser(service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))
     defer { browser.retire() }
     await browser.start()
     let scope = browser.scope
+    let artists = try await browser.rankingMetadata(
+      ["fixture-artist-0", "fixture-artist-5", "unavailable"], category: .artists, scope: scope)
+    XCTAssertEqual(artists["fixture-artist-0"]?.imageTag, "portrait")
+    XCTAssertEqual(artists["fixture-artist-0"]?.imageID, "fixture-artist-0")
+    XCTAssertNotNil(artists["fixture-artist-5"])
+    XCTAssertNil(artists["fixture-artist-5"]?.imageID)
+    XCTAssertNil(artists["unavailable"])
     let ids = (0..<60).flatMap { CatalogFixtures.tracks(CatalogFixtures.album($0)).map(\.id) }
     XCTAssertGreaterThan(ids.count, CatalogQuery.windowSize)
     let tracks = try await browser.rankingMetadata(ids + ["unavailable"], category: .songs, scope: scope)

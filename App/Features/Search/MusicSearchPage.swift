@@ -1,14 +1,13 @@
 import SwiftUI
-import UIKit
 
 #if DEBUG
-  #Preview("Music Search — no available library") {
+  #Preview("Wide rail — Music Search — no available library") {
     MusicSearchPage.placeholder(MusicBrowser(service: OfflineCatalog([]))) {}
   }
-  #Preview("Music Search — North Window across categories") {
+  #Preview("Wide rail — Music Search — North Window across categories") {
     MusicSearchPreview(historyUnavailable: false)
   }
-  #Preview("Music Search — recent artist unavailable") {
+  #Preview("Wide rail — Music Search — recent artist unavailable") {
     MusicSearchPreview(historyUnavailable: true)
   }
   struct MusicSearchPreview: View {
@@ -113,8 +112,23 @@ struct MusicSearchPage: View {
                   && !state.hasNext && !state.hasEarlier
               })
             {
-              MusicEmptyState(
-                title: "No matches", systemImage: "magnifyingglass", message: "Try another name.")
+              let category = model.searchCategory
+              let library = model.libraries.first { $0.id == model.libraryID }?.title ?? "Music"
+              SearchRecovery(
+                title: "No matches",
+                message: category.map { "No \($0.rawValue.lowercased()) matched in \(library)." }
+                  ?? "Try a different song, artist or album in \(library).",
+                actionTitle: category == nil ? "New search" : "Search all categories"
+              ) {
+                guard current(), model.searchCategory == category else { return }
+                if category != nil {
+                  focused.wrappedValue = false
+                  model.selectSearchCategory(nil)
+                } else {
+                  model.updateSearchText("")
+                  focused.wrappedValue = true
+                }
+              }
             }
             ForEach(categories) { category in
               let state = model.searchWindow(category)
@@ -150,9 +164,31 @@ struct MusicSearchPage: View {
     .revealAfterLoading(
       waiting: !hasResults && categories.contains { model.needsSearchSkeleton($0) },
       populated: hasResults)
-    .pageBar(.top) { header(current: focusIsCurrent) }
-    .background(AppColor.canvas)
-    .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    .toolbarVisibility(.hidden, for: .navigationBar)
+    .pageBar(.top) {
+      BrowseToolbar {
+        MediaSearchField(
+          title: "Search music",
+          text: Binding(get: { model.searchText }, set: { if focusIsCurrent() { model.updateSearchText($0) } }),
+          focused: focused, isCurrent: focusIsCurrent
+        ).frame(maxWidth: 360)
+      }
+      .background { Color.clear.modifier(MusicFocusDismissal(focused: focused, isCurrent: focusIsCurrent)) }
+      LibraryControlRow {
+        LibraryCategoryTabs(
+          choices: [nil, .songs, .artists, .albums], selection: model.searchCategory,
+          idPrefix: "search-filter-", title: { $0?.rawValue ?? "All" }
+        ) { category in
+          guard focusIsCurrent() else { return }
+          focused.wrappedValue = false
+          model.selectSearchCategory(category)
+        }
+      }
+      .modifier(MusicFocusDismissal(focused: focused, isCurrent: focusIsCurrent))
+      .accessibilityElement(children: .contain).accessibilityIdentifier("search-browse-controls")
+    }
+    .themeCanvas()
+    .navigationTitle("").pageHeader()
     .task(id: model.scope) { _ = model.loadSearchRecents() }
     .onDisappear { if focusIsCurrent() { focused.wrappedValue = false } }
   }
@@ -245,97 +281,9 @@ struct MusicSearchPage: View {
     } else {
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         Text("Search your music").font(AppType.section)
-        Text("Songs, albums and artists").font(AppType.secondary).foregroundStyle(.secondary)
+        Text("Songs, albums and artists").font(AppType.secondary).foregroundStyle(AppColor.supporting)
       }.padding(.top, AppSpacing.block).contentShape(.rect)
     }
-  }
-  private func header(current: @escaping () -> Bool) -> some View {
-    GlassEffectContainer(spacing: AppSpacing.detail) {
-      VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        MediaSearchField(
-          title: "Search music",
-          text: Binding(get: { model.searchText }, set: { if current() { model.updateSearchText($0) } }),
-          focused: focused, isCurrent: current)
-        if focused.wrappedValue || !model.searchText.isEmpty || model.searchCategory != nil {
-          ScrollView(.horizontal) {
-            HStack(spacing: AppSpacing.detail) {
-              filter(nil, current: current)
-              ForEach([MusicCategory.songs, .artists, .albums]) { category in
-                filter(category, current: current)
-              }
-            }.padding(.horizontal, 3).modifier(BrowseControlGlass())
-          }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
-            .modifier(MusicFocusDismissal(focused: focused, isCurrent: current))
-        }
-      }
-    }.pagePadding().padding(.top, AppSpacing.compact)
-      .background { Color.clear.modifier(MusicFocusDismissal(focused: focused, isCurrent: current)) }
-      .accessibilityElement(children: .contain).accessibilityIdentifier("search-browse-controls")
-  }
-  private func filter(_ category: MusicCategory?, current: @escaping () -> Bool) -> some View {
-    let title = category?.rawValue ?? "All"
-    let selected = model.searchCategory == category
-    return Button {
-      guard current() else { return }
-      focused.wrappedValue = false
-      model.selectSearchCategory(category)
-    } label: {
-      MusicChoiceLabel(title: title, selected: selected)
-    }.buttonStyle(SelectionButtonStyle())
-      .accessibilityAddTraits(selected ? [.isSelected] : [])
-      .accessibilityIdentifier("search-filter-" + title)
-  }
-}
-
-struct SearchToolbarDismissal: UIViewRepresentable {
-  let dismiss: () -> Void
-
-  func makeUIView(context: Context) -> ToolbarView { ToolbarView() }
-  func updateUIView(_ view: ToolbarView, context: Context) { view.dismiss = dismiss }
-  static func dismantleUIView(_ view: ToolbarView, coordinator: ()) { view.detach() }
-
-  final class ToolbarView: UIView, UIGestureRecognizerDelegate {
-    var dismiss: (() -> Void)?
-    private lazy var tap: UITapGestureRecognizer = {
-      let gesture = UITapGestureRecognizer(target: self, action: #selector(didTap))
-      gesture.cancelsTouchesInView = false
-      gesture.delegate = self
-      return gesture
-    }()
-
-    override func didMoveToWindow() {
-      super.didMoveToWindow()
-      detach()
-      window?.addGestureRecognizer(tap)
-    }
-    func detach() { tap.view?.removeGestureRecognizer(tap) }
-    @objc private func didTap() { dismiss?() }
-
-    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      guard let bar = navigationBar, bar.window === window,
-        bar.bounds.contains(touch.location(in: bar))
-      else { return false }
-      var target = touch.view
-      while let item = target, item !== bar {
-        if item is UIControl || item.accessibilityTraits.contains(.button) { return false }
-        target = item.superview
-      }
-      return true
-    }
-    private var navigationBar: UINavigationBar? {
-      var responder: UIResponder? = self
-      while let owner = responder {
-        if let bar = owner as? UINavigationBar { return bar }
-        if let bar = (owner as? UIViewController)?.navigationController?.navigationBar {
-          return bar
-        }
-        responder = owner.next
-      }
-      return nil
-    }
-    func gestureRecognizer(
-      _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool { true }
   }
 }
 

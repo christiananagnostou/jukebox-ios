@@ -152,11 +152,6 @@ def main(arguments=None):
     folder = ROOT / 'Resources/Fixtures'
     folder.mkdir(parents=True, exist_ok=True)
     tone(folder / 'tone.wav')
-    for sample in ("Console/Cloud Relay.m3u", "Harbor Rally.m3u", "Drift Circuit.m3u"):
-        disc_set = folder / "Sample collection" / sample
-        disc_set.parent.mkdir(parents=True, exist_ok=True)
-        if not disc_set.exists():
-            disc_set.write_text("#EXTM3U\n")
     cool = ((37, 57, 82), (87, 119, 133))
     warm = ((152, 56, 32), (206, 130, 70))
     for name, width, height, palette in [

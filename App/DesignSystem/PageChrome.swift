@@ -2,17 +2,27 @@ import SwiftUI
 import UIKit
 
 extension View {
-  func pageBar<Bar: View>(_ edge: VerticalEdge, @ViewBuilder content: () -> Bar) -> some View {
-    safeAreaBar(edge: edge, spacing: 0) {
-      if edge == .top {
+  func pageHeader(_ style: PageNavigation = .scrolling) -> some View {
+    navigationBarTitleDisplayMode(.inline).modifier(style)
+  }
+
+  func pageControlLabel() -> some View {
+    padding(.horizontal, AppSpacing.group)
+      .frame(minHeight: AppSize.target)
+      .controlGlass(in: .capsule)
+  }
+
+  @ViewBuilder func pageBar<Bar: View>(_ edge: VerticalEdge, @ViewBuilder content: () -> Bar) -> some View {
+    if edge == .top {
+      safeAreaBar(edge: .top, spacing: 0) {
         VStack(spacing: 0, content: content)
           .frame(maxWidth: .infinity)
           .padding(.bottom, AppSpacing.compact)
           .contentShape(.rect)
-          .background { PageFade(edge: .top).ignoresSafeArea(.container, edges: .top) }
-      } else {
-        content()
       }
+      .scrollEdgeEffectHidden(true, for: .top)
+    } else {
+      safeAreaBar(edge: .bottom, spacing: 0) { content() }
     }
   }
 
@@ -25,6 +35,15 @@ extension View {
   }
 }
 
+struct PageDrawer<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    NavigationStack { content.pageScrollEdges() }
+      .presentationDragIndicator(.visible)
+  }
+}
+
 extension UIScrollView {
   func applyPageScrollEdges() {
     topEdgeEffect.style = .soft
@@ -33,17 +52,15 @@ extension UIScrollView {
 }
 
 enum PageNavigation: ViewModifier {
-  case scrolling, opaque
+  case scrolling, immersive
 
   func body(content: Content) -> some View {
     switch self {
     case .scrolling:
       content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
-    case .opaque:
-      content
-        .toolbarBackground(AppColor.canvas, for: .navigationBar)
-        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-        .scrollEdgeEffectHidden(true, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+    case .immersive:
+      content.toolbarBackgroundVisibility(.hidden, for: .navigationBar)
     }
   }
 }
@@ -88,7 +105,6 @@ struct PagedViewport<Content: View, Footer: View>: View {
   let hidden: Bool
   @ViewBuilder let content: (EdgeInsets) -> Content
   @ViewBuilder let footer: () -> Footer
-  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var lastVisible: PageLayout?
 
   var body: some View {
@@ -98,15 +114,12 @@ struct PagedViewport<Content: View, Footer: View>: View {
         let layout = displayed(current)
         content(layout.margins)
           .frame(width: layout.size.width, height: layout.size.height)
-          .overlay(alignment: .top) { fade(.top, depth: layout.margins.top) }
-          .overlay(alignment: .bottom) { fade(.bottom, depth: layout.margins.bottom) }
           .onChange(of: current, initial: true) { if !hidden { lastVisible = current } }
       }
       .ignoresSafeArea(.container, edges: .vertical)
     }
     .pageBar(.bottom) { if !hidden { footer() } }
     .scrollEdgeEffectHidden(true, for: .vertical)
-    .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
     .toolbarVisibility(hidden ? .hidden : .visible, for: .navigationBar)
     .statusBarHidden(hidden)
   }
@@ -114,42 +127,5 @@ struct PagedViewport<Content: View, Footer: View>: View {
   private func displayed(_ current: PageLayout) -> PageLayout {
     guard hidden, let lastVisible, lastVisible.size == current.size else { return current }
     return lastVisible
-  }
-
-  private func fade(_ edge: VerticalEdge, depth: CGFloat) -> some View {
-    PageFade(edge: edge)
-      .frame(height: depth)
-      .opacity(hidden ? 0 : 1)
-      .animation(reduced ? nil : AppMotion.feedback, value: hidden)
-  }
-}
-
-private struct PageFade: View {
-  let edge: VerticalEdge
-  @Environment(\.accessibilityReduceTransparency) private var solid
-
-  var body: some View {
-    Group {
-      if solid {
-        AppColor.canvas
-      } else {
-        Rectangle()
-          .fill(.regularMaterial)
-          .overlay(AppColor.canvas.opacity(0.25))
-          .mask {
-            VStack(spacing: 0) {
-              if edge == .top { Color.black }
-              LinearGradient(
-                colors: [.black, .black, .black.opacity(0.75), .black.opacity(0.3), .clear],
-                startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top
-              ).frame(height: 2 * AppSpacing.section)
-              if edge == .bottom { Color.black }
-            }
-          }
-          .padding(edge == .top ? .bottom : .top, -AppSpacing.block)
-      }
-    }
-    .allowsHitTesting(false)
-    .accessibilityHidden(true)
   }
 }

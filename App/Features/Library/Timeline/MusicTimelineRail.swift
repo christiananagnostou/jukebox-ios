@@ -24,10 +24,11 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
   let command: MusicTimelineCommand?
   let focus: (MusicReleaseTimeline.Period) -> Void
   let open: (MusicItem) -> Void
+  @Environment(\.appTheme) private var theme
 
   func makeUIViewController(context: Context) -> Controller { Controller(self) }
   func updateUIViewController(_ controller: Controller, context: Context) {
-    controller.update(self)
+    controller.update(self, tint: AppColor.tint.resolve(in: context.environment))
   }
 
   final class Controller: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
@@ -55,6 +56,7 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       let dark: Bool
     }
     private var markers: MarkerState?
+    private var markerTint: Color.Resolved?
 
     init(_ input: MusicTimelineRail) {
       self.input = input
@@ -65,7 +67,6 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
 
     override func viewDidLoad() {
       super.viewDidLoad()
-      view.tintColor = UIColor(AppColor.tint)
       rail.panGestureRecognizer.maximumNumberOfTouches = 1
       rail.accessibilityIdentifier = "music-timeline"
       rail.register(TimelineCell.self, forCellWithReuseIdentifier: "stop")
@@ -81,10 +82,21 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       }
     }
 
-    func update(_ next: MusicTimelineRail) {
+    func update(_ next: MusicTimelineRail, tint: Color.Resolved) {
+      let themeChanged = input.theme != next.theme && input.timeline === next.timeline
       input = next
-      if isViewLoaded { applyLayout() }
+      if markerTint != tint {
+        markerTint = tint
+        view.tintColor = UIColor(cgColor: tint.cgColor)
+        markers = nil
+      }
+      if themeChanged {
+        refreshMarks()
+        albumCollage?.theme = next.theme
+      }
+      applyLayout()
     }
+
     override func viewDidLayoutSubviews() {
       super.viewDidLayoutSubviews()
       applyLayout()
@@ -243,7 +255,8 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       }
       if let selection {
         let collection = TimelineAlbumCollage(
-          timeline: input.timeline, selection: selection, store: input.store, origin: input.origin)
+          timeline: input.timeline, selection: selection, store: input.store, origin: input.origin,
+          theme: input.theme)
         view.addSubview(collection)
         albumCollage = collection
         collection.update(size: viewport, selection: selection, largeText: input.largeText)
@@ -258,6 +271,10 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
             opening: true, stack: stackFrame(selection.period), reducedMotion: input.reducedMotion)
         }
       }
+      refreshMarks()
+    }
+
+    private func refreshMarks() {
       for cell in rail.visibleCells {
         if let index = rail.indexPath(for: cell)?.item { configure(cell, at: index) }
       }
@@ -332,7 +349,9 @@ struct MusicTimelineRail: UIViewControllerRepresentable {
       let mark = MusicTimelineMark(
         albums: albums, period: period, focused: focused, showArtwork: input.collage == nil,
         store: input.store, origin: input.origin)
-      cell.contentConfiguration = UIHostingConfiguration { mark }.margins(.all, 0)
+      cell.contentConfiguration = UIHostingConfiguration {
+        mark.foregroundStyle(AppColor.foreground).environment(\.appTheme, input.theme)
+      }.margins(.all, 0)
       cell.isAccessibilityElement = true
       cell.accessibilityLabel = period.title
       cell.accessibilityValue = albums.count == 1 ? albums[0].title : "\(albums.count) albums"

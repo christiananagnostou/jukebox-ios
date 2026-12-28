@@ -1,0 +1,102 @@
+:root {
+  color-scheme: light dark;
+  --paper: #f8f6f1;
+  --ink: #26231f;
+  --muted: #645d55;
+  --line: #29201825;
+  --work: #ac4311;
+  --done: #30614d;
+  --panel: #e8e3d9;
+  --wash: #e4e8e1;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --paper: #1d1d1b;
+    --ink: #f7f3ed;
+    --muted: #c4bcb2;
+    --line: #eee6cf29;
+    --work: #ffab77;
+    --done: #9dd6ba;
+    --panel: #36332f;
+    --wash: #303732;
+  }
+}
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  font: 16px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+}
+main { max-width: 1240px; margin: auto; padding: 0 clamp(18px,4vw,42px) 46px }
+header, header strong, .bar, footer { display: flex; align-items: center; gap: 12px }
+header, .bar, footer { justify-content: space-between }
+header { padding: 14px 0; border-bottom: 1px solid var(--line) }
+header strong { font-size: 19px; letter-spacing: -.04em }
+header img { width: 32px; border-radius: 23% }
+header a, footer, small { font-size: 14px; color: var(--muted) }
+h1 {
+  font: normal clamp(40px,5vw,66px)/1.06 "Iowan Old Style",Baskerville,Georgia,serif;
+  letter-spacing: -.05em;
+  margin: .15em 0 .32em;
+}
+h2 { font-size: 14px; margin: 0 }
+h2 span { margin-left: 9px; color: var(--muted); font-weight: normal }
+button, a, summary { color: inherit; font: inherit; text-decoration: none; cursor: pointer; min-height: 44px }
+button, a { display: flex; align-items: center; border: 0; padding: 0; background: none }
+summary { padding: 10px 0 }
+:focus-visible { outline: 3px solid var(--work); outline-offset: 2px }
+button:hover, a:hover, summary:hover { text-decoration: underline }
+[hidden] { display: none !important }
+details, footer { border-top: 1px solid var(--line) }
+p, dd, summary { overflow-wrap: anywhere }
+.tasks { max-width: 720px }
+.tasks h1 { font-size: clamp(38px,6vw,54px); margin-top: 26px }
+.bar { min-height: 46px; margin-top: 8px }
+.bar button { font-size: 14px }
+ul { margin: 0; padding: 0; list-style: none }
+li { display: flex; gap: 12px; align-items: flex-start; border-top: 1px solid var(--line); padding: 1px 2px }
+li::before { content: ""; flex: 0 0 12px; height: 12px; border: 1.5px solid var(--muted); border-radius: 50%; margin-top: 15px }
+[data-state=doing] h2, [data-state=doing] li::before { color: var(--work); border-color: currentColor }
+[data-state=doing] li::before { background: linear-gradient(to right,currentColor 50%,transparent 50%) }
+[data-state=done] h2, [data-state=done] li::before { color: var(--done); border-color: currentColor }
+[data-state=done] li::before { background: currentColor }
+[data-state=done] li { color: var(--muted) }
+.tasks details { border: 0; flex: 1 }
+.tasks summary { display: flex; gap: 8px; justify-content: space-between }
+.tasks summary::after { content: "+"; color: var(--muted) }
+.tasks details[open] summary::after { content: "−" }
+.tasks p { margin: 0 18px 10px 0; font-size: .91rem; color: var(--muted) }
+footer { margin-top: 16px; flex-wrap: wrap }
+.review { display: grid; grid-template-columns: minmax(270px,1fr) 2fr; gap: 4%; align-items: center; padding: 24px 0 }
+.review p { max-width: 38ch; color: var(--muted); min-height: 6em }
+nav { display: grid; gap: 3px }
+nav button, nav a { padding: 9px 14px; text-align: left; border-radius: 12px; gap: 14px }
+nav button::after { content: "→"; margin-left: auto }
+nav b { font-size: .8rem; font-weight: 500; opacity: .78; font-variant-numeric: tabular-nums }
+nav button:hover, nav a:hover { background: var(--panel); text-decoration: none }
+nav button[aria-pressed="true"] { background: var(--ink); color: var(--paper) }
+aside details { margin-top: 14px }
+article {
+  position: sticky; top: 12px; display: flex; align-items: center; justify-content: center;
+  gap: 6%; background: var(--wash); padding: 26px 4% 18px; border-radius: 28px;
+}
+figure { margin: 0; width: min(47%,33vh,308px) }
+figure:only-child { width: min(95%,36vh,375px) }
+figure img, video { width: 100%; height: auto; display: block; border-radius: 13%/6%; box-shadow: 0 12px 22px #211a1224 }
+figcaption { text-align: center; font-size: .9rem; margin-top: 14px; font-weight: 550 }
+small { display: block; margin-top: 14px }
+dl { display: grid; grid-template-columns: 1fr 3fr; gap: 14px; margin: .6rem 0 1.2rem; max-width: 930px }
+dt { font-weight: 600 }
+dd { margin: 0; color: var(--muted) }
+@media(max-width:840px) {
+  .review { display: block; padding: 16px 0 }
+  .review p { min-height: 0; max-width: none }
+  nav { display: flex; overflow-x: auto; padding: 4px }
+  nav button, nav a { flex: none; padding: 7px 10px; gap: 7px }
+  nav button::after { content: none }
+  article { margin-top: 15px; padding: 16px 4%; border-radius: 20px }
+  aside details { margin-top: 5px }
+  dl { grid-template-columns: 1fr; gap: 4px }
+  dd { margin-bottom: 10px }
+}

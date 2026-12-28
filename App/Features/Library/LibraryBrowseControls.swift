@@ -1,9 +1,8 @@
 import SwiftUI
 
-struct LibraryBrowseControls<Utilities: View>: View {
+struct LibraryBrowseControls: View {
   let browser: MusicBrowser
   let artist: Bool
-  @ViewBuilder let utilities: Utilities
 
   private enum Choice: Hashable {
     case category(MusicCategory)
@@ -38,8 +37,6 @@ struct LibraryBrowseControls<Utilities: View>: View {
         }
       }.accessibilityElement(children: .contain).accessibilityLabel("Browse music")
         .accessibilityIdentifier("music-category-tabs")
-      LibraryControlGroup { utilities }
     }
-    .accessibilityElement(children: .contain).accessibilityIdentifier("music-browse-controls")
   }
 }

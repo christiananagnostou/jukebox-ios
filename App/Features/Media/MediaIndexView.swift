@@ -18,7 +18,7 @@ struct MediaShortcuts: View {
           shortcut("Unwatched", "eye.slash") { $0.playback = .unplayed }
           shortcut("Top rated", "star") { $0.sort = .rating }
           shortcut("Watched", "checkmark.circle") { $0.playback = .played }
-        case .books, .photos, .games: EmptyView()
+        case .books, .photos: EmptyView()
         }
       }.pagePadding()
     }.scrollIndicators(.hidden)
@@ -74,7 +74,7 @@ struct MediaIndexView: View {
     LazyVStack(alignment: .leading, spacing: AppSpacing.block) {
       if search {
         if space.section == .photos {
-          Text("Search photos and folders across all libraries").foregroundStyle(.secondary)
+          Text("Search photos and folders across all libraries").foregroundStyle(AppColor.supporting)
           FolderLinks(space: space, artwork: artwork)
         } else if let index = space.index, !index.genres.isEmpty {
           VStack(alignment: .leading, spacing: 0) {
@@ -82,7 +82,7 @@ struct MediaIndexView: View {
             genres(index)
           }
         } else if space.index != nil {
-          Text("Find a title in your library").foregroundStyle(.secondary)
+          Text("Find a title in your library").foregroundStyle(AppColor.supporting)
         }
       } else {
         if fixed == nil, options.count > 1, let active {
@@ -106,8 +106,8 @@ struct MediaIndexView: View {
                   ForEach(decade.years, id: \.self) { year in
                     let query = MediaQuery(library: request.library, sort: .released, year: year)
                     let title = Text(String(year)).font(AppType.control.monospacedDigit())
-                      .frame(maxWidth: .infinity, minHeight: 48)
-                      .background(AppColor.tint.opacity(0.12), in: .rect(cornerRadius: AppRadius.panel))
+                      .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget)
+                      .background(AppColor.highlight, in: .rect(cornerRadius: AppRadius.panel))
                     Group {
                       if space.section == .books {
                         Button { apply(query) } label: { title }
@@ -139,7 +139,7 @@ struct MediaIndexView: View {
           }
         } else if space.index == nil {
           LibraryGenreGrid {
-            ForEach(0..<6) { _ in Skeleton().frame(height: 48) }
+            ForEach(0..<6) { _ in Skeleton().frame(height: AppSize.sheetTarget) }
           }.accessibilityHidden(true)
         }
       }

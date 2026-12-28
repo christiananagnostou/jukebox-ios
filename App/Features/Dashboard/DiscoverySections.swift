@@ -49,14 +49,18 @@ enum DiscoveryAnchor: String, Hashable {
 
 @MainActor @Observable final class DiscoveryPicks {
   var topic = DiscoveryTopic.time
-  private(set) var turns: [DiscoveryTopic: Int] = [:]
+  private var turns: [DiscoveryTopic: (first: Int, second: Int)] = [:]
 
-  func shuffle(_ topic: DiscoveryTopic) {
-    turns[topic, default: 0] += 1
+  func shuffle(_ topic: DiscoveryTopic, replacing index: Int? = nil) {
+    var turn = turns[topic] ?? (first: 0, second: 0)
+    if index == nil || index == 0 { turn.first += 1 }
+    if index == nil || index == 1 { turn.second += 1 }
+    turns[topic] = turn
   }
 
   func feature(in recommendations: AlbumRecommendations, for topic: DiscoveryTopic) -> AlbumFeature? {
-    recommendations.feature(topic, turn: turns[topic, default: 0])
+    let turn = turns[topic] ?? (first: 0, second: 0)
+    return recommendations.feature(topic, turn: turn.first, secondTurn: turn.second)
   }
 }
 
@@ -190,7 +194,7 @@ struct DiscoveryShelfSkeleton: View {
   var home = true
   var body: some View {
     if anchor == .top {
-      DiscoveryHeroSkeleton(home: home)
+      DiscoveryHeroSkeleton()
     } else {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         anchor.heading(home: home)
@@ -228,14 +232,13 @@ struct DiscoveryGrid<Content: View>: View {
 struct DiscoveryCovers: View {
   let discovery: DiscoverySections
   let albums: [MusicItem]
-  var featured = false
   @Namespace private var artwork
 
   var body: some View {
     DiscoveryGrid(total: albums.count) {
       ForEach(albums) { album in
         HomeTile(
-          title: album.title, subtitle: featured ? discoveryCaption(album) : album.artist,
+          title: album.title, subtitle: album.artist,
           actionLabel: "Explore album " + album.title,
           action: { if discovery.isCurrent() { discovery.open(album, artwork) } }
         ) {
@@ -244,7 +247,7 @@ struct DiscoveryCovers: View {
               $0.clipShape(.rect(cornerRadius: AppRadius.tile))
             }
         }
-        .accessibilityIdentifier((featured ? "featured-album-" : "recommended-album-") + album.id)
+        .accessibilityIdentifier("recommended-album-" + album.id)
       }
     }
   }
@@ -276,14 +279,14 @@ private struct DiscoveryRecord: View {
             context: .album(album.id))
           if let date {
             Text("Last played \(date.formatted(.dateTime.day().month().year()))")
-              .font(AppType.secondary).foregroundStyle(.secondary)
+              .font(AppType.secondary).foregroundStyle(AppColor.supporting)
           }
         }
-        Image(systemName: "chevron.forward").font(AppType.secondary.weight(.semibold))
-          .foregroundStyle(.secondary)
+        Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
+          .foregroundStyle(AppColor.supporting)
       }
       .padding(AppSpacing.group)
-      .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+      .themePanel().contentShape(.rect)
     }
     .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
     .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
@@ -316,7 +319,8 @@ private struct DiscoveryTrack: View {
       Button {
         if discovery.isCurrent(), let selection { discovery.store.playSelection(selection) }
       } label: {
-        MusicTransportSymbol(name: "play.fill", size: AppSpacing.block)
+        MusicTransportSymbol(name: "play.fill", size: AppSymbol.inlineSize)
+          .foregroundStyle(AppColor.tint)
           .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
       }
       .buttonStyle(.plain).disabled(selection == nil).accessibilityLabel("Play " + track.title)

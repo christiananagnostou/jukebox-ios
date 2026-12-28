@@ -10,7 +10,7 @@ import SwiftUI
       FeaturePager(items: (1...4).map { PagerExample(id: $0) }, selection: $page) { card in
         Text("Card \(card.id)").font(AppType.identity)
           .frame(maxWidth: .infinity).padding(AppSpacing.section)
-          .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.feature))
+          .themePanel(radius: AppRadius.feature)
       }
       Text("Selected \(page ?? 1)")
     }.pagePadding()

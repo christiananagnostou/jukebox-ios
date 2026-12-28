@@ -5,6 +5,40 @@ struct ListeningExchange: Decodable, Sendable {
   let rankingsEnabled: Bool?
   let rankingsShared: Bool?
   let rankingsManagedByPhone: Bool?
+
+  static func validate(_ devices: [ListeningDevice], phone: String) throws {
+    guard (2...8).contains(devices.count), Set(devices.map(\.id)).count == devices.count,
+      devices.count(where: { $0.kind == .desktop }) == 1,
+      devices.contains(where: { $0.kind == .phone && $0.id == phone }),
+      devices.allSatisfy(\.valid) else { throw ClientError.invalidResponse }
+  }
+}
+
+struct DesktopListeningSnapshot: Codable, Sendable {
+  static let byteLimit = DesktopClient.rankingLimit + 524_288
+  let scope: String
+  let synced: Date
+  let peers: [ListeningDevice]
+  let rankings: RankingExchange?
+
+  static func scope(pairing: DesktopPairing, access: CatalogSnapshotAccess, libraries: Set<String>) -> String? {
+    guard let account = pairing.account, !libraries.isEmpty else { return nil }
+    return storageKey(["listening-v1", access.account, account.serverId, account.userId,
+      pairing.rankingGrant] + libraries.sorted())
+  }
+
+  func retained(in days: ClosedRange<String>, sharing: Bool) -> Self {
+    let devices = peers.map { peer in
+      ListeningDevice(deviceId: peer.id, name: peer.name, kind: peer.kind,
+        days: peer.days.filter { days.contains($0.date) })
+    }
+    let songs = sharing ? rankings.map { report in
+      RankingExchange(enabled: true, devices: report.devices.map { device in
+        .init(deviceId: device.deviceId, items: device.items.filter { days.contains($0.date) })
+      }, partial: report.partial)
+    } : nil
+    return Self(scope: scope, synced: synced, peers: devices, rankings: songs)
+  }
 }
 
 struct RankingExchange: Codable, Equatable, Sendable {
@@ -54,11 +88,7 @@ extension DesktopClient {
     let request = Request(serverId: account.serverId, userId: account.userId, deviceId: phone.id, days: phone.days)
     let data = try await send("POST", "listening/sync", pairing: pairing, body: JSONEncoder().encode(request))
     let exchange = try JSONDecoder().decode(ListeningExchange.self, from: data)
-    let devices = exchange.devices
-    guard (2...8).contains(devices.count), Set(devices.map(\.id)).count == devices.count,
-      devices.count(where: { $0.kind == .desktop }) == 1,
-      devices.contains(where: { $0.kind == .phone && $0.id == phone.id }),
-      devices.allSatisfy(\.valid) else { throw ClientError.invalidResponse }
+    try ListeningExchange.validate(exchange.devices, phone: phone.id)
     return exchange
   }
 

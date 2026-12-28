@@ -33,9 +33,9 @@ struct QuickConnectSignIn: View {
         Text(
           "In a browser already signed in to this Jellyfin server, open **Settings → Quick Connect** and enter this code."
         )
-        .foregroundStyle(.secondary)
+        .foregroundStyle(AppColor.supporting)
         VStack(spacing: AppSpacing.compact) {
-          Text("Sign-in code").font(AppType.primary).foregroundStyle(.secondary)
+          Text("Sign-in code").font(AppType.primary).foregroundStyle(AppColor.supporting)
           if case .waiting(let code) = phase {
             Text(verbatim: "\(code.digits.prefix(3)) \(code.digits.suffix(3))")
               .font(.largeTitle.weight(.semibold).monospacedDigit())
@@ -43,15 +43,15 @@ struct QuickConnectSignIn: View {
               .accessibilityValue(code.digits.map(String.init).joined(separator: " "))
               .accessibilityIdentifier("quick-connect-code").privacySensitive()
             Label("Waiting for approval", systemImage: "clock").font(AppType.notice)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(AppColor.supporting)
           } else {
             Text("000 000").font(.largeTitle.weight(.semibold).monospacedDigit())
               .hidden().overlay { Skeleton(radius: AppRadius.tile) }.accessibilityHidden(true)
-            Text("Getting a sign-in code…").font(AppType.notice).foregroundStyle(.secondary)
+            Text("Getting a sign-in code…").font(AppType.notice).foregroundStyle(AppColor.supporting)
           }
         }
         .padding(AppSpacing.block).frame(maxWidth: .infinity)
-        .background(AppColor.panel, in: .rect(cornerRadius: 16))
+        .themePanel(radius: AppRadius.feature)
         Text("Keep this screen open. Jukebox signs in automatically after approval.").signInHelp()
         DisclosureGroup("Approving from Jukebox?") {
           Text(
@@ -115,8 +115,7 @@ struct QuickConnectApproval: View {
         )
         .accessibilityIdentifier("quick-connect-approved")
       } else {
-        Text("Enter the code shown on the device you want to sign in.").foregroundStyle(
-          .secondary)
+        Text("Enter the code shown on the device you want to sign in.").foregroundStyle(AppColor.supporting)
         Text(
           "Approving signs that device in as **\(account.username)** on \(account.server.url.absoluteString)."
         )
@@ -125,7 +124,7 @@ struct QuickConnectApproval: View {
           Text("Code from the other device").font(AppType.control)
           let layout =
             typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.hair))
             : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
           layout {
             TextField("Six-digit code", text: $input, prompt: Text("000 000"))
@@ -141,7 +140,7 @@ struct QuickConnectApproval: View {
               phase = .submitting(code)
             } label: {
               Text(submitting ? "Approving…" : "Approve")
-                .font(AppType.section).padding(.horizontal, 6)
+                .font(AppType.section).padding(.horizontal, AppSpacing.inset)
                 .frame(minWidth: AppSize.target, minHeight: SignInControl.height)
                 .contentShape(.rect)
             }

@@ -10,7 +10,7 @@ private extension View {
   }
 
   func queueSummary() -> some View {
-    font(AppType.control).foregroundStyle(.secondary)
+    font(AppType.control).foregroundStyle(AppColor.supporting)
       .accessibilityElement(children: .combine).accessibilityIdentifier("queue-summary")
       .queueListRow(inset: AppSpacing.compact)
   }
@@ -57,7 +57,7 @@ struct QueueHistoryList: View {
         }
         if let rows {
           if rows.isEmpty && !store.hasRemainingQueue {
-            Text("No matching songs").font(AppType.primary).foregroundStyle(.secondary)
+            Text("No matching songs").font(AppType.primary).foregroundStyle(AppColor.supporting)
               .queueListRow(inset: AppSpacing.compact)
           }
           ForEach(rows) { entry in
@@ -111,7 +111,7 @@ struct QueueRestorationRows: View {
     if store.nextRequiresRetry {
       Section {
         Text("The next track couldn’t prepare. Your current track can keep playing.")
-          .font(AppType.notice).foregroundStyle(.secondary)
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
         Button("Retry next track") { store.retryNext() }
       }
     }
@@ -173,14 +173,14 @@ private struct QueueSongLabel<Artwork: View>: View {
           if let currentPhase {
             Image(systemName: currentPhase.requestsPlayback ? "waveform" : "pause.fill")
               .symbolSwap(currentPhase.requestsPlayback)
-              .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
-              .background(.black.opacity(0.52), in: .rect(cornerRadius: AppRadius.artwork))
+              .foregroundStyle(AppColor.onArtwork).frame(maxWidth: .infinity, maxHeight: .infinity)
+              .background(AppColor.artworkTrack, in: .rect(cornerRadius: AppRadius.artwork))
           }
         }.accessibilityHidden(true)
       if typeSize.isAccessibilitySize {
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
           Text(title).font(AppType.primary).fixedSize(horizontal: false, vertical: true)
-          if !artist.isEmpty { Text(artist).font(AppType.notice).foregroundStyle(.secondary) }
+          if !artist.isEmpty { Text(artist).font(AppType.notice).foregroundStyle(AppColor.supporting) }
           MusicDurationLabel(seconds: duration)
         }.frame(maxWidth: .infinity, alignment: .leading)
       } else {
@@ -189,7 +189,7 @@ private struct QueueSongLabel<Artwork: View>: View {
       }
     }
     .padding(AppSpacing.compact)
-    .background(currentPhase != nil ? AppColor.tint.opacity(0.12) : .clear, in: .rect(cornerRadius: AppRadius.panel))
+    .background(currentPhase != nil ? AppColor.highlight : .clear, in: .rect(cornerRadius: AppRadius.panel))
     .contentShape(.rect)
   }
 }
@@ -273,7 +273,7 @@ struct DesktopQueue: View {
     let ids = artwork.ids(in: rows, access: desktop.access)
     List {
       if rows.isEmpty && !queue.hasMore {
-        Text("End of queue").font(AppType.notice).foregroundStyle(.secondary)
+        Text("End of queue").font(AppType.notice).foregroundStyle(AppColor.supporting)
           .queueListRow(inset: 0)
       }
       ForEach(rows.enumerated(), id: \.element.id) { index, item in

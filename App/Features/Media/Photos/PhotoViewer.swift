@@ -8,9 +8,11 @@ extension EnvironmentValues {
 @MainActor @Observable final class PhotoSession {
   let browser: MediaBrowser
   let space: MediaSpace
+  let showInformation: Bool
   var current: String
 
-  init(item: LibraryMedia, browser: MediaBrowser, space: MediaSpace) {
+  init(item: LibraryMedia, browser: MediaBrowser, space: MediaSpace, showInformation: Bool = false) {
+    self.showInformation = showInformation
     self.browser = browser
     self.space = space
     current = item.id
@@ -20,9 +22,9 @@ extension EnvironmentValues {
 @MainActor @Observable final class PhotoPresentation {
   var session: PhotoSession?
 
-  func open(_ item: LibraryMedia, in browser: MediaBrowser, space: MediaSpace) {
+  func open(_ item: LibraryMedia, in browser: MediaBrowser, space: MediaSpace, showInformation: Bool = false) {
     guard browser.photos.image(item.id) != nil else { return }
-    session = PhotoSession(item: item, browser: browser, space: space)
+    session = PhotoSession(item: item, browser: browser, space: space, showInformation: showInformation)
   }
 }
 
@@ -64,12 +66,11 @@ struct PhotoViewer: ViewModifier {
   func body(content: Content) -> some View {
     content
       .environment(\.photoViewer, viewer)
-      .allowsHitTesting(viewer.session == nil)
       .accessibilityElement(children: .contain)
       .accessibilityHidden(viewer.session != nil)
       .overlayPreferenceValue(PhotoAnchorKey.self) { source in
         if let session = viewer.session, let artwork {
-          PhotoGallery(session: session, artwork: artwork, source: source) {
+          PhotoGallery(session: session, artwork: artwork, source: source, details: session.showInformation) {
             viewer.session = nil
           }
           .onAppear { focus.wrappedValue = false }

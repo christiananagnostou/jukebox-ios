@@ -24,7 +24,7 @@ struct PDFPageColors: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .background(Color.white)
+      .background(Color.white, ignoresSafeAreaEdges: [])
       .overlay {
         if colors != .original {
           colors.inversion.blendMode(.difference).allowsHitTesting(false)
@@ -58,7 +58,7 @@ struct ReaderPresetRow: View {
                 }
                 .font(.system(.title3, design: .serif))
                 .frame(width: width).frame(minHeight: AppSize.target)
-                .background(preset.colors?.background ?? AppColor.canvas, in: .rect(cornerRadius: AppRadius.tile))
+                .background(preset.colors?.background ?? AppColor.document, in: .rect(cornerRadius: AppRadius.tile))
                 .overlay {
                   RoundedRectangle(cornerRadius: AppRadius.tile).inset(by: active ? -2 : 0)
                     .stroke(active ? AppColor.tint : AppColor.border, lineWidth: active ? 2 : 1)

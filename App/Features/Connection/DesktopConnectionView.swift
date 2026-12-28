@@ -40,8 +40,7 @@ struct DesktopConnectionView: View {
     Group {
       if case .settings = context {
         content
-          .background(AppColor.canvas)
-          .navigationTitle("Playback devices").navigationBarTitleDisplayMode(.inline)
+          .navigationTitle("Playback devices").pageHeader()
           .toolbar {
             if desktop.phase.showsDevices {
               ToolbarItem(placement: .topBarTrailing) { deviceOptions }
@@ -50,14 +49,13 @@ struct DesktopConnectionView: View {
           .navigationDestination(isPresented: $scanner) { scannerView }
       } else {
         content
-          .presentationBackground(AppColor.canvas)
           .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height), .large])
           .presentationDragIndicator(.visible)
           .sheet(isPresented: $scanner) {
             NavigationStack {
               scannerView.toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                  Button("Cancel", systemImage: "xmark") { scanner = false }.labelStyle(.iconOnly)
+                  Button("Cancel", systemImage: AppSymbol.close) { scanner = false }.labelStyle(.iconOnly)
                 }
               }
             }
@@ -70,7 +68,7 @@ struct DesktopConnectionView: View {
       Button("Unpair", role: .destructive) { Task { await desktop.disconnect() } }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("The two devices will stop sharing playback controls. You can pair them again anytime.")
+      Text("Playback sharing will stop and this device will remove the Mac’s saved listening history.")
     }
   }
 
@@ -85,7 +83,7 @@ struct DesktopConnectionView: View {
         if let issue = inputError ?? desktop.message, invitation == nil { notice(issue) }
         switch desktop.phase {
         case .initial:
-          Skeleton(radius: 16).frame(height: 112)
+          Skeleton(radius: AppRadius.feature).frame(height: AppSize.devicePlaceholder)
         case .locked:
           retry { await desktop.restore(catalog: store.transferCatalog) }
         case .retired, .unpaired, .pairing:
@@ -101,10 +99,10 @@ struct DesktopConnectionView: View {
                 HStack {
                   Label("View listening", systemImage: "chart.bar.fill").font(AppType.control)
                   Spacer()
-                  Image(systemName: "chevron.forward").font(AppType.secondary).foregroundStyle(.secondary)
+                  Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).foregroundStyle(AppColor.supporting)
                 }
                 .padding(.horizontal, AppSpacing.block).frame(minHeight: AppSize.sheetTarget)
-                .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+                .themePanel().contentShape(.rect)
               }.buttonStyle(.plain).accessibilityIdentifier("view-listening")
             }
           }
@@ -121,6 +119,7 @@ struct DesktopConnectionView: View {
     }
     .id(desktop.phase.showsDevices)
     .scrollBounceBehavior(.basedOnSize)
+    .themeCanvas()
   }
 
   private var scannerView: some View {
@@ -129,7 +128,7 @@ struct DesktopConnectionView: View {
       if let result { reviewLink(result) }
       else { inputError = "Camera unavailable. Paste a pairing link instead." }
     }
-    .navigationTitle("Scan QR code").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle("Scan QR code").pageHeader()
   }
 
   private var heading: some View {
@@ -143,7 +142,7 @@ struct DesktopConnectionView: View {
         confirmDisconnect = true
       }
     } label: {
-      Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      Image(systemName: AppSymbol.more).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(width: AppSize.target, height: AppSize.target)
         .contentShape(.circle)
     }
@@ -156,9 +155,9 @@ struct DesktopConnectionView: View {
       heading
       Spacer(minLength: 0)
       if desktop.phase.showsDevices { deviceOptions }
-      MusicSheetClose(title: "Done", symbol: "xmark", identifier: "close-devices")
+      MusicSheetClose(title: "Done", symbol: AppSymbol.close, identifier: "close-devices")
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .controlGlass(in: .circle, interactive: true)
     }
     .font(AppType.section)
   }
@@ -178,7 +177,7 @@ struct DesktopConnectionView: View {
       let pasteLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: AppSpacing.compact))
         : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
       pasteLayout {
-        Text("Copied a pairing link?").font(AppType.primary).foregroundStyle(.secondary)
+        Text("Copied a pairing link?").font(AppType.primary).foregroundStyle(AppColor.supporting)
         PasteButton(payloadType: String.self) { items in reviewLink(items.first ?? "") }
           .labelStyle(.titleOnly).tint(AppColor.tint).controlSize(.large)
           .accessibilityLabel("Paste pairing link")
@@ -228,11 +227,14 @@ struct DesktopConnectionView: View {
       }
       .multilineTextAlignment(.center)
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        Text("Daily listening totals sync automatically.").font(AppType.primary)
+        Text("Pairing syncs daily listening totals. Include songs for combined rankings.").font(AppType.primary)
         SongHistoryChoice(enabled: $includeHistory)
+        Text("When on, devices share up to a year of Jellyfin song IDs, dates, plays and listening time. Local files stay on your Mac.")
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
+          .fixedSize(horizontal: false, vertical: true)
       }
       .padding(AppSpacing.group)
-      .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+      .themePanel()
       primary(pairing ? "Pairing…" : "Pair", symbol: "link") {
         Task { [includeHistory] in
           await desktop.pair(link, catalog: store.transferCatalog, shareRankings: includeHistory)
@@ -252,7 +254,7 @@ struct DesktopConnectionView: View {
         Label(title, systemImage: symbol).fixedSize()
         Text(title).multilineTextAlignment(.center)
       }
-      .font(AppType.section).padding(.vertical, 3).frame(maxWidth: .infinity)
+      .font(AppType.section).padding(.vertical, AppSpacing.detail).frame(maxWidth: .infinity)
     }
     .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(AppColor.onTint)
   }
@@ -266,21 +268,21 @@ struct DesktopConnectionView: View {
     Label {
       Text(verbatim: text).font(AppType.primary).fixedSize(horizontal: false, vertical: true)
     } icon: {
-      Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+      Image(systemName: "exclamationmark.circle.fill").foregroundStyle(AppColor.warning)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(AppSpacing.group).background(AppColor.panel, in: .rect(cornerRadius: 16))
+    .padding(AppSpacing.group).themePanel(radius: AppRadius.feature)
     .accessibilityElement(children: .combine).accessibilityIdentifier("desktop-notice")
   }
 
   @ViewBuilder private var outputs: some View {
     VStack(spacing: AppSpacing.detail) {
-      output(.phone, name: "This iPhone", symbol: "iphone")
+      output(.phone, name: LocalPlaybackDevice.name, symbol: LocalPlaybackDevice.symbol)
       output(.desktop, name: desktop.deviceName ?? "Mac", symbol: "laptopcomputer")
     }
     if case .offline = desktop.feed {
-      if desktop.message == nil { notice("Mac unavailable. Check your private network and open Jukebox on your Mac.") }
+      if desktop.message == nil { notice("Mac offline. Open Jukebox on your Mac to reconnect.") }
       retry { await desktop.refresh(player: store) }
     }
     switch desktop.activity {
@@ -323,17 +325,17 @@ struct DesktopConnectionView: View {
     } label: {
       HStack(spacing: AppSpacing.group) {
         Image(systemName: symbol).font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-          .frame(width: 32)
+          .frame(width: AppSize.accessory)
         Text(verbatim: name).font(selected ? AppType.section : AppType.body)
           .multilineTextAlignment(.leading)
         Spacer(minLength: 0)
         if let indicator {
-          MusicTransportSymbol(name: indicator.symbol, size: 19)
+          MusicTransportSymbol(name: indicator.symbol, size: AppSymbol.navigationSize)
         }
       }
       .padding(AppSpacing.group)
-      .frame(minHeight: 60)
-      .foregroundStyle(selected ? Color.primary : AppColor.supporting)
+      .frame(minHeight: AppSize.mediaRow)
+      .foregroundStyle(selected ? AppColor.foreground : AppColor.supporting)
       .background(selected ? AppColor.quiet : .clear, in: .rect(cornerRadius: AppRadius.feature))
       .contentShape(.rect)
     }

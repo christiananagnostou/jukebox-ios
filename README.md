@@ -1,12 +1,42 @@
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" srcset="docs/jukebox.webp">
+  <img alt="Jukebox for iPhone showing recently played albums, Now Playing and a month of listening history" src="docs/jukebox.jpg" width="100%">
+</picture>
+
 # Jukebox for iOS
 
-[Build, test and contribute](CONTRIBUTING.md) · [Local checks for agents](tools/local-validation.md)
+**Jukebox is a native Jellyfin client for iPhone and iPad.** Stream music and movies from your server, browse photos and download books and audiobooks for offline use.
 
-Jukebox is a native iPhone and iPad music player for stock Jellyfin servers in the 12.1, 12.2 and 12.4 release families. Browse albums, artists, songs and playlists, search your music library, and control playback from the app or the Lock Screen.
+[Build from source](#build-the-app) · [User guide](#user-guide) · [Contribute](CONTRIBUTING.md)
 
-Use the menu in the upper left of **Home**, **Search** or **Library** to switch between Music, Movies, Photos, Books and Games. Switching keeps you on the same tab. On launch, each account returns to its last collection. Each collection keeps its own search and layout during the session. Inside an item, tap Back to return to the collection.
+**Try it without a server.** Build the app on a Mac, then choose **Try invented music** on the connection screen to explore the demo without an account. Play an album, tap the mini player and open **Queue**.
 
-Tap the mini player or swipe up for Now Playing. Swipe to either side to keep just the artwork and Play/Pause. Tap the artwork or swipe inward to expand it. Swipe down to pause and hide the player. **Show player** in the media menu brings it back. A long press also opens player controls.
+**Waiting for TestFlight or the App Store?** There’s no public install link yet. Choose **Watch → Custom → Releases** above for [release notifications](https://github.com/christiananagnostou/jukebox-ios/releases).
+
+## Using your Jellyfin library
+
+**How do I connect?** Enter your server’s HTTPS address, including any base path. Sign in with your username and password or approve a Quick Connect code from another device. Jukebox supports stock Jellyfin 12.1, 12.2 and 12.4 servers.
+
+**What works offline?** With download permission, save songs, albums, playlists, books and audiobooks. Open **Library → Downloads** in Music or **Books → Downloads** to find them. Signing out removes that account’s downloads from the device.
+
+| In your library | Try this |
+| --- | --- |
+| Music | Browse albums by release year in Timeline. Tap a synced lyric to jump to that line. |
+| Books | Resume a PDF or EPUB, change the type size in Reader, or bookmark a page. |
+| Audiobooks | Jump between chapters, adjust playback speed or set a sleep timer. |
+| Movies | Resume a video or mark it watched on your Jellyfin server. |
+| Photos | Pin a folder to Home or browse your photos by year. |
+
+## User guide
+
+<details>
+<summary><strong>Navigation, playback and offline music</strong></summary>
+
+Tap the round button at the bottom right, then choose Music, Movies, Photos or Books. For a one-handed shortcut, hold until the menu opens, slide to a row and release. With haptics on, you’ll feel a tap as the menu opens. Tap the corner again or tap outside to cancel. If you have multiple music libraries, tap or slide onto the checked Music row to switch sources. Each account remembers its last collection, and each collection keeps its own search and layout during the session.
+
+Touch and hold a song or tap **…** for playback, queue and playlist actions. Touch and hold a photo and choose **Photo information** to go directly to its details.
+
+Swipe down on the mini player to tuck it into the navigation bar. Swipe up on the tucked artwork to expand it. Tap the artwork in either size to open Now Playing. You can also tap the track title or swipe up on the expanded player. Play and Pause work in either size. Touch and hold either size to open Now Playing, skip to the next track or choose **Hide player**. Hiding leaves playback running or paused as it was. Open the media menu and choose **Show player** to bring it back.
 
 Choose **… → Download for offline**, **Download album** or **Download playlist**. In Music, open **Library → Downloads** (the down arrow) to see progress, pause, resume or listen. Jukebox uses the saved audio first, even when you have a connection. When your server is unreachable at launch, Downloads opens for your saved account. Tap **Reconnect** when your server is back.
 
@@ -16,11 +46,18 @@ Downloads use your Jellyfin download permission and the original audio, up to 51
 
 For a separate copy of a song outside Jukebox, choose **… → Export to Files** in Now Playing.
 
+</details>
+
+<details>
+<summary><strong>Listening history and playback on a Mac</strong></summary>
+
 ### Listening history
 
 Open **Music → Home → Listening** for this week’s breakdown. Use **Customize Home** to move or hide the shortcut. Tap the period for Week, Month or Year, and use the arrows to move through the calendar. Drag across the chart for a breakdown or tap Peak. The headline keeps the period total. Tap a device card to filter, then tap it again to show all devices. Open the recap for streaks and your busiest days.
 
 Paired devices share daily Jellyfin time. Local files stay on Desktop. A play counts after 30 seconds or half of a shorter song. On iPhone, the rankings use the selected music library. New artists are those first heard in the available history. Back in rotation shows albums you played again after at least 30 days.
+
+After a sync, your iPhone keeps the last totals and any shared rankings available when Jukebox on your Mac is closed. Unpairing the Mac clears that copy. Turning off song sharing clears the saved song records and keeps the daily totals.
 
 When you pair, review **Include song history** on iPhone. Leave it on for combined rankings or turn it off for daily totals only. Change it later in **Settings → Music → Playback devices** or tap the sync status beside your total. Existing pairings keep their choices. For an older pairing, you may also need to turn on **Share rankings** on Desktop.
 
@@ -37,6 +74,13 @@ Keep Jukebox open on your Mac and in the foreground on iPhone for remote control
 A move preserves the playhead, pause state and up to 99 following songs in order, including repeats. Jukebox asks before moving a partial queue. Mac-only files stay on the Mac. If the connection drops during a move, check both players before resuming.
 
 Jellyfin receives online playback progress and decides which items qualify for resume. A newer server position can replace an older movie or audiobook bookmark.
+
+</details>
+
+<details>
+<summary><strong>Movies, books and audiobooks</strong></summary>
+
+### Movies and home videos
 
 In Movies and Books, Home brings together in-progress items, recent additions and favorites. Search by title, or browse the available genres. In Library, switch between Grid, List and a dense poster wall, contact sheet or bookshelf. Use **Years** in Books or the overview in Movies to jump from a decade to an individual year. Pinch the grid to fit more covers on screen, or spread two fingers for larger artwork. Available years and genres depend on the metadata on your server. Touch and hold an item or tap the heart in its detail view to change your Jellyfin favorites. Choose **Mark watched** or **Watched** on a movie or video to update its watched status on the server.
 
@@ -73,6 +117,10 @@ Tap an author, series or narrator on a book to see their titles in Library. Sear
 - Audiobooks support speed changes, 15-second rewind and 30-second skip. With chapters supplied by Jellyfin, pick a chapter or pause at the end of the current chapter.
 - Tap the download arrow on a book or audiobook and keep Jukebox open while it saves. Jellyfin must allow the download. Files can be up to 512 MiB each. Look under **Books → Downloads** or open Books from the offline Downloads screen. Retry interrupted downloads from there. Removing a copy keeps your progress. Signing out removes the account’s downloads.
 
+</details>
+
+<details>
+<summary><strong>Photos, local files and server connections</strong></summary>
 
 ## Photos
 
@@ -82,23 +130,11 @@ Tap **+** on Home, in Library, or inside a photo folder. Select items in the iOS
 
 Direct uploads use an optional [private photo inbox](tools/photo-inbox.md). Browsing works with stock Jellyfin alone. Without an inbox, **Copy** can still save to a writable directory already available in Files. Choose that directory once per account. Jukebox can also create a subfolder there.
 
-## Games
-
-To browse games on another computer without transferring disc images, run the following command from a checkout of this repository on that computer. Replace the path with the folder containing your games.
-
-```sh
-python3 -m tools.game_catalog /path/to/games > games.json
-```
-
-Move the JSON file to Files and choose **Games → Import catalog**. The catalog contains file titles, parent folder names, sizes and formats. Import a fresh copy after you change the collection. The catalog is saved for the current account. Playing on a streaming host requires separate software such as Sunshine and Moonlight.
-
-You can also choose a folder in Files. For a network drive, open **Files → Browse → … → Connect to Server**, connect to the SMB share, then choose the folder with the disc images in **Jukebox → Games**. Use Home to browse folders, Search to find files by name and Library to compare file formats and sizes. Turn on **Include subfolders** to search up to 150 folders and 5,000 additional files. Tap a file to check its format and size. Choose **Open in…** to hand it to a compatible emulator. This can transfer the entire file.
-
 ## Build and run
 
-1. On a Mac with Xcode and the iOS 27 SDK, run `python3 -B -m tools.prepare` from the repository root to generate the bundled demo media. Regenerating any missing encoded test audio requires FFmpeg.
-2. Open `Jukebox.xcodeproj` and select the **Jukebox** scheme. For a physical device, select your development team and a bundle identifier you can sign.
-3. Run the app. Enter your Jellyfin server’s HTTPS address, including any base path, and tap the arrow beside it or press **Continue** on the keyboard. You can also choose **Try invented music** to explore the demo.
+See [Build the app](#build-the-app) for the simulator setup. For a physical iPhone or iPad, open the Jukebox target in Xcode. Under **Signing & Capabilities**, choose your development team and a bundle identifier you can sign. Choose the device as the run destination and press **⌘R**.
+
+### Sign-in and saved accounts
 
 Tap your profile to open **Settings**. Choose **Connection details** for the current username, server address, Jellyfin version when available, and selected Music library. Under **Switch account**, accounts with the same username show a server label to distinguish them. Tap a saved account to inspect it, then choose **Switch to this account** or **Remove from this iPhone** (or iPad). Removal clears that connection’s saved sign-in, queue and preferences on this device. The Jellyfin user and server library stay intact. On the Connect screen, the information button opens these details offline.
 
@@ -112,9 +148,14 @@ When you reopen Jukebox, it checks your saved sign-in and opens Home. If the ser
 
 Home opens while Jellyfin checks the saved queue. Your saved song stays paused at your last position. For large queues, Play and Next become available as soon as Jellyfin confirms the nearby songs. The Queue fills in as Jukebox checks the remaining tracks. If that check is interrupted, you can retry it from Queue.
 
+</details>
+
+<details>
+<summary><strong>Library views, the queue, lyrics and playlists</strong></summary>
+
 ## Library views
 
-In Library, tap the heart to show favorites. The three lines open **Sort & filter**. Tap a filter to change it, × to remove it, or the reset arrow to clear filters and restore the default order. Your layout stays in place. If only the heart is active, tap it again. Games offers format filtering when there are multiple formats.
+In Library, tap the heart to show favorites. The three lines open **Sort & filter**. Tap a filter to change it, × to remove it, or the reset arrow to clear filters and restore the default order. Your layout stays in place. If only the heart is active, tap it again.
 
 On Music’s Albums and Artists tabs, the **Library view** menu offers Grid, List and Timeline. **Settings → Haptic feedback** controls the app’s subtle taps for this account on this device. It starts on. System controls follow iOS settings.
 
@@ -144,6 +185,30 @@ To copy a playlist, open **Playlist actions (…) → Make an editable copy**, c
 
 On Jellyfin 12.4.0, check that an imported M3U shows the expected tracks in Jellyfin before copying it. In compatibility testing, Jellyfin returned zero tracks for an M3U containing three entries. The server also returned HTTP 500 when adding an individual playlist collaborator. [12.4 test results](https://github.com/christiananagnostou/jukebox-ios/pull/3)
 
+</details>
+
+## Build the app
+
+On a Mac, install Xcode with the iOS 27 SDK, an iOS 27 simulator and Python 3. Run these commands in Terminal.
+
+```sh
+git clone https://github.com/christiananagnostou/jukebox-ios.git
+cd jukebox-ios
+python3 -B -m tools.prepare
+open Jukebox.xcodeproj
+```
+
+Select the **Jukebox** scheme, choose an iPhone or iPad simulator and press **⌘R**. To run on your own device, [set up signing](#build-and-run) first. You only need FFmpeg to regenerate missing encoded audio fixtures.
+
+## Contributing
+
+Jukebox uses Swift and SwiftUI. Start with the [development guide](CONTRIBUTING.md) for local setup, focused tests and changes across multiple Git worktrees. The [agent instructions](AGENTS.md) cover UI previews and shared components. The [local validation guide](tools/local-validation.md) explains which checks need a Mac.
+
+When [reporting a bug](https://github.com/christiananagnostou/jukebox-ios/issues), include your iOS and Jellyfin versions, what you did and what you expected. Leave out server addresses, credentials and personal media.
+
+<details>
+<summary><strong>Checks, simulator tests and GitHub Actions</strong></summary>
+
 ## Checks
 
 To check two to five reviewed changes together, choose **Actions → Combined checks → Run workflow** on `main`. Enter space-separated full commit IDs from branches in this repository, oldest dependency first. For a local conflict check, run `python3 -B -m tools.ci_batch SHA1 SHA2` on the intended base. This writes temporary Git objects and leaves the working tree and branches alone.
@@ -152,7 +217,7 @@ The manual workflow checks one combined tree. Conflicts and failed Linux checks 
 
 The result covers only the base, ordered heads and tree printed in the log. A changed head or base needs a fresh check. For a failure, try each half separately and keep the combination blocked if only the combination fails. The workflow cannot merge changes or satisfy individual PR checks.
 
-For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fixtures, rendering, device checks and how to record reusable findings.
+For design decisions, start with the [Jukebox design guides](Design/README.md). For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fixtures, rendering, device checks and how to record reusable findings.
 
 For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
 
@@ -186,8 +251,6 @@ Ready runner-only edits compile both targets. A ready PR confined to [one mapped
 
 On a shared Mac, `tools.core` and `tools.ui_test` take turns automatically across worktrees for the same user. Run `python3 -B -m tools.native_slot status` to check availability or `python3 -B -m tools.native_slot xcodebuild …` for a foreground build. Add `--no-wait` before `xcodebuild` to return immediately with status 75 if busy. The system releases the lock on process exit. Independent Xcode, Swift and Simulator launches are outside the lock. Coordinate those separately and shut down only your own idle simulators.
 
-To inspect one named screenshot from a local fixture, run `python3 -B -m tools.ui_capture book-home-loading`. On a shared Mac, add `--simulator UUID` for your own device. The command takes the shared native slot, uses one build worker by default and verifies the single simulator case that calls `capture` with that literal name, then prints the PNG path under `.build/captures`. Add `--result path/to/Checks.xcresult` to extract the same capture from a saved run without launching a simulator. A saved image reflects that run only. Shared helpers, dynamic names and ambiguous captures need the regular test runner. Hosted builds disable fixture captures.
-
 For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
 
 To share a hosted build and simulator, enter several names separated by spaces in the Native UI **check** field, for example `testAudiobookPauseSkipAndResume testAudiobookChapterTimer`. The workflow validates every name before requesting a Mac and runs overlapping tests once. A batch of multiple selections must fit within the case count of the largest CI group. The weekly Settings, Listening and Library checks also share one Mac.
@@ -195,6 +258,10 @@ To share a hosted build and simulator, enter several names separated by spaces i
 If GitHub could not assign a hosted Mac, run `python3 -B -m tools.ci_retry RUN_ID` with the number after `/actions/runs/` in the run URL. This uses the signed-in GitHub CLI and previews the affected jobs. Add `--wait 120 --retry` to wait up to two hours and request one retry on a current, ready Core or Native UI PR. Every unsuccessful job must have zero steps and GitHub’s runner shortage annotation. A test failure, manual cancellation or new commit stops the retry. Check the resulting run before merging.
 
 To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test cycles through empty, 40-entry and 7,790-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
+
+</details>
+
+### Test against Jellyfin 12.4
 
 To repeat the Jellyfin 12.4 compatibility check on a Mac, unpack the stock server and Jellyfin FFmpeg and pass their executable paths to the test. [Jellyfin 12.4 release](https://github.com/jellyfin/jellyfin/releases/tag/v12.4)
 
@@ -204,4 +271,4 @@ python3 -B -m tools.stock_test --scratch-path .build/stock \
   --jellyfin /path/to/jellyfin --ffmpeg /path/to/ffmpeg
 ```
 
-The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, a second client observing a pause and resuming an audiobook, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. Two clients mark and undo Finished on a book and an audiobook and verify that resume positions, play counts and favorites survive. The check removes the fixture server and accounts when it finishes.
+The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, a second client observing a pause and resuming an audiobook, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. It removes the fixture server and accounts when it finishes.

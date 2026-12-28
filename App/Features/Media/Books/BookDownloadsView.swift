@@ -55,7 +55,7 @@ struct BookDownloadButton: View {
             Button("Download interrupted", systemImage: "exclamationmark.circle") { failure = reason }
               .accessibilityIdentifier("book-download-failed")
           case nil:
-            Button("Download for offline", systemImage: "arrow.down.circle") { downloads.add(item) }
+            Button("Download for offline", systemImage: AppSymbol.downloads) { downloads.add(item) }
               .accessibilityIdentifier("book-download")
           }
         }
@@ -107,21 +107,21 @@ struct BookDownloadsView: View {
             HStack(spacing: AppSpacing.group) {
               VStack(alignment: .leading, spacing: AppSpacing.detail) {
                 Text(request.item.title).font(AppType.section)
-                Text(status(request.phase)).font(AppType.secondary).foregroundStyle(.secondary)
+                Text(status(request.phase)).font(AppType.secondary).foregroundStyle(AppColor.supporting)
               }
               Spacer()
               if case .failed = request.phase {
                 Button { downloads.add(request.item) } label: {
-                  MusicUtilityLabel(title: "Retry", symbol: "arrow.clockwise")
+                  PageActionLabel(title: "Retry", symbol: "arrow.clockwise")
                 }
               }
               Button { downloads.cancel(request.item) } label: {
-                MusicUtilityLabel(title: "Cancel download", symbol: "xmark.circle")
+                PageActionLabel(title: "Cancel download", symbol: "xmark.circle")
               }
             }
             .buttonStyle(.borderless)
           }
-        }
+        }.themeRow()
       }
       if !matches.isEmpty {
         let bytes = matches.reduce(Int64(0)) { $0 + $1.bytes }
@@ -142,11 +142,11 @@ struct BookDownloadsView: View {
             .swipeActions(allowsFullSwipe: false) { removeAction(item).removalSwipeStyle() }
             .contextMenu { removeAction(item) }
           }
-        }
+        }.themeRow()
       } else if requests.isEmpty {
         if search.isEmpty {
           ContentUnavailableView {
-            Label("No downloads yet", systemImage: "arrow.down.circle")
+            Label("No downloads yet", systemImage: AppSymbol.downloads)
           } description: {
             Text("Open a book or audiobook and tap Download for offline.")
           }.listRowBackground(Color.clear)
@@ -162,8 +162,9 @@ struct BookDownloadsView: View {
       if !Task.isCancelled { places = saved }
     }
     .id(downloads.access.lease)
+    .themeListCanvas()
     .navigationTitle("Downloads")
-    .navigationBarTitleDisplayMode(.inline)
+    .pageHeader()
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         NavigationLink { DownloadedBookBookmarks(downloads: downloads) } label: {

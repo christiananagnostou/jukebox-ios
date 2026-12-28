@@ -138,12 +138,12 @@ struct PlaylistEditorView: View {
               }
               .disabled((try? PlaylistMutation.name(name)) == nil)
             }
-          }
+          }.themeRow()
           Section("Cover") {
             HStack(spacing: AppSpacing.group) {
               PlaylistCover(
                 store: store, playlist: model.playlist, library: model.browser.authorizedLibrary
-              ).frame(width: 56, height: 56)
+              ).frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
               PhotosPicker(selection: $photo, matching: .images) {
                 Label("Choose photo", systemImage: "photo")
               }
@@ -156,12 +156,12 @@ struct PlaylistEditorView: View {
             if model.playlist.primaryImageTag != nil {
               Button("Remove cover", role: .destructive) { removeCoverConfirmation = true }
             }
-          }
+          }.themeRow()
           Section {
             NavigationLink {
               PlaylistSongSearch(model: model)
             } label: {
-              Label("Add songs", systemImage: "plus")
+              Label("Add songs", systemImage: AppSymbol.add)
             }
             .accessibilityIdentifier("playlist-add-songs")
             NavigationLink {
@@ -178,9 +178,10 @@ struct PlaylistEditorView: View {
               }
               .accessibilityIdentifier("playlist-sharing")
             }
-          }
+          }.themeRow()
           if state.canDelete {
             Section { Button("Delete playlist", role: .destructive) { deleteConfirmation = true } }
+              .themeRow()
           }
         } else if model.error == nil {
           LoadingText(label: "Loading playlist editor")
@@ -195,14 +196,15 @@ struct PlaylistEditorView: View {
             } label: {
               Label("Make an editable copy", systemImage: "plus.square.on.square")
             }.accessibilityIdentifier("playlist-readonly-copy")
-          }
+          }.themeRow()
         } else if let error = model.error {
           RetryNotice(message: error) { Task { await model.load() } }
         }
-      }.navigationTitle("Edit playlist").navigationBarTitleDisplayMode(.inline)
+      }.themeListCanvas()
+        .navigationTitle("Edit playlist").pageHeader()
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) {
-            Button("Close playlist editor", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+            Button("Close playlist editor", systemImage: AppSymbol.close) { dismiss() }.labelStyle(.iconOnly)
               .accessibilityIdentifier("playlist-editor-done")
           }
         }
@@ -279,7 +281,7 @@ private struct PlaylistTrackEditor: View {
   @State private var removal: PlaylistContents.Row?
   var body: some View {
     List {
-      if let error = model.error { Text(error).foregroundStyle(.secondary) }
+      if let error = model.error { Text(error).foregroundStyle(AppColor.supporting) }
       if let contents = model.contents, let state = model.state {
         ForEach(contents.rows) { row in
           let track = contents.tracks[row.index]
@@ -295,10 +297,10 @@ private struct PlaylistTrackEditor: View {
           } label: {
             HStack(spacing: AppSpacing.group) {
               Text((row.index + 1).formatted()).font(AppType.secondary.monospacedDigit())
-                .foregroundStyle(.secondary).frame(minWidth: 20)
+                .foregroundStyle(AppColor.supporting).frame(minWidth: AppSize.indexColumn)
               VStack(alignment: .leading, spacing: AppSpacing.detail) {
                 Text(track.title).font(AppType.control)
-                Text(track.artist).font(AppType.secondary).foregroundStyle(.secondary)
+                Text(track.artist).font(AppType.secondary).foregroundStyle(AppColor.supporting)
               }
             }
           }
@@ -311,10 +313,10 @@ private struct PlaylistTrackEditor: View {
         }.onMove { offsets, to in
           guard offsets.count == 1, let from = offsets.first else { return }
           move(from, to > from ? to - 1 : to)
-        }
+        }.themeRow()
       }
     }.modifier(MusicFormSurface())
-      .navigationTitle("Song order")
+      .navigationTitle("Song order").pageHeader()
       .toolbar { EditButton().buttonStyle(SongOrderButtonStyle()) }
       .disabled(model.busy)
       .confirmationDialog(
@@ -342,7 +344,7 @@ private struct PlaylistSongSearch: View {
   private var loading: Bool { request != nil }
   var body: some View {
     List {
-      if let message = error ?? model.error { Text(message).foregroundStyle(.secondary) }
+      if let message = error ?? model.error { Text(message).foregroundStyle(AppColor.supporting) }
       ForEach(songs) { song in
         Button {
           Task { if await model.save(.append([song])) { added[song.id, default: 0] += 1 } }
@@ -354,19 +356,19 @@ private struct PlaylistSongSearch: View {
             HStack(spacing: AppSpacing.detail) {
               Image(systemName: "checkmark.circle.fill")
               if count > 1 { Text(count.formatted()).changingCount(count) }
-            }.font(AppType.primary).foregroundStyle(.secondary)
+            }.font(AppType.primary).foregroundStyle(AppColor.supporting)
               .opacity(count == 0 ? 0 : 1).accessibilityHidden(true)
               .animation(reduceMotion ? nil : AppMotion.feedback, value: count > 0)
-            Image(systemName: "plus")
+            Image(systemName: AppSymbol.add)
           }
         }.disabled(model.busy).accessibilityValue(
           added[song.id].map { "Added " + String($0) } ?? ""
         )
         .accessibilityIdentifier(
           "playlist-add-" + song.id)
-      }
+      }.themeRow()
       if !loading, songs.isEmpty, error == nil {
-        Text("No matching songs").foregroundStyle(.secondary)
+        Text("No matching songs").foregroundStyle(AppColor.supporting)
       }
       if loading { MusicLoadingRows(label: "Loading songs") }
       if let nextOffset, !loading {
@@ -377,7 +379,8 @@ private struct PlaylistSongSearch: View {
           }
         }
       }
-    }.navigationTitle("Add songs").searchable(text: $query, prompt: "Search this library")
+    }.themeListCanvas()
+      .navigationTitle("Add songs").pageHeader().searchable(text: $query, prompt: "Search this library")
       .task(id: query) {
         nextOffset = 0
         songs = []
@@ -423,7 +426,7 @@ private struct PlaylistAccessView: View {
           .accessibilityIdentifier("playlist-public")
         } footer: {
           Text("Public playlists are visible to everyone on this Jellyfin server.")
-        }
+        }.themeRow()
         Section("People") {
           ForEach(sharing.people) { person in
             Menu {
@@ -440,16 +443,17 @@ private struct PlaylistAccessView: View {
             }.accessibilityIdentifier("playlist-person-" + person.id)
           }
           if sharing.people.isEmpty {
-            Text("No other visible accounts").foregroundStyle(.secondary)
+            Text("No other visible accounts").foregroundStyle(AppColor.supporting)
           }
-        }
+        }.themeRow()
       } else if error == nil {
         LoadingText(label: "Loading sharing")
       }
       if let error {
         RetryNotice(message: error) { Task { await load() } }
       }
-    }.navigationTitle("Sharing").disabled(model.busy || loading).task { await load() }
+    }.themeListCanvas()
+      .navigationTitle("Sharing").pageHeader().disabled(model.busy || loading).task { await load() }
   }
   private func change(_ change: PlaylistMutation) {
     Task { await load(changing: change) }

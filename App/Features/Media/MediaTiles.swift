@@ -74,7 +74,14 @@ struct MediaItemButton<Content: View>: View {
     )
     .accessibilityIdentifier("media-item-" + item.id)
     .contextMenu {
-      Button("Open", systemImage: "arrow.up.right", action: select)
+      if item.kind == .photo, let viewer {
+        Button("View photo", systemImage: "photo", action: select)
+        Button("Photo information", systemImage: AppSymbol.information) {
+          viewer.open(item, in: source, space: space, showInformation: true)
+        }
+      } else {
+        Button("Open", systemImage: "arrow.up.right", action: select)
+      }
       MediaFavoriteButton(item: item, space: space)
       if item.isBook {
         BookListAction(item: item, space: space, list: .wanted)
@@ -86,14 +93,14 @@ struct MediaItemButton<Content: View>: View {
         Text(item.title).font(AppType.section)
         if !item.subtitle.isEmpty { Text(item.subtitle).font(AppType.primary) }
         if let overview = item.overview { Text(overview).lineLimit(4).font(AppType.notice) }
-      }.padding().frame(maxWidth: 300, alignment: .leading)
+      }.padding().frame(maxWidth: AppSize.previewWidth, alignment: .leading)
     }
   }
 }
 
 extension MediaSection {
   var rowCoverWidth: CGFloat { self == .photos ? 76 : 60 }
-  var aspect: CGFloat { self == .photos || self == .games ? 1 : 2.0 / 3.0 }
+  var aspect: CGFloat { self == .photos ? 1 : 2.0 / 3.0 }
 
   func coverRadius(in layout: MediaLayout) -> CGFloat {
     layout == .wall || (self == .photos && layout == .grid) ? AppRadius.thumbnail : AppRadius.tile
@@ -109,7 +116,7 @@ struct MediaRating: View {
 
   var body: some View {
     Label(rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
-      .font(AppType.secondary).foregroundStyle(.secondary)
+      .font(AppType.secondary).foregroundStyle(AppColor.supporting)
       .accessibilityLabel("Rating \(rating.formatted()) out of 10")
   }
 }
@@ -143,7 +150,7 @@ struct MediaCardCaption: View {
           MediaRating(rating: rating).layoutPriority(1)
         }
         Text(subtitle)
-      }.font(AppType.secondary).foregroundStyle(.secondary)
+      }.font(AppType.secondary).foregroundStyle(AppColor.supporting)
     }
     .lineLimit(1, reservesSpace: true)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,7 +172,7 @@ struct MediaTile: View {
       HStack(spacing: AppSpacing.group) {
         cover.frame(width: section.rowCoverWidth)
         listCaption.frame(maxWidth: .infinity, alignment: .leading)
-        Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+        Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
           .foregroundStyle(.tertiary)
       }
     } else {
@@ -186,20 +193,20 @@ struct MediaTile: View {
     )
     .overlay(alignment: .bottomLeading) {
       if item.kind == .audioBook || item.kind == .video {
-        Image(systemName: item.kind.symbol).font(.caption.bold()).foregroundStyle(.white)
-          .padding(6).background(.black.opacity(0.65), in: .circle).padding(5)
+        Image(systemName: item.kind.symbol).font(.caption.bold()).foregroundStyle(AppColor.onArtwork)
+          .padding(AppSpacing.inset).background(AppColor.artworkBadge, in: .circle).padding(AppSpacing.inset)
       }
     }
     .overlay(alignment: finished ? .topLeading : .topTrailing) {
       if item.isBook, space.has(.favorite, on: item) {
-        Image(systemName: "heart.fill").font(AppType.secondary).foregroundStyle(.white)
-          .padding(6).background(.black.opacity(0.6), in: .circle).padding(5)
+        Image(systemName: "heart.fill").font(AppType.secondary).foregroundStyle(AppColor.onArtwork)
+          .padding(AppSpacing.inset).background(AppColor.artworkBadge, in: .circle).padding(AppSpacing.inset)
       }
     }
     .overlay(alignment: .topTrailing) {
       if finished || (MediaMark.played.allows(item.kind) && space.has(.played, on: item)) {
         Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
-          .foregroundStyle(.white, .black.opacity(0.6)).padding(6)
+          .foregroundStyle(AppColor.onArtwork, AppColor.artworkBadge).padding(AppSpacing.inset)
           .accessibilityLabel(finished ? "Finished" : "Watched")
       }
     }
@@ -208,18 +215,18 @@ struct MediaTile: View {
         if !finished, let fraction = bookProgress?.fraction {
           ProgressView(value: fraction)
             .progressViewStyle(.linear)
-            .tint(AppColor.tint.opacity(0.85))
+            .tint(AppColor.playbackTint)
             .background(.regularMaterial, in: .capsule)
             .environment(\.colorScheme, .light)
-            .padding(6)
+            .padding(AppSpacing.inset)
             .accessibilityHidden(true)
         }
       } else if !finished, let fraction = MediaResumePoint(position ?? item.resume, duration: item.duration).fraction,
         fraction > 0
       {
         GeometryReader { frame in
-          Capsule().fill(.white).frame(width: frame.size.width * fraction)
-        }.frame(height: 4).background(.black.opacity(0.55), in: .capsule).padding(6)
+          Capsule().fill(AppColor.onArtwork).frame(width: frame.size.width * fraction)
+        }.frame(height: AppSize.progressBar).background(AppColor.artworkTrack, in: .capsule).padding(AppSpacing.inset)
       }
     }
   }
@@ -228,15 +235,15 @@ struct MediaTile: View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
       Text(item.title).font(AppType.section).lineLimit(2).fixedSize(horizontal: false, vertical: true)
       if !item.subtitle.isEmpty {
-        Text(item.subtitle).font(AppType.secondary).foregroundStyle(.secondary).lineLimit(2)
+        Text(item.subtitle).font(AppType.secondary).foregroundStyle(AppColor.supporting).lineLimit(2)
       }
       if !finished, let bookProgress {
-        BookPageLabel(progress: bookProgress).font(AppType.secondary).foregroundStyle(.secondary)
+        BookPageLabel(progress: bookProgress).font(AppType.secondary).foregroundStyle(AppColor.supporting)
       }
       HStack {
         if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
         if let genre = item.genres.first { Text(genre.genreTitle).lineLimit(1) }
-      }.font(AppType.secondary).foregroundStyle(.secondary)
+      }.font(AppType.secondary).foregroundStyle(AppColor.supporting)
     }.multilineTextAlignment(.leading)
   }
 }
@@ -311,9 +318,7 @@ struct MediaPlaceholders: View {
   let layout: MediaLayout
 
   var body: some View {
-    if section == .games {
-      GameShelfPlaceholder(page: page)
-    } else if section == .books, page == .home {
+    if section == .books, page == .home {
       ScrollView {
         BookHomeLoading().padding(.top, AppSpacing.detail)
       }

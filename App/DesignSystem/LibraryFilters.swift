@@ -13,7 +13,7 @@ struct LibraryFilterBar<Content: View>: View {
       }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         .fixedSize(horizontal: false, vertical: true)
       LibraryResetButton(title: resetTitle, action: reset)
-        .background { Circle().fill(AppColor.quiet).padding(5) }
+        .background { Circle().fill(AppColor.quiet).padding(AppSpacing.inset) }
     }.buttonStyle(.plain)
   }
 }
@@ -24,7 +24,7 @@ private struct LibraryResetButton: View {
 
   var body: some View {
     Button(action: action) {
-      MusicUtilityLabel(title: title, symbol: "arrow.counterclockwise")
+      PageActionLabel(title: title, symbol: "arrow.counterclockwise")
     }.accessibilityIdentifier("library-reset")
   }
 }
@@ -44,21 +44,21 @@ struct LibraryFilterChip: View {
             Text(title).monospacedDigit()
             Image(systemName: "chevron.down").font(AppType.support)
           }
-          .padding(.leading, AppSpacing.group).padding(.trailing, 7)
+          .padding(.leading, AppSpacing.group).padding(.trailing, AppSpacing.compact)
           .frame(minHeight: AppSize.target).contentShape(.rect)
         }.accessibilityLabel(label).accessibilityValue(title)
           .accessibilityIdentifier(identifier)
-        Divider().frame(height: 16)
+        Divider().frame(height: AppSpacing.block)
       }
       Button(action: remove) {
         HStack(spacing: 0) {
           if edit == nil { Text(title).padding(.leading, AppSpacing.group) }
-          Image(systemName: "xmark").font(.caption.weight(.semibold))
+          Image(systemName: AppSymbol.close).font(.caption.weight(.semibold))
             .frame(width: AppSize.target, height: AppSize.target)
         }.contentShape(.rect)
       }.accessibilityLabel("Remove \(label) filter")
         .accessibilityIdentifier(edit == nil ? identifier : identifier + "-clear")
-    }.background { Capsule().fill(AppColor.quiet).padding(.vertical, 5) }
+    }.background { Capsule().fill(AppColor.quiet).padding(.vertical, AppSpacing.inset) }
   }
 }
 
@@ -80,38 +80,94 @@ struct LibrarySortSummary: View {
   }
 }
 
+struct LibraryChoiceList<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    Form {
+      content.listRowInsets(MusicFormLabel.insets).themeRow()
+    }
+    .modifier(MusicFormSurface())
+  }
+}
+
+struct LibraryFilterLink<Destination: View>: View {
+  let title: String
+  let symbol: String
+  let value: String
+  let identifier: String
+  @ViewBuilder let destination: () -> Destination
+
+  var body: some View {
+    NavigationLink {
+      destination().navigationTitle(title).pageHeader()
+    } label: {
+      MusicFormLabel(title: title, symbol: symbol, detail: value)
+        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+    }
+    .accessibilityLabel(Text(title))
+    .accessibilityValue(Text(value))
+    .accessibilityIdentifier(identifier)
+  }
+}
+
+struct LibraryDoneItem: ToolbarContent {
+  let identifier: String
+  let sheetDismiss: DismissAction
+
+  var body: some ToolbarContent {
+    PageIconItem(placement: .confirmationAction) {
+      MusicSheetClose(title: "Done", symbol: AppSymbol.close, identifier: identifier, sheetDismiss: sheetDismiss)
+    }
+  }
+}
+
+private struct LibraryDrawerReset: View {
+  let title: String
+  let canReset: () -> Bool
+  let action: () -> Void
+
+  var body: some View {
+    let enabled = canReset()
+    Button(action: action) {
+      Text("Reset").font(AppType.primary).foregroundStyle(AppColor.foreground)
+        .padding(.horizontal, AppSpacing.group)
+        .frame(minHeight: AppSize.target).contentShape(.capsule)
+    }
+    .buttonStyle(.plain).fixedSize()
+    .controlGlass(in: .capsule, interactive: enabled)
+    .disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    .accessibilityLabel(title).accessibilityIdentifier("library-reset")
+  }
+}
+
 struct LibrarySortSheet<Content: View>: View {
   let title: String
   let identifier: String
   let closeID: String
-  let reset: (() -> Void)?
+  let canReset: () -> Bool
+  let reset: () -> Void
   var resetTitle = "Reset filters and sort"
   @ViewBuilder let content: Content
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    NavigationStack {
-      List { content }
-        .listSectionSpacing(.compact)
-        .contentMargins(.top, 10, for: .scrollContent)
+    PageDrawer {
+      LibraryChoiceList { content }
         .accessibilityIdentifier(identifier)
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageHeader()
         .toolbar {
-          if let reset {
-            ToolbarItem(placement: .topBarLeading) {
-              LibraryResetButton(title: resetTitle) {
-                reset()
-                dismiss()
-              }
+          ToolbarItem(placement: .topBarLeading) {
+            LibraryDrawerReset(title: resetTitle, canReset: canReset) {
+              guard canReset() else { return }
+              reset()
+              dismiss()
             }
-          }
-          ToolbarItem(placement: .confirmationAction) {
-            Button("Done", systemImage: "checkmark") { dismiss() }
-              .labelStyle(.iconOnly).accessibilityIdentifier(closeID)
-          }
+          }.sharedBackgroundVisibility(.hidden)
+          LibraryDoneItem(identifier: closeID, sheetDismiss: dismiss)
         }
-    }.modifier(LibrarySheetPresentation())
+    }
   }
 }
 
@@ -125,7 +181,7 @@ struct LibrarySheetPresentation: ViewModifier {
   }
 }
 
-struct LibrarySortChoice: View {
+struct LibraryChoice: View {
   let title: String
   let symbol: String?
   let selected: Bool
@@ -138,11 +194,18 @@ struct LibrarySortChoice: View {
       if !selected { action() }
       dismiss()
     } label: {
-      HStack {
+      HStack(spacing: AppSpacing.compact) {
         if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
-        Spacer(minLength: 8)
-        if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
-      }.frame(minHeight: 34).contentShape(.rect)
+        Spacer(minLength: 0)
+        if selected {
+          Image(systemName: "checkmark").font(AppType.control)
+            .foregroundStyle(AppColor.tint).accessibilityHidden(true)
+        }
+      }
+      .foregroundStyle(AppColor.foreground)
+      .multilineTextAlignment(.leading)
+      .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+      .frame(minHeight: AppSize.target).contentShape(.rect)
     }.accessibilityIdentifier(identifier)
       .accessibilityAddTraits(selected ? [.isSelected] : [])
   }

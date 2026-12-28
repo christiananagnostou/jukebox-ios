@@ -397,7 +397,8 @@ extension DesktopConnectionTests {
     XCTAssertNil(link.syncPendingListening(player))
   }
 
-  private func historyTransport(managed: Bool, shared: Bool = false) throws -> ScriptedHTTP {
+  private func historyTransport(managed: Bool, shared: Bool = false, empty: Bool = false) throws -> ScriptedHTTP {
+    let date = ListeningDay.key(.now)
     var fields = try XCTUnwrap(fixture()["pairResponse"] as? [String: Any])
     if managed { fields["rankingsManagedByPhone"] = true }
     let paired = try HTTPReply(data: JSONSerialization.data(withJSONObject: fields), status: 200)
@@ -412,12 +413,13 @@ extension DesktopConnectionTests {
       }
       if request.url?.lastPathComponent == "rankings" {
         let enabled = object["enabled"] as? Bool == true
-        let songs: [[String: Any]] = [["itemId": id, "date": "2026-12-08", "listenedMs": 125_000, "plays": 1]]
+        let songs: [[String: Any]] = empty ? [] : [["itemId": id, "date": date, "listenedMs": 125_000, "plays": 1]]
         let devices: [[String: Any]] = enabled ? [["deviceId": id, "items": songs]] : []
         return response(["enabled": enabled, "devices": devices])
       }
+      let days: [[String: Any]] = empty ? [] : [["date": date, "listenedMs": 125_000]]
       var report: [String: Any] = ["devices": [
-        ["deviceId": id, "name": "Mac", "kind": "desktop", "days": []],
+        ["deviceId": id, "name": "Mac", "kind": "desktop", "days": days],
         ["deviceId": phone, "name": "iPhone", "kind": "phone", "days": []]],
         "rankingsEnabled": true, "rankingsShared": shared]
       if managed { report["rankingsManagedByPhone"] = true }
@@ -494,5 +496,339 @@ extension DesktopConnectionTests {
     await retry.disconnect()
     XCTAssertNil(retry.lastListenedSync)
     XCTAssertEqual(retry.rankingSync.state, .waiting)
+  }
+}
+
+private actor UnreadableRankingGrant: TokenVault {
+  private let vault = MemoryVault()
+  private var failOnce = true
+  func read(account: String) async throws -> String? {
+    if account == RankingSync.vaultKey("first"), failOnce {
+      failOnce = false
+      throw ClientError.secureStorage
+    }
+    return await vault.read(account: account)
+  }
+  func write(_ token: String, account: String) async { await vault.write(token, account: account) }
+  func erase(account: String) async { await vault.erase(account: account) }
+}
+
+extension DesktopConnectionTests {
+  private func reopenPhone(_ directory: URL, vault: any TokenVault, transport: ScriptedHTTP,
+    singleLibrary: Bool = false, startInBooks: Bool = false, identity: (any TransferCatalog)? = nil
+  ) async throws -> (PlayerStore, LinkedDesktop)
+  {
+    let storage = try LibraryStorage(directory: directory)
+    let link = LinkedDesktop(account: "first", vault: vault, transport: transport)
+    let player = PlayerStore(storage: storage, vault: vault, driver: DriverSpy(), deviceID: "test")
+    let catalog = FixtureCatalog(source: temporaryFixtureURL(), singleLibrary: singleLibrary)
+    await player.enterFixture(service: catalog, desktop: link)
+    if startInBooks { player.browser?.mediaMode = .collection(.books) }
+    await player.browser?.start()
+    await link.restore(catalog: identity ?? player.transferCatalog)
+    return (player, link)
+  }
+
+  func testTotalsSyncBeforeMusicStartsSavesTheFirstReportWithoutSelectingALibrary() async throws {
+    let directory = temporaryFixtureURL()
+    let vault = MemoryVault()
+    let transport = try historyTransport(managed: true)
+    let (player, link) = try await reopenPhone(directory, vault: vault, transport: transport, startInBooks: true)
+    XCTAssertEqual(player.browser?.libraries.count, 0)
+    await link.pair(try invitation, catalog: player.transferCatalog)
+    await link.syncPendingListening(player)?.value
+    XCTAssertEqual(player.browser?.mediaMode, .collection(.books))
+    XCTAssertNil(player.browser?.libraryID)
+    let synced = try XCTUnwrap(link.lastListenedSync)
+    let peers = try XCTUnwrap(link.listening.peers)
+    XCTAssertEqual(peers.first?.days.first?.listenedMs, 125_000)
+    let paths = await transport.paths
+    XCTAssertEqual(paths, ["/api/v1/pair", "/api/v1/listening/sync"])
+    link.retire()
+
+    let offline = ScriptedHTTP(replies: [HTTPReply(data: Data(), status: 503)])
+    let (next, restored) = try await reopenPhone(directory, vault: vault, transport: offline, startInBooks: true)
+    await restored.refresh(player: next)
+    XCTAssertNil(restored.listening.peers)
+    next.browser?.mediaMode = .music
+    await next.browser?.start()
+    try await wait { restored.listening == .cached(peers) }
+    XCTAssertEqual(restored.lastListenedSync, synced)
+    XCTAssertNil(restored.rankingSync.state.results)
+  }
+
+  func testOptOutAndReenableBeforeLibraryAdmissionCannotRestoreOldSongs() async throws {
+    let directory = temporaryFixtureURL()
+    let vault = MemoryVault()
+    let transport = try historyTransport(managed: true)
+    let (player, link) = try await reopenPhone(directory, vault: vault, transport: transport)
+    await link.pair(try invitation, catalog: player.transferCatalog, shareRankings: true)
+    await link.syncListening(player)?.value
+    let peers = try XCTUnwrap(link.listening.peers)
+    XCTAssertNotNil(link.rankingSync.state.results)
+    link.retire()
+
+    let offline = ScriptedHTTP(replies: [HTTPReply(data: Data(), status: 503)])
+    let (next, restored) = try await reopenPhone(directory, vault: vault, transport: offline, startInBooks: true)
+    await restored.refresh(player: next)
+    XCTAssertTrue(restored.rankingSync.enabled)
+    XCTAssertNil(restored.listening.peers)
+    await restored.shareRankings(false, player: next)
+    let account = try XCTUnwrap(next.mediaStorage).account
+    let file = directory.appendingPathComponent(account + ".playlists/desktop-listening")
+    let saved = try JSONDecoder().decode(DesktopListeningSnapshot.self, from: Data(contentsOf: file))
+    XCTAssertNil(saved.rankings)
+    XCTAssertEqual(saved.peers, peers)
+    await restored.shareRankings(true, player: next)
+    XCTAssertTrue(restored.rankingSync.enabled)
+    next.browser?.mediaMode = .music
+    await next.browser?.start()
+    try await wait { restored.listening == .cached(peers) }
+    XCTAssertNil(restored.rankingSync.state.results)
+  }
+
+  func testMalformedIdentityHidesHistoryWithoutForgettingPairing() async throws {
+    let directory = temporaryFixtureURL()
+    let vault = MemoryVault()
+    let transport = try historyTransport(managed: true)
+    let (player, link) = try await reopenPhone(directory, vault: vault, transport: transport)
+    await link.pair(try invitation, catalog: player.transferCatalog, shareRankings: true)
+    await link.syncListening(player)?.value
+    let peers = try XCTUnwrap(link.listening.peers)
+    let songs = try XCTUnwrap(link.rankingSync.state.results)
+    link.retire()
+
+    let account = try XCTUnwrap(player.active)
+    let http = ScriptedHTTP(replies: [
+      HTTPReply(data: Data("{}".utf8), status: 200),
+      HTTPReply(data: try JSONSerialization.data(withJSONObject: ["Id": account.userID]), status: 200),
+      HTTPReply(data: Data("invalid JSON".utf8), status: 200),
+      HTTPReply(data: Data(), status: 503),
+    ])
+    let client = try JellyfinClient(connection: account, token: "invented", deviceID: "test", transport: http)
+    let mac = ScriptedHTTP(replies: [])
+    let (_, restored) = try await reopenPhone(directory, vault: vault, transport: mac, identity: client)
+    XCTAssertEqual(restored.phase, .locked)
+    XCTAssertNil(restored.listening.peers)
+    XCTAssertNil(restored.rankingSync.state.results)
+    await restored.restore(catalog: client)
+    XCTAssertEqual(restored.phase, .locked)
+    XCTAssertNil(restored.listening.peers)
+    XCTAssertNil(restored.rankingSync.state.results)
+    await restored.restore(catalog: client)
+    XCTAssertEqual(restored.feed, .offline)
+    XCTAssertEqual(restored.listening, .cached(peers))
+    XCTAssertEqual(restored.rankingSync.state, .cached(songs))
+    let paths = await mac.paths
+    XCTAssertTrue(paths.isEmpty)
+  }
+
+  func testUnreadableGrantHidesSongsAndPreservesThemAcrossTotalsSync() async throws {
+    let directory = temporaryFixtureURL()
+    let vault = UnreadableRankingGrant()
+    let transport = try historyTransport(managed: true)
+    let (player, link) = try await reopenPhone(directory, vault: vault, transport: transport)
+    await link.pair(try invitation, catalog: player.transferCatalog, shareRankings: true)
+    await link.syncListening(player)?.value
+    let peers = try XCTUnwrap(link.listening.peers)
+    let songs = try XCTUnwrap(link.rankingSync.state.results)
+    link.retire()
+
+    let mac = try historyTransport(managed: true, shared: true)
+    let (next, locked) = try await reopenPhone(directory, vault: vault, transport: mac)
+    XCTAssertTrue(locked.rankingSync.storageError)
+    XCTAssertEqual(locked.listening, .cached(peers))
+    XCTAssertNil(locked.rankingSync.state.results)
+    await locked.syncListening(next)?.value
+    XCTAssertEqual(locked.listening, .available(peers))
+    XCTAssertNil(locked.rankingSync.state.results)
+    let paths = await mac.paths
+    XCTAssertEqual(paths, ["/api/v1/listening/sync"])
+    locked.retire()
+
+    let (_, restored) = try await reopenPhone(directory, vault: vault, transport: ScriptedHTTP(replies: []))
+    XCTAssertEqual(restored.rankingSync.state, .cached(songs))
+  }
+
+  func testInvalidJellyfinServerIdentityCannotRestorePairingOrHistory() async throws {
+    let vault = MemoryVault()
+    let link = LinkedDesktop(account: "first", vault: vault, transport: try historyTransport(managed: true))
+    let player = await phone(link)
+    await link.restore()
+    await link.pair(try invitation, catalog: player.transferCatalog, shareRankings: true)
+    XCTAssertNotNil(link.pairing)
+    link.retire()
+    let account = try XCTUnwrap(player.active)
+    let http = ScriptedHTTP([(200, ["Id": account.userID, "ServerId": "invalid/server"])])
+    let client = try JellyfinClient(connection: account, token: "invented", deviceID: "test", transport: http)
+    let restored = LinkedDesktop(account: "first", vault: vault, transport: ScriptedHTTP(replies: []))
+    await restored.restore(catalog: client)
+    XCTAssertEqual(restored.phase, .unpaired)
+    XCTAssertFalse(restored.rankingSync.enabled)
+    let saved = await vault.read(account: LinkedDesktop.vaultKey("first"))
+    XCTAssertNil(saved)
+  }
+
+  func testOfflineRelaunchRestoresOnlyPeersAndAValidEmptySyncReplacesThem() async throws {
+    let directory = temporaryFixtureURL()
+    let vault = MemoryVault()
+    let transport = try historyTransport(managed: true, shared: true)
+    let (player, link) = try await reopenPhone(directory, vault: vault, transport: transport)
+    let access = try XCTUnwrap(player.mediaStorage)
+    let local = try await access.storage.listeningTime(access, adding: [ListeningDay.key(.now): 18], now: .now)
+    await link.pair(try invitation, catalog: player.transferCatalog, shareRankings: true)
+    await link.syncListening(player)?.value
+    await link.syncListening(player, interval: .zero)?.value
+    let synced = try XCTUnwrap(link.lastListenedSync)
+    let peers = try XCTUnwrap(link.listening.peers)
+    let rankings = try XCTUnwrap(link.rankingSync.state.results)
+    XCTAssertEqual(peers.map(\.kind), [.desktop])
+    XCTAssertEqual(rankings.devices.flatMap(\.items).map(\.plays), [1])
+
+    await transport.holdNext("sync")
+    let attempt = link.syncListening(player, interval: .zero)
+    try await wait { await transport.waiting }
+    await transport.release(error: URLError(.timedOut))
+    await attempt?.value
+    XCTAssertEqual(link.listening, .cached(peers))
+    XCTAssertEqual(link.rankingSync.state, .cached(rankings))
+    XCTAssertEqual(link.lastListenedSync, synced)
+    link.retire()
+
+    let offline = ScriptedHTTP(replies: [HTTPReply(data: Data(), status: 503)])
+    let (restored, saved) = try await reopenPhone(directory, vault: vault, transport: offline)
+    XCTAssertEqual(saved.listening, .cached(peers))
+    await saved.refresh(player: restored)
+    XCTAssertEqual(saved.feed, .offline)
+    XCTAssertEqual(saved.rankingSync.state, .cached(rankings))
+    XCTAssertEqual(saved.lastListenedSync, synced)
+    XCTAssertNil(saved.syncPendingListening(restored))
+    let requests = await offline.paths
+    XCTAssertEqual(requests, ["/api/v1/playback"])
+    let phone = try await restored.listeningTime()
+    XCTAssertEqual(phone, local)
+    let week = ListeningWindow(.week)
+    let devices = ListeningSeries.devices(phone: phone, peers: saved.listening.peers ?? [], window: week)
+    XCTAssertEqual(ListeningOverview(devices, selecting: nil, window: week).total, 143_000)
+    let localItems = try await restored.listeningItems()
+    XCTAssertTrue(localItems.items.isEmpty)
+    saved.retire()
+
+    let cleared = try historyTransport(managed: true, empty: true)
+    let (next, active) = try await reopenPhone(directory, vault: vault, transport: cleared)
+    await active.syncListening(next, interval: .zero)?.value
+    XCTAssertEqual(active.listening.peers?.first?.days, [])
+    XCTAssertEqual(active.rankingSync.state.results?.devices.first?.items, [])
+    active.retire()
+    let (_, empty) = try await reopenPhone(directory, vault: vault, transport: offline)
+    XCTAssertEqual(empty.listening.peers?.first?.days, [])
+    XCTAssertEqual(empty.rankingSync.state.results?.devices.first?.items, [])
+  }
+
+  func testOfflineOptOutPurgesSongsAndUnpairRemovesTheSnapshot() async throws {
+    let directory = temporaryFixtureURL()
+    let vault = MemoryVault()
+    let transport = try historyTransport(managed: true)
+    let (player, link) = try await reopenPhone(directory, vault: vault, transport: transport)
+    await link.pair(try invitation, catalog: player.transferCatalog, shareRankings: true)
+    await link.syncListening(player)?.value
+    let access = try XCTUnwrap(player.mediaStorage)
+    let file = directory.appendingPathComponent(access.account + ".playlists/desktop-listening")
+    let saved = try Data(contentsOf: file)
+    XCTAssertNil(saved.range(of: Data(String(repeating: "b", count: 64).utf8)))
+    XCTAssertNil(saved.range(of: Data("example.test".utf8)))
+    XCTAssertNotNil(link.rankingSync.state.results)
+    await link.failed(URLError(.notConnectedToInternet))
+    await link.shareRankings(false, player: player)
+    XCTAssertNil(link.rankingSync.state.results)
+    let snapshot = try JSONDecoder().decode(DesktopListeningSnapshot.self, from: Data(contentsOf: file))
+    XCTAssertNil(snapshot.rankings)
+    XCTAssertEqual(snapshot.peers.first?.days.first?.listenedMs, 125_000)
+    link.retire()
+
+    let (_, restored) = try await reopenPhone(directory, vault: vault, transport: ScriptedHTTP(replies: []))
+    XCTAssertEqual(restored.rankingSync.state, .removing)
+    XCTAssertEqual(restored.listening, .cached(snapshot.peers))
+    await restored.disconnect()
+    XCTAssertEqual(restored.phase, .unpaired)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+  }
+
+  func testRankingsFailureKeepsSavedSongsButRevocationRejectsALateSync() async throws {
+    let directory = temporaryFixtureURL()
+    let vault = MemoryVault()
+    let transport = try historyTransport(managed: true)
+    let (player, link) = try await reopenPhone(directory, vault: vault, transport: transport)
+    await link.pair(try invitation, catalog: player.transferCatalog, shareRankings: true)
+    await link.syncListening(player)?.value
+    let rankings = try XCTUnwrap(link.rankingSync.state.results)
+    let access = try XCTUnwrap(player.mediaStorage)
+    let file = directory.appendingPathComponent(access.account + ".playlists/desktop-listening")
+    await transport.holdNext("rankings")
+    let interrupted = link.syncListening(player, interval: .zero)
+    try await wait { await transport.waiting }
+    await transport.release(error: URLError(.networkConnectionLost))
+    await interrupted?.value
+    XCTAssertEqual(link.rankingSync.state, .cached(rankings))
+    XCTAssertTrue(link.rankingSync.needsRetry(for: player.listeningTimeRevision))
+    let snapshot = try JSONDecoder().decode(DesktopListeningSnapshot.self, from: Data(contentsOf: file))
+    XCTAssertEqual(snapshot.rankings, rankings)
+
+    await transport.holdNext("rankings")
+    let late = link.syncListening(player, interval: .zero)
+    try await wait { await transport.waiting }
+    await link.failed(TransferError.revoked)
+    await transport.release()
+    await late?.value
+    XCTAssertEqual(link.phase, .unpaired)
+    XCTAssertNil(link.listening.peers)
+    XCTAssertNil(link.rankingSync.state.results)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+  }
+
+  func testChangedLibrariesPairingAndRevokedAccessDiscardSavedHistory() async throws {
+    let directory = temporaryFixtureURL()
+    let vault = MemoryVault()
+    let transport = try historyTransport(managed: true)
+    let (player, link) = try await reopenPhone(directory, vault: vault, transport: transport)
+    await link.pair(try invitation, catalog: player.transferCatalog, shareRankings: true)
+    await link.syncListening(player)?.value
+    let access = try XCTUnwrap(player.mediaStorage)
+    let file = directory.appendingPathComponent(access.account + ".playlists/desktop-listening")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    link.retire()
+
+    let (other, changed) = try await reopenPhone(directory, vault: vault, transport: transport, singleLibrary: true)
+    XCTAssertEqual(changed.listening, .waiting)
+    XCTAssertNil(changed.rankingSync.state.results)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    await changed.syncListening(other)?.value
+    XCTAssertNotNil(changed.rankingSync.state.results)
+    changed.retire()
+
+    let key = LinkedDesktop.vaultKey("first")
+    let previous = await vault.read(account: key)
+    let newPairing = try XCTUnwrap(previous).replacingOccurrences(
+      of: String(repeating: "b", count: 64), with: String(repeating: "c", count: 64))
+    await vault.write(newPairing, account: key)
+    let (current, paired) = try await reopenPhone(directory, vault: vault, transport: transport, singleLibrary: true)
+    XCTAssertNotNil(paired.pairing)
+    XCTAssertEqual(paired.listening, .waiting)
+    XCTAssertFalse(paired.rankingSync.enabled)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    await paired.syncListening(current)?.value
+    XCTAssertNotNil(paired.listening.peers)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    paired.retire()
+    let responses = ScriptedHTTP(replies: [503, 403].map { HTTPReply(data: Data(), status: $0) })
+    let (phone, probe) = try await reopenPhone(directory, vault: vault, transport: responses, singleLibrary: true)
+    await probe.refresh(player: phone)
+    XCTAssertNotNil(probe.listening.peers)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    await probe.refresh(player: phone)
+    XCTAssertNil(probe.listening.peers)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    let paths = await responses.paths
+    XCTAssertEqual(paths, ["/api/v1/playback", "/api/v1/playback"])
   }
 }

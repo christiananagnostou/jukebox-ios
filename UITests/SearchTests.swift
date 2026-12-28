@@ -2,6 +2,21 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor private func assertSearchToolbar(
+    _ surface: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let account = app.buttons["Accounts"].frame
+    let downloads = app.buttons["music-downloads"].frame
+    let bounds = surface.frame
+    XCTAssertEqual(bounds.midY, account.midY, accuracy: 2, file: file, line: line)
+    XCTAssertEqual(bounds.midY, downloads.midY, accuracy: 2, file: file, line: line)
+    XCTAssertGreaterThanOrEqual(bounds.minX, account.maxX - 1, file: file, line: line)
+    XCTAssertLessThanOrEqual(bounds.maxX, downloads.minX + 1, file: file, line: line)
+    let all = app.buttons["search-filter-All"]
+    XCTAssertTrue(all.isHittable, file: file, line: line)
+    XCTAssertGreaterThanOrEqual(all.frame.minY, bounds.maxY - 1, file: file, line: line)
+  }
+
   @MainActor func searchKeyboard(_ app: XCUIApplication, wait: Bool = false) -> XCUIElement {
     let system = app.keyboards.firstMatch
     if system.exists { return system }
@@ -96,7 +111,7 @@ extension JukeboxUITests {
 
   @MainActor func testLibraryAndSearchKeepFirstRowsVisibleAndShowPlaylistCovers() throws {
     let app = launchPlaybackFixture()
-    let library = app.tabBars.buttons["Library"]
+    let library = app.browseTabButtons["Library"]
     library.tap()
     let sections = ["Albums", "Artists", "Songs", "Playlists"].map {
       app.buttons["music-category-" + $0]
@@ -135,12 +150,14 @@ extension JukeboxUITests {
       }
     }
     capture("library-categories-at-rest", app: app, screen: true)
-    let searchTab = app.tabBars.buttons["Search"]
+    let searchTab = app.browseTabButtons["Search"]
     searchTab.tap()
     let searchControls = app.descendants(matching: .any)["search-browse-controls"].firstMatch
     let results = app.scrollViews["music-collection"]
     XCTAssertTrue(results.waitForExistence(timeout: 5))
     XCTAssertTrue(searchControls.exists)
+    assertSearchToolbar(app.otherElements["music-search-surface"].firstMatch, in: app)
+    XCTAssertTrue(app.buttons["search-filter-All"].isSelected)
     XCTAssertEqual(results.frame.minY, app.frame.minY, accuracy: 1)
     XCTAssertEqual(results.frame.maxY, app.frame.maxY, accuracy: 1)
     XCTAssertGreaterThanOrEqual(
@@ -319,7 +336,7 @@ extension JukeboxUITests {
     let app = launchPlaybackFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     capture("dashboard", app: app)
-    let header = app.tabBars.buttons["Search"]
+    let header = app.browseTabButtons["Search"]
     XCTAssertTrue(header.isHittable)
     openSearch(app)
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
@@ -387,12 +404,12 @@ extension JukeboxUITests {
     XCTAssertEqual(search.value as? String, "Mira")
     app.buttons["Clear search"].tap()
     dismissSearchKeyboard(app)
-    app.tabBars.buttons["Home"].tap()
+    app.browseTabButtons["Home"].tap()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 3))
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["Open now playing"].exists)
-    app.tabBars.buttons["Home"].tap()
+    app.browseTabButtons["Home"].tap()
     XCTAssertTrue(app.buttons["Open The quiet hours"].exists)
     app.buttons["Open now playing"].tap()
     XCTAssertTrue(app.buttons["player-more"].waitForExistence(timeout: 3))
@@ -432,7 +449,7 @@ extension JukeboxUITests {
     XCTAssertTrue(searchSurface.exists)
     XCTAssertGreaterThanOrEqual(searchSurface.frame.height + 1e-9, 44)
     XCTAssertLessThanOrEqual(search.frame.width, 360)
-    XCTAssertGreaterThanOrEqual(searchSurface.frame.minY, app.buttons["Accounts"].frame.maxY)
+    assertSearchToolbar(searchSurface, in: app)
     capture("search-tablet-keyboard", app: app, screen: true)
     search.typeText("\n")
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
@@ -472,21 +489,21 @@ extension JukeboxUITests {
   }
   @MainActor func testSearchBrowsingFocusAndSelectedEntityRecents() throws {
     let app = launchPlaybackFixture()
-    let tabs = app.tabBars.firstMatch
-    XCTAssertTrue(tabs.buttons["Search"].waitForExistence(timeout: 8))
+    let tabs = app.browseTabButtons
+    XCTAssertTrue(tabs["Search"].waitForExistence(timeout: 8))
     let firstStart = ProcessInfo.processInfo.systemUptime
-    tabs.buttons["Search"].tap()
+    tabs["Search"].tap()
     let field = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 3))
     XCTAssertTrue(field.isHittable)
     let firstEntry = ProcessInfo.processInfo.systemUptime - firstStart
     XCTAssertTrue(app.staticTexts["Search your music"].waitForExistence(timeout: 3))
     XCTAssertFalse(app.keyboards.firstMatch.exists, "A tab opens browsing, not forced editing")
-    XCTAssertTrue(tabs.buttons["Search"].isHittable)
-    tabs.buttons["Search"].tap()
+    XCTAssertTrue(tabs["Search"].isHittable)
+    tabs["Search"].tap()
     XCTAssertTrue(
       app.keyboards.firstMatch.waitForExistence(timeout: 3), "Re-tapping selected Search focuses")
-    let focusedTab = tabs.buttons["Search"]
+    let focusedTab = tabs["Search"]
     let focusedRetapExposed =
       focusedTab.isHittable && app.frame.contains(focusedTab.frame)
       && !app.keyboards.firstMatch.frame.intersects(focusedTab.frame)
@@ -506,11 +523,11 @@ extension JukeboxUITests {
     assertSearchKeyboardDismissed(app)
     field.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
-    app.buttons["media-picker"].tap()
-    let mediaMusic = app.buttons["Music"]
-    XCTAssertTrue(mediaMusic.waitForExistence(timeout: 3), "First tap opens the header menu")
-    mediaMusic.tap()
-    XCTAssertTrue(mediaMusic.waitForNonExistence(timeout: 3))
+    app.buttons["media-picker"].mediaButtonCenter.tap()
+    let movies = app.buttons["collection-movies"]
+    XCTAssertTrue(movies.waitForExistence(timeout: 3), "First tap opens the corner menu")
+    app.buttons["media-picker"].mediaButtonCenter.tap()
+    XCTAssertTrue(movies.waitForNonExistence(timeout: 3))
     XCTAssertTrue(field.waitForExistence(timeout: 3))
     XCTAssertTrue(field.isHittable)
     XCTAssertEqual(field.placeholderValue, "Search music")
@@ -519,7 +536,9 @@ extension JukeboxUITests {
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     field.typeText("\n")
     assertSearchKeyboardDismissed(app)
-    field.tap()
+    let surface = app.otherElements["music-search-surface"].firstMatch
+    assertSearchToolbar(surface, in: app)
+    surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     let collection = app.scrollViews["music-collection"]
     tapVisibleSearchGap(app, anchor: app.staticTexts["Songs, albums and artists"])
@@ -534,33 +553,33 @@ extension JukeboxUITests {
     tapVisibleSearchGap(app, anchor: artist, trailing: true)
     assertSearchKeyboardDismissed(app)
     XCTAssertEqual(field.value as? String, "North Window")
-    XCTAssertTrue(tabs.buttons["Search"].isHittable)
-    tabs.buttons["Search"].tap()
+    XCTAssertTrue(tabs["Search"].isHittable)
+    tabs["Search"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     let media = app.buttons["media-picker"]
     let account = app.buttons["Accounts"]
     let headerLibrary = try XCTUnwrap(media.value as? String)
-    let headerControls = [media, account]
+    let downloads = app.buttons["music-downloads"]
+    let headerControls = [media, account, downloads]
     for control in headerControls {
       XCTAssertTrue(control.isHittable, "The existing controls remain exposed, not in overflow")
       XCTAssertGreaterThanOrEqual(control.frame.width + 1e-6, 44)
       XCTAssertGreaterThanOrEqual(control.frame.height + 1e-6, 44)
       XCTAssertTrue(app.frame.contains(control.frame))
     }
-    assertMusicToolbar(app, media: media, account: account)
+    XCTAssertFalse(app.navigationBars.buttons["media-picker"].exists)
+    XCTAssertEqual(media.frame.midY, tabs["Search"].frame.midY, accuracy: 2)
+    XCTAssertLessThanOrEqual(account.frame.minX - app.frame.minX, 24)
     let headerFrames = headerControls.map(\.frame)
-    let gapTop = try XCTUnwrap(headerFrames.map(\.minY).max())
-    let gapBottom = try XCTUnwrap(headerFrames.map(\.maxY).min())
-    let headerGap = CGRect(
-      x: media.frame.maxX, y: gapTop, width: account.frame.minX - media.frame.maxX,
-      height: gapBottom - gapTop)
-    let headerPoint = try XCTUnwrap(
-      headerGap.minX.isFinite && headerGap.minY.isFinite && headerGap.width.isFinite
-        && headerGap.height.isFinite && headerGap.width > 2
-        && headerGap.height > 2 ? CGPoint(x: headerGap.midX, y: headerGap.midY) : nil,
-      "The existing root toolbar must expose a real internal nonpressable gap")
+    let fieldBounds = surface.frame
+    let leading = fieldBounds.minX - account.frame.maxX
+    let trailing = downloads.frame.minX - fieldBounds.maxX
+    XCTAssertGreaterThan(max(leading, trailing), 2)
+    let x = leading >= trailing ? fieldBounds.minX - leading / 2 : fieldBounds.maxX + trailing / 2
+    let headerPoint = CGPoint(x: x, y: account.frame.midY)
     XCTAssertTrue(app.frame.contains(headerPoint))
     XCTAssertFalse(headerFrames.contains { $0.contains(headerPoint) })
+    XCTAssertFalse(fieldBounds.contains(headerPoint))
     XCTAssertFalse(field.frame.contains(headerPoint))
     XCTAssertFalse(app.keyboards.firstMatch.frame.contains(headerPoint))
     app.coordinate(withNormalizedOffset: .zero).withOffset(
@@ -569,8 +588,8 @@ extension JukeboxUITests {
     assertSearchKeyboardDismissed(app)
     XCTAssertEqual(field.value as? String, "North Window")
     XCTAssertEqual(media.value as? String, headerLibrary)
-    XCTAssertTrue(tabs.buttons["Search"].isHittable)
-    tabs.buttons["Search"].tap()
+    XCTAssertTrue(tabs["Search"].isHittable)
+    tabs["Search"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     app.buttons["search-filter-Artists"].tap()
     assertSearchKeyboardDismissed(app)
@@ -652,13 +671,13 @@ extension JukeboxUITests {
     XCTAssertEqual(field.placeholderValue, "Search music")
     XCTAssertTrue(app.staticTexts["Recent searches"].exists)
     dismissSearchKeyboard(app)
-    XCTAssertTrue(tabs.buttons["Library"].isHittable)
-    tabs.buttons["Library"].tap()
-    XCTAssertTrue(tabs.buttons["Library"].isSelected)
+    XCTAssertTrue(tabs["Library"].isHittable)
+    tabs["Library"].tap()
+    XCTAssertTrue(tabs["Library"].isSelected)
     let warmStart = ProcessInfo.processInfo.systemUptime
-    XCTAssertTrue(tabs.buttons["Search"].isHittable)
-    tabs.buttons["Search"].tap()
-    XCTAssertTrue(tabs.buttons["Search"].isSelected)
+    XCTAssertTrue(tabs["Search"].isHittable)
+    tabs["Search"].tap()
+    XCTAssertTrue(tabs["Search"].isSelected)
     XCTAssertTrue(field.waitForExistence(timeout: 3))
     XCTAssertTrue(field.isHittable)
     let warmEntry = ProcessInfo.processInfo.systemUptime - warmStart
@@ -666,8 +685,8 @@ extension JukeboxUITests {
     XCTAssertTrue(song.exists)
     XCTAssertTrue(album.exists)
     XCTAssertFalse(artist.exists)
-    XCTAssertTrue(tabs.buttons["Search"].isHittable)
-    tabs.buttons["Search"].tap()
+    XCTAssertTrue(tabs["Search"].isHittable)
+    tabs["Search"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
     XCTAssertEqual(field.placeholderValue, "Search music")
     XCTAssertTrue(app.staticTexts["Recent searches"].exists)
@@ -699,11 +718,12 @@ extension JukeboxUITests {
   @MainActor func testCenterSearchTabRetainsPathsScopeScrollAndPlayback() throws {
     let app = launchPlaybackFixture()
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
-    let tabs = app.tabBars.firstMatch
-    let dashboard = tabs.buttons["Home"]
-    let searchTab = tabs.buttons["Search"]
-    let music = tabs.buttons["Library"]
-    XCTAssertEqual(tabs.buttons.count, 3)
+    let tabs = app.browseTabButtons
+    let dashboard = tabs["Home"]
+    let searchTab = tabs["Search"]
+    let music = tabs["Library"]
+    XCTAssertEqual(tabs.count, 3)
+    XCTAssertFalse(tabs["Collections"].exists)
     XCTAssertLessThan(dashboard.frame.midX, searchTab.frame.midX)
     XCTAssertLessThan(searchTab.frame.midX, music.frame.midX)
     XCTAssertEqual(searchTab.frame.midX, (dashboard.frame.midX + music.frame.midX) / 2, accuracy: 3)
@@ -723,15 +743,25 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Close search"].exists)
     field.tap()
     field.typeText("Marchand\n")
-    tapControl(app.buttons["search-filter-Songs"])
+    let songs = app.buttons["search-filter-Songs"]
+    tapControl(songs)
+    let picker = app.buttons["media-picker"]
+    let collectionWidth = picker.frame.width
+    func checkSource() {
+      XCTAssertTrue(hasValue("Live recordings", in: picker))
+      XCTAssertTrue(picker.isHittable)
+      XCTAssertEqual(picker.frame.width, collectionWidth, accuracy: 1)
+      XCTAssertTrue(picker.frame.intersection(app.buttons["Accounts"].frame).isEmpty)
+    }
     selectMusicLibrary("Live recordings", in: app)
+    checkSource()
     XCTAssertTrue(app.buttons["Play First light"].firstMatch.waitForExistence(timeout: 5))
     let collection = app.scrollViews["music-collection"]
     collection.swipeUp()
     collection.swipeUp()
     XCTAssertLessThan(collection.frame.minY, field.frame.minY)
     XCTAssertGreaterThan(collection.frame.maxY, searchTab.frame.minY)
-    let headerBottom = app.buttons["search-filter-Songs"].frame.maxY
+    let headerBottom = songs.frame.maxY
     let contentBottom = app.buttons["Open now playing"].frame.minY
     let row = try XCTUnwrap(
       collection.buttons.allElementsBoundByIndex.first { element in
@@ -750,6 +780,7 @@ extension JukeboxUITests {
     XCTAssertTrue(music.isSelected)
     XCTAssertTrue(app.buttons["Open A field guide to distant weather"].waitForExistence(timeout: 3))
     let firstCover = app.buttons["Open A field guide to distant weather"]
+    XCTAssertEqual(picker.value as? String, "Music")
     XCTAssertGreaterThanOrEqual(
       firstCover.frame.minY, app.buttons["music-category-Playlists"].frame.maxY - 1)
     firstCover.tap()
@@ -761,8 +792,8 @@ extension JukeboxUITests {
     XCTAssertTrue(field.waitForExistence(timeout: 3))
     assertSearchKeyboardDismissed(app)
     XCTAssertEqual(field.value as? String, "Marchand")
-    XCTAssertTrue(app.buttons["search-filter-Songs"].isSelected)
-    XCTAssertTrue(app.buttons["media-picker"].value as? String == "Live recordings")
+    XCTAssertTrue(songs.isSelected)
+    checkSource()
     let retained = collection.buttons[anchor]
     XCTAssertTrue(retained.waitForExistence(timeout: 3))
     XCTAssertTrue(retained.isHittable)
@@ -771,7 +802,7 @@ extension JukeboxUITests {
     capture("search-center-tab-retained-results", app: app, screen: true)
     let menu = app.buttons["song-actions-" + String(anchor.dropFirst("song-".count))]
     XCTAssertTrue(menu.isHittable)
-    XCTAssertGreaterThanOrEqual(menu.frame.minY, app.buttons["search-filter-Songs"].frame.maxY)
+    XCTAssertGreaterThanOrEqual(menu.frame.minY, songs.frame.maxY)
     XCTAssertLessThanOrEqual(menu.frame.maxY, app.buttons["Open now playing"].frame.minY)
     menu.tap()
     let goToAlbum = app.buttons["Go to album"]
@@ -791,8 +822,8 @@ extension JukeboxUITests {
     XCTAssertEqual(app.staticTexts["album-heading"].label, album)
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertEqual(field.value as? String, "Marchand")
-    XCTAssertTrue(app.buttons["search-filter-Songs"].isSelected)
-    XCTAssertTrue(app.buttons["media-picker"].value as? String == "Live recordings")
+    XCTAssertTrue(songs.isSelected)
+    checkSource()
     XCTAssertEqual(app.staticTexts["mini-title"].label, current)
     assertSearchKeyboardDismissed(app)
     capture("search-center-tab-after-back", app: app, screen: true)
@@ -810,7 +841,7 @@ extension JukeboxUITests {
   }
   @MainActor func testLiveMixedSearchAndScopedArtistNavigation() throws {
     let app = launchPlaybackFixture(slow: true)
-    XCTAssertTrue(app.tabBars.buttons["Search"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.browseTabButtons["Search"].waitForExistence(timeout: 8))
     openSearch(app)
     let field = app.textFields["global-search-field"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 3))
@@ -891,7 +922,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Open artist Mira Sol"].exists)
     dismissSearchKeyboard(app)
     capture("search-center-empty-tabs", app: app, screen: true)
-    app.tabBars.buttons["Home"].tap()
+    app.browseTabButtons["Home"].tap()
     XCTAssertTrue(
       app.buttons["media-picker"].value as? String == "Music",
       "Back preserves the independent main root")
@@ -919,7 +950,7 @@ extension JukeboxUITests {
     XCTAssertTrue(searchKeyboard(app, wait: true).exists)
     dismissSearchKeyboard(app)
     capture("search-center-dark-large-tabs", app: app, screen: true)
-    let close = app.tabBars.buttons["Home"]
+    let close = app.browseTabButtons["Home"]
     XCTAssertTrue(close.isHittable)
     XCTAssertGreaterThanOrEqual(close.frame.height + 1e-9, 44)
     close.tap()

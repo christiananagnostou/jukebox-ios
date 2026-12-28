@@ -227,7 +227,8 @@ actor LibraryStorage {
     var failure: Error?
     var paths = [
       queueURL, progressPath(queueURL), try browsePath(account), try searchPath(account),
-      try recentPath(account), try favoritePath(account), try mediaPath(account), try gamePath(account),
+      try recentPath(account), try favoritePath(account), try mediaPath(account),
+      queueURL.deletingPathExtension().appendingPathExtension("games.json"),
       catalogDirectory, readingDirectory,
     ]
     if let folder = try downloadsDirectory(account) { paths.append(folder) }
@@ -274,7 +275,6 @@ actor LibraryStorage {
       var pageCount: Int?
       var audiobook: Bool?
     }
-    var folder: Data?
     var photoDestination: Data?
     var pinnedFolders: [String]?
     var finishedTimeline: Bool?
@@ -293,33 +293,6 @@ actor LibraryStorage {
     let url = try mediaPath(access.account)
     guard let data = try durableData(url, maximum: MediaPreferences.byteLimit) else { return MediaPreferences() }
     return try JSONDecoder().decode(MediaPreferences.self, from: data)
-  }
-  private func gamePath(_ account: String) throws -> URL {
-    try path(account).deletingPathExtension().appendingPathExtension("games.json")
-  }
-
-  func gameCatalog(_ access: CatalogSnapshotAccess) throws -> GameCatalog? {
-    guard leases[access.account] == access.lease else { throw CancellationError() }
-    let data = try boundedData(gamePath(access.account), maximum: GameCatalog.maximumBytes)
-    return try data.map(GameCatalog.parse)
-  }
-
-  func saveGameCatalog(_ catalog: GameCatalog?, access: CatalogSnapshotAccess) throws {
-    guard leases[access.account] == access.lease else { throw CancellationError() }
-    let url = try gamePath(access.account)
-    if let catalog {
-      let data = try JSONEncoder().encode(catalog)
-      guard data.count <= GameCatalog.maximumBytes else { throw ClientError.invalidResponse }
-      try writeData(data, to: url)
-    } else if memory != nil {
-      memory?[url] = nil
-    } else if FileManager.default.fileExists(atPath: url.path) {
-      try FileManager.default.removeItem(at: url)
-    }
-  }
-
-  func gamesFolder(_ access: CatalogSnapshotAccess) throws -> Data? {
-    try mediaPreferences(access).folder
   }
   func photoDestination(_ access: CatalogSnapshotAccess) throws -> Data? {
     try mediaPreferences(access).photoDestination
@@ -352,12 +325,6 @@ actor LibraryStorage {
     }
     var preferences = try mediaPreferences(access)
     preferences.pinnedFolders = ids
-    try writeMediaPreferences(preferences, account: access.account)
-  }
-  func saveGamesFolder(_ data: Data?, access: CatalogSnapshotAccess) throws {
-    guard (data?.count ?? 0) <= 128_000 else { throw ClientError.invalidResponse }
-    var preferences = try mediaPreferences(access)
-    preferences.folder = data
     try writeMediaPreferences(preferences, account: access.account)
   }
   func restoreBookPage(_ book: LibraryMedia, pageCount: Int, legacyPages: [Int] = [],
@@ -805,6 +772,70 @@ actor LibraryStorage {
     }
     return snapshot
   }
+
+  private func desktopListeningFile(_ account: String) throws -> URL {
+    try catalogDirectory(account).appendingPathComponent("desktop-listening")
+  }
+
+  func clearDesktopListening(account: String) throws {
+    try removeCatalogFile(desktopListeningFile(account))
+  }
+
+  func clearDesktopRankings(_ access: CatalogSnapshotAccess) throws {
+    guard access.storage === self, leases[access.account] == access.lease else { throw CancellationError() }
+    let file = try desktopListeningFile(access.account)
+    do {
+      guard let data = try durableData(file, maximum: DesktopListeningSnapshot.byteLimit) else { return }
+      let saved = try JSONDecoder().decode(DesktopListeningSnapshot.self, from: data)
+      guard saved.rankings != nil else { return }
+      let totals = DesktopListeningSnapshot(scope: saved.scope, synced: saved.synced, peers: saved.peers, rankings: nil)
+      try saveDesktopListening(totals, access: access)
+    } catch {
+      try removeCatalogFile(file)
+    }
+  }
+
+  func desktopListening(_ access: CatalogSnapshotAccess, scope: String, sharing: Bool?, now: Date) throws
+    -> DesktopListeningSnapshot?
+  {
+    try Task.checkCancellation()
+    guard access.storage === self, leases[access.account] == access.lease else { throw CancellationError() }
+    let file = try desktopListeningFile(access.account)
+    guard let data = try boundedData(file, maximum: DesktopListeningSnapshot.byteLimit) else { return nil }
+    let phone = try listeningTime(access, now: now)
+    let snapshot: DesktopListeningSnapshot
+    do {
+      snapshot = try JSONDecoder().decode(DesktopListeningSnapshot.self, from: data)
+      guard snapshot.scope == scope, snapshot.synced.timeIntervalSinceReferenceDate.isFinite,
+        snapshot.synced >= ListeningPeriod.year.start(at: now, calendar: ListeningDay.calendar),
+        snapshot.rankings?.enabled != false else { throw ClientError.invalidResponse }
+      try ListeningExchange.validate(snapshot.peers + [phone], phone: phone.id)
+      try snapshot.rankings?.validate(for: Set(snapshot.peers.map(\.id)))
+    } catch {
+      try removeCatalogFile(file)
+      return nil
+    }
+    let retained = snapshot.retained(in: ListeningWindow(.year, now: now).availableDays, sharing: sharing == true)
+    guard sharing != nil else { return retained }
+    if retained.rankings != snapshot.rankings || retained.peers != snapshot.peers {
+      try saveDesktopListening(retained, access: access)
+    }
+    return retained
+  }
+
+  func saveDesktopListening(_ value: DesktopListeningSnapshot?, access: CatalogSnapshotAccess) throws {
+    guard access.storage === self, leases[access.account] == access.lease else { throw CancellationError() }
+    let file = try desktopListeningFile(access.account)
+    guard let value else { return try removeCatalogFile(file) }
+    try Task.checkCancellation()
+    let retained = value.retained(in: ListeningWindow(.year, now: value.synced).availableDays, sharing: true)
+    let data = try JSONEncoder().encode(retained)
+    guard data.count <= DesktopListeningSnapshot.byteLimit else { throw ClientError.invalidResponse }
+    try Task.checkCancellation()
+    try prepareCatalogFolder(for: file)
+    try writeData(data, to: file)
+  }
+
   private static let listeningMonths = (0..<13).map { "listens-\($0)" }
   private func listeningMonth(_ date: Date) -> Int {
     let calendar = Calendar(identifier: .gregorian)

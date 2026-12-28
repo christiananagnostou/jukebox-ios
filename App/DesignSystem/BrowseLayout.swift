@@ -61,10 +61,10 @@ struct ShelfTitle: View {
       Spacer(minLength: 0)
       if showsChevron {
         if let destination, !typeSize.isAccessibilitySize {
-          Text(destination).font(AppType.notice).foregroundStyle(.secondary).lineLimit(1)
+          Text(destination).font(AppType.notice).foregroundStyle(AppColor.supporting).lineLimit(1)
         }
-        Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
-          .foregroundStyle(.secondary).accessibilityHidden(true)
+        Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
+          .foregroundStyle(AppColor.supporting).accessibilityHidden(true)
       }
     }
     .padding(.vertical, AppSpacing.detail)

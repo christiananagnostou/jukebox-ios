@@ -1,27 +1,8 @@
 import SwiftUI
 
-enum AppMotion {
-  static let selection = Animation.easeOut(duration: 0.10)
-  static let feedback = Animation.easeOut(duration: 0.16)
-  static let reveal = Animation.easeOut(duration: 0.22)
-}
-
 struct SelectionButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.contentShape(.rect)
-  }
-}
-
-struct SelectionMark: View {
-  let active: Bool
-  @Environment(\.accessibilityReduceMotion) private var reduced
-
-  var body: some View {
-    Capsule().fill(Color.primary).frame(height: 2)
-      .opacity(active ? 1 : 0)
-      .animation(reduced ? nil : AppMotion.selection, value: active)
-      .padding(.bottom, AppSpacing.detail)
-      .allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 

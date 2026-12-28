@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jukebox · $heading tasks</title>
+<style>$css</style>
+<main class="tasks">
+  <header>
+    <strong><img src="Jukebox.png" alt="">Jukebox</strong>
+    <a id="review" hidden></a>
+  </header>
+  <h1>$heading tasks</h1>
+  <div id="list"></div>
+  <footer>
+    <span id="status" role="status">Loading tasks…</span>
+    <button id="restore" hidden>Show cleared</button>
+  </footer>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const storageKey = "jukebox.$owner.done";
+const states = ["next", "doing", "done"];
+let tasks = [], token = "", cleared = new Set();
+try { cleared = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]")); } catch {}
+
+function element(tag, label = "") {
+  const node = document.createElement(tag);
+  node.textContent = label;
+  return node;
+}
+
+function save() {
+  try { localStorage.setItem(storageKey, JSON.stringify([...cleared])); } catch {}
+  draw();
+}
+
+function draw() {
+  const list = byId("list");
+  const opened = new Set([...list.querySelectorAll("details[open]")].map(d => d.id));
+  const focus = document.activeElement.closest("details")?.id;
+  const visible = tasks.filter(([id,,,state]) => state !== 2 || !cleared.has(id));
+  list.replaceChildren();
+  for (const state of [1, 0, 2]) {
+    const rows = visible.filter(row => row[3] === state);
+    if (!rows.length) continue;
+    const section = element("section"), bar = element("div"), ul = element("ul");
+    section.dataset.state = states[state];
+    bar.className = "bar";
+    const heading = element("h2", ["Next", "In progress", "Done"][state]);
+    heading.append(element("span", rows.length));
+    bar.append(heading);
+    if (state === 2) {
+      const clear = element("button", "Clear completed");
+      clear.onclick = () => {
+        rows.forEach(([id]) => cleared.add(id));
+        save();
+        byId("restore").focus({preventScroll:true});
+      };
+      bar.append(clear);
+    }
+    for (const [id, title, note] of rows) {
+      const item = element("li"), task = element("details");
+      task.id = "task-" + id;
+      task.open = opened.has(task.id);
+      task.append(element("summary", title), element("p", note));
+      item.append(task);
+      ul.append(item);
+    }
+    section.append(bar, ul);
+    list.append(section);
+  }
+  const remaining = tasks.filter(row => row[3] !== 2).length;
+  if (!visible.length) list.append(element("p", "All caught up."));
+  byId("status").textContent = remaining + (remaining === 1 ? " task left" : " tasks left");
+  byId("restore").hidden = visible.length === tasks.length;
+  if (focus) byId(focus)?.querySelector("summary").focus({preventScroll:true});
+}
+
+function renderList(next, build) {
+  const key = JSON.stringify([next, build]);
+  if (token === key) return;
+  token = key;
+  tasks = next;
+  const link = byId("review");
+  link.hidden = !build;
+  if (build) {
+    link.textContent = "Build " + build + " review ↗";
+    link.href = "Build-" + build + ".html";
+  }
+  draw();
+}
+
+function refresh() {
+  if (document.hidden || byId("updates")) return;
+  const script = element("script");
+  script.id = "updates";
+  script.src = "Tasks.js?v=" + Date.now();
+  script.onload = () => script.remove();
+  script.onerror = () => {
+    token = "";
+    script.remove();
+    byId("status").textContent = "Updates unavailable";
+  };
+  document.head.append(script);
+}
+
+byId("restore").onclick = () => { cleared.clear(); save(); };
+refresh();
+addEventListener("focus", refresh);
+document.addEventListener("visibilitychange", refresh);
+setInterval(refresh, 20000);
+</script>
+</html>

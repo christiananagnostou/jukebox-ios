@@ -23,12 +23,11 @@ struct LibraryTimelineView: View {
     ) { item in
       if current, let record = catalog.items[item.id] { open(record) }
     }
-    .background(AppColor.canvas)
     .overlay(alignment: .bottom) {
       if case .failed(let message) = catalog.phase {
         RetryNotice(message: message) { retry += 1 }
-          .padding(AppSpacing.compact).background(AppColor.panel, in: .rect(cornerRadius: AppRadius.artwork))
-          .pagePadding().padding(.bottom, insets.bottom + 6)
+          .padding(AppSpacing.compact).themePanel(radius: AppRadius.artwork)
+          .pagePadding().padding(.bottom, insets.bottom + AppSpacing.inset)
       }
     }
     .task(id: retry) {
@@ -47,6 +46,7 @@ struct LibraryTimelineView: View {
           LibraryTimelineView(
             store: store, browser: browser, catalog: browser.timelineCatalog, scope: browser.scope,
             library: library, insets: EdgeInsets(), open: { _ in })
+            .themeCanvas()
         }
       }.task {
         await store.enterFixture(service: FixtureCatalog.preview())

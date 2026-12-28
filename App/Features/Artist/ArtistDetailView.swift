@@ -121,8 +121,8 @@ struct ArtistDetailView: View {
               search: { if current() { search($0, $1, model) } })
           }
         }.toolbar {
-          MusicHeaderActions(
-            store: store, browser: model, isCurrent: current, shellSheet: $shellSheet)
+          PageSettings(
+            store: store, browser: model, isCurrent: current, shellSheet: $shellSheet, placement: .topBarTrailing)
         }
       } else {
         switch page {
@@ -150,7 +150,7 @@ struct ArtistDetailView: View {
             case .empty:
               Text("Jellyfin hasn’t supplied additional details for this artist.").font(
                 AppType.notice
-              ).foregroundStyle(.secondary)
+              ).foregroundStyle(AppColor.supporting)
             case .unavailable, .available:
               RetryNotice(message: "Artist details couldn’t load.") {
                 Task { await model.loadArtistMetadata(artist) }
@@ -217,8 +217,7 @@ private struct ArtistOverview: View {
                   ForEach(0..<5) { index in ArtistHighlightRow(song: nil, rank: index + 1) }
                 }.accessibilityElement(children: .ignore).accessibilityLabel("Loading artist songs")
               } else {
-                Text("No songs in this library.").font(AppType.primary).foregroundStyle(
-                  .secondary)
+                Text("No songs in this library.").font(AppType.primary).foregroundStyle(AppColor.supporting)
               }
             }.revealAfterLoading(
               waiting: highlights.isEmpty && (songs == nil || songs?.loading == true),
@@ -233,7 +232,7 @@ private struct ArtistOverview: View {
               } else if model.window.items.isEmpty && model.window.loading {
                 AlbumShelfSkeleton()
               } else if model.window.items.isEmpty {
-                Text("No albums in this view.").font(AppType.primary).foregroundStyle(.secondary)
+                Text("No albums in this view.").font(AppType.primary).foregroundStyle(AppColor.supporting)
                   .pagePadding()
               }
               if !model.window.items.isEmpty {
@@ -257,7 +256,7 @@ private struct ArtistOverview: View {
                 store: store, artists: similar, origin: store.playbackOrigin(library: library)
               ) { if current() { open($0, nil) } }
             }
-          }.frame(maxWidth: 960).frame(maxWidth: .infinity)
+          }.frame(maxWidth: AppSize.wideContent).frame(maxWidth: .infinity)
             .padding(.top, AppSpacing.group).padding(.bottom, insets.bottom + AppSpacing.block)
         }
       }
@@ -271,7 +270,7 @@ private struct ArtistOverview: View {
       }
       .accessibilityIdentifier("artist-scroll")
     }
-    .background(AppColor.canvas).navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    .themeCanvas().navigationTitle("").pageHeader()
     .task {
       if songs == nil { songs = model.songsForArtist(artist) }
       async let tracks: Void? = songs?.load()
@@ -299,14 +298,14 @@ private struct ArtistOverview: View {
       Button {
         if current() { browse(category) }
       } label: {
-        Text(link).font(AppType.control).foregroundStyle(.secondary)
+        Text(link).font(AppType.control).foregroundStyle(AppColor.supporting)
           .frame(minHeight: AppSize.target).contentShape(.rect)
       }.accessibilityIdentifier(category == .songs ? "artist-all-songs" : "artist-all-albums")
     }
   }
 }
 
-private struct SimilarArtistShelf: View {
+struct SimilarArtistShelf: View {
   let store: PlayerStore
   let artists: [MusicItem]
   let origin: PlaybackOrigin?

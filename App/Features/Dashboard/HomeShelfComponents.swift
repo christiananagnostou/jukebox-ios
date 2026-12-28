@@ -10,7 +10,7 @@ import SwiftUI
             HomeShelfHeading(section: .recent, loading: false, enabled: false, action: {})
             if played {
               HomeRecentGrid {
-                RecentAlbumTileLabel(title: "The quiet hours") { Color.indigo }
+                RecentAlbumTileLabel(title: "The quiet hours") { AppColor.tint }
               }
             } else {
               EmptyRecentAlbums()
@@ -143,11 +143,11 @@ struct ShelfPullHint: View {
       .font(AppType.section)
       .contentTransition(.identity)
       .rotationEffect(.degrees(!reduceMotion && state == .pulling ? -75 : 0))
-      .frame(width: 34, height: 34)
+      .frame(width: AppSize.control, height: AppSize.control)
       .background(.regularMaterial, in: .circle)
       .opacity(visible && !complete ? (state == .pulling ? 0.55 : 1) : 0)
       .padding(.trailing, AppSpacing.compact)
-      .animation(complete ? AppMotion.feedback.delay(0.55) : AppMotion.feedback, value: state)
+      .animation(complete ? AppMotion.feedback.delay(AppMotion.refreshDelay) : AppMotion.feedback, value: state)
       .allowsHitTesting(false).accessibilityHidden(true)
   }
 }
@@ -202,33 +202,6 @@ struct HomeShelfStack<Content: View>: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.top, AppSpacing.detail)
       .padding(.bottom, AppSpacing.block)
-  }
-}
-
-struct HomeArtworkWash: View {
-  let store: PlayerStore
-  let browser: MusicBrowser
-  let sections: [HomeSection]
-  private var tone: ArtworkTone? {
-    guard let library = browser.authorizedLibrary,
-      let origin = store.playbackOrigin(library: library)
-    else { return nil }
-    for section in sections {
-      let item: MusicItem?
-      switch section {
-      case .listening, .forYou, .gems, .rediscover, .standalone: continue
-      case .recent: item = browser.recentAlbums.first
-      case .playlists: item = browser.playlistIndex.items?.first?.artworkItem
-      case .genres: item = browser.homeGenres.items.first?.covers.first
-      case .artists, .favorites, .discover:
-        item = section.catalogShelf.flatMap { browser.shelves[$0]?.items.first }
-      }
-      if let item, let tone = store.coverTone(item, origin: origin) { return tone }
-    }
-    return nil
-  }
-  var body: some View {
-    if let tone { ArtworkToneGradient(tone: tone, strength: 0.62) }
   }
 }
 
@@ -287,7 +260,7 @@ struct HomeShelfNote: View {
   let text: String
 
   var body: some View {
-    Text(text).font(AppType.notice).foregroundStyle(.secondary)
+    Text(text).font(AppType.notice).foregroundStyle(AppColor.supporting)
       .fixedSize(horizontal: false, vertical: true).pagePadding()
   }
 }
@@ -444,7 +417,7 @@ struct HomeLayoutEditor: View {
               change { $0.setVisible(!visible, section: section) }
             } label: {
               Image(systemName: visible ? "eye" : "eye.slash")
-                .foregroundStyle(visible ? AppColor.tint : .secondary)
+                .foregroundStyle(visible ? AppColor.tint : AppColor.supporting)
                 .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
             }.buttonStyle(.borderless).accessibilityLabel(
               (visible ? "Hide " : "Show ") + section.title)
@@ -455,20 +428,20 @@ struct HomeLayoutEditor: View {
                 .disabled(section == layout.order.last)
             } label: {
               Text(section.title).font(AppType.primary)
-                .foregroundStyle(visible ? Color.primary : .secondary)
+                .foregroundStyle(visible ? AppColor.foreground : AppColor.supporting)
             }.accessibilityLabel("Move " + section.title)
           }
           .listRowInsets(EdgeInsets(top: 0, leading: AppSpacing.detail, bottom: 0, trailing: AppSpacing.block))
           .accessibilityIdentifier("edit-home-" + section.rawValue)
         }
         .onMove { source, destination in change { $0.move(from: source, to: destination) } }
-      }
+      }.themeRow()
       Button("Restore default layout") { browser.setHomeLayout(HomeLayout(), scope: scope) }
-        .disabled(layout == HomeLayout())
+        .disabled(layout == HomeLayout()).themeRow()
     }
     .modifier(MusicFormSurface())
     .environment(\.editMode, .constant(.active))
-    .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle("Customize Home").pageHeader()
   }
 
   private func move(_ section: HomeSection, by delta: Int) {

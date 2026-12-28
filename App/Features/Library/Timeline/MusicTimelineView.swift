@@ -34,11 +34,11 @@ struct MusicTimelineView: View {
         let layout = MusicTimelinePageLayout(
           size: railSize, count: albums.count, largeText: typeSize.isAccessibilitySize)
         VStack(alignment: .leading, spacing: 0) {
-          HStack(spacing: 10) {
+          HStack(spacing: AppSpacing.group) {
             Text(period.title).font(compact ? .title2.bold() : .largeTitle.bold()).monospacedDigit()
               .accessibilityIdentifier("timeline-focus")
             Text(albums.count == 1 ? "1 album" : "\(albums.count) albums")
-              .font(AppType.primary).foregroundStyle(.secondary)
+              .font(AppType.primary).foregroundStyle(AppColor.supporting)
             Spacer()
             if collage == nil {
               Menu {
@@ -62,25 +62,25 @@ struct MusicTimelineView: View {
                   .accessibilityIdentifier("music-timeline-out")
                 }
               } label: {
-                MusicUtilityLabel(title: "Timeline controls", symbol: "ellipsis")
+                PageActionLabel(title: "Timeline controls", symbol: AppSymbol.more)
               }
               .accessibilityIdentifier("timeline-controls")
             } else {
               Button {
                 catalog.timelineCollage = nil
               } label: {
-                MusicUtilityLabel(title: "Close year", symbol: "xmark")
-              }.buttonStyle(MusicButtonStyle(radius: 22)).accessibilityIdentifier(
+                PageActionLabel(title: "Close year", symbol: AppSymbol.close)
+              }.buttonStyle(MusicButtonStyle(radius: AppRadius.pill)).accessibilityIdentifier(
                 "timeline-collapse")
             }
           }
-          .frame(minHeight: AppSize.target).padding(.horizontal, 20).padding(.top, compact ? 0 : 8)
+          .frame(minHeight: AppSize.target).padding(.horizontal, AppSpacing.roomy).padding(.top, compact ? 0 : 8)
           if !compact, timeline.count > 1 {
             TimelineOverview(timeline: timeline, period: period) { target in
               catalog.timelineCollage = nil
               command = .init(.go(target))
             }
-            .padding(.horizontal, 20).padding(.top, 6)
+            .padding(.horizontal, AppSpacing.roomy).padding(.top, AppSpacing.inset)
           }
           MusicTimelineRail(
             timeline: timeline, catalog: catalog, store: store, origin: origin,
@@ -95,7 +95,7 @@ struct MusicTimelineView: View {
             railSize = $0
           }
           if !compact {
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.inset) {
               caption(
                 album: album, credits: credits, period: period, albums: albums, timeline: timeline)
               if let index, layout.pages > 1 {
@@ -107,7 +107,7 @@ struct MusicTimelineView: View {
             pageControls(layout.page(containing: index), total: layout.pages)
           }
         }
-        .padding(.top, insets.top).padding(.bottom, insets.bottom + 6)
+        .padding(.top, insets.top).padding(.bottom, insets.bottom + AppSpacing.inset)
       } else if catalog.phase == .ready, catalog.timeline != nil {
         MusicEmptyState(
           title: favoritesOnly ? "No favorite album releases" : "No album releases",
@@ -142,10 +142,10 @@ struct MusicTimelineView: View {
         Button {
           open(album)
         } label: {
-          VStack(alignment: .leading, spacing: 3) {
+          VStack(alignment: .leading, spacing: AppSpacing.detail) {
             Text(album.title).font(AppType.section).lineLimit(1)
             if !album.artist.isEmpty {
-              Text(album.artist).font(AppType.primary).foregroundStyle(.secondary).lineLimit(1)
+              Text(album.artist).font(AppType.primary).foregroundStyle(AppColor.supporting).lineLimit(1)
             }
           }.frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
         }.accessibilityIdentifier("timeline-open-album")
@@ -154,7 +154,7 @@ struct MusicTimelineView: View {
             Button {
               open(artist)
             } label: {
-              MusicUtilityLabel(title: artist.title, symbol: "person.crop.circle")
+              PageActionLabel(title: artist.title, symbol: "person.crop.circle")
             }.accessibilityValue(
               timeline.artistSpans[artist.id].map { "\($0.lowerBound)–\($0.upperBound)" } ?? ""
             )
@@ -163,7 +163,7 @@ struct MusicTimelineView: View {
             Menu {
               ForEach(credits) { credit in Button(credit.title) { open(credit) } }
             } label: {
-              MusicUtilityLabel(title: "Credited artists", symbol: "person.2")
+              PageActionLabel(title: "Credited artists", symbol: "person.2")
             }.accessibilityIdentifier("timeline-artist")
           }
         }
@@ -172,7 +172,7 @@ struct MusicTimelineView: View {
           catalog.timelineCollage = MusicTimelineCollage(period: period, albumID: first.id)
         } label: {
           Text(albums.prefix(3).map(\.title).joined(separator: " · "))
-            .font(AppType.primary).foregroundStyle(.secondary).lineLimit(2)
+            .font(AppType.primary).foregroundStyle(AppColor.supporting).lineLimit(2)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading).contentShape(.rect)
         }.accessibilityIdentifier("timeline-expand")
@@ -207,8 +207,8 @@ struct MusicTimelineView: View {
   private func control(
     _ label: String, _ symbol: String, _ id: String, action: @escaping () -> Void
   ) -> some View {
-    Button(action: action) { MusicUtilityLabel(title: label, symbol: symbol) }
-      .buttonStyle(MusicButtonStyle(radius: 22)).accessibilityIdentifier("music-timeline-" + id)
+    Button(action: action) { PageActionLabel(title: label, symbol: symbol) }
+      .buttonStyle(MusicButtonStyle(radius: AppRadius.pill)).accessibilityIdentifier("music-timeline-" + id)
   }
 }
 
@@ -271,11 +271,8 @@ struct MusicTimelineMark: View {
           let labelWidth = max(10, spacing >= 50 ? spacing - 3 : spacing * 4)
           Text(period.title).font(AppType.secondary.weight(focused || decade ? .semibold : .regular))
             .monospacedDigit()
-            .foregroundStyle(
-              focused
-                ? AnyShapeStyle(AppColor.tint)
-                : AnyShapeStyle(decade ? Color.primary : Color.secondary)
-            ).lineLimit(1).minimumScaleFactor(0.65).frame(width: labelWidth)
+            .foregroundStyle(focused ? AppColor.tint : decade ? AppColor.foreground : AppColor.supporting)
+            .lineLimit(1).minimumScaleFactor(0.65).frame(width: labelWidth)
             .position(x: geo.size.width / 2, y: y + 18)
         }
       }.accessibilityHidden(true)
@@ -308,7 +305,7 @@ private struct TimelineOverview: View {
               x: (CGFloat(index) + 0.5) * step - width / 2,
               y: size.height - 4 - height, width: width, height: height)
             let color =
-              index == selected ? AppColor.tint : Color.secondary.opacity(value == 0 ? 0.2 : 0.5)
+              index == selected ? AppColor.tint : AppColor.supporting.opacity(value == 0 ? 0.2 : 0.5)
             context.fill(
               Path(roundedRect: rect, cornerRadius: min(3, width / 2)), with: .color(color))
           }
@@ -338,7 +335,7 @@ private struct TimelineOverview: View {
         Text(timeline.populated.first?.title ?? "")
         Spacer()
         Text(timeline.initial?.title ?? "")
-      }.font(AppType.secondary.monospacedDigit()).foregroundStyle(.secondary)
+      }.font(AppType.secondary.monospacedDigit()).foregroundStyle(AppColor.supporting)
     }
     .environment(\.layoutDirection, .leftToRight)
     .accessibilityElement(children: .ignore)

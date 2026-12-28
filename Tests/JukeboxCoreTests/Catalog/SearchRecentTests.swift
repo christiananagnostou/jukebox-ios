@@ -66,6 +66,7 @@ private actor RecentArtistHTTP: HTTPTransport {
     let query = Dictionary(
       (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [])
         .map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, last in last })
+    XCTAssertNil(query["Ids"], "Recent artists need library membership proof before reading their details")
     let object: [String: Any]
     switch url.lastPathComponent {
     case "UserViews":
@@ -284,10 +285,9 @@ private actor RecentArtistHTTP: HTTPTransport {
         server: ServerAddress("https://invented.invalid/base"), userID: "listener",
         username: "Invented"),
       token: "invented-token", deviceID: "test", transport: transport)
-    let ignored = try await api.catalog(
-      CatalogQuery(library: "music", category: .artists, ids: ["artist-99"]))
-    XCTAssertEqual(ignored.count, 40)
-    XCTAssertFalse(ignored.contains { $0.id == "artist-99" }, "This provider ignores Artists Ids")
+    let firstPage = try await api.catalog(CatalogQuery(library: "music", category: .artists))
+    XCTAssertEqual(firstPage.count, 40)
+    XCTAssertFalse(firstPage.contains { $0.id == "artist-99" })
     let parent = MusicBrowser(service: api)
     await parent.start()
     parent.readSearchHistory = { _ in
@@ -312,7 +312,7 @@ private actor RecentArtistHTTP: HTTPTransport {
     let trackListCalls = await transport.trackArtistCalls
     let proofs = await transport.proofs
     let ownReads = await transport.ownReads
-    XCTAssertEqual(listCalls, 1, "Hydration never uses the unsupported list Ids lookup")
+    XCTAssertEqual(listCalls, 1, "Only the initial browse should read the artist directory")
     XCTAssertEqual(trackListCalls, 1)
     XCTAssertEqual(proofs.sorted(), ["artist-99", "artist-deleted"])
     XCTAssertEqual(ownReads, ["artist-99"])

@@ -37,22 +37,6 @@ private enum BrowseRoute: Hashable {
   case artistCatalog(CatalogResultRoute, MusicCategory)
   case playlist(MusicPlaylist, scope: UUID)
   case genre(HomeGenre, scope: UUID)
-
-  var navigation: PageNavigation {
-    switch self {
-    case .item(let item): item.navigation
-    case .scopedItem(let route): route.item.navigation
-    case .artistCatalog, .playlist, .downloads: .scrolling
-    case .discovery(_, let page): page == .listening ? .opaque : .scrolling
-    case .genre, .group: .opaque
-    }
-  }
-}
-
-private extension MusicItem {
-  var navigation: PageNavigation {
-    kind == "MusicAlbum" || kind == "MusicArtist" ? .scrolling : .opaque
-  }
 }
 
 private struct CatalogResultRoute: Hashable {
@@ -73,16 +57,54 @@ private struct CatalogResultRoute: Hashable {
   }
 }
 
+extension EnvironmentValues {
+  @Entry var browseActions: BrowseActions? = nil
+}
+
+struct BrowseActions {
+  let settings: PageSettings
+  let trailing: Action?
+
+  enum Action: View {
+    case customize(() -> Void)
+    case downloads(() -> Void)
+    case books(PlayerStore, BookDownloads, MediaSpace?, MediaArtwork?)
+    case photos(MediaSpace)
+
+    var body: some View {
+      switch self {
+      case .customize(let show):
+        Button(action: show) { PageActionLabel.customize }.accessibilityIdentifier("home-customize")
+      case .downloads(let open):
+        Button(action: open) { PageActionLabel.downloads }.accessibilityIdentifier("music-downloads")
+      case .books(let store, let downloads, let space, let artwork):
+        NavigationLink {
+          BookDownloadsView(store: store, downloads: downloads, space: space, artwork: artwork)
+        } label: {
+          PageActionLabel.downloads
+        }.accessibilityIdentifier("book-downloads")
+      case .photos(let space):
+        PhotoImportButton(space: space)
+      }
+    }
+  }
+}
+
 struct BrowserShell: View {
   @Bindable var store: PlayerStore
   let browser: MusicBrowser
   @State private var tab = MediaTab.home
+  @State private var barMenu = BarMenu()
+  @State private var confirmation: ToastMessage.Pending?
+  @Namespace private var playerAnchor
+  @ScaledMetric(relativeTo: .body) private var playerTextHeight = AppBar.textHeight
   private var mode: MediaMode { browser.mediaMode }
-  @State private var hiddenPlayer: UUID?
-  @State private var playerDock: HorizontalEdge?
+  @State private var playerHidden = false
+  @State private var playerDocked: Bool
+  @State private var reading = false
+  @State private var playerSource: Namespace.ID?
   @State private var spaces: [MediaSection: MediaSpace] = [:]
   @State private var artwork: MediaArtwork?
-  @State private var games = GameCollection()
   @State private var mediaRoutes: [MediaTab: LibraryMedia] = [:]
   @State private var hasPlayback = false
   @State private var dashboardPath: [BrowseStep] = []
@@ -100,11 +122,27 @@ struct BrowserShell: View {
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  init(store: PlayerStore, browser: MusicBrowser, playerDock: HorizontalEdge? = nil) {
+  init(store: PlayerStore, browser: MusicBrowser, playerDocked: Bool = false) {
     self.store = store
     self.browser = browser
-    _playerDock = State(initialValue: playerDock)
+    _playerDocked = State(initialValue: playerDocked)
   }
+
+  #if DEBUG
+    init(store: PlayerStore, browser: MusicBrowser, previewCollectionsFrom page: MediaTab) {
+      self.init(store: store, browser: browser, playerDocked: true)
+      _tab = State(initialValue: page)
+      let menu = BarMenu()
+      menu.show(.media)
+      _barMenu = State(initialValue: menu)
+    }
+
+    init(store: PlayerStore, browser: MusicBrowser, previewSearch: MusicBrowser) {
+      self.init(store: store, browser: browser)
+      _tab = State(initialValue: .search)
+      _searchModel = State(initialValue: previewSearch)
+    }
+  #endif
 
   private var shellContent: some View {
     Group {
@@ -112,27 +150,39 @@ struct BrowserShell: View {
         NavigationStack {
           DownloadsView(store: store, downloads: downloads)
             .toolbar {
-              if hiddenPlayer != nil {
+              if playerHidden {
                 ToolbarItem(placement: .topBarTrailing) {
                   Button("Show player", systemImage: "waveform") {
-                    hiddenPlayer = nil
-                    playerDock = nil
+                    playerHidden = false
+                    playerDocked = false
                   }
                 }
               }
-              MusicHeaderActions(
+              PageSettings(
                 store: store, browser: nil,
                 isCurrent: { store.isOffline && store.browser === browser }, shellSheet: $shellSheet)
             }
         }
-        .modifier(PlaybackInset(player: player))
+        .overlay(alignment: .bottom) { browseToast }
+        .overlay { menuDismissal }
+        .modifier(PlaybackInset(player: playerHidden ? nil : player?.standalone))
+        .overlay(alignment: .bottomTrailing) {
+          GeometryReader { view in
+            if let player {
+              player.actionMenu(size: view.size, clearance: menuClearance)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.horizontal, AppSpacing.edge)
+            }
+          }
+        }
       } else {
         tabs
       }
     }
     .playlistActions(store: store)
+    .modifier(ConfirmationLifetime(store: store, pending: $confirmation))
     .musicTextMotion(allowed: shellSheet == nil)
-    .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $hiddenPlayer) }
+    .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $playerHidden) }
     .background {
       if let desktop = store.desktop, scenePhase == .active, !store.isOffline {
         DesktopMonitor(desktop: desktop, store: store).id(ObjectIdentifier(desktop))
@@ -144,14 +194,28 @@ struct BrowserShell: View {
       await browser.start()
     }
   }
+  @ViewBuilder private var browseToast: some View {
+    if !store.showPlayer { ToastOverlay(store: store, pending: $confirmation) }
+  }
+
+  @ViewBuilder private var menuDismissal: some View {
+    if barMenu.active != nil {
+      Color.clear.contentShape(.rect)
+        .onTapGesture { barMenu.dismiss() }
+        .onAppear { headerSearchFocused = false }
+        .accessibilityHidden(true)
+    }
+  }
+
   private var tabs: some View {
     GeometryReader { shell in
+      let layout = SplitBarLayout(width: shell.size.width)
       let bounds = shell.frame(in: .global)
       let safe = shell.safeAreaInsets
       let browseBounds = CGRect(
         x: bounds.minX, y: bounds.minY - safe.top, width: bounds.width,
         height: bounds.height + safe.top + safe.bottom)
-      TabView(selection: tabSelection) {
+      TabView(selection: $tab) {
         Tab(value: MediaTab.home) {
           navigation(.home, path: $dashboardPath, canvas: browseBounds) {
             let owner = browser.scope
@@ -176,9 +240,7 @@ struct BrowserShell: View {
             .id(owner)
           }
           .modifier(DiscoverySource(feed: discovery, store: store, browser: browser))
-        } label: {
-          Image(systemName: "house")
-        }.accessibilityLabel("Home")
+        }
         Tab(value: MediaTab.search) {
           let account = store.active?.id
           let owner = browser.scope
@@ -197,9 +259,7 @@ struct BrowserShell: View {
               }
             }
           }
-        } label: {
-          Image(systemName: "magnifyingglass")
-        }.accessibilityLabel("Search")
+        }
         Tab(value: MediaTab.library) {
           navigation(.library, path: $musicPath, canvas: browseBounds) {
             let owner = browser.scope
@@ -215,11 +275,27 @@ struct BrowserShell: View {
               },
               search: { find($0, $1, source: browser, owner: owner) })
           }
-        } label: {
-          Image(systemName: "folder")
-        }.accessibilityLabel("Library")
+        }
       }
       .tabViewStyle(.tabBarOnly)
+      .overlay(alignment: .bottom) { browseToast }
+      .onPreferenceChange(ReadingInShell.self) { reading = $0 }
+      .overlay { menuDismissal }
+      .modifier(PlaybackInset(player: reading ? nil : SplitBar(
+        layout: layout, tab: tab, player: player, selectTab: selectTab, playerHidden: playerHidden)))
+      .overlay(alignment: .bottom) {
+        if !reading {
+          ZStack(alignment: .bottomTrailing) {
+            if let player {
+              player.actionMenu(size: shell.size, clearance: menuClearance)
+                .frame(width: layout.available, alignment: .leading)
+            }
+            mediaPicker(size: shell.size, diameter: layout.diameter)
+          }
+          .frame(width: layout.available, alignment: .trailing)
+          .padding(.bottom, AppBar.bottomInset)
+        }
+      }
       .modifier(PhotoViewer(artwork: artwork, focus: $headerSearchFocused))
     }
   }
@@ -229,7 +305,9 @@ struct BrowserShell: View {
       guard ProfilingRun.isEnabled, store.isFixture else { return }
       Task { await profilingBrowse() }
     }
+    .onDisappear(perform: barMenu.cancelSelection)
     .onChange(of: browser.scope) { _, _ in
+      barMenu.dismiss()
       headerSearchFocused = false
       searchModel?.retire()
       searchModel = nil
@@ -249,6 +327,10 @@ struct BrowserShell: View {
       }
     }
     .onChange(of: searchModel?.scope) { _, _ in searchPath = [] }
+    .onChange(of: scenePhase) { if scenePhase != .active { barMenu.dismiss() } }
+    .onChange(of: hasPlayback) { if !hasPlayback { barMenu.dismiss() } }
+    .onChange(of: reading) { if reading { barMenu.dismiss() } }
+    .onChange(of: store.showPlayer) { if store.showPlayer && barMenu.active == .player { barMenu.dismiss() } }
     .onChange(of: tab) { _, value in
       if value != .search { headerSearchFocused = false }
     }
@@ -271,18 +353,20 @@ struct BrowserShell: View {
         }
       }
     }
-    .sheet(isPresented: $store.showPlayer) {
+    .sheet(isPresented: $store.showPlayer, onDismiss: { playerSource = nil }) {
       PlayerScreen(
         store: store, discovery: discovery,
-        related: store.isOffline ? nil : { item, origin in related(item, origin: origin) }
+        related: store.isOffline ? nil : { item, origin in related(item, origin: origin) },
+        confirmation: $confirmation
       )
-      .overlay(alignment: .bottom) { MusicConfirmation(store: store) }
       .playlistActions(store: store)
       .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
+      .modifier(NowPlayingTransition(source: playerSource))
     }
   }
   private var searchRootIsVisible: Bool {
-    mode == .music ? (sizeClass == .regular || searchPath.isEmpty) : mediaRoutes[.search] == nil
+    if mode == .music { return sizeClass == .regular || searchPath.isEmpty }
+    return searchPath.isEmpty && mediaRoutes[.search] == nil
   }
   private var activePath: Binding<[BrowseStep]> {
     switch tab {
@@ -291,20 +375,50 @@ struct BrowserShell: View {
     case .library: $musicPath
     }
   }
-  private var tabSelection: Binding<MediaTab> {
-    Binding(
-      get: { tab },
-      set: { value in
-        if value == tab {
-          if value == .search, searchRootIsVisible, mode != .music || searchModel != nil {
-            headerSearchFocused = true
-          }
-        } else {
-          headerSearchFocused = false
-          tab = value
-        }
-      })
+  private func selectTab(_ value: MediaTab) {
+    barMenu.dismiss()
+    if value != tab {
+      headerSearchFocused = false
+      tab = value
+    } else if value == .search, searchRootIsVisible, mode != .music || searchModel != nil {
+      headerSearchFocused = true
+    } else {
+      activePath.wrappedValue = []
+      mediaRoutes[value] = nil
+    }
   }
+
+  private var menuClearance: CGFloat {
+    let expanded = hasPlayback && !playerHidden && !playerDocked
+    let playerHeight = expanded ? 2 * AppBar.inset + max(AppSize.target, playerTextHeight) : AppBar.height
+    if store.isOffline { return playerHeight + AppSpacing.inset + AppBar.spacing }
+    return PlayerLift.travel + (expanded ? playerHeight + AppBar.spacing : 0)
+  }
+
+  private func mediaPicker(size: CGSize, diameter: CGFloat) -> some View {
+    let context = menuIdentity
+    let source = representedBrowser
+    return MediaPicker(
+      mode: mode, menu: barMenu,
+      isCurrent: { menuIdentity == context && representedBrowser === source },
+      select: { choice in
+        guard barMenu.active == .media, context == menuIdentity else { return }
+        barMenu.dismiss(reduced: reduceMotion) {
+          guard barMenu.active == nil, context == menuIdentity, representedBrowser === source,
+            scenePhase == .active,
+            !store.showPlayer, !reading, shellSheet == nil else { return }
+          switchMedia(to: choice)
+        }
+      },
+      browser: source,
+      playerIsHidden: { playerHidden },
+      restorePlayer: {
+        playerHidden = false
+      },
+      diameter: diameter, clearance: menuClearance, size: size
+    )
+  }
+
   private func profilingBrowse() async {
     guard ProfilingRun.isEnabled, store.isFixture else { return }
     func settle() async { try? await Task.sleep(for: .seconds(1)) }
@@ -347,23 +461,26 @@ struct BrowserShell: View {
   private func navigation<Content: View>(
     _ page: MediaTab, path: Binding<[BrowseStep]>, canvas: CGRect, @ViewBuilder content: () -> Content
   ) -> some View {
-    Group {
+    let actions = browseActions(for: page)
+    return Group {
       if sizeClass == .regular, mode == .music {
         NavigationSplitView {
-          content().toolbar { controls() }.modifier(PageNavigation.scrolling)
+          content().environment(\.browseActions, actions).toolbar { controls(actions) }
+            .modifier(PageNavigation.scrolling)
             .navigationSplitViewColumnWidth(
               min: 360, ideal: 460, max: 600)
         } detail: {
           NavigationStack(path: path) {
             VStack(spacing: AppSpacing.block) {
-              Image(systemName: "opticaldisc").font(.largeTitle).foregroundStyle(.secondary)
+              Image(systemName: "opticaldisc").font(.largeTitle).foregroundStyle(AppColor.supporting)
               Text("Find your next album").font(AppType.section)
               Text("Choose an album or artist to explore your music.").font(AppType.primary)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppColor.supporting)
             }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-              .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+              .padding(AppSpacing.wide).frame(maxWidth: .infinity, maxHeight: .infinity)
+              .themeCanvas()
               .navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
-              .modifier(PageNavigation.opaque)
+              .modifier(PageNavigation.scrolling)
           }
         }
       } else {
@@ -372,50 +489,47 @@ struct BrowserShell: View {
             if case .collection(let section) = mode {
               collection(section, page: page)
                 .id(section)
-                .modifier(PlaybackInset(player: player))
             } else {
               content().navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
             }
           }
-          .toolbar { controls() }
+          .environment(\.browseActions, actions)
+          .toolbar { controls(actions) }
           .modifier(PageNavigation.scrolling)
         }
       }
     }
-    .overlay(alignment: .bottom) {
-      if mode == .music, page == tab, !store.showPlayer {
-        MusicConfirmation(store: store)
-      }
-    }
-    .modifier(PlaybackInset(player: mode == .music ? player : nil))
+    .toolbarVisibility(.hidden, for: .tabBar)
   }
 
   @ViewBuilder private func collection(_ section: MediaSection, page: MediaTab) -> some View {
-    if section == .games {
-      GamesView(model: games, page: page, access: store.mediaStorage,
-        sample: store.isFixture, focused: $headerSearchFocused)
-    } else if let space = spaces[section], let artwork {
+    if let space = spaces[section], let artwork {
       MediaLibraryScreen(
         space: space, page: page, store: store, artwork: artwork,
         focused: $headerSearchFocused, showLibrary: {
           mediaRoutes[.library] = nil
           musicPath = []
           tab = .library
-        }, route: $mediaRoutes[page], player: player)
+        }, route: $mediaRoutes[page])
     } else if store.mediaCatalog != nil {
-      MediaPlaceholders(section: section, page: page, layout: .grid)
+      MediaPlaceholders(section: section, page: page, layout: .grid).themeCanvas()
     } else {
-      ContentUnavailableView("Library unavailable", systemImage: section.symbol)
+      ContentUnavailableView("Library unavailable", systemImage: section.symbol).themeCanvas()
     }
   }
 
   private var player: MiniPlayer? {
-    hasPlayback ? MiniPlayer(store: store, dock: $playerDock, hide: hidePlayer) : nil
+    guard hasPlayback else { return nil }
+    return MiniPlayer(store: store, compact: $playerDocked, hide: hidePlayer, present: { source in
+      playerSource = source
+      store.showPlayer = true
+    }, menu: barMenu, shellSource: playerAnchor)
   }
 
   private func hidePlayer() {
-    guard let entry = store.outputEntry, !store.outputRequested else { return }
-    hiddenPlayer = entry.id
+    guard store.outputEntry != nil else { return }
+    barMenu.dismiss()
+    playerHidden = true
   }
   private var representedBrowser: MusicBrowser? {
     mode == .music ? (tab == .search ? searchModel : browser) : nil
@@ -423,68 +537,43 @@ struct BrowserShell: View {
   private var menuIdentity: ShellMenuIdentity {
     ShellMenuIdentity(account: store.active?.id, scope: representedBrowser?.scope, tab: tab, mode: mode)
   }
-  @ToolbarContentBuilder private func controls() -> some ToolbarContent {
+  @ToolbarContentBuilder private func controls(_ actions: BrowseActions) -> some ToolbarContent {
+    actions.settings
+    if let trailing = actions.trailing {
+      PageIconItem(placement: .topBarTrailing) { trailing }
+    }
+  }
+
+  private func browseActions(for page: MediaTab) -> BrowseActions {
     let context = menuIdentity
     let source = representedBrowser
-    let background: Visibility = .hidden
-    ToolbarItem(placement: .topBarLeading) {
-      MediaPicker(
-        mode: mode, identity: context, isCurrent: { menuIdentity == context && representedBrowser === source },
-        select: switchMedia(to:),
-        browser: source,
-        playerIsHidden: { hiddenPlayer != nil && hiddenPlayer == store.outputEntry?.id },
-        restorePlayer: {
-          playerDock = nil
-          hiddenPlayer = nil
-        }
-      )
-      .background {
-        if tab == .search, searchRootIsVisible, headerSearchFocused {
-          SearchToolbarDismissal { headerSearchFocused = false }
-            .allowsHitTesting(false).accessibilityHidden(true)
-        }
-      }
-    }.sharedBackgroundVisibility(background)
-    if let source, tab == .home, dashboardPath.isEmpty || sizeClass == .regular {
-      ToolbarItem(placement: .topBarTrailing) {
-        Button {
-          if menuIdentity == context { shellSheet = .homeEditor(source.scope) }
-        } label: {
-          MusicUtilityLabel(title: "Customize Home", symbol: "slider.horizontal.3")
-        }.accessibilityIdentifier("home-customize")
-      }.sharedBackgroundVisibility(background)
-    }
-    if mode == .music, tab == .library, store.downloads != nil {
-      ToolbarItem(placement: .topBarTrailing) {
-        Button { if menuIdentity == context { append(.downloads) } } label: {
-          MusicUtilityLabel(title: "Downloads", symbol: "arrow.down.circle")
-        }.accessibilityIdentifier("music-downloads")
-      }.sharedBackgroundVisibility(background)
-    }
-    if mode == .collection(.books), tab != .search, let downloads = store.bookDownloads {
-      ToolbarItem(placement: .topBarTrailing) {
-        NavigationLink {
-          BookDownloadsView(store: store, downloads: downloads, space: spaces[.books], artwork: artwork)
-        } label: {
-          MusicUtilityLabel(title: "Downloads", symbol: "arrow.down.circle")
-        }.accessibilityIdentifier("book-downloads")
-      }.sharedBackgroundVisibility(background)
-    }
-    if mode == .collection(.photos), tab != .search, let photos = spaces[.photos], photos.phase == .ready {
-      ToolbarItem(placement: .topBarTrailing) {
-        PhotoImportButton(space: photos)
-      }.sharedBackgroundVisibility(background)
-    }
-    if mode == .collection(.games), case .ready = games.phase {
-      ToolbarItem(placement: .topBarTrailing) {
-        GameSourceActions(model: games, access: store.mediaStorage)
-      }.sharedBackgroundVisibility(background)
-    }
-    MusicHeaderActions(
+    let settings = PageSettings(
       store: store, browser: source,
-      isCurrent: { menuIdentity == context && representedBrowser === source },
+      isCurrent: { barMenu.active == nil && menuIdentity == context && representedBrowser === source },
       shellSheet: $shellSheet)
+    let trailing: BrowseActions.Action?
+    if let source, page == .home, dashboardPath.isEmpty || sizeClass == .regular {
+      trailing = .customize {
+        if menuIdentity == context { shellSheet = .homeEditor(source.scope) }
+      }
+    } else if mode == .music, page != .home, store.downloads != nil {
+      trailing = .downloads {
+        guard menuIdentity == context else { return }
+        headerSearchFocused = false
+        append(.downloads)
+      }
+    } else if mode == .collection(.books), let downloads = store.bookDownloads {
+      trailing = .books(store, downloads, spaces[.books], artwork)
+    } else if mode == .collection(.photos), page != .search,
+      let photos = spaces[.photos], photos.phase == .ready
+    {
+      trailing = .photos(photos)
+    } else {
+      trailing = nil
+    }
+    return BrowseActions(settings: settings, trailing: trailing)
   }
+
   @ViewBuilder private func destination(_ step: BrowseStep, canvas: CGRect) -> some View {
     let route = step.route
     let selectedTab = tab
@@ -504,12 +593,12 @@ struct BrowserShell: View {
               tab == selectedTab && activePath.wrappedValue.last == step
                 && browser.scope == owner && browser.metadataIsCurrent
             },
-            open: open, find: { find($0, $1, source: browser, owner: owner) }, feed: discovery, page: page)
+            open: open, find: { find($0, $1, source: browser, owner: owner) }, feed: discovery, page: page, canvas: canvas)
             .id(route)
         }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
-          GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, open: open)
+          GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, canvas: canvas, open: open)
             .id(route)
         }
       case .playlist(let playlist, let owner):
@@ -552,7 +641,7 @@ struct BrowserShell: View {
         }
 
       }
-    }.modifier(route.navigation)
+    }.modifier(PageNavigation.scrolling)
   }
   @ViewBuilder private func itemDestination(
     _ item: MusicItem, source: MusicBrowser, canvas: CGRect, artwork: Namespace.ID?,
@@ -634,7 +723,7 @@ struct BrowserShell: View {
   }
 
   private func prepareCollection(_ next: MediaMode) {
-    if case .collection(let section) = next, section != .games, let service = store.mediaCatalog {
+    if case .collection(let section) = next, let service = store.mediaCatalog {
       if spaces[section] == nil {
         spaces[section] = MediaSpace(
           section: section, service: service, access: store.mediaStorage,
@@ -662,6 +751,7 @@ struct BrowserShell: View {
   }
   private func related(_ item: MusicItem, origin: PlaybackOrigin) {
     guard store.playbackOrigin(library: origin.library) == origin else { return }
+    barMenu.dismiss()
     switchMedia(to: .music)
     let owner = browser.scope
     browser.selectLibrary(origin.library)
@@ -697,14 +787,12 @@ struct BrowserShell: View {
 private struct PlaybackPresenceObserver: View {
   let store: PlayerStore
   @Binding var present: Bool
-  @Binding var hidden: UUID?
+  @Binding var hidden: Bool
   var body: some View {
     Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
-      .onChange(of: store.outputRequested, initial: true) { _, requested in
-        if requested { hidden = nil }
-      }
-      .onChange(of: store.outputEntry != nil && hidden != store.outputEntry?.id, initial: true) { _, exists in
-        if present != exists { present = exists }
+      .onChange(of: store.outputEntry != nil, initial: true) { _, exists in
+        present = exists
+        if !exists { hidden = false }
       }
   }
 }

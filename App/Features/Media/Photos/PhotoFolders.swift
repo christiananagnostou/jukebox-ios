@@ -10,8 +10,8 @@ struct PhotoFolderCover: View {
     if let sample, folder.id == folder.library.id {
       MediaCover(item: sample, artwork: artwork, aspect: aspect, radius: AppRadius.panel)
         .overlay(alignment: .bottomLeading) {
-          Image(systemName: "photo.stack.fill").font(AppType.secondary).padding(6)
-            .background(.regularMaterial, in: .circle).padding(7)
+          Image(systemName: "photo.stack.fill").font(AppType.secondary).padding(AppSpacing.inset)
+            .background(.regularMaterial, in: .circle).padding(AppSpacing.compact)
         }.accessibilityHidden(true)
     } else if let tag = folder.imageTag {
       MediaCover(item: LibraryMedia(id: folder.id, title: folder.name, kind: .photo,
@@ -104,7 +104,7 @@ struct FolderLinks: View {
           }
         }
       } else if !space.folderError {
-        ForEach(0..<3) { _ in Skeleton().frame(height: 54).padding(.bottom, AppSpacing.group) }
+        ForEach(0..<3) { _ in Skeleton().frame(height: AppSize.folder).padding(.bottom, AppSpacing.group) }
       }
     }
     .task(id: space.folderRevision) { await space.loadFolders() }
@@ -119,24 +119,24 @@ struct FolderLinks: View {
   private func row(_ folder: MediaFolder, tree: PhotoFolders, path: Bool = false) -> some View {
     PhotoFolderLink(space: space, folder: folder) {
       HStack(spacing: AppSpacing.group) {
-        PhotoFolderCover(folder: folder, artwork: artwork).frame(width: 54)
+        PhotoFolderCover(folder: folder, artwork: artwork).frame(width: AppSize.folder)
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
           Text(folder.name).font(AppType.section).lineLimit(2)
           let count = tree.children(of: folder.id).count
           if path, folder.id != folder.library.id {
-            Text(tree.path(to: folder)).font(AppType.secondary).foregroundStyle(.secondary)
+            Text(tree.path(to: folder)).font(AppType.secondary).foregroundStyle(AppColor.supporting)
               .lineLimit(2).truncationMode(.middle)
           } else if count > 0 {
             Text(count == 1 ? "1 folder" : "\(count.formatted()) folders")
-              .font(AppType.primary).foregroundStyle(.secondary)
+              .font(AppType.primary).foregroundStyle(AppColor.supporting)
           }
         }
         Spacer()
         if space.pinnedFolderIDs.contains(folder.id) {
           Image(systemName: "pin.fill").font(AppType.secondary).foregroundStyle(AppColor.tint)
         }
-        Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
-      }.frame(minHeight: 54)
+        Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).foregroundStyle(.tertiary)
+      }.frame(minHeight: AppSize.folder)
     }.padding(.bottom, AppSpacing.group)
   }
 }

@@ -203,7 +203,10 @@ private struct PlaybackSlider: UIViewRepresentable {
     let markers = CAShapeLayer()
 
     @objc func begin() { input?.onEditingChanged(true) }
-    @objc func change() { input?.value = Double(value) }
+    @objc func change() {
+      guard let input else { return }
+      input.value = AlbumTimeline.sliderTime(value, ticks: input.ticks)
+    }
     @objc func end() { input?.onEditingChanged(false) }
     @objc func cancel() { input?.onCancel() }
 

@@ -55,6 +55,25 @@ import XCTest
     XCTAssertEqual(driver.starts, 1)
   }
 
+  func testAlbumScrubberChoosesTheNextSongAtFractionalMarkers() async throws {
+    let (store, driver, _) = try await playingFirstAlbum()
+    let occurrence = try XCTUnwrap(store.current).id
+    for duration in [18.3, 18.7] {
+      driver.onEvent?(.timeline(occurrence, duration: duration, seekableEnd: duration))
+      let album = try XCTUnwrap(timeline(store))
+      XCTAssertEqual(album.ticks.first, duration)
+      let cursor = Float(duration)
+      func target(_ input: Float) -> (index: Int, position: Double)? {
+        album.target(at: AlbumTimeline.sliderTime(input, ticks: album.ticks))
+      }
+      XCTAssertEqual(target(cursor.nextDown)?.index, 0)
+      XCTAssertEqual(target(cursor)?.index, 1)
+      XCTAssertEqual(target(cursor)?.position, 0)
+      XCTAssertEqual(target(cursor.nextUp)?.index, 1)
+      XCTAssertGreaterThan(try XCTUnwrap(target(cursor.nextUp)?.position), 0)
+    }
+  }
+
   func testAlbumSeekPreservesPauseAndStartsAtExactOffsetAcrossOccurrences() async throws {
     let (store, driver, _) = try await playingFirstAlbum()
     let album = try XCTUnwrap(timeline(store))

@@ -104,11 +104,18 @@ extension JukeboxUITests {
     XCTAssertTrue(appearance["Dark"].isSelected)
     capture("theme-gallery-gruvbox", app: app)
     revealThemeControl(intensity, in: app, towardTop: true)
-    intensity.adjust(toNormalizedSliderPosition: 0)
-    XCTAssertEqual(intensity.normalizedSliderPosition, 0, accuracy: 0.01)
+    func dragIntensity(from start: CGFloat, past end: CGFloat) {
+      let thumb = intensity.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5))
+      let edge = intensity.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5))
+      thumb.press(forDuration: 0.12, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 0.12)
+    }
+    dragIntensity(from: 0.16, past: -0.1)
+    XCTAssertTrue(hasValue("0 percent", in: intensity))
+    XCTAssertEqual(intensity.normalizedSliderPosition, 0)
     XCTAssertTrue(hasValue("1", in: gradient))
-    intensity.adjust(toNormalizedSliderPosition: 1)
-    XCTAssertEqual(intensity.normalizedSliderPosition, 1, accuracy: 0.01)
+    dragIntensity(from: 0.1, past: 1.1)
+    XCTAssertTrue(hasValue("100 percent", in: intensity))
+    XCTAssertEqual(intensity.normalizedSliderPosition, 1)
     capture("theme-intensity-maximum", app: app)
     intensity.adjust(toNormalizedSliderPosition: 0.65)
     let saved = intensity.normalizedSliderPosition

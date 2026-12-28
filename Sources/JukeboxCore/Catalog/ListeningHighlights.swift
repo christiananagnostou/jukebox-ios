@@ -74,7 +74,7 @@ struct ListeningHighlights: Sendable {
     var cutoffs: [String: String] = [:]
     for item in Self.rankingRows(items, window: window).sorted(by: { $0.date < $1.date }) {
       guard let track = tracks[item.itemId], track.kind == "Audio" else {
-        if item.plays > 0 { missing = true }
+        missing = true
         continue
       }
       let within = window.days.contains(item.date)

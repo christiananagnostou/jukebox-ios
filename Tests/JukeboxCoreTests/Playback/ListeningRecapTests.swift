@@ -98,6 +98,11 @@ import XCTest
     XCTAssertEqual(cold.artists.map(\.listenedMs), [15_000, 12_000])
     XCTAssertEqual(cold.songs.map(\.id), [b[0].id, a[0].id])
     XCTAssertEqual(cold.plays, 2)
+    XCTAssertFalse(cold.partial)
+    let unavailable = ListeningHighlights(
+      window: window, items: items, tracks: tracks.filter { $0.key != a[1].id })
+    XCTAssertTrue(unavailable.partial)
+    XCTAssertEqual(unavailable.songs, cold.songs)
   }
 
   func testEmptyRankingPeriodDoesNotReportDeliberatelyUnrequestedHistoryAsMissing() async throws {

@@ -595,7 +595,7 @@ struct BrowserShell: View {
         }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
-          GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, open: open)
+          GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, canvas: canvas, open: open)
             .id(route)
         }
       case .playlist(let playlist, let owner):

@@ -366,7 +366,7 @@
     private let storage: LibraryStorage
     enum Screen {
       case queue, lyrics, player, playerSheet, modes, photos, home, halfway, transports, crossing, artist, devices, connectedPlayer, connectedQueue
-      case pairMac, reviewMac, pairingEnded, library, discovery, settings, playbackReport, liveSearch, remotePhotos, noMusic, collections
+      case pairMac, reviewMac, pairingEnded, library, discovery, genre, settings, playbackReport, liveSearch, remotePhotos, noMusic, collections
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
     }
@@ -417,7 +417,7 @@
           BrowserShell(store: store, browser: browser, previewSearch: search).tint(AppColor.tint)
         } else if [.photos, .remotePhotos, .home, .playerSheet].contains(screen), let browser = store.browser {
           BrowserShell(store: store, browser: browser, playerDocked: docked).tint(AppColor.tint)
-        } else if screen == .library || screen == .discovery,
+        } else if [.library, .discovery, .genre].contains(screen),
           let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
             TabView {
@@ -427,6 +427,12 @@
                     MusicListView(
                       store: store, browser: browser, open: { _, _ in }, libraryBounds: canvas.frame(in: .global),
                       openCollection: { _, _ in }, search: { _, _ in })
+                  } else if screen == .genre {
+                    GenreAlbumsView(
+                      store: store, browser: browser, scope: browser.scope,
+                      genre: HomeGenre(id: "fixture-instrumental", name: "Instrumental"),
+                      canvas: canvas.frame(in: .global), open: { _, _ in })
+                      .defaultScrollAnchor(.bottom, for: .initialOffset)
                   } else {
                     DiscoveryView(store: store, browser: browser, scope: browser.scope,
                       isCurrent: { true }, open: { _, _ in }, find: { _, _ in }, feed: feed)
@@ -484,7 +490,7 @@
         }
         if screen == .photos || screen == .remotePhotos { store.browser?.mediaMode = .collection(.photos) }
         if screen == .playerSheet { store.showPlayer = true }
-        if [.artist, .library, .discovery, .queue, .player, .modes].contains(screen) {
+        if [.artist, .library, .discovery, .genre, .queue, .player, .modes].contains(screen) {
           await store.browser?.loadLibraries()
         }
         if screen == .modes {
@@ -495,6 +501,9 @@
     }
   }
 
+  #Preview("Instrumental — album paging above the mini player") {
+    QueuePreview(.genre)
+  }
   #Preview("For you — last shelf with mini player") {
     QueuePreview(.discovery).preferredColorScheme(.dark)
   }

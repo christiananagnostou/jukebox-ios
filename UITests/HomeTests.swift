@@ -796,6 +796,7 @@ extension JukeboxUITests {
       let bottom = app.browseTabs.frame.minY
       for _ in 0..<12 {
         if button.exists, button.frame.maxY <= bottom, button.isHittable {
+          XCTAssertGreaterThanOrEqual(button.frame.height, 44)
           button.tap()
           return
         }

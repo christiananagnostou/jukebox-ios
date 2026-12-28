@@ -164,6 +164,13 @@ struct BookDownloadsView: View {
     .id(downloads.access.lease)
     .navigationTitle("Downloads")
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        NavigationLink { DownloadedBookBookmarks(downloads: downloads) } label: {
+          Label("Bookmarks", systemImage: "bookmark")
+        }.accessibilityIdentifier("downloaded-book-bookmarks")
+      }
+    }
     .searchable(text: $search, prompt: "Find a book or author")
     .modifier(BookRemoval(downloads: downloads, selection: $removing))
     .navigationDestination(item: $selection) { item in

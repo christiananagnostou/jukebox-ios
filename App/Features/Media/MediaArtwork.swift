@@ -43,6 +43,17 @@ private extension ArtworkCache.Key {
     cache.object(forKey: item.thumbnailKey.memoryKey)
   }
 
+  func cachedDocumentCover(for item: LibraryMedia) async -> UIImage? {
+    let key = item.thumbnailKey
+    guard let access, key.tag != nil, await access.storage.allowsArtwork(key, access: access),
+      !Task.isCancelled else { return nil }
+    if let image = thumbnail(for: item) { return image }
+    guard let data = try? await access.storage.cachedArtwork(key, access: access),
+      let bitmap = try? await MediaThumbnail.decode(data), !Task.isCancelled,
+      await access.storage.allowsArtwork(key, access: access) else { return nil }
+    return store(item.needsComicCover ? bitmap : BookCoverFrame.display(bitmap), for: key.memoryKey)
+  }
+
   private func store(_ bitmap: CGImage, for key: NSString) -> UIImage {
     let image = UIImage(cgImage: bitmap)
     cache.setObject(image, forKey: key, cost: bitmap.bytesPerRow * bitmap.height)
@@ -128,6 +139,7 @@ struct MediaCover: View {
   let artwork: MediaArtwork
   let aspect: CGFloat
   var radius: CGFloat = AppRadius.artwork
+  var allowsDocumentFallback = true
   var onTone: ((ArtworkTone?) -> Void)?
   @State private var displayed: (slot: Slot, image: UIImage)?
   @Environment(\.photoViewer) private var viewer
@@ -163,6 +175,12 @@ struct MediaCover: View {
       .onDisappear { displayed = nil }
       .task(id: slot) {
         if displayed?.slot != slot { onTone?(nil) }
+        if !allowsDocumentFallback && item.imageTag == nil && (item.needsPDFCover || item.needsComicCover) {
+          if let result = await artwork.cachedDocumentCover(for: item), !Task.isCancelled {
+            displayed = (slot, result)
+          }
+          return
+        }
         guard item.imageTag != nil || item.kind == .photo || item.needsPDFCover || item.needsComicCover
         else { return }
         if let result = try? await artwork.image(for: item), !Task.isCancelled {

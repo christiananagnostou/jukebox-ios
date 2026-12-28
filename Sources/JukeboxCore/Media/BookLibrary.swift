@@ -4,6 +4,7 @@ enum BookTab: String, CaseIterable, Sendable {
   case all = "All"
   case reading = "Reading"
   case wanted = "Want to read"
+  case bookmarks = "Bookmarks"
   case finished = "Finished"
   case audio = "Audiobooks"
   case years = "Years"

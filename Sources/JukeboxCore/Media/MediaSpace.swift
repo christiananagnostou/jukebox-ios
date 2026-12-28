@@ -744,7 +744,7 @@ extension MediaSpace {
       query.selection = positions.readingIDs(including: remote, excluding: bookLists.finished)
     case .wanted: query.selection = bookLists.wanted
     case .finished: query.selection = bookLists.finished
-    case .all, .audio, .years, .genres: break
+    case .all, .audio, .years, .genres, .bookmarks: break
     }
     if let format = query.bookFormat {
       let matches = bookDirectory?.formats[format] ?? []

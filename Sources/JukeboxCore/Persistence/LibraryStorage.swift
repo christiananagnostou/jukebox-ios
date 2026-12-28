@@ -505,6 +505,42 @@ actor LibraryStorage {
     try write(value, to: readingFile(access, creating: true))
   }
 
+  func bookGuideKeys(_ access: CatalogSnapshotAccess) throws -> Set<String> {
+    try Task.checkCancellation()
+    guard allowsReading(access, in: nil) else { throw CancellationError() }
+    let directory = try readingDirectory(access.account)
+    let urls: [URL]
+    if let memory {
+      urls = memory.keys.filter { $0.deletingLastPathComponent() == directory }
+    } else if FileManager.default.fileExists(atPath: directory.path) {
+      urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    } else {
+      return []
+    }
+    return Set(urls.compactMap { url in
+      let name = url.deletingPathExtension().lastPathComponent
+      return url.pathExtension == "json" && name.count == 64 && name.allSatisfy(\.isHexDigit) ? name : nil
+    })
+  }
+
+  func bookmarkedGuides(_ items: [LibraryMedia], in library: String, keys: Set<String>,
+    access: CatalogSnapshotAccess) throws -> [String: BookGuide]
+  {
+    try Task.checkCancellation()
+    guard allowsReading(access, in: library) else { throw CancellationError() }
+    guard items.count <= MediaPage.size, JellyfinID.valid(library) else { throw ClientError.invalidResponse }
+    var result: [String: BookGuide] = [:]
+    for item in items {
+      try Task.checkCancellation()
+      guard item.libraryID == library, item.kind == .book, JellyfinID.valid(item.id)
+      else { throw ClientError.invalidResponse }
+      guard keys.contains(storageKey([library, item.id])) else { continue }
+      let guide = try bookGuide(item, access: access)
+      if !guide.marks.isEmpty { result[item.id] = guide }
+    }
+    return result
+  }
+
   func bookGuide(_ item: LibraryMedia, access: CatalogSnapshotAccess) throws -> BookGuide {
     guard let data = try durableData(readingFile(access, book: item), maximum: 524_288) else {
       return BookGuide()

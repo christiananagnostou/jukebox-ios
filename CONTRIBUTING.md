@@ -2,6 +2,8 @@
 
 One person can work on ten fixes in one branch. Several developers can work on independent branches and test the combined app once. Give each change a named owner, a reproduction, a small commit and a focused check. Keep a list of those four items in the PR so reviewers can trace a regression to the right change.
 
+For UI work, start a [personal task list and build review](tools/design-review.md). The same command and templates work for contributors and agents. Share a review alongside the local results. One integration owner collects the comparisons for the build.
+
 ## Set up each Mac
 
 Install Xcode with the iOS 27 SDK and an iOS 27 iPhone simulator, Python 3, Git with `merge-tree --write-tree`, and FFmpeg for generating missing encoded fixtures. From the checkout root, run the following.

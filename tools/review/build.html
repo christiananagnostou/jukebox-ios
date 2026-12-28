@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jukebox · $heading · Build $number</title>
+<style>$css</style>
+<main>
+  <header>
+    <strong><img src="Jukebox.png" alt="">Jukebox</strong>
+    <a href="$board">$heading tasks ↗</a>
+  </header>
+  <section class="review">
+    <aside>
+      <h1>Build $number</h1>
+      <p id="note" aria-live="polite"></p>
+      <nav id="pages" aria-label="Compare changes"></nav>
+      $archive
+      <small>$source</small>
+    </aside>
+    <article aria-label="Screenshots"></article>
+  </section>
+  $details
+</main>
+<script>
+const pages = $pages;
+const nav = document.getElementById("pages");
+const stage = document.querySelector("article");
+
+function selectPage() {
+  const current = pages.find(page => page.id === location.hash.slice(1)) || pages[0];
+  document.getElementById("note").textContent = current.note;
+  document.title = "Jukebox · $number · " + current.title;
+  for (const button of nav.children) {
+    const selected = button.dataset.id === current.id;
+    button.setAttribute("aria-pressed", selected);
+    if (selected && nav.scrollWidth > nav.clientWidth) {
+      nav.scrollLeft += button.getBoundingClientRect().left - nav.getBoundingClientRect().left - 4;
+    }
+  }
+  stage.replaceChildren();
+  for (const [path, label] of current.media) {
+    const figure = document.createElement("figure");
+    const caption = document.createElement("figcaption");
+    const link = document.createElement("a");
+    link.href = path;
+    if (path.endsWith(".mp4")) {
+      const video = document.createElement("video");
+      video.src = path;
+      video.controls = video.playsInline = video.muted = true;
+      video.setAttribute("aria-label", current.title + " · " + label);
+      figure.append(video);
+      link.textContent = label + " ↗";
+      caption.append(link);
+    } else {
+      const image = document.createElement("img");
+      image.src = path;
+      image.alt = current.title + " · " + label;
+      link.append(image);
+      figure.append(link);
+      caption.textContent = label;
+    }
+    figure.append(caption);
+    stage.append(figure);
+  }
+}
+
+pages.forEach(({id, title}, index) => {
+  const button = document.createElement("button"), number = document.createElement("b");
+  number.setAttribute("aria-hidden", "true");
+  number.textContent = String(index + 1).padStart(2, "0");
+  button.dataset.id = id;
+  button.append(number, document.createTextNode(title));
+  button.onclick = () => {
+    history.replaceState(null, "", "#" + id);
+    selectPage();
+  };
+  nav.append(button);
+});
+addEventListener("hashchange", selectPage);
+selectPage();
+</script>
+</html>

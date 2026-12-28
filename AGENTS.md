@@ -2,6 +2,10 @@
 
 Start visual changes with a named SwiftUI preview of the screen state you want to improve. A contributor should be able to see the same problem again without an account or a remembered sequence of taps.
 
+## Keep reviews visible
+
+For UI work, use the [local review workflow](tools/design-review.md) by default. Start or resume your own list with `python3 -B -m tools.design_review .build/reviews/design --init design`, substituting your stable owner name. Omit `--init` on subsequent runs. Share the tasks link at the start of a batch. Regenerate it as work starts or finishes, then share the latest build link with the changes first, actual fixture captures and a short check for each interaction. Use one comparison for a small fix. Keep each owner's files local and reuse the shared templates and catalog icon. Never put personal captures in the review. Distinguish a study, a simulator result and an installed build.
+
 ## Validate locally first
 
 For multiple changes, follow the [shared development and release workflow](CONTRIBUTING.md). Assign one integration owner per batch, combine trusted commits with `tools.local_batch`, and run the union of focused checks once on the candidate. Share the ordered commit IDs and tree ID when dividing work across Macs.

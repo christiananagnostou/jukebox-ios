@@ -5,6 +5,10 @@ import SwiftUI
     NavigationStack { ReaderOptions(style: ReaderStyle(), format: .pdf) }
   }
 
+  #Preview("Books — unified EPUB settings, advanced appearance") {
+    NavigationStack { ReaderOptions(style: ReaderStyle(), format: .epub, initialAdvancedAppearance: true) }
+  }
+
   #Preview("Books — unified EPUB settings, large text") {
     NavigationStack { ReaderOptions(style: ReaderStyle(), format: .epub) }
       .environment(\.dynamicTypeSize, .accessibility2)
@@ -139,7 +143,10 @@ struct ReaderOptions: View {
   var format = Format.all
   var previous: Int?
   var goBack: (() -> Void)?
+  var initialAdvancedAppearance = false
   @State private var showColors = false
+  @State private var advancedAppearance = false
+  @State private var advancedLayout = false
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.colorScheme) private var colorScheme
 
@@ -150,8 +157,9 @@ struct ReaderOptions: View {
       Section("Layout") {
         if format != .epub {
           ReaderModePicker(mode: $style.value.mode)
-          PDFZoomChoices(zoom: $style.value.zoom)
-            .disabled(format == .pdf && !fixed)
+          if format == .all || fixed {
+            PDFZoomChoices(zoom: $style.value.zoom)
+          }
           if let previous, let goBack {
             Button("Back to page \(previous + 1)", systemImage: "arrow.uturn.backward", action: goBack)
           }
@@ -164,22 +172,13 @@ struct ReaderOptions: View {
           }.accessibilityIdentifier("epub-margins")
         }
       }
+      if !fixed {
+        Section("Type") {
+          Stepper("Text size · \(style.value.size)", value: $style.value.size, in: ReaderPreferences.sizes)
+            .accessibilityIdentifier("reader-text-size")
+        }
+      }
       Section("Page color") {
-        Button {
-          showColors = true
-        } label: {
-          LabeledContent("Page colors") {
-            Text("Aa").font(.system(.body, design: .serif))
-              .foregroundStyle(style.value.ink)
-              .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.compact)
-              .background(style.value.paper, in: .rect(cornerRadius: AppRadius.tile))
-              .environment(\.colorScheme, style.value.scheme(following: colorScheme))
-            Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(.secondary)
-          }
-        }.foregroundStyle(.primary).accessibilityIdentifier("reader-colors")
-        ReaderSample(preferences: style.value)
-          .listRowBackground(style.value.paper.environment(\.colorScheme,
-            style.value.scheme(following: colorScheme)))
         LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 112 : 60))],
           spacing: AppSpacing.group) {
           ForEach(ReaderPreferences.Theme.allCases, id: \.self) { theme in
@@ -195,23 +194,39 @@ struct ReaderOptions: View {
           }
         }.padding(.vertical, AppSpacing.compact)
       }
-      Section {
-        Stepper("Text size · \(style.value.size)", value: $style.value.size, in: ReaderPreferences.sizes)
-          .accessibilityIdentifier("reader-text-size")
-        choices("Typeface", $style.value.face, ReaderPreferences.Face.allCases)
-        choices("Line spacing", $style.value.spacing, ReaderPreferences.Spacing.allCases)
-      } header: {
-        Text("Type")
-      } footer: {
-        if fixed { Text("Typography is available in Reader mode, not on the original printed page.") }
-      }.disabled(fixed)
-      if format != .pdf {
-        Section("EPUB options") {
-          Picker("Paragraph spacing", selection: $style.value.flow.paragraphs) {
-            ForEach(ReaderPreferences.Spacing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+      Section("Advanced") {
+        DisclosureGroup("Advanced appearance", isExpanded: $advancedAppearance) {
+          Button {
+            showColors = true
+          } label: {
+            LabeledContent("Page colors") {
+              Text("Aa").font(.system(.body, design: .serif))
+                .foregroundStyle(style.value.ink)
+                .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.compact)
+                .background(style.value.paper, in: .rect(cornerRadius: AppRadius.tile))
+                .environment(\.colorScheme, style.value.scheme(following: colorScheme))
+              Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(.secondary)
+            }
+          }.foregroundStyle(.primary).accessibilityIdentifier("reader-colors")
+          if !fixed {
+            choices("Typeface", $style.value.face, ReaderPreferences.Face.allCases)
+            choices("Line spacing", $style.value.spacing, ReaderPreferences.Spacing.allCases)
+            if format != .pdf {
+              Picker("Paragraph spacing", selection: $style.value.flow.paragraphs) {
+                ForEach(ReaderPreferences.Spacing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+              }
+            }
+            ReaderSample(preferences: style.value)
+              .listRowBackground(style.value.paper.environment(\.colorScheme,
+                style.value.scheme(following: colorScheme)))
           }
-          Toggle("Justify paragraphs", isOn: $style.value.flow.justified).accessibilityIdentifier("epub-justify")
-          Toggle("Hyphenation", isOn: $style.value.flow.hyphenate)
+        }.accessibilityIdentifier("reader-advanced-appearance")
+        if format != .pdf {
+          DisclosureGroup("Advanced layout", isExpanded: $advancedLayout) {
+            Toggle("Justify paragraphs", isOn: $style.value.flow.justified)
+              .accessibilityIdentifier("epub-justify")
+            Toggle("Hyphenation", isOn: $style.value.flow.hyphenate)
+          }.accessibilityIdentifier("reader-advanced-layout")
         }
       }
       Button("Restore reading defaults") { style.value = ReaderPreferences() }
@@ -219,6 +234,9 @@ struct ReaderOptions: View {
       if style.failed { Text("Couldn’t save reading preferences.").foregroundStyle(.secondary) }
     }
     .modifier(MusicFormSurface())
+    .onAppear {
+      if initialAdvancedAppearance { advancedAppearance = true }
+    }
     .sheet(isPresented: $showColors) {
       PDFColorsView(colors: style.value.palette(colorScheme), forEPUB: format == .epub) { style.value.pageColors = $0 }
         .environment(\.dynamicTypeSize, type)

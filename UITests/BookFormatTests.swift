@@ -2,6 +2,22 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func revealReaderSetting(_ element: XCUIElement, in app: XCUIApplication,
+    file: StaticString = #filePath, line: UInt = #line) {
+    for _ in 0..<4 where !element.isHittable { app.swipeUp() }
+    XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
+  }
+
+  @MainActor func openReaderColorSettings(in app: XCUIApplication, file: StaticString = #filePath,
+    line: UInt = #line) {
+    let advanced = app.buttons["reader-advanced-appearance"]
+    revealReaderSetting(advanced, in: app, file: file, line: line)
+    advanced.tap()
+    let colors = app.buttons["reader-colors"]
+    revealReaderSetting(colors, in: app, file: file, line: line)
+    colors.tap()
+  }
+
   @MainActor func testReadingSettingsSharedAcrossPDFAndEPUB() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
@@ -17,15 +33,15 @@ extension JukeboxUITests {
       XCTAssertTrue(app.buttons["book-appearance"].waitForExistence(timeout: 6))
     }
     func settings() { app.buttons["book-appearance"].tap() }
-    func expose(_ element: XCUIElement) {
-      for _ in 0..<3 where !element.isHittable { app.swipeUp() }
-      XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    }
+    func expose(_ element: XCUIElement) { revealReaderSetting(element, in: app) }
     open("coast")
     settings()
     let trim = app.buttons["Trim Margins"]
     XCTAssertTrue(trim.waitForExistence(timeout: 5))
     trim.tap()
+    XCTAssertFalse(app.descendants(matching: .any)["reader-text-size"].exists,
+      "Fixed PDF pages do not support typography")
+    XCTAssertFalse(app.buttons["reader-colors"].exists, "Advanced appearance is collapsed by default")
     let amber = app.buttons["reader-theme-Amber"]
     expose(amber)
     amber.tap()
@@ -39,6 +55,8 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     open("fieldwork")
     settings()
+    expose(app.descendants(matching: .any)["reader-text-size"].firstMatch)
+    XCTAssertFalse(app.buttons["reader-colors"].exists)
     expose(amber)
     XCTAssertTrue(amber.isSelected, "EPUB should inherit PDF appearance")
     let dark = app.buttons["reader-theme-Dark"]
@@ -46,6 +64,12 @@ extension JukeboxUITests {
     dark.tap()
     XCTAssertTrue(dark.isSelected)
     capture("unified-epub-settings", app: app)
+    let advancedLayout = app.buttons["reader-advanced-layout"]
+    expose(advancedLayout)
+    XCTAssertFalse(app.switches["epub-justify"].exists)
+    advancedLayout.tap()
+    expose(app.switches["epub-justify"])
+    capture("unified-epub-advanced-layout", app: app)
     app.buttons["reader-style-done"].tap()
     app.navigationBars.buttons["Back"].firstMatch.tap()
     app.navigationBars.buttons["Back"].firstMatch.tap()
@@ -104,7 +128,7 @@ extension JukeboxUITests {
     press(layout["Simple"])
     press(app.buttons["epub-margins"].firstMatch)
     press(app.buttons["Narrow"])
-    press(app.buttons["reader-colors"])
+    openReaderColorSettings(in: app)
     press(app.buttons["pdf-theme-Night"])
     XCTAssertTrue(hasValue("56%", in: app.sliders["pdf-warmth"]))
     app.swipeUp()
@@ -141,7 +165,7 @@ extension JukeboxUITests {
     XCTAssertLessThan(try screenColor(image, screen: app.frame, y: app.frame.midY).max() ?? 255, 75)
     press(appearance)
     XCTAssertTrue(layout["Simple"].wait(for: \.isSelected, toEqual: true, timeout: 5))
-    app.swipeUp()
+    revealReaderSetting(app.buttons["reader-reset"], in: app)
     press(app.buttons["reader-reset"])
     press(done)
     XCTAssertTrue(done.waitForNonExistence(timeout: 5))

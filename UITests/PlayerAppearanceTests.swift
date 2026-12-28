@@ -4,10 +4,9 @@ extension JukeboxUITests {
   @MainActor func testPlayerAppearancePersistsAndSwitchesDuringLyrics() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--paused-album")
-    defer { app.terminate() }
 
     let settings = app.buttons["Accounts"]
-    XCTAssertTrue(waitForToolbarButton(settings, in: app, timeout: 10))
+    XCTAssertTrue(waitForButton(settings, in: app, timeout: 10))
     settings.tap()
     openMusicSettings(in: app)
     let row = app.buttons["settings-player-appearance"]

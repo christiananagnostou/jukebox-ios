@@ -37,7 +37,9 @@ python3 -B -m tools.verify --ready --core BookGuideTests
 python3 -B -m tools.verify --ready --ui testListeningDashboard --simulator "$SIMULATOR_UDID"
 ```
 
-Combine the two flags to do both in a single invocation. With no names, `--core` runs the quick suite and prints the deferred clock tests. Without either flag the command starts no Core or simulator tests. A Swift parse alone cannot check types. Run native tests for changed behavior and record any checks you could not run. Reuse relevant evidence from the same revision. After changing code, repeat affected checks.
+Combine the two flags to do both in a single invocation. Repeating a flag combines its selections and runs overlapping tests once. Bare `--core` runs the quick suite and prints the deferred clock tests. Use it separately from named Core filters. Without either flag the command starts no Core or simulator tests. A Swift parse alone cannot check types. Run native tests for changed behavior and record any checks you could not run. Reuse relevant evidence from the same revision. After changing code, repeat affected checks.
+
+Ready checks and fresh reproductions from a GitHub job skip optional screenshot attachments. Screenshots used in assertions still run. To inspect a named capture, run `python3 -B -m tools.ui_capture album-origin --simulator "$SIMULATOR_UDID"` with a literal capture name from the test. For a full visual run, `tools.ui_test` keeps attachments by default. A prebuilt `.xctestrun` retains its original mode.
 
 ## Measure a device Release build
 

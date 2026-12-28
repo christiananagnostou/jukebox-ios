@@ -336,13 +336,14 @@ extension JukeboxUITests {
     let high = playerQualityMenu(app)
     XCTAssertEqual(high.label, "Quality · High")
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.88)).tap()
+    XCTAssertTrue(!high.exists || high.waitForNonExistence(timeout: 3), "Quality menu stayed open")
     XCTAssertEqual(toggle.label, "Play", "Quality choice must preserve paused intent")
     let title = "First light"
     let albumLink = app.buttons["player-open-album"]
     XCTAssertEqual(albumLink.label, "Open album for " + title)
     capture("player-high-before-queue", app: app)
     let queueAction = app.buttons["player-queue"]
-    XCTAssertTrue(queueAction.wait(for: \.isHittable, toEqual: true, timeout: 3))
+    XCTAssertTrue(waitForButton(queueAction, in: app, timeout: 3))
     XCTAssertTrue(
       app.frame.contains(queueAction.frame), "Queue must be inside the presented player")
     queueAction.tap()

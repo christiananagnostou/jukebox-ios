@@ -50,7 +50,9 @@ struct PlaylistLibraryView: View {
         .scrollPosition(id: $position, anchor: .top)
         .accessibilityIdentifier("playlist-collection")
         #if DEBUG
-          .accessibilityValue("Revision \(index.revision)", isEnabled: store.isFixture && index.revision > 0)
+          .accessibilityValue(
+            index.loading ? "Refreshing" : "Revision \(index.revision)",
+            isEnabled: store.isFixture && index.revision > 0)
         #endif
       } else if let message = index.error {
         retry(message).pagePadding()

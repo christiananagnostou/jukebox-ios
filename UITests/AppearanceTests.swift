@@ -633,10 +633,10 @@ extension JukeboxUITests {
   @MainActor func testVisibleHomeCoversStayLoadedUnderCachePressure() {
     let app = launchFixture("--cover-pressure", "--appearance-dark")
     let available = app.staticTexts["5 of 5 covers available"]
-    XCTAssertTrue(available.waitForExistence(timeout: 8))
+    XCTAssertTrue(available.appears(within: 8))
     capture("covers-initial", app: app)
     app.buttons["Load 80 more covers"].tap()
-    XCTAssertTrue(app.buttons["80 covers added, first evicted"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.buttons["80 covers added, first evicted"].appears(within: 12))
     capture("covers-after-pressure", app: app)
     XCTAssertTrue(available.exists)
   }

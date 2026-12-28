@@ -5,6 +5,30 @@ import time
 from uuid import UUID
 
 from tools.project import ROOT, TARGETS, sources
+from tools.ui_test import selected_tests
+
+
+def parse_checks(parser, argv):
+    parser.add_argument("--core", nargs="*", action="append", metavar="MATCH",
+                        help="Core filters or the quick suite if empty. Repeated filters run together.")
+    parser.add_argument("--ui", nargs="+", action="extend", metavar="CHECK",
+                        help="Simulator suites or cases. Repeated selections run together.")
+    parser.add_argument("--simulator", type=UUID, action="append", help="Your dedicated simulator UUID for --ui")
+    args = parser.parse_args(argv)
+    if args.simulator:
+        if len(set(args.simulator)) > 1:
+            parser.error("Choose a single simulator for this run")
+        args.simulator = args.simulator[0]
+    if args.core is not None:
+        if any(args.core) and not all(args.core):
+            parser.error("Choose either bare --core for quick checks or named Core filters")
+        args.core = list(dict.fromkeys(name for group in args.core for name in group))
+    if args.ui:
+        args.ui = list(dict.fromkeys(args.ui))
+    for name in [*(args.core or []), *(args.ui or [])]:
+        if not name.strip() or name.startswith("-"):
+            parser.error("Supply a nonempty test name without a leading dash")
+    return args
 
 
 def parse_swift():
@@ -34,10 +58,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Check the current checkout before pushing or requesting a Mac")
     parser.add_argument("--syntax-only", action="store_true", help="Check Swift syntax and source paths only")
     parser.add_argument("--ready", action="store_true", help="Check a clean commit and preview its GitHub jobs locally")
-    parser.add_argument("--core", nargs="*", metavar="MATCH", help="Run matching Core tests or the quick suite on macOS")
-    parser.add_argument("--ui", nargs="+", help="Also run these named simulator checks on macOS")
-    parser.add_argument("--simulator", type=UUID, help="Simulator ID for --ui")
-    args = parser.parse_args(argv)
+    args = parse_checks(parser, argv)
     native = args.core is not None or bool(args.ui)
     if args.syntax_only and (native or args.ready):
         parser.error("--syntax-only cannot be combined with --ready or native checks")
@@ -47,7 +68,17 @@ def main(argv=None):
         parser.error("--simulator needs --ui")
     if sys.platform != "darwin" and native:
         parser.error("Native checks require a Mac")
+    if args.ui:
+        try:
+            selected_tests(args.ui)
+        except ValueError as error:
+            parser.error(str(error))
     start = time.monotonic()
+
+    def check_revision():
+        if args.ready and revision() != (head, base):
+            raise SystemExit("Commit or merge base changed during validation. Run --ready again.")
+
     if args.ready:
         head, base = revision()
         subprocess.run(["git", "diff", "--check", base, head, "--"], cwd=ROOT, check=True)
@@ -64,13 +95,15 @@ def main(argv=None):
     run("unittest", "discover", "-s", "tools/tests")
     run("unittest", "tools.lint.test_swift_comments")
     if args.core is not None:
+        check_revision()
         run("tools.core", *(args.core or ["--quick"]), "--jobs", "1")
     if args.ui:
+        check_revision()
         device = ["--simulator", str(args.simulator)] if args.simulator else []
-        run("tools.ui_test", *args.ui, "--jobs", "1", *device)
+        mode = ["--no-captures"] if args.ready else []
+        run("tools.ui_test", *args.ui, "--jobs", "1", *device, *mode)
     if args.ready:
-        if revision() != (head, base):
-            raise SystemExit("Commit or merge base changed during validation. Run --ready again.")
+        check_revision()
         print(f"Local revision {head} against merge base {base}")
         print("Core:", (" ".join(args.core) or "quick") if args.core is not None else "not requested")
         print("UI:", " ".join(args.ui or []) or "not requested")

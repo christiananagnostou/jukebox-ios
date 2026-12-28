@@ -40,7 +40,6 @@ extension JukeboxUITests {
   @MainActor func testAlbumPlayerQueue() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--hold-album")
-    defer { app.terminate() }
     let open = app.buttons["Open The quiet hours"]
     XCTAssertTrue(open.waitForExistence(timeout: 8))
     capture("library", app: app)
@@ -53,7 +52,7 @@ extension JukeboxUITests {
     XCTAssertFalse(playAlbum.isEnabled)
     let before = playAlbum.frame
     capture("album-loading", app: app)
-    releaseListing(playAlbum)
+    releaseListing(in: app)
     let first = album.buttons["song-fixture-track-0"]
     XCTAssertTrue(first.waitForExistence(timeout: 5))
     XCTAssertEqual(first.label, "Play First light")
@@ -272,7 +271,7 @@ extension JukeboxUITests {
     XCTAssertTrue(jump.waitForExistence(timeout: 3))
     capture("queue-after-search", app: app)
     list.swipeUp(velocity: .slow)
-    XCTAssertTrue(waitForToolbarButton(jump, in: app, timeout: 4))
+    XCTAssertTrue(waitForButton(jump, in: app, timeout: 4))
     jump.tap()
     XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4),
       "Queue did not return to the paused result")
@@ -324,7 +323,6 @@ extension JukeboxUITests {
   @MainActor func testOpenTrackInformationUpdatesWhenSongMetadataArrives() {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--hold-song")
-    defer { app.terminate() }
     loadPausedFixtureAlbum(app)
     tapControl(app.buttons["Open now playing"])
     tapControl(app.buttons["player-more"])
@@ -332,7 +330,8 @@ extension JukeboxUITests {
     let loading = app.descendants(matching: .any)["player-information-loading"].firstMatch
     XCTAssertTrue(loading.waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["FLAC"].exists)
-    releaseListing(app.staticTexts["Original file"])
+    XCTAssertTrue(app.staticTexts["Original file"].exists)
+    releaseListing(in: app)
     XCTAssertTrue(app.staticTexts["FLAC"].waitForExistence(timeout: 5))
     XCTAssertFalse(loading.exists)
   }

@@ -41,10 +41,6 @@ private struct AudioOutputPicker: UIViewRepresentable {
 }
 
 #if DEBUG
-  extension EnvironmentValues {
-    @Entry var fixtureListingGate: FixtureCatalog.ListingGate?
-  }
-
   #Preview("Now playing — paused, scroll for more from North Window") {
     QueuePreview(.playerSheet).preferredColorScheme(.light)
   }
@@ -731,9 +727,6 @@ private struct PlayerMore: View {
 private struct PlayerTrackInformation: View {
   let content: AlbumContent
   let isCurrent: () -> Bool
-  #if DEBUG
-    @Environment(\.fixtureListingGate) private var gate
-  #endif
 
   var body: some View {
     let ready = !content.loading && content.error == nil ? content.tracks.first?.id : nil
@@ -762,9 +755,6 @@ private struct PlayerTrackInformation: View {
         MusicMetadataContent(details: content.album.details, kind: "Audio", isCurrent: isCurrent)
       }
     }
-    #if DEBUG
-      .simultaneousGesture(TapGesture(count: 2).onEnded { gate?.release() }, isEnabled: gate != nil)
-    #endif
     .task(id: ready) {
       guard let ready, !Task.isCancelled, isCurrent() else { return }
       await content.loadTrackInformation(id: ready)

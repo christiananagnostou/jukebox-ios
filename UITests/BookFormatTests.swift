@@ -116,7 +116,7 @@ extension JukeboxUITests {
     capture("unified-pdf-reader-settings", app: app)
     expose(advancedLayout)
     advancedLayout.tap()
-    expose(justify)
+    expose(hyphenation)
     XCTAssertTrue(hasValue("1", in: justify))
     XCTAssertTrue(hasValue("1", in: hyphenation))
     done.tap()

@@ -651,7 +651,7 @@ extension JukeboxUITests {
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     defer { app.terminate() }
     openCollection("Books", app: app)
-    app.tabBars.buttons["Library"].tap()
+    tap(app.browseTabButtons["Library"])
     let position = app.staticTexts["book-position"]
     let mark = app.buttons["book-bookmark"]
     let back = app.navigationBars.buttons["Back"].firstMatch

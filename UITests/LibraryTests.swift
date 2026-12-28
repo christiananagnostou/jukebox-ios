@@ -431,7 +431,12 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(app.buttons["music-category-Artists"].isSelected)
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
-    app.buttons["music-category-Songs"].tap()
+    let songs = app.buttons["music-category-Songs"]
+    tapControl(songs)
+    XCTAssertTrue(songs.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tapControl(filters)
+    tapControl(app.buttons["browse-sort-title"])
+    XCTAssertTrue(summary.waitForNonExistence(timeout: 4))
     XCTAssertTrue(app.buttons["song-fixture-track-0"].appears(within: 5))
     XCTAssertEqual(app.buttons["music-layout"].value as? String, "List")
     chooseBrowseLayout(app, "Grid")

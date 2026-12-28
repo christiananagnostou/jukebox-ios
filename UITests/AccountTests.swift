@@ -250,7 +250,7 @@ extension JukeboxUITests {
 
   @MainActor func testAccountHapticsDefaultOnAndPersistAcrossTabs() throws {
     continueAfterFailure = false
-    let app = launchFixture("--appearance-dark")
+    let app = launchFixture(transportArgument, "--single-library", "--appearance-dark")
     let setting = app.switches["account-haptics"].firstMatch
     openSettings(in: app)
     XCTAssertTrue(setting.waitForExistence(timeout: 5))

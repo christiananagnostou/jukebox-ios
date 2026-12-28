@@ -162,7 +162,7 @@
           if let content = store.browser?.detail(CatalogFixtures.album(0)) {
             CatalogAlbumView(
               store: store, content: content, canvas: canvas.frame(in: .global),
-              open: { _ in }, find: { _, _ in })
+              isCurrent: { true }, open: { _ in }, find: { _, _ in })
           }
         }
       }.tint(AppColor.tint).task {

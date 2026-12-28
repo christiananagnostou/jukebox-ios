@@ -5,14 +5,17 @@ struct CatalogAlbumView: View {
   let canvas: CGRect
   @State private var content: AlbumContent
   @State private var informationTrack: MusicItem?
+  @State private var departing = false
+  let isCurrent: () -> Bool
   let open: (MusicItem) -> Void
   let find: (String, MusicCategory) -> Void
   init(
-    store: PlayerStore, content: AlbumContent, canvas: CGRect,
+    store: PlayerStore, content: AlbumContent, canvas: CGRect, isCurrent: @escaping () -> Bool,
     open: @escaping (MusicItem) -> Void, find: @escaping (String, MusicCategory) -> Void
   ) {
     self.store = store
     self.canvas = canvas
+    self.isCurrent = isCurrent
     _content = State(initialValue: content)
     self.open = open
     self.find = find
@@ -20,7 +23,9 @@ struct CatalogAlbumView: View {
   var body: some View {
     let accepted = content
     let library = accepted.authorizedLibrary
-    let current = { library != nil && accepted.authorizedLibrary == library }
+    let current = {
+      !departing && isCurrent() && library != nil && accepted.authorizedLibrary == library
+    }
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         VStack(alignment: .leading, spacing: AppSpacing.group) {
@@ -39,8 +44,16 @@ struct CatalogAlbumView: View {
         }.padding(.bottom, insets.bottom + AppSpacing.block)
       }
       .browseScrollMargins(insets)
+      .scrollEdgeEffectHidden(true, for: .top)
+      .overlay(alignment: .top) {
+        LinearGradient(colors: [AppColor.canvas, .clear], startPoint: .top, endPoint: .bottom)
+          .frame(height: insets.top + AppSpacing.block)
+          .allowsHitTesting(false).accessibilityHidden(true)
+      }
       .accessibilityIdentifier("album-scroll")
     }
+    .allowsHitTesting(!departing)
+    .background { AlbumDeparture(departing: $departing).frame(width: 0, height: 0) }
     .themeCanvas()
     .navigationTitle("").pageHeader()
     .task { await content.loadWithArtistPortrait() }
@@ -77,7 +90,7 @@ struct CatalogAlbumView: View {
           store: store, selection: store.playbackSelection(content.tracks, library: library),
           kind: .album, itemID: content.album.id, subtitle: content.loading ? " " : albumSummary
         ).frame(minHeight: AppSize.captionLine).accessibilityHidden(content.loading)
-        AlbumDetailActions(store: store, content: content)
+        AlbumDetailActions(store: store, content: content, isCurrent: current)
       }
     }
   }
@@ -186,10 +199,36 @@ extension View {
   }
 }
 
+private struct AlbumDeparture: UIViewControllerRepresentable {
+  @Binding var departing: Bool
+
+  func makeUIViewController(context: Context) -> Observer { Observer() }
+  func updateUIViewController(_ observer: Observer, context: Context) { observer.departing = $departing }
+
+  final class Observer: UIViewController {
+    var departing: Binding<Bool>?
+
+    override func viewWillAppear(_ animated: Bool) {
+      super.viewWillAppear(animated)
+      departing?.wrappedValue = false
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+      super.viewWillDisappear(animated)
+      guard let transition = navigationController?.transitionCoordinator else { return }
+      departing?.wrappedValue = true
+      transition.notifyWhenInteractionChanges { [weak self] context in
+        if context.isCancelled { self?.departing?.wrappedValue = false }
+      }
+    }
+  }
+}
+
 private struct AlbumDetailActions: View {
   @Environment(\.playlistPicker) private var playlistPicker
   let store: PlayerStore
   let content: AlbumContent
+  let isCurrent: () -> Bool
   var body: some View {
     let library = content.authorizedLibrary
     let selection = store.playbackSelection(content.tracks, library: library)
@@ -197,9 +236,9 @@ private struct AlbumDetailActions: View {
     let requested = current && store.playbackRequested
     let preparing = store.isPreparingAlbum(content.album.id, origin: selection?.origin)
     HStack(spacing: AppSpacing.detail) {
-      MusicFavoriteAction(content: content, identifier: "album-favorite")
+      MusicFavoriteAction(content: content, identifier: "album-favorite", isCurrent: isCurrent)
       Button {
-        guard library != nil, content.authorizedLibrary == library, let selection else { return }
+        guard isCurrent(), let selection else { return }
         store.shuffleSelection(selection)
       } label: {
         Image(systemName: "shuffle").frame(width: AppSize.target, height: AppSize.target)
@@ -209,18 +248,18 @@ private struct AlbumDetailActions: View {
         if let selection {
           DownloadAction(
             store: store, selection: selection, kind: .album, itemID: content.album.id,
-            title: content.album.title, isCurrent: { content.authorizedLibrary == library })
+            title: content.album.title, isCurrent: isCurrent)
         }
         Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-          guard library != nil, content.authorizedLibrary == library, let selection else { return }
+          guard isCurrent(), let selection else { return }
           store.enqueueSelection(selection, next: true)
         }
         Button("Add to playlist", systemImage: "music.note.list") {
-          guard let selection, content.authorizedLibrary == library else { return }
+          guard isCurrent(), let selection else { return }
           playlistPicker?.present(selection.items, from: selection.origin, store: store)
         }
         Button("Add to queue", systemImage: "text.badge.plus") {
-          guard library != nil, content.authorizedLibrary == library, let selection else { return }
+          guard isCurrent(), let selection else { return }
           store.enqueueSelection(selection, next: false)
         }
       } label: {
@@ -229,7 +268,7 @@ private struct AlbumDetailActions: View {
         .accessibilityIdentifier("album-actions")
       Spacer(minLength: AppSpacing.detail)
       Button {
-        guard library != nil, content.authorizedLibrary == library, let selection else { return }
+        guard isCurrent(), let selection else { return }
         store.toggleSelection(selection)
       } label: {
         PlaybackActionLabel(playing: requested, preparing: preparing)

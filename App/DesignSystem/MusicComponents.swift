@@ -248,16 +248,20 @@ struct MusicChoiceLabel: View {
   let title: String
   let selected: Bool
   @Environment(\.accessibilityReduceMotion) private var reduced
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
 
   var body: some View {
+    let strong = selected && (contrast == .increased || differentiate)
     Text(title).font(AppType.control)
-      .foregroundStyle(AppColor.foreground)
+      .foregroundStyle(strong ? AppColor.canvas : AppColor.foreground)
       .fixedSize(horizontal: true, vertical: false)
       .padding(.horizontal, AppSpacing.group).padding(.vertical, AppSpacing.inset)
       .frame(minWidth: AppSize.target, maxWidth: .infinity, minHeight: AppSize.target)
       .background {
         if selected {
-          Capsule().fill(AppColor.selected).padding(.vertical, AppSpacing.detail)
+          Capsule().fill(strong ? AppColor.foreground : AppColor.selected)
+            .padding(.vertical, AppSpacing.detail)
         }
       }
       .animation(reduced ? nil : AppMotion.selection, value: selected)

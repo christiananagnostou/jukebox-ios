@@ -36,6 +36,7 @@ import SwiftUI
 struct ThemeCollection: View {
   @Binding var choice: ThemeChoice
   @State private var adjustment: Double?
+  @Environment(\.scenePhase) private var phase
   @State private var confirmingReset = false
   @State private var sleeping = false
   @Environment(\.dynamicTypeSize) private var type
@@ -57,6 +58,8 @@ struct ThemeCollection: View {
     .modifier(MusicFormSurface())
     .environment(\.appTheme, preview)
     .navigationTitle("Theme").pageHeader()
+    .onChange(of: phase) { if phase != .active { commitIntensity() } }
+    .onDisappear { commitIntensity() }
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Button("Reset") { confirmingReset = true }
@@ -81,6 +84,7 @@ struct ThemeCollection: View {
       }
       .tint(AppColor.switchOn)
       .accessibilityIdentifier("theme-mesh")
+      .onChange(of: choice.gradient) { if !choice.gradient { commitIntensity() } }
       if choice.gradient {
         intensity
         NavigationLink { ThemeMixer(choice: $choice) } label: {
@@ -144,6 +148,12 @@ struct ThemeCollection: View {
     return value
   }
 
+  private func commitIntensity() {
+    guard let adjustment else { return }
+    self.adjustment = nil
+    if choice.strength != adjustment { choice.strength = adjustment }
+  }
+
   private var intensity: some View {
     let strength = Binding(get: { adjustment ?? choice.strength }, set: { value in
       if adjustment == nil { choice.strength = value } else { adjustment = value }
@@ -156,9 +166,8 @@ struct ThemeCollection: View {
       Slider(value: strength, in: 0...ThemeMix.maximum, step: 1) { editing in
         if editing {
           adjustment = choice.strength
-        } else if let value = adjustment {
-          choice.strength = value
-          adjustment = nil
+        } else {
+          commitIntensity()
         }
       }
       .accessibilityLabel("Intensity")

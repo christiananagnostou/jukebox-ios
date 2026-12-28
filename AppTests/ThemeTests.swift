@@ -162,15 +162,15 @@ final class ThemeTests: XCTestCase {
           choice.gradient = amount > 0
           if amount > 0 { choice.strength = amount }
           environment.appTheme = choice
+          let gradients = samples.map { AppColor.canvas.mix(with: $0, by: amount / 100, in: .device) }
           for series in [AppColor.phoneTime, AppColor.desktopTime] {
-            for surface in [AppColor.canvas, AppColor.panel] {
+            for surface in [AppColor.canvas, AppColor.panel] + gradients {
               let ink = luminance(series, environment)
               let base = luminance(surface, environment)
               XCTAssertGreaterThanOrEqual((max(ink, base) + 0.05) / (min(ink, base) + 0.05), 3,
                 "Chart \(preset) \(scheme) \(series)")
             }
           }
-          let gradients = samples.map { AppColor.canvas.mix(with: $0, by: amount / 100, in: .device) }
           for surface in [AppColor.panel, AppColor.raised, AppColor.canvas] + gradients {
             let base = luminance(surface, environment)
             for text in [AppColor.foreground, AppColor.supporting, AppColor.tint] {

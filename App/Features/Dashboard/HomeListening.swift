@@ -63,14 +63,15 @@ struct HomeListeningLabel: View {
   }
 
   private var bars: some View {
-    let mac = devices.first { $0.device.kind == .desktop }?.bins
+    let desktops = devices.filter { $0.device.kind == .desktop }
     let totals = (0..<7).map { day in devices.reduce(0) { $0 + $1.bins[day] } }
     let scale = AppSize.accessory / CGFloat(max(1, totals.max() ?? 0))
     return HStack(alignment: .bottom, spacing: AppSpacing.inset) {
       ForEach(0..<7, id: \.self) { day in
         let total = totals[day]
         let height = max(4, CGFloat(total) * scale)
-        let fraction = CGFloat(mac?[day] ?? 0) / CGFloat(max(1, total))
+        let desktopTime = desktops.reduce(0) { $0 + $1.bins[day] }
+        let fraction = CGFloat(desktopTime) / CGFloat(max(1, total))
         ZStack(alignment: .bottom) {
           (total == 0 ? AppColor.inactiveTime : AppColor.phoneTime)
           AppColor.desktopTime.frame(height: height * fraction)

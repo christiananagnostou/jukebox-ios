@@ -435,9 +435,9 @@ struct HomeLayoutEditor: View {
           .accessibilityIdentifier("edit-home-" + section.rawValue)
         }
         .onMove { source, destination in change { $0.move(from: source, to: destination) } }
-      }.listRowBackground(AppColor.panel)
+      }.themeRow()
       Button("Restore default layout") { browser.setHomeLayout(HomeLayout(), scope: scope) }
-        .disabled(layout == HomeLayout()).listRowBackground(AppColor.panel)
+        .disabled(layout == HomeLayout()).themeRow()
     }
     .modifier(MusicFormSurface())
     .environment(\.editMode, .constant(.active))

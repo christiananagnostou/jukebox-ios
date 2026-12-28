@@ -38,7 +38,8 @@ enum ThemeRole: Hashable, ShapeStyle {
       value = (finish == .soft ? ink : accent).opacity(highContrast ? 0.28 : (finish == .soft ? 0.13 : 0.19))
     case .phoneTime, .desktopTime:
       let swatch = choice.preset.colors[self == .phoneTime ? 0 : 1]
-      value = Color(rgb: swatch).mix(with: ink, by: dark ? 0.28 : 0.53, in: .device)
+      let legibility = (dark ? 0.28 : 0.59) + (dark ? 0.17 : 0.11) * amount / ThemeMix.maximum
+      value = Color(rgb: swatch).mix(with: ink, by: legibility, in: .device)
     case .quiet: value = base.mix(with: ink, by: dark ? 0.095 : 0.07)
     case .switchOn:
       value = choice.preset == .jukebox ? Color(rgb: dark ? 0x858585 : 0x525252) : accent
@@ -56,9 +57,12 @@ private struct ThemeHost: ViewModifier {
   let forcedAppearance: ColorScheme?
 
   func body(content: Content) -> some View {
-    let choice = ThemeChoice.read(bytes)
-    let selection = Binding(get: { choice }, set: { updated in
-      if updated != choice, let data = try? JSONEncoder().encode(updated) { bytes = data }
+    let snapshot = bytes
+    let choice = ThemeChoice.read(snapshot)
+    let selection = Binding(get: {
+      bytes == snapshot ? choice : ThemeChoice.read(bytes)
+    }, set: { updated in
+      if let data = try? JSONEncoder().encode(updated), data != bytes { bytes = data }
     })
     content
       .environment(\.themeSelection, selection)

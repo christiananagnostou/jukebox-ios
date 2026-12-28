@@ -24,7 +24,7 @@ struct LibraryGenreLabel: View {
         .foregroundStyle(AppColor.supporting)
     }
     .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.sheetTarget)
-    .themePanel(radius: AppRadius.panel)
+    .themePanel().contentShape(.rect)
   }
 }
 

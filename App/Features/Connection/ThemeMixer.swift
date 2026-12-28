@@ -98,7 +98,7 @@ private struct GradientPad: View {
               selected = index
               points = moved(Drag(index: index, translation: value.translation), in: size)
             })
-          .position(x: point.x * size.width, y: point.y * size.height)
+          .position(x: center(point.x, in: size.width), y: center(point.y, in: size.height))
           .zIndex((drag?.index ?? selected) == index ? 1 : 0)
         }
       }
@@ -111,11 +111,16 @@ private struct GradientPad: View {
     points = moved(Drag(index: index, translation: CGSize(width: x, height: y)), in: size)
   }
 
+  private func center(_ fraction: Double, in length: CGFloat) -> CGFloat {
+    let inset = min(length, AppSize.target) / 2
+    return min(length - inset, max(inset, fraction * length))
+  }
+
   private func moved(_ drag: Drag?, in size: CGSize) -> [ThemeMix.Point] {
     guard let drag, size.width >= AppSize.target, size.height >= AppSize.target else { return points }
     func coordinate(_ value: Double, by delta: CGFloat, space: CGFloat) -> Double {
-      let margin = AppSize.target / (2 * space)
-      return min(1 - margin, max(margin, value + delta / space))
+      let next = (center(value, in: space) + delta) / space
+      return center(next, in: space) / space
     }
     var result = points
     result[drag.index].x = coordinate(points[drag.index].x, by: drag.translation.width, space: size.width)

@@ -75,7 +75,7 @@ struct DiscoveryHero: View {
           MusicIdentityLabel(title: "For You", subtitle: "Daily mix and discovery")
           Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
         }
-        .padding(AppSpacing.group).themePanel(radius: AppRadius.feature)
+        .padding(AppSpacing.group).themePanel(radius: AppRadius.feature).contentShape(.rect)
       }
       .buttonStyle(.plain).accessibilityLabel("For you").accessibilityIdentifier("music-discovery")
     }

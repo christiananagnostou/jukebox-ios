@@ -102,12 +102,6 @@ struct BookPages: View {
     dismiss()
   }
 
-  private func historyTitle(_ entry: ReaderHistory.Entry) -> String {
-    let destination = "Return to page \(entry.page + 1)"
-    let chapter = guide.chapters.filter { $0.page <= entry.page }.max { $0.page < $1.page }
-    return chapter.map { destination + " · " + $0.title } ?? destination
-  }
-
   private var modes: [Mode] {
     if case .comic = publication {
       return [.pages] + (guide.chapters.isEmpty ? [] : [.chapters]) + [.marks]
@@ -199,7 +193,7 @@ struct BookPages: View {
           .buttonStyle(.bordered)
           .contextMenu {
             ForEach(history) { entry in
-              Button(historyTitle(entry)) {
+              Button(guide.locationMenuTitle(for: entry.page, action: "Return to page")) {
                 goBack(entry)
                 dismiss()
               }

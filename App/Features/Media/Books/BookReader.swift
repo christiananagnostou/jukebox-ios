@@ -221,11 +221,11 @@ struct BookReader: View {
       ToolbarItemGroup(placement: .topBarTrailing) {
         Button("Book information", systemImage: "info.circle") { panel = .information }
           .accessibilityIdentifier("book-info")
-        let marked = guide.marks.contains(page)
-        Button(marked ? "Remove bookmark" : "Bookmark page",
-          systemImage: marked ? "bookmark.fill" : "bookmark", action: bookmark)
-          .accessibilityIdentifier("book-bookmark").disabled(savingMark || !bookmarksAvailable)
-          .accessibilityAddTraits(marked ? .isSelected : [])
+        BookBookmarkRibbon(guide: guide, current: page, available: bookmarksAvailable, saving: savingMark,
+          toggle: bookmark) { target in
+            guard bookmarksAvailable, !savingMark, guide.marks.contains(target) else { return }
+            choose(target)
+          }
       }
     }
     .sheet(item: $panel) { selection in

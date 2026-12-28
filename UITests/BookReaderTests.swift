@@ -431,6 +431,15 @@ extension JukeboxUITests {
     tap(navigation)
     tap(app.buttons["book-page-1"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 5))
+    let ribbon = app.buttons["book-bookmark"]
+    XCTAssertTrue(ribbon.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    ribbon.press(forDuration: 0.8)
+    tap(app.buttons["Go to page 2 · At the gate"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+    XCTAssertTrue(ribbon.isSelected)
+    tap(app.buttons["Previous page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 2", timeout: 5))
+    XCTAssertFalse(ribbon.isSelected)
     tap(navigation)
     tap(app.buttons["book-pages-Bookmarks"])
     tap(app.buttons["book-jump-2"])
@@ -438,6 +447,64 @@ extension JukeboxUITests {
     tap(navigation)
     tap(close)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
+  }
+
+  @MainActor func testBookmarkRibbonMenuJumpsWithoutChangingMarks() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    defer { app.terminate() }
+    openCollection("Books", app: app)
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tap(book)
+    tap(app.buttons["book-read"])
+
+    let ribbon = app.buttons["book-bookmark"]
+    let position = app.staticTexts["book-position"]
+    let navigation = app.buttons["book-pages"]
+    XCTAssertTrue(ribbon.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(ribbon.isSelected)
+    ribbon.press(forDuration: 0.8)
+    let empty = app.buttons["No bookmarks yet"]
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    XCTAssertFalse(empty.isEnabled)
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.75)).tap()
+    XCTAssertTrue(ribbon.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(ribbon.isSelected, "Opening an empty menu must not toggle the bookmark")
+
+    tap(ribbon)
+    XCTAssertTrue(ribbon.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
+    XCTAssertTrue(ribbon.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    tap(ribbon)
+    XCTAssertTrue(ribbon.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tap(app.buttons["Next page"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    XCTAssertTrue(ribbon.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertFalse(ribbon.isSelected)
+
+    ribbon.press(forDuration: 0.8)
+    let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Go to page 1")).firstMatch
+    let second = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Go to page 2")).firstMatch
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(second.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertLessThan(first.frame.minY, second.frame.minY)
+    capture("book-ribbon-saved-locations", app: app)
+    first.tap()
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    XCTAssertTrue(ribbon.isSelected)
+
+    XCTAssertTrue(ribbon.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    ribbon.press(forDuration: 0.8)
+    tap(first)
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    XCTAssertTrue(ribbon.isSelected, "Selecting the current bookmark must not remove it")
+    tap(navigation)
+    tap(app.buttons["Back to page 3"])
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 5))
+    XCTAssertFalse(ribbon.isSelected, "Jumping from an unmarked page must not mark the origin")
+    XCTAssertTrue(app.buttons["book-mark-finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
   }
 
   @MainActor func testSearchScannedPageOnDevice() throws {

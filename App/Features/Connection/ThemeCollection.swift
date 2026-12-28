@@ -1,8 +1,8 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Theme — compact Collection and intensity at the default text size") {
-    @Previewable @State var theme = ThemeChoice(preset: .gruvbox)
+  #Preview("Theme — compact Collection with the first corner selected") {
+    @Previewable @State var theme = ThemeChoice()
     NavigationStack { ThemeCollection(choice: $theme) }
       .environment(\.appTheme, theme).preferredColorScheme(theme.mode.scheme)
   }
@@ -48,7 +48,7 @@ struct ThemeCollection: View {
   @State private var confirmingReset = false
   @State private var sleeping = false
   @Environment(\.dynamicTypeSize) private var type
-  @ScaledMetric(relativeTo: .footnote) private var tileWidth: CGFloat = AppSize.primaryAction + AppSpacing.compact
+  @ScaledMetric(relativeTo: .footnote) private var tileWidth: CGFloat = AppSize.primaryAction + AppSpacing.detail
 
   var body: some View {
     Form {
@@ -129,7 +129,7 @@ struct ThemeCollection: View {
         ForEach(ThemePreset.allCases) { preset in
           tile(preset)
             .padding(.vertical, AppSpacing.inset)
-            .padding(.horizontal, AppSpacing.detail)
+            .padding(.horizontal, AppSpacing.block)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -139,7 +139,7 @@ struct ThemeCollection: View {
         LazyVGrid(columns: [column], spacing: AppSpacing.group) {
           ForEach(ThemePreset.allCases) { preset in tile(preset) }
         }
-        .padding(AppSpacing.detail)
+        .padding(AppSpacing.group)
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
       }

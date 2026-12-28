@@ -158,6 +158,8 @@ struct BookPages: View {
     ScrollView {
       BookGuideRows(chapters: chapters, current: current, choose: jump).pagePadding()
     }
+    .contentMargins(.vertical, AppSpacing.compact, for: .scrollContent)
+    .accessibilityIdentifier("book-guide-rows")
   }
 
   @ViewBuilder private var searchResults: some View {
@@ -171,17 +173,12 @@ struct BookPages: View {
         Text("Finding pages…").font(AppType.primary).foregroundStyle(.secondary)
       }
     case .matches(_, let matches):
-      VStack(spacing: AppSpacing.detail) {
-        if case .pdf(let pdf) = publication, !matches.candidates.isEmpty {
-          ScanBatch(pdf: pdf, candidates: matches.candidates) { scanRevision += 1 }
-        }
-        if matches.pages.isEmpty {
-          ContentUnavailableView(
-            "No matching pages", systemImage: "text.magnifyingglass",
-            description: Text("Search includes selectable and recognized text."))
-        } else {
-          grid(matches.pages, focus: nil)
-        }
+      if matches.pages.isEmpty {
+        ContentUnavailableView(
+          "No matching pages", systemImage: "text.magnifyingglass",
+          description: Text("Search includes selectable and recognized text."))
+      } else {
+        grid(matches.pages, focus: nil)
       }
     case .unavailable:
       ContentUnavailableView(
@@ -190,40 +187,58 @@ struct BookPages: View {
     }
   }
 
-  var body: some View {
-    NavigationStack {
-      VStack(spacing: 0) {
+  private var navigationBar: some View {
+    VStack(spacing: 0) {
+      LibraryControlRow {
         LibraryCategoryTabs(choices: modes, selection: mode, idPrefix: "book-pages-",
-          title: { $0.rawValue }, select: { mode = $0 }).pagePadding()
-        if let previous = history.first, let goBack {
-          Button("Back to page \(previous.page + 1)", systemImage: "arrow.uturn.backward") {
-            goBack(previous)
-            dismiss()
-          }
-          .buttonStyle(.bordered)
-          .contextMenu {
-            ForEach(history) { entry in
-              Button(guide.locationMenuTitle(for: entry.page, action: "Return to page")) {
-                goBack(entry)
-                dismiss()
-              }
-            }
-          }
-          .menuOrder(.fixed)
-          .accessibilityHint("Touch and hold to see recent locations.")
-          .padding(.vertical, AppSpacing.compact)
-        }
-        destination.frame(maxWidth: .infinity, maxHeight: .infinity)
+          title: { $0.rawValue }, select: { mode = $0 })
       }
-      .modifier(BookNavigationSearch(active: mode == .search, text: $text))
-      .themeCanvas()
-      .navigationTitle("Book navigation")
-      .pageHeader()
-      .navigationDestination(item: $excerpt) { match in
-        BookSearchExcerpt(title: excerptTitle, page: match.page, text: match.body) { jump(match.page) }
+      if mode == .search, case .matches(_, let matches) = result,
+        case .pdf(let pdf) = publication, !matches.candidates.isEmpty {
+        ScanBatch(pdf: pdf, candidates: matches.candidates) { scanRevision += 1 }
       }
     }
-    .presentationDragIndicator(.visible)
+    .contentShape(.rect)
+  }
+
+  var body: some View {
+    PageDrawer {
+      destination
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaBar(edge: .top, spacing: 0) { navigationBar }
+        .pageBar(.bottom) {
+          if let previous = history.first, let goBack {
+            Button {
+              goBack(previous)
+              dismiss()
+            } label: {
+              Label("Back to page \(previous.page + 1)", systemImage: "arrow.uturn.backward")
+                .labelStyle(.titleAndIcon).font(AppType.control)
+                .padding(.vertical, AppSpacing.inset).pageControlLabel().contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+              ForEach(history) { entry in
+                Button(guide.locationMenuTitle(for: entry.page, action: "Return to page")) {
+                  goBack(entry)
+                  dismiss()
+                }
+              }
+            }
+            .menuOrder(.fixed)
+            .accessibilityHint("Touch and hold to see recent locations.")
+            .pagePadding().padding(.vertical, AppSpacing.compact)
+          }
+        }
+        .scrollEdgeEffectHidden(true, for: .bottom)
+        .modifier(BookNavigationSearch(active: mode == .search, text: $text))
+        .themeCanvas()
+        .navigationTitle("Book navigation")
+        .pageHeader()
+        .navigationDestination(item: $excerpt) { match in
+          BookSearchExcerpt(title: excerptTitle, page: match.page, text: match.body) { jump(match.page) }
+        }
+    }
     .accessibilityAction(.escape) { dismiss() }
     .task(id: requestedScan) {
       guard mode == .search, let page = requestedScan, case .pdf(let pdf) = publication else { return }
@@ -274,7 +289,7 @@ struct BookPages: View {
   }
 
   private func grid<Pages: RandomAccessCollection<Int>>(_ pages: Pages, focus: Int?) -> some View {
-    PageGrid(position: focus) {
+    PageGrid(focus: focus) {
       ForEach(pages, id: \.self) { page in
         Button {
           if mode == .search, case .matches(_, let hits) = result, let match = hits.excerpts[page] {
@@ -312,8 +327,9 @@ private struct BookNavigationSearch: ViewModifier {
 }
 
 private struct PageGrid<Content: View>: View {
-  @State var position: Int?
+  let focus: Int?
   @ViewBuilder let content: () -> Content
+  @State private var position = ScrollPosition(idType: Int.self)
   @ScaledMetric private var columnWidth = 96.0
 
   var body: some View {
@@ -323,9 +339,14 @@ private struct PageGrid<Content: View>: View {
         spacing: AppSpacing.section, content: content
       )
       .scrollTargetLayout()
-      .pagePadding().padding(.vertical, AppSpacing.block)
+      .pagePadding()
     }
-    .scrollPosition(id: $position, anchor: .center)
+    .contentMargins(.vertical, AppSpacing.section, for: .scrollContent)
+    .scrollPosition($position, anchor: .center)
+    .onScrollGeometryChange(for: EdgeInsets.self) { $0.contentInsets } action: { _, _ in
+      guard let focus, !position.isPositionedByUser else { return }
+      position.scrollTo(id: focus, anchor: .center)
+    }
     .scrollDismissesKeyboard(.interactively)
     .accessibilityIdentifier("book-page-grid")
   }

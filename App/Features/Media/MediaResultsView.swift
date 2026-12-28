@@ -259,8 +259,7 @@ struct MediaResultsView: View {
     .toolbarVisibility(.hidden, for: .navigationBar)
     .pageBar(.top) { header }
     .sheet(isPresented: $showingOptions) {
-      MediaSortSheet(
-        space: space, request: request, reset: request.filtered || changedOrder ? { reset() } : nil)
+      MediaSortSheet(space: space, request: request, reset: reset)
     }
     .onChange(of: space.searchText) {
       if page == .search { anchor = nil }
@@ -396,7 +395,7 @@ struct MediaResultsView: View {
   }
 
   private var changedOrder: Bool {
-    page == .library && !finishedBooks && request.sort != section.defaultSort(on: page)
+    page == .library && request.hasLibrarySortOverride
   }
 
   @ViewBuilder private var results: some View {

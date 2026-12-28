@@ -135,6 +135,35 @@ import XCTest
     XCTAssertEqual(queue, phone.queue.entries)
   }
 
+  func testQueueUndoRequiresIdlePhoneOutputThroughoutTheEdit() async throws {
+    let (phone, driver, desktop, _) = try await setup([(200, snapshot())])
+    let tracks = CatalogFixtures.tracks(CatalogFixtures.album(0))
+    phone.playItems(tracks, library: "fixture-music")
+    try await wait { phone.playing }
+    phone.pause()
+    let original = phone.queue.entries
+    phone.enqueue(tracks[1], next: true)
+    let addition = try XCTUnwrap(phone.lastAddition)
+    let queued = phone.queue.entries
+    desktop.activity = .preparing(.toDesktop)
+    phone.undoAddition(addition)
+    XCTAssertEqual(phone.queue.entries, queued)
+    desktop.activity = .idle
+    await desktop.refresh(player: phone)
+    XCTAssertTrue(phone.macSelected)
+    phone.undoAddition(addition)
+    XCTAssertEqual(phone.queue.entries, queued)
+    desktop.remote.clear()
+    driver.beforeObserve = { desktop.activity = .committing(.toDesktop) }
+    phone.undoAddition(addition)
+    XCTAssertEqual(phone.queue.entries, queued)
+    driver.beforeObserve = nil
+    desktop.activity = .idle
+    phone.undoAddition(addition)
+    XCTAssertEqual(phone.queue.entries, original)
+    await phone.logout()
+  }
+
   func testPresenceRefusesWrongAccountWithoutSharingTitlesOrPausing() async throws {
     let foreign = try contract()
     let (phone, _, desktop, http) = try await setup([(200, XCTUnwrap(foreign["playback"] as? [String: Any]))])

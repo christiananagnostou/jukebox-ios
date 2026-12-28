@@ -68,7 +68,7 @@ struct DesktopConnectionView: View {
       Button("Unpair", role: .destructive) { Task { await desktop.disconnect() } }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("The two devices will stop sharing playback controls. You can pair them again anytime.")
+      Text("Playback sharing will stop and this device will remove the Mac’s saved listening history.")
     }
   }
 
@@ -227,8 +227,11 @@ struct DesktopConnectionView: View {
       }
       .multilineTextAlignment(.center)
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        Text("Daily listening totals sync automatically.").font(AppType.primary)
+        Text("Pairing syncs daily listening totals. Include songs for combined rankings.").font(AppType.primary)
         SongHistoryChoice(enabled: $includeHistory)
+        Text("When on, devices share up to a year of Jellyfin song IDs, dates, plays and listening time. Local files stay on your Mac.")
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
+          .fixedSize(horizontal: false, vertical: true)
       }
       .padding(AppSpacing.group)
       .themePanel()
@@ -279,7 +282,7 @@ struct DesktopConnectionView: View {
       output(.desktop, name: desktop.deviceName ?? "Mac", symbol: "laptopcomputer")
     }
     if case .offline = desktop.feed {
-      if desktop.message == nil { notice("Mac unavailable. Check your private network and open Jukebox on your Mac.") }
+      if desktop.message == nil { notice("Mac offline. Open Jukebox on your Mac to reconnect.") }
       retry { await desktop.refresh(player: store) }
     }
     switch desktop.activity {

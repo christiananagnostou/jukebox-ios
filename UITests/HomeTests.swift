@@ -302,6 +302,7 @@ extension JukeboxUITests {
       typealias Sample = (revision: String, frame: CGRect)
       func settled(after previous: Sample? = nil) throws -> Sample {
         var revision = "unobserved"
+        var observedFrame = CGRect.null
         var lookupFailure: String?
         var frame: CGRect?
         var sample: Sample?
@@ -309,6 +310,7 @@ extension JukeboxUITests {
           MainActor.assumeIsolated {
             do {
               let status = try (origin ?? list).snapshot()
+              observedFrame = status.frame
               revision = status.value as? String ?? "missing value"
               guard revision.hasPrefix("Revision "), revision != previous?.revision else { return false }
               let measured = try marker.snapshot().frame
@@ -328,7 +330,7 @@ extension JukeboxUITests {
           let wait = XCTNSPredicateExpectation(predicate: ready, object: nil)
           XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 12), .completed,
             "\(name) from \(String(describing: previous)) ended at \(revision), frame \(String(describing: frame)), "
-            + "last lookup error \(lookupFailure ?? "none")")
+            + "status at \(observedFrame), last lookup error \(lookupFailure ?? "none")")
         }
         return try XCTUnwrap(sample)
       }
@@ -338,7 +340,11 @@ extension JukeboxUITests {
       XCTAssertFalse(headerFrame.isEmpty, "\(name) header has no visible bounds")
       XCTAssertGreaterThanOrEqual(before.frame.minY, headerFrame.maxY)
       capture(name + "-before", app: app)
+      if let origin {
+        XCTAssertTrue(origin.wait(for: \.isHittable, toEqual: true, timeout: 5), "\(name) pull origin covered")
+      }
       let anchor = try origin?.snapshot().frame ?? before.frame
+      XCTAssertFalse(anchor.isEmpty, "\(name) pull origin empty")
       let window = app.frame
       let viewport = window.intersection(list.frame)
       let distance = min(window.height * 0.4, viewport.maxY - anchor.midY - 44)

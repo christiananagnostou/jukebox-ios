@@ -1,5 +1,20 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Album play buttons — list and covers in Nord") {
+    HStack {
+      ArtworkPlayGlyph()
+      ForEach([Color.white, .black], id: \.self) { color in
+        color.frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
+          .overlay(alignment: .bottomTrailing) { ArtworkPlayGlyph(onArtwork: true) }
+      }
+    }
+    .padding().themeCanvas()
+    .environment(\.appTheme, ThemeChoice(preset: .nord))
+    .preferredColorScheme(.dark)
+  }
+#endif
+
 struct ArtworkPlayGlyph: View {
   var preparing = false
   var onArtwork = false
@@ -8,13 +23,14 @@ struct ArtworkPlayGlyph: View {
 
   var body: some View {
     let solid = reduceTransparency || contrast == .increased
+    let ink = onArtwork ? AppColor.onTint : AppColor.tint
     Image(systemName: preparing ? "ellipsis" : "play.fill")
       .symbolSwap(preparing)
       .font(AppSymbol.badge)
-      .foregroundStyle(AppColor.onArtwork)
+      .foregroundStyle(ink)
       .frame(width: AppSize.badge, height: AppSize.badge)
-      .background(AppColor.scrim.opacity(solid ? 1 : 0.72), in: .circle)
-      .overlay { Circle().strokeBorder(AppColor.onArtwork.opacity(solid ? 0.65 : 0.24), lineWidth: 1) }
+      .background(onArtwork ? AppColor.tint : AppColor.panel, in: .circle)
+      .overlay { Circle().strokeBorder(ink.opacity(solid ? 0.65 : 0.24), lineWidth: 1) }
       .padding(onArtwork ? [.bottom, .trailing] : [], AppSpacing.inset)
       .frame(width: AppSize.target, height: AppSize.target, alignment: onArtwork ? .bottomTrailing : .center)
       .contentShape(.rect)

@@ -160,18 +160,18 @@ struct MiniPlayer: View {
         }
       }
 
-      playerButton { dismissActions(); store.toggleOutput() } label: {
-        MusicTransportSymbol(name: store.outputRequested ? "pause.fill" : "play.fill")
-          .offset(x: store.outputRequested ? 0 : 1)
-          .frame(width: AppSize.target, height: AppSize.target)
-          .contentShape(.rect)
-      }
+      PlayerToggle(store: store) { icon in
+        playerButton { dismissActions(); store.toggleOutput() } label: {
+          icon.frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
+        }
         .highPriorityGesture(DragGesture(minimumDistance: 6).onEnded { _ in }, isEnabled: compact)
         .accessibilityLabel(toggleLabel)
         .disabled(store.outputBusy).accessibilityIdentifier("mini-toggle")
+      }
 
       let next = playerButton { dismissActions(); store.advanceOutput(forward: true) } label: {
         MusicTransportSymbol(name: "forward.end.fill", size: AppSymbol.skipSize)
+          .foregroundStyle(AppColor.foreground)
           .frame(width: AppSize.target, height: AppSize.target)
       }
       .disabled(compact || store.outputBusy).accessibilityLabel("Next track")
@@ -226,7 +226,7 @@ private struct MiniMetadata: View {
     let artist = entry?.track.artist ?? ""
     let subtitle = store.macSelected
       ? [store.outputName, artist].filter { !$0.isEmpty }.joined(separator: " · ")
-      : store.phase.preparationMessage ?? artist
+      : artist
     VStack(alignment: .leading, spacing: AppSpacing.hair) {
       MusicOverflowText(text: title, context: .reading).textSwap(title)
         .font(AppType.primary.weight(.semibold)).accessibilityIdentifier("mini-title")

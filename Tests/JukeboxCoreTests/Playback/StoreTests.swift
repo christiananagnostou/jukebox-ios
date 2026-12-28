@@ -460,6 +460,27 @@ import XCTest
       XCTAssertGreaterThan(driver.stops, stops)
     }
   }
+  func testForbiddenSongRemovalKeepsAccessNoticeWithoutRetryOrCopy() async throws {
+    let (store, driver) = memoryPlayer()
+    let api = ControlledCatalog()
+    await api.failMedia(ClientError.forbidden)
+    await store.enterFixture(service: api)
+    let album = try await acceptedAlbumSelection(store)
+    for count in [1, 2] {
+      store.playItems(Array(album.items.prefix(count)), origin: album.origin)
+      let successor = store.queue.successor
+      try await wait { store.phase == .failed }
+      XCTAssertEqual(store.queue.entries.count, count - 1)
+      XCTAssertEqual(store.current, successor)
+      XCTAssertEqual(driver.starts, 0)
+      XCTAssertEqual(store.error, ClientError.forbidden.localizedDescription)
+      XCTAssertFalse(store.canRetryPlaybackError)
+      XCTAssertNil(store.playbackBannerFailure)
+      store.dismissError()
+      XCTAssertNil(store.error)
+    }
+    await store.logout()
+  }
   func testPreparationTransportStageRetainsOccurrenceAndDoesNotExposePrivateErrorDetails()
     async throws
   {
@@ -2751,8 +2772,11 @@ extension StoreTests {
     XCTAssertEqual(store.queue.index, 1)
     XCTAssertEqual(store.phase, .failed)
     XCTAssertFalse(store.playbackRequested)
+    XCTAssertTrue(store.canRetryPlaybackError)
+    XCTAssertNil(store.playbackBannerFailure)
     let starts = driver.starts
     store.play()
+    XCTAssertFalse(store.canRetryPlaybackError)
     try await wait { driver.starts == starts + 1 }
     XCTAssertEqual(store.queue.index, 1, "Retry never skips the failed successor")
     store.playItems([selection.items[0]], library: selection.origin.library)

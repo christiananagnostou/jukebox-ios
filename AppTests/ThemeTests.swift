@@ -7,7 +7,7 @@ final class ThemeTests: XCTestCase {
     var choice = ThemeChoice.read(Data())
     XCTAssertEqual(choice.preset, .jukebox)
     XCTAssertEqual(choice.mode, .system)
-    XCTAssertEqual(ThemePreset.allCases.count, 26)
+    XCTAssertEqual(ThemePreset.allCases.count, 24)
     for preset in ThemePreset.allCases {
       choice.preset = preset
       XCTAssertTrue(choice.gradient)
@@ -86,6 +86,54 @@ final class ThemeTests: XCTestCase {
     XCTAssertFalse(choice.gradient)
     XCTAssertTrue(choice.albumColors)
     XCTAssertEqual(choice.mix.points.map(\.color), [4, 5, 6])
+  }
+
+  func testRetiredBluePalettesCarryTheActiveMixAndGlobalPreferencesForward() throws {
+    var choice = ThemeChoice(preset: .mochi)
+    choice.mix.points[0].color = 123
+    choice.preset = .nord
+    choice.mix.points[0].color = 456
+    choice.preset = .espresso
+    choice.mix.points[0].color = 789
+    choice.preset = .mochi
+    choice.albumColors = false
+    choice.mode = .dark
+    choice.strength = 67
+    let encoded = String(decoding: try JSONEncoder().encode(choice), as: UTF8.self)
+    for (old, target) in [("cove", ThemePreset.nord), ("tide", .indigo)] {
+      let data = Data(encoded.replacingOccurrences(of: "mochi", with: old).utf8)
+      var restored = try JSONDecoder().decode(ThemeChoice.self, from: data)
+      XCTAssertEqual(restored.preset, target)
+      XCTAssertEqual(restored.mix.points[0].color, 123)
+      if target == .nord {
+        let saved = try JSONEncoder().encode(restored)
+        let values = try XCTUnwrap(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        let mixes = try XCTUnwrap(values["mixes"] as? [String: Any])
+        let retired = try JSONDecoder().decode(ThemeMix.self, from: JSONSerialization.data(
+          withJSONObject: XCTUnwrap(mixes[old])))
+        XCTAssertEqual(retired.points[0].color, 456)
+      }
+      XCTAssertEqual(restored.mode, .dark)
+      XCTAssertEqual(restored.strength, 67)
+      XCTAssertFalse(restored.albumColors)
+      restored.preset = .espresso
+      XCTAssertEqual(restored.mix.points[0].color, 789)
+      XCTAssertEqual(try JSONDecoder().decode(ThemeChoice.self, from: JSONEncoder().encode(restored)), restored)
+    }
+  }
+
+  func testInactiveRetiredMixLeavesSelectedDefaultPaletteUnchanged() throws {
+    for (retired, selected) in [("cove", ThemePreset.nord), ("tide", .indigo)] {
+      var choice = ThemeChoice(preset: .mochi)
+      choice.mix.points[0].color = 123
+      choice.preset = selected
+      let json = String(decoding: try JSONEncoder().encode(choice), as: UTF8.self)
+      let data = Data(json.replacingOccurrences(of: "mochi", with: retired).utf8)
+      let restored = try JSONDecoder().decode(ThemeChoice.self, from: data)
+      XCTAssertEqual(restored.preset, selected)
+      XCTAssertEqual(restored.mix, ThemeMix(selected))
+      XCTAssertEqual(try JSONDecoder().decode(ThemeChoice.self, from: JSONEncoder().encode(restored)), restored)
+    }
   }
 
   func testFullRangeAlbumOverrideAndResetAreIndependent() throws {

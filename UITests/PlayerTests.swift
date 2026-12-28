@@ -231,6 +231,9 @@ extension JukeboxUITests {
     let undoFrame = try visibleFrame(undo, timeout: 3)
     XCTAssertLessThanOrEqual(undoFrame.maxY, playerTop)
     XCTAssertGreaterThanOrEqual(undoFrame.height, 44)
+    XCTAssertGreaterThanOrEqual(undoFrame.width, 44)
+    XCTAssertTrue(window.contains(undoFrame))
+    capture("toast-queue-undo", app: app, screen: true)
     corner.withOffset(CGVector(dx: undoFrame.midX - window.minX, dy: undoFrame.midY - window.minY)).tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))
     XCTAssertEqual(toggle.label, "Play")
@@ -246,6 +249,8 @@ extension JukeboxUITests {
       if saving {
         let notice = try visibleFrame(confirmed, timeout: 2)
         XCTAssertLessThanOrEqual(notice.maxY, toggle.frame.minY)
+        XCTAssertTrue(window.contains(notice))
+        capture("toast-playlist-confirmation", app: app, screen: true)
       }
       XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
       if !saving { XCTAssertFalse(confirmed.exists) }

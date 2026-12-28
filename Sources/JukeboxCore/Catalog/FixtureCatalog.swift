@@ -33,6 +33,7 @@ struct FixtureCatalog {
     }
     var libraryRetry: LibraryRetry?
     var songPageRetry: LibraryRetry?
+    var playbackRetry: LibraryRetry?
   #endif
   actor ItemFlags {
     var values: [String: Bool] = [:]
@@ -148,6 +149,9 @@ struct FixtureCatalog {
     else {
       throw ClientError.forbidden
     }
+    #if DEBUG
+      if let playbackRetry, await playbackRetry.shouldFail() { throw ClientError.unavailable }
+    #endif
     return MediaSource(url: source, quality: quality)
   }
   func artwork(item: MusicItem) async throws -> Data? {

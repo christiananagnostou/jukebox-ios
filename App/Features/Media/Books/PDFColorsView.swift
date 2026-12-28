@@ -24,7 +24,7 @@ struct PDFPageColors: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .background(Color.white)
+      .background(Color.white, ignoresSafeAreaEdges: [])
       .overlay {
         if colors != .original {
           colors.inversion.blendMode(.difference).allowsHitTesting(false)

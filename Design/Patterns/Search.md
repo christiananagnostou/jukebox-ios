@@ -16,7 +16,7 @@ A regular Search tab supports both browsing recent items and typing a known titl
 
 [BrowserShell](../../App/Features/Shell/BrowserShell.swift) provides the current browser to the [media picker](../../App/Features/Shell/SplitBar.swift). The [search page](../../App/Features/Search/MusicSearchPage.swift) uses a scoped [MusicBrowser](../../Sources/JukeboxCore/Catalog/MusicBrowser.swift). Read the selected library from that owner. An additional remembered name could disagree with the results.
 
-Open **Music Search — Live recordings with a paused song** and **Music Search — Live recordings, large text and RTL** in [CatalogPreview](../../App/Acceptance/CatalogPreview.swift). Compare with the single-source **Music Search — North Window across categories**. Run the center-tab scenario in [SearchTests](../../UITests/SearchTests.swift) to cover typing, source selection, a tab change and Back.
+Open **Music Search — Live recordings with a paused song** and **Music Search — Live recordings, large text and RTL** in [CatalogPreview](../../App/Acceptance/CatalogPreview.swift). Compare with the single-source **Wide rail — Music Search — North Window across categories** in [MusicSearchPage](../../App/Features/Search/MusicSearchPage.swift). Run the center-tab scenario in [SearchTests](../../UITests/SearchTests.swift) to cover typing, source selection, a tab change and Back.
 
 ## Decision · 26 December 2026
 

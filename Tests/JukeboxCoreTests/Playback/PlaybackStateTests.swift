@@ -455,6 +455,40 @@ extension StoreTests {
     XCTAssertEqual(scrub.change(to: 10), 10)
   }
 
+  func testPlaybackWaitFollowsOneContinuousWaitForOneOccurrence() async throws {
+    let (store, driver) = memoryPlayer()
+    await store.enterFixture(service: LookaheadCatalog())
+    let album = try await acceptedAlbumSelection(store)
+    let song = try XCTUnwrap(album.items.first)
+    store.playItems([song, song], origin: album.origin)
+    let first = try XCTUnwrap(store.current?.id)
+    let preparing = try XCTUnwrap(store.playbackWaitStarted)
+    driver.onEvent?(.state(first, .waiting))
+    driver.onEvent?(.state(first, .waiting))
+    XCTAssertEqual(store.playbackWaitStarted, preparing)
+    driver.onEvent?(.state(first, .playing))
+    XCTAssertNil(store.playbackWaitStarted)
+    driver.onEvent?(.state(first, .waiting))
+    let stalled = try XCTUnwrap(store.playbackWaitStarted)
+    XCTAssertGreaterThan(stalled, preparing)
+
+    store.next()
+    let second = try XCTUnwrap(store.current?.id)
+    XCTAssertNotEqual(first, second)
+    let replacement = try XCTUnwrap(store.playbackWaitStarted)
+    XCTAssertGreaterThan(replacement, stalled)
+    driver.onEvent?(.state(first, .playing))
+    XCTAssertEqual(store.playbackWaitStarted, replacement)
+    store.toggleOutput()
+    XCTAssertEqual(store.phase, .paused)
+    XCTAssertNil(store.playbackWaitStarted)
+    store.toggleOutput()
+    XCTAssertNotNil(store.playbackWaitStarted)
+    driver.onEvent?(.failure)
+    XCTAssertNil(store.playbackWaitStarted)
+    await store.logout()
+  }
+
   func testSystemTogglePausesBufferingAndResumesTheSameSong() async throws {
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: LookaheadCatalog())

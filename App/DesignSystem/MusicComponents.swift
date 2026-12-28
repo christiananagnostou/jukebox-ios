@@ -338,10 +338,11 @@ struct MusicSheetClose: View {
   let title: String
   let symbol: String
   let identifier: String
+  var sheetDismiss: DismissAction? = nil
   @Environment(\.dismiss) private var dismiss
   var body: some View {
     Button {
-      dismiss()
+      (sheetDismiss ?? dismiss)()
     } label: {
       PageActionLabel(title: title, symbol: symbol)
     }.buttonStyle(.plain)
@@ -384,6 +385,37 @@ struct MusicFormSurface: ViewModifier {
       .listSectionSpacing(AppSpacing.section)
       .themeListCanvas()
       .pageScrollEdges()
+  }
+}
+
+struct MusicFormLabel: View {
+  static let insets = EdgeInsets(top: AppSpacing.detail, leading: AppSpacing.block,
+    bottom: AppSpacing.detail, trailing: AppSpacing.block)
+
+  let title: String
+  let symbol: String
+  let detail: String?
+  var indicator: String?
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    HStack(spacing: AppSpacing.compact) {
+      let layout = type.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
+        : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+      layout {
+        Label(title, systemImage: symbol).foregroundStyle(AppColor.foreground)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        if let detail { Text(verbatim: detail).font(AppType.notice).foregroundStyle(AppColor.supporting) }
+      }
+      if let indicator {
+        Image(systemName: indicator).font(AppSymbol.disclosure)
+          .foregroundStyle(AppColor.supporting).accessibilityHidden(true)
+      }
+    }
+    .frame(minHeight: AppSize.target)
+    .multilineTextAlignment(.leading)
+    .contentShape(.rect)
   }
 }
 

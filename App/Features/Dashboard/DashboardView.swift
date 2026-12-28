@@ -260,7 +260,9 @@ struct DashboardView: View {
       EmptyRecentAlbums()
         #if DEBUG
           .accessibilityValue(
-            feed.loaded?.refresh == feed.refresh ? "Revision \(completedPull)" : "Refreshing",
+            feed.loaded?.refresh == feed.refresh && completedPull == feed.refresh
+              ? "Revision \(completedPull)"
+              : "Refreshing \(feed.refresh), loaded \(feed.loaded?.refresh ?? 0), completed \(completedPull)",
             isEnabled: store.isFixture && feed.loaded != nil)
         #endif
     }

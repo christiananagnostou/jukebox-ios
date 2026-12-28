@@ -153,15 +153,15 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func enterText(
     _ text: String, into field: XCUIElement, in app: XCUIApplication,
     expecting value: String? = nil,
-    verticalOffset: CGFloat = 0, requiredKey: String? = nil,
+    verticalOffset: CGFloat? = nil, requiredKey: String? = nil,
     file: StaticString = #filePath, line: UInt = #line
   ) async throws {
-    if verticalOffset == 0 {
+    if let verticalOffset {
+      try await tapSettledField(field, in: app, verticalOffset: verticalOffset)
+    } else {
       XCTAssertTrue(
         field.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
       field.tap()
-    } else {
-      try await tapSettledField(field, in: app, verticalOffset: verticalOffset)
     }
     let keyboard = app.keyboards.firstMatch
     guard keyboard.waitForExistence(timeout: 8) else {
@@ -172,7 +172,7 @@ final class JukeboxUITests: XCTestCase {
     {
       return XCTFail("Keyboard appeared but its \(requiredKey) key is blocked", file: file, line: line)
     }
-    if verticalOffset != 0 {
+    if verticalOffset != nil {
       _ = try await settledFieldFrame(field, in: app)
     }
     field.typeText(text)

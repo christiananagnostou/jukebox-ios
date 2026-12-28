@@ -3,10 +3,6 @@ import SwiftUI
 struct AppRoot: View {
   let store: PlayerStore
   let fixture: FixtureCatalog
-  private var bannerError: String? {
-    if case .ending = store.session { return nil }
-    return store.error ?? store.downloads?.failure
-  }
   var body: some View {
     Group {
       switch store.session {
@@ -38,33 +34,9 @@ struct AppRoot: View {
           .environment(\.selectionHapticsEnabled, store.selectionHapticsEnabled)
       }
     }
-    .overlay(alignment: .top) {
-      if let error = bannerError {
-        HStack(alignment: .top) {
-          Image(systemName: "exclamationmark.circle")
-          VStack(alignment: .leading, spacing: AppSpacing.detail) {
-            Text(error).font(AppType.notice)
-            if let failure = store.playbackBannerFailure {
-              HStack {
-                Button("Retry") {
-                  if store.playbackBannerFailure?.id == failure.id { store.play() }
-                }
-                PlaybackFailureCopyButton(
-                  store: store, failureID: failure.id,
-                  accessibilityID: "copy-playback-diagnostics"
-                )
-              }.font(AppType.secondary).buttonStyle(MusicButtonStyle())
-            }
-          }
-          Spacer(minLength: 0)
-          Button("Dismiss", systemImage: AppSymbol.close) {
-            if store.error == nil { store.downloads?.clearFailure() } else { store.dismissError() }
-          }.labelStyle(.iconOnly)
-            .frame(minWidth: AppSize.target, minHeight: AppSize.target)
-        }
-        .padding(.leading, AppSpacing.group).padding(.vertical, AppSpacing.compact).background(
-          AppColor.panel, in: .rect(cornerRadius: AppRadius.tile)
-        ).padding().accessibilityElement(children: .contain)
+    .overlay(alignment: .bottom) {
+      if store.browser == nil, store.pendingSignOut == nil {
+        ToastOverlay(store: store, pending: .constant(nil))
       }
     }
     .tint(AppColor.tint)

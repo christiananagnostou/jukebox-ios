@@ -320,6 +320,7 @@ private struct DiscoveryTrack: View {
         if discovery.isCurrent(), let selection { discovery.store.playSelection(selection) }
       } label: {
         MusicTransportSymbol(name: "play.fill", size: AppSymbol.inlineSize)
+          .foregroundStyle(AppColor.tint)
           .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
       }
       .buttonStyle(.plain).disabled(selection == nil).accessibilityLabel("Play " + track.title)

@@ -328,6 +328,19 @@ extension JukeboxUITests {
     XCTAssertTrue(allResults.isSelected)
   }
 
+  @MainActor func assertFilterDrawer(_ app: XCUIApplication, closeID: String, first: String) {
+    let done = app.buttons[closeID]
+    let row = app.buttons[first]
+    XCTAssertTrue(done.appears(within: 5))
+    XCTAssertTrue(row.appears(within: 5))
+    XCTAssertEqual(done.label, "Done")
+    XCTAssertEqual(row.label, "Release year")
+    XCTAssertEqual(row.value as? String, "All years")
+    XCTAssertLessThan(done.frame.midY, app.frame.minY + app.frame.height / 3)
+    XCTAssertGreaterThanOrEqual(row.frame.minY, done.frame.maxY - 1)
+    XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+  }
+
   @MainActor func testMusicBrowseLayoutsSortFilterAndRetention() async throws {
     continueAfterFailure = false
     let app = launchFixture()
@@ -361,6 +374,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["browse-sort-album"].exists)
     XCTAssertFalse(app.buttons["browse-years-all"].exists)
     XCTAssertFalse(app.buttons["browse-favorites-only"].exists)
+    assertFilterDrawer(app, closeID: "close-browse-sheet", first: "browse-release-years")
     capture("music-browse-sort-filter-sheet", app: app, screen: true)
     app.buttons["browse-sort-year"].tap()
     let summary = app.buttons["music-sort-summary"]

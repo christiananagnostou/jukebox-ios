@@ -22,7 +22,10 @@ import Observation
   private(set) var bytes: Int64
   private(set) var activity: [ID: Activity] = [:]
   private(set) var completed: [ID: Int] = [:]
-  private(set) var failure: String?
+  private(set) var failureID = UUID()
+  private(set) var failure: String? {
+    didSet { failureID = UUID() }
+  }
   private var audio: [DownloadKey: DownloadedFile]
   @ObservationIgnored private var references: [DownloadKey: [ID: Int]] = [:]
   @ObservationIgnored private var totals: [ID: Int] = [:]

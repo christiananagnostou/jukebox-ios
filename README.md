@@ -24,6 +24,8 @@ Open **Music → Home → Listening** for this week’s breakdown. Use **Customi
 
 Paired devices share daily Jellyfin time. Local files stay on Desktop. A play counts after 30 seconds or half of a shorter song. On iPhone, the rankings use the selected music library. New artists are those first heard in the available history. Back in rotation shows albums you played again after at least 30 days.
 
+After a sync, your iPhone keeps the last totals and any shared rankings available when Jukebox on your Mac is closed. Unpairing the Mac clears that copy. Turning off song sharing clears the saved song records and keeps the daily totals.
+
 When you pair, review **Include song history** on iPhone. Leave it on for combined rankings or turn it off for daily totals only. Change it later in **Settings → Music → Playback devices** or tap the sync status beside your total. Existing pairings keep their choices. For an older pairing, you may also need to turn on **Share rankings** on Desktop.
 
 Participating devices on the same account exchange up to 10,000 daily song records per device from the last 365 days. Each record contains a Jellyfin item ID, day, listening time and play count. Turning sharing off removes the phone’s shared records on the next successful connection. Daily totals continue to sync.

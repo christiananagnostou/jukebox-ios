@@ -16,6 +16,16 @@ import SwiftUI
     }.tint(AppColor.tint)
   }
 
+  #Preview("Books — white paper behind the title and page count") {
+    bookReaderPreview(singleLibrary: true, page: 0, mode: .original, colors: .original)
+      .preferredColorScheme(.dark)
+  }
+
+  #Preview("Books — light Reader controls over black paper") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .reader, colors: .black)
+      .preferredColorScheme(.light)
+  }
+
   #Preview("Books — Original with floating controls, dark system") {
     bookReaderPreview(singleLibrary: true, page: 0, mode: .original).preferredColorScheme(.dark)
   }
@@ -137,12 +147,9 @@ struct BookReader: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.dynamicTypeSize) private var typeSize
 
-  private var controlsScheme: ColorScheme {
-    if case .ready(_, .epub) = state, style.value.palette(scheme).dark { return .dark }
-    if case .ready(_, .pdf) = state, style.value.mode == .original, style.value.palette(scheme).dark {
-      return .dark
-    }
-    return scheme
+  private var paperScheme: ColorScheme {
+    guard case .ready(_, let book) = state, !isComic(book) else { return scheme }
+    return style.value.scheme(following: scheme)
   }
 
   var body: some View {
@@ -171,7 +178,7 @@ struct BookReader: View {
       }
     }
     .navigationTitle(item.title).pageHeader(.immersive)
-    .toolbarColorScheme(controlsScheme, for: .navigationBar)
+    .toolbarColorScheme(paperScheme, for: .navigationBar)
     .toolbarVisibility(.hidden, for: .tabBar)
     .preference(key: ReadingInShell.self, value: true)
     .task(id: attempt) { await open() }
@@ -185,10 +192,12 @@ struct BookReader: View {
     let leaf = adjustable ? window.displayed(at: page) : nil
     let printed = leaf?.isFixed == true
     let colors = style.value.palette(scheme)
-    let mode = epub?.scheme(scheme) ?? (adjustable ? style.value.scheme(following: scheme) : controlsScheme)
+    let printedScheme: ColorScheme = !isComic(book) && colors.dark ? .dark : scheme
+    let mode = epub?.scheme(scheme) ?? (adjustable ? style.value.scheme(following: scheme) : printedScheme)
     let paper: Color = if let epub { epub.paper } else if adjustable {
       style.value.paper
     } else if case .pdf = book { colors.background } else { AppColor.document }
+    let backing = scheme == paperScheme ? Color.clear : AppColor.canvas.opacity(0.7)
     let hidden = quiet && !voiceOver
     let choose: (Int) -> Void = { target in
       if isComic(book) { page = target } else { jump(to: target) }
@@ -210,7 +219,7 @@ struct BookReader: View {
       ReaderFooter(count: guide.pageCount, page: $page, preview: $preview, leaf: leaf, chapters: guide.chapters,
         marks: guide.marks, pages: { panel = .pages }, scrub: choose,
         appearance: isComic(book) ? nil : { panel = .appearance },
-        appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label) {
+        appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label, backing: backing) {
           if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
             copy.original?.allowsCopying == true {
             ScanAction(leaf: leaf, pdf: pdf).id(leaf.id)
@@ -221,8 +230,14 @@ struct BookReader: View {
         }
     }
     .background { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
-    .environment(\.colorScheme, controlsScheme)
     .toolbar {
+      ToolbarItem(placement: .principal) {
+        Text(item.title).font(AppType.primary.weight(.semibold))
+          .modifier(ReaderCaption(backing: backing))
+          .environment(\.colorScheme, scheme)
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("book-reader-title")
+      }.sharedBackgroundVisibility(.hidden)
       ToolbarItemGroup(placement: .topBarTrailing) {
         Button { panel = .information } label: {
           PageActionLabel(title: "Book information", symbol: AppSymbol.information)

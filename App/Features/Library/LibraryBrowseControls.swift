@@ -38,6 +38,5 @@ struct LibraryBrowseControls: View {
       }.accessibilityElement(children: .contain).accessibilityLabel("Browse music")
         .accessibilityIdentifier("music-category-tabs")
     }
-    .accessibilityElement(children: .contain).accessibilityIdentifier("music-browse-controls")
   }
 }

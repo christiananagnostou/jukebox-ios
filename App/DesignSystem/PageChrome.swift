@@ -35,6 +35,15 @@ extension View {
   }
 }
 
+struct PageDrawer<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    NavigationStack { content.pageScrollEdges() }
+      .presentationDragIndicator(.visible)
+  }
+}
+
 extension UIScrollView {
   func applyPageScrollEdges() {
     topEdgeEffect.style = .soft
@@ -96,7 +105,6 @@ struct PagedViewport<Content: View, Footer: View>: View {
   let hidden: Bool
   @ViewBuilder let content: (EdgeInsets) -> Content
   @ViewBuilder let footer: () -> Footer
-  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var lastVisible: PageLayout?
 
   var body: some View {
@@ -106,8 +114,6 @@ struct PagedViewport<Content: View, Footer: View>: View {
         let layout = displayed(current)
         content(layout.margins)
           .frame(width: layout.size.width, height: layout.size.height)
-          .overlay(alignment: .top) { barBackground(depth: layout.margins.top) }
-          .overlay(alignment: .bottom) { barBackground(depth: layout.margins.bottom) }
           .onChange(of: current, initial: true) { if !hidden { lastVisible = current } }
       }
       .ignoresSafeArea(.container, edges: .vertical)
@@ -121,14 +127,5 @@ struct PagedViewport<Content: View, Footer: View>: View {
   private func displayed(_ current: PageLayout) -> PageLayout {
     guard hidden, let lastVisible, lastVisible.size == current.size else { return current }
     return lastVisible
-  }
-
-  private func barBackground(depth: CGFloat) -> some View {
-    Rectangle().fill(.regularMaterial)
-      .frame(height: depth)
-      .opacity(hidden ? 0 : 1)
-      .animation(reduced ? nil : AppMotion.feedback, value: hidden)
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
   }
 }

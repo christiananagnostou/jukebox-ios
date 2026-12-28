@@ -10,12 +10,6 @@ extension PlayerPhase {
     case .failed: "Playback stopped"
     }
   }
-  var preparationMessage: String? {
-    switch self {
-    case .preparing, .waiting: accessibilityDescription
-    case .paused, .playing, .failed: nil
-    }
-  }
 }
 
 struct PlayerProgress: View {
@@ -78,11 +72,7 @@ private struct PlayerSlider: View {
       HStack {
         Text(elapsed).accessibilityIdentifier("player-elapsed")
         Spacer(minLength: 4)
-        if !store.macSelected, let status = store.phase.preparationMessage {
-          Text(status).textSwap(status).multilineTextAlignment(.center)
-            .accessibilityIdentifier("player-preparation-status")
-          Spacer(minLength: 4)
-        } else if let album {
+        if let album {
           timelineButton(album)
           Spacer(minLength: 4)
         }

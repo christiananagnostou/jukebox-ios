@@ -6,11 +6,13 @@ struct ListeningSyncControl: View {
   @State private var showing = false
 
   private var status: String {
-    if desktop.pairing == nil { return "Connect a computer" }
-    if desktop.feed == .offline { return "Offline · Showing this iPhone until sync resumes" }
+    if desktop.pairing == nil { return "Pair a Mac" }
+    let last = desktop.lastListenedSync.map { "Synced " + $0.formatted(.relative(presentation: .numeric)) }
+    if desktop.feed == .offline { return last.map { "Mac offline · " + $0 } ?? "Mac offline" }
     switch desktop.listening {
     case .waiting: return "Syncing"
     case .unavailable: return "Sync paused"
+    case .cached: return last ?? "Sync paused"
     case .available:
       guard let date = desktop.lastListenedSync else { return "Syncing" }
       return date.timeIntervalSinceNow > -60 ? "Synced now" : "Synced " + date.formatted(.relative(presentation: .numeric))

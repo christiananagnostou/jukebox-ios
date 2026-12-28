@@ -123,7 +123,7 @@ struct MusicInformationSheet<Content: View>: View {
   let closeID: String
   @ViewBuilder let content: Content
   var body: some View {
-    NavigationStack {
+    PageDrawer {
       ScrollView {
         VStack(alignment: .leading, spacing: AppSpacing.section) { content }
           .pagePadding().padding(.vertical, AppSpacing.section).frame(
@@ -138,7 +138,7 @@ struct MusicInformationSheet<Content: View>: View {
             title: "Close " + title.lowercased(), symbol: AppSymbol.close, identifier: closeID)
         }
       }
-    }.presentationDragIndicator(.visible)
+    }
   }
 }
 private struct MusicDisclosureStyle: DisclosureGroupStyle {

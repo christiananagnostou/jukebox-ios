@@ -13,6 +13,13 @@ import SwiftUI
       .environment(\.appTheme, theme).preferredColorScheme(.dark)
   }
 
+  #Preview("Theme — final row with Eclipse selected") {
+    @Previewable @State var theme = ThemeChoice(preset: .eclipse)
+    NavigationStack { ThemeCollection(choice: $theme) }
+      .frame(width: 402, height: 1100)
+      .environment(\.appTheme, theme).preferredColorScheme(.dark)
+  }
+
   #Preview("Theme — narrow phone with Gradient off") {
     @Previewable @State var theme: ThemeChoice = {
       var value = ThemeChoice(preset: .espresso)
@@ -157,7 +164,7 @@ struct ThemeCollection: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: Int.self) { proxy in
-          max(1, Int((proxy.size.width + gap) / (minimum + gap)))
+          min(4, max(1, Int((proxy.size.width + gap) / (minimum + gap))))
         } action: { columns = $0 }
         .padding(gap)
         .listRowInsets(EdgeInsets())

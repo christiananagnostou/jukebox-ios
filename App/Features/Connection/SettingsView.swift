@@ -14,10 +14,7 @@ struct AccountSettings: View {
   @State private var path: [Destination] = []
   @State private var confirmingSignOut = false
   @AppStorage(PlayerAppearance.storageKey) private var appearance: PlayerAppearance = .sleeve
-  @Environment(\.dynamicTypeSize) private var type
-
-  private let insets = EdgeInsets(top: AppSpacing.detail, leading: AppSpacing.block,
-    bottom: AppSpacing.detail, trailing: AppSpacing.block)
+  private let insets = MusicFormLabel.insets
   private var current: Bool { store.active?.id == account.id && store.browser === browser }
 
   var body: some View {
@@ -149,7 +146,8 @@ struct AccountSettings: View {
         if current { store.addConnection() }
       }
     } label: {
-      label(account.username, symbol: "person.crop.circle", detail: "Switch account", indicator: "chevron.up.chevron.down")
+      MusicFormLabel(title: account.username, symbol: "person.crop.circle", detail: "Switch account",
+        indicator: "chevron.up.chevron.down")
     }
     .menuStyle(.button).listRowInsets(insets)
     .privacySensitive()
@@ -165,29 +163,11 @@ struct AccountSettings: View {
     Button {
       if current { path.append(target) }
     } label: {
-      label(title, symbol: symbol, detail: detail, indicator: AppSymbol.forward)
+      MusicFormLabel(title: title, symbol: symbol, detail: detail, indicator: AppSymbol.forward)
     }
     .listRowInsets(insets)
     .accessibilityLabel(Text(title))
     .accessibilityValue(Text(detail ?? ""))
-  }
-
-  private func label(_ title: String, symbol: String, detail: String?, indicator: String) -> some View {
-    HStack(spacing: AppSpacing.compact) {
-      let layout = type.isAccessibilitySize
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
-        : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
-      layout {
-        Label(title, systemImage: symbol).foregroundStyle(AppColor.foreground)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        if let detail { Text(verbatim: detail).font(AppType.notice).foregroundStyle(AppColor.supporting) }
-      }
-      Image(systemName: indicator).font(AppSymbol.disclosure)
-        .foregroundStyle(AppColor.supporting).accessibilityHidden(true)
-    }
-    .frame(minHeight: AppSize.target)
-    .multilineTextAlignment(.leading)
-    .contentShape(.rect)
   }
 }
 

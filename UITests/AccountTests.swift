@@ -250,6 +250,9 @@ extension JukeboxUITests {
     let sharing = app.switches["listening-share"].firstMatch
     XCTAssertTrue(view.waitForExistence(timeout: 8))
     XCTAssertTrue(hasValue("0", in: sharing))
+    let explanation = app.staticTexts["listening-sharing-detail"]
+    XCTAssertTrue(explanation.appears(within: 4))
+    XCTAssertTrue(explanation.label.contains("daily totals"))
     capture("devices-totals-only", app: app)
     view.tap()
     let sources = app.buttons["listening-sources"]
@@ -272,6 +275,8 @@ extension JukeboxUITests {
     app.buttons["Playback devices"].tap()
     XCTAssertTrue(sharing.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("1", in: sharing))
+    XCTAssertTrue(explanation.appears(within: 4))
+    XCTAssertTrue(explanation.label.contains("combined rankings"))
     capture("devices-history-on", app: app)
     XCTAssertFalse(app.buttons["close-devices"].exists)
     returnToMusicSettings(in: app)

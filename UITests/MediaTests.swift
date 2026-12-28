@@ -144,7 +144,7 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = launchPlaybackFixture()
     let field = showSearchField(app)
-    try await enterText("Orchard lights\n", into: field, in: app, expecting: "Orchard lights")
+    try await enterText("Orchard lights\n", into: field, in: app, expecting: "Orchard lights", verticalOffset: 0)
     app.buttons["search-filter-Songs"].tap()
     let recovery = app.buttons["search-recovery"]
     XCTAssertTrue(recovery.wait(for: \.label, toEqual: "Search all categories", timeout: 6))
@@ -153,7 +153,7 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "Orchard lights")
     XCTAssertTrue(recovery.wait(for: \.label, toEqual: "New search", timeout: 6))
     chooseCollection("Photos", from: "Music", page: "Search", in: app)
-    try await enterText("Orchard lights\n", into: field, in: app, expecting: "Orchard lights")
+    try await enterText("Orchard lights\n", into: field, in: app, expecting: "Orchard lights", verticalOffset: 0)
     XCTAssertTrue(recovery.wait(for: \.isHittable, toEqual: true, timeout: 6))
     recovery.tap()
     XCTAssertTrue(searchKeyboard(app, wait: true).exists)
@@ -173,9 +173,21 @@ extension JukeboxUITests {
     selectLibraryTab(tab, in: app, strip: "book-category-tabs", file: file, line: line)
   }
 
+  @MainActor private func repeatFixtureSong(_ app: XCUIApplication) {
+    let mode = app.buttons["player-repeat"]
+    for value in ["all", "one"] {
+      tapControl(mode)
+      XCTAssertEqual(mode.value as? String, value)
+    }
+  }
+
   @MainActor func testDismissAndRestoreMiniPlayerAcrossMedia() throws {
     let app = launchPlaybackFixture()
     loadPausedFixtureAlbum(app)
+    tapControl(app.buttons["Open now playing"].firstMatch)
+    repeatFixtureSong(app)
+    tapControl(app.buttons["close-player"])
+    XCTAssertTrue(app.buttons["close-player"].waitForNonExistence(timeout: 5))
     openCollection("Movies", app: app)
     let mini = app.buttons["Open now playing"].firstMatch
     XCTAssertTrue(mini.waitForExistence(timeout: 6))
@@ -322,13 +334,7 @@ extension JukeboxUITests {
       let play = app.buttons["player-toggle"]
       XCTAssertTrue(play.waitForExistence(timeout: 5))
       XCTAssertEqual(play.label, "Play")
-      if frame == wide {
-        let mode = app.buttons["player-repeat"]
-        for value in ["all", "one"] {
-          mode.tap()
-          XCTAssertEqual(mode.value as? String, value)
-        }
-      }
+      if frame == wide { repeatFixtureSong(app) }
       app.buttons["close-player"].tap()
       XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 4))
       XCTAssertEqual(mini.frame, frame)
@@ -1137,6 +1143,11 @@ extension JukeboxUITests {
     options.tap()
     let genre = app.buttons["media-filter-genre"]
     XCTAssertTrue(genre.waitForExistence(timeout: 5))
+    assertFilterDrawer(app, closeID: "close-media-sheet", first: "media-filter-year")
+    let playback = app.buttons["media-filter-playback"]
+    XCTAssertTrue(waitForButton(playback, in: app, timeout: 4))
+    XCTAssertEqual(playback.value as? String, "Any")
+    XCTAssertEqual(playback.frame.height, genre.frame.height, accuracy: 1)
     capture("movie-filter-options", app: app)
     genre.tap()
     let drama = app.buttons["media-filter-genre-Drama"]
@@ -1144,6 +1155,7 @@ extension JukeboxUITests {
     drama.tap()
     let order = app.buttons["media-sort-released"]
     XCTAssertTrue(order.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(genre.value as? String, "Drama")
     order.tap()
     XCTAssertTrue(app.buttons["media-sort-summary"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["media-genre-filter"].exists)
@@ -1156,6 +1168,23 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["media-sort-summary"].exists)
     XCTAssertFalse(app.buttons["media-genre-filter"].exists)
     XCTAssertFalse(reset.exists)
+    XCTAssertEqual(layout.value as? String, "List")
+
+    options.tap()
+    XCTAssertTrue(waitForButton(playback, in: app, timeout: 4))
+    playback.tap()
+    let unplayed = app.buttons["media-filter-playback-Unplayed"]
+    XCTAssertTrue(waitForButton(unplayed, in: app, timeout: 4))
+    XCTAssertTrue(app.buttons["media-filter-playback-Any"].isSelected)
+    unplayed.tap()
+    XCTAssertTrue(waitForButton(playback, in: app, timeout: 4))
+    XCTAssertTrue(hasValue("Unplayed", in: playback))
+    let clear = app.navigationBars.buttons["library-reset"]
+    XCTAssertTrue(waitForButton(clear, in: app, timeout: 4))
+    clear.tap()
+    XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(options.value as? String, "Title A–Z")
+    XCTAssertFalse(app.buttons["media-playback-filter"].exists)
     XCTAssertEqual(layout.value as? String, "List")
   }
 

@@ -2,8 +2,8 @@ import SwiftUI
 
 enum ThemePreset: String, CaseIterable, Codable, Identifiable, Sendable {
   case jukebox, gruvbox, nord, nocturne, lagoon, mochi
-  case espresso, matcha, indigo, ember, rosewater, alpine, aurora, cove, solstice, plum
-  case graphite, arcade, orchard, twilight, haze, terrazzo, tide, meadow, cherry, eclipse
+  case espresso, matcha, indigo, ember, rosewater, alpine, aurora, solstice, plum
+  case graphite, arcade, orchard, twilight, haze, terrazzo, meadow, cherry, eclipse
 
   var id: Self { self }
   var title: String { rawValue.capitalized }
@@ -33,7 +33,6 @@ enum ThemePreset: String, CaseIterable, Codable, Identifiable, Sendable {
     case .rosewater: [0xE896A8, 0xAEC7B4, 0xF3BCA0]
     case .alpine: [0x5DA19D, 0xC3DBE3, 0x2D645A]
     case .aurora: [0x37E4AB, 0x6FB9FF, 0xA272EA]
-    case .cove: [0x49BDCF, 0xE7BD82, 0x326896]
     case .solstice: [0xF9BE33, 0xFF8753, 0xE7697A]
     case .plum: [0xA657A1, 0xE19DCE, 0x67386B]
     case .graphite: [0x818C98, 0xC1C6C6, 0x50535F]
@@ -42,7 +41,6 @@ enum ThemePreset: String, CaseIterable, Codable, Identifiable, Sendable {
     case .twilight: [0x777AC7, 0xF39C7E, 0xB26CAD]
     case .haze: [0xA8B5C8, 0xD5B8CB, 0x908DB7]
     case .terrazzo: [0xD67758, 0x53A49B, 0xE7B955]
-    case .tide: [0x408BDD, 0x63D0C9, 0x1C4E99]
     case .meadow: [0x61B575, 0xF2D85D, 0x88B3DF]
     case .cherry: [0xE6415B, 0xFF9B8D, 0x8F2142]
     case .eclipse: [0xF29847, 0xB8AD9E, 0x454259]
@@ -90,9 +88,6 @@ enum ThemePreset: String, CaseIterable, Codable, Identifiable, Sendable {
     case .aurora:
       dark ? ThemePalette(0x0D1A2B, 0x182B42, 0x25405C, 0xEDF9FF, 0xB0D3EA, 0x5FF3CB)
         : ThemePalette(0xEBF7FE, 0xD8E9F5, 0xF8FCFF, 0x10253F, 0x3D5671, 0x066451)
-    case .cove:
-      dark ? ThemePalette(0x102531, 0x1D3744, 0x2C4C5A, 0xF2F9FC, 0xB9D4DE, 0x7BDBFA)
-        : ThemePalette(0xEBF7F9, 0xD5EBF1, 0xF8FEFF, 0x0F2A35, 0x385C68, 0x005E7B)
     case .solstice:
       dark ? ThemePalette(0x281E0E, 0x3D2E15, 0x543E1B, 0xFFF6D7, 0xE4CA98, 0xFFDA63)
         : ThemePalette(0xFFF7DD, 0xF6E8C0, 0xFFFDF1, 0x332509, 0x604E27, 0x804608)
@@ -117,9 +112,6 @@ enum ThemePreset: String, CaseIterable, Codable, Identifiable, Sendable {
     case .terrazzo:
       dark ? ThemePalette(0x27201E, 0x3A312C, 0x50433D, 0xFFF2E9, 0xE0C7B9, 0x80DDCC)
         : ThemePalette(0xFBF2EA, 0xEFE1D6, 0xFFFBF6, 0x33231D, 0x644F44, 0x086453)
-    case .tide:
-      dark ? ThemePalette(0x081D34, 0x102F4D, 0x1F4469, 0xEDF8FF, 0xB4D2F9, 0x87BCFF)
-        : ThemePalette(0xEBF4FF, 0xD6E7FA, 0xF8FCFF, 0x122742, 0x385577, 0x0F56A0)
     case .meadow:
       dark ? ThemePalette(0x112617, 0x1D3926, 0x2B4D36, 0xEFFDEB, 0xBDDCBF, 0x82EB9E)
         : ThemePalette(0xEFF9EA, 0xDDEFD8, 0xFAFFF6, 0x14301C, 0x3D5F43, 0x0D642F)
@@ -218,7 +210,12 @@ struct ThemeChoice: Equatable, Codable, Sendable {
 
   init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
-    preset = try values.decode(ThemePreset.self, forKey: .preset)
+    let saved = try values.decode(String.self, forKey: .preset)
+    let replacements: [String: ThemePreset] = ["cove": .nord, "tide": .indigo]
+    guard let resolved = ThemePreset(rawValue: saved) ?? replacements[saved] else {
+      throw DecodingError.dataCorruptedError(forKey: .preset, in: values, debugDescription: "Unknown color theme")
+    }
+    preset = resolved
     mode = try values.decode(ThemeMode.self, forKey: .mode)
     albumColors = try values.decodeIfPresent(Bool.self, forKey: .albumColors) ?? true
     let range = 0.0...ThemeMix.maximum
@@ -232,15 +229,19 @@ struct ThemeChoice: Equatable, Codable, Sendable {
         throw DecodingError.dataCorruptedError(
           forKey: .mixes, in: values, debugDescription: "Invalid gradient strength")
       }
-      let active = legacy[preset.rawValue]
+      let active = legacy[saved]
       gradient = active?.enabled ?? (preset != .jukebox)
       strength = active?.strength ?? 14
       mixes = legacy.mapValues { ThemeMix(points: $0.points) }
     }
-    guard range.contains(strength), mixes.count <= ThemePreset.allCases.count,
-      mixes.allSatisfy({ ThemePreset(rawValue: $0.key) != nil && $0.value.valid })
+    guard range.contains(strength), mixes.values.allSatisfy(\.valid),
+      mixes.keys.allSatisfy({ ThemePreset(rawValue: $0) != nil || replacements[$0] != nil })
     else {
       throw DecodingError.dataCorruptedError(forKey: .mixes, in: values, debugDescription: "Invalid theme mix")
+    }
+    if replacements[saved] != nil, let active = mixes[saved] {
+      let previous = mixes.updateValue(active, forKey: preset.rawValue)
+      mixes[saved] = previous
     }
   }
 

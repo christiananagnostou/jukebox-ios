@@ -50,6 +50,20 @@ private struct AudioOutputPicker: UIViewRepresentable {
       .environment(\.appTheme, ThemeChoice(preset: .matcha))
   }
 
+  #Preview("Now Playing — playlist confirmation leaves Queue accessible") {
+    @Previewable @State var store = PlayerStore.preview()
+    @Previewable @State var notice: ToastMessage.Pending?
+    PlayerScreen(store: store, confirmation: $notice)
+      .modifier(ConfirmationLifetime(store: store, pending: $notice))
+      .task {
+        await store.enterFixture(service: FixtureCatalog.preview())
+        await store.browser?.loadLibraries()
+        store.playItems(CatalogFixtures.tracks(CatalogFixtures.album(0)), library: "fixture-music")
+        store.pause()
+        notice = .init(.playlist(UUID()), voiceOver: false)
+      }
+  }
+
   #Preview("Track information — waiting for song metadata") {
     @Previewable @State var content = AlbumContent(
       album: MusicItem.fixtureTracks[0], library: "fixture-music",
@@ -80,6 +94,7 @@ struct PlayerScreen: View {
   let store: PlayerStore
   var discovery: DiscoveryFeed?
   var related: ((MusicItem, PlaybackOrigin) -> Void)?
+  var confirmation: Binding<ToastMessage.Pending?> = .constant(nil)
   @State var panel = PlayerPanel.cover
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -113,6 +128,9 @@ struct PlayerScreen: View {
         }
       }
       .foregroundStyle(AppColor.foreground)
+      .safeAreaInset(edge: .top, spacing: 0) {
+        ToastOverlay(store: store, pending: confirmation, edge: .top)
+      }
       .navigationTitle("Now playing").pageHeader(.immersive)
       .toolbar {
         PageIconItem(placement: .cancellationAction) {
@@ -367,12 +385,8 @@ private struct PlayerStage: View {
           if wide { identity(compact: compact || panel != .cover) }
           PlayerProgress(store: store, occurrence: entry.id, boundary: boundary, isCurrent: current)
           PlayerTransport(store: store, isCurrent: current)
-          if store.macSelected {
-            if store.desktop?.access == nil {
-              Text("Mac unavailable. Check Playback devices.").font(AppType.notice)
-            }
-          } else {
-            PlayerFailureNotice(store: store, isCurrent: current)
+          if store.macSelected, store.desktop?.access == nil {
+            Text("Mac unavailable. Check Playback devices.").font(AppType.notice)
           }
           PlayerPanelPicker(
             selection: $panel, appearance: appearance, hasLyrics: canReadLyrics,
@@ -475,16 +489,17 @@ private struct PlayerTransport: View {
         MusicTransportSymbol(name: "backward.end.fill", size: AppSymbol.largeTransportSize)
           .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget).contentShape(.rect)
       }.accessibilityLabel("Previous track").accessibilityIdentifier("player-previous")
-      Button {
-        guard isCurrent() else { return }
-        store.toggleOutput()
-      } label: {
-        MusicTransportSymbol(name: store.outputRequested ? "pause.fill" : "play.fill", size: AppSymbol.largeTransportSize)
-          .offset(x: store.outputRequested ? 0 : 1)
-          .frame(width: AppSize.primaryAction, height: AppSize.primaryAction).foregroundStyle(AppColor.onTint)
-          .background(AppColor.tint, in: .circle).contentShape(.circle)
-      }.accessibilityLabel(store.outputRequested ? "Pause" : "Play")
+      PlayerToggle(store: store, size: AppSymbol.largeTransportSize, ink: AppColor.onTint) { icon in
+        Button {
+          guard isCurrent() else { return }
+          store.toggleOutput()
+        } label: {
+          icon.frame(width: AppSize.primaryAction, height: AppSize.primaryAction)
+            .background(AppColor.tint, in: .circle).contentShape(.circle)
+        }
+        .accessibilityLabel(store.outputRequested ? "Pause" : "Play")
         .accessibilityIdentifier("player-toggle")
+      }
       Button {
         guard isCurrent() else { return }
         store.advanceOutput(forward: true)
@@ -518,18 +533,6 @@ private struct PlayerTransport: View {
       }
       .animation(reduced ? nil : AppMotion.feedback, value: enabled)
       .contentShape(.rect)
-  }
-}
-private struct PlayerFailureNotice: View {
-  let store: PlayerStore
-  let isCurrent: () -> Bool
-  var body: some View {
-    if isCurrent(), store.phase == .failed {
-      RetryNotice(message: "Playback stopped. Try this track again.") {
-        guard isCurrent(), store.phase == .failed else { return }
-        store.play()
-      }.accessibilityIdentifier("player-playback-retry")
-    }
   }
 }
 

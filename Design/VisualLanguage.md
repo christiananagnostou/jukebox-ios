@@ -23,7 +23,7 @@ Settings → Theme applies immediately. Palette, System/Light/Dark, Gradient and
 
 Use `.themeCanvas()` once at the page boundary or `.themeListCanvas()` on a list. [ThemeSurface](../App/DesignSystem/ThemeSurface.swift) resolves AppColor roles in the current environment. Forward `appTheme` into UIKit-hosted SwiftUI cells and resolve native tints in the representable’s environment. Keep the document’s page colors independent of the surrounding app. Protect labels at the size of the control itself. Leave the gaps between floating controls clear so the full scroll view remains visible behind them. The Books scroll test samples the two different covers at toolbar height to catch an accidental solid backdrop.
 
-Increase Contrast and Reduce Transparency suppress the gradient. Floating controls use system glass or a solid raised surface when transparency is reduced. Review **Theme — compact Collection and intensity at the default text size**, **Theme surfaces — Arcade and Listening at full intensity** and **Listening — Gruvbox Tuesday across two devices**.
+Increase Contrast and Reduce Transparency suppress the gradient. Floating controls use system glass or a solid raised surface when transparency is reduced. Start with **Theme — compact Collection with the first corner selected** in [ThemeCollection](../App/Features/Connection/ThemeCollection.swift). Compare **Theme surfaces — Arcade and Listening at full intensity** and **Listening — Gruvbox Tuesday across two devices**.
 
 ### Palette controls
 

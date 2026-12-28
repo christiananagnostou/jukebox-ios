@@ -27,6 +27,7 @@ struct PlaybackClock: Sendable {
     didSet {
       let changed = queue.membershipRevision != oldValue.membershipRevision
       if changed || queue.index != oldValue.index {
+        if let occurrence = banner?.occurrence, queue.current?.id != occurrence { banner = nil }
         lastAddition = nil
         if sleepStop?.applies(to: queue, previous: oldValue) == false { sleepStop = nil }
       }
@@ -46,8 +47,10 @@ struct PlaybackClock: Sendable {
       if queue.index != oldValue.index { queueIndex = queue.index }
       if queue.quality != oldValue.quality { streamQuality = queue.quality }
       if (changed || queue.index != oldValue.index) && queue.current != oldValue.current {
-        if queue.current?.id != current?.id { listeningProgress = .counting(seconds: 0, start: .new) }
+        let newOccurrence = queue.current?.id != current?.id
+        if newOccurrence { listeningProgress = .counting(seconds: 0, start: .new) }
         current = queue.current
+        if newOccurrence { updatePlaybackWait(newOccurrence: true) }
         playerContentRevision = UUID()
       }
     }
@@ -93,7 +96,17 @@ struct PlaybackClock: Sendable {
   private(set) var sourceDuration: Double?
   private(set) var seekableEnd: Double?
   private var seekPresentation: (occurrence: UUID, request: UUID, position: Double)?
-  private(set) var phase: PlayerPhase = .paused
+  private(set) var phase: PlayerPhase = .paused {
+    didSet { updatePlaybackWait() }
+  }
+  private(set) var playbackWaitStarted: ContinuousClock.Instant?
+  private func updatePlaybackWait(newOccurrence: Bool = false) {
+    if current != nil, phase == .preparing || phase == .waiting {
+      if newOccurrence || playbackWaitStarted == nil { playbackWaitStarted = .now }
+    } else {
+      playbackWaitStarted = nil
+    }
+  }
   private(set) var catalogLayout = CatalogLayout.grid
   var selectionHapticsEnabled: Bool { browser?.selectionHapticsEnabled ?? false }
   @ObservationIgnored private var devicePreferenceRevision: UInt64 = 0
@@ -111,14 +124,23 @@ struct PlaybackClock: Sendable {
     if devicePreferenceRevision == revision { catalogLayout = layout ?? .grid }
   }
   private(set) var busy = false
-  private var banner: (message: String, occurrence: UUID?)?
+  private var banner: (id: UUID, message: String, occurrence: UUID?)?
+  private var currentPlaybackError: Bool {
+    guard let occurrence = banner?.occurrence else { return false }
+    return current?.id == occurrence && !macSelected
+  }
+  var visibleError: (id: UUID, message: String)? {
+    guard let banner, banner.occurrence == nil || currentPlaybackError else { return nil }
+    return (banner.id, banner.message)
+  }
+  var canRetryPlaybackError: Bool { currentPlaybackError && phase == .failed }
   private(set) var error: String? {
     get { banner?.message }
-    set { banner = newValue.map { ($0, nil) } }
+    set { banner = newValue.map { (UUID(), $0, nil) } }
   }
   private(set) var lastPlaybackFailure: PlaybackFailure?
   var playbackBannerFailure: PlaybackFailure? {
-    guard let occurrence = banner?.occurrence, current?.id == occurrence else { return nil }
+    guard currentPlaybackError, lastPlaybackFailure?.id == banner?.id else { return nil }
     return lastPlaybackFailure
   }
   private typealias CoverKey = ArtworkCache.Key
@@ -198,7 +220,7 @@ struct PlaybackClock: Sendable {
     _ detail: ConnectionStepError, message: String, owner: DiagnosticOwner?, diagnostic: DiagnosticRecord? = nil
   ) {
     guard let owner, active != nil, owner == diagnosticOwner else {
-      error = message
+      banner = (UUID(), message, current?.id)
       return
     }
     var captured = detail
@@ -206,9 +228,10 @@ struct PlaybackClock: Sendable {
     let record =
       captured.nativeDiagnostic ?? diagnostic
       ?? playbackDiagnostic?.event(.playback, .failure(captured, stage: .native))
-    lastPlaybackFailure = PlaybackFailure(detail: captured, time: Date(), diagnostic: record)
+    let failure = PlaybackFailure(detail: captured, time: Date(), diagnostic: record)
+    lastPlaybackFailure = failure
     failureDiagnosticOwner = owner
-    banner = (message, current?.id)
+    banner = (failure.id, message, current?.id)
   }
   func playbackFailureReport(id: UUID, appVersion: String) -> String? {
     guard active != nil, failureDiagnosticOwner == diagnosticOwner,
@@ -492,7 +515,7 @@ struct PlaybackClock: Sendable {
       try await vault.write(token, account: connection.id)
       guard generation == epoch else { throw CancellationError() }
       if active == nil, let prior = connections.first, prior.id != connection.id {
-        try await vault.erase(account: LinkedDesktop.vaultKey(prior.id))
+        try await forgetDesktop(for: prior.id)
         guard generation == epoch else { throw CancellationError() }
       }
       step = .savedConnection
@@ -602,7 +625,7 @@ struct PlaybackClock: Sendable {
       guard generation == epoch else { return }
       if let prior = active ?? connections.first, prior.id != connection.id {
         step = .secureStorage
-        try await vault.erase(account: LinkedDesktop.vaultKey(prior.id))
+        try await forgetDesktop(for: prior.id)
         guard generation == epoch else { return }
       }
       retire()
@@ -727,10 +750,15 @@ struct PlaybackClock: Sendable {
     }
     persist()
   }
-  private func eraseCredentials(for account: String) async throws {
-    try await vault.erase(account: account)
+  private func forgetDesktop(for account: String) async throws {
     try await vault.erase(account: LinkedDesktop.vaultKey(account))
     try await vault.erase(account: RankingSync.vaultKey(account))
+    if active?.id == account { desktop?.retire() }
+    try await storage.clearDesktopListening(account: account)
+  }
+  private func eraseCredentials(for account: String) async throws {
+    try await vault.erase(account: account)
+    try await forgetDesktop(for: account)
   }
   func removeSavedConnection(_ connection: Connection) async throws {
     guard !busy, !removingSavedConnection, pendingSignOut == nil, active?.id != connection.id,
@@ -770,6 +798,7 @@ struct PlaybackClock: Sendable {
       storageLease = lease
       installBrowser(service, connection: connection, home: home, inventory: inventory)
       self.desktop = desktop
+      desktop?.listeningStorage = mediaStorage
       installRestoredQueue(restored)
       busy = false
     } catch {
@@ -973,8 +1002,16 @@ struct PlaybackClock: Sendable {
     let account = connection.id
     let generation = epoch
     self.service = service
-    if service is JellyfinClient { desktop = LinkedDesktop(account: account, vault: vault) }
-    model.librariesAdmitted = { [weak downloads] in downloads?.retainLibraries($0) }
+    if service is JellyfinClient {
+      desktop = LinkedDesktop(account: account, vault: vault)
+      desktop?.listeningStorage = catalogAccess(connection)
+      if !model.libraries.isEmpty { desktop?.admitListeningLibraries(Set(model.libraries.map(\.id))) }
+    }
+    model.librariesAdmitted = { [weak self, weak downloads] ids in
+      guard let self, self.epoch == generation else { return }
+      downloads?.retainLibraries(ids)
+      self.desktop?.admitListeningLibraries(ids)
+    }
     model.preferencesChanged = { [weak self] value in
       guard let self, self.epoch == generation, self.active?.id == account,
         let lease = self.storageLease
@@ -1035,6 +1072,7 @@ struct PlaybackClock: Sendable {
     }
     model.librariesRevoked = { [weak self] removed in
       guard let self, self.epoch == generation else { return }
+      self.desktop?.admitListeningLibraries(Set(self.browser?.libraries.map(\.id) ?? []))
       self.retireUnavailablePlayback(removedLibraries: removed)
     }
     session = .signedIn(connection, model)
@@ -1082,6 +1120,12 @@ struct PlaybackClock: Sendable {
     return { await self.logout(ifCurrent: generation) }
   }
   #if DEBUG
+    func previewBuffering() {
+      guard isFixture, current != nil else { return }
+      phase = .waiting
+      playbackWaitStarted = ContinuousClock.now.advanced(by: .seconds(-2))
+    }
+
     var queueRestorationForCheck: Task<Void, Never>? { restoringQueue?.task }
     var playbackArtworkTaskForCheck: Task<Void, Never>? { artworkTask }
     func coverRequestForCheck(_ item: MusicItem, library: String? = nil) -> (
@@ -2075,6 +2119,7 @@ struct PlaybackClock: Sendable {
         self.persist()
         if error as? ClientError == .unauthorized { await self.logout(ifCurrent: self.epoch) }
         if error as? ClientError == .forbidden {
+          self.banner?.occurrence = nil
           self.restoringQueue?.saved.remove([current.id])
           self.queue.remove([current.id])
           self.stopDriver()
@@ -2341,8 +2386,9 @@ struct PlaybackClock: Sendable {
     removeOccurrences(ids)
   }
   func undoAddition(_ addition: QueueAddition) {
-    guard addition.canUndo, lastAddition == addition else { return }
-    removeOccurrences(Set(queue.entries[addition.range].map(\.id))) { lastAddition == addition }
+    func valid() -> Bool { !macSelected && !outputBusy && lastAddition == addition }
+    guard addition.canUndo, valid() else { return }
+    removeOccurrences(Set(queue.entries[addition.range].map(\.id)), valid: valid)
   }
   @discardableResult private func removeOccurrences(_ ids: Set<UUID>, valid: () -> Bool = { true }) -> UUID? {
     editQueue(
@@ -2635,7 +2681,7 @@ struct PlaybackClock: Sendable {
     case .awaitRetry(let index):
       queue.index = index
       phase = .failed
-      error = "The next track couldn’t load. Tap Play to retry."
+      banner = (UUID(), "The next track couldn’t load. Tap Play to retry.", current?.id)
     case .play(let index):
       let introduction = continuation?.introduction(from: current?.id, to: queue.entries[index].id)
       queue.index = index
@@ -2651,6 +2697,7 @@ struct PlaybackClock: Sendable {
     let generation = epoch, request = playID, occurrence = current?.id
     let speak = introduceAlbum
     phase = .preparing
+    playbackWaitStarted = nil
     preparation = .introduction(observedPreparationTask { [weak self] in
       guard !Task.isCancelled else { return }
       await speak(text)

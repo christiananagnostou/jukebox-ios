@@ -16,10 +16,18 @@ import SwiftUI
   }
 
   struct LongBookPreview: View {
-    @State var browsing = false
-    @State private var page = 125
+    @State private var browsing: Bool
+    @State private var page: Int
     @State private var preview: Int?
-    @State private var history = ReaderHistory()
+    @State private var history: ReaderHistory
+
+    init(browsing: Bool = false, page: Int = 125, recent: [Int] = []) {
+      _browsing = State(initialValue: browsing)
+      _page = State(initialValue: page)
+      var history = ReaderHistory()
+      for previous in recent { history.record(previous) }
+      _history = State(initialValue: history)
+    }
 
     private static let sample: PDFPageIndex = {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent("long-book-preview.pdf")
@@ -59,9 +67,31 @@ import SwiftUI
           }.labelStyle(.iconOnly).disabled(history.previous(from: page) == nil)
         }
       }.sheet(isPresented: $browsing) {
-        BookPages(publication: .pdf(Self.sample), guide: guide, current: page, choose: jump)
+        BookPages(publication: .pdf(Self.sample), guide: guide, current: page,
+          history: history.entries(from: page), goBack: { entry in
+            if let previous = history.back(from: page, to: entry) { page = previous }
+          }, choose: jump)
       }
     }
+  }
+
+  #Preview("Books — last page with recognition and Finish at narrow width") {
+    ReaderFooter(count: 10, page: .constant(9), preview: .constant(nil), leaf: nil,
+      chapters: [], marks: [], pages: {}, scrub: { _ in }, appearance: {}) {
+      PageActionLabel(title: "Recognize text", symbol: "text.viewfinder")
+      PageActionLabel(title: "Mark finished", symbol: "checkmark.circle")
+    }
+    .frame(width: 320)
+  }
+
+  #Preview("Books — last grid row above recent locations") {
+    LongBookPreview(browsing: true, page: 999, recent: [125, 200])
+      .environment(\.dynamicTypeSize, .accessibility1)
+  }
+
+  #Preview("Books — pages behind the pinned tabs, dark appearance") {
+    LongBookPreview(browsing: true, page: 999, recent: [125])
+      .preferredColorScheme(.dark)
   }
 
   #Preview("Books — Pages drawer centered on page 126") {
@@ -265,10 +295,10 @@ private struct ScrubBubble: View {
   let title: String?
   let marked: Bool
   let precision: Double
+  var backing: Color = .clear
   @Environment(\.verticalSizeClass) private var height
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @Environment(\.accessibilityReduceTransparency) private var solid
 
   var body: some View {
     let reach: CGFloat = reduced ? 0 : 50 + precision * (height == .compact ? 25 : 35)
@@ -293,8 +323,7 @@ private struct ScrubBubble: View {
     .foregroundStyle(.primary)
     .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.compact)
     .padding(.bottom, reach)
-    .background { if solid { shape.fill(AppColor.panel) } }
-    .glassEffect(solid ? .identity : .regular, in: shape)
+    .readerGlass(in: shape, backing: backing)
     .animation(reduced ? nil : .smooth(duration: 0.12), value: precision)
     .allowsHitTesting(false)
   }
@@ -304,6 +333,22 @@ private struct ScrubTrack: PreferenceKey {
   static var defaultValue: Anchor<CGRect>? { nil }
   static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
     value = nextValue() ?? value
+  }
+}
+
+private extension View {
+  func readerGlass(in shape: some Shape, backing: Color) -> some View {
+    background(backing, in: shape).controlGlass(in: shape)
+  }
+}
+
+struct ReaderCaption: ViewModifier {
+  let backing: Color
+
+  func body(content: Content) -> some View {
+    content.lineLimit(1).foregroundStyle(.primary)
+      .padding(.horizontal, AppSpacing.group).padding(.vertical, AppSpacing.inset)
+      .readerGlass(in: .capsule, backing: backing)
   }
 }
 
@@ -318,6 +363,7 @@ struct ReaderFooter<Finish: View>: View {
   let scrub: (Int) -> Void
   let appearance: (() -> Void)?
   var appearanceValue: String? = nil
+  var backing: Color = .clear
   @ViewBuilder let finish: () -> Finish
   @Environment(\.layoutDirection) private var direction
   @Environment(\.scenePhase) private var scene
@@ -377,9 +423,8 @@ struct ReaderFooter<Finish: View>: View {
         Text("· Recognized text").accessibilityIdentifier("book-recognized-label")
       }
     }
-    .font(AppType.notice).lineLimit(1)
-    .foregroundStyle(.primary)
-    .padding(.horizontal, AppSpacing.block)
+    .font(AppType.notice.weight(.medium))
+    .modifier(ReaderCaption(backing: backing))
     .allowsHitTesting(false)
   }
 
@@ -390,41 +435,46 @@ struct ReaderFooter<Finish: View>: View {
     let center = reduced ? width / 2 : x
     let available = max(1, min(360, 2 * (min(center, width - center) - AppSpacing.compact)))
     return ScrubBubble(page: drag.page, count: count, title: chapters.last(where: { $0.page <= drag.page })?.title,
-      marked: marks.contains(drag.page), precision: drag.precision)
+      marked: marks.contains(drag.page), precision: drag.precision, backing: backing)
       .fixedSize(horizontal: false, vertical: true)
       .frame(width: available, height: 0, alignment: .bottom)
       .position(x: center, y: reduced ? track.minY - AppSpacing.block : track.midY + 12)
   }
 
+  private func controls(spacing: CGFloat) -> some View {
+    HStack(spacing: spacing) {
+      Button(action: pages) { PageActionLabel(title: "Book navigation", symbol: "list.bullet") }
+        .accessibilityIdentifier("book-pages")
+      if count > 1 {
+        Button { page = max(0, page - 1) } label: {
+          PageActionLabel(title: "Previous page", symbol: AppSymbol.back)
+        }.disabled(page == 0)
+        pageSlider.frame(idealWidth: AppSize.target + AppSpacing.section)
+        Button { page = min(count - 1, page + 1) } label: {
+          PageActionLabel(title: "Next page", symbol: AppSymbol.forward)
+        }.disabled(page == count - 1)
+      }
+      finish()
+      if let appearance {
+        Button(action: appearance) { ReadingSettingsLabel() }
+          .accessibilityLabel("Reading settings").accessibilityValue(appearanceValue ?? "")
+          .accessibilityIdentifier("book-appearance")
+      }
+    }
+    .buttonStyle(MusicButtonStyle())
+    .padding(.horizontal, spacing)
+    .readerGlass(in: .capsule, backing: backing)
+  }
+
   var body: some View {
-    VStack(spacing: 0) {
-      Text("0").font(AppType.notice).hidden().padding(.vertical, AppSpacing.detail)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottom) {
-          if drag == nil { position.fixedSize(horizontal: false, vertical: true) }
-        }
-      HStack(spacing: AppSpacing.detail) {
-        Button(action: pages) { PageActionLabel(title: "Book navigation", symbol: "list.bullet") }
-          .accessibilityIdentifier("book-pages")
-        if count > 1 {
-          Button { page = max(0, page - 1) } label: {
-            PageActionLabel(title: "Previous page", symbol: AppSymbol.back)
-          }.disabled(page == 0)
-          pageSlider
-          Button { page = min(count - 1, page + 1) } label: {
-            PageActionLabel(title: "Next page", symbol: AppSymbol.forward)
-          }.disabled(page == count - 1)
-        }
-        finish()
-        if let appearance {
-          Button(action: appearance) { ReadingSettingsLabel() }
-            .accessibilityLabel("Reading settings").accessibilityValue(appearanceValue ?? "")
-            .accessibilityIdentifier("book-appearance")
+    GlassEffectContainer(spacing: AppSpacing.detail) {
+      VStack(spacing: AppSpacing.compact) {
+        position.pagePadding().opacity(drag == nil ? 1 : 0).accessibilityHidden(drag != nil)
+        ViewThatFits(in: .horizontal) {
+          controls(spacing: AppSpacing.detail).pagePadding()
+          controls(spacing: 0).padding(.horizontal, AppSpacing.inset)
         }
       }
-      .buttonStyle(MusicButtonStyle())
-      .padding(.horizontal, AppSpacing.compact)
-      .controlGlass(in: .capsule)
     }
     .backgroundPreferenceValue(ScrubTrack.self) { anchor in
       if let anchor, let drag {

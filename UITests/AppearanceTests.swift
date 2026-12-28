@@ -62,6 +62,7 @@ extension JukeboxUITests {
     }
 
     try checkPrints()
+    let fourAcross = abs(first.frame.midY - app.buttons["theme-nocturne"].frame.midY) < 2
     capture("theme-grid-first", app: app)
     tapControl(app.segmentedControls.buttons["Dark"])
     let mochi = app.buttons["theme-mochi"]
@@ -74,6 +75,12 @@ extension JukeboxUITests {
     let last = app.buttons["theme-eclipse"]
     revealThemeControl(last, in: app)
     XCTAssertTrue(last.isHittable)
+    if fourAcross {
+      for name in ["terrazzo", "meadow", "cherry"] {
+        XCTAssertEqual(app.buttons["theme-" + name].frame.midY, last.frame.midY, accuracy: 2)
+      }
+    }
+    capture("theme-grid-last-row", app: app)
     revealThemeControl(app.segmentedControls.buttons["Dark"], in: app, towardTop: true)
     try checkPrints()
     XCTAssertTrue(mochi.isSelected)
@@ -300,9 +307,9 @@ extension JukeboxUITests {
     revealThemeControl(mochi, in: app)
     XCTAssertTrue(mochi.isSelected)
     for name in [
-      "espresso", "matcha", "indigo", "ember", "rosewater", "alpine", "aurora", "cove",
+      "espresso", "matcha", "indigo", "ember", "rosewater", "alpine", "aurora",
       "solstice", "plum", "graphite", "arcade", "orchard", "twilight", "haze", "terrazzo",
-      "tide", "meadow", "cherry", "eclipse",
+      "meadow", "cherry", "eclipse",
     ] {
       let tile = app.buttons["theme-" + name]
       revealThemeControl(tile, in: app)

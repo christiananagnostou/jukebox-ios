@@ -95,6 +95,7 @@ struct BrowserShell: View {
   let browser: MusicBrowser
   @State private var tab = MediaTab.home
   @State private var barMenu = BarMenu()
+  @State private var confirmation: ToastMessage.Pending?
   @Namespace private var playerAnchor
   @ScaledMetric(relativeTo: .body) private var playerTextHeight = AppBar.textHeight
   private var mode: MediaMode { browser.mediaMode }
@@ -162,6 +163,7 @@ struct BrowserShell: View {
                 isCurrent: { store.isOffline && store.browser === browser }, shellSheet: $shellSheet)
             }
         }
+        .overlay(alignment: .bottom) { browseToast }
         .overlay { menuDismissal }
         .modifier(PlaybackInset(player: playerHidden ? nil : player?.standalone))
         .overlay(alignment: .bottomTrailing) {
@@ -178,6 +180,7 @@ struct BrowserShell: View {
       }
     }
     .playlistActions(store: store)
+    .modifier(ConfirmationLifetime(store: store, pending: $confirmation))
     .musicTextMotion(allowed: shellSheet == nil)
     .background { PlaybackPresenceObserver(store: store, present: $hasPlayback, hidden: $playerHidden) }
     .background {
@@ -191,6 +194,10 @@ struct BrowserShell: View {
       await browser.start()
     }
   }
+  @ViewBuilder private var browseToast: some View {
+    if !store.showPlayer { ToastOverlay(store: store, pending: $confirmation) }
+  }
+
   @ViewBuilder private var menuDismissal: some View {
     if barMenu.active != nil {
       Color.clear.contentShape(.rect)
@@ -271,6 +278,7 @@ struct BrowserShell: View {
         }
       }
       .tabViewStyle(.tabBarOnly)
+      .overlay(alignment: .bottom) { browseToast }
       .onPreferenceChange(ReadingInShell.self) { reading = $0 }
       .overlay { menuDismissal }
       .modifier(PlaybackInset(player: reading ? nil : SplitBar(
@@ -348,9 +356,9 @@ struct BrowserShell: View {
     .sheet(isPresented: $store.showPlayer, onDismiss: { playerSource = nil }) {
       PlayerScreen(
         store: store, discovery: discovery,
-        related: store.isOffline ? nil : { item, origin in related(item, origin: origin) }
+        related: store.isOffline ? nil : { item, origin in related(item, origin: origin) },
+        confirmation: $confirmation
       )
-      .overlay(alignment: .bottom) { MusicConfirmation(store: store) }
       .playlistActions(store: store)
       .environment(\.musicTextInPlayer, true).environment(\.dynamicTypeSize, typeSize)
       .modifier(NowPlayingTransition(source: playerSource))
@@ -489,11 +497,6 @@ struct BrowserShell: View {
           .toolbar { controls(actions) }
           .modifier(PageNavigation.scrolling)
         }
-      }
-    }
-    .overlay(alignment: .bottom) {
-      if mode == .music, page == tab, !store.showPlayer {
-        MusicConfirmation(store: store)
       }
     }
     .toolbarVisibility(.hidden, for: .tabBar)

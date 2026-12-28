@@ -241,24 +241,18 @@ extension JukeboxUITests {
     XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 3))
     XCTAssertTrue(appearance.exists)
     capture("book-epub", app: app)
-    let bar = app.navigationBars.firstMatch
-    func headerBrightness() throws -> Int {
-      let image = try XCTUnwrap(bar.screenshot().image.cgImage)
-      let bounds = CGRect(origin: .zero, size: bar.frame.size)
-      let values = try stride(from: bounds.midX - 48, through: bounds.midX + 48, by: 1).map {
-        try screenColor(image, screen: bounds, xOffset: $0, y: bounds.midY)[1]
-      }
-      XCTAssertGreaterThan((values.max() ?? 0) - (values.min() ?? 255), 100,
-        "The book title must remain readable on Paper in dark mode")
-      return try screenColor(image, screen: bounds, xOffset: bounds.width * 0.28, y: bounds.midY)[1]
+    let title = app.staticTexts["book-reader-title"]
+    XCTAssertTrue(title.appears(within: 5))
+    XCTAssertEqual(title.label, "Fieldwork")
+    func checkHeader() throws {
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      try checkReaderGlass([title.frame], image: image, screen: app.frame, dark: true)
     }
-    let before = try headerBrightness()
-    XCTAssertGreaterThan(before, 24, "Paper should be visible through the header")
-    XCTAssertLessThan(before, 136, "Keep the controls legible against Paper")
+    try checkHeader()
     app.swipeUp()
     XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: false, timeout: 4))
     capture("book-epub-scrolled", app: app)
-    XCTAssertLessThan(try headerBrightness(), 136)
+    try checkHeader()
     let text = app.descendants(matching: .any).matching(identifier: "reader-content").firstMatch
     checkReaderChrome(app, content: text, position: position, captureName: "book-epub-quiet")
     app.buttons["Next page"].tap()

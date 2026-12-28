@@ -242,16 +242,16 @@ private struct PairButton: View {
     Button(action: action) {
       Group {
         if state == .loading {
-          ProgressView().controlSize(.mini).tint(AppColor.canvas)
+          ProgressView().controlSize(.mini).tint(AppColor.onTint)
         } else if state.notice != nil {
           Image(systemName: "arrow.clockwise")
         } else {
           MusicTransportSymbol(name: state == .playing ? "pause.fill" : "play.fill", size: AppSymbol.inlineSize)
         }
       }
-      .foregroundStyle(AppColor.canvas)
+      .foregroundStyle(AppColor.onTint)
       .frame(width: AppSize.control, height: AppSize.control)
-      .background(AppColor.foreground, in: .circle)
+      .background(AppColor.tint, in: .circle)
       .frame(width: AppSize.target, height: AppSize.target)
       .contentShape(.rect)
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Collection — twenty new sleeves") {
+  #Preview("Collection — additional covers") {
     ScrollView {
       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: AppSpacing.block) {
         ForEach(ThemePreset.allCases.dropFirst(6)) { preset in
@@ -53,7 +53,6 @@ struct ThemePrint: View, Equatable {
       case .rosewater: context.rosewater()
       case .alpine: context.alpine()
       case .aurora: context.aurora()
-      case .cove: context.cove()
       case .solstice: context.solstice()
       case .plum: context.plum()
       case .graphite: context.graphite()
@@ -62,7 +61,6 @@ struct ThemePrint: View, Equatable {
       case .twilight: context.twilight()
       case .haze: context.haze()
       case .terrazzo: context.terrazzo()
-      case .tide: context.tide()
       case .meadow: context.meadow()
       case .cherry: context.cherry()
       case .eclipse: context.eclipse()
@@ -440,20 +438,6 @@ private extension GraphicsContext {
     ridge(0x101B38, (0, 77), (32, 100), (101, 112), (146, 90), (170, 97), (200, 86))
   }
 
-  func cove() {
-    sky(0x72CCDA)
-    cutout(0xFFE4A2, (0, 24), (118, 42), (118, 49), (0, 65))
-    block(0x326896, 0, 79, 200, 45)
-    cutout(0xFFF8D8, (100, 93), (110, 49), (129, 49), (139, 93))
-    cutout(0xCD5036, (105, 72), (108, 59), (131, 59), (134, 72))
-    block(0x1C405F, 107, 36, 25, 15)
-    block(0xFFEE99, 112, 39, 15, 9)
-    cutout(0xCD5036, (101, 36), (119, 21), (138, 36))
-    ridge(0xE7BD82, (0, 130), (68, 102), (88, 86), (142, 83), (173, 65), (200, 60))
-    wave(0x49BDCF, from: point(0, 88), control: point(50, 107), through: point(98, 103), to: point(200, 119))
-    arc(0xEEFFFB, 3, point(25, 104), point(47, 113), point(88, 112))
-  }
-
   func solstice() {
     sky(0xE76965)
     for index in 0..<22 {
@@ -590,27 +574,6 @@ private extension GraphicsContext {
     for chip in [point(63, 12), point(31, 66), point(120, 48), point(60, 101), point(143, 120)] {
       disc(0xA74E40, at: chip, radius: 4)
     }
-  }
-
-  func tide() {
-    sky(0x96DEDE)
-    disc(0xFFE1A2, at: point(140, 41), radius: 26)
-    wave(0x408BDD, from: point(0, 64), control: point(55, 78), through: point(101, 81), to: point(200, 72))
-    cutout(0xFCFCF0, (150, 40), (150, 79), (123, 79))
-    cutout(0xF38453, (154, 48), (154, 79), (171, 79))
-    cutout(0x123E71, (119, 83), (178, 83), (165, 94), (131, 94))
-    paint(0x1C4E99, Path { p in
-      p.move(to: point(-2, 69))
-      p.addQuadCurve(to: point(109, 44), control: point(64, -16))
-      p.addCurve(to: point(201, 86), control1: point(38, 48), control2: point(76, 140))
-      p.addLine(to: point(201, 124))
-      p.addLine(to: point(-2, 124))
-    })
-    arc(0x63D0C9, 6, point(0, 102), point(45, 45), point(52, 65))
-    arc(0xEDFDF8, 6, point(1, 68), point(65, -15), point(108, 44))
-    disc(0xEDFDF8, at: point(96, 36), radius: 10)
-    disc(0xEDFDF8, at: point(111, 48), radius: 5)
-    disc(0xEDFDF8, at: point(112, 23), radius: 4)
   }
 
   func meadow() {

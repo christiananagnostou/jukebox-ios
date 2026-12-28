@@ -365,7 +365,7 @@
     @State private var search: MusicBrowser?
     private let storage: LibraryStorage
     enum Screen {
-      case queue, lyrics, player, playerSheet, modes, photos, home, confirmation, halfway, transports, crossing, artist, devices, connectedPlayer, connectedQueue
+      case queue, lyrics, player, playerSheet, buffering, modes, photos, home, confirmation, halfway, transports, crossing, artist, devices, connectedPlayer, connectedQueue
       case pairMac, reviewMac, pairingEnded, library, discovery, genre, settings, playbackReport, liveSearch, remotePhotos, noMusic, collections
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
@@ -403,6 +403,11 @@
           PlayerScreen(store: store, related: { _, _ in }, panel: .queue)
         } else if screen == .connectedPlayer || screen == .player || screen == .modes {
           PlayerScreen(store: store)
+        } else if screen == .buffering {
+          VStack {
+            PlayerScreen(store: store)
+            MiniPlayer(store: store, compact: .constant(false), hide: {}).standalone
+          }.themeCanvas()
         } else if [.halfway, .transports, .crossing].contains(screen) {
           GeometryReader { canvas in
             let layout = SplitBarLayout(width: canvas.size.width)
@@ -497,15 +502,22 @@
         }
         if screen == .photos || screen == .remotePhotos { store.browser?.mediaMode = .collection(.photos) }
         if screen == .playerSheet { store.showPlayer = true }
-        if [.artist, .library, .discovery, .genre, .queue, .player, .modes].contains(screen) {
+        if [.artist, .library, .discovery, .genre, .queue, .player, .buffering, .modes].contains(screen) {
           await store.browser?.loadLibraries()
         }
+        if screen == .buffering { store.previewBuffering() }
         if screen == .modes {
           if !store.shuffleEnabled { store.toggleShuffle() }
           store.setRepeatMode(.one)
         }
       }
     }
+  }
+
+  #Preview("Now playing — sustained buffering, full and mini controls") {
+    QueuePreview(.buffering)
+      .environment(\.appTheme, ThemeChoice(preset: .mochi))
+      .preferredColorScheme(.light)
   }
 
   #Preview("Queue — tap to check Undo above the player (study)") {

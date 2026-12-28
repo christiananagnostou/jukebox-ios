@@ -39,8 +39,7 @@ extension ListeningWindow {
 
 extension LinkedDesktop {
   var listeningPeers: [ListeningDevice] {
-    guard pairing != nil, case .available(let devices) = listening else { return [] }
-    return devices
+    pairing == nil ? [] : listening.peers ?? []
   }
 }
 

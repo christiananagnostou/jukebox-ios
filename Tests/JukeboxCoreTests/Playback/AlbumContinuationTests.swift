@@ -361,8 +361,17 @@ import XCTest
     try await wait { await barrier.calls == 1 }
     XCTAssertEqual(spoken, ["Now playing \(second.title) by \(second.artist)."])
     XCTAssertNil(driver.current)
+    XCTAssertTrue(store.playbackRequested)
+    XCTAssertNil(store.playbackWaitStarted)
+    let nativeStart = controlledSleep()
+    driver.beforeStart = { await nativeStart.hold() }
+    let speechEnd = ContinuousClock.now
     await barrier.releaseAll()
+    try await wait { await nativeStart.calls == 1 }
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.playbackWaitStarted), speechEnd)
+    await nativeStart.releaseAll()
     try await wait { driver.prepared.count == 2 }
+    XCTAssertNil(store.playbackWaitStarted)
     XCTAssertEqual(driver.current, occurrences[4].id)
     XCTAssertEqual(driver.starts, 2)
     XCTAssertNil(store.albumBoundary(origin: origin)?.decision)

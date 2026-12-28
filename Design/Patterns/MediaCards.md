@@ -11,7 +11,7 @@
 
 ## Music recommendations
 
-Use **For You — full-bleed album pair on Home** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Swipe the artwork to preview the other album and tap the counter to do the same without a gesture. The title, playback button and original queue order stay fixed. Verify Artist is tappable below the cover. On the detail page only the visible pair determines a replacement. A neighboring topic can legitimately recommend the same album.
+Use **For You — two square covers on Music Home** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Tap each cover to open its album. **Play both** starts the pair in display order. Switch topics below the covers and verify that browsing leaves the queue alone. Open **For You** and check **View artist** on an artist feature. When replacing one album, keep the other cover in place. A neighboring topic can legitimately recommend the same album.
 
 Compare **Next album — Cover Flow, related** and **Next album — pair, large text and RTL** in [NextAlbumCard](../../App/Features/Dashboard/NextAlbumCard.swift). Browsing changes the centered cover. Only confirmation changes the queue. Keep a fixed second album distinct from browsing recommendations.
 

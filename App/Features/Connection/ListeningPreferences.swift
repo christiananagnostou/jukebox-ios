@@ -8,9 +8,6 @@ struct SongHistoryChoice: View {
       .tint(AppColor.switchOn)
       .font(AppType.control).frame(minHeight: AppSize.target)
       .accessibilityIdentifier("listening-share")
-    Text("Share up to a year of Jellyfin song IDs, dates, plays and listening time for rankings. Local files stay on your computer.")
-      .font(AppType.notice).foregroundStyle(AppColor.supporting)
-      .fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -23,26 +20,29 @@ struct ListeningPreferences: View {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       Text("Listening history").font(AppType.section).accessibilityAddTraits(.isHeader)
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        LabeledContent("Daily totals", value: "Automatic").font(AppType.control)
-        Divider()
         SongHistoryChoice(enabled: Binding(
           get: { sync.enabled },
           set: { enabled in Task { await desktop.shareRankings(enabled, player: store) } }))
           .disabled(sync.saving || desktop.pairing == nil || (sync.state == .unsupported && !sync.enabled))
+        Text("Share song plays with your Mac for combined rankings. When off, only daily totals sync.")
+          .accessibilityIdentifier("listening-sharing-detail")
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
+          .fixedSize(horizontal: false, vertical: true)
       }
       .padding(AppSpacing.block)
       .themePanel()
       Group {
         if sync.storageError {
-          Text("Couldn’t save the sharing setting. Unlock your iPhone and try again.")
+          Text("Unlock this device to save your sharing setting.")
         } else {
           switch sync.state {
-          case .unsupported: Text("Update Jukebox on your computer for shared rankings.")
-          case .needsDesktop: Text("This pairing also needs Share rankings enabled in Playback devices on your computer.")
-          case .removing: Text("Waiting for your computer to remove shared song history.")
-          case .unavailable: Text("Song history couldn’t sync. Showing local rankings.")
-          case .waiting, .off, .shared:
-            if sync.enabled { Text("Turning this off removes shared song history at the next sync.") }
+          case .unsupported: Text("Update Jukebox on your Mac for shared rankings.")
+          case .needsDesktop: Text("Turn on Share rankings on your Mac.")
+          case .removing: Text("Your Mac will remove shared history at the next sync.")
+          case .unavailable: Text("Song sync paused. Showing local rankings.")
+          case .cached:
+            if desktop.feed != .offline { Text("Showing saved rankings.") }
+          case .waiting, .off, .shared: EmptyView()
           }
         }
         if let date = desktop.lastListenedSync {
@@ -54,3 +54,26 @@ struct ListeningPreferences: View {
     .task { _ = desktop.syncListening(store) }
   }
 }
+
+#if DEBUG
+  #Preview("Playback devices — combined rankings after Mac goes offline") {
+    @Previewable @State var store = PlayerStore.preview()
+    Group {
+      if let desktop = store.desktop, desktop.feed == .offline {
+        DesktopConnectionView(desktop: desktop, store: store, context: .listening)
+      } else {
+        ProgressView()
+      }
+    }
+    .task {
+      guard store.desktop == nil, let invitation = DesktopInvitation(DesktopFixture.invitation) else { return }
+      let desktop = LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture())
+      await store.enterFixture(service: FixtureCatalog.preview(), desktop: desktop)
+      await store.browser?.loadLibraries()
+      await desktop.restore()
+      await desktop.pair(invitation, catalog: store.transferCatalog, shareRankings: true)
+      await desktop.syncListening(store)?.value
+      await desktop.failed(URLError(.notConnectedToInternet))
+    }
+  }
+#endif

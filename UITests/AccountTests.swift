@@ -7,7 +7,6 @@ extension JukeboxUITests {
     @MainActor func testAirPlayFromLeadingLabel() throws {
       continueAfterFailure = false
       let app = launchFixture(transportArgument, "--transfer-fixture")
-      defer { app.terminate() }
       pairDesktop(in: app)
       let here = app.buttons["output-phone"]
       XCTAssertTrue(here.wait(for: \.isHittable, toEqual: true, timeout: 6))
@@ -33,7 +32,6 @@ extension JukeboxUITests {
   @MainActor func testPlayHereMovesTheSameSongInBothDirections() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--transfer-fixture")
-    defer { app.terminate() }
     pairDesktop(in: app)
     let here = app.buttons["output-phone"]
     XCTAssertTrue(here.waitForExistence(timeout: 6))
@@ -120,7 +118,6 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = launchFixture(
       transportArgument, "--desktop-fixture", "--desktop-revoked", "--large-text", "--appearance-dark")
-    defer { app.terminate() }
     pairDesktop(in: app)
     let notice = app.descendants(matching: .any)["desktop-notice"].firstMatch
     XCTAssertTrue(notice.waitForExistence(timeout: 8))
@@ -154,7 +151,6 @@ extension JukeboxUITests {
   @MainActor func testDesktopInvitationRequiresConfirmationAndKeepsQueueSeparate() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--desktop-fixture")
-    defer { app.terminate() }
     pairDesktop(in: app)
     let phone = app.buttons["output-phone"]
     XCTAssertTrue(phone.waitForExistence(timeout: 6))
@@ -223,7 +219,6 @@ extension JukeboxUITests {
   @MainActor func testTotalsOnlyPairingAndListeningUseOneSetting() {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--desktop-fixture")
-    defer { app.terminate() }
     pairDesktop(in: app, history: false)
     let view = app.buttons["view-listening"]
     let sharing = app.switches["listening-share"].firstMatch
@@ -256,7 +251,6 @@ extension JukeboxUITests {
   @MainActor func testAccountHapticsDefaultOnAndPersistAcrossTabs() throws {
     continueAfterFailure = false
     let app = launchFixture("--appearance-dark")
-    defer { app.terminate() }
     let setting = app.switches["account-haptics"].firstMatch
     openSettings(in: app)
     XCTAssertTrue(setting.waitForExistence(timeout: 5))
@@ -316,7 +310,6 @@ extension JukeboxUITests {
   @MainActor func testAccountMenuReopensConnectionDetailsAcrossTabs() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument)
-    defer { app.terminate() }
     let tabs = app.tabBars.firstMatch
     for title in ["Home", "Library", "Search"] {
       let tab = tabs.buttons[title]
@@ -335,7 +328,7 @@ extension JukeboxUITests {
   }
   @MainActor private func openSettings(in app: XCUIApplication, timeout: TimeInterval = 8) {
     let profile = app.buttons["Accounts"]
-    XCTAssertTrue(waitForToolbarButton(profile, in: app, timeout: timeout))
+    XCTAssertTrue(waitForButton(profile, in: app, timeout: timeout))
     profile.tap()
     XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
   }
@@ -365,7 +358,7 @@ extension JukeboxUITests {
 
   @MainActor private func backToSettingsRow(_ id: String, in app: XCUIApplication) {
     let back = app.navigationBars.buttons["BackButton"].firstMatch
-    XCTAssertTrue(waitForToolbarButton(back, in: app, timeout: 5))
+    XCTAssertTrue(waitForButton(back, in: app, timeout: 5))
     back.tap()
     let row = app.buttons[id]
     XCTAssertTrue((row.exists && row.isHittable) || row.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -406,7 +399,6 @@ extension JukeboxUITests {
   @MainActor func testQuickConnectSignInCancellationAndDeviceApproval() async throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--quick-connect-fixture")
-    defer { app.terminate() }
     let address = app.textFields["sign-in-server"]
     let next = app.buttons["sign-in-continue"]
     let start = app.buttons["sign-in-show-code"]
@@ -461,7 +453,7 @@ extension JukeboxUITests {
     XCTAssertTrue(success.waitForExistence(timeout: 5))
     returnToSettings(in: app)
     closeSettings(in: app)
-    XCTAssertTrue(waitForToolbarButton(app.buttons["Accounts"], in: app, timeout: 5))
+    XCTAssertTrue(waitForButton(app.buttons["Accounts"], in: app, timeout: 5))
   }
   @MainActor private func openPasswordFixture() async throws -> (XCUIApplication, String) {
     continueAfterFailure = false
@@ -848,7 +840,6 @@ extension JukeboxUITests {
   @MainActor func testSavedAccountDetailsOpenOffline() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--saved-account-fixture")
-    defer { app.terminate() }
     let details = app.buttons["Connection details for Offline listener"]
     XCTAssertTrue(details.waitForExistence(timeout: 8))
     details.tap()
@@ -876,7 +867,6 @@ extension JukeboxUITests {
   @MainActor func testPlaybackReportWithAPausedQueue() throws {
     continueAfterFailure = false
     let app = launchFixture("--appearance-dark")
-    defer { app.terminate() }
     loadPausedFixtureAlbum(app)
     openAccountAction("Connection details", in: app)
     XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 6))

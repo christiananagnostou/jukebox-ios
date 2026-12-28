@@ -4,7 +4,6 @@ extension JukeboxUITests {
   @MainActor func testBookDownloadOpenAndRemove() {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")
-    defer { app.terminate() }
     openCollection("Books", app: app)
     let book = app.buttons["media-item-coast"].firstMatch
     XCTAssertTrue(book.waitForExistence(timeout: 6))

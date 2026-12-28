@@ -221,7 +221,6 @@ extension JukeboxUITests {
   @MainActor func testReadEPUBAndComicInLibrary() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
-    defer { app.terminate() }
     openCollection("Books", app: app)
     app.tabBars.buttons["Library"].tap()
     let read = app.buttons["book-read"]

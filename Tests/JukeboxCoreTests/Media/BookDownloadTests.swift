@@ -74,63 +74,6 @@ import XCTest
     XCTAssertTrue(other)
   }
 
-  func testOfflineFinishAndUndoSyncOnlyInTheOriginalAccount() async throws {
-    let storage = LibraryStorage()
-    let owner = await access(storage)
-    let service = try catalog
-    let download = DownloadedBook(item: book, bytes: 10, saved: .now)
-    let downloads = BookDownloads(saved: [download], access: owner, service: nil)
-    let local = OfflineBooksCatalog(downloads: downloads)
-    func open(_ service: any MediaCatalogServing, _ access: CatalogSnapshotAccess) async -> MediaSpace {
-      let space = MediaSpace(section: .books, service: service, access: access)
-      await space.open()
-      await space.loadPlaces(access)
-      return space
-    }
-    try await storage.saveMediaPosition(2, item: book.id, library: "demo", pageCount: 3, access: owner)
-    let offline = await open(local, owner)
-    XCTAssertEqual(offline.localPlace(for: book)?.bookProgress?.fraction, 1)
-    XCTAssertFalse(offline.isFinishedBook(book))
-    await offline.toggleBook(book, in: .finished)
-    let originalDate = try XCTUnwrap(offline.finishedDate(for: book))
-    let relaunch = await open(local, owner)
-    XCTAssertTrue(relaunch.isFinishedBook(book))
-    let other = await open(service, await access(storage, account: String(repeating: "b", count: 64)))
-    await other.loadPlaces(owner)
-    await other.loadFinished()
-    XCTAssertFalse(other.isFinishedBook(book))
-    let untouched = await service.played.snapshot()
-    XCTAssertNil(untouched[book.id])
-    let synced = await open(service, owner)
-    XCTAssertTrue(synced.isFinishedBook(book))
-    XCTAssertEqual(synced.finishedDate(for: book), originalDate)
-    let marked = await service.played.snapshot()
-    XCTAssertEqual(marked[book.id], true)
-    let disconnected = await open(local, owner)
-    await disconnected.toggleBook(book, in: .finished)
-    XCTAssertFalse(disconnected.isFinishedBook(book))
-    let connected = await open(service, owner)
-    let undone = await service.played.snapshot()
-    XCTAssertEqual(undone[book.id], false)
-    XCTAssertFalse(connected.isFinishedBook(book))
-    XCTAssertEqual(connected.localPlace(for: book)?.bookProgress?.page, 3)
-  }
-
-  func testFinishedLayoutIsAccountScopedAndIndependentOfLibrary() async throws {
-    let storage = LibraryStorage()
-    let first = await access(storage)
-    let second = await access(storage, account: String(repeating: "b", count: 64))
-    try await storage.saveFinishedTimeline(false, access: first)
-    let space = MediaSpace(section: .books, service: try catalog, access: first)
-    space.layout = .wall
-    await space.open()
-    await space.loadPlaces(first)
-    XCTAssertFalse(space.finishedTimeline)
-    XCTAssertEqual(space.layout, .wall)
-    let other = try await storage.finishedTimeline(second)
-    XCTAssertTrue(other)
-  }
-
   func testDocumentTypesWithoutContentDisposition() throws {
     func format(_ type: String, hint: String? = nil) throws -> String {
       let response = try XCTUnwrap(

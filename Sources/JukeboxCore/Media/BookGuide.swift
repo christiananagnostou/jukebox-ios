@@ -49,6 +49,20 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
   }
 }
 
+extension ReaderPreferences {
+  init(from decoder: Decoder) throws {
+    let saved = try decoder.container(keyedBy: CodingKeys.self)
+    mode = try saved.decode(Mode.self, forKey: .mode)
+    theme = try saved.decode(Theme.self, forKey: .theme)
+    face = try saved.decode(Face.self, forKey: .face)
+    spacing = try saved.decode(Spacing.self, forKey: .spacing)
+    size = try saved.decode(Int.self, forKey: .size)
+    pageColors = try saved.decodeIfPresent(PDFColors.self, forKey: .pageColors)
+    if saved.contains(.zoom) { zoom = try saved.decode(PDFZoom.self, forKey: .zoom) }
+    if saved.contains(.flow) { flow = try saved.decode(ReadingLayoutPreferences.self, forKey: .flow) }
+  }
+}
+
 enum PDFZoom: Codable, Hashable, Sendable {
   case page, width, trim, magnification(Double), trimmedMagnification(Double)
 

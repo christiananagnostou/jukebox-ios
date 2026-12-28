@@ -429,6 +429,41 @@ import XCTest
     XCTAssertEqual(settings.pageColors?.baseline, custom)
   }
 
+  func testPreLayoutReadingPreferencesSurviveUpgradeAndNextSave() async throws {
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    let owner = await access(storage)
+    let folder = try await storage.readingDirectory(owner.account)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("preferences.json")
+    let legacy = Data(#"{"mode":"Reader","theme":"Dark","face":"Sans","spacing":"Open","size":25}"#.utf8)
+    try legacy.write(to: file)
+
+    var restored = try await storage.readerPreferences(owner)
+    let prior = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
+    XCTAssertEqual(restored, prior)
+    XCTAssertEqual(try Data(contentsOf: file), legacy)
+
+    restored.zoom = .trim
+    try await storage.saveReaderPreferences(restored, access: owner)
+    let reopened = try LibraryStorage(directory: directory)
+    let saved = try await reopened.readerPreferences(access(reopened))
+    var expected = prior
+    expected.zoom = .trim
+    XCTAssertEqual(saved, expected)
+  }
+
+  func testMalformedReaderSettingsAreNotTreatedAsMissingLayoutOptions() throws {
+    let data = try JSONEncoder().encode(ReaderPreferences())
+    var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    for key in ["zoom", "flow", "pageColors", "size"] {
+      let original = fields.updateValue("invalid", forKey: key)
+      let changed = try JSONSerialization.data(withJSONObject: fields)
+      XCTAssertThrowsError(try JSONDecoder().decode(ReaderPreferences.self, from: changed), key)
+      fields[key] = original
+    }
+  }
+
   func testSharedReaderSettingsRoundTripAcrossFormats() throws {
     var preferences = ReaderPreferences()
     preferences.pageColors = .night

@@ -228,6 +228,7 @@ actor LibraryStorage {
     var paths = [
       queueURL, progressPath(queueURL), try browsePath(account), try searchPath(account),
       try recentPath(account), try favoritePath(account), try mediaPath(account),
+      queueURL.deletingPathExtension().appendingPathExtension("games.json"),
       catalogDirectory, readingDirectory,
     ]
     if let folder = try downloadsDirectory(account) { paths.append(folder) }

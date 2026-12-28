@@ -433,6 +433,19 @@ import XCTest
       try MediaBridgeResponse(response, request: request, content: .video).bodyLength, 55)
   }
 
+  func testRetiringAnAccountErasesOnlyItsLegacyCatalogCache() async throws {
+    let root = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: root)
+    let account = String(repeating: "a", count: 64)
+    let own = root.appendingPathComponent(account + ".games.json")
+    let other = root.appendingPathComponent(String(repeating: "b", count: 64) + ".games.json")
+    try Data([1]).write(to: own)
+    try Data([2]).write(to: other)
+    try await storage.retire(account: account, erase: true)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: own.path))
+    XCTAssertEqual(try Data(contentsOf: other), Data([2]))
+  }
+
   func testMediaPositionsPinsAndPhotoDestinationAreAccountScopedAndErased() async throws {
     let storage = LibraryStorage()
     let account = String(repeating: "a", count: 64)

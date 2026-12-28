@@ -23,9 +23,8 @@ struct CatalogAlbumView: View {
   var body: some View {
     let accepted = content
     let library = accepted.authorizedLibrary
-    let current = {
-      !departing && isCurrent() && library != nil && accepted.authorizedLibrary == library
-    }
+    let authorized = { library != nil && accepted.authorizedLibrary == library }
+    let current = { !departing && isCurrent() && authorized() }
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         VStack(alignment: .leading, spacing: AppSpacing.group) {
@@ -59,7 +58,7 @@ struct CatalogAlbumView: View {
     .task { await content.loadWithArtistPortrait() }
     .sheet(item: $informationTrack) { track in
       MusicInformationSheet(title: "Track information", closeID: "close-track-information") {
-        if current() {
+        if authorized() {
           MusicHeroTitle(text: track.title)
           Text("Original file").font(AppType.control).foregroundStyle(AppColor.supporting)
           if content.trackInformationLoading {
@@ -215,7 +214,8 @@ private struct AlbumDeparture: UIViewControllerRepresentable {
 
     override func viewWillDisappear(_ animated: Bool) {
       super.viewWillDisappear(animated)
-      guard let transition = navigationController?.transitionCoordinator else { return }
+      guard let transition = navigationController?.transitionCoordinator,
+        transition.presentationStyle == .none else { return }
       departing?.wrappedValue = true
       transition.notifyWhenInteractionChanges { [weak self] context in
         if context.isCancelled { self?.departing?.wrappedValue = false }

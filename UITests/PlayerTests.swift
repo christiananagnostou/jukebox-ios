@@ -443,7 +443,7 @@ extension JukeboxUITests {
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
   }
   @MainActor func testNearEndScrubKeepsOccurrenceTiming() throws {
-    let app = launchFixture()
+    let app = launchPlaybackFixture()
     playQuietHours(app)
     let mini = app.buttons["Open now playing"]
     XCTAssertTrue(mini.waitForExistence(timeout: 8))
@@ -452,6 +452,8 @@ extension JukeboxUITests {
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
     toggle.tap()
     XCTAssertEqual(toggle.label, "Play")
+    let title = app.buttons["player-open-album"]
+    XCTAssertEqual(title.label, "Open album for First light")
     let slider = app.sliders["Playback position"]
     XCTAssertTrue(slider.isHittable)
     slider.adjust(toNormalizedSliderPosition: 0.9)
@@ -461,7 +463,6 @@ extension JukeboxUITests {
       .completed, elapsed.label)
     XCTAssertEqual(slider.value as? String, elapsed.label + " of 0:18")
     XCTAssertEqual(toggle.label, "Play")
-    let title = app.buttons["player-open-album"]
     XCTAssertEqual(title.label, "Open album for First light")
     toggle.tap()
     XCTAssertTrue(title.wait(for: \.label, toEqual: "Open album for A place to return", timeout: 6))

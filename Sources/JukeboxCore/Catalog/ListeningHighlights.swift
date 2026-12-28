@@ -35,13 +35,22 @@ struct ListeningHighlights: Sendable {
     Set((albums + rediscovered.prefix(6)).map(\.id).filter { metadata[$0] == nil })
   }
 
+  private static func rankingRows(_ entries: ListeningItems, window: ListeningWindow)
+    -> some Sequence<ListeningItem>
+  {
+    let hasPlays = entries.items.contains { $0.plays > 0 && window.contains($0.date) }
+    let rows = hasPlays ? entries.items : []
+    return rows.lazy.filter { item in
+      guard window.availableDays.contains(item.date), item.date < window.days.upperBound else { return false }
+      return item.plays > 0 || (item.listenedMs > 0 && window.days.contains(item.date))
+    }
+  }
+
   @concurrent static func trackIDs(_ entries: ListeningItems, window: ListeningWindow,
     known: [String: MusicItem]) async -> [String] {
-    guard entries.items.contains(where: { $0.plays > 0 && window.contains($0.date) }) else { return [] }
     var seen = Set<String>()
-    return entries.items.compactMap { row in
-      guard row.plays > 0, row.date < window.days.upperBound, window.availableDays.contains(row.date),
-        known[row.itemId] == nil, seen.insert(row.itemId).inserted else { return nil }
+    return rankingRows(entries, window: window).compactMap { row in
+      guard known[row.itemId] == nil, seen.insert(row.itemId).inserted else { return nil }
       return row.itemId
     }
   }
@@ -56,15 +65,14 @@ struct ListeningHighlights: Sendable {
     var albumRanks: [String: Rank] = [:]
     var artistRanks: [String: Rank] = [:]
     var newToLibrary = Set<String>()
-    var returns: [String: Rank] = [:]
+    var returningAlbums = Set<String>()
     var lastAlbum: [String: String] = [:]
     var seenArtists = Set<String>()
     var info: [String: MusicCredit] = [:]
     var missing = items.partial
     var count = 0
     var cutoffs: [String: String] = [:]
-    for item in items.items.sorted(by: { $0.date < $1.date }) {
-      guard window.availableDays.contains(item.date), item.date < window.days.upperBound else { continue }
+    for item in Self.rankingRows(items, window: window).sorted(by: { $0.date < $1.date }) {
       guard let track = tracks[item.itemId], track.kind == "Audio" else {
         if item.plays > 0 { missing = true }
         continue
@@ -77,17 +85,16 @@ struct ListeningHighlights: Sendable {
       if let album = track.albumID.map(playlistTrackKey) {
         if within { albumRanks[album, default: Rank(id: album)].add(item) }
         if item.plays > 0 {
-          if within, let prior = lastAlbum[album], prior != item.date {
+          if within, let prior = lastAlbum[album], prior != item.date, !returningAlbums.contains(album) {
             if cutoffs[item.date] == nil,
               let day = ListeningDay.parse(item.date, in: window.calendar),
               let cutoff = window.calendar.date(byAdding: .day, value: -30, to: day) {
               cutoffs[item.date] = ListeningDay.key(cutoff, in: window.calendar)
             }
-            if let cutoff = cutoffs[item.date], prior <= cutoff, returns[album] == nil { returns[album] = Rank(id: album) }
+            if let cutoff = cutoffs[item.date], prior <= cutoff { returningAlbums.insert(album) }
           }
           lastAlbum[album] = item.date
         }
-        if within, returns[album] != nil { returns[album]?.add(item) }
       }
       if let artist = track.artistCredits?.first {
         let id = playlistTrackKey(artist.id)
@@ -110,6 +117,6 @@ struct ListeningHighlights: Sendable {
     albums = Array(rankedAlbums.prefix(6))
     artists = Array(rankedArtists.prefix(6))
     discovered = rankedArtists.filter { newToLibrary.contains($0.id) }
-    rediscovered = Rank.sorted(returns)
+    rediscovered = rankedAlbums.filter { returningAlbums.contains($0.id) }
   }
 }

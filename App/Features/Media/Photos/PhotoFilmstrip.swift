@@ -63,7 +63,7 @@ struct PhotoFilmstrip: View {
       }
       .animation(scrubbing || reduceMotion ? nil : AppMotion.feedback, value: session.current)
     }
-    .frame(height: 48)
+    .frame(height: AppSize.sheetTarget)
     .onDisappear { scrubbing = false }
   }
 }

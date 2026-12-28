@@ -82,19 +82,6 @@ extension PlayerStore {
     else { toggle() }
   }
 
-  func pauseOutputForHiding(_ completion: @escaping @MainActor (UUID?) -> Void) {
-    guard let occurrence = outputEntry?.id, !outputBusy else { return completion(nil) }
-    func finish(_ accepted: Bool) {
-      completion(accepted && outputEntry?.id == occurrence && !outputRequested ? occurrence : nil)
-    }
-    if macSelected, outputRequested, let desktop {
-      desktop.send(.transport(.pause), player: self, completion: finish)
-    } else {
-      if outputRequested { pause() }
-      finish(true)
-    }
-  }
-
   func advanceOutput(forward: Bool) {
     if macSelected { desktop?.send(.transport(forward ? .next : .previous), player: self) }
     else if forward { next() }

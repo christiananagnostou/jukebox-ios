@@ -28,7 +28,7 @@ struct ReleaseYearControl: View {
           } label: {
             HStack(spacing: AppSpacing.detail) {
               Text("Custom range")
-              Image(systemName: "chevron.forward").font(AppType.secondary).accessibilityHidden(true)
+              Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).accessibilityHidden(true)
             }.font(AppType.control).frame(minHeight: AppSize.sheetTarget)
           }.accessibilityIdentifier("browse-years-from")
         }
@@ -45,7 +45,7 @@ struct ReleaseYearControl: View {
         }
       }
       if let start = selectedDecade {
-        Text("Year").font(AppType.control).foregroundStyle(.secondary).padding(.top, AppSpacing.compact)
+        Text("Year").font(AppType.control).foregroundStyle(AppColor.supporting).padding(.top, AppSpacing.compact)
         LazyVGrid(columns: columns, spacing: AppSpacing.compact) {
           ForEach(years.values.filter { $0 / 10 * 10 == start }, id: \.self) { year in
             option(
@@ -123,11 +123,12 @@ private struct ReleaseYearEditor: View {
         }
       } footer: {
         if draft.accepted == nil { Text("Enter years 1–9999, earliest first.") }
-      }
+      }.themeRow()
     }
+    .themeListCanvas()
     .keyboardType(.numberPad).monospacedDigit()
     .navigationBarBackButtonHidden()
-    .navigationTitle("Custom range").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle("Custom range").pageHeader()
     .toolbar {
       ToolbarItemGroup(placement: .keyboard) {
         Spacer()
@@ -135,7 +136,7 @@ private struct ReleaseYearEditor: View {
           .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-keyboard")
       }
       ToolbarItem(placement: .cancellationAction) {
-        Button("Cancel", systemImage: "xmark") { dismiss() }
+        Button("Cancel", systemImage: AppSymbol.close) { dismiss() }
           .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-cancel")
       }
       ToolbarItem(placement: .confirmationAction) {

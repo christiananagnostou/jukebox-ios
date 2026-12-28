@@ -36,6 +36,24 @@ import XCTest
     XCTAssertEqual(ListeningOverview([year.series(phone)], selecting: nil, window: year).average, 12_500)
   }
 
+  func testSelectedPeerCanKeepDailyTotalsAfterRevokingSongRankings() throws {
+    let mac = ListeningDevice(deviceId: String(repeating: "a", count: 32), name: "Studio", kind: .desktop, days: [
+      .init(date: "2026-04-15", listenedMs: 120_000)])
+    let phone = RankingExchange.Device(deviceId: String(repeating: "b", count: 32), items: [])
+    let before = RankingExchange(enabled: true, devices: [.init(deviceId: mac.id, items: []), phone], partial: nil)
+    let after = RankingExchange(enabled: true, devices: [phone], partial: nil)
+    try after.validate(for: [mac.id, phone.deviceId])
+    let prior = ListeningHighlights.Sources(before)
+    let current = ListeningHighlights.Sources(after)
+    XCTAssertTrue(prior.permits(mac))
+    XCTAssertFalse(current.permits(mac))
+    let week = ListeningWindow(.week, now: try XCTUnwrap(ListeningDay.parse("2026-04-16")))
+    XCTAssertEqual(week.series(mac).total, 120_000)
+    XCTAssertFalse(current.retains(prior))
+    XCTAssertTrue(current.permits(nil))
+    XCTAssertTrue(prior.retains(current))
+  }
+
   func testMergedRankingsUseQualifiedPlaysWithTimeTiebreakAndThirtyDayReturns() throws {
     let now = try XCTUnwrap(ListeningDay.parse("2026-04-16"))
     let a = CatalogFixtures.tracks(CatalogFixtures.album(0))[0]

@@ -10,7 +10,7 @@ struct ReorderMenu<Actions: View, Label: View>: View {
       HStack(spacing: AppSpacing.group) {
         label().frame(maxWidth: .infinity, alignment: .leading)
         if editMode?.wrappedValue.isEditing != true {
-          Image(systemName: "line.3.horizontal").font(AppType.control).foregroundStyle(.secondary)
+          Image(systemName: "line.3.horizontal").font(AppType.control).foregroundStyle(AppColor.supporting)
         }
       }
       .frame(minHeight: AppSize.target)

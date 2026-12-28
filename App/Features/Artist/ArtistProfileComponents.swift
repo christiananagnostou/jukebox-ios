@@ -19,10 +19,10 @@ struct ArtistHero: View {
       Color.clear.aspectRatio(1.04, contentMode: .fit)
         .frame(maxHeight: max(160, min(480, readableHeight * 0.76)))
       Text(name).font(.system(size: titleSize, weight: .heavy))
-        .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(AppColor.onArtwork).fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, AppSpacing.block).pagePadding()
-        .background(solid || contrast == .increased ? Color.black : .clear)
+        .background(solid || contrast == .increased ? AppColor.scrim : .clear)
         .padding(.top, topInset + AppSpacing.block)
         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("artist-heading")
     }.frame(maxWidth: .infinity, alignment: .bottomLeading)
@@ -30,13 +30,7 @@ struct ArtistHero: View {
         ArtistPortrait(store: store, item: artist, origin: origin)
           .overlay {
             if !solid {
-              LinearGradient(
-                stops: [
-                  .init(color: .black.opacity(0.32), location: 0),
-                  .init(color: .clear, location: 0.36),
-                  .init(color: .black.opacity(0.14), location: 0.56),
-                  .init(color: .black.opacity(0.86), location: 1),
-                ], startPoint: .top, endPoint: .bottom)
+              AppColor.portraitShade
             }
           }
           .visualEffect { content, geometry in
@@ -70,12 +64,12 @@ private struct ArtistPortrait: View {
     let key = request
     GeometryReader { geometry in
       ZStack {
-        Color(white: 0.16)
+        AppColor.artworkFallback
         if let key, let loaded, key == loaded.0 {
           Image(decorative: loaded.1, scale: 1).resizable().scaledToFill()
         } else {
           Image(systemName: "person.fill").resizable().scaledToFit()
-            .foregroundStyle(.white.opacity(0.16)).padding(.top, geometry.size.height * 0.19)
+            .foregroundStyle(AppColor.artworkSilhouette).padding(.top, geometry.size.height * 0.19)
         }
       }.frame(width: geometry.size.width, height: geometry.size.height).clipped()
     }
@@ -124,7 +118,7 @@ struct ArtistProfileActions: View {
         Button {
           if isCurrent() { about() }
         } label: {
-          Label("About", systemImage: "info.circle").font(AppType.control)
+          Label("About", systemImage: AppSymbol.information).font(AppType.control)
             .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target)
             .overlay { Capsule().strokeBorder(AppColor.border) }
         }.accessibilityLabel("Artist information").accessibilityIdentifier("artist-information")
@@ -132,7 +126,7 @@ struct ArtistProfileActions: View {
         Button {
           play(shuffled: true)
         } label: {
-          Image(systemName: "shuffle").font(.title3).frame(width: AppSize.target, height: AppSize.target)
+          Image(systemName: "shuffle").font(AppSymbol.toolbar).frame(width: AppSize.target, height: AppSize.target)
         }.accessibilityLabel("Shuffle artist").accessibilityIdentifier("artist-shuffle")
           .disabled(songs?.highlights.isEmpty != false || pending != nil)
         Button {
@@ -145,9 +139,9 @@ struct ArtistProfileActions: View {
           ZStack {
             Circle().fill(AppColor.tint)
             let symbol = pending != nil ? "ellipsis" : playing ? "pause.fill" : "play.fill"
-            Image(systemName: symbol).font(.title3.bold()).symbolSwap(symbol)
+            Image(systemName: symbol).font(AppSymbol.primaryAction).symbolSwap(symbol)
               .foregroundStyle(AppColor.onTint)
-          }.frame(width: 52, height: 52)
+          }.frame(width: AppSize.largeControl, height: AppSize.largeControl)
         }.accessibilityLabel(playing ? "Pause artist" : "Play artist").accessibilityIdentifier(
           "artist-play"
         )
@@ -156,7 +150,7 @@ struct ArtistProfileActions: View {
       if failed {
         Text("The artist’s songs couldn’t load. Tap Play or Shuffle to retry.").font(
           AppType.notice
-        ).foregroundStyle(.secondary)
+        ).foregroundStyle(AppColor.supporting)
       }
     }
     .onDisappear {
@@ -199,7 +193,8 @@ struct ArtistHighlightRow: View {
           label
         }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + song.track.title)
           .accessibilityValue(song.track.album).accessibilityIdentifier("artist-highlight-" + song.track.id)
-        CatalogSongActions(song: song)
+          .contextMenu { CatalogSongMenu(song: song, index: rank - 1) }
+        CatalogSongActions(song: song, index: rank - 1)
       } else {
         label.redacted(reason: .placeholder)
         Color.clear.frame(width: AppSize.target, height: AppSize.target)
@@ -210,7 +205,7 @@ struct ArtistHighlightRow: View {
   private var label: some View {
     HStack(spacing: AppSpacing.compact) {
       Text(String(rank)).font(AppType.secondary.monospacedDigit())
-        .foregroundStyle(.secondary).frame(minWidth: 16)
+        .foregroundStyle(AppColor.supporting).frame(minWidth: AppSymbol.inlineSize)
       Group {
         if let song { song.cover } else { Skeleton(radius: AppRadius.artwork) }
       }.frame(width: AppSize.target, height: AppSize.target)

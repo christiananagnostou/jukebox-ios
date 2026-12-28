@@ -1,0 +1,25 @@
+# Mini player and playback destination
+
+**Intent** — Pause music in the study while looking at photos on the phone. Return to the same photo afterward.
+
+Separate the player that owns the queue from the sound output. A Mac can own playback while the phone controls it. An AirPlay choice can change where local audio is heard. Moving a queue can leave some items behind. Show the consequence of a partial move before committing.
+
+| State | Information and actions to preserve |
+| --- | --- |
+| Expanded | Track, artist, active remote destination, Play or Pause, Next and access to Now Playing |
+| Docked locally | Artwork with progress and a separate Play or Pause control inside the bar |
+| Docked remotely | The controlled device and action, even when the track metadata is hidden |
+| Switching or disconnected | Avoid acting on stale playback. Confirm the destination before repeating a command. |
+| Hidden | Keep playback running or paused as it was. Restore the player with Show player in the media menu. Dismissing Now Playing also preserves playback. |
+
+[BrowserShell](../../App/Features/Shell/BrowserShell.swift) owns presentation. [OutputPlayback](../../Sources/JukeboxCore/Playback/OutputPlayback.swift) owns the active transport. [MiniPlayer](../../App/Features/Player/MiniPlayer.swift) should read that state wherever it appears. Check both [Now Playing](../../App/Features/Player/PlayerViews.swift) and [Playback devices](../../App/Features/Connection/DesktopConnectionView.swift) for consistent local device wording.
+
+Open **Photos — compact Mac player**, its large right-to-left variant and **Split bar — Photos, docked** in [CatalogPreview](../../App/Acceptance/CatalogPreview.swift). Measure the Play hit area. Verify with [the transfer scenario](../../UITests/AccountTests.swift) and [docking and media switching](../../UITests/MediaTests.swift). Check physical routes separately.
+
+## Decision · 26 December 2026
+
+Swipe down anywhere on the expanded player to dock it. Swipe up on the docked cover to expand. A tap on either cover or the track title opens Now Playing. Dismiss it to return to the same bar size. Dragging on the docked transport cannot expand it. A short drag settles back. Keep the tabs level with the media button throughout a drag and reversal. The left edge slides horizontally as the player changes size. Keep the explicit hide action in the context menu separate from resizing. Show progress around the artwork in both sizes.
+
+The compact remote player shows a laptop badge. Keep the device name in the accessible playback actions and expanded subtitle. Check with two similarly named Macs before relying on a badge alone to identify a destination.
+
+**Study** — Compare deliberate manual docking with [Pocket Casts’ system tab accessory](https://blog.pocketcasts.com/2026/06/11/liquid-glass/). Test last-row reachability and unexpected player movement with a keyboard present. [Remote Now Playing sessions](https://developer.apple.com/documentation/NowPlaying/publishing-remote-media-sessions) would need an extension and server push support. That is a separate architecture and privacy decision.

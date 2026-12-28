@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from tools.native_slot import native_slot
 from tools.project import ROOT, check_build
 from tools.session_check import run_session_check
+from tools.simulator_health import check_simulator
 
 
 HEADER_MENUS = "testRootHeaderNativeEdgesAndMenus"
@@ -45,6 +46,7 @@ OPENING = (
 BROWSE = (
     "testForYouMixAndListeningStayInHome",
     "testAlbumDiscoveryKeepsSelectionsAndPlaysAnOrderedPair",
+    "testNextAlbumCoverFlowSelectsAndStops",
     "testListeningDashboard",
     "testListeningHomeSummaryMatchesTheWeekAcrossDevices",
     "testLibraryLoadingReservesSongRowsAndLargeArtistGrid",
@@ -56,7 +58,9 @@ BROWSE = (
     "testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog",
 )
 COLLECTIONS = (
-    "testGameCollectionHasSeparateSearchAndFormatViews",
+    "testSplitBarKeepsAlbumAndPlaybackAcrossPhotoDetails",
+    "testEmptySearchBroadensMusicAndRefocusesPhotos",
+    "testLargeTextCollectionsKeepsPlayerAndLastChoiceReachable",
     "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches",
 )
 TIMELINE = (
@@ -75,7 +79,7 @@ AUDIO_FILES = (
 NOW_PLAYING = (
     "testPlayerAppearancePersistsAndSwitchesDuringLyrics",
     "testQueueUndoAndPlaylistConfirmation",
-    "testMiniPlayerParksOnEitherSideAndKeepsItsSong",
+    "testSplitBarKeepsPlaybackAndMediaGesturesIndependent",
     "testMiniPlayerUpwardGestureAndSheetDismissal",
     "testPlayerSheetWidthAndInterruptedDrag",
     "testPlayerCoverGesturesKeepThePausedTrack",
@@ -94,7 +98,7 @@ VIEWERS = (
     "testDismissAndRestoreMiniPlayerAcrossMedia",
     "testMediaOverviewNarrowsLibraryAndChangesFavorite",
     "testMovieStartsAndReturnsToMusic",
-    "testPhotoPagingAndGamesFolderChoice",
+    "testPhotoPagingAndFolderNavigation",
     "testPhotoDashboardPinsFoldersAndOffersAnExplicitImport",
     "testBooksHomeReservesTheReaderAndAudioRow",
     "testBooksMediaPickerTabsAndSeparateIndexes",
@@ -282,10 +286,10 @@ class TestFailure(SystemExit):
         self.result = result
 
 
-def run_tests(command, derived, tests, retry_flakes):
+def run_tests(command, derived, tests, retry_flakes, ensure_running=None):
     def run(names):
         filters = [f"-only-testing:JukeboxUITests/JukeboxUITests/{name}" for name in names]
-        return xcode([*command, *filters], derived)
+        return xcode([*command, *filters], derived, ensure_running)
 
     def read(result, section):
         return output("xcrun", "xcresulttool", "get", "test-results", section, "--path", str(result))
@@ -351,8 +355,10 @@ def diagnostic_lines(lines):
             remaining -= 1
 
 
-def xcode(command, results=None):
+def xcode(command, results=None, ensure_running=None):
     for attempt in range(2):
+        if ensure_running:
+            ensure_running()
         result = results / f"Checks-{uuid4().hex[:10]}.xcresult" if results else None
         args = ["xcodebuild", *command]
         if result:
@@ -412,7 +418,9 @@ def build(derived, jobs, *, no_captures=False):
 
 
 def main(arguments=None):
-    parser = argparse.ArgumentParser(description="Build once and run verified iPhone simulator journeys")
+    parser = argparse.ArgumentParser(
+        description="Build once and run verified iPhone simulator journeys",
+        epilog="Use a simulator you own. A new PosterBoard crash stops an explicitly selected, initially shut-down guest.")
     parser.add_argument("checks", nargs="*", help="Suite (" + ", ".join(SUITES) + ") or fixture case")
     parser.add_argument("--jobs", type=int, default=3, help="Number of concurrent Xcode build tasks")
     parser.add_argument("--repeat", type=int, default=1, help="Run the same build N times, stopping on any failure")
@@ -464,6 +472,16 @@ def execute(args, tests):
     start = time.monotonic()
     devices = output("xcrun", "simctl", "list", "devices", "available", "-j")["devices"]
     udid = destination(devices, args.simulator)
+    owned = args.simulator is not None and any(
+        row.get("udid") == udid and row.get("state") == "Shutdown"
+        for group in devices.values() for row in group)
+    with check_simulator(udid, owned=owned) as ensure_running:
+        result = run_on_simulator(args, tests, udid, derived, start, ensure_running)
+    print(f"All {len(tests) * args.repeat} simulator checks passed in {time.monotonic() - start:.1f}s.")
+    return result
+
+
+def run_on_simulator(args, tests, udid, derived, start, ensure_running):
     audio_check = args.prepare_ci_simulator and not args.xctestrun and any(
         suite in args.checks for suite in ("playback", "now-playing"))
     if args.prepare_ci_simulator and not args.xctestrun:
@@ -485,12 +503,13 @@ def execute(args, tests):
     for index in range(args.repeat):
         if args.repeat > 1:
             print(f"Run {index + 1} of {args.repeat}", flush=True)
-        result = run_tests([*command, *options], derived, tests, args.retry_flakes)
+        result = run_tests([*command, *options], derived, tests, args.retry_flakes, ensure_running)
         command[0] = "test-without-building"
     if audio_check:
+        if ensure_running:
+            ensure_running()
         app = args.xctestrun.parent / "Debug-iphonesimulator/Jukebox.app"
         run_session_check(udid, app, disposable=args.prepare_ci_simulator)
-    print(f"All {len(tests) * args.repeat} simulator checks passed in {time.monotonic() - start:.1f}s.")
     return result
 
 

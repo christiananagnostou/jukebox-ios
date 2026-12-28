@@ -141,7 +141,7 @@ struct BookHomeView: View {
         Button { browse(MediaQuery(library: library, bookTab: progress == nil ? .wanted : .reading)) } label: {
           HStack(spacing: AppSpacing.detail) {
             Text(label).lineLimit(1).minimumScaleFactor(0.85)
-            Image(systemName: "chevron.forward").font(AppType.secondary).accessibilityHidden(true)
+            Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).accessibilityHidden(true)
           }.frame(minHeight: AppSize.target, alignment: .center).contentShape(.rect)
         }.buttonStyle(.plain).font(AppType.notice).foregroundStyle(AppColor.supporting)
           .padding(.vertical, -AppSpacing.compact)
@@ -153,7 +153,7 @@ struct BookHomeView: View {
       Text(item.title).font(AppType.identity).lineLimit(2)
         .accessibilityAddTraits(.isHeader)
       if !item.authors.isEmpty {
-        Text(item.authors.joined(separator: ", ")).font(AppType.primary).lineLimit(1).foregroundStyle(.secondary)
+        Text(item.authors.joined(separator: ", ")).font(AppType.primary).lineLimit(1).foregroundStyle(AppColor.supporting)
       }
       if let progress {
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
@@ -259,7 +259,7 @@ private struct BookReadingCard<Cover: View, Details: View>: View {
 
   var body: some View {
     MediaHighlightLayout(coverWidth: 124) {
-      cover($tone).shadow(color: .black.opacity(0.2), radius: 9, y: 5)
+      cover($tone).appShadow(.cover)
     } details: {
       VStack(alignment: .leading, spacing: AppSpacing.detail, content: details)
     }
@@ -269,14 +269,14 @@ private struct BookReadingCard<Cover: View, Details: View>: View {
 }
 
 private struct BookAudioLabel: View {
-  static let side: CGFloat = 56
+  static let side = AppSize.thumbnail
   let title: String
   let subtitle: String
 
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.detail) {
       Text(title).font(AppType.section).lineLimit(1)
-      Label(subtitle, systemImage: "headphones").font(AppType.notice).foregroundStyle(.secondary)
+      Label(subtitle, systemImage: "headphones").font(AppType.notice).foregroundStyle(AppColor.supporting)
         .lineLimit(2)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }

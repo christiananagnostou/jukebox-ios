@@ -67,7 +67,10 @@ struct CatalogSongRow: View {
           [track.artist, track.album].filter { !$0.isEmpty }.joined(separator: ", ")
         )
         .accessibilityIdentifier("song-" + track.id)
-      CatalogSongActions(song: song, information: information)
+        .contextMenu {
+          CatalogSongMenu(song: song, index: albumIndex ?? queueIndex, information: information)
+        }
+      CatalogSongActions(song: song, index: albumIndex ?? queueIndex, information: information)
     }
   }
 }
@@ -84,7 +87,7 @@ private struct AlbumTrackLabel: View {
       .accessibilityIdentifier("album-track-duration-" + id)
     HStack(spacing: AppSpacing.group) {
       Text(number > 0 ? String(number) : "—")
-        .font(AppType.secondary.monospacedDigit()).foregroundStyle(.secondary)
+        .font(AppType.secondary.monospacedDigit()).foregroundStyle(AppColor.supporting)
         .frame(width: numberWidth).accessibilityIdentifier("album-track-number-" + id)
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         MusicIdentityLabel(
@@ -130,17 +133,33 @@ struct SongArtistMenu: View {
 }
 
 struct CatalogSongActions: View {
+  let song: CatalogSong
+  var index = 0
+  var information: (() -> Void)? = nil
+
+  var body: some View {
+    Menu {
+      CatalogSongMenu(song: song, index: index, information: information)
+    } label: {
+      Image(systemName: AppSymbol.more).frame(width: AppSize.target, height: AppSize.target)
+    }.accessibilityLabel("Actions for \(song.track.title)")
+      .accessibilityIdentifier("song-actions-" + song.track.id).buttonStyle(MusicButtonStyle())
+  }
+}
+
+struct CatalogSongMenu: View {
   @Environment(\.playlistPicker) private var playlistPicker
   let song: CatalogSong
+  var index = 0
   var information: (() -> Void)? = nil
 
   var body: some View {
     let track = song.track
     let origin = song.selection?.origin
     let perform = song.action.perform
-    Menu {
-      if let origin {
-        DownloadAction(store: song.store, song: track, origin: origin, isCurrent: song.action.isCurrent)
+    Section {
+      if song.selection != nil {
+        Button("Play", systemImage: "play.fill") { song.play(at: index) }
       }
       Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
         song.enqueue(next: true)
@@ -148,14 +167,21 @@ struct CatalogSongActions: View {
       Button("Add to queue", systemImage: "text.badge.plus") {
         song.enqueue(next: false)
       }
+    }
+    Section {
+      if let origin {
+        DownloadAction(store: song.store, song: track, origin: origin, isCurrent: song.action.isCurrent)
+      }
       Button("Add to playlist", systemImage: "music.note.list") {
         perform { playlistPicker?.present([track], from: origin, store: song.store) }
       }
       if let information {
-        Button("Track information", systemImage: "info.circle") {
+        Button("Track information", systemImage: AppSymbol.information) {
           perform(information)
         }
       }
+    }
+    Section {
       if let albumID = track.albumID {
         Button("Go to album", systemImage: "opticaldisc") {
           perform {
@@ -167,7 +193,7 @@ struct CatalogSongActions: View {
           }
         }
       } else {
-        Button("Find album", systemImage: "magnifyingglass") {
+        Button("Find album", systemImage: AppSymbol.search) {
           perform { song.find(track.album, .albums) }
         }
       }
@@ -176,10 +202,7 @@ struct CatalogSongActions: View {
       } else {
         Button("Find artist", systemImage: "person") { perform { song.find(track.artist, .artists) } }
       }
-    } label: {
-      Image(systemName: "ellipsis").frame(width: AppSize.target, height: AppSize.target)
-    }.accessibilityLabel("Actions for \(track.title)")
-      .accessibilityIdentifier("song-actions-" + track.id).buttonStyle(MusicButtonStyle())
+    }
   }
 }
 
@@ -199,6 +222,7 @@ struct CatalogSongCard: View {
       }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + track.title)
         .accessibilityValue(track.artist + ", " + track.album).accessibilityIdentifier(
           "song-" + track.id)
+        .contextMenu { CatalogSongMenu(song: song) }
       HStack {
         MusicDurationLabel(seconds: track.duration)
         Spacer(minLength: 0)

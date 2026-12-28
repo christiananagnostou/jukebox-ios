@@ -40,7 +40,7 @@ struct PhotoImportButton: View {
 
   var body: some View {
     Button { picking = true } label: {
-      MusicUtilityLabel(title: "Add photos", symbol: "plus")
+      PageActionLabel.addPhotos
     }
       .accessibilityIdentifier("photo-add")
       .accessibilityValue(folder?.name ?? "Default photo library")
@@ -125,7 +125,7 @@ struct PhotoImportSheet: View {
             } else if destination.enabled {
               Text("Only your selection is shared. Files can include locations. Live Photos are saved as stills.")
             }
-          }.disabled(operation != nil)
+          }.disabled(operation != nil).themeRow()
         }
         if let summary {
           Section {
@@ -143,22 +143,24 @@ struct PhotoImportSheet: View {
               if summary.copied > 0 {
                 Text(space.service is FixtureCatalog ? "Demo complete. Nothing was saved."
                   : "Refresh Photos after Jellyfin scans the folder.")
-                  .font(AppType.notice).foregroundStyle(.secondary)
+                  .font(AppType.notice).foregroundStyle(AppColor.supporting)
               }
             }
-          }
+          }.themeRow()
         }
         if let warning {
           Label(warning, systemImage: "exclamationmark.triangle")
             .font(AppType.primary).accessibilityIdentifier("photo-import-error")
+            .themeRow()
         }
       }
+      .themeListCanvas()
       .navigationTitle(selected.isEmpty ? "Photos" : "\(selected.count) selected")
-      .navigationBarTitleDisplayMode(.inline)
+      .pageHeader()
       .toolbar {
         if !selected.isEmpty {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+            Button("Close", systemImage: AppSymbol.close) { dismiss() }.labelStyle(.iconOnly)
               .disabled(operation != nil).accessibilityIdentifier("photo-close")
           }
         }
@@ -194,11 +196,11 @@ struct PhotoImportSheet: View {
     case .server(let inbox):
       Label {
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          Text("Upload to").font(AppType.primary).foregroundStyle(.secondary)
+          Text("Upload to").font(AppType.primary).foregroundStyle(AppColor.supporting)
           Text(inbox.folder.name).font(AppType.section).accessibilityIdentifier("photo-destination")
           if inbox.folder.id != inbox.folder.library.id {
             Text(space.folders?.path(to: inbox.folder) ?? inbox.folder.library.title)
-              .font(AppType.notice).foregroundStyle(.secondary)
+              .font(AppType.notice).foregroundStyle(AppColor.supporting)
           }
         }
       } icon: { Image(systemName: "folder") }
@@ -207,7 +209,7 @@ struct PhotoImportSheet: View {
       Button("Try again") { Task { await resolve() } }
     case .files(let chosen):
       Text("This server doesn’t offer direct uploads. You can save a copy with Files.")
-        .font(AppType.primary).foregroundStyle(.secondary)
+        .font(AppType.primary).foregroundStyle(AppColor.supporting)
       Button { pickingFolder = true } label: {
         Label(chosen?.url.lastPathComponent ?? "Choose a folder in Files", systemImage: "folder")
       }.accessibilityIdentifier("photo-choose-folder")
@@ -222,7 +224,7 @@ struct PhotoImportSheet: View {
       if chosen != nil {
         Button("Forget destination", systemImage: "xmark.circle") {
           changeDestination(nil)
-        }.foregroundStyle(.secondary)
+        }.foregroundStyle(AppColor.supporting)
       }
     }
   }

@@ -41,10 +41,10 @@ struct PhotoHighlights: View {
       MediaCover(item: item, artwork: artwork, aspect: aspect, radius: 0)
         .overlay(alignment: .bottomLeading) {
           if featured, let year = item.year {
-            Text(String(year)).font(.title.bold()).foregroundStyle(.white)
-              .lineLimit(1).minimumScaleFactor(0.65).padding(14).padding(.top, 34)
+            Text(String(year)).font(.title.bold()).foregroundStyle(AppColor.onArtwork)
+              .lineLimit(1).minimumScaleFactor(0.65).padding(AppSpacing.edge).padding(.top, AppSize.control)
               .frame(maxWidth: .infinity, alignment: .leading)
-              .background(LinearGradient(colors: [.clear, .black.opacity(0.66)],
+              .background(LinearGradient(colors: [.clear, AppColor.artworkBadge],
                 startPoint: .top, endPoint: .bottom))
           }
         }
@@ -98,8 +98,8 @@ struct PhotoHomeLinks: View {
                   .fixedSize(horizontal: false, vertical: true)
                   .overlay(alignment: .topTrailing) {
                     if space.pinnedFolderIDs.contains(folder.id) {
-                      Image(systemName: "pin.fill").font(AppType.secondary).padding(7)
-                        .background(.regularMaterial, in: .circle).padding(7)
+                      Image(systemName: "pin.fill").font(AppType.secondary).padding(AppSpacing.compact)
+                        .background(.regularMaterial, in: .circle).padding(AppSpacing.compact)
                     }
                   }
                 MediaCardCaption(title: folder.name, subtitle: tree.path(to: folder))
@@ -134,6 +134,14 @@ struct PhotoHomeLinks: View {
       Image(systemName: symbol).font(.title3).foregroundStyle(AppColor.tint)
       Text(title).font(AppType.control)
     }.frame(maxWidth: .infinity, minHeight: 58).padding(.vertical, AppSpacing.compact)
-      .background(AppColor.panel, in: .rect(cornerRadius: AppRadius.panel)).contentShape(.rect)
+      .themePanel().contentShape(.rect)
+  }
+}
+
+struct PhotoEmptyState: View {
+  var body: some View {
+    ContentUnavailableView(
+      "No photos yet", systemImage: "photo.on.rectangle",
+      description: Text("Use Add photos on Home or in Library, or pull down to refresh."))
   }
 }

@@ -38,12 +38,22 @@ import Observation
   }
 
   enum Listening: Equatable {
-    case waiting, available([ListeningDevice]), unavailable
+    case waiting, available([ListeningDevice]), cached([ListeningDevice]), unavailable
+
+    var peers: [ListeningDevice]? {
+      switch self {
+      case .available(let devices), .cached(let devices): devices
+      case .waiting, .unavailable: nil
+      }
+    }
   }
 
   private(set) var listening = Listening.waiting
   private(set) var lastListenedSync: Date?
   let rankingSync: RankingSync
+  @ObservationIgnored var listeningStorage: CatalogSnapshotAccess?
+  @ObservationIgnored private var listeningLibraries: Set<String>?
+  @ObservationIgnored private var restoringListening: Task<Void, Never>?
   @ObservationIgnored private var listeningTask: Task<Void, Never>?
   @ObservationIgnored private var sentListeningRevision: UInt64?
   @ObservationIgnored private var lastSync: ContinuousClock.Instant?
@@ -112,7 +122,6 @@ import Observation
     work = nil
     phase = next
     rankingSync.clear()
-    lastListenedSync = nil
     resetListening()
     remote.clear()
     acknowledgments.removeAll()
@@ -133,6 +142,8 @@ import Observation
       let value = try await vault.read(account: key)
       try Task.checkCancellation()
       guard let value else {
+        await removeListeningSnapshot()
+        try Task.checkCancellation()
         phase = .unpaired
         message = nil
         return
@@ -140,17 +151,33 @@ import Observation
       let saved = try JSONDecoder().decode(DesktopPairing.self, from: Data(value.utf8))
       try saved.validate()
       if let account = saved.account {
-        let identity = try? await catalog?.transferIdentity()
+        var identity: SharingAccount?
+        var denied = false
+        do {
+          guard let catalog else { throw ClientError.invalidResponse }
+          identity = try await catalog.transferIdentity()
+        } catch {
+          try Task.checkCancellation()
+          denied = error as? ClientError == .unauthorized || error as? ClientError == .forbidden
+            || error as? TransferError == .account
+          if !denied, !OfflineCatalog.allowsFallback(error) {
+            phase = .locked
+            message = "Couldn’t verify your Jellyfin account. Try again."
+            return
+          }
+        }
         try Task.checkCancellation()
-        if identity == nil || identity == account {
+        if !denied, identity == nil || identity == account {
           feed = identity == nil ? .offline : .waiting
           await rankingSync.restore(saved)
           try Task.checkCancellation()
           phase = .paired(saved)
           message = nil
+          await restoreListening()?.value
           return
         }
       }
+      await removeListeningSnapshot()
       try await vault.erase(account: key)
       await rankingSync.forget()
       try Task.checkCancellation()
@@ -211,6 +238,7 @@ import Observation
   func disconnect(revoked: Bool = false) async {
     guard let pairing, !busy || revoked else { return }
     reset(.removing(pairing))
+    await removeListeningSnapshot()
     do {
       try await vault.erase(account: key)
     } catch {
@@ -248,14 +276,62 @@ import Observation
     guard let pairing, player.desktop === self, !rankingSync.saving else { return }
     let previous = listeningTask
     sentListeningRevision = nil
-    await rankingSync.save(enabled, pairing: pairing)
+    await rankingSync.save(enabled, pairing: pairing, access: listeningStorage)
     await previous?.value
     guard self.pairing == pairing, player.desktop === self, !rankingSync.storageError,
       rankingSync.enabled == enabled else { return }
     await syncListening(player, interval: .zero)?.value
   }
 
+  func admitListeningLibraries(_ libraries: Set<String>) {
+    guard libraries != listeningLibraries else { return }
+    let first = listeningLibraries == nil
+    listeningLibraries = libraries
+    if first && !libraries.isEmpty {
+      restoreListening()
+    } else {
+      resetListening()
+      restoringListening = Task { await removeListeningSnapshot() }
+    }
+  }
+
+  private var listeningScope: String? {
+    guard let pairing, let access = listeningStorage, let libraries = listeningLibraries else { return nil }
+    return DesktopListeningSnapshot.scope(pairing: pairing, access: access, libraries: libraries)
+  }
+
+  @discardableResult private func restoreListening() -> Task<Void, Never>? {
+    guard let scope = listeningScope, let access = listeningStorage, lastListenedSync == nil else { return nil }
+    restoringListening?.cancel()
+    let task = Task {
+      let sharing = rankingSync.storageError || rankingSync.saving ? nil : rankingSync.enabled
+      let saved = try? await access.storage.desktopListening(access, scope: scope, sharing: sharing, now: .now)
+      guard let saved, !Task.isCancelled, listeningScope == scope, lastListenedSync == nil else { return }
+      listening = .cached(saved.peers)
+      lastListenedSync = saved.synced
+      if let rankings = saved.rankings { rankingSync.useCached(rankings) }
+    }
+    restoringListening = task
+    return task
+  }
+
+  private func saveListening() async {
+    guard !rankingSync.storageError, !rankingSync.saving, let scope = listeningScope, let access = listeningStorage,
+      let peers = listening.peers, let synced = lastListenedSync else { return }
+    let snapshot = DesktopListeningSnapshot(scope: scope, synced: synced,
+      peers: peers, rankings: rankingSync.enabled ? rankingSync.state.results : nil)
+    try? await access.storage.saveDesktopListening(snapshot, access: access)
+  }
+
+  private func removeListeningSnapshot() async {
+    guard let access = listeningStorage else { return }
+    try? await access.storage.saveDesktopListening(nil, access: access)
+  }
+
   private func resetListening() {
+    restoringListening?.cancel()
+    restoringListening = nil
+    lastListenedSync = nil
     rankingSync.resetExchange()
     listeningTask?.cancel()
     listeningTask = nil
@@ -274,13 +350,17 @@ import Observation
   @discardableResult
   func syncListening(_ player: PlayerStore, interval: Duration = .seconds(10)) -> Task<Void, Never>? {
     guard let pairing, pairing.account != nil, player.desktop === self, !Task.isCancelled,
-      feed != .offline, !rankingSync.saving else { return nil }
+      feed != .offline, listeningLibraries?.isEmpty != true, !rankingSync.saving else { return nil }
     if let listeningTask { return listeningTask }
     let now = listeningClock()
     if let lastSync, lastSync.duration(to: now) < interval { return nil }
     lastSync = now
     let task = Task {
       defer { if !Task.isCancelled { listeningTask = nil } }
+      if listeningLibraries == nil { try? await player.browser?.prepareSavedQueueLibraries() }
+      await restoringListening?.value
+      guard !Task.isCancelled, player.desktop === self, self.pairing == pairing,
+        listeningScope != nil, feed != .offline else { return }
       do {
         let revision = player.listeningTimeRevision
         let phone = try await player.listeningTime()
@@ -293,11 +373,18 @@ import Observation
         if listening != .available(peers) { listening = .available(peers) }
         await rankingSync.exchange(
           exchange, phone: phone, player: player, pairing: pairing, client: client, clock: listeningClock)
+        guard !Task.isCancelled, player.desktop === self, self.pairing == pairing else { return }
+        await saveListening()
       } catch {
         guard !Task.isCancelled, player.desktop === self, self.pairing == pairing else { return }
+        if error as? TransferError == .revoked || error as? TransferError == .permission
+          || error as? TransferError == .account || error as? ClientError == .unauthorized
+          || error as? ClientError == .forbidden {
+          return await failed(error)
+        }
         sentListeningRevision = nil
-        rankingSync.resetExchange()
-        listening = .unavailable
+        rankingSync.pause()
+        listening = listening.peers.map(Listening.cached) ?? .unavailable
       }
     }
     listeningTask = task
@@ -314,7 +401,8 @@ import Observation
     guard let catalog = player.transferCatalog, !Task.isCancelled else { return }
     do {
       if feed == .offline {
-        guard let identity = try? await catalog.transferIdentity(), !Task.isCancelled else { return }
+        let identity = try await catalog.transferIdentity()
+        try Task.checkCancellation()
         guard identity == pairing.account else { return await disconnect(revoked: true) }
       }
       let snapshot = try await client.snapshot(pairing)
@@ -351,12 +439,18 @@ import Observation
     }
     if case .limited = activity { activity = .idle }
     feed = .offline
-    resetListening()
     message = (error as? TransferError)?.localizedDescription
-    if error as? TransferError == .account || error as? TransferError == .permission {
+    if error as? TransferError == .account || error as? TransferError == .permission
+      || error as? ClientError == .forbidden {
+      resetListening()
       remote.clear()
       acknowledgments.removeAll()
+      await removeListeningSnapshot()
     } else {
+      lastSync = nil
+      sentListeningRevision = nil
+      rankingSync.pause()
+      if case .available(let peers) = listening { listening = .cached(peers) }
       remote.freeze()
     }
   }

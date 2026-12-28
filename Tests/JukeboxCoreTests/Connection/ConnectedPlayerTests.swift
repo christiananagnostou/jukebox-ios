@@ -135,6 +135,35 @@ import XCTest
     XCTAssertEqual(queue, phone.queue.entries)
   }
 
+  func testQueueUndoRequiresIdlePhoneOutputThroughoutTheEdit() async throws {
+    let (phone, driver, desktop, _) = try await setup([(200, snapshot())])
+    let tracks = CatalogFixtures.tracks(CatalogFixtures.album(0))
+    phone.playItems(tracks, library: "fixture-music")
+    try await wait { phone.playing }
+    phone.pause()
+    let original = phone.queue.entries
+    phone.enqueue(tracks[1], next: true)
+    let addition = try XCTUnwrap(phone.lastAddition)
+    let queued = phone.queue.entries
+    desktop.activity = .preparing(.toDesktop)
+    phone.undoAddition(addition)
+    XCTAssertEqual(phone.queue.entries, queued)
+    desktop.activity = .idle
+    await desktop.refresh(player: phone)
+    XCTAssertTrue(phone.macSelected)
+    phone.undoAddition(addition)
+    XCTAssertEqual(phone.queue.entries, queued)
+    desktop.remote.clear()
+    driver.beforeObserve = { desktop.activity = .committing(.toDesktop) }
+    phone.undoAddition(addition)
+    XCTAssertEqual(phone.queue.entries, queued)
+    driver.beforeObserve = nil
+    desktop.activity = .idle
+    phone.undoAddition(addition)
+    XCTAssertEqual(phone.queue.entries, original)
+    await phone.logout()
+  }
+
   func testPresenceRefusesWrongAccountWithoutSharingTitlesOrPausing() async throws {
     let foreign = try contract()
     let (phone, _, desktop, http) = try await setup([(200, XCTUnwrap(foreign["playback"] as? [String: Any]))])
@@ -217,47 +246,6 @@ import XCTest
     let paths = await http.paths
     XCTAssertEqual(paths.filter { $0.hasSuffix("/command") }.count, 1)
     XCTAssertEqual(paths.filter { $0.hasSuffix("/presence") }.count, 1)
-  }
-
-  func testHideWaitsForOneConfirmedPauseAndNeverTogglesPausedOutput() async throws {
-    let (phone, _, desktop, http) = try await setup([
-      (200, snapshot()), (200, ["output": "desktop"]), (200, snapshot(playing: false))
-    ])
-    await desktop.refresh(player: phone)
-    let occurrence = try XCTUnwrap(phone.outputEntry?.id)
-    await http.holdNext("command")
-    var results: [UUID?] = []
-    phone.pauseOutputForHiding { results.append($0) }
-    try await wait { await http.waiting }
-    XCTAssertTrue(results.isEmpty)
-    phone.pauseOutputForHiding { results.append($0) }
-    XCTAssertEqual(results, [nil], "A second gesture cannot take over a pending pause")
-    await http.release()
-    try await wait { !desktop.busy }
-    XCTAssertEqual(results, [nil, occurrence])
-    XCTAssertFalse(phone.outputRequested)
-    phone.pauseOutputForHiding { results.append($0) }
-    XCTAssertEqual(results, [nil, occurrence, occurrence])
-    let commands = await http.requests.filter { $0.url?.lastPathComponent == "command" }
-    XCTAssertEqual(try commands.map { try fields($0.httpBody)["action"] as? String }, ["pause"])
-  }
-
-  func testHideRefusesFailedUnpausedOrReplacedMacPlayback() async throws {
-    var replaced = try snapshot(playing: false)
-    var current = try XCTUnwrap(replaced["current"] as? [String: Any])
-    current["entryId"] = "another-occurrence"
-    replaced["current"] = current
-    let replies: [(Int, [String: Any])] = [(503, [:]), (200, try snapshot()), (200, replaced)]
-    for reply in replies {
-      let (phone, _, desktop, _) = try await setup([
-        (200, snapshot()), (200, ["output": "desktop"]), reply
-      ])
-      await desktop.refresh(player: phone)
-      var results: [UUID?] = []
-      phone.pauseOutputForHiding { results.append($0) }
-      try await wait { !desktop.busy }
-      XCTAssertEqual(results, [nil])
-    }
   }
 
   func testMacSeekBackNearStartSendsZeroForTheCurrentOccurrenceOnly() async throws {

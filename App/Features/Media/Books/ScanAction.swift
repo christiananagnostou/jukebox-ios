@@ -64,7 +64,7 @@ struct ScanAction: View {
         ProgressView().frame(width: AppSize.target, height: AppSize.target)
           .accessibilityLabel("Cancel recognition")
       } else {
-        MusicUtilityLabel(title: leaf.isRecognized ? "Show printed page" : "Recognize text",
+        PageActionLabel(title: leaf.isRecognized ? "Show printed page" : "Recognize text",
           symbol: leaf.isRecognized ? "doc.richtext" : "text.viewfinder")
       }
     }

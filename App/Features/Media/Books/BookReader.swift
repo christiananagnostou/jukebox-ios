@@ -16,6 +16,16 @@ import SwiftUI
     }.tint(AppColor.tint)
   }
 
+  #Preview("Books — white paper behind the title and page count") {
+    bookReaderPreview(singleLibrary: true, page: 0, mode: .original, colors: .original)
+      .preferredColorScheme(.dark)
+  }
+
+  #Preview("Books — light Reader controls over black paper") {
+    bookReaderPreview(singleLibrary: true, page: 1, mode: .reader, colors: .black)
+      .preferredColorScheme(.light)
+  }
+
   #Preview("Books — Original with floating controls, dark system") {
     bookReaderPreview(singleLibrary: true, page: 0, mode: .original).preferredColorScheme(.dark)
   }
@@ -52,7 +62,7 @@ import SwiftUI
 
   #Preview("Books — opening a long PDF") {
     NavigationStack {
-      BookOpening().navigationTitle("On distant shores").navigationBarTitleDisplayMode(.inline)
+      BookOpening().navigationTitle("On distant shores").pageHeader()
     }.preferredColorScheme(.dark)
   }
 
@@ -137,12 +147,9 @@ struct BookReader: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.dynamicTypeSize) private var typeSize
 
-  private var controlsScheme: ColorScheme {
-    if case .ready(_, .epub) = state, style.value.palette(scheme).dark { return .dark }
-    if case .ready(_, .pdf) = state, style.value.mode == .original, style.value.palette(scheme).dark {
-      return .dark
-    }
-    return scheme
+  private var paperScheme: ColorScheme {
+    guard case .ready(_, let book) = state, !isComic(book) else { return scheme }
+    return style.value.scheme(following: scheme)
   }
 
   var body: some View {
@@ -156,24 +163,24 @@ struct BookReader: View {
           Text(message)
         } actions: {
           Button("Try again") { attempt += 1 }
-        }
+        }.themeCanvas()
       case .handoff(let copy):
         ContentUnavailableView {
           Label(item.title, systemImage: "book")
         } description: {
           Text("Open this \(copy.url.pathExtension.uppercased()) in Books or another compatible reader.")
         } actions: {
-          ShareLink(item: copy.url) { Label("Open in…", systemImage: "square.and.arrow.up") }
+          ShareLink(item: copy.url) { Label("Open in…", systemImage: AppSymbol.share) }
             .buttonStyle(.glassProminent).foregroundStyle(AppColor.onTint)
-        }
+        }.themeCanvas()
       case .ready(let copy, let book):
         reader(book, copy: copy)
       }
     }
-    .background(AppColor.canvas)
-    .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
-    .toolbarColorScheme(controlsScheme, for: .navigationBar)
+    .navigationTitle(item.title).pageHeader(.immersive)
+    .toolbarColorScheme(paperScheme, for: .navigationBar)
     .toolbarVisibility(.hidden, for: .tabBar)
+    .preference(key: ReadingInShell.self, value: true)
     .task(id: attempt) { await open() }
     .task(id: item.id) { await space.loadFinished() }
   }
@@ -185,10 +192,12 @@ struct BookReader: View {
     let leaf = adjustable ? window.displayed(at: page) : nil
     let printed = leaf?.isFixed == true
     let colors = style.value.palette(scheme)
-    let mode = epub?.scheme(scheme) ?? (adjustable ? style.value.scheme(following: scheme) : controlsScheme)
+    let printedScheme: ColorScheme = !isComic(book) && colors.dark ? .dark : scheme
+    let mode = epub?.scheme(scheme) ?? (adjustable ? style.value.scheme(following: scheme) : printedScheme)
     let paper: Color = if let epub { epub.paper } else if adjustable {
       style.value.paper
-    } else if case .pdf = book { colors.background } else { AppColor.canvas }
+    } else if case .pdf = book { colors.background } else { AppColor.document }
+    let backing = scheme == paperScheme ? Color.clear : AppColor.canvas.opacity(0.7)
     let hidden = quiet && !voiceOver
     let choose: (Int) -> Void = { target in
       if isComic(book) { page = target } else { jump(to: target) }
@@ -210,7 +219,7 @@ struct BookReader: View {
       ReaderFooter(count: guide.pageCount, page: $page, preview: $preview, leaf: leaf, chapters: guide.chapters,
         marks: guide.marks, pages: { panel = .pages }, scrub: choose,
         appearance: isComic(book) ? nil : { panel = .appearance },
-        appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label) {
+        appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label, backing: backing) {
           if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
             copy.original?.allowsCopying == true {
             ScanAction(leaf: leaf, pdf: pdf).id(leaf.id)
@@ -221,11 +230,18 @@ struct BookReader: View {
         }
     }
     .background { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
-    .environment(\.colorScheme, controlsScheme)
     .toolbar {
+      ToolbarItem(placement: .principal) {
+        Text(item.title).font(AppType.primary.weight(.semibold))
+          .modifier(ReaderCaption(backing: backing))
+          .environment(\.colorScheme, scheme)
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("book-reader-title")
+      }.sharedBackgroundVisibility(.hidden)
       ToolbarItemGroup(placement: .topBarTrailing) {
-        Button("Book information", systemImage: "info.circle") { panel = .information }
-          .accessibilityIdentifier("book-info")
+        Button { panel = .information } label: {
+          PageActionLabel(title: "Book information", symbol: AppSymbol.information)
+        }.accessibilityIdentifier("book-info")
         BookBookmarkRibbon(guide: guide, current: preview ?? page,
           available: bookmarksAvailable && preview == nil, saving: savingMark, toggle: bookmark) { target in
             guard preview == nil, bookmarksAvailable, !savingMark, guide.marks.contains(target) else { return }
@@ -248,11 +264,11 @@ struct BookReader: View {
       case .appearance:
         NavigationStack {
           ReaderOptions(style: style, format: isPDF(book) ? .pdf : .epub)
-            .navigationTitle("Reading settings").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Reading settings").pageHeader()
             .toolbar {
-              ToolbarItem(placement: .confirmationAction) {
+              PageIconItem(placement: .confirmationAction) {
                 MusicSheetClose(title: "Done", symbol: "checkmark", identifier: "reader-style-done")
-              }.sharedBackgroundVisibility(.hidden)
+              }
             }
         }
         .modifier(LibrarySheetPresentation(fraction: Self.settingsFraction))
@@ -523,7 +539,7 @@ private struct BookOpening: View {
 
   var body: some View {
     ZStack {
-      AppColor.canvas.ignoresSafeArea()
+      ThemeBackdrop().ignoresSafeArea()
       if waiting {
         ProgressView("Opening book…")
           .font(AppType.notice)
@@ -587,7 +603,7 @@ struct BookInformation: View {
       if let space { FinishBookButton(item: item, space: space) }
       if let file {
         ShareLink(item: file, preview: SharePreview(item.title, image: Image(systemName: "book"))) {
-          Label("Share book", systemImage: "square.and.arrow.up")
+          Label("Share book", systemImage: AppSymbol.share)
         }
       }
     }

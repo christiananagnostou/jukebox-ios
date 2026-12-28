@@ -24,11 +24,14 @@ extension JukeboxUITests {
     tap("Download album")
     tap("song-actions-fixture-track-0")
     tap("Download for offline")
-    let library = app.tabBars.buttons["Library"]
+    let library = app.browseTabButtons["Library"]
     XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 5))
     library.tap()
     XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 5))
-    tap("music-category-Playlists")
+    let playlists = app.buttons["music-category-Playlists"].firstMatch
+    XCTAssertTrue(playlists.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    tapVisible(playlists, in: app)
+    XCTAssertTrue(playlists.wait(for: \.isSelected, toEqual: true, timeout: 5))
     let playlist = app.descendants(matching: .any)["playlist-fixture-playlist-morning"].firstMatch
     XCTAssertTrue(playlist.waitForExistence(timeout: 6))
     playlist.tap()
@@ -94,7 +97,7 @@ extension JukeboxUITests {
 
   @MainActor func testBrowsePlaylistsAndPlayARepeatedSongOrAnotherList() throws {
     let app = launchPlaybackFixture()
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let morning = app.descendants(matching: .any)["playlist-fixture-playlist-morning"].firstMatch
     XCTAssertTrue(morning.waitForExistence(timeout: 5))
@@ -149,7 +152,7 @@ extension JukeboxUITests {
 
   @MainActor private func verifyLongPlaylist(dark: Bool) throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: dark)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let card = app.buttons["playlist-fixture-playlist-long"]
     XCTAssertTrue(card.waitForExistence(timeout: 7))
@@ -215,7 +218,7 @@ extension JukeboxUITests {
     app.launchArguments = heldLibraryArguments
     app.launch()
     defer { app.terminate() }
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let playlist = app.buttons["playlist-fixture-playlist-morning"]
     XCTAssertTrue(playlist.waitForExistence(timeout: 12))
@@ -246,7 +249,7 @@ extension JukeboxUITests {
   @MainActor func testReadOnlyPlaylistOpensEditableCopyWithOriginalOrderAndRepeats() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--read-only-mix")
-    let library = app.tabBars.buttons["Library"]
+    let library = app.browseTabButtons["Library"]
     XCTAssertTrue(library.waitForExistence(timeout: 8))
     library.tap()
     app.buttons["music-category-Playlists"].tap()
@@ -318,7 +321,7 @@ extension JukeboxUITests {
   @MainActor func testPlaylistCreateAddRenameAndDelete() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--retry-song-page")
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     app.buttons["playlist-create"].tap()
     let name = app.textFields["playlist-name"]
@@ -391,7 +394,7 @@ extension JukeboxUITests {
 
   @MainActor func testPlaylistCoverSharingAndRepeatedEntryEdit() throws {
     let app = launchPlaybackFixture()
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Playlists"].tap()
     let card = app.buttons["playlist-fixture-playlist-morning"]
     XCTAssertTrue(card.waitForExistence(timeout: 5))
@@ -588,7 +591,7 @@ extension JukeboxUITests {
     XCTAssertTrue(background.evaluate(with: nil), "App left the background during delivery. State: \(app.state)")
     app.activate()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-    let library = app.tabBars.buttons["Library"]
+    let library = app.browseTabButtons["Library"]
     XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 8))
     library.tap()
     XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 8))

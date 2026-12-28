@@ -23,7 +23,7 @@ extension ListeningWindow {
   func tick(_ index: Int) -> String {
     let date = buckets[index]
     switch period {
-    case .week: return date.formatted(.dateTime.weekday(.abbreviated))
+    case .week: return date.formatted(.dateTime.weekday(.narrow))
     case .month: return date.formatted(.dateTime.day())
     case .year: return date.formatted(.dateTime.month(.narrow))
     }
@@ -39,14 +39,14 @@ extension ListeningWindow {
 
 extension LinkedDesktop {
   var listeningPeers: [ListeningDevice] {
-    guard pairing != nil, case .available(let devices) = listening else { return [] }
-    return devices
+    pairing == nil ? [] : listening.peers ?? []
   }
 }
 
 struct ListeningDashboard: View {
   let store: PlayerStore
   let highlight: ListeningHighlight?
+  let rankingsAvailable: Bool
   @Binding var window: ListeningWindow
   @Binding var selected: String?
   @Environment(\.scenePhase) private var phase
@@ -57,6 +57,8 @@ struct ListeningDashboard: View {
   private struct Refresh: Equatable {
     let phase: ScenePhase
     let retry: Int
+    let scope: UUID?
+    let lease: UUID?
   }
   @State private var retry = 0
 
@@ -65,7 +67,7 @@ struct ListeningDashboard: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.group) {
+    VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 0) {
         Menu {
           Picker("Listening period", selection: period) {
@@ -80,9 +82,9 @@ struct ListeningDashboard: View {
           }
         } label: {
           HStack(spacing: AppSpacing.compact) {
-            Text(window.period == .week && !window.canGoForward ? "This week" : window.title).font(AppType.identity)
+            Text(window.period == .week && !window.canGoForward ? "This week" : window.title).font(AppType.section)
             Image(systemName: "chevron.down").font(AppType.secondary.weight(.semibold))
-              .foregroundStyle(.secondary)
+              .foregroundStyle(AppColor.supporting)
           }.frame(minHeight: AppSize.target).contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -93,7 +95,7 @@ struct ListeningDashboard: View {
         move(1, enabled: window.canGoForward)
       }
       switch local {
-      case .loading: Skeleton(radius: AppRadius.feature).frame(height: AppSize.musicShelfItem * 2)
+      case .loading: Skeleton(radius: AppRadius.feature).frame(height: AppSize.musicShelfItem + AppSize.target * 2)
       case .failed:
         RetryNotice(message: "Listening time couldn’t load.") { retry += 1 }
       case .loaded(let phone):
@@ -101,60 +103,82 @@ struct ListeningDashboard: View {
         let peers = desktop?.listeningPeers ?? []
         let devices = ListeningSeries.devices(phone: phone, peers: peers, window: window)
         let overview = ListeningOverview(devices, selecting: selected, window: window)
-        ListeningChart(store: store, window: window, devices: devices, overview: overview, selected: $selected)
+        ListeningChart(store: store, window: window, devices: devices, overview: overview,
+          selected: $selected, highlight: highlight, changePeriod: changePeriod)
           .onChange(of: devices.map(\.id), initial: true) { _, ids in
             if let selected, !ids.contains(selected) { self.selected = nil }
           }
-        if overview.total > 0 {
-          ListeningRecap(window: window, overview: overview,
-            peerOnly: selected != nil && selected != phone.id
-              && desktop?.rankingSync.state.results?.devices.contains(where: { $0.deviceId == selected }) != true,
-            highlight: highlight)
-        }
-        if desktop?.pairing != nil && peers.isEmpty {
-          Text(desktop?.feed == .offline || desktop?.listening == .unavailable
-            ? "Showing this iPhone only. Open Jukebox on your paired computer to sync."
-            : "Showing this iPhone while devices sync.")
-            .font(AppType.notice).foregroundStyle(.secondary)
+        if overview.total > 0, !rankingsAvailable {
+          ListeningTopDays(overview: overview).padding(.top, AppSpacing.group)
         }
         if window.firstAvailable > window.interval.start {
           Text("Showing the last 365 days of available history.")
-            .font(AppType.notice).foregroundStyle(.secondary)
+            .font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
       }
     }
     .pagePadding()
-    .task(id: Refresh(phase: phase, retry: retry)) {
+    .selectionHaptic(trigger: window.interval)
+    .task(id: Refresh(phase: phase, retry: retry, scope: store.browser?.scope, lease: store.mediaStorage?.lease)) {
       guard phase == .active else { return }
+      var revision: UInt64?
+      var day: String?
       repeat {
         window.refreshDay()
         store.desktop?.syncListening(store)
-        await load()
+        let current = store.listeningTimeRevision
+        let today = window.availableDays.upperBound
+        if revision != current || day != today {
+          let loaded = await load()
+          revision = loaded && store.listeningTimeIsCurrent(current) ? current : nil
+          day = today
+        }
         do { try await Task.sleep(for: .seconds(15)) } catch { return }
       } while !Task.isCancelled
     }
   }
 
-  private func load() async {
+  private func load() async -> Bool {
     do {
       let phone = try await store.listeningTime()
       try Task.checkCancellation()
-      if case .loaded(let previous) = local, phone == previous { return }
+      if case .loaded(let previous) = local, phone == previous { return true }
       local = .loaded(phone)
+      return true
     } catch {
       if !Task.isCancelled { local = .failed }
+      return false
     }
   }
 
+  private func changePeriod(_ step: Int) {
+    guard step < 0 ? window.canGoBack : window.canGoForward else { return }
+    window = window.moving(step)
+  }
+
   private func move(_ step: Int, enabled: Bool) -> some View {
-    Button {
-      window = window.moving(step)
-    } label: {
+    ListeningStep(step: step, unit: window.period.title.lowercased()) { changePeriod(step) }
+      .disabled(!enabled)
+  }
+}
+
+struct ListeningStep: View {
+  let step: Int
+  let unit: String
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
       Image(systemName: step < 0 ? "chevron.backward" : "chevron.forward")
         .font(AppType.control)
         .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
     }
-    .accessibilityLabel((step < 0 ? "Previous " : "Next ") + window.period.title.lowercased())
-    .disabled(!enabled)
+    .accessibilityLabel((step < 0 ? "Previous " : "Next ") + unit)
   }
 }
+
+#if DEBUG
+  #Preview("Listening — week at a glance, paired devices and artists") {
+    DiscoveryPreview(showTime: true).preferredColorScheme(.dark)
+  }
+#endif

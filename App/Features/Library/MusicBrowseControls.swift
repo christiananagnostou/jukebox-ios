@@ -1,5 +1,29 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Music Library — active decade and sort order, large RTL") {
+    @Previewable @State var browser = MusicBrowser(
+      service: FixtureCatalog.preview(singleLibrary: true),
+      preferences: CatalogBrowsePreferences(
+        years: CatalogYearRange(lower: 1990, upper: 1999)!, sorts: [.albums: .recentlyAdded]))
+    @Previewable @State var showing = false
+    Button("Sort & filter") { showing = true }
+      .task {
+        await browser.start()
+        showing = true
+      }
+      .sheet(isPresented: $showing) {
+        MusicBrowseSheetView(
+          browser: browser,
+          input: MusicBrowseSheet(owner: browser.scope, category: browser.category, screen: .sort),
+          timeline: false)
+          .environment(\.dynamicTypeSize, .accessibility2)
+          .environment(\.layoutDirection, .rightToLeft)
+      }
+      .preferredColorScheme(.light)
+  }
+#endif
+
 struct MusicBrowseSheet: Identifiable {
   enum Screen { case sort, years }
   let owner: UUID
@@ -67,43 +91,35 @@ struct MusicBrowseSheetView: View {
       switch input.screen {
       case .sort: sort
       case .years:
-        NavigationStack { releaseYears }.modifier(LibrarySheetPresentation())
+        PageDrawer { releaseYears.navigationTitle("Release year").pageHeader() }
       }
     }
     .onChange(of: current) { _, valid in if !valid { dismiss() } }
   }
 
-  private var resetAction: (() -> Void)? {
-    guard browser.options != CatalogBrowseOptions() else { return nil }
-    return { if current { browser.resetBrowseOptions() } }
-  }
-
   private var sort: some View {
     LibrarySortSheet(
       title: input.category == .artists ? "Sort artists" : "Sort & filter",
-      identifier: "music-browse-sheet", closeID: "close-browse-sheet", reset: resetAction
+      identifier: "music-browse-sheet", closeID: "close-browse-sheet",
+      canReset: { current && browser.options != CatalogBrowseOptions() },
+      reset: { if current { browser.resetBrowseOptions() } }
     ) {
       if input.category != .artists {
-        Section {
-          NavigationLink {
-            releaseYears
-          } label: {
-            LabeledContent {
-              Text(browser.options.years.label).monospacedDigit()
-            } label: {
-              Label("Release year", systemImage: "calendar")
-            }.frame(minHeight: 36)
-          }.accessibilityIdentifier("browse-release-years")
+        Section(header: Text("Filter by").foregroundStyle(AppColor.supporting)) {
+          LibraryFilterLink(title: "Release year", symbol: "calendar",
+            value: browser.options.years.label, identifier: "browse-release-years") { releaseYears }
         }
       }
-      Section("Sort by") {
+      Section {
         ForEach(CatalogSort.choices(for: input.category)) { choice in sortRow(choice) }
+      } header: {
+        if input.category != .artists { Text("Sort by").foregroundStyle(AppColor.supporting) }
       }
     }
   }
 
   private func sortRow(_ choice: CatalogSort) -> some View {
-    LibrarySortChoice(
+    LibraryChoice(
       title: choice.title(for: input.category), symbol: choice.symbol,
       selected: browser.options.sort == choice, identifier: "browse-sort-" + choice.rawValue
     ) {
@@ -131,12 +147,9 @@ struct MusicBrowseSheetView: View {
       }
     }
     .accessibilityIdentifier("music-year-sheet")
-    .navigationTitle("Release year").navigationBarTitleDisplayMode(.inline)
+    .themeCanvas()
     .toolbar {
-      ToolbarItem(placement: .confirmationAction) {
-        Button("Done", systemImage: "checkmark") { dismiss() }
-          .labelStyle(.iconOnly).accessibilityIdentifier("close-browse-sheet")
-      }
+      LibraryDoneItem(identifier: "close-browse-sheet", sheetDismiss: dismiss)
     }
     .task(id: input.owner) { if current { browser.loadYears(scope: input.owner) } }
   }
@@ -150,7 +163,7 @@ struct MusicBrowseSheetView: View {
       let noun = input.category == .albums
         ? (count == 1 ? "album" : "albums") : (count == 1 ? "song" : "songs")
       let prefix = browser.options.favoritesOnly ? "Favorites · " : ""
-      Text("\(prefix)\(count) \(noun)").font(AppType.notice).foregroundStyle(.secondary)
+      Text("\(prefix)\(count) \(noun)").font(AppType.notice).foregroundStyle(AppColor.supporting)
         .changingCount(count).frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("music-year-count")
     }
@@ -174,7 +187,7 @@ struct MusicBrowseSheetView: View {
           }
         }.accessibilityHidden(true)
       } else {
-        Text("No dated releases").foregroundStyle(.secondary)
+        Text("No dated releases").foregroundStyle(AppColor.supporting)
       }
     }
   }

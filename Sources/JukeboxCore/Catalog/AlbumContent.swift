@@ -35,6 +35,12 @@ import Observation
   private var acceptedRelatedAlbums: [MusicItem] = []
   private var acceptedRelatedArtist: MusicCredit?
   private var relatedRequest = UUID()
+  private var similarRequest = UUID()
+  private var acceptedSimilarArtists: [MusicItem]?
+  var similarArtists: [MusicItem] { isCurrent() ? (acceptedSimilarArtists ?? []) : [] }
+  var creditedArtist: MusicCredit? {
+    isCurrent() ? item.artistCredits?.first(where: { musicIdentifier($0.id) }) : nil
+  }
   var relatedAlbums: [MusicItem] { isCurrent() ? acceptedRelatedAlbums : [] }
   var relatedArtist: MusicCredit? { isCurrent() ? acceptedRelatedArtist : nil }
   func loadLyrics() async {
@@ -64,7 +70,7 @@ import Observation
   }
   func loadRelatedAlbums() async {
     guard !Task.isCancelled, isCurrent(), acceptedRelatedArtist == nil,
-      let artist = album.artistCredits?.first(where: { musicIdentifier($0.id) })
+      let artist = creditedArtist
     else { return }
     let token = UUID()
     relatedRequest = token
@@ -82,6 +88,23 @@ import Observation
       acceptedRelatedArtist = artist
     } catch {
       guard isCurrent(), relatedRequest == token, !Task.isCancelled else { return }
+      if error as? ClientError == .unauthorized { rejected(.unauthorized) }
+    }
+  }
+  func loadSimilarArtists() async {
+    guard !Task.isCancelled, !loading, error == nil, acceptedSimilarArtists == nil,
+      let artist = creditedArtist, let source = service as? any SimilarArtistServing else { return }
+    let token = UUID()
+    similarRequest = token
+    let current: @MainActor @Sendable () -> Bool = { [weak self] in
+      self?.similarRequest == token && self?.creditedArtist?.id == artist.id
+    }
+    do {
+      let matches = try await source.similarArtists(library: library, artist: artist.item, isCurrent: current)
+      guard !Task.isCancelled, current() else { return }
+      acceptedSimilarArtists = Array(SimilarArtists.candidates(matches, excluding: artist.id).prefix(SimilarArtists.limit))
+    } catch {
+      guard !Task.isCancelled, current() else { return }
       if error as? ClientError == .unauthorized { rejected(.unauthorized) }
     }
   }
@@ -166,6 +189,8 @@ import Observation
     relatedRequest = UUID()
     acceptedRelatedAlbums = []
     acceptedRelatedArtist = nil
+    similarRequest = UUID()
+    acceptedSimilarArtists = nil
     portraitRequest = UUID()
     portraitLoading = false
     acceptedArtistPortrait = nil

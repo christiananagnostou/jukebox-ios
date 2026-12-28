@@ -29,7 +29,8 @@ class CaptureTests(unittest.TestCase):
     def test_fresh_capture_exports_only_the_verified_bundle_returned_through_the_shared_slot(self):
         result = Path("Checks-fresh.xcresult")
         case = {"nodeType": "Test Case", "name": self.case, "result": "Passed"}
-        with patch("tools.ui_test.native_slot") as slot, patch("tools.ui_test.destination", return_value="phone"), \
+        with patch("tools.ui_test.check_simulator"), patch("tools.ui_test.native_slot") as slot, \
+                patch("tools.ui_test.destination", return_value="phone"), \
                 patch("tools.ui_test.xcode", return_value=result) as launch, patch("subprocess.run"), \
                 patch("tools.ui_test.output", side_effect=[{"devices": {}}, [], {"devices": {}}, [case]]), \
                 patch("tools.ui_capture.export") as extract, patch("builtins.print"):

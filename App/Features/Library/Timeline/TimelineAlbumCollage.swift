@@ -13,12 +13,20 @@ final class TimelineAlbumCollage: HorizontalTimelineCollection, UICollectionView
   private let tiles = AlbumPageLayout()
   private var anchor: String
   private var pagingTo: Int?
+  var theme: ThemeChoice {
+    didSet {
+      guard oldValue != theme else { return }
+      for case let cell as TimelineCell in visibleCells {
+        if let index = indexPath(for: cell)?.item { configure(cell, at: index) }
+      }
+    }
+  }
   enum AlbumAction { case focus, open }
   var onAlbumAction: ((MusicItem, AlbumAction) -> Void)?
 
   init(
     timeline: MusicReleaseTimeline, selection: MusicTimelineCollage, store: PlayerStore,
-    origin: PlaybackOrigin?
+    origin: PlaybackOrigin?, theme: ThemeChoice
   ) {
     self.timeline = timeline
     period = selection.period
@@ -26,6 +34,7 @@ final class TimelineAlbumCollage: HorizontalTimelineCollection, UICollectionView
     anchor = selection.albumID
     self.store = store
     self.origin = origin
+    self.theme = theme
     super.init(frame: .zero, collectionViewLayout: tiles)
     isPagingEnabled = true
     accessibilityIdentifier = "timeline-collage"
@@ -122,6 +131,7 @@ final class TimelineAlbumCollage: HorizontalTimelineCollection, UICollectionView
     cell.contentConfiguration = UIHostingConfiguration {
       TimelineAlbumTile(
         album: album, store: store, origin: origin, selected: selected, caption: caption)
+        .foregroundStyle(AppColor.foreground).environment(\.appTheme, theme)
     }.margins(.all, 0)
     cell.isAccessibilityElement = true
     cell.accessibilityLabel = album.title
@@ -221,7 +231,7 @@ private struct TimelineAlbumTile: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
             .frame(height: caption - 2, alignment: .top)
-            .padding(.top, 2)
+            .padding(.top, AppSpacing.hair)
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }.accessibilityHidden(true)

@@ -126,7 +126,7 @@ extension JukeboxUITests {
     let app = launchPlaybackFixture()
     loadPausedFixtureAlbum(app)
     let mini = app.buttons["mini-toggle"]
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Albums"].tap()
     chooseBrowseLayout(app, layout)
     let collection = app.collectionViews["music-collection"]
@@ -211,7 +211,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["search-filter-Songs"].isSelected)
     app.buttons["Clear search"].tap()
     dismissSearchKeyboard(app)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     let returned = collection.buttons[anchor]
     XCTAssertTrue(returned.waitForExistence(timeout: 3))
     XCTAssertTrue(returned.isHittable)
@@ -224,7 +224,7 @@ extension JukeboxUITests {
   @MainActor func testLibraryScrollsUnderBarsAndRestoresSongAfterGridList() throws {
     let app = launchPlaybackFixture()
     loadPausedFixtureAlbum(app)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     let songs = app.buttons["music-category-Songs"]
     songs.tap()
     chooseBrowseLayout(app, "List")
@@ -239,9 +239,21 @@ extension JukeboxUITests {
     let rows = collection.buttons.matching(songPlayButton)
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
     XCTAssertGreaterThanOrEqual(rows.firstMatch.frame.minY, songs.frame.maxY - 1)
+    let headerY = songs.frame.midY
+    let toolbarY = app.buttons["Accounts"].frame.midY
     let start = collection.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.72))
     let end = collection.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.40))
     start.press(forDuration: 0.12, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    XCTAssertTrue(songs.isSelected)
+    for (control, expectedY) in [
+      (songs, headerY), (app.buttons["music-favorites"], toolbarY),
+      (app.buttons["music-sort-filter"], toolbarY), (app.buttons["music-layout"], toolbarY),
+    ] {
+      XCTAssertTrue(control.isHittable)
+      XCTAssertEqual(control.frame.midY, expectedY, accuracy: 1)
+      XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+      XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+    }
     let visible = rows.allElementsBoundByIndex
     XCTAssertTrue(
       visible.contains { $0.frame.minY < songs.frame.maxY && $0.frame.maxY > collection.frame.minY }
@@ -275,14 +287,14 @@ extension JukeboxUITests {
 
   @MainActor func testInfiniteAlbumsBeyondRetentionAndSearchEmptyRecovery() throws {
     let app = launchPlaybackFixture()
-    XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 8))
-    app.tabBars.buttons["Library"].tap()
+    XCTAssertTrue(app.browseTabButtons["Library"].waitForExistence(timeout: 8))
+    app.browseTabButtons["Library"].tap()
     let collection = app.collectionViews["music-collection"]
     XCTAssertTrue(collection.buttons["Open The quiet hours"].waitForExistence(timeout: 5))
     let last = app.buttons["Open The river remembers · Volume 16"]
     for _ in 0..<36 {
       if last.exists && last.isHittable
-        && last.frame.maxY <= app.tabBars.buttons["Library"].frame.minY
+        && last.frame.maxY <= app.browseTabButtons["Library"].frame.minY
       {
         break
       }
@@ -292,8 +304,8 @@ extension JukeboxUITests {
       last.isHittable, "Infinite scroll must append beyond120 visited records")
     XCTAssertLessThan(
       collection.cells.count, 48, "Native cells stay bounded while visited metadata grows")
-    XCTAssertLessThanOrEqual(last.frame.maxY, app.tabBars.buttons["Library"].frame.minY)
-    XCTAssertGreaterThan(collection.frame.maxY, app.tabBars.buttons["Library"].frame.minY)
+    XCTAssertLessThanOrEqual(last.frame.maxY, app.browseTabButtons["Library"].frame.minY)
+    XCTAssertGreaterThan(collection.frame.maxY, app.browseTabButtons["Library"].frame.minY)
     capture("music-infinite-end", app: app, screen: true)
     for _ in 0..<36 {
       if app.buttons["Open The quiet hours"].exists
@@ -320,8 +332,8 @@ extension JukeboxUITests {
   @MainActor func testSongWindowEvictionAndDetailBackAnchor() throws {
     continueAfterFailure = false
     let app = launchFixture("--window-fixture")
-    XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 8))
-    app.tabBars.buttons["Library"].tap()
+    XCTAssertTrue(app.browseTabButtons["Library"].waitForExistence(timeout: 8))
+    app.browseTabButtons["Library"].tap()
     app.buttons["Songs"].tap()
     chooseBrowseLayout(app, "List")
     let heart = app.buttons["music-favorites"]
@@ -413,7 +425,7 @@ extension JukeboxUITests {
     registerIndexedCleanup(app, flag: flag)
     app.launch()
     XCTAssertTrue(app.buttons["Open Album 000000"].waitForExistence(timeout: 8))
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
     app.buttons["music-category-Songs"].tap()
     return app
   }

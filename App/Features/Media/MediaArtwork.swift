@@ -132,6 +132,7 @@ struct MediaCover: View {
   @State private var displayed: (slot: Slot, image: UIImage)?
   @Environment(\.photoViewer) private var viewer
   @Environment(\.photoFeed) private var feed
+  @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
     if item.kind == .photo, let feed, let viewer {
@@ -151,25 +152,27 @@ struct MediaCover: View {
             Image(uiImage: image).resizable().scaledToFill()
               .frame(width: proxy.size.width, height: proxy.size.height)
           }
+          .transition(.opacity)
         } else {
           Skeleton(radius: 0).overlay {
-            Image(systemName: item.kind.symbol).font(.title).foregroundStyle(.secondary)
+            Image(systemName: item.kind.symbol).font(.title).foregroundStyle(AppColor.supporting)
           }
         }
       }
       .clipShape(.rect(cornerRadius: radius))
-      .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(0.08)) }
+      .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(AppColor.subdued) }
       .accessibilityHidden(true)
       .onDisappear { displayed = nil }
       .task(id: slot) {
         if displayed?.slot != slot { onTone?(nil) }
         guard item.imageTag != nil || item.kind == .photo || item.needsPDFCover || item.needsComicCover
         else { return }
+        let reveal = !reduced && artwork.thumbnail(for: item) == nil
         if let result = try? await artwork.image(for: item), !Task.isCancelled {
-          displayed = (slot, result)
+          withAnimation(reveal ? AppMotion.reveal : nil) { displayed = (slot, result) }
           if let onTone, let source = result.cgImage {
             let tone = await ArtworkTone.extract(from: source)
-            if !Task.isCancelled { onTone(tone) }
+            if !Task.isCancelled { withAnimation(reveal ? AppMotion.reveal : nil) { onTone(tone) } }
           }
         }
       }

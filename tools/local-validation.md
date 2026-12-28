@@ -15,6 +15,14 @@ Develop in a separate checkout. Keep the worktree with the task until it lands. 
 
 Use `python3 -B -m tools.native_slot status` before planning an interactive session. If busy, continue non-native work. The Core and UI runners take the shared lock automatically. Queue a single focused command and let it wait. For a direct foreground build, use `python3 -B -m tools.native_slot xcodebuild` with your normal arguments and `-jobs 1`. Keep DerivedData in your worktree. Coordinate the lifetime of any simulator outside the command. Shut down only the simulator you created. Never point a test at someone else's device.
 
+### If PosterBoard quits unexpectedly
+
+A stack of macOS alerts can come from one simulator repeatedly restarting PosterBoard. Check the newest `~/Library/Logs/DiagnosticReports/PosterBoard-*.ips`. In the [crash report](https://developer.apple.com/documentation/xcode/interpreting-the-json-format-of-a-crash-report), look for `parentProc` equal to `launchd_sim` and match the UUID at the end of `coalitionName` to `xcrun simctl list devices`. Alert windows can outlive a test run. Use the report time and device ID to identify the affected run.
+
+- Stop your test and shut down only the matching simulator you created with `xcrun simctl shutdown "$SIMULATOR_UDID"`. If it belongs to someone else, notify the owner. Leave crash reporting enabled and keep the reports private.
+- Use a fresh disposable device under the shared lock. Retry just the interrupted checks. A simulator shutdown can cause an XCTest launch error. Record interrupted cases separately from app failures.
+- Local `tools.ui_test` checks for two or more distinct crashes in the last 24 hours before using a device. If you explicitly pass a shut-down simulator with `--simulator`, the runner also checks during the run and stops that device on the first new matching report. Automatically chosen or already running devices only get the initial check. Copies and delayed reports from older runs do not trigger a shutdown. Hosted jobs skip this local safeguard.
+
 ## Before publishing
 
 When the shared native slot is busy, the runner prints the wait in seconds as soon as it acquires the lock. Record it separately from simulator setup, first case startup and test execution. The outer preflight time already includes its native waits.

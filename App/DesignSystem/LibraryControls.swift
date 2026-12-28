@@ -20,10 +20,29 @@ struct LibraryGenreLabel: View {
     HStack {
       Text(title).font(AppType.control).multilineTextAlignment(.leading)
       Spacer()
-      Image(systemName: search ? "magnifyingglass" : "chevron.forward").font(AppType.secondary)
-        .foregroundStyle(.secondary)
-    }.padding(.horizontal, AppSpacing.group).frame(minHeight: 48).background(
-      AppColor.panel, in: .rect(cornerRadius: AppRadius.panel))
+      Image(systemName: search ? AppSymbol.search : AppSymbol.forward).font(AppSymbol.disclosure)
+        .foregroundStyle(AppColor.supporting)
+    }
+    .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.sheetTarget)
+    .themePanel().contentShape(.rect)
+  }
+}
+
+struct BrowseToolbar<Center: View>: View {
+  @Environment(\.browseActions) private var actions
+  @ViewBuilder let center: Center
+
+  var body: some View {
+    GlassEffectContainer(spacing: AppSpacing.group) {
+      HStack(spacing: AppSpacing.group) {
+        if let actions { actions.settings.button.pageIcon() }
+        center.frame(maxWidth: .infinity)
+        if let trailing = actions?.trailing { trailing.pageIcon() }
+      }
+    }
+    .padding(.horizontal, AppSpacing.roomy)
+    .padding(.vertical, AppSpacing.inset)
+    .frame(minHeight: AppSize.target)
   }
 }
 
@@ -40,6 +59,7 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
   let choices: [Choice]
   let selection: Choice
   let idPrefix: String
+  var idSuffix: ((Choice) -> String)? = nil
   let title: (Choice) -> String
   let select: (Choice) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,22 +67,26 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
   @State private var activation = false
 
   var body: some View {
+    ViewThatFits(in: .horizontal) {
+      tabs.padding(.horizontal, AppSpacing.detail)
+      scrolling
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity)
+    .clipShape(.capsule)
+    .controlGlass(in: .capsule)
+    .selectionHaptic(trigger: activation)
+  }
+
+  private var scrolling: some View {
     ScrollViewReader { proxy in
       ScrollView(.horizontal) { tabs.scrollTargetLayout() }
+        .contentMargins(.horizontal, AppSpacing.detail, for: .scrollContent)
         .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
         .scrollIndicators(.hidden)
         .contentShape(.rect)
         .onScrollTargetVisibilityChange(idType: Choice.self, threshold: 0.99) {
           fullyVisible = Set($0)
-        }
-        .mask {
-          HStack(spacing: 0) {
-            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-              .frame(width: AppSpacing.compact)
-            Color.black
-            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-              .frame(width: AppSpacing.compact)
-          }
         }
         .onChange(of: selection, initial: true) { prior, choice in
           guard !fullyVisible.contains(choice) else { return }
@@ -71,9 +95,6 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
           }
         }
     }
-    .fixedSize(horizontal: false, vertical: true)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .selectionHaptic(trigger: activation)
   }
 
   private var tabs: some View {
@@ -90,18 +111,10 @@ struct LibraryCategoryTabs<Choice: Hashable>: View {
       activation.toggle()
       select(choice)
     } label: {
-      Text(title)
-        .font(AppType.control)
-        .foregroundStyle(selected ? .primary : .secondary)
-        .fixedSize()
-        .padding(AppSpacing.compact)
-        .frame(minWidth: AppSize.target, minHeight: AppSize.target)
-        .overlay(alignment: .bottom) {
-          SelectionMark(active: selected).padding(.horizontal, AppSpacing.compact)
-        }
+      MusicChoiceLabel(title: title, selected: selected)
     }.buttonStyle(SelectionButtonStyle())
       .accessibilityAddTraits(selected ? [.isSelected] : [])
-      .accessibilityIdentifier(idPrefix + title).id(choice)
+      .accessibilityIdentifier(idPrefix + (idSuffix?(choice) ?? title)).id(choice)
   }
 }
 
@@ -110,9 +123,9 @@ struct LibraryControlGroup<Content: View>: View {
 
   var body: some View {
     HStack(spacing: 0) { content }
-      .buttonStyle(MusicButtonStyle(radius: 22))
+      .buttonStyle(MusicButtonStyle(radius: AppRadius.pill))
       .fixedSize(horizontal: true, vertical: false)
-      .modifier(BrowseControlGlass())
+      .controlGlass(in: .capsule)
   }
 }
 
@@ -127,7 +140,7 @@ struct LibraryFavoriteToggle: View {
       activation.toggle()
       action()
     } label: {
-      MusicUtilityLabel(title: "Favorites", symbol: selected ? "heart.fill" : "heart")
+      PageActionLabel(title: "Favorites", symbol: selected ? "heart.fill" : "heart")
     }
     .selectionHaptic(trigger: activation)
     .accessibilityIdentifier(identifier)
@@ -144,7 +157,7 @@ struct LibraryFilterButton: View {
   let action: () -> Void
 
   var body: some View {
-    Button(action: action) { MusicUtilityLabel.filter(title, active: active) }
+    Button(action: action) { PageActionLabel.filter(title, active: active) }
       .accessibilityIdentifier(identifier).accessibilityValue(value)
   }
 }
@@ -166,7 +179,7 @@ struct LibraryLayoutPicker<Choice: Hashable>: View {
         }
       }
     } label: {
-      MusicUtilityLabel(title: "Library view", symbol: symbol(selection))
+      PageActionLabel(title: "Library view", symbol: symbol(selection))
     }.accessibilityLabel("Library view").accessibilityValue(title(selection))
   }
 }
@@ -188,7 +201,41 @@ struct LibraryLayoutPicker<Choice: Hashable>: View {
     }
   }
 
-  #Preview("Library and Now Playing — text and symbol tabs") {
+  #Preview("Wide rail — Nord with a short search filter and scrolling categories") {
+    @Previewable @State var filter = "All"
+    VStack(spacing: AppSpacing.group) {
+      LibraryCategoryTabs(choices: ["All", "Songs", "Artists", "Albums"], selection: filter,
+        idPrefix: "search-filter-", title: { $0 }, select: { filter = $0 }).pagePadding()
+      TabPreview()
+    }
+    .themeCanvas()
+    .environment(\.appTheme, ThemeChoice(preset: .nord))
+    .preferredColorScheme(.dark)
+  }
+
+  #Preview("Wide rail — scrolling categories and player panels") {
     TabPreview().preferredColorScheme(.dark)
   }
 #endif
+
+struct SearchRecovery: View {
+  let title: String
+  let message: String
+  var actionTitle = "New search"
+  let action: () -> Void
+
+  var body: some View {
+    VStack(spacing: AppSpacing.compact) {
+      Image(systemName: AppSymbol.search).font(.largeTitle)
+        .foregroundStyle(AppColor.supporting).accessibilityHidden(true)
+      Text(title).font(AppType.section).accessibilityAddTraits(.isHeader)
+      Text(message).font(AppType.primary).foregroundStyle(AppColor.supporting)
+      Button(actionTitle, action: action)
+        .buttonStyle(.bordered).controlSize(.large)
+        .accessibilityIdentifier("search-recovery")
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, AppSpacing.section)
+  }
+}

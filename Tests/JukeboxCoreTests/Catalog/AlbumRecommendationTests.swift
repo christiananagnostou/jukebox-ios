@@ -84,6 +84,32 @@ import XCTest
     XCTAssertNil(AlbumRecommendations.empty.feature(.time))
   }
 
+  func testReplacingOneRecordKeepsTheOtherSlotAndRecalculatesTime() throws {
+    let recommendations = picks(Array(0..<20))
+    for topic in [DiscoveryTopic.time, .focus, .move] {
+      let original = try XCTUnwrap(recommendations.feature(topic))
+      let next = try XCTUnwrap(recommendations.feature(topic, turn: 1))
+      let left = try XCTUnwrap(recommendations.feature(topic, turn: 1, secondTurn: 0))
+      let right = try XCTUnwrap(recommendations.feature(topic, turn: 0, secondTurn: 1))
+      XCTAssertEqual(left.albums, [next.albums[0], original.albums[1]])
+      XCTAssertEqual(right.albums, [original.albums[0], next.albums[1]])
+      XCTAssertEqual(left.title, original.title)
+      XCTAssertEqual(right.title, original.title)
+      for turn in 0...22 {
+        let pair = try XCTUnwrap(recommendations.feature(topic, turn: 1, secondTurn: turn))
+        XCTAssertNotEqual(pair.albums[0].id, pair.albums[1].id)
+      }
+    }
+    let artist = try XCTUnwrap(recommendations.feature(.artist))
+    XCTAssertEqual(recommendations.feature(.artist, secondTurn: 1)?.albums, artist.albums)
+    func record(_ minutes: Double) -> MusicItem {
+      MusicItem(id: String(minutes), title: "Test", artist: "Example", album: "", duration: minutes * 60,
+        number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
+    }
+    XCTAssertEqual(AlbumFeature.pair(record(20), record(15), title: "Mix").caption, "2 albums · 35 min")
+    XCTAssertEqual(AlbumFeature.pair(record(20), record(0), title: "Mix").caption, "2 albums")
+  }
+
   func testDoubleFeaturesExploreUnplayedRecordsBeforeReturningToRecentFavorites() throws {
     let now = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
     let entries = (0..<12).map { index in
@@ -144,6 +170,28 @@ import XCTest
     let artists = (0..<6).compactMap { picks.feature(.artist, turn: $0)?.artist?.id }
     XCTAssertEqual(Set(artists).count, 6)
     XCTAssertTrue(AlbumRecommendations.spotlightCandidates(in: entries, songs: [], day: 42).isEmpty)
+  }
+
+  func testFirstTiedPartnerWinsAndUsedPairsAreSkippedOnTheNextTopic() throws {
+    let entries = (0..<4).map { index in
+      var album = CatalogFixtures.album(index)
+      album.details = nil
+      album.albumArtistIDs = ["shared"]
+      return DiscoveryAlbum(item: album)
+    }
+    let ids = entries.map(\.item.id)
+    let day = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    for now in [day, day.addingTimeInterval(86400)] {
+      let picks = AlbumRecommendations(entries: entries, songs: [], recent: [], lastPlayed: [:],
+        now: now, calendar: calendar)
+      func pairs(_ topic: DiscoveryTopic) throws -> [[String]] {
+        try (0..<2).map { try XCTUnwrap(picks.feature(topic, turn: $0)).albums.map(\.id) }
+      }
+      let time = try pairs(.time)
+      XCTAssertEqual(Set(time), [[ids[0], ids[1]], [ids[2], ids[3]]])
+      let focus = try pairs(.focus)
+      XCTAssertEqual(focus, [[time[1][0], time[0][0]], [time[1][1], time[0][1]]])
+    }
   }
 
   func testPairingKeepsExposureAndStableTiesAheadOfArtistVariety() throws {

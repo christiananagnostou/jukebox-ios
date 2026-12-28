@@ -85,7 +85,7 @@ extension ReaderPreferences.Theme {
     if self == .paper { return PDFColors.parchment.background }
     if self == .light { return PDFColors.original.background }
     if self == .dark { return PDFColors.black.background }
-    return AppColor.canvas
+    return AppColor.document
   }
 
   var ink: Color {
@@ -140,7 +140,7 @@ struct ReaderSettings: View {
 
   var body: some View {
     ReaderOptions(style: style, format: .all)
-      .navigationTitle("Books").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle("Books").pageHeader()
       .disabled(!style.loaded)
       .task { await style.load(access) }
   }
@@ -192,13 +192,13 @@ struct ReaderOptions: View {
           Stepper("Text size · \(style.value.size)", value: $style.value.size, in: ReaderPreferences.sizes)
             .accessibilityIdentifier("reader-text-size")
         }
-      }
+      }.themeRow()
       Section("Page color") {
         ReaderPresetRow(selected: style.value.preset) { preset in
           unreadableColors = nil
           style.value.select(preset)
         }
-      }
+      }.themeRow()
       Section {
         DisclosureGroup("Advanced appearance", isExpanded: $advancedAppearance) {
           if !fixed {
@@ -231,11 +231,11 @@ struct ReaderOptions: View {
         if advancedAppearance {
           Text("Page colors affect the entire printed PDF. EPUB illustrations keep their colors.")
         }
-      }
+      }.themeRow()
       Button("Restore reading defaults") {
         unreadableColors = nil
         style.value = ReaderPreferences()
-      }.accessibilityIdentifier("reader-reset")
+      }.accessibilityIdentifier("reader-reset").themeRow()
       if style.failed { Text("Couldn’t save reading preferences.").foregroundStyle(.secondary) }
     }
     .modifier(MusicFormSurface())

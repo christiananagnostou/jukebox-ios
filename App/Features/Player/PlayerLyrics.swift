@@ -2,7 +2,7 @@ import SwiftUI
 
 private extension View {
   func lyricsColumn() -> some View {
-    padding(.horizontal, AppSpacing.section).frame(maxWidth: 690, alignment: .leading).frame(maxWidth: .infinity)
+    padding(.horizontal, AppSpacing.section).frame(maxWidth: AppSize.readingWidth, alignment: .leading).frame(maxWidth: .infinity)
   }
 }
 
@@ -60,7 +60,7 @@ struct PlayerLyricLines: View {
                 Text(line.text)
                   .font(.title.weight(.bold))
                   .fixedSize(horizontal: false, vertical: true)
-                  .foregroundStyle(active == line.id ? .primary : .secondary)
+                  .foregroundStyle(active == line.id ? AppColor.foreground : AppColor.supporting)
                   .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
                   .contentShape(.rect)
               }
@@ -96,7 +96,7 @@ struct PlayerLyricLines: View {
           }
           .font(AppType.control)
           .padding(.horizontal, AppSpacing.block).frame(minHeight: AppSize.target)
-          .background(.regularMaterial, in: .capsule)
+          .controlGlass(in: .capsule, interactive: true)
           .accessibilityLabel("Follow current line").accessibilityIdentifier("lyrics-follow")
         }
       }
@@ -105,7 +105,7 @@ struct PlayerLyricLines: View {
 
   private func center(_ id: Int?, in proxy: ScrollViewProxy, animate: Bool = true) {
     guard let id else { return }
-    withAnimation(reduceMotion || !animate ? nil : .easeInOut(duration: 0.3)) {
+    withAnimation(reduceMotion || !animate ? nil : AppMotion.lyric) {
       proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: 0.34))
     }
   }

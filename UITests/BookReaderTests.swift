@@ -10,26 +10,44 @@ extension JukeboxUITests {
     XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
   }
 
-  @MainActor func testPagesDrawerCentersCurrentRow() {
+  @MainActor func testPagesDrawerCentersCurrentRow() throws {
     continueAfterFailure = false
     let app = launchFixture("--long-book-slider", "--appearance-light")
     defer { app.terminate() }
     tap(app.buttons["book-pages"])
     let grid = app.scrollViews["book-page-grid"]
     let current = app.buttons["book-page-126"]
+    let pages = app.buttons["book-pages-Pages"]
+    func selectTab(_ tab: XCUIElement) throws {
+      let frame = try visibleFrame(tab, timeout: 5)
+      XCTAssertTrue(app.frame.contains(frame))
+      XCTAssertTrue(tab.isEnabled)
+      tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+      XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    }
     func checkCenter(_ name: String) {
       XCTAssertTrue(current.wait(for: \.isHittable, toEqual: true, timeout: 6))
       XCTAssertTrue(current.isSelected)
       let row = current.frame
-      XCTAssertTrue(grid.frame.contains(row))
-      XCTAssertEqual(row.midY, grid.frame.midY, accuracy: row.height / 6,
-        "The grid midpoint should fall in the middle third of the current row")
+      let bounds = grid.frame
+      let rail = pages.frame
+      XCTAssertLessThan(bounds.minY, rail.midY, "The page grid must scroll behind the pinned tabs")
+      XCTAssertTrue(bounds.contains(row))
+      XCTAssertEqual(row.midY, (rail.maxY + bounds.maxY) / 2, accuracy: row.height / 6,
+        "Center the current row in the visible area below the tabs")
       capture(name, app: app)
     }
     checkCenter("pages-current-row")
+    let railY = pages.frame.midY
     grid.swipeUp()
-    tap(app.buttons["book-pages-Bookmarks"])
-    tap(app.buttons["book-pages-Pages"])
+    XCTAssertEqual(pages.frame.midY, railY, accuracy: 1)
+    capture("pages-pinned-tabs", app: app)
+    try selectTab(app.buttons["book-pages-Bookmarks"])
+    let first = app.buttons["book-jump-126"]
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertLessThan(app.scrollViews["book-guide-rows"].frame.minY, pages.frame.midY)
+    XCTAssertGreaterThan(first.frame.minY, pages.frame.maxY)
+    try selectTab(pages)
     checkCenter("pages-return-to-current-row")
     dismissPages(in: app)
     XCTAssertEqual(app.staticTexts["committed-page"].label, "Page 126")
@@ -56,6 +74,10 @@ extension JukeboxUITests {
       tap(app.buttons["reader-style-done"])
       tap(app.buttons["book-pages"])
       XCTAssertTrue(back.waitForExistence(timeout: 5))
+      let second = app.buttons["book-page-2"]
+      XCTAssertTrue(second.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      XCTAssertGreaterThan(second.frame.minY, app.buttons["book-pages-Pages"].frame.maxY + 4,
+        "The selection outline should clear the navigation tabs in short books")
       capture(pdf ? "reader-back" : "epub-back", app: app)
       tap(back)
       XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of \(count)", timeout: 5))
@@ -144,6 +166,20 @@ extension JukeboxUITests {
     thumb.press(forDuration: 0.12, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.12)
     XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1,000", timeout: 5))
     XCTAssertEqual(slider.value as? String, "1000")
+    tap(app.buttons["book-pages"])
+    let history = app.buttons["Back to page 126"]
+    let last = app.buttons["book-page-1000"]
+    XCTAssertTrue(history.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(last.isSelected)
+    let grid = app.scrollViews["book-page-grid"].frame
+    let button = history.frame
+    XCTAssertEqual(button.midX, grid.midX, accuracy: 2)
+    XCTAssertGreaterThan(button.minY, grid.midY)
+    XCTAssertGreaterThanOrEqual(button.height, 44)
+    XCTAssertLessThan(last.frame.maxY, button.minY, "The last page must clear the floating return button")
+    capture("pages-history-last-row", app: app)
+    dismissPages(in: app)
     tap(back)
     XCTAssertEqual(page.label, "Page 126")
   }
@@ -328,7 +364,7 @@ extension JukeboxUITests {
     let position = app.staticTexts["book-position"]
     let zoom = app.buttons["book-appearance"]
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.5)).tap()
+    tap(app.links.firstMatch)
     if !zoom.waitForExistence(timeout: 2) {
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
     }
@@ -347,7 +383,7 @@ extension JukeboxUITests {
     tap(app.buttons["Back to page 1"])
     tap(app.buttons["Next page"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 3", timeout: 5))
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.79, dy: 0.54)).tap()
+    tap(app.links.firstMatch)
     if !zoom.waitForExistence(timeout: 2) {
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
     }
@@ -481,7 +517,7 @@ extension JukeboxUITests {
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     defer { app.terminate() }
     openCollection("Books", app: app)
-    app.tabBars.buttons["Library"].tap()
+    app.browseTabButtons["Library"].tap()
 
     let navigation = app.buttons["book-pages"]
     let position = app.staticTexts["book-position"]
@@ -512,6 +548,9 @@ extension JukeboxUITests {
 
     open("fieldwork")
     tap(app.buttons["book-pages-Contents"])
+    let chapters = app.scrollViews["book-guide-rows"]
+    XCTAssertTrue(chapters.appears(within: 5))
+    XCTAssertLessThan(chapters.frame.minY, app.buttons["book-pages-Contents"].frame.midY)
     tap(app.buttons["book-jump-2"])
     XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 2", timeout: 5))
     XCTAssertTrue(app.buttons["book-mark-finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
@@ -625,9 +664,12 @@ extension JukeboxUITests {
     let scan = app.buttons["book-scan-search"]
     tap(scan)
     let match = app.buttons["book-page-1"]
-    XCTAssertTrue(match.waitForExistence(timeout: 20))
+    XCTAssertTrue(match.wait(for: \.isHittable, toEqual: true, timeout: 20))
     XCTAssertFalse(scan.exists)
     XCTAssertTrue(match.isSelected)
+    let tab = app.buttons["book-pages-Search"].frame
+    XCTAssertLessThan(app.scrollViews["book-page-grid"].frame.minY, tab.midY)
+    XCTAssertGreaterThan(match.frame.minY, tab.maxY + 4)
     capture("reader-scanned-page-match", app: app)
     match.tap()
     let result = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'distant'")).firstMatch
@@ -655,6 +697,55 @@ extension JukeboxUITests {
     XCTAssertFalse(scan.exists)
   }
 
+  @MainActor func checkReaderGlass(
+    _ labels: [CGRect], image: CGImage, screen: CGRect, dark: Bool,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    for label in labels {
+      let samples = try stride(from: label.minX, to: label.maxX, by: 1).map { x in
+        try screenColor(image, screen: screen, xOffset: x - screen.minX, y: label.midY)
+      }
+      let luminance = samples.map { rgb in
+        zip(rgb, [0.2126, 0.7152, 0.0722]).reduce(0.0) { sum, pair in
+          let v = Double(pair.0) / 255
+          return sum + pair.1 * (v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4))
+        }
+      }
+      let lightest = try XCTUnwrap(luminance.max())
+      let darkest = try XCTUnwrap(luminance.min())
+      XCTAssertGreaterThanOrEqual((lightest + 0.05) / (darkest + 0.05), 4.5,
+        "Keep text distinct from its glass", file: file, line: line)
+      let green = samples.map { $0[1] }.sorted()
+      XCTAssertGreaterThan(green[green.count - 1] - green[0], 100,
+        "The label must stand out from its background", file: file, line: line)
+      let glass = green[dark ? green.count / 4 : 3 * green.count / 4]
+      if dark {
+        XCTAssertGreaterThan(glass, 24, "Bright paper should still show through", file: file, line: line)
+        XCTAssertLessThan(glass, 136, "Keep dark controls legible on bright paper", file: file, line: line)
+      } else {
+        XCTAssertGreaterThan(glass, 136, "Keep light controls legible on dark paper", file: file, line: line)
+      }
+    }
+  }
+
+  @MainActor func testLightReaderControlsOnDarkPaper() throws {
+    continueAfterFailure = false
+    let app = launchFixture("--amber-reader", "--appearance-light")
+    defer { app.terminate() }
+    let title = app.staticTexts["book-reader-title"]
+    let position = app.staticTexts["book-position"]
+    XCTAssertTrue(title.appears(within: 6))
+    XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    try checkReaderGlass([title.frame, position.frame], image: image, screen: app.frame, dark: false)
+    for y in [title.frame.midY, position.frame.midY] {
+      let paper = try screenColor(image, screen: app.frame, y: y)
+      XCTAssertLessThan(try XCTUnwrap(paper.max()), 50,
+        "Expected dark paper outside the controls at \(y), got \(paper)")
+    }
+    capture("light-controls-amber-paper", app: app)
+  }
+
   @MainActor func testReaderAppearanceBookmarksAndFinishedShelf() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
@@ -678,17 +769,27 @@ extension JukeboxUITests {
     chooseReaderPreset("Original", in: app)
     tap(app.buttons["reader-style-done"])
     let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let title = app.staticTexts["book-reader-title"]
+    XCTAssertTrue(title.appears(within: 5))
+    XCTAssertEqual(title.label, "On distant shores")
+    let screen = app.frame
+    let pages = app.buttons["book-pages"].frame
+    XCTAssertGreaterThanOrEqual(pages.minX - screen.minX, 16)
+    XCTAssertGreaterThanOrEqual(screen.maxX - appearance.frame.maxX, 16)
+    XCTAssertGreaterThanOrEqual(pages.minY - position.frame.maxY, 4)
     let barCenters = [back.frame.midY, position.frame.midY]
     capture("original-controls", app: app)
-    let shaded = try XCTUnwrap(app.screenshot().image.cgImage)
+    let controls = try XCTUnwrap(app.screenshot().image.cgImage)
+    try checkReaderGlass([title.frame, position.frame], image: controls, screen: screen, dark: true)
     center.tap()
     XCTAssertTrue(position.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(title.waitForNonExistence(timeout: 4))
     capture("original-quiet", app: app)
     let quiet = try XCTUnwrap(app.screenshot().image.cgImage)
     for y in barCenters {
-      let visible = try screenColor(shaded, screen: app.frame, xOffset: app.frame.width * 0.22, y: y)
-      XCTAssertTrue(visible.allSatisfy { $0 < 170 }, "Both bars must contrast with the white PDF")
-      let edge = try screenColor(quiet, screen: app.frame, xOffset: app.frame.width * 0.22, y: y)
+      let visible = try screenColor(controls, screen: screen, y: y)
+      XCTAssertTrue(visible.allSatisfy { $0 > 225 }, "The white PDF should show outside the controls")
+      let edge = try screenColor(quiet, screen: screen, xOffset: screen.width * 0.22, y: y)
       XCTAssertTrue(edge.allSatisfy { $0 > 247 }, "No shading should remain outside the printed page")
     }
     center.tap()
@@ -774,7 +875,7 @@ extension JukeboxUITests {
     tap(back)
     XCTAssertTrue(read.waitForExistence(timeout: 5))
     tap(back)
-    tap(app.tabBars.buttons["Library"])
+    tap(app.browseTabButtons["Library"])
     let shelf = app.buttons["book-tab-Finished"]
     XCTAssertTrue(app.buttons["book-tab-All"].waitForExistence(timeout: 5))
     revealBookTab(shelf, in: app)
@@ -791,15 +892,9 @@ extension JukeboxUITests {
     let back = app.navigationBars.buttons["Back"].firstMatch
     let finished = app.buttons["book-list-finished"]
 
-    let tablet = UIDevice.current.userInterfaceIdiom == .pad
-    if tablet {
-      let picker = app.buttons["media-picker"]
-      if !picker.waitForExistence(timeout: 3) { tap(app.buttons["Show Sidebar"].firstMatch) }
-      tap(picker)
-      tap(app.buttons["Books"])
-    } else {
-      openCollection("Books", app: app)
-    }
+    openCollection("Books", app: app)
+    XCTAssertTrue(book.waitForExistence(timeout: 6))
+    revealInBrowse(book, app: app)
     tap(book)
     tap(read)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 8))
@@ -819,7 +914,7 @@ extension JukeboxUITests {
     XCTAssertTrue(shelf.waitForExistence(timeout: 6))
     if !shelf.isHittable { revealInBrowse(shelf, app: app) }
     tap(shelf)
-    let library = tablet ? app.buttons["Library"].firstMatch : app.tabBars.buttons["Library"]
+    let library = app.browseTabButtons["Library"]
     XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 5))
     XCTAssertTrue(app.buttons["book-tab-Finished"].wait(for: \.isSelected, toEqual: true, timeout: 5))
 
@@ -851,7 +946,6 @@ extension JukeboxUITests {
     }
     let reading = app.buttons["book-tab-Reading"]
     revealBookTab(reading, in: app)
-    tap(reading)
     tap(audio)
     XCTAssertTrue(app.buttons["media-play"].wait(for: \.label, toEqual: "Resume at 0:06", timeout: 5))
     tap(back)

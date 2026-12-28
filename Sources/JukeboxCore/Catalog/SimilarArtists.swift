@@ -46,7 +46,8 @@ extension FixtureCatalog: SimilarArtistServing {
     guard await isCurrent() else { throw CancellationError() }
     let artists = try await catalog(CatalogQuery(library: library, category: .artists))
     guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
-    let genres = Set(artist.details?.genres ?? [])
+    let profile = artists.first { $0.id == artist.id }
+    let genres = Set(artist.details?.genres ?? profile?.details?.genres ?? [])
     let matches = artists.filter { !genres.isDisjoint(with: $0.details?.genres ?? []) }
     return Array(SimilarArtists.candidates(matches, excluding: artist.id).prefix(SimilarArtists.limit))
   }

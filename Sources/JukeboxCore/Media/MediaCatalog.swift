@@ -12,9 +12,11 @@ extension String {
   }
 }
 
-enum MediaMode: Hashable, Sendable {
+enum MediaMode: CaseIterable, Hashable, Sendable {
   case music
   case collection(MediaSection)
+
+  static let allCases = [MediaMode.music] + MediaSection.allCases.map(MediaMode.collection)
 
   var title: String {
     switch self {
@@ -39,7 +41,6 @@ enum MediaSection: String, CaseIterable, Identifiable, Sendable {
   case movies = "Movies"
   case photos = "Photos"
   case books = "Books"
-  case games = "Games"
 
   var id: Self { self }
 
@@ -52,7 +53,6 @@ enum MediaSection: String, CaseIterable, Identifiable, Sendable {
     case .movies: "film"
     case .photos: "photo.on.rectangle"
     case .books: "book"
-    case .games: "gamecontroller"
     }
   }
 }

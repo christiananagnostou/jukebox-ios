@@ -239,6 +239,7 @@ struct DesktopClient: Sendable {
       default: break
       }
     }
+    if path == "playback" && result.status == 403 { throw TransferError.permission }
     if (path == "pair/challenge" || path == "pair") && result.status == 403 { throw TransferError.account }
     guard result.status != 401 else { throw ClientError.unauthorized }
     let limit = switch path {

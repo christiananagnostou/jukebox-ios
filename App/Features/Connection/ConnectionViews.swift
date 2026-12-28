@@ -34,7 +34,7 @@ struct LoginScreen: View {
     NavigationStack(path: $path) {
       SignInPage("Connect to Jellyfin") {
         Text("Your music and account live on your Jellyfin server. Enter its address to connect.")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(AppColor.supporting)
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           Text("Server address").font(AppType.control)
           HStack(spacing: AppSpacing.detail) {
@@ -51,14 +51,14 @@ struct LoginScreen: View {
             .disabled(!mayContinue).accessibilityIdentifier("sign-in-continue")
           }
           if let problem {
-            Text(problem).foregroundStyle(.secondary).accessibilityIdentifier(
+            Text(problem).foregroundStyle(AppColor.supporting).accessibilityIdentifier(
               "sign-in-server-error")
           } else if server?.url.scheme == "http" {
-            Text("Enter your server’s HTTPS address.").font(AppType.notice).foregroundStyle(.secondary)
+            Text("Enter your server’s HTTPS address.").font(AppType.notice).foregroundStyle(AppColor.supporting)
               .accessibilityIdentifier("sign-in-insecure-address")
           } else if !address.isEmpty && server == nil && !editingAddress {
             Text("Use the full HTTPS address, including any path before /web.").font(AppType.notice)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(AppColor.supporting)
           }
         }
         DisclosureGroup("Where do I find this address?") {
@@ -139,10 +139,10 @@ struct LoginScreen: View {
             }
           } label: {
             Label {
-              VStack(alignment: .leading, spacing: 2) {
+              VStack(alignment: .leading, spacing: AppSpacing.hair) {
                 Text(verbatim: connection.username)
                 Text(verbatim: connection.server.url.absoluteString).font(AppType.notice)
-                  .foregroundStyle(.secondary)
+                  .foregroundStyle(AppColor.supporting)
               }
             } icon: {
               Image(systemName: "person.crop.circle")
@@ -155,7 +155,7 @@ struct LoginScreen: View {
           Button {
             selectedConnection = connection
           } label: {
-            Image(systemName: "info.circle").frame(
+            Image(systemName: AppSymbol.information).frame(
               minWidth: AppSize.target, minHeight: AppSize.target)
           }
           .accessibilityLabel("Connection details for \(connection.username)")
@@ -203,7 +203,7 @@ struct ConnectionDetails: View {
           Text(verbatim: connection.username).font(AppType.identity)
             .accessibilityIdentifier("connection-username")
           Text(isCurrent ? "Current account" : "Saved on this device")
-            .font(AppType.notice).foregroundStyle(.secondary)
+            .font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
         if let info = serverInfo ?? connection.serverInfo {
           LabeledContent(info.name ?? "Jellyfin") {
@@ -214,7 +214,7 @@ struct ConnectionDetails: View {
           VStack(alignment: .leading, spacing: AppSpacing.detail) {
             Text("Server address").font(AppType.primary)
             Text(verbatim: connection.server.url.absoluteString)
-              .font(AppType.primary).foregroundStyle(.secondary)
+              .font(AppType.primary).foregroundStyle(AppColor.supporting)
               .environment(\.layoutDirection, .leftToRight)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityIdentifier("connection-server-address")
@@ -223,7 +223,7 @@ struct ConnectionDetails: View {
           Button {
             UIPasteboard.general.string = connection.server.url.absoluteString
           } label: {
-            MusicUtilityLabel(title: "Copy server address", symbol: "doc.on.doc")
+            PageActionLabel(title: "Copy server address", symbol: "doc.on.doc")
           }.buttonStyle(.borderless)
         }
         if let library = selectedMusicLibrary {
@@ -235,7 +235,7 @@ struct ConnectionDetails: View {
         } else if serverInfo == nil, connection.serverInfo != nil {
           Text("Server information from the last sign-in.")
         }
-      }
+      }.themeRow()
       if !isCurrent {
         Section {
           if connection.server.supportsCredentials {
@@ -259,10 +259,10 @@ struct ConnectionDetails: View {
           }
           .accessibilityIdentifier("remove-saved-connection")
           if let actionError {
-            Text(actionError).font(AppType.notice).foregroundStyle(.secondary)
+            Text(actionError).font(AppType.notice).foregroundStyle(AppColor.supporting)
               .accessibilityIdentifier("connection-action-error")
           }
-        }.disabled(store.busy || store.pendingSignOut != nil)
+        }.disabled(store.busy || store.pendingSignOut != nil).themeRow()
       }
       Section("About") {
         LabeledContent("Jukebox") {
@@ -272,7 +272,7 @@ struct ConnectionDetails: View {
         DisclosureGroup("Jellyfin user ID") {
           Text(verbatim: connection.userID).font(AppType.notice.monospaced()).textSelection(.enabled)
         }
-      }
+      }.themeRow()
       if isCurrent {
         Section {
           Button("Copy playback report", systemImage: "doc.on.doc") {
@@ -288,7 +288,7 @@ struct ConnectionDetails: View {
           }.accessibilityIdentifier("copy-playback-report")
         } footer: {
           Text(reportNotice ?? "Includes recent timing and the latest error, if any. Excludes song names and account details.")
-        }
+        }.themeRow()
       }
       #if DEBUG
         if isCurrent {
@@ -323,6 +323,7 @@ struct ConnectionDetails: View {
               "Start, reproduce a track start or switch, then return here and Copy before Stop and Clear. Captures current/successor preparation only, not general browsing or sign-in. Memory only: up to 32 completed requests and 90 seconds. No addresses, accounts, music identities, credentials or response contents. Starting makes no request. Account or Music-library changes clear the capture; expiry discards it."
             )
           }
+          .themeRow()
           .onAppear { captureState = TransportCapture.shared.currentState() }
           .onChange(of: capturePhase) { _, phase in
             if phase == .active { captureState = TransportCapture.shared.currentState() }
@@ -331,7 +332,7 @@ struct ConnectionDetails: View {
       #endif
     }.modifier(MusicFormSurface())
       .navigationTitle("Connection details")
-      .navigationBarTitleDisplayMode(.inline)
+      .pageHeader()
       .task(id: connection.id) {
         guard isCurrent, !store.isFixture else { return }
         serverInfo = try? await store.serverInfo(for: connection)

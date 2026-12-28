@@ -13,29 +13,32 @@ extension JukeboxUITests {
     return quality
   }
 
-  @MainActor func testGuestReduceMotionPlayerInputAndRestoration() throws {
-    let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-    settings.launch()
+  @MainActor private func showMotionPanel(in settings: XCUIApplication) -> Bool {
     let reduce = settings.switches["Reduce Motion"]
-    if !reduce.waitForExistence(timeout: 1) {
+    if reduce.waitForExistence(timeout: 2) { return true }
+    let motion = settings.staticTexts["Motion"].firstMatch
+    if !motion.exists || !motion.isHittable {
       let accessibility = settings.staticTexts["Accessibility"].firstMatch
       for _ in 0..<6 {
         if accessibility.exists && accessibility.isHittable { break }
         settings.swipeUp()
       }
-      guard accessibility.exists && accessibility.isHittable else {
-        capture("guest-motion-route-unavailable", app: settings, screen: true)
-        throw XCTSkip("Owned guest Settings Accessibility route is unavailable")
-      }
+      guard accessibility.exists, accessibility.isHittable else { return false }
       accessibility.tap()
-      let motion = settings.staticTexts["Motion"].firstMatch
-      guard motion.waitForExistence(timeout: 3), motion.isHittable else {
-        capture("guest-motion-route-unavailable", app: settings, screen: true)
-        throw XCTSkip("Owned guest Motion route is unavailable")
-      }
-      motion.tap()
     }
-    XCTAssertTrue(reduce.waitForExistence(timeout: 3))
+    guard motion.waitForExistence(timeout: 3), motion.isHittable else { return false }
+    motion.tap()
+    return reduce.waitForExistence(timeout: 3)
+  }
+
+  @MainActor func testGuestReduceMotionPlayerInputAndRestoration() throws {
+    let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+    settings.launch()
+    guard showMotionPanel(in: settings) else {
+      capture("guest-motion-route-unavailable", app: settings, screen: true)
+      throw XCTSkip("Owned guest Settings Motion route is unavailable")
+    }
+    let reduce = settings.switches["Reduce Motion"]
     let prior = try XCTUnwrap(reduce.value as? String)
     guard prior == "0" || prior == "1" else {
       throw XCTSkip("Owned guest Reduce Motion does not expose a Boolean state")
@@ -47,8 +50,9 @@ extension JukeboxUITests {
     addTeardownBlock {
       MainActor.assumeIsolated {
         settings.activate()
-        guard reduce.waitForExistence(timeout: 3) else {
-          XCTFail("Owned guest Motion panel must remain available for restoration")
+        guard self.showMotionPanel(in: settings) else {
+          self.capture("guest-motion-restore-unavailable", app: settings, screen: true)
+          XCTFail("Cannot reopen the Motion panel to restore the guest setting")
           return
         }
         if reduce.value as? String != prior {
@@ -102,6 +106,26 @@ extension JukeboxUITests {
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
     if toggle.label == "Pause" { toggle.tap() }
     XCTAssertEqual(toggle.label, "Play")
+    let open = app.buttons["Open now playing"]
+    let next = app.buttons["Next track"]
+    func resize(_ points: CGFloat) {
+      let origin = open.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      origin.press(forDuration: 0.06, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: points)),
+        withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    XCTAssertTrue(next.isHittable)
+    resize(78)
+    XCTAssertTrue(next.waitForNonExistence(timeout: 4))
+    let corner = app.buttons["media-picker"]
+    let dock = mini.frame
+    corner.mediaButtonCenter.tap()
+    XCTAssertTrue(app.buttons["collection-movies"].waitForExistence(timeout: 4))
+    XCTAssertTrue(open.isHittable)
+    XCTAssertEqual(mini.frame, dock)
+    capture("guest-reduce-motion-split", app: app, screen: true)
+    corner.mediaButtonCenter.tap()
+    resize(-78)
+    XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 4))
     let identity = app.staticTexts["mini-title"].label
     let start = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
     let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.08))
@@ -149,7 +173,7 @@ extension JukeboxUITests {
     XCTAssertEqual(search.value as? String, "Song 000000")
     app.buttons["Clear search"].tap()
     dismissSearchKeyboard(app)
-    app.tabBars.buttons["Home"].tap()
+    app.browseTabButtons["Home"].tap()
     let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.waitForExistence(timeout: 3))
     if toggle.label == "Pause" { toggle.tap() }
@@ -170,8 +194,8 @@ extension JukeboxUITests {
     closePlayerQueue(app)
     XCTAssertTrue(mini.waitForNonExistence(timeout: 3))
     XCTAssertFalse(toggle.exists)
-    XCTAssertTrue(app.tabBars.buttons["Search"].isHittable)
-    XCTAssertTrue(app.tabBars.buttons["Library"].isHittable)
+    XCTAssertTrue(app.browseTabButtons["Search"].isHittable)
+    XCTAssertTrue(app.browseTabButtons["Library"].isHittable)
     capture(large ? "presence-large-cleared" : "presence-cleared", app: app, screen: true)
   }
 
@@ -207,6 +231,9 @@ extension JukeboxUITests {
     let undoFrame = try visibleFrame(undo, timeout: 3)
     XCTAssertLessThanOrEqual(undoFrame.maxY, playerTop)
     XCTAssertGreaterThanOrEqual(undoFrame.height, 44)
+    XCTAssertGreaterThanOrEqual(undoFrame.width, 44)
+    XCTAssertTrue(window.contains(undoFrame))
+    capture("toast-queue-undo", app: app, screen: true)
     corner.withOffset(CGVector(dx: undoFrame.midX - window.minX, dy: undoFrame.midY - window.minY)).tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))
     XCTAssertEqual(toggle.label, "Play")
@@ -222,6 +249,8 @@ extension JukeboxUITests {
       if saving {
         let notice = try visibleFrame(confirmed, timeout: 2)
         XCTAssertLessThanOrEqual(notice.maxY, toggle.frame.minY)
+        XCTAssertTrue(window.contains(notice))
+        capture("toast-playlist-confirmation", app: app, screen: true)
       }
       XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
       if !saving { XCTAssertFalse(confirmed.exists) }
@@ -296,6 +325,10 @@ extension JukeboxUITests {
     let close = app.buttons["close-player"]
     XCTAssertTrue(close.isHittable)
     XCTAssertGreaterThanOrEqual(close.frame.height + 1e-9, 44)
+    let more = app.buttons["player-more"]
+    XCTAssertGreaterThanOrEqual(more.frame.width + 1e-9, 44)
+    XCTAssertGreaterThanOrEqual(more.frame.height + 1e-9, 44)
+    XCTAssertEqual(close.frame.midY, more.frame.midY, accuracy: 2)
     playerQualityMenu(app).tap()
     app.buttons["Original"].tap()
     let original = playerQualityMenu(app)
@@ -320,7 +353,7 @@ extension JukeboxUITests {
       app.frame.contains(queueAction.frame), "Queue must be inside the presented player")
     queueAction.tap()
     let queueList = showQueueHistory(app)
-    let repeated = NSPredicate(format: "label CONTAINS %@", "A place to return")
+    let repeated = NSPredicate(format: "label CONTAINS %@", "Slow current")
     XCTAssertTrue(queueList.buttons.matching(repeated).element(boundBy: 1).waitForExistence(timeout: 5))
     XCTAssertEqual(queueList.buttons.matching(repeated).count, 2)
     XCTAssertFalse(app.buttons["close-queue"].exists)
@@ -570,11 +603,18 @@ extension JukeboxUITests {
 
     XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
     let initial = try visibleFrame(stage, timeout: 5)
+    capture("player-actions-paused", app: app, screen: true)
     drag(0.5, 30, speed: 160, hold: 0.22)
     XCTAssertTrue(stage.wait(for: \.frame, toEqual: initial, timeout: 3))
     XCTAssertTrue(close.isHittable)
     XCTAssertEqual(stage.frame.minY, initial.minY, accuracy: 2)
 
+    for distance: CGFloat in [48, 56, 36] {
+      drag(0.48, distance, speed: 1800)
+      XCTAssertTrue(stage.wait(for: \.frame, toEqual: initial, timeout: 3))
+      XCTAssertTrue(close.isHittable)
+      XCTAssertEqual(stage.frame.minY, initial.minY, accuracy: 2)
+    }
     drag(0.48, 102, speed: 1800)
     XCTAssertTrue(close.waitForNonExistence(timeout: 3), "Fast cover pull did not dismiss")
     XCTAssertTrue(mini.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -587,6 +627,40 @@ extension JukeboxUITests {
     drag(0.25, 215, speed: 420)
     XCTAssertTrue(close.waitForNonExistence(timeout: 3))
     XCTAssertTrue(mini.isHittable)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
+
+    mini.tap()
+    let heading = app.buttons["player-artist-shelf-heading"]
+    let cover = app.buttons["player-cover"]
+    XCTAssertTrue(cover.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(cover.isSelected)
+    let drawer = app.scrollViews["player-scroll"]
+    let utilities = try visibleFrame(app.otherElements["player-utilities"], timeout: 5)
+    let transport = app.buttons["player-toggle"].frame
+    XCTAssertTrue(heading.waitForExistence(timeout: 5))
+    XCTAssertGreaterThanOrEqual(heading.frame.minY, drawer.frame.maxY - 1)
+    if app.frame.width <= 540 && app.frame.height > app.frame.width {
+      let above = utilities.minY - transport.maxY
+      let below = app.frame.maxY - utilities.maxY
+      XCTAssertGreaterThanOrEqual(heading.frame.minY, app.frame.maxY - 1)
+      XCTAssertGreaterThanOrEqual(above, 8)
+      XCTAssertGreaterThanOrEqual(below, 8)
+      XCTAssertEqual(above, below, accuracy: 8)
+    }
+    let similar = drawer.buttons["similar-artist-fixture-artist-1"]
+    XCTAssertFalse(similar.exists)
+    stage.swipeUp()
+    XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(drawer.scrollViews["player-artist-albums"].waitForExistence(timeout: 5))
+    XCTAssertTrue(similar.waitForExistence(timeout: 5))
+    if !similar.isHittable { drawer.swipeUp() }
+    XCTAssertTrue(similar.wait(for: \.isHittable, toEqual: true, timeout: 3))
+    XCTAssertTrue(close.isHittable)
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+    capture("player-artist-discovery", app: app, screen: true)
+    similar.tap()
+    XCTAssertTrue(app.staticTexts["artist-heading"].wait(for: \.label, toEqual: "Mira Sol", timeout: 6))
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
     XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
   }

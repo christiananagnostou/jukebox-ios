@@ -28,7 +28,7 @@ extension JukeboxUITests {
     page.adjust(toNormalizedSliderPosition: 1)
     XCTAssertTrue(position.wait(for: \.label, toEqual: "3 of 3", timeout: 6))
     tapControl(app.navigationBars.buttons["Back"].firstMatch)
-    XCTAssertTrue(app.staticTexts["Page 3 of 3"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.staticTexts["Page 3 of 3 - 100%"].waitForExistence(timeout: 6))
     tapControl(app.navigationBars.buttons["BackButton"].firstMatch)
     let progress = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Page 3 of 3", "Page 3 of 3"),

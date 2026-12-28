@@ -68,7 +68,11 @@ import XCTest
     for seconds in [0, -5, Double.infinity, .nan, 10.01, 0.125, 10, 10, 10, 0.125] {
       _ = meter.advance(from: 0, to: seconds, at: now, access: first)
     }
+    let revision = meter.revision
+    XCTAssertFalse(meter.snapshotIsCurrent(revision))
     let phone = try await meter.snapshot(at: now, access: first)
+    XCTAssertTrue(meter.snapshotIsCurrent(revision))
+    XCTAssertFalse(meter.snapshotIsCurrent(0))
     XCTAssertEqual(phone.days.reduce(0) { $0 + $1.listenedMs }, 30_250)
     let second = CatalogSnapshotAccess(storage: storage, account: b, lease: await storage.lease(account: b))
     let other = try await storage.listeningTime(second, now: now)

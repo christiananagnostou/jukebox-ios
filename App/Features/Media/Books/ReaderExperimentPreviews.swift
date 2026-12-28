@@ -11,15 +11,19 @@
   }
 
   #Preview("Books study — PDFKit reading layout, portrait") {
-    ReaderPDFLayoutStudy()
+    StandaloneLayoutStudy(sample: .pdf)
   }
 
   #Preview("Books study — PDFKit reading layout, landscape", traits: .landscapeLeft) {
-    ReaderPDFLayoutStudy()
+    StandaloneLayoutStudy(sample: .pdf)
   }
 
   #Preview("Books study — text page direction, flow and spreads") {
-    ReaderTextLayoutStudy()
+    StandaloneLayoutStudy(sample: .text)
+  }
+
+  #Preview("Books study — A/B orientation comparison") {
+    ReaderLayoutComparison()
   }
 
   private enum ScrubProfile: String {
@@ -226,6 +230,137 @@
     }
   }
 
+  private struct StudyLayout {
+    var flow = StudyFlow.horizontal
+    var direction = StudyDirection.ltr
+    var spread = StudySpread.automatic
+    var cover = true
+
+    var summary: String {
+      "\(flow.rawValue) · \(direction.rawValue) · \(spread.rawValue)"
+    }
+  }
+
+  private enum StudySample: String, CaseIterable {
+    case pdf = "PDF", text = "Text"
+  }
+
+  private struct StandaloneLayoutStudy: View {
+    let sample: StudySample
+    @State private var layout = StudyLayout()
+
+    var body: some View {
+      switch sample {
+      case .pdf: ReaderPDFLayoutStudy(layout: $layout)
+      case .text: ReaderTextLayoutStudy(layout: $layout)
+      }
+    }
+  }
+
+  private enum StudySide: String, CaseIterable {
+    case a = "A", b = "B"
+  }
+
+  private struct ReaderLayoutComparison: View {
+    @State private var a = StudyLayout(spread: .single)
+    @State private var b = StudyLayout(spread: .double, cover: false)
+    @State private var sampleA = StudySample.pdf
+    @State private var sampleB = StudySample.pdf
+    @State private var visible = StudySide.a
+    @State private var preferred: StudySide?
+
+    var body: some View {
+      GeometryReader { geometry in
+        let wide = geometry.size.width >= 900
+        let compact = geometry.size.height < 430
+        let gap = wide ? AppSpacing.group : 0
+        let width = max(1, (geometry.size.width - gap) / (wide ? 2 : 1))
+        VStack(spacing: AppSpacing.compact) {
+          HStack {
+            if !compact {
+              Text("Orientation comparison").font(AppType.identity)
+            }
+            Spacer(minLength: 0)
+            if !wide {
+              Picker("Compare variants", selection: $visible) {
+                ForEach(StudySide.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+              }
+              .pickerStyle(.segmented)
+              .frame(maxWidth: 240)
+            }
+            Button("Reset controls", action: reset).font(AppType.notice)
+          }
+          if !compact {
+            Text("PDF uses PDFKit; Text is a simulated reflowable layout. Rotate the device or canvas separately.")
+              .font(AppType.notice).foregroundStyle(.secondary)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          if let preferred {
+            Text("Preferred \(preferred.rawValue): \(summary(for: preferred))")
+              .font(AppType.notice).foregroundStyle(.secondary)
+              .lineLimit(compact ? 1 : 2)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          HStack(spacing: gap) {
+            pane(side: .a, width: width, shown: wide || visible == .a,
+              sample: $sampleA, layout: $a)
+            pane(side: .b, width: width, shown: wide || visible == .b,
+              sample: $sampleB, layout: $b)
+          }
+          .frame(maxHeight: .infinity)
+        }
+      }
+      .padding(AppSpacing.compact)
+      .background(AppColor.canvas)
+    }
+
+    private func pane(side: StudySide, width: CGFloat, shown: Bool,
+      sample: Binding<StudySample>, layout: Binding<StudyLayout>) -> some View {
+      VStack(spacing: AppSpacing.detail) {
+        HStack(spacing: AppSpacing.compact) {
+          Text("Variant \(side.rawValue)").font(AppType.control)
+          Picker("Sample for variant \(side.rawValue)", selection: sample) {
+            ForEach(StudySample.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          }
+          .pickerStyle(.segmented)
+          Button {
+            preferred = side
+          } label: {
+            Label("Prefer \(side.rawValue)", systemImage: preferred == side ? "checkmark.circle.fill" : "checkmark.circle")
+              .labelStyle(.iconOnly)
+          }
+          .accessibilityValue(preferred == side ? "Preferred" : "Not selected")
+          .frame(minWidth: AppSize.target, minHeight: AppSize.target)
+        }
+        .padding(.horizontal, AppSpacing.compact)
+        if sample.wrappedValue == .pdf {
+          ReaderPDFLayoutStudy(layout: layout, showsTitle: false)
+        } else {
+          ReaderTextLayoutStudy(layout: layout, showsTitle: false)
+        }
+      }
+      .frame(width: width)
+      .frame(width: shown ? width : 0)
+      .clipped()
+      .opacity(shown ? 1 : 0)
+      .allowsHitTesting(shown)
+      .accessibilityHidden(!shown)
+    }
+
+    private func summary(for side: StudySide) -> String {
+      side == .a ? "\(sampleA.rawValue) · \(a.summary)" : "\(sampleB.rawValue) · \(b.summary)"
+    }
+
+    private func reset() {
+      a = StudyLayout(spread: .single)
+      b = StudyLayout(spread: .double, cover: false)
+      sampleA = .pdf
+      sampleB = .pdf
+      preferred = nil
+      visible = .a
+    }
+  }
+
   private struct LayoutStudyOptions: View {
     @Binding var flow: StudyFlow
     @Binding var direction: StudyDirection
@@ -251,31 +386,31 @@
   }
 
   private struct ReaderPDFLayoutStudy: View {
-    @State private var flow = StudyFlow.horizontal
-    @State private var direction = StudyDirection.ltr
-    @State private var spread = StudySpread.automatic
-    @State private var cover = true
+    @Binding var layout: StudyLayout
+    var showsTitle = true
     @State private var document = ReaderPDFLayoutStudy.makeStudyPDF()
     @State private var turn = PageTurn()
 
     var body: some View {
       GeometryReader { geometry in
-        let pair = spread.usesTwoPages(width: geometry.size.width)
+        let pair = layout.spread.usesTwoPages(width: geometry.size.width)
         VStack(spacing: AppSpacing.compact) {
-          ViewThatFits(in: .horizontal) {
-            Text("PDFKit design study").font(AppType.identity)
-            Text("PDFKit").font(AppType.identity)
+          if showsTitle {
+            ViewThatFits(in: .horizontal) {
+              Text("PDFKit design study").font(AppType.identity)
+              Text("PDFKit").font(AppType.identity)
+            }
           }
-          LayoutStudyOptions(flow: $flow, direction: $direction, spread: $spread)
+          LayoutStudyOptions(flow: $layout.flow, direction: $layout.direction, spread: $layout.spread)
           HStack {
-            Toggle("Cover on its own", isOn: $cover)
+            Toggle("Cover on its own", isOn: $layout.cover)
               .disabled(!pair)
             Text(pair ? "Two pages" : "Single page")
               .font(AppType.notice).foregroundStyle(.secondary)
           }
           .font(AppType.primary)
-          PDFLayoutCanvas(document: document, flow: flow, direction: direction, pair: pair,
-            cover: cover, turn: turn)
+          PDFLayoutCanvas(document: document, flow: layout.flow, direction: layout.direction, pair: pair,
+            cover: layout.cover, turn: turn)
             .accessibilityLabel("Sample PDF")
           HStack {
             Button("Previous page", systemImage: "chevron.backward") { turn = .init(forward: false) }
@@ -283,7 +418,7 @@
             Button("Next page", systemImage: "chevron.forward") { turn = .init(forward: true) }
           }
           .labelStyle(.iconOnly)
-          .environment(\.layoutDirection, direction.layoutDirection)
+          .environment(\.layoutDirection, layout.direction.layoutDirection)
         }
         .padding(AppSpacing.block)
       }
@@ -383,26 +518,25 @@
   }
 
   private struct ReaderTextLayoutStudy: View {
-    @State private var flow = StudyFlow.horizontal
-    @State private var direction = StudyDirection.ltr
-    @State private var spread = StudySpread.automatic
+    @Binding var layout: StudyLayout
+    var showsTitle = true
     @State private var selection: Int? = 2
 
     private struct Leaf: Identifiable { let id: Int }
 
     var body: some View {
       GeometryReader { geometry in
-        let pair = spread.usesTwoPages(width: geometry.size.width)
+        let pair = layout.spread.usesTwoPages(width: geometry.size.width)
         let stride = pair ? 2 : 1
         let leaves = Swift.stride(from: 0, to: 12, by: stride).map { Leaf(id: $0) }
         VStack(spacing: AppSpacing.compact) {
-          Text("Text layout design study").font(AppType.identity)
-          LayoutStudyOptions(flow: $flow, direction: $direction, spread: $spread)
-          if flow == .horizontal {
+          if showsTitle { Text("Text layout design study").font(AppType.identity) }
+          LayoutStudyOptions(flow: $layout.flow, direction: $layout.direction, spread: $layout.spread)
+          if layout.flow == .horizontal {
             FeaturePager(items: leaves, selection: $selection) { leaf in
               spreadView(leaf.id, paired: pair)
             }
-            .environment(\.layoutDirection, direction.layoutDirection)
+            .environment(\.layoutDirection, layout.direction.layoutDirection)
           } else {
             ScrollView {
               LazyVStack(spacing: AppSpacing.compact) {
@@ -413,7 +547,7 @@
               .scrollTargetLayout()
             }
             .scrollPosition(id: $selection, anchor: .top)
-            .environment(\.layoutDirection, direction.layoutDirection)
+            .environment(\.layoutDirection, layout.direction.layoutDirection)
           }
           HStack {
             Button("Previous page", systemImage: "chevron.backward") {
@@ -428,7 +562,7 @@
             }.disabled((selection ?? 0) >= 12 - stride)
           }
           .labelStyle(.iconOnly)
-          .environment(\.layoutDirection, direction.layoutDirection)
+          .environment(\.layoutDirection, layout.direction.layoutDirection)
         }
         .padding(AppSpacing.block)
         .onChange(of: pair) {

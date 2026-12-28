@@ -48,6 +48,9 @@ extension JukeboxUITests {
       tap(settings)
       let back = app.buttons["Back to page 1"]
       XCTAssertTrue(back.waitForExistence(timeout: 5))
+      let size = app.descendants(matching: .any)["reader-text-size"].firstMatch
+      XCTAssertTrue(size.waitForExistence(timeout: 5))
+      XCTAssertGreaterThan(back.frame.midY, size.frame.midY)
       capture(pdf ? "reader-back" : "epub-back", app: app)
       tap(back)
       XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of \(count)", timeout: 5))

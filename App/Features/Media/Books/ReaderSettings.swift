@@ -5,6 +5,12 @@ import SwiftUI
     NavigationStack { ReaderOptions(style: ReaderStyle(), format: .epub, previous: 41, goBack: {}) }
   }
 
+  #Preview("Books — return from a PDF Reader jump") {
+    let style = ReaderStyle()
+    let _ = style.value.mode = .reader
+    NavigationStack { ReaderOptions(style: style, format: .pdf, previous: 41, goBack: {}) }
+  }
+
   #Preview("Books — shared layout switches on, dark") {
     let style = ReaderStyle()
     let _ = style.value.mode = .reader
@@ -191,15 +197,15 @@ struct ReaderOptions: View {
           choices("EPUB layout", $style.value.flow.layout, EPUBSettings.Layout.allCases)
             .accessibilityIdentifier("epub-layout")
         }
-        if let previous, let goBack {
-          Button("Back to page \(previous + 1)", systemImage: "arrow.uturn.backward", action: goBack)
-        }
         if !fixed {
           Picker("Margins", selection: $style.value.flow.margins) {
             ForEach(EPUBSettings.Margins.allCases, id: \.self) { Text($0.rawValue).tag($0) }
           }.accessibilityIdentifier("reader-margins")
           Stepper("Text size · \(style.value.size)", value: $style.value.size, in: ReaderPreferences.sizes)
             .accessibilityIdentifier("reader-text-size")
+        }
+        if let previous, let goBack {
+          Button("Back to page \(previous + 1)", systemImage: "arrow.uturn.backward", action: goBack)
         }
       }
       Section("Page color") {

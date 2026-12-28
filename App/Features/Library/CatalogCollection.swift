@@ -271,12 +271,14 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
       let next = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
       let previous = collection.contentInset
       guard next != previous else { return }
-      let anchoredY = collection.contentOffset.y + previous.top - next.top
-      collection.contentInset = next
-      collection.verticalScrollIndicatorInsets = next
-      if previous.top != next.top {
-        collection.setContentOffset(
-          CGPoint(x: collection.contentOffset.x, y: anchoredY), animated: false)
+      performTransition {
+        let anchoredY = collection.contentOffset.y + previous.top - next.top
+        collection.contentInset = next
+        collection.verticalScrollIndicatorInsets = next
+        if previous.top != next.top {
+          collection.setContentOffset(
+            CGPoint(x: collection.contentOffset.x, y: anchoredY), animated: false)
+        }
       }
     }
     private func configureVisible(in collection: UICollectionView, includingRows: Bool) {

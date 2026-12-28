@@ -337,15 +337,17 @@ extension JukeboxUITests {
     let firstSong = collection.buttons["song-fixture-track-0"]
     XCTAssertTrue(firstSong.waitForExistence(timeout: 5))
     XCTAssertTrue(firstSong.isHittable, "Offscreen boundaries must not drain the initial window")
+    let headerBottom = app.buttons["music-category-Songs"].frame.maxY
     var selected: XCUIElement?
     for _ in 0..<28 {
       selected = app.buttons.matching(
         NSPredicate(format: "identifier BEGINSWITH %@", "song-fixture-album-")
       ).allElementsBoundByIndex.first { element in
         let parts = element.identifier.split(separator: "-")
-        return parts.count == 6 && (Int(parts[3]) ?? 0) >= 30 && element.isHittable
-          && element.frame.midY > app.frame.height * 0.3
-          && element.frame.midY < app.frame.height * 0.65
+        guard parts.count == 6, (Int(parts[3]) ?? 0) >= 30 else { return false }
+        let row = element.frame
+        return row.minY >= headerBottom && row.minY < headerBottom + row.height
+          && element.isHittable
       }
       if selected != nil { break }
       collection.swipeUp(velocity: .slow)

@@ -202,7 +202,9 @@ import XCTest
     let initial = store.queue.entries
     let pair = [second, first]
     let expected = pair.flatMap { CatalogFixtures.tracks($0) }.map(\.id)
+    let edit = store.queueEditIsCurrent()
     let selection = try await store.albumPairSelection(pair, origin: origin)
+    XCTAssertTrue(edit())
     XCTAssertEqual(selection.origin, origin)
     XCTAssertEqual(selection.items.map(\.id), expected)
     XCTAssertNil(selection.playlist)
@@ -218,6 +220,7 @@ import XCTest
     }
 
     store.enqueueSelection(selection, next: true)
+    XCTAssertFalse(edit())
     let inserted = [initial[0].track.id] + expected + initial.dropFirst().map(\.track.id)
     XCTAssertEqual(store.queue.entries.map(\.track.id), inserted)
     store.enqueueSelection(selection, next: false)
@@ -564,7 +567,7 @@ import XCTest
     let truncated = active.merging(["hasMore": false]) { _, new in new }
     let onSecond = truncated.merging(["current": rows[1], "upNext": Array(rows.dropFirst(2))]) { _, new in new }
     let paused = onSecond.merging(["status": "paused"]) { _, new in new }
-    let alone = onSecond.merging(["upNext": []]) { _, new in new }
+    let alone = onSecond.merging(["upNext": [], "revision": 2]) { _, new in new }
     let http = ScriptedHTTP([
       (200, ["deviceName": "Studio", "token": String(repeating: "b", count: 64)]),
       (200, idle), (200, active), (200, truncated), (200, truncated),
@@ -611,7 +614,11 @@ import XCTest
       try (JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any])?["action"] as? String
     }
     XCTAssertEqual(Array(actions.suffix(3)), ["playItems", "pause", "play"])
+    let edit = store.queueEditIsCurrent()
+    XCTAssertTrue(edit())
     await desktop.read(pairing, player: store)
+    XCTAssertEqual(store.outputEntry?.id, song)
+    XCTAssertFalse(edit())
     XCTAssertFalse(store.selectionIsCurrent(mix))
     XCTAssertFalse(store.macAlbumIsCurrent(first, origin: origin))
     XCTAssertTrue(store.queue.entries.isEmpty)

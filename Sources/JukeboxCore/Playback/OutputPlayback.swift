@@ -98,6 +98,27 @@ extension PlayerStore {
   var outputBusy: Bool { desktop?.busy == true }
   var outputName: String { desktop?.deviceName ?? "Mac" }
 
+  func queueEditIsCurrent() -> @MainActor () -> Bool {
+    if macSelected, let desktop {
+      let pairing = desktop.pairing
+      let access = desktop.access
+      let version = desktop.remote.queue?.id
+      return { [weak self, weak desktop] in
+        guard let self, let desktop else { return false }
+        return self.desktop === desktop && self.macSelected && !desktop.busy
+          && desktop.pairing == pairing && desktop.access == access && desktop.remote.queue?.id == version
+      }
+    }
+    let command = playbackCommandIsCurrent()
+    let revision = playerContentRevision
+    let membership = queueContents.id
+    return { [weak self] in
+      guard let self else { return false }
+      return command() && !self.macSelected && !self.outputBusy
+        && self.playerContentRevision == revision && self.queueContents.id == membership
+    }
+  }
+
   func toggleOutput() {
     if macSelected { desktop?.send(.transport(outputRequested ? .pause : .play), player: self) }
     else { toggle() }

@@ -264,17 +264,20 @@ private struct PairRow<Cover: View>: View {
     discovery.store.toggleAlbumPair(feature.albums, origin: discovery.origin)
   }
 
+  func enqueue(next: Bool) {
+    let store = discovery.store
+    guard playback != .loading, !store.outputBusy else { return }
+    let current = store.queueEditIsCurrent()
+    withTracks { selection in
+      guard current() else { return }
+      store.enqueueSelection(selection, next: next)
+    }
+  }
+
   func withTracks(_ perform: @escaping (PlaybackSelection) -> Void) {
     let store = discovery.store
-    guard isCurrent, let origin = discovery.origin, playback != .loading, !store.outputBusy else { return }
-    let command = store.playbackCommandIsCurrent()
-    let output = store.macSelected
-    let revision = store.outputRevision
-    let membership = store.queueContents.id
-    func valid() -> Bool {
-      !Task.isCancelled && isCurrent && command() && !store.outputBusy
-        && store.macSelected == output && store.outputRevision == revision && store.queueContents.id == membership
-    }
+    guard isCurrent, let origin = discovery.origin else { return }
+    func valid() -> Bool { !Task.isCancelled && isCurrent }
     cancel()
     pending = Task {
       defer { if !Task.isCancelled { pending = nil } }
@@ -402,17 +405,17 @@ private struct PairMenu: ViewModifier {
         }
         .accessibilityIdentifier("discovery-pair-toggle")
         Button("Add both to queue", systemImage: "text.badge.plus") {
-          pair.withTracks { store.enqueueSelection($0, next: false) }
+          pair.enqueue(next: false)
         }
         Button("Play both next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-          pair.withTracks { store.enqueueSelection($0, next: true) }
-        }
-        if let playlistPicker {
-          Button("Add both to playlist", systemImage: "music.note.list") {
-            pair.withTracks { playlistPicker.present($0.items, from: $0.origin, store: store) }
-          }
+          pair.enqueue(next: true)
         }
       }.disabled(playback == .loading || store.outputBusy)
+      if let playlistPicker {
+        Button("Add both to playlist", systemImage: "music.note.list") {
+          pair.withTracks { playlistPicker.present($0.items, from: $0.origin, store: store) }
+        }
+      }
     }
     if let index { DiscoveryActions(pair: pair, index: index) }
   }

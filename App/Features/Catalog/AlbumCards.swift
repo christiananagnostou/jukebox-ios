@@ -104,10 +104,9 @@ private struct AlbumMenu<Extra: View>: ViewModifier {
   }
 
   private func enqueue(_ album: MusicItem, origin: PlaybackOrigin, next: Bool) {
-    let command = store.playbackCommandIsCurrent()
-    let output = store.macSelected
+    let current = store.queueEditIsCurrent()
     withTracks(album, origin: origin) { selection in
-      guard command(), store.macSelected == output else { return }
+      guard current() else { return }
       store.enqueueSelection(selection, next: next)
     }
   }

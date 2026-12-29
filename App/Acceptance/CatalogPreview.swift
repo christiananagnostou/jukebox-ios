@@ -450,7 +450,7 @@
           let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
             TabView {
-              Tab("Music", systemImage: screen == .library ? "folder" : "house") {
+              Tab("Music", systemImage: screen == .library ? AppSymbol.library : AppSymbol.overview) {
                 NavigationStack {
                   if screen == .library {
                     MusicListView(

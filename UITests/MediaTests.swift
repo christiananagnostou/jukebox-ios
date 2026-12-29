@@ -835,8 +835,11 @@ extension JukeboxUITests {
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(picker.waitForExistence(timeout: 8))
     let homeY = picker.frame.midY
+    let overview = app.browseTabButtons["Home"]
+    XCTAssertEqual(overview.label, "Music overview")
     capture("switch-music", app: app)
     openCollection("Books", app: app)
+    XCTAssertTrue(overview.wait(for: \.label, toEqual: "Books overview", timeout: 4))
     capture("switch-books", app: app)
     openCollection("Music", app: app)
     XCTAssertEqual(picker.frame.midY, homeY, accuracy: 1)

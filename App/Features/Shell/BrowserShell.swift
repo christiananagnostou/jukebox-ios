@@ -318,7 +318,7 @@ struct BrowserShell: View {
       .onPreferenceChange(ReadingInShell.self) { reading = $0 }
       .overlay { menuDismissal }
       .modifier(PlaybackInset(player: reading ? nil : SplitBar(
-        layout: layout, tab: tab, player: player, selectTab: selectTab, playerHidden: playerHidden)))
+        layout: layout, mode: mode, tab: tab, player: player, selectTab: selectTab, playerHidden: playerHidden)))
       .overlay(alignment: .bottom) {
         if !reading {
           ZStack(alignment: .bottomTrailing) {

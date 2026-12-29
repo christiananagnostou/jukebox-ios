@@ -16,6 +16,10 @@ Separate the player that owns the queue from the sound output. A Mac can own pla
 
 Open **Photos — compact Mac player**, its large right-to-left variant and **Split bar — Photos, docked** in [CatalogPreview](../../App/Acceptance/CatalogPreview.swift). Measure the Play hit area. Verify with [the transfer scenario](../../UITests/AccountTests.swift) and [docking and media switching](../../UITests/MediaTests.swift). Check physical routes separately.
 
+## Collection navigation
+
+The first tab shows an overview of the active collection. Use the three-panel symbol and name the collection in its VoiceOver label. Library keeps the stacked rectangles and the layout selector keeps the four-square grid. Change collections with the separate media button. Verify the icon and label in **Collection overview and Library · navigation** in [SplitBar](../../App/Features/Shell/SplitBar.swift) and switch from Music to Books in [MediaTests](../../UITests/MediaTests.swift).
+
 ## Decision · 26 December 2026
 
 Swipe down anywhere on the expanded player to dock it. Swipe up on the docked cover to expand. A tap on either cover or the track title opens Now Playing. Dismiss it to return to the same bar size. Dragging on the docked transport cannot expand it. A short drag settles back. Follow the finger exactly between sizes. Beyond either end, move only the player with [progressively increasing resistance](https://developer.apple.com/videos/play/wwdc2018/803/). Limit overpull to the air above the bar or the inset below the dock. Keep the tabs level with the media button throughout a drag and reversal. The left edge slides horizontally as the player changes size. Keep the explicit hide action in the context menu separate from resizing. Show progress around the artwork in both sizes.

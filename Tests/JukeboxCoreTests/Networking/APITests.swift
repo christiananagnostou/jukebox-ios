@@ -1057,6 +1057,7 @@ final class APITests: XCTestCase, StoreTestSupport {
         == true)
     let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
     XCTAssertTrue(query.contains(.init(name: "maxWidth", value: "600")))
+    XCTAssertTrue(query.contains(.init(name: "maxHeight", value: "600")))
     XCTAssertTrue(query.contains(.init(name: "tag", value: "v1")))
     XCTAssertFalse(query.contains { $0.name == "api_key" })
     let missing = try await client.artwork(item: .fixtureAlbum)

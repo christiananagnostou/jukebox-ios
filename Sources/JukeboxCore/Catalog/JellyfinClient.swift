@@ -590,9 +590,13 @@ actor JellyfinClient {
     }
   }
   func artwork(item: MusicItem) async throws -> Data? {
-    guard let id = item.imageID, item.imageTag != nil else { return nil }
+    guard let id = item.imageID, JellyfinID.valid(id), let tag = item.imageTag,
+      !tag.isEmpty, tag.utf8.count <= 128 else { return nil }
     let path = "Items/\(id)/Images/Primary"
-    let query = [URLQueryItem(name: "maxWidth", value: "600"), .init(name: "tag", value: item.imageTag)]
+    let query = [
+      URLQueryItem(name: "maxWidth", value: "600"), .init(name: "maxHeight", value: "600"),
+      .init(name: "tag", value: tag),
+    ]
     do {
       return try await request(path, query: query)
     } catch let error as URLError where [.timedOut, .networkConnectionLost].contains(error.code) {

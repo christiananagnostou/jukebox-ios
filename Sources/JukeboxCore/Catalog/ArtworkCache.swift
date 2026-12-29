@@ -28,12 +28,48 @@ import Observation
   @ObservationIgnored private var values: [Key: Artwork] = [:]
   @ObservationIgnored private var order: [Key] = []
   @ObservationIgnored private(set) var byteCount = 0
+  @ObservationIgnored private var recentAlbums: [Key] = []
+  @ObservationIgnored private var refreshed: [Key: MusicItem] = [:]
+  @ObservationIgnored private var refreshedOrder: [Key] = []
   private let countLimit: Int
   private let byteLimit: Int
 
   init(countLimit: Int = 64, byteLimit: Int = 12_000_000) {
     self.countLimit = countLimit
     self.byteLimit = byteLimit
+  }
+
+  func rememberAlbum(_ key: Key) {
+    guard recentAlbums.first != key else { return }
+    recentAlbums.removeAll { $0 == key }
+    recentAlbums.insert(key, at: 0)
+    if recentAlbums.count > CatalogQuery.batchSize { recentAlbums.removeLast() }
+  }
+
+  func recentAlbumKeys(in library: String) -> [Key] {
+    recentAlbums.filter { $0.library == library && JellyfinID.valid($0.image) }
+  }
+
+  subscript(refreshed key: Key) -> MusicItem? {
+    access(keyPath: \.[refreshed: key])
+    return refreshed[key]
+  }
+
+  func acceptAlbum(_ album: MusicItem, replacing key: Key) {
+    guard (refreshed[key]?.imageTag ?? key.tag) != album.imageTag else { return }
+    refreshedOrder.removeAll { $0 == key }
+    withMutation(keyPath: \.[refreshed: key]) {
+      if album.imageTag == key.tag {
+        refreshed[key] = nil
+      } else {
+        refreshed[key] = album
+        refreshedOrder.append(key)
+      }
+    }
+    if refreshedOrder.count > countLimit {
+      let oldest = refreshedOrder.removeFirst()
+      withMutation(keyPath: \.[refreshed: oldest]) { refreshed[oldest] = nil }
+    }
   }
 
   func display(_ key: Key) -> Display {
@@ -88,6 +124,11 @@ import Observation
   }
 
   func removeAll(where shouldRemove: (Key) -> Bool = { _ in true }) {
+    recentAlbums.removeAll(where: shouldRemove)
+    for key in refreshedOrder where shouldRemove(key) {
+      withMutation(keyPath: \.[refreshed: key]) { refreshed[key] = nil }
+    }
+    refreshedOrder.removeAll(where: shouldRemove)
     let retired = Set(order).union(visible.keys).filter(shouldRemove)
     order.removeAll(where: retired.contains)
     for key in retired {

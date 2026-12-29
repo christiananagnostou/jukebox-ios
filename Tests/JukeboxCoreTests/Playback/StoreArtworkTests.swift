@@ -702,3 +702,154 @@ extension StoreTests {
     XCTAssertFalse(store.coverRequestForCheck(albums[65], library: origin.library).cached)
   }
 }
+
+extension StoreTests {
+  func testRefreshRecentCoversUsesOneScopedQueryAndOnlyDownloadsChangedArt() async throws {
+    let roots = try JSONSerialization.data(withJSONObject: musicViews("Music"))
+    let image = Data([4, 2])
+    let http = ScriptedHTTP { request in
+      if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: roots, status: 200) }
+      if request.url?.lastPathComponent == "Primary" { return HTTPReply(data: image, status: 200) }
+      let ids = query(request)["Ids"]?.split(separator: ",").map(String.init) ?? []
+      let items = ids.map { id -> [String: Any] in
+        var item: [String: Any] = ["Id": id, "Type": "MusicAlbum"]
+        if id == "album-44" { item["ImageTags"] = ["Primary": "fresh"] }
+        return item
+      }
+      let data = try! JSONSerialization.data(withJSONObject: ["Items": items])
+      return HTTPReply(data: data, status: 200)
+    }
+    let api = try JellyfinClient(
+      connection: Connection(server: ServerAddress("https://fixture.invalid"), userID: "test", username: "Demo"),
+      token: "fixture-token", deviceID: "fixture", transport: http)
+    let directory = temporaryFixtureURL()
+    func player() async throws -> PlayerStore {
+      let store = PlayerStore(
+        storage: try LibraryStorage(directory: directory), vault: MemoryVault(),
+        driver: DriverSpy(), deviceID: "fixture")
+      await store.enterFixture(service: api)
+      await store.browser?.start()
+      return store
+    }
+    let store = try await player()
+    let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
+    let browser = try XCTUnwrap(store.browser)
+    let albums = (0..<45).map { index in
+      MusicItem(id: "album-\(index)", title: "Album", artist: "", album: "", duration: 0, number: 0,
+        kind: "MusicAlbum", imageID: nil, imageTag: nil)
+    }
+    for album in albums { _ = await store.displayCover(album, origin: origin) }
+    _ = await store.displayCover(albums[44], origin: origin)
+    let initial = await http.requests
+    XCTAssertFalse(initial.contains { query($0)["Ids"] != nil || $0.url?.lastPathComponent == "Primary" })
+    let result = try await store.refreshRecentCovers(scope: browser.scope)
+    XCTAssertEqual(result.checked, CatalogQuery.batchSize)
+    XCTAssertEqual(result.updated, 1)
+    XCTAssertEqual(result.failed, 0)
+    XCTAssertEqual(store.cover(albums[44]), image)
+    let cold = await http.requests
+    let lookups = cold.filter { query($0)["Ids"] != nil }
+    XCTAssertEqual(lookups.count, 1)
+    let lookup = query(try XCTUnwrap(lookups.first))
+    XCTAssertEqual(lookup["ParentId"], "music")
+    XCTAssertEqual(lookup["UserId"], "test")
+    XCTAssertEqual(lookup["IncludeItemTypes"], "MusicAlbum")
+    XCTAssertEqual(lookup["Ids"], (5..<45).reversed().map { "album-\($0)" }.joined(separator: ","))
+    XCTAssertTrue(cold.allSatisfy { $0.httpMethod == "GET" && $0.httpBody == nil })
+    let downloaded = cold.filter { $0.url?.lastPathComponent == "Primary" }
+    XCTAssertEqual(downloaded.count, 1)
+    XCTAssertEqual(downloaded.first?.url?.path, "/Items/album-44/Images/Primary")
+    XCTAssertEqual(query(try XCTUnwrap(downloaded.first))["tag"], "fresh")
+    let warm = try await store.refreshRecentCovers(scope: browser.scope)
+    XCTAssertEqual(warm.updated, 0)
+    let relaunched = try await player()
+    let current = MusicItem(id: "album-44", title: "Album", artist: "", album: "", duration: 0,
+      number: 0, kind: "MusicAlbum", imageID: "album-44", imageTag: "fresh")
+    await relaunched.loadCover(current)
+    XCTAssertEqual(relaunched.cover(current), image)
+    let final = await http.requests
+    XCTAssertEqual(final.filter { $0.url?.lastPathComponent == "Primary" }.count, 1)
+  }
+
+  func testRefreshRecentCoversPreservesTrackArtAndOldBytesUntilReplacementSucceeds() async throws {
+    try await withCoverStore { store, api, driver in
+      let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
+      let other = try XCTUnwrap(store.playbackOrigin(library: "fixture-concerts"))
+      let scope = try XCTUnwrap(store.browser?.scope)
+      let album = MusicItem(id: "fixture-album", title: "Album", artist: "", album: "", duration: 0,
+        number: 0, kind: "MusicAlbum", imageID: "fixture-album", imageTag: "old")
+      let inherited = CatalogFixtures.tracks(album)[0]
+      let custom = MusicItem(id: "custom", title: "Song", artist: "", album: "", duration: 18,
+        number: 1, kind: "Audio", imageID: "custom", imageTag: "original", albumID: album.id)
+      await api.respondWithArtwork(Data([1]))
+      _ = await store.displayCover(album, origin: origin)
+      _ = await store.displayCover(custom, origin: origin)
+      _ = await store.displayCover(inherited, origin: origin)
+      _ = await store.displayCover(album, origin: other)
+      store.playItems([inherited], origin: origin)
+      try await wait { driver.currentArtwork == Data([1]) }
+      let occurrence = store.current?.id
+      await api.respondWithArtwork(nil)
+      let failed = try await store.refreshRecentCovers(scope: scope)
+      XCTAssertEqual(failed.checked, 1)
+      XCTAssertEqual(failed.failed, 1)
+      XCTAssertEqual(store.cover(album), Data([1]))
+      await api.respondWithArtwork(Data([2]))
+      let result = try await store.refreshRecentCovers(scope: scope)
+      XCTAssertEqual(result.updated, 1)
+      XCTAssertEqual(store.cover(album), Data([2]))
+      XCTAssertEqual(store.cover(inherited), Data([2]))
+      XCTAssertEqual(store.cover(custom), Data([1]))
+      XCTAssertEqual(store.cover(album, origin: other), Data([1]))
+      XCTAssertEqual(driver.currentArtwork, Data([2]))
+      XCTAssertEqual(store.current?.id, occurrence)
+      await store.enterFixture(service: api)
+      await store.browser?.start()
+      XCTAssertEqual(store.coverKey(album, library: origin.library).tag, "old")
+      let next = try await store.refreshRecentCovers(scope: XCTUnwrap(store.browser?.scope))
+      XCTAssertEqual(next.checked, 0)
+    }
+  }
+
+  func testRefreshRecentCoversSkipsOfflineDownloads() async throws {
+    let (store, _) = memoryPlayer()
+    let collection = DownloadCollection(
+      id: .init(library: "music", kind: .playlist, item: "mix"), title: "Mix",
+      tracks: CatalogFixtures.tracks(CatalogFixtures.album(0)), saved: Date(timeIntervalSince1970: 1))
+    await store.enterFixture(service: OfflineCatalog([collection]))
+    let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
+    _ = await store.displayCover(.fixtureAlbum, origin: origin)
+    do {
+      _ = try await store.refreshRecentCovers(scope: XCTUnwrap(store.browser?.scope))
+      XCTFail("Offline playback must not request a refresh")
+    } catch ClientError.unavailable {}
+    XCTAssertTrue(store.isOffline)
+    XCTAssertEqual(store.browser?.authorizedLibrary, "music")
+  }
+
+  func testRefreshRecentCoversRejectsLateLibrarySwitchCancellationAndSignOut() async throws {
+    for action in ["switch", "cancel", "logout"] {
+      try await withCoverStore { store, api, _ in
+        let browser = try XCTUnwrap(store.browser)
+        let scope = browser.scope
+        let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
+        _ = await store.displayCover(.fixtureAlbum, origin: origin)
+        await api.holdArtwork()
+        let refresh = Task { try await store.refreshRecentCovers(scope: scope) }
+        try await wait { await api.coverCalls == 1 }
+        switch action {
+        case "switch": browser.selectLibrary("fixture-concerts")
+        case "cancel": refresh.cancel()
+        default: await store.logout()
+        }
+        await api.releaseArtwork(Data([9]))
+        do {
+          _ = try await refresh.value
+          XCTFail("Late cover refresh survived \(action)")
+        } catch is CancellationError {}
+        XCTAssertNil(store.cover(.fixtureAlbum, origin: origin))
+        XCTAssertNil(store.coverKey(.fixtureAlbum, library: origin.library).tag)
+      }
+    }
+  }
+}

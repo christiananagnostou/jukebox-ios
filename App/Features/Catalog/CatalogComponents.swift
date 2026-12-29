@@ -135,13 +135,12 @@ struct CatalogCover: View {
     return result
   }
   private struct Input: Equatable {
-    let image: String?
-    let tag: String?
+    let cover: ArtworkCache.Key
     let origin: PlaybackOrigin?
   }
   @State private var displayed: ArtworkCache.Display?
   var body: some View {
-    let input = Input(image: item.imageID, tag: item.imageTag, origin: origin)
+    let input = Input(cover: store.coverKey(item, library: origin?.library), origin: origin)
     let data = origin.flatMap { store.cover(item, origin: $0) }
     Group {
       if item.kind == "MusicArtist" {

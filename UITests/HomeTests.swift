@@ -319,7 +319,7 @@ extension JukeboxUITests {
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(bar.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertNotEqual(bar.label, oldLabel)
-    XCTAssertEqual(bar.frame, frame)
+    assertSameBounds(bar.frame, frame)
     XCTAssertFalse(app.buttons["Open now playing"].exists)
     let gems = home.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recommended-album-'"))
     let original = gems.allElementsBoundByIndex.map(\.identifier)

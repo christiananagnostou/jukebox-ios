@@ -68,6 +68,15 @@ final class JukeboxUITests: XCTestCase {
       add(attachment)
     #endif
   }
+  func assertSameBounds(
+    _ actual: CGRect, _ expected: CGRect, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.01, file: file, line: line)
+    XCTAssertEqual(actual.minY, expected.minY, accuracy: 0.01, file: file, line: line)
+    XCTAssertEqual(actual.width, expected.width, accuracy: 0.01, file: file, line: line)
+    XCTAssertEqual(actual.height, expected.height, accuracy: 0.01, file: file, line: line)
+  }
+
   @MainActor func visibleFrame(
     _ element: XCUIElement, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line
   ) throws -> CGRect {

@@ -79,16 +79,21 @@ extension JukeboxUITests {
   }
 
   @MainActor func testBooksHomeReselectionScrollsToTop() throws {
-    let app = launchFixture("--large-text", "--appearance-dark", transportArgument)
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     openCollection("Books", app: app)
     let read = app.buttons["book-continue"]
+    let recordings = app.buttons["media-all-recordings"]
     let top = try visibleFrame(read, timeout: 8).midY
-    XCTAssertTrue(app.buttons["book-continue-audio"].appears(within: 6))
+    let shelf = try visibleFrame(recordings, timeout: 8).midY
+    capture("books-before-scroll", app: app)
     dragBrowsePage(app, points: -190)
-    XCTAssertLessThan(read.frame.midY, top - 100)
+    capture("books-before-reselect", app: app)
+    XCTAssertLessThan(try visibleFrame(recordings, timeout: 5).midY, shelf - 100)
     tapControl(app.browseTabButtons["Home"])
     XCTAssertTrue(read.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(read.frame.midY, top, accuracy: 2)
+    XCTAssertEqual(recordings.frame.midY, shelf, accuracy: 2)
+    capture("books-after-reselect", app: app)
   }
 
   @MainActor func testCompactPairDragHandoff() throws {

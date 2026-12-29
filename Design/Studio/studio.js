@@ -26,7 +26,7 @@ const looks = ['library', 'together', 'music', 'listening', 'reader'],
 const labels = [
   'Music Home and Listening',
   'Music Home and the book reader',
-  'Music Home and record sleeves',
+  'Music Home with recently played albums and recommendations',
   'Monthly listening history',
   'Illustrated book reader',
 ]
@@ -174,7 +174,32 @@ const recordArt = data.records.map(({ title, artist }, i) => [
 download('epub', data.epub, data.book.title + '.epub')
 const jacket = [data.jacket, data.book.title, data.book.author, data.book.title + '.webp']
 const artwork = [...recordArt, jacket]
-$('count').textContent = recordArt.length
+const portraits = Object.entries(data.portraits).map(([artist, src]) => [
+  src,
+  artist,
+  'Artist portrait',
+  artist.replaceAll('/', '-').replace(/\.+$/, '') + '.webp',
+])
+function artworkGrid(id, entries, slides) {
+  for (const [i, [src, title, byline]] of entries.entries()) {
+    const button = document.createElement('button')
+    const image = new Image()
+    image.src = src
+    image.alt = ''
+    const name = document.createElement('span')
+    name.textContent = title
+    button.append(image, name)
+    if (id === 'sleeves') {
+      const artist = document.createElement('small')
+      artist.textContent = byline
+      button.append(artist)
+    }
+    button.onclick = () => lightbox(slides, i)
+    $(id).append(button)
+  }
+}
+artworkGrid('sleeves', recordArt, artwork)
+artworkGrid('artists', portraits, portraits)
 $('book').alt = data.book.title + ' by ' + data.book.author
 $('bookname').textContent = data.book.title
 $('byline').textContent = data.book.author
@@ -194,19 +219,6 @@ for (const chapter of data.book.chapters) {
       $('story').append(landscape)
     }
   }
-}
-for (let [i, [src, title, by]] of recordArt.entries()) {
-  const b = document.createElement('button'),
-    im = new Image(),
-    cap = document.createElement('span'),
-    artist = document.createElement('small')
-  im.src = src
-  im.alt = ''
-  cap.textContent = title
-  artist.textContent = by
-  b.append(im, cap, artist)
-  b.onclick = () => lightbox(artwork, i)
-  $('sleeves').append(b)
 }
 $('book').src = data.jacket
 $('enlargebook').onclick = () => lightbox(artwork, recordArt.length)

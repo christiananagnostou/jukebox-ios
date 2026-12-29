@@ -324,6 +324,18 @@ h3 + p {
   display: block;
   margin-top: 2px;
 }
+#artists {
+  margin-top: 24px;
+}
+#artists button {
+  text-align: center;
+  text-wrap: balance;
+}
+#artists img {
+  width: 76%;
+  margin-inline: auto;
+  border-radius: 50%;
+}
 .jacket {
   display: grid;
   grid-template-columns: 1.15fr 1fr;
@@ -546,7 +558,7 @@ body:has(dialog[open]) {
     font-size: 14px;
   }
   .artgrid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
   .tabs button {
     padding: 10px 12px;
@@ -653,10 +665,6 @@ body:has(dialog[open]) {
   .caption {
     padding-top: 14px;
   }
-  .artgrid {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 17px 10px;
-  }
   .artgrid span {
     font-size: 13px;
     margin-top: 6px;
@@ -720,6 +728,12 @@ body:has(dialog[open]) {
   }
   .artgrid {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (min-width: 711px) and (min-height: 620px) {
+  .jacket:has(details[open]) #enlargebook {
+    position: sticky;
+    top: 40px;
   }
 }
 #story {

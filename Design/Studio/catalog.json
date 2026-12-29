@@ -1,5 +1,12 @@
 {
-  "themes": ["Jukebox", "Mochi", "Nord", "Nocturne", "Lagoon", "Gruvbox"],
+  "themes": [
+    "Jukebox",
+    "Mochi",
+    "Nord",
+    "Nocturne",
+    "Lagoon",
+    "Gruvbox"
+  ],
   "icons": [
     "Jukebox",
     "Mochi",
@@ -27,36 +34,35 @@
     "Eclipse"
   ],
   "book": {
-    "title": "My Father Lied About the Frog",
+    "title": "Ten Minutes, Tops",
     "author": "Gabe Aubineau",
-    "id": "d2a21b42-c6db-45af-9a49-12c95b89daa1",
-    "modified": "2026-12-29T06:30:00Z",
-    "illustration": "A frog presides over a water-filled pothole on the road through the dunes.",
-    "line": "I took off my hat.",
+    "id": "4aad1ac4-b1e9-49af-8311-5c47fb20801d",
+    "modified": "2026-12-29T07:20:00Z",
+    "illustration": "A gull waits beside a pipe and a red matchbox above a sandy cove.",
     "chapters": [
       {
-        "name": "His Honor",
+        "name": "Tuesday",
         "paragraphs": [
-          "My father told me the frog in the pothole was the mayor of Moss Landing. I was six. I took off my hat.",
-          "“Then why won’t he fix the road?” I asked.",
-          "Dad took his pipe out of his mouth. “Would you vote to fill in your house?”",
-          "On Monday, Mrs. Silva told the whole first grade that Moss Landing didn’t have a mayor.",
-          "“Of course she’d say that,” Dad said. “She ran against him.”"
+          "We’d been leaving for an hour when he took his shoes off.",
+          "He cupped his hands around the match. I cupped mine around his. A gull stood close enough to help and didn’t.",
+          "“You’re in charge of the time,” he said.",
+          "“I was in charge last time.”",
+          "“You did a beautiful job.”"
         ]
       },
       {
-        "name": "The recount",
+        "name": "Same spot",
         "paragraphs": [
-          "I was thirty when Mrs. Silva came into the hardware store for a washer. I told her I’d finally figured out why Dad had made up the election.",
-          "“I’d punched air holes in Mom’s good cake tin. I was going to take that frog home. Dad knew I’d leave him alone if I thought he had a job.”",
-          "Mrs. Silva put the washer down.",
-          "“He told you I lost?”",
-          "“Well, yes.”",
-          "“Gabe, I won, thirty-eight to one. Your father came to my porch that night with a bottle of wine and a letter of resignation for me to sign.”",
-          "“Did you sign it?”",
-          "“I made him fix the road first.”",
-          "“But the pothole was there for years.”",
-          "“That,” she said, “was City Hall.”"
+          "I have one picture from that July. Mostly pine needles. He’s got one eye shut against the sun, and the wind has given him a haircut he couldn’t afford.",
+          "Just out of frame, in the pocket of his green fleece, is my watch. I’d taken it off to go in the water. Neither of us had gone in the water.",
+          "For years I thought I’d lost it at the beach.",
+          "Then one morning he sent me a picture of it, still ticking, on his kitchen table.",
+          "“Want me to drop it off?”",
+          "I wrote back, “I’d rather pick it up where I left it.”",
+          "At two that afternoon I found him under the same pine, working the sand out of the buckle with a matchstick.",
+          "“How long have you been here?” I asked.",
+          "He looked at my bare wrist.",
+          "“That’s your department.”"
         ]
       }
     ]
@@ -64,94 +70,101 @@
   "records": [
     {
       "title": "You Owe Me a Sunday",
-      "artist": "Ida Bell",
+      "artist": "Odessa June",
       "art": "you-owe-me-a-sunday.webp"
     },
     {
       "title": "Betty, Please",
-      "artist": "Salt Tax",
+      "artist": "Walt Pomeroy & Co.",
       "art": "betty-please.webp"
     },
     {
       "title": "Breakwater",
-      "artist": "Kiko Imai",
+      "artist": "Mariko Shibata Trio",
       "art": "breakwater.webp"
     },
     {
-      "title": "High Strung",
-      "artist": "Half Fare",
-      "art": "high-strung.webp"
+      "title": "Rosin on My Cuff",
+      "artist": "Nico Bellafonte",
+      "art": "rosin-on-my-cuff.webp"
     },
     {
       "title": "Koi Weather",
-      "artist": "The Duluth Five",
+      "artist": "Hazel and the Foreman",
       "art": "koi-weather.webp"
     },
     {
-      "title": "Tin Star",
-      "artist": "The Molars",
-      "art": "tin-star.webp"
+      "title": "Motel Sterling",
+      "artist": "The Parking Violations",
+      "art": "motel-sterling.webp"
     },
     {
       "title": "Three Lanes",
-      "artist": "Half Fare",
+      "artist": "Nico Bellafonte",
       "art": "three-lanes.webp"
     },
     {
       "title": "The Piano Boat",
-      "artist": "The Molars",
+      "artist": "The Parking Violations",
       "art": "the-piano-boat.webp"
     },
     {
       "title": "Spindle",
-      "artist": "The Duluth Five",
+      "artist": "Hazel and the Foreman",
       "art": "spindle.webp"
     },
     {
       "title": "Roy at Noon",
-      "artist": "Salt Tax",
+      "artist": "Walt Pomeroy & Co.",
       "art": "roy-at-noon.webp"
     },
     {
       "title": "Blown Fuse",
-      "artist": "Salt Tax",
+      "artist": "Walt Pomeroy & Co.",
       "art": "blown-fuse.webp"
     },
     {
       "title": "The Long Way Up",
-      "artist": "Half Fare",
+      "artist": "Nico Bellafonte",
       "art": "the-long-way-up.webp"
     },
     {
-      "title": "45 RPM",
-      "artist": "Kiko Imai",
-      "art": "45-rpm.webp"
+      "title": "90 RPM",
+      "artist": "Mariko Shibata Trio",
+      "art": "90-rpm.webp"
     },
     {
       "title": "Bird Call",
-      "artist": "The Duluth Five",
+      "artist": "Hazel and the Foreman",
       "art": "bird-call.webp"
     },
     {
-      "title": "Pips",
-      "artist": "Ida Bell",
-      "art": "pips.webp"
+      "title": "Small Change",
+      "artist": "Odessa June",
+      "art": "small-change.webp"
     },
     {
       "title": "A Side / B Side",
-      "artist": "Ida Bell",
+      "artist": "Odessa June",
       "art": "a-side-b-side.webp"
     },
     {
       "title": "Brass Tax",
-      "artist": "The Molars",
+      "artist": "The Parking Violations",
       "art": "brass-tax.webp"
     },
     {
       "title": "Tape Jam",
-      "artist": "Kiko Imai",
+      "artist": "Mariko Shibata Trio",
       "art": "tape-jam.webp"
     }
   ],
-  "featured": ["spindle.webp", "roy-at-noon.webp"]
+  "portraits": {
+    "The Parking Violations": "the-parking-violations.webp",
+    "Mariko Shibata Trio": "mariko-shibata-trio.webp",
+    "Nico Bellafonte": "nico-bellafonte.webp",
+    "Odessa June": "odessa-june.webp",
+    "Walt Pomeroy & Co.": "walt-pomeroy-co.webp",
+    "Hazel and the Foreman": "hazel-and-the-foreman.webp"
+  }
 }

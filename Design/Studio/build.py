@@ -89,6 +89,16 @@ def icon_files(name):
     return png, svg, colors[1:3]
 
 
+def artist_photos(records, portraits):
+    artists = {album["artist"] for album in records}
+    if not artists or not all(name.strip() for name in artists) or artists != portraits.keys():
+        raise ValueError("Give each credited artist a matching portrait")
+    photos = {name: picture(HERE / "art" / filename) for name, filename in portraits.items()}
+    if len(set(photos.values())) != len(artists):
+        raise ValueError("Give each artist a distinct portrait")
+    return photos
+
+
 def collect():
     data = json.loads((HERE / "catalog.json").read_text())
     icons = data["icons"]
@@ -105,10 +115,6 @@ def collect():
         if content.count(field) != 1:
             raise ValueError(f"Expected one background in {svg.name}")
         data["marks"].append(uri(content.replace(field, b""), "image/svg+xml"))
-    featured = data["featured"]
-    sleeves = {album["art"] for album in data["records"]}
-    if len(set(featured)) != 2 or len(featured) != 2 or not set(featured) <= sleeves:
-        raise ValueError("Choose two different album covers from the catalog")
     data["discs"] = [colors for _, _, colors in files]
     data["fullset"] = archive({f"{name}.{path.suffix[1:]}": path
                                for name, (png, svg, _) in zip(icons, files) for path in (png, svg)})
@@ -118,6 +124,7 @@ def collect():
                            **{"Design/Iconography/" + p.name: p for p in sorted(GUIDE.iterdir())
                               if p.suffix in (".jpg", ".png", ".svg")}})
     data["fields"] = [picture(HERE / f"fields/{name}.webp") for name in themes]
+    data["portraits"] = artist_photos(data["records"], data["portraits"])
     data["sleeves"] = [picture(HERE / "art" / album["art"]) for album in data["records"]]
     if len(set(data["sleeves"])) != len(data["records"]):
         raise ValueError("Give each album its own artwork")

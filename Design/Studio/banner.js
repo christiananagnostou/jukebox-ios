@@ -44,7 +44,7 @@ function circle(c, x, y, r, col) {
 function label(c, txt, x, y, sz, font = 'Tight', col = '#fff9f1', tracking = -0.04) {
   c.save()
   c.fillStyle = col
-  c.font = (font.startsWith('Georgia') ? 'italic ' : '') + sz + 'px ' + font
+  c.font = sz + 'px ' + font
   c.letterSpacing = sz * tracking + 'px'
   c.fillText(txt, x, y)
   c.restore()
@@ -112,14 +112,6 @@ const text = (c, txt, x, y, s, face = 'Body', color = '#fff', track = -0.016, al
   label(c, txt, x, y, s, face, color, track)
   c.restore()
 }
-const line = (c, x, y, a, b, col, w = 1) => {
-  c.beginPath()
-  c.moveTo(x, y)
-  c.lineTo(a, b)
-  c.lineWidth = w
-  c.strokeStyle = col
-  c.stroke()
-}
 function logo(c, mark, x, mid, height, color = '#fbfbff') {
   c.save()
   c.imageSmoothingQuality = 'high'
@@ -143,62 +135,12 @@ function logo(c, mark, x, mid, height, color = '#fbfbff') {
   )
   c.restore()
 }
-function disc(c, x, y, r, accent) {
-  c.save()
-  c.translate(x, y)
-  c.fillStyle = '#12131c'
-  c.shadowBlur = 36
-  c.shadowColor = '#0509168f'
-  c.shadowOffsetX = -8
-  c.shadowOffsetY = 10
-  c.beginPath()
-  c.arc(0, 0, r, 0, Math.PI * 2)
-  c.fill()
-  c.shadowColor = 'transparent'
-  c.clip()
-  c.fillStyle = ramp(c, -r, -r * 0.2, r, r * 0.24, '#121220', '#424264', '#0b0b15', '#2c3143', '#050917')
-  c.fillRect(-r, -r, 2 * r, 2 * r)
-  for (let j = 0; j < 230; j++) {
-    c.beginPath()
-    c.arc(0, 0, r - j * 0.86, 0, Math.PI * 2)
-    c.strokeStyle = j % 2 ? '#000000a0' : '#d1e2ff52'
-    c.lineWidth = 0.68
-    c.stroke()
-  }
-  c.beginPath()
-  c.arc(0, 0, r * 0.324, 0, 6.29)
-  c.fillStyle = accent
-  c.fill()
-  c.beginPath()
-  c.arc(0, 0, r * 0.04, 0, 6.29)
-  c.fillStyle = '#161825'
-  c.fill()
-  c.restore()
-}
-function sleeve(c, img, x, y, w, angle) {
-  c.save()
-  c.translate(x, y)
-  c.rotate((angle * Math.PI) / 180)
-  c.shadowColor = '#030419ac'
-  c.shadowBlur = 35
-  c.shadowOffsetX = -6
-  c.shadowOffsetY = 22
-  c.drawImage(img, 0, 0, w, (w * img.height) / img.width)
-  c.shadowColor = 'transparent'
-  line(c, 1, 1, w - 2, 1, '#fff8', 1)
-  line(c, 1, 1, 1, (w * img.height) / img.width - 2, '#fff5', 1)
-  c.restore()
-}
 function signature(c, mark, lines, x = 86, y = 264, h = 126) {
   glow(c, 323, y - 6, 512, 355, '#070a20ac', '#080c1a00')
   logo(c, mark, x, y, h)
   lines.forEach((str, j) =>
     text(c, str, x + 4, y + h * 0.5 + 77 + 63 * j, 53, 'Body', '#eef0ff', -0.035)
   )
-}
-
-function ramp(c, x, y, u, v, ...stops) {
-  return shade(c.createLinearGradient(x, y, u, v), stops)
 }
 
 const rendered = new Map()
@@ -231,16 +173,8 @@ async function makeBanner(index, scene) {
       device(c, await bitmap(music), 908, 90, 424, -4)
       break
     case 'music':
-      signature(c, mark, ['What’s on repeat?'], 80, 222, 118)
-      disc(c, 583, 711, 249, '#eead81')
-      for (const [i, [x, y, width, angle]] of [
-        [72, 502, 360, -11],
-        [321, 445, 369, 6],
-      ].entries()) {
-        const record = data.records.findIndex((album) => album.art === data.featured[i])
-        sleeve(c, await bitmap(data.sleeves[record]), x, y, width, angle)
-      }
-      device(c, await bitmap(music), 1184, 65, 595, 6)
+      signature(c, mark, ['Revisit an album.', 'Find a hidden gem.'], 82, 265, 122)
+      device(c, await bitmap(music), 1150, 58, 445, 5)
       break
     case 'listening':
       signature(c, mark, ['Your listening history,', 'one month at a time.'], 82, 267, 124)
@@ -248,29 +182,8 @@ async function makeBanner(index, scene) {
       break
     case 'slate':
     case 'paper':
-      c.save()
-      c.translate(1600, 0)
-      c.scale(-1, 1)
-      c.drawImage(await bitmap(data.coast), 0, 0, 1600, 800)
-      c.restore()
-      const wash = data.discs[icon][1]
-      c.fillStyle = ramp(
-        c,
-        24,
-        0,
-        1560,
-        0,
-        '#101329',
-        [0.33, '#12142bed'],
-        [0.63, '#171d4470'],
-        '#13163800'
-      )
-      c.fillRect(0, 0, 1600, 800)
-      glow(c, 310, 670, 710, 320, wash + '52', wash + '00')
-      signature(c, mark, [], 78, 182, 116)
-      text(c, '“' + data.book.line + '”', 75, 332, 46, 'Georgia,serif', '#fff3da', -0.035)
-      sleeve(c, await bitmap(data.jacket), 256, 397, 245, -7)
-      device(c, await bitmap(data.readers[Number(slate)]), 990, 68, 518, 5)
+      signature(c, mark, ['Your books,', 'day or night.'], 82, 266, 124)
+      device(c, await bitmap(data.readers[Number(slate)]), 1108, 65, 554, -4)
       break
     default:
       throw Error('Unknown scene ' + scene)

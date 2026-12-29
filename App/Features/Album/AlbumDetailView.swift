@@ -1,5 +1,33 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Album detail — paused on track two with another album queued") {
+    @Previewable @State var store: PlayerStore?
+    let album = CatalogFixtures.album(0)
+    Group {
+      if let store, let browser = store.browser {
+        BrowserShell(store: store, browser: browser, previewAlbum: album).tint(AppColor.tint)
+      } else {
+        ProgressView()
+      }
+    }
+    .task {
+      guard store == nil, let server = try? ServerAddress("https://fixture.invalid") else { return }
+      let storage = LibraryStorage()
+      let player = PlayerStore(
+        storage: storage, vault: MemoryVault(),
+        driver: NativePlayer(muted: true, tailsEnabled: false), deviceID: "preview")
+      let listener = Connection(server: server, userID: "invented-listener", username: "Demo listener")
+      let tracks = CatalogFixtures.tracks(album) + CatalogFixtures.tracks(CatalogFixtures.album(1))
+      let entries = tracks.map { QueueEntry($0, libraryID: "fixture-music") }
+      try? await storage.save(QueueState(entries: entries, index: 1, position: 7), account: listener.id)
+      await player.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
+      await player.browser?.loadLibraries()
+      store = player
+    }
+  }
+#endif
+
 struct CatalogAlbumView: View {
   let store: PlayerStore
   let canvas: CGRect
@@ -248,9 +276,9 @@ private struct AlbumDetailActions: View {
   let selection: PlaybackSelection?
   let isCurrent: () -> Bool
   var body: some View {
-    let current = selection.map { store.selectionIsCurrent($0) } == true
-    let requested = current && store.playbackRequested
-    let preparing = store.isPreparingAlbum(content.album.id, origin: selection?.origin)
+    let album = content.album
+    let command = AlbumCommand(album, store: store, origin: selection?.origin)
+    let preparing = store.isPreparingAlbum(album.id, origin: selection?.origin)
     HStack(spacing: AppSpacing.detail) {
       MusicFavoriteAction(content: content, identifier: "album-favorite", isCurrent: isCurrent)
       Button {
@@ -284,14 +312,14 @@ private struct AlbumDetailActions: View {
         .accessibilityIdentifier("album-actions")
       Spacer(minLength: AppSpacing.detail)
       Button {
-        guard isCurrent(), let selection else { return }
-        store.toggleSelection(selection)
+        guard isCurrent(), !content.loading, let selection, content.album.id == album.id else { return }
+        command.perform(album, store: store, origin: selection.origin, selection: selection)
       } label: {
-        PlaybackActionLabel(playing: requested, preparing: preparing)
+        PlaybackActionLabel(playing: command.playing, preparing: preparing)
           .background(AppColor.tint, in: .capsule).foregroundStyle(AppColor.onTint)
-      }.disabled(selection == nil || content.loading).accessibilityLabel(
-        requested ? "Pause album" : "Play album"
-      )
+      }.disabled(selection == nil || content.loading || preparing || store.outputBusy)
+      .accessibilityLabel(command.playing ? "Pause album" : "Play album")
+      .accessibilityValue(command != .play && !command.playing ? "Resume" : "")
       .accessibilityIdentifier("album-play")
     }.buttonStyle(MusicButtonStyle())
   }

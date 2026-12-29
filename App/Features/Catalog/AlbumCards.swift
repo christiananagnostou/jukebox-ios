@@ -10,7 +10,7 @@ extension View {
   }
 }
 
-private enum AlbumCommand: Equatable {
+enum AlbumCommand: Equatable {
   case play
   case pause(UUID)
   case resume(UUID)
@@ -29,29 +29,35 @@ private enum AlbumCommand: Equatable {
   }
 
   @MainActor init(_ album: MusicItem, store: PlayerStore, origin: PlaybackOrigin?) {
-    guard let origin, let entry = store.outputEntry, entry.libraryID == origin.library,
-      entry.track.albumID == album.id else {
-      self = .play
-      return
-    }
-    if !store.macSelected && !store.hasRemainingQueue {
-      let contents = store.queueContents
-      guard contents.playlistID == nil,
-        album.isCurrentRecord(in: contents.entries, at: store.queueIndex, library: origin.library)
-      else {
-        self = .play
-        return
+    self = .play
+    guard let origin, let occurrence = store.outputEntry?.id else { return }
+    if store.macSelected {
+      guard store.macAlbumIsCurrent(album, origin: origin) else { return }
+    } else {
+      guard let entry = store.current, entry.libraryID == origin.library, entry.track.albumID == album.id else { return }
+      if !store.hasRemainingQueue {
+        let contents = store.queueContents
+        guard contents.playlistID == nil,
+          album.isCurrentRecord(in: contents, at: store.queueIndex, library: origin.library) else { return }
       }
     }
-    self = store.outputRequested ? .pause(entry.id) : .resume(entry.id)
+    self = store.outputRequested ? .pause(occurrence) : .resume(occurrence)
   }
 
-  @MainActor func perform(_ album: MusicItem, store: PlayerStore, origin: PlaybackOrigin?) {
+  @MainActor func perform(
+    _ album: MusicItem, store: PlayerStore, origin: PlaybackOrigin?, selection: PlaybackSelection? = nil
+  ) {
     guard let origin, store.playbackOrigin(library: origin.library) == origin,
       !store.outputBusy, !store.isPreparingAlbum(album.id, origin: origin),
       self == Self(album, store: store, origin: origin) else { return }
-    if self == .play { store.playAlbum(album, origin: origin) }
-    else { store.toggleOutput() }
+    if self != .play {
+      store.toggleOutput()
+    } else if let selection {
+      guard selection.origin == origin else { return }
+      store.toggleSelection(selection, album: album)
+    } else {
+      store.playAlbum(album, origin: origin)
+    }
   }
 }
 

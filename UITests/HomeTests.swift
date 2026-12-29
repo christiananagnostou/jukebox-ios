@@ -283,6 +283,39 @@ extension JukeboxUITests {
     capture("home-standalone-song-menu", app: app, screen: true)
   }
 
+  @MainActor func testAlbumDetailResumesTheSecondTrackWithoutReplacingThePair() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let home = app.scrollViews["home-scroll"]
+    let play = home.buttons["discovery-play-both"]
+    XCTAssertTrue(play.appears(within: 8))
+    let pair = home.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'featured-album-'"))
+    let albums = pair.allElementsBoundByIndex.map(\.identifier)
+    XCTAssertEqual(albums.count, 2)
+    let first = try XCTUnwrap(albums.first)
+    let total = albums.contains("featured-album-fixture-album-3") ? 22 : 8
+    tapControl(play)
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause", timeout: 8))
+    tapControl(app.buttons["Next track"])
+    let song = app.staticTexts["mini-title"]
+    XCTAssertTrue(song.wait(for: \.label, toEqual: "A place to return", timeout: 6))
+    tapControl(play)
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Resume", timeout: 5))
+    tapControl(home.buttons[first])
+    let detail = app.scrollViews["album-scroll"].buttons["album-play"]
+    XCTAssertTrue(detail.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+    XCTAssertEqual(detail.value as? String, "Resume")
+    capture("album-detail-pair-paused", app: app)
+    tapControl(detail)
+    XCTAssertTrue(detail.wait(for: \.label, toEqual: "Pause album", timeout: 5))
+    XCTAssertEqual(song.label, "A place to return")
+    tapControl(detail)
+    XCTAssertTrue(app.buttons["mini-toggle"].wait(for: \.label, toEqual: "Play", timeout: 5))
+    let queue = openPlayerQueue(app)
+    let summary = queue.descendants(matching: .any)["queue-summary"].firstMatch
+    XCTAssertTrue(summary.appears(within: 5))
+    XCTAssertTrue(summary.label.contains("Song 2 of \(total)"), summary.label)
+  }
+
   @MainActor func testHomeKeepsThePlayingGemInPlaceAndResumesTheCurrentSong() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let home = app.scrollViews["home-scroll"]

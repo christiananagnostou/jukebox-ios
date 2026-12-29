@@ -51,7 +51,20 @@ extension JukeboxUITests {
     XCTAssertTrue(app.navigationBars["Add to playlist"].appears(within: 5))
     tapControl(app.buttons["Cancel"])
     XCTAssertTrue(app.buttons["queue-actions"].wait(for: \.label, toEqual: "All songs", timeout: 5))
+    let successor = app.buttons["queue-song-fixture-track-1"]
+    let later = app.buttons["queue-song-fixture-track-2"]
+    XCTAssertTrue(later.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    later.press(forDuration: 0.85)
+    tapControl(app.buttons["Play next"])
+    XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertLessThan(later.frame.midY, successor.frame.midY)
+    undo.tap()
+    XCTAssertTrue(undo.waitForNonExistence(timeout: 4))
+    XCTAssertLessThan(successor.frame.midY, later.frame.midY)
     XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+    successor.press(forDuration: 0.85)
+    XCTAssertTrue(remove.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertFalse(app.buttons["Play next"].exists, "The next song already occupies that spot")
   }
 
   @MainActor func testAlbumPlayerQueue() throws {

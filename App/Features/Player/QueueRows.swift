@@ -60,6 +60,11 @@ struct QueueHistoryList: View {
       queue: contents.id, text: query.trimmingCharacters(in: .whitespacesAndNewlines))
     let rows =
       search.text.isEmpty ? contents.entries : result?.search == search ? result?.entries : nil
+    func apply(_ edit: PlayerStore.UpcomingEdit, at index: Int) {
+      if let receipt = store.editQueueSong(edit, at: index, membership: contents.id, revision: revision) {
+        undo = receipt
+      }
+    }
     return ScrollViewReader { proxy in
       List {
         QueueRestorationRows(store: store)
@@ -83,14 +88,14 @@ struct QueueHistoryList: View {
               if case .remove = edit, index == store.queueIndex {
                 store.remove([entry.id])
               } else {
-                undo = store.editQueueSong(edit, at: index, membership: contents.id, revision: revision)
+                apply(edit, at: index)
               }
             }
             .queueListRow(inset: 0)
           }
           .onMove(perform: !search.text.isEmpty || store.hasRemainingQueue || store.outputBusy ? nil : { offsets, destination in
             guard let from = offsets.first, offsets.count == 1 else { return }
-            undo = store.editQueueSong(.move(before: destination), at: from, membership: contents.id, revision: revision)
+            apply(.move(before: destination), at: from)
           })
         } else {
           QueueLoading()
@@ -247,9 +252,11 @@ private struct QueueSong: View {
         }
       }
       if editable {
-        if !current {
+        let next = store.queueIndex + 1
+        let entries = store.queueContents.entries
+        if !current, !entries.indices.contains(next) || entries[next].id != entry.id {
           Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-            edit(.move(before: store.queueIndex + 1))
+            edit(.move(before: next))
           }
         }
         Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }

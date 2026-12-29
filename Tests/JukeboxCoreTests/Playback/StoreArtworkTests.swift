@@ -771,6 +771,79 @@ extension StoreTests {
     XCTAssertEqual(final.filter { $0.url?.lastPathComponent == "Primary" }.count, 1)
   }
 
+  func testRefreshRecentCoversStopsOnExpiredSessionButContinuesPastMissingImages() async throws {
+    let roots = try JSONSerialization.data(withJSONObject: musicViews("Music"))
+    let ids = ["first", "second"]
+    let metadata = try JSONSerialization.data(withJSONObject: [
+      "Items": ids.map { ["Id": $0, "Type": "MusicAlbum", "ImageTags": ["Primary": "new"]] as [String: Any] }
+    ])
+    for status in [401, 403, 404, 503] {
+      let http = ScriptedHTTP { request in
+        if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: roots, status: 200) }
+        if request.url?.lastPathComponent == "Primary" {
+          let first = request.url?.path == "/Items/first/Images/Primary"
+          return HTTPReply(data: Data([9]), status: first ? status : 200)
+        }
+        let data = query(request)["Ids"] == nil ? Data(#"{"Items":[]}"#.utf8) : metadata
+        return HTTPReply(data: data, status: 200)
+      }
+      let api = try JellyfinClient(
+        connection: Connection(server: ServerAddress("https://fixture.invalid"), userID: "test", username: "Demo"),
+        token: "fixture-token", deviceID: "fixture", transport: http)
+      let (store, _) = memoryPlayer()
+      await store.enterFixture(service: api)
+      await store.browser?.start()
+      let browser = try XCTUnwrap(store.browser)
+      let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
+      for id in ids {
+        let album = MusicItem(id: id, title: id, artist: "", album: "", duration: 0, number: 0,
+          kind: "MusicAlbum", imageID: nil, imageTag: nil)
+        _ = await store.displayCover(album, origin: origin)
+      }
+      do {
+        let result = try await store.refreshRecentCovers(scope: browser.scope)
+        XCTAssertNotEqual(status, 401)
+        XCTAssertEqual(result.checked, 2)
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(browser.authorizedLibrary, "music")
+      } catch ClientError.unauthorized {
+        XCTAssertEqual(status, 401)
+        XCTAssertTrue(browser.libraries.isEmpty)
+        try await wait { store.active == nil && !store.busy }
+      }
+      let paths = await http.paths.filter { $0.hasSuffix("/Images/Primary") }
+      XCTAssertEqual(paths, (status == 401 ? ["first"] : ids).map { "/Items/\($0)/Images/Primary" })
+    }
+  }
+
+  func testRefreshRecentCoversIgnoresExpiredSessionAfterSwitch() async throws {
+    for replaceSession in [false, true] {
+      try await withCoverStore { store, api, _ in
+        let browser = try XCTUnwrap(store.browser)
+        let scope = browser.scope
+        let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
+        _ = await store.displayCover(.fixtureAlbum, origin: origin)
+        await api.holdArtwork()
+        let refresh = Task { try await store.refreshRecentCovers(scope: scope) }
+        try await wait { await api.coverCalls == 1 }
+        if replaceSession {
+          await store.enterFixture(service: api)
+          await store.browser?.start()
+        } else {
+          browser.selectLibrary("fixture-concerts")
+        }
+        await api.releaseCover(1, error: .unauthorized)
+        do {
+          _ = try await refresh.value
+          XCTFail("The refresh outlived its library scope")
+        } catch is CancellationError {}
+        XCTAssertEqual(store.browser?.authorizedLibrary, replaceSession ? "fixture-music" : "fixture-concerts")
+        XCTAssertNotNil(store.active)
+      }
+    }
+  }
+
   func testRefreshRecentCoversPreservesTrackArtAndOldBytesUntilReplacementSucceeds() async throws {
     try await withCoverStore { store, api, driver in
       let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))

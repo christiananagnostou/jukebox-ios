@@ -1831,7 +1831,16 @@ struct PlaybackClock: Sendable {
       let changed = affected.contains { (covers[refreshed: $0]?.imageTag ?? $0.tag) != tag }
       let fresh = originalCoverKey(album, library: library)
       if !changed, covers[fresh] != nil { continue }
-      let data = await requestCover(album, owner: owner, service: service)
+      let data: Data?
+      do {
+        data = try await requestCover(album, owner: owner, service: service)
+      } catch ClientError.unauthorized {
+        try checkScope()
+        browser.rejectAuthorization(ClientError.unauthorized)
+        throw ClientError.unauthorized
+      } catch {
+        data = nil
+      }
       try checkScope()
       guard data != nil else {
         result.failed += 1
@@ -1891,7 +1900,7 @@ struct PlaybackClock: Sendable {
     let owner = libraryOwner(library: origin?.library ?? browser?.libraryID)
     let source = coverSource(item, library: owner?.library)
     guard source.imageID != nil else { return }
-    _ = await requestCover(source, owner: owner, service: service)
+    _ = try? await requestCover(source, owner: owner, service: service)
   }
   private func libraryOwner(library: String?) -> LibraryOwner? {
     guard active != nil else { return nil }
@@ -1911,21 +1920,21 @@ struct PlaybackClock: Sendable {
   }
   private func requestCover(
     _ item: MusicItem, owner: LibraryOwner?, service: any MusicCatalogServing
-  ) async -> Data? {
+  ) async throws -> Data? {
     guard let owner, acceptsLibraryOwner(owner), !Task.isCancelled else { return nil }
     let library = owner.library
     let key = originalCoverKey(item, library: library)
     if let cached = covers[key]?.data { return Task.isCancelled ? nil : cached }
-    let data = try? await coverRequests.read(key, policy: .concurrent) { [weak self] in
-      await self?.prepareArtwork(item, key: key, owner: owner, service: service)
+    let data = try await coverRequests.read(key, policy: .concurrent) { [weak self] in
+      try await self?.prepareArtwork(item, key: key, owner: owner, service: service)
     }
     guard acceptsLibraryOwner(owner), !Task.isCancelled else { return nil }
     return data
   }
   private func prepareArtwork(
     _ item: MusicItem, key: CoverKey, owner: LibraryOwner, service: any MusicCatalogServing
-  ) async -> Data? {
-    guard let data = await readCover(item, key: key, owner: owner, service: service),
+  ) async throws -> Data? {
+    guard let data = try await readCover(item, key: key, owner: owner, service: service),
       data.count <= 3_000_000, acceptsLibraryOwner(owner), !Task.isCancelled
     else { return nil }
     let tone = await artworkTone(data)
@@ -1936,7 +1945,7 @@ struct PlaybackClock: Sendable {
   }
   private func readCover(
     _ item: MusicItem, key: CoverKey, owner: LibraryOwner, service: any MusicCatalogServing
-  ) async -> Data? {
+  ) async throws -> Data? {
     guard !Task.isCancelled, acceptsLibraryOwner(owner) else { return nil }
     let access = mediaStorage
     let downloaded = key.library.map { downloads?.contains(item, library: $0) == true } ?? false
@@ -1948,7 +1957,7 @@ struct PlaybackClock: Sendable {
         let valid = await prepareCover(saved) { return valid }
     }
     guard !Task.isCancelled, acceptsLibraryOwner(owner),
-      let bytes = try? await service.artwork(item: item), !Task.isCancelled,
+      let bytes = try await service.artwork(item: item), !Task.isCancelled,
       bytes.count <= 3_000_000, let data = await prepareCover(bytes),
       !data.isEmpty, data.count <= 3_000_000, !Task.isCancelled, acceptsLibraryOwner(owner)
     else { return nil }
@@ -1968,7 +1977,7 @@ struct PlaybackClock: Sendable {
       guard accepts(origin), let service else { return {} }
       let owner = libraryOwner(library: origin.library)
       return { [weak self] in
-        _ = await self?.requestCover(item, owner: owner, service: service)
+        _ = try? await self?.requestCover(item, owner: owner, service: service)
       }
     }
   #endif
@@ -2576,7 +2585,7 @@ struct PlaybackClock: Sendable {
     let owner = libraryOwner(library: entry.libraryID)
     let source = coverSource(entry.track, library: entry.libraryID)
     artworkTask = Task { [weak self] in
-      let data = await self?.requestCover(source, owner: owner, service: api)
+      let data = try? await self?.requestCover(source, owner: owner, service: api)
       guard let self, !Task.isCancelled, self.epoch == generation,
         self.active?.id == account, self.artworkRequest == request,
         self.current?.id == entry.id, self.current?.track == entry.track

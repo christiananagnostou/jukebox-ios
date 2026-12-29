@@ -130,6 +130,11 @@ enum DiscoveryAnchor: String, Hashable {
     self.topics = DiscoveryTopic.allCases.filter { recommendations.feature($0) != nil }
   }
 
+  func isFeaturedPair(_ boundary: AlbumBoundary) -> Bool {
+    guard let topic = activeTopic, let feature = picks.feature(in: recommendations, for: topic) else { return false }
+    return boundary.matches(feature.albums)
+  }
+
   @ViewBuilder var hero: some View {
     DiscoveryHero(discovery: self).pagePadding().id(DiscoveryAnchor.top)
     if show == nil || activeTopic == nil { DiscoveryContinuation(discovery: self) }
@@ -202,7 +207,9 @@ private struct DiscoveryContinuation: View {
   let discovery: DiscoverySections
 
   var body: some View {
-    if let boundary = discovery.store.albumBoundary(origin: discovery.origin, recommendations: discovery.recommendations) {
+    if let boundary = discovery.store.albumBoundary(origin: discovery.origin, recommendations: discovery.recommendations),
+      !discovery.isFeaturedPair(boundary)
+    {
       NextAlbumCard(
         store: discovery.store, boundary: boundary, recommendations: discovery.recommendations,
         isCurrent: discovery.isCurrent, open: discovery.open)
@@ -261,7 +268,7 @@ struct DiscoveryShelfSkeleton: View {
   var home = true
   var body: some View {
     if anchor == .top {
-      DiscoveryHeroSkeleton(home: home)
+      DiscoveryHeroSkeleton()
     } else {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         VStack(alignment: .leading, spacing: 0) {

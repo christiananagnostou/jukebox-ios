@@ -13,11 +13,12 @@ import SwiftUI
     .frame(width: 375)
   }
 
-  #Preview("Next album — Cover Flow, related") {
+  #Preview("Next album — Cover Flow, related album queued") {
     NextAlbumSheet(
       choices: NextAlbumChoices(
         current: CatalogFixtures.album(0),
-        same: CatalogFixtures.album(6), related: [CatalogFixtures.album(1), CatalogFixtures.album(2)]),
+        same: CatalogFixtures.album(6), related: [CatalogFixtures.album(1), CatalogFixtures.album(2)],
+        queued: CatalogFixtures.album(1)),
       cover: { album in
         CoverArt(data: nil, demo: true, fallbackTitle: album.title, cornerRadius: AppRadius.tile)
           .hueRotation(.degrees(Double(album.title.utf8.count * 19)))
@@ -466,9 +467,8 @@ private struct NextAlbumSheet<Record: View>: View {
       Text(album.title).font(AppType.section)
       Text(caption).font(AppType.primary).foregroundStyle(AppColor.supporting)
       Text("After " + choices.current.title).font(AppType.notice).foregroundStyle(AppColor.supporting)
-      if album.id == choices.queued?.id && !stopped {
-        Text(choices.timer ?? "Playback stops after the second album.")
-          .font(AppType.notice).foregroundStyle(AppColor.supporting)
+      if album.id == choices.queued?.id, !stopped, let timer = choices.timer {
+        Text(timer).font(AppType.notice).foregroundStyle(AppColor.supporting)
           .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
       }
     }

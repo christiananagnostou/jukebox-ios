@@ -13,7 +13,7 @@
 
 Use **For You — two square covers on Music Home** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Tap each cover to open its album. **Play both** starts the pair in display order. Switch topics below the covers and verify that browsing leaves the queue alone. Open **For You** and check **View artist** on an artist feature. When replacing one album, keep the other cover in place. A neighboring topic can legitimately recommend the same album.
 
-In [NextAlbumCard](../../App/Features/Dashboard/NextAlbumCard.swift), try **Next album — Cover Flow, related**. Browsing changes the centered cover. Only confirmation changes the queue.
+In [NextAlbumCard](../../App/Features/Dashboard/NextAlbumCard.swift), try **Next album — Cover Flow, related album queued**. Browsing changes the centered cover. Only confirmation changes the queue. Check that the queued album’s caption ends with the current album name unless a sleep timer is active.
 
 Open **Next album — current and queued on a compact phone**. Check that **Current album** and **Queued next** show both album names and that each cover opens its own album. **View queue** opens Up next without restarting playback. Keep details about later tracks in the queue. In **Next album — pair with sleep timer, large text and RTL**, check that the active timer notice appears below the albums. With repeat off and no timer, playback ends after the pair unless more music is queued.
 

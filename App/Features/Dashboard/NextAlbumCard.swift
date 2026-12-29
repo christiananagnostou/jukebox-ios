@@ -216,6 +216,7 @@ extension View {
 }
 
 private struct NextAlbumDrawer: ViewModifier {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Binding var presented: Bool
   let store: PlayerStore
   let origin: PlaybackOrigin?
@@ -261,6 +262,7 @@ private struct NextAlbumDrawer: ViewModifier {
               guard let boundary, !Task.isCancelled, current else { throw AlbumContinuationError.queueChanged }
               try await store.setNextAlbum(album, at: boundary)
             })
+          .dynamicTypeSize(typeSize)
         }
       }
       .onChange(of: origin, invalidate)
@@ -533,7 +535,7 @@ private struct NextAlbumSheet<Record: View>: View {
     }
     .font(AppType.control)
     .padding(AppSpacing.compact)
-    .frame(maxWidth: .infinity, minHeight: AppSize.target)
+    .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget)
     .contentShape(.rect)
   }
 

@@ -123,7 +123,7 @@ extension JukeboxUITests {
     XCTAssertTrue(bar.wait(for: \.isHittable, toEqual: true, timeout: 6))
     tapControl(bar)
     let action = app.buttons[preview ? "next-album-play" : "next-album-view"]
-    XCTAssertTrue(waitForButton(action, in: app, timeout: 5))
+    XCTAssertTrue(waitForButton(action, in: app, timeout: 5), "Next Album action: \(action.debugDescription)")
     let covers = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'next-album-cover-'"))
       .allElementsBoundByIndex.filter(\.isHittable)
     XCTAssertEqual(covers.count, 2)
@@ -981,7 +981,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testRecentlyPlayedIsFirstAndOpensCanonicalAlbum() throws {
-    let app = launchFixture()
+    let app = launchFixture(transportArgument)
     XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
     XCTAssertFalse(app.staticTexts["Recently added"].exists)
     revealInBrowse(app.buttons["Open The quiet hours"], app: app)

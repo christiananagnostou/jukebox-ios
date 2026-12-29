@@ -28,7 +28,9 @@ import Observation
   @ObservationIgnored private var values: [Key: Artwork] = [:]
   @ObservationIgnored private var order: [Key] = []
   @ObservationIgnored private(set) var byteCount = 0
-  @ObservationIgnored private var recentAlbums: [Key] = []
+  @ObservationIgnored private var albumOrder: [Key] = []
+  @ObservationIgnored private var missingByAlbum: [Key: Bool] = [:]
+  private let albumLimit = MediaCacheFolder.Kind.covers.limits.files
   @ObservationIgnored private var refreshed: [Key: MusicItem] = [:]
   @ObservationIgnored private var refreshedOrder: [Key] = []
   private let countLimit: Int
@@ -39,15 +41,23 @@ import Observation
     self.byteLimit = byteLimit
   }
 
-  func rememberAlbum(_ key: Key) {
-    guard recentAlbums.first != key else { return }
-    recentAlbums.removeAll { $0 == key }
-    recentAlbums.insert(key, at: 0)
-    if recentAlbums.count > CatalogQuery.batchSize { recentAlbums.removeLast() }
+  func rememberAlbum(_ key: Key, missing: Bool) {
+    guard JellyfinID.valid(key.image), (key.tag?.utf8.count ?? 0) <= 128 else { return }
+    guard missingByAlbum.updateValue(missing, forKey: key) == nil else { return }
+    albumOrder.append(key)
+    if albumOrder.count > albumLimit {
+      missingByAlbum[albumOrder.removeFirst()] = nil
+    }
   }
 
-  func recentAlbumKeys(in library: String) -> [Key] {
-    recentAlbums.filter { $0.library == library && JellyfinID.valid($0.image) }
+  func albumKeys(in library: String) -> Set<Key> {
+    let live = visible.compactMap { $0.value.display == nil ? nil : $0.key }
+    return Set(albumOrder).union(refreshedOrder).union(order).union(live)
+      .filter { $0.library == library && $0.section == nil }
+  }
+
+  func needsAlbum(_ key: Key, tag: String) -> Bool {
+    (refreshed[key]?.imageTag ?? key.tag) != tag || missingByAlbum[key] == true
   }
 
   subscript(refreshed key: Key) -> MusicItem? {
@@ -56,6 +66,7 @@ import Observation
   }
 
   func acceptAlbum(_ album: MusicItem, replacing key: Key) {
+    rememberAlbum(key, missing: false)
     guard (refreshed[key]?.imageTag ?? key.tag) != album.imageTag else { return }
     refreshedOrder.removeAll { $0 == key }
     withMutation(keyPath: \.[refreshed: key]) {
@@ -66,7 +77,7 @@ import Observation
         refreshedOrder.append(key)
       }
     }
-    if refreshedOrder.count > countLimit {
+    if refreshedOrder.count > albumLimit {
       let oldest = refreshedOrder.removeFirst()
       withMutation(keyPath: \.[refreshed: oldest]) { refreshed[oldest] = nil }
     }
@@ -124,7 +135,8 @@ import Observation
   }
 
   func removeAll(where shouldRemove: (Key) -> Bool = { _ in true }) {
-    recentAlbums.removeAll(where: shouldRemove)
+    albumOrder.removeAll(where: shouldRemove)
+    missingByAlbum = missingByAlbum.filter { !shouldRemove($0.key) }
     for key in refreshedOrder where shouldRemove(key) {
       withMutation(keyPath: \.[refreshed: key]) { refreshed[key] = nil }
     }

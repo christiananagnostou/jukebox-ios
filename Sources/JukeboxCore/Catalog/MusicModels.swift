@@ -351,6 +351,7 @@ struct CatalogBrowseOptions: Hashable, Sendable {
 struct CatalogPage: Equatable, Sendable {
   let items: [MusicItem]
   let rawCount: Int
+  var totalAlbums: Int?
   var playedIDs: Set<String> = []
 }
 struct MusicGenrePage: Sendable {
@@ -406,10 +407,12 @@ struct CatalogQuery: Hashable, Sendable {
   var genreID: String?
   var ids: [String] = []
   var includeDetails = false
+  var albumCoverTagsOnly = false
   var options = CatalogBrowseOptions()
   var favoriteRefreshCount = FavoriteShelf.limit
 
   var pageLimit: Int {
+    if albumCoverTagsOnly { return Self.windowSize }
     guard let shelf else { return Self.batchSize }
     guard shelf == .favorites else { return FavoriteShelf.limit }
     return min(Self.windowSize, max(1, favoriteRefreshCount))

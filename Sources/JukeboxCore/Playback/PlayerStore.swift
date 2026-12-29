@@ -145,7 +145,7 @@ struct PlaybackClock: Sendable {
   }
   private typealias CoverKey = ArtworkCache.Key
   private let covers = ArtworkCache()
-  @ObservationIgnored private var refreshingCovers: UUID?
+  @ObservationIgnored private var refreshingCovers: (scope: UUID, task: Task<CoverRefresh, Error>)?
   private let artworkTone: @Sendable (Data) async -> ArtworkTone?
   private let prepareCover: @Sendable (Data) async -> Data?
   @ObservationIgnored private var playCommandRevision: UInt64 = 0
@@ -1792,69 +1792,113 @@ struct PlaybackClock: Sendable {
     originalCoverKey(coverSource(item, library: library), library: library)
   }
 
-  struct CoverRefresh {
-    let checked: Int
+  struct CoverRefresh: Sendable {
+    var checked = 0
+    var total: Int?
     var updated = 0
     var failed = 0
+    var incomplete = false
   }
 
-  func refreshRecentCovers(scope: UUID) async throws -> CoverRefresh {
+  func refreshAlbumCovers(
+    scope: UUID, progress: @escaping @MainActor @Sendable (CoverRefresh) -> Void = { _ in }
+  ) async throws -> CoverRefresh {
+    try Task.checkCancellation()
     guard let browser, let library = browser.authorizedLibrary, let service, !isOffline,
-      let owner = libraryOwner(library: library), refreshingCovers != scope
+      let owner = libraryOwner(library: library), refreshingCovers?.scope != scope
     else { throw ClientError.unavailable }
+    guard browser.metadataIsCurrent(scope: scope, library: library) else { throw CancellationError() }
+    let task = Task {
+      try await self.checkAlbumCovers(
+        scope: scope, browser: browser, library: library, owner: owner, service: service, progress: progress)
+    }
+    refreshingCovers = (scope, task)
+    defer { if refreshingCovers?.scope == scope { refreshingCovers = nil } }
+    return try await withTaskCancellationHandler {
+      let result = try await task.value
+      try Task.checkCancellation()
+      guard self.browser === browser, browser.metadataIsCurrent(scope: scope, library: library)
+      else { throw CancellationError() }
+      return result
+    } onCancel: { task.cancel() }
+  }
+
+  private func checkAlbumCovers(
+    scope: UUID, browser: MusicBrowser, library: String, owner: LibraryOwner,
+    service: any MusicCatalogServing, progress: @MainActor (CoverRefresh) -> Void
+  ) async throws -> CoverRefresh {
     @MainActor func checkScope() throws {
       guard !Task.isCancelled, self.browser === browser,
         browser.metadataIsCurrent(scope: scope, library: library), acceptsLibraryOwner(owner)
       else { throw CancellationError() }
     }
     try checkScope()
-    let keys = covers.recentAlbumKeys(in: library)
-    var ids = Set<String>()
-    let requested = keys.map(\.image).filter { ids.insert($0).inserted }
-    var result = CoverRefresh(checked: requested.count)
-    guard !requested.isEmpty else { return result }
-    refreshingCovers = scope
-    defer { if refreshingCovers == scope { refreshingCovers = nil } }
-    let albums: [MusicItem]
-    do {
-      albums = try await service.catalog(CatalogQuery(library: library, category: .albums, ids: requested))
-    } catch {
-      try checkScope()
-      browser.rejectAuthorization(error)
-      throw error
+    var keys = covers.albumKeys(in: library)
+    if let current, current.libraryID == library, let key = albumKey(current.track, library: library) {
+      covers.rememberAlbum(key, missing: playbackArtwork == nil)
+      keys.insert(key)
     }
-    try checkScope()
-    for album in albums where album.kind == "MusicAlbum" && ids.remove(album.id) != nil {
-      guard album.imageID == album.id, let tag = album.imageTag,
-        !tag.isEmpty, tag.utf8.count <= 128 else { continue }
-      let affected = keys.filter { $0.image == album.id }
-      let changed = affected.contains { (covers[refreshed: $0]?.imageTag ?? $0.tag) != tag }
-      let fresh = originalCoverKey(album, library: library)
-      if !changed, covers[fresh] != nil { continue }
-      let data: Data?
+    var pending = Dictionary(grouping: keys, by: \.image)
+    var result = CoverRefresh()
+    var previous = Set<String>()
+    let limit = CatalogQuery(library: library, albumCoverTagsOnly: true).pageLimit
+    while true {
+      try checkScope()
+      let page: CatalogPage
       do {
-        data = try await requestCover(album, owner: owner, service: service)
-      } catch ClientError.unauthorized {
+        page = try await browser.albumCoverPage(offset: result.checked, scope: scope)
         try checkScope()
-        browser.rejectAuthorization(ClientError.unauthorized)
-        throw ClientError.unauthorized
+        if result.checked == 0 { result.total = page.totalAlbums }
+        let ids = Set(page.items.map(\.id))
+        let end = result.checked + page.rawCount
+        guard end <= Int(Int32.max), ids.count == page.rawCount, previous.isDisjoint(with: ids),
+          result.total.map({ end <= $0 && $0 <= Int(Int32.max) && (end == $0 || page.rawCount > 0) }) ?? true
+        else { throw ClientError.invalidResponse }
+        previous = ids
       } catch {
-        data = nil
+        if let reason = error as? ClientError, reason == .unauthorized || reason == .forbidden {
+          throw reason
+        }
+        try checkScope()
+        guard result.checked > 0, !(error is CancellationError) else { throw error }
+        result.incomplete = true
+        return result
       }
-      try checkScope()
-      guard data != nil else {
-        result.failed += 1
-        continue
+      for album in page.items {
+        result.checked += 1
+        guard let affected = pending.removeValue(forKey: album.id), let tag = album.imageTag else { continue }
+        guard album.kind == "MusicAlbum", album.imageID == album.id, JellyfinID.valid(album.id),
+          !tag.isEmpty, tag.utf8.count <= 128 else {
+          result.failed += 1
+          continue
+        }
+        guard affected.contains(where: { covers.needsAlbum($0, tag: tag) }) else { continue }
+        progress(result)
+        let data: Data?
+        do {
+          data = try await requestCover(album, owner: owner, service: service)
+        } catch ClientError.unauthorized {
+          try checkScope()
+          browser.rejectAuthorization(ClientError.unauthorized)
+          throw ClientError.unauthorized
+        } catch {
+          data = nil
+        }
+        try checkScope()
+        guard data != nil else {
+          result.failed += 1
+          continue
+        }
+        for key in affected { covers.acceptAlbum(album, replacing: key) }
+        if let current, current.libraryID == library,
+          coverKey(current.track, library: library) == originalCoverKey(album, library: library) {
+          updateNowPlayingArtwork()
+        }
+        result.updated += 1
       }
-      for key in affected { covers.acceptAlbum(album, replacing: key) }
-      if let current, current.libraryID == library,
-        coverKey(current.track, library: library) == fresh {
-        updateNowPlayingArtwork()
-      }
-      result.updated += 1
+      progress(result)
+      if result.total.map({ result.checked == $0 }) ?? (page.rawCount < limit) { return result }
     }
-    result.failed += ids.count
-    return result
   }
   private func cover(_ item: MusicItem, library: String?) -> Data? {
     covers[coverKey(item, library: library)]?.data
@@ -1887,8 +1931,10 @@ struct PlaybackClock: Sendable {
   }
   func displayCover(_ item: MusicItem, origin: PlaybackOrigin) async -> ArtworkCache.Display? {
     guard accepts(origin), !Task.isCancelled else { return nil }
-    if let key = albumKey(item, library: origin.library) { covers.rememberAlbum(key) }
-    guard coverSource(item, library: origin.library).imageID != nil else { return nil }
+    guard coverSource(item, library: origin.library).imageID != nil else {
+      if let key = albumKey(item, library: origin.library) { covers.rememberAlbum(key, missing: true) }
+      return nil
+    }
     let display = covers.display(coverKey(item, library: origin.library))
     if display.data == nil { await loadCover(item, origin: origin) }
     guard !Task.isCancelled, accepts(origin), display.data != nil else { return nil }
@@ -1896,11 +1942,16 @@ struct PlaybackClock: Sendable {
   }
   func loadCover(_ item: MusicItem, origin: PlaybackOrigin? = nil) async {
     if let origin, !accepts(origin) { return }
-    guard let service else { return }
-    let owner = libraryOwner(library: origin?.library ?? browser?.libraryID)
-    let source = coverSource(item, library: owner?.library)
-    guard source.imageID != nil else { return }
-    _ = try? await requestCover(source, owner: owner, service: service)
+    guard let service, let owner = libraryOwner(library: origin?.library ?? browser?.libraryID),
+      !Task.isCancelled else { return }
+    let source = coverSource(item, library: owner.library)
+    var data: Data?
+    if source.imageID != nil {
+      data = try? await requestCover(source, owner: owner, service: service)
+    }
+    if !Task.isCancelled, acceptsLibraryOwner(owner), let key = albumKey(item, library: owner.library) {
+      covers.rememberAlbum(key, missing: data == nil)
+    }
   }
   private func libraryOwner(library: String?) -> LibraryOwner? {
     guard active != nil else { return nil }
@@ -1982,6 +2033,7 @@ struct PlaybackClock: Sendable {
     }
   #endif
   private func retireCovers(except authorized: Set<String>?) {
+    refreshingCovers?.task.cancel()
     guard let authorized else { coverRequests.clear(); return }
     coverRequests.clear { $0.library.map(authorized.contains) == false }
   }

@@ -381,8 +381,11 @@ extension JukeboxUITests {
     capture("settings-music", app: app)
     let refresh = app.buttons["settings-refresh-covers"]
     XCTAssertTrue(waitForButton(refresh, in: app, timeout: 5))
+    XCTAssertEqual(refresh.label, "Refresh album covers")
+    XCTAssertGreaterThanOrEqual(refresh.frame.height, 44)
     refresh.tap()
-    XCTAssertTrue(hasValue("No new covers found.", in: refresh))
+    XCTAssertTrue(hasValue("Up to date", in: refresh))
+    XCTAssertTrue(refresh.isEnabled)
     capture("settings-music-covers-checked", app: app)
     app.buttons["settings-customize-home"].tap()
     let gems = app.buttons["Hide Hidden gems"]

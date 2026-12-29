@@ -17,7 +17,7 @@ Compare **Next album — Cover Flow, related** and **Next album — pair, large 
 
 Use the same native [album menu](../../App/Features/Catalog/AlbumCards.swift) on Home and in Library. Keep Play, Play next, queue and playlist actions together. A featured cover can also offer replacement. A row naming a single song must use the [song menu](../../App/Features/Catalog/CatalogSong.swift), even if tapping it opens an album. Check a continuous press and slide, cancellation and the accessible actions. Allow iOS to position the menu around the selection.
 
-Only feature illustrated pairs. A missing cover must leave the album browsable on ordinary shelves. Use **Settings → Music → Refresh recent covers** to recheck the active library’s recent cover tags. Reuse the artwork owner and retain the last good image during replacement. Avoid server library scans. Test a successful repair, an unreachable server and switching libraries during the request.
+Only feature illustrated pairs. A missing cover must leave the album browsable on ordinary shelves. Use **Settings → Music → Refresh album covers** to check every album in the active library. Page through Jellyfin’s primary image tags and fetch thumbnails only for known covers that changed or failed to load. Keep the last good image until its replacement succeeds. Leave untouched artwork to load on demand and avoid triggering a server scan. Check a successful repair, an unreachable server, an interrupted page and a library switch.
 
 ## Reuse and verification
 

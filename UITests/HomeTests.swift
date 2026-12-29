@@ -2,6 +2,39 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testCompactPairDragHandoff() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let home = app.scrollViews["home-scroll"]
+    let pair = home.buttons["discovery-pair"]
+    let play = home.buttons["discovery-play-both"]
+    tapControl(play)
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause", timeout: 8))
+    tapControl(play)
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Resume", timeout: 5))
+    let art = home.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recommended-album-'")).firstMatch
+    XCTAssertTrue(art.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let rect = art.frame
+    let before = pair.frame.minY
+    capture("drag-start", app: app)
+    let start = app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: rect.midX, dy: rect.midY))
+    start.press(forDuration: 0.10, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -140)),
+      withVelocity: .slow, thenHoldForDuration: 0.18)
+    capture("drag-art", app: app)
+    XCTAssertFalse(app.staticTexts["album-heading"].exists)
+    XCTAssertTrue(home.isHittable)
+    XCTAssertLessThan(pair.frame.minY, before - 80)
+    XCTAssertEqual(play.label, "Resume")
+    let y = pair.frame.midY
+    let target = pair.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    target.press(forDuration: 0.10, thenDragTo: target.withOffset(CGVector(dx: 0, dy: 120)),
+      withVelocity: .slow, thenHoldForDuration: 0.18)
+    capture("drag-pair", app: app)
+    XCTAssertFalse(app.buttons["next-album-close"].exists)
+    XCTAssertGreaterThan(pair.frame.midY, y + 70)
+    XCTAssertEqual(play.label, "Resume")
+  }
+
   @MainActor func testForYouMixAndListeningStayInHome() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let home = app.scrollViews["home-scroll"]
@@ -180,10 +213,11 @@ extension JukeboxUITests {
     XCTAssertEqual(replaced[0], initial[0])
     XCTAssertNotEqual(replaced[1], initial[1])
     let second = app.buttons["next-album-cover-" + String(replaced[1].dropFirst("featured-album-".count))]
-    let albumTitle = try XCTUnwrap(second.label.split(separator: ",").dropFirst().first)
-      .trimmingCharacters(in: .whitespaces)
+    let choice = second.label
     tapControl(second)
-    XCTAssertTrue(app.staticTexts["album-heading"].wait(for: \.label, toEqual: albumTitle, timeout: 5))
+    let albumTitle = app.staticTexts["album-heading"]
+    XCTAssertTrue(albumTitle.appears(within: 5))
+    XCTAssertTrue(choice.hasPrefix("Then, \(albumTitle.label), "))
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(bar.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertNotEqual(bar.label, oldLabel)
@@ -333,12 +367,12 @@ extension JukeboxUITests {
 
   @MainActor func testCompactPairAdaptsToLargeTextWithoutStartingPlayback() throws {
     continueAfterFailure = false
-    let app = launchFixture(transportArgument, "--long-album", "--appearance-light", "--large-text")
+    let app = launchFixture(transportArgument, "--large-text", "--appearance-dark")
     let home = app.scrollViews["home-scroll"]
     let pair = home.buttons["discovery-pair"]
     let play = home.buttons["discovery-play-both"]
     let heading = home.buttons["music-discovery"]
-    revealInBrowse(pair, app: app)
+    XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 8))
     let frame = try visibleFrame(pair, timeout: 6)
     XCTAssertTrue(home.frame.contains(frame))
     XCTAssertGreaterThanOrEqual(frame.height, 76)
@@ -374,8 +408,22 @@ extension JukeboxUITests {
     XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
     XCTAssertFalse(app.buttons["mini-toggle"].exists)
     XCTAssertTrue(bar.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    bar.press(forDuration: 0.85)
-    tapControl(app.buttons["Add both to queue"])
+    let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let outside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.11))
+    start.press(forDuration: 0.85, thenDragTo: outside, withVelocity: .slow, thenHoldForDuration: 0)
+    let append = app.buttons["Add both to queue"]
+    if append.exists { outside.tap() }
+    XCTAssertTrue(append.waitForNonExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["mini-toggle"].exists)
+    XCTAssertFalse(app.buttons["next-album-close"].exists)
+    start.press(forDuration: 0.85)
+    XCTAssertTrue(append.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    let target = append.frame
+    outside.tap()
+    XCTAssertTrue(append.waitForNonExistence(timeout: 4))
+    let release = app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: target.midX - app.frame.minX, dy: target.midY - app.frame.minY))
+    start.press(forDuration: 0.8, thenDragTo: release, withVelocity: .default, thenHoldForDuration: 0)
     XCTAssertTrue(app.buttons["mini-toggle"].wait(for: \.label, toEqual: "Play", timeout: 8))
     XCTAssertFalse(app.staticTexts["album-heading"].exists)
     XCTAssertEqual(bar.label, label)

@@ -251,16 +251,18 @@ private struct PairPanel<Content: View>: View {
 }
 
 private struct PairRow<Cover: View>: View {
-  let index: Int
+  let index: Int?
   let album: MusicItem?
   @ViewBuilder let cover: () -> Cover
 
   var body: some View {
     HStack(spacing: AppSpacing.group) {
-      Text((index + 1).formatted()).font(AppType.notice.monospacedDigit())
-        .foregroundStyle(AppColor.supporting)
-        .frame(minWidth: AppSize.indexColumn)
-        .accessibilityHidden(true)
+      if let index {
+        Text((index + 1).formatted()).font(AppType.notice.monospacedDigit())
+          .foregroundStyle(AppColor.supporting)
+          .frame(minWidth: AppSize.indexColumn)
+          .accessibilityHidden(true)
+      }
       cover().frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
       MusicIdentityLabel(
         title: album?.title ?? "The quiet hours", subtitle: album?.artist ?? "North Window",
@@ -374,7 +376,7 @@ private struct DiscoveryFeature: View {
             Button {
               if pair.isCurrent { discovery.open(album, artwork) }
             } label: {
-              PairRow(index: index, album: album) {
+              PairRow(index: albums.count == 1 ? nil : index, album: album) {
                 cover(album)
                   .matchedTransitionSource(id: album.id, in: artwork) {
                     $0.clipShape(.rect(cornerRadius: AppRadius.tile))

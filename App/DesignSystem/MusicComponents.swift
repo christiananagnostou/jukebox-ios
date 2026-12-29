@@ -158,14 +158,11 @@ extension View {
 
 private struct MusicHoldStyle: PrimitiveButtonStyle {
   let items: [MusicCommand]
-  @Environment(\.isEnabled) private var enabled
 
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .opacity(enabled ? 1 : 0.5)
-      .contentShape(.rect)
+    Button(configuration)
+      .buttonStyle(MusicButtonStyle())
       .overlay { MusicPress(tap: configuration.trigger, items: items).accessibilityHidden(true) }
-      .accessibilityAction(.default, configuration.trigger)
   }
 }
 

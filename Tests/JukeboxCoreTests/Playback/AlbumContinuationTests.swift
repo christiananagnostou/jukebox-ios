@@ -196,6 +196,125 @@ import XCTest
     XCTAssertEqual(driver.starts, 1)
   }
 
+  func testAlbumPairSelectionLeavesPlaybackAloneAndPreservesOrderForNextAndLater() async throws {
+    let api = HeldCatalog()
+    let (store, driver, origin) = try await playingFirstAlbum(api)
+    let initial = store.queue.entries
+    let pair = [second, first]
+    let expected = pair.flatMap { CatalogFixtures.tracks($0) }.map(\.id)
+    let selection = try await store.albumPairSelection(pair, origin: origin)
+    XCTAssertEqual(selection.origin, origin)
+    XCTAssertEqual(selection.items.map(\.id), expected)
+    XCTAssertNil(selection.playlist)
+    XCTAssertEqual(store.queue.entries, initial)
+    XCTAssertTrue(store.playing)
+    XCTAssertNil(store.lastAddition)
+    XCTAssertEqual(store.albumPairState(pair, origin: origin), .ready)
+    let requests = await api.detailCalls
+    XCTAssertEqual(requests, 2)
+    for album in pair {
+      let detail = try XCTUnwrap(store.browser?.detail(album))
+      XCTAssertEqual(detail.tracks.map(\.id), CatalogFixtures.tracks(album).map(\.id))
+    }
+
+    store.enqueueSelection(selection, next: true)
+    let inserted = [initial[0].track.id] + expected + initial.dropFirst().map(\.track.id)
+    XCTAssertEqual(store.queue.entries.map(\.track.id), inserted)
+    store.enqueueSelection(selection, next: false)
+    XCTAssertEqual(store.queue.entries.map(\.track.id), inserted + expected)
+    XCTAssertEqual(store.current, initial.first)
+    XCTAssertEqual(driver.starts, 1)
+  }
+
+  func testAlbumPairSelectionRejectsInvalidPairsAndStaleOriginsBeforeLoading() async throws {
+    let api = HeldCatalog()
+    let (store, _, origin) = try await player(api)
+    let invalid = [[first], [first, first], [first, CatalogFixtures.album(4)], [first, CatalogFixtures.tracks(second)[0]]]
+    for pair in invalid {
+      do {
+        _ = try await store.albumPairSelection(pair, origin: origin)
+        XCTFail("Expected two different albums with cover art")
+      } catch AlbumContinuationError.unavailable {}
+    }
+    let other = try XCTUnwrap(store.playbackOrigin(library: "fixture-concerts"))
+    let retired = PlaybackOrigin(account: origin.account, library: origin.library, root: UUID())
+    for stale in [other, retired] {
+      do {
+        _ = try await store.albumPairSelection([first, second], origin: stale)
+        XCTFail("Only the current library and root may load a pair")
+      } catch is CancellationError {}
+    }
+    let requests = await api.detailCalls
+    XCTAssertEqual(requests, 0)
+  }
+
+  func testAlbumPairSelectionRejectsFailedOrInvalidSecondAlbumEvenWhenCached() async throws {
+    let api = HeldCatalog()
+    let (store, driver, origin) = try await playingFirstAlbum(api)
+    let initial = store.queue.entries
+    let pair = [first, second]
+    _ = try await store.albumPairSelection(pair, origin: origin)
+    await api.holdDetails()
+    let missingArt = MusicItem(
+      id: second.id, title: second.title, artist: second.artist, album: second.album,
+      duration: second.duration, number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
+    let songs = CatalogFixtures.tracks(second)
+    let replacements: [MusicAlbumPage?] = [
+      nil,
+      MusicAlbumPage(album: second, tracks: Array(songs.dropLast())),
+      MusicAlbumPage(album: second, tracks: MusicItem.fixtureTracks),
+      MusicAlbumPage(album: missingArt, tracks: songs),
+    ]
+    for replacement in replacements {
+      let start = await api.detailCalls
+      let load = Task { try await store.albumPairSelection(pair, origin: origin) }
+      try await wait { await api.detailCalls == start + 1 }
+      await api.releaseDetail(start + 1)
+      try await wait { await api.detailCalls == start + 2 }
+      XCTAssertEqual(store.queue.entries, initial)
+      await api.releaseDetail(start + 2, error: replacement == nil ? .unavailable : nil, page: replacement)
+      do {
+        _ = try await load.value
+        XCTFail("Neither the first record alone nor a cached second record can be added")
+      } catch AlbumContinuationError.unavailable {}
+      XCTAssertEqual(store.queue.entries, initial)
+      XCTAssertEqual(store.albumPairState(pair, origin: origin), .ready)
+      XCTAssertTrue(store.playing)
+      XCTAssertEqual(driver.starts, 1)
+    }
+  }
+
+  func testAlbumPairSelectionDiscardsCancellationAndLibraryRoundTrip() async throws {
+    let api = HeldCatalog()
+    let (store, driver, origin) = try await player(api)
+    let browser = try XCTUnwrap(store.browser)
+    let pair = [first, second]
+    await api.holdDetails()
+    let cancelled = Task { try await store.albumPairSelection(pair, origin: origin) }
+    try await wait { await api.detailCalls == 1 }
+    cancelled.cancel()
+    await api.releaseDetail(1)
+    do {
+      _ = try await cancelled.value
+      XCTFail("Cancellation must prevent loading the second record")
+    } catch is CancellationError {}
+
+    let stale = Task { try await store.albumPairSelection(pair, origin: origin) }
+    try await wait { await api.detailCalls == 2 }
+    await api.releaseDetail(2)
+    try await wait { await api.detailCalls == 3 }
+    browser.selectLibrary("fixture-concerts")
+    browser.selectLibrary(origin.library)
+    XCTAssertEqual(browser.authorizedLibrary, origin.library)
+    await api.releaseAllDetails()
+    do {
+      _ = try await stale.value
+      XCTFail("Returning to the same library must not restore a retired selection")
+    } catch is CancellationError {}
+    XCTAssertTrue(store.queue.entries.isEmpty)
+    XCTAssertEqual(driver.starts, 0)
+  }
+
   func testPairIsOrderedAtomicAndTogglesWithoutReloadOrNewOccurrences() async throws {
     let api = HeldCatalog()
     let (store, driver, origin) = try await player(api)

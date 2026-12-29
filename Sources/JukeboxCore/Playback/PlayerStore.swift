@@ -1255,6 +1255,33 @@ struct PlaybackClock: Sendable {
     else { return nil }
     return PlaybackSelection(items: contents.tracks, origin: origin, playlist: source)
   }
+  func albumPairSelection(_ albums: [MusicItem], origin: PlaybackOrigin) async throws -> PlaybackSelection {
+    guard let browser else { throw CancellationError() }
+    let scope = browser.scope
+    func checkScope() throws {
+      guard !Task.isCancelled, self.browser === browser, accepts(origin),
+        browser.metadataIsCurrent(scope: scope, library: origin.library)
+      else { throw CancellationError() }
+    }
+    try checkScope()
+    guard let pair = AlbumPair(albums, origin: origin),
+      playlistTrackKey(pair.first) != playlistTrackKey(pair.second),
+      albums.allSatisfy({ JellyfinID.valid($0.id) && AlbumRecommendations.hasCover($0) })
+    else { throw AlbumContinuationError.unavailable }
+
+    var tracks: [MusicItem] = []
+    for album in albums {
+      guard let content = browser.detail(album) else { throw CancellationError() }
+      await content.load()
+      try checkScope()
+      guard content.canQueue(album, order: .ascending), AlbumRecommendations.hasCover(content.album)
+      else { throw AlbumContinuationError.unavailable }
+      tracks.append(contentsOf: content.tracks)
+    }
+    guard Set(tracks.map { playlistTrackKey($0.id) }).count == tracks.count
+    else { throw AlbumContinuationError.unavailable }
+    return PlaybackSelection(items: tracks, origin: origin)
+  }
   func playAlbum(_ album: MusicItem, origin: PlaybackOrigin?) {
     guard let origin, album.kind == "MusicAlbum" else { return }
     playAlbums([album], origin: origin)

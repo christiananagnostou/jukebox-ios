@@ -264,15 +264,15 @@ struct AlbumRecommendations: Sendable {
     }
     return true
   }
-}
 
-private extension AlbumRecommendations {
   static func hasCover(_ album: MusicItem) -> Bool {
     guard let id = album.imageID, JellyfinID.valid(id),
       let tag = album.imageTag, tag.utf8.count <= 128 else { return false }
     return !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
+}
 
+private extension AlbumRecommendations {
   enum Exposure: CaseIterable {
     case unheard, occasional, familiar, recent, onRepeat
   }

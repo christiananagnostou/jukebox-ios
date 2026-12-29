@@ -258,7 +258,7 @@ extension JukeboxUITests {
     XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.isHittable })
     let artistPair = try previewPair()
     XCTAssertEqual(artistPair.count, 2)
-    tapControl(page.buttons["discovery-view-artist"])
+    tapControl(try visible(app.buttons, "discovery-view-artist"))
     XCTAssertTrue(app.staticTexts["artist-heading"].appears(within: 5))
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
@@ -273,7 +273,7 @@ extension JukeboxUITests {
     let firstPair = try previewPair()
     XCTAssertEqual(firstPair.count, 2)
     let firstLabel = pair.label
-    let options = page.buttons["discovery-options"]
+    let options = try visible(app.buttons, "discovery-options")
     XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertGreaterThanOrEqual(options.frame.width + 0.01, 44)
     XCTAssertGreaterThanOrEqual(options.frame.height + 0.01, 44)

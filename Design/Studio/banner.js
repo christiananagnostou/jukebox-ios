@@ -202,17 +202,18 @@ async function detailStrip(index, page) {
   const c = canvas.getContext('2d')
   c.scale(2, 2)
   c.imageSmoothingQuality = 'high'
-  function crop(image, top, height, x, y, inset = 0) {
+  function crop(image, top, height, x, y, left = 0, width = 430) {
     const scale = image.width / 430
-    const width = 430 - 2 * inset
     c.save()
     rr(c, x, y, width, height, 26)
     c.clip()
-    c.drawImage(image, inset * scale, top * scale, width * scale, height * scale, x, y, width, height)
+    c.drawImage(image, left * scale, top * scale, width * scale, height * scale, x, y, width, height)
     c.restore()
   }
-  crop(home, 325, 320, 0, 0)
-  crop(home, 774, 54, 10, 354, 10)
+  crop(home, 324, 257, 0, 0)
+  crop(home, 774, 54, 10, 304, 10, 410)
+  crop(home, 838, 54, 10, 376, 10, 346)
+  crop(home, 838, 54, 366, 376, 366, 54)
   crop(month, 425, 440, 455, 0)
   crop(reader, 55, 440, 910, 0)
   return canvas.toDataURL('image/webp', 0.94)

@@ -176,7 +176,7 @@ struct ListeningChart: View {
   }
 
   private var sources: some View {
-    MusicInformationSheet(title: "Listening sources", closeID: "listening-sources-close") {
+    MusicInformationSheet(title: "Listening sources", closeID: "listening-sources-close", sizing: .fitted) {
       let total = devices.reduce(0) { sum, row in sum + (bucket.map { row.bins[$0] } ?? row.total) }
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
         Text(bucket.map(dateLabel) ?? window.title).font(AppType.notice).foregroundStyle(AppColor.supporting)
@@ -190,7 +190,6 @@ struct ListeningChart: View {
         ListeningSyncControl(store: store, desktop: desktop)
       }
     }
-    .fittedDrawer()
   }
 
   private func source(_ row: ListeningSeries?, total: Int) -> some View {

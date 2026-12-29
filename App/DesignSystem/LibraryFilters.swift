@@ -88,7 +88,6 @@ struct LibraryChoiceList<Content: View>: View {
       content.listRowInsets(MusicFormLabel.insets).themeRow()
     }
     .modifier(MusicFormSurface())
-    .drawerContent()
   }
 }
 
@@ -153,7 +152,7 @@ struct LibrarySortSheet<Content: View>: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    PageDrawer {
+    PageDrawer(sizing: .fitted) {
       LibraryChoiceList { content }
         .accessibilityIdentifier(identifier)
         .navigationTitle(title)
@@ -169,7 +168,6 @@ struct LibrarySortSheet<Content: View>: View {
           LibraryDoneItem(identifier: closeID, sheetDismiss: dismiss)
         }
     }
-    .fittedDrawer()
   }
 }
 

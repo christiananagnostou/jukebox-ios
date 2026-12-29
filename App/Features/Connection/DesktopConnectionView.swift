@@ -109,7 +109,6 @@ struct DesktopConnectionView: View {
       }
       .pagePadding().padding(.vertical, AppSpacing.block)
     }
-    .drawerContent()
     .id(desktop.phase.showsDevices)
     .scrollBounceBehavior(.basedOnSize)
     .themeCanvas()

@@ -34,50 +34,32 @@ extension View {
     scrollEdgeEffectStyle(.soft, for: .vertical)
   }
 
-  func drawerContent() -> some View {
-    modifier(DrawerContent())
-  }
-
   func fittedDrawer() -> some View {
-    modifier(FittedDrawer())
+    FittedDrawer { height in self.measuringDrawerRoot(height) }
+  }
+
+  fileprivate func measuringDrawerRoot(_ height: Binding<CGFloat?>) -> some View {
+    onScrollGeometryChange(for: CGFloat.self) { scroll in
+      guard scroll.contentSize.height > 0 else { return 0 }
+      return (scroll.contentSize.height + scroll.contentInsets.top).rounded(.up)
+    } action: { _, measured in
+      if measured > 0, measured != height.wrappedValue { height.wrappedValue = measured }
+    }
   }
 }
 
-private struct DrawerHeight: PreferenceKey {
-  static let defaultValue: CGFloat? = nil
-
-  static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
-    value = nextValue() ?? value
-  }
-}
-
-private struct DrawerContent: ViewModifier {
-  @State private var height: CGFloat?
-
-  func body(content: Content) -> some View {
-    content
-      .onScrollGeometryChange(for: CGFloat.self) { scroll in
-        guard scroll.contentSize.height > 0 else { return 0 }
-        return (scroll.contentSize.height + scroll.contentInsets.top).rounded(.up)
-      } action: { _, measured in
-        if measured > 0 { height = measured }
-      }
-      .preference(key: DrawerHeight.self, value: height)
-  }
-}
-
-private struct FittedDrawer: ViewModifier {
+private struct FittedDrawer<Content: View>: View {
+  @ViewBuilder let content: (Binding<CGFloat?>) -> Content
   @Environment(\.horizontalSizeClass) private var width
   @State private var height: CGFloat?
   @State private var expanded = false
 
-  func body(content: Content) -> some View {
+  var body: some View {
     let fitted = height.map { PresentationDetent.height($0) } ?? .large
     let selection = Binding<PresentationDetent>(
       get: { expanded ? .large : fitted },
       set: { if fitted != .large { expanded = $0 == .large } })
-    content
-      .onPreferenceChange(DrawerHeight.self) { height = $0 }
+    content($height)
       .frame(idealHeight: height)
       .presentationSizing(.automatic.fitted(horizontal: false, vertical: width == .regular && height != nil))
       .presentationDetents([fitted, .large], selection: selection)
@@ -85,12 +67,24 @@ private struct FittedDrawer: ViewModifier {
   }
 }
 
+enum PageDrawerSizing {
+  case automatic, fitted
+}
+
 struct PageDrawer<Content: View>: View {
+  var sizing: PageDrawerSizing = .automatic
   @ViewBuilder let content: Content
 
   var body: some View {
-    NavigationStack { content.pageScrollEdges() }
-      .presentationDragIndicator(.visible)
+    switch sizing {
+    case .automatic:
+      NavigationStack { content.pageScrollEdges() }
+        .presentationDragIndicator(.visible)
+    case .fitted:
+      FittedDrawer { height in
+        NavigationStack { content.pageScrollEdges().measuringDrawerRoot(height) }
+      }
+    }
   }
 }
 

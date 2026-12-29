@@ -270,7 +270,6 @@ private struct NextAlbumSheet<Record: View>: View {
     .scrollBounceBehavior(.basedOnSize)
     .selectionHaptic(trigger: selection?.id)
     .tint(AppColor.tint)
-    .drawerContent()
     .fittedDrawer()
     .task(id: saving) {
       guard saving else { return }

@@ -1,31 +1,43 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Settings — Music at full height") {
+    PairedSettingsPreview(showDevices: false)
+  }
+
   #Preview("Playback devices — Music settings with history on") {
-    @Previewable @State var store = PlayerStore.preview()
-    @Previewable @State var showing = false
-    Button("Settings") { showing = true }
-      .task {
-        guard let invitation = DesktopInvitation(DesktopFixture.invitation) else { return }
-        let desktop = LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture())
-        await store.enterFixture(service: FixtureCatalog.preview(), desktop: desktop)
-        await store.browser?.loadLibraries()
-        await desktop.restore()
-        await desktop.pair(invitation, catalog: store.transferCatalog, shareRankings: true)
-        await desktop.syncListening(store)?.value
-        showing = true
-      }
-      .sheet(isPresented: $showing) {
-        if let browser = store.browser, let account = store.active {
-          AccountSettings(previewDevices: store, browser: browser, account: account)
+    PairedSettingsPreview(showDevices: true)
+  }
+
+  private struct PairedSettingsPreview: View {
+    let showDevices: Bool
+    @State private var store = PlayerStore.preview()
+    @State private var showing = false
+
+    var body: some View {
+      Button("Settings") { showing = true }
+        .task {
+          guard let invitation = DesktopInvitation(DesktopFixture.invitation) else { return }
+          let desktop = LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture())
+          await store.enterFixture(service: FixtureCatalog.preview(), desktop: desktop)
+          await store.browser?.loadLibraries()
+          await desktop.restore()
+          await desktop.pair(invitation, catalog: store.transferCatalog, shareRankings: true)
+          await desktop.syncListening(store)?.value
+          showing = true
         }
-      }
+        .sheet(isPresented: $showing) {
+          if let browser = store.browser, let account = store.active {
+            AccountSettings(preview: store, browser: browser, account: account, showDevices: showDevices)
+          }
+        }
+    }
   }
 
   private extension AccountSettings {
-    init(previewDevices store: PlayerStore, browser: MusicBrowser, account: Connection) {
+    init(preview store: PlayerStore, browser: MusicBrowser, account: Connection, showDevices: Bool) {
       self.init(store: store, browser: browser, account: account, openListening: {})
-      _path = State(initialValue: [.music, .devices])
+      _path = State(initialValue: showDevices ? [.music, .devices] : [.music])
     }
   }
 #endif
@@ -106,7 +118,8 @@ struct AccountSettings: View {
       }
     }
     .tint(AppColor.tint)
-    .fittedDrawer()
+    .presentationDetents([.large])
+    .presentationDragIndicator(.visible)
   }
 
   @ViewBuilder private func detail(_ page: Destination) -> some View {
@@ -125,7 +138,7 @@ struct AccountSettings: View {
       let artwork = store.outputEntry.flatMap { entry in
         store.cover(entry.track, origin: store.playbackOrigin(library: entry.libraryID))
       }
-      PlayerAppearanceChoices(selection: $appearance, artwork: artwork).drawerContent()
+      PlayerAppearanceChoices(selection: $appearance, artwork: artwork)
     case .books: ReaderSettings(access: store.mediaStorage)
     case .devices:
       if let desktop = store.desktop {
@@ -155,7 +168,6 @@ struct AccountSettings: View {
       .themeRow()
     }
     .modifier(MusicFormSurface())
-    .drawerContent()
     .navigationTitle("Music").pageHeader()
   }
 

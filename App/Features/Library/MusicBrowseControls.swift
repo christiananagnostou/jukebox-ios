@@ -102,8 +102,7 @@ struct MusicBrowseSheetView: View {
       switch input.screen {
       case .sort: sort
       case .years:
-        PageDrawer { releaseYears.navigationTitle("Release year").pageHeader() }
-          .fittedDrawer()
+        PageDrawer(sizing: .fitted) { releaseYears.navigationTitle("Release year").pageHeader() }
       }
     }
     .onChange(of: current) { _, valid in if !valid { dismiss() } }
@@ -158,7 +157,6 @@ struct MusicBrowseSheetView: View {
         }.pagePadding().padding(.vertical, AppSpacing.group)
       }
     }
-    .drawerContent()
     .accessibilityIdentifier("music-year-sheet")
     .themeCanvas()
     .toolbar {

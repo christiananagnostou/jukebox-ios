@@ -121,9 +121,10 @@ struct MusicDetailsDisclosure: View {
 struct MusicInformationSheet<Content: View>: View {
   let title: String
   let closeID: String
+  var sizing: PageDrawerSizing = .automatic
   @ViewBuilder let content: Content
   var body: some View {
-    PageDrawer {
+    PageDrawer(sizing: sizing) {
       ScrollView {
         VStack(alignment: .leading, spacing: AppSpacing.section) { content }
           .pagePadding().padding(.vertical, AppSpacing.section).frame(
@@ -131,7 +132,7 @@ struct MusicInformationSheet<Content: View>: View {
           )
           .frame(maxWidth: .infinity)
       }
-      .drawerContent().themeCanvas().navigationTitle(title).pageHeader()
+      .themeCanvas().navigationTitle(title).pageHeader()
       .toolbar {
         PageIconItem(placement: .cancellationAction) {
           MusicSheetClose(

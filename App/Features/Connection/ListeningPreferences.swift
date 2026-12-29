@@ -60,7 +60,9 @@ struct ListeningPreferences: View {
     @Previewable @State var store = PlayerStore.preview()
     Group {
       if let desktop = store.desktop, desktop.feed == .offline {
-        PageDrawer { DesktopConnectionView(desktop: desktop, store: store, context: .settings(nil)) }.fittedDrawer()
+        PageDrawer(sizing: .fitted) {
+          DesktopConnectionView(desktop: desktop, store: store, context: .settings(nil))
+        }
       } else {
         ProgressView()
       }

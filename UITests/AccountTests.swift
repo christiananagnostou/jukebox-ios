@@ -242,9 +242,12 @@ extension JukeboxUITests {
     XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
   }
 
-  @MainActor func testTotalsOnlyPairingAndListeningUseOneSetting() {
+  @MainActor func testTotalsOnlyPairingAndListeningUseOneSetting() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--desktop-fixture")
+    func drawerTop(_ title: String) throws -> CGFloat {
+      try visibleFrame(app.navigationBars[title], timeout: 5).minY
+    }
     pairDesktop(in: app, history: false)
     let view = app.buttons["view-listening"]
     let sharing = app.switches["listening-share"].firstMatch
@@ -259,45 +262,57 @@ extension JukeboxUITests {
     XCTAssertTrue(sources.waitForExistence(timeout: 8))
     sources.tap()
     let status = app.buttons["listening-sync"]
-    XCTAssertTrue(status.waitForExistence(timeout: 8))
+    XCTAssertTrue(waitForButton(status, in: app, timeout: 8))
+    let sourcesTop = try drawerTop("Listening sources")
     status.tap()
     XCTAssertTrue(sharing.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("0", in: sharing))
     XCTAssertFalse(view.exists)
+    XCTAssertEqual(try drawerTop("Playback devices"), sourcesTop, accuracy: 2)
     if UIDevice.current.userInterfaceIdiom == .phone {
       XCTAssertTrue(explanation.appears(within: 4))
-      XCTAssertTrue(app.frame.contains(explanation.frame))
-      XCTAssertLessThan(app.frame.maxY - explanation.frame.maxY, 140)
       capture("devices-listening-fitted", app: app)
+      if !sharing.isHittable || !app.frame.contains(explanation.frame) {
+        app.buttons["output-desktop"].swipeUp()
+      }
+      XCTAssertTrue(app.frame.contains(explanation.frame))
     }
+    XCTAssertTrue(sharing.wait(for: \.isHittable, toEqual: true, timeout: 5))
     sharing.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertTrue(hasValue("1", in: sharing))
+    let devicesTop = try drawerTop("Playback devices")
     backToDrawerRow("listening-sync", in: app)
+    XCTAssertEqual(try drawerTop("Listening sources"), devicesTop, accuracy: 2)
     tapControl(app.buttons["listening-sources-close"])
     app.navigationBars.buttons["Back"].firstMatch.tap()
     openSettings(in: app)
+    let settingsTop = try drawerTop("Settings")
+    if UIDevice.current.userInterfaceIdiom == .phone {
+      XCTAssertLessThan(settingsTop, app.frame.minY + app.frame.height * 0.2)
+    }
     capture("settings-paired", app: app)
     openMusicSettings(in: app)
     let devices = app.buttons["Playback devices"]
     XCTAssertTrue(waitForButton(devices, in: app, timeout: 5))
     let musicRow = devices.frame
-    capture("settings-music-fitted", app: app)
+    XCTAssertEqual(try drawerTop("Music"), settingsTop, accuracy: 2)
+    capture("settings-music-full", app: app)
     devices.tap()
     XCTAssertTrue(sharing.waitForExistence(timeout: 5))
     XCTAssertTrue(hasValue("1", in: sharing))
     XCTAssertTrue(explanation.appears(within: 4))
     XCTAssertTrue(explanation.label.contains("combined rankings"))
     XCTAssertTrue(waitForButton(view, in: app, timeout: 5))
-    if UIDevice.current.userInterfaceIdiom == .phone {
-      XCTAssertLessThan(app.frame.maxY - view.frame.maxY, 100)
-      XCTAssertLessThan(app.buttons["output-phone"].frame.minY, musicRow.minY - 44)
-    }
+    XCTAssertEqual(try drawerTop("Playback devices"), settingsTop, accuracy: 2)
+    XCTAssertTrue(app.frame.contains(app.buttons["output-phone"].frame))
     capture("devices-history-on", app: app)
     XCTAssertFalse(app.buttons["close-devices"].exists)
     returnToMusicSettings(in: app)
     XCTAssertTrue(waitForButton(devices, in: app, timeout: 5))
+    XCTAssertEqual(try drawerTop("Music"), settingsTop, accuracy: 2)
     XCTAssertEqual(devices.frame.midY, musicRow.midY, accuracy: 2)
     returnToSettings(in: app)
+    XCTAssertEqual(try drawerTop("Settings"), settingsTop, accuracy: 2)
   }
 
   @MainActor func testAccountHapticsDefaultOnAndPersistAcrossTabs() throws {

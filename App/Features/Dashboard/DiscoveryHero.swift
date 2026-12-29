@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Music Home — ordered albums above Hidden gems") {
+  #Preview("Music Home — compact staggered pair above Hidden gems") {
     DiscoveryShelfPreview(home: true).preferredColorScheme(.dark)
   }
   #Preview("For You — ordered albums and recommendations") {
@@ -36,7 +36,7 @@ import SwiftUI
           }
         }.themeCanvas()
       } else {
-        DiscoveryHeroSkeleton().task {
+        DiscoveryHeroSkeleton(home: home).task {
           await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
           await store.browser?.loadLibraries()
         }
@@ -64,7 +64,7 @@ import SwiftUI
         sections.gems
       }
     } else {
-      DiscoveryHeroSkeleton().task {
+      DiscoveryHeroSkeleton(home: true).task {
         await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
         await store.browser?.loadLibraries()
       }
@@ -105,9 +105,9 @@ import SwiftUI
     }
   }
 
-  #Preview("Music Home — loading two ordered album rows") {
+  #Preview("Music Home — loading the compact pair") {
     VStack(spacing: AppSpacing.section) {
-      DiscoveryHeroSkeleton()
+      DiscoveryHeroSkeleton(home: true)
       DiscoveryShelfSkeleton(anchor: .gems)
       DiscoveryShelfSkeleton(anchor: .standalone)
     }
@@ -197,6 +197,46 @@ private struct FeatureHeading<Actions: View>: View {
       }
       HStack(spacing: 0, content: actions).fixedSize(horizontal: true, vertical: false)
     }
+  }
+}
+
+private struct AlbumStack<Cover: View>: View {
+  var albums: [MusicItem]
+  @ViewBuilder let cover: (MusicItem?) -> Cover
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    HStack(spacing: AppSpacing.group) {
+      HStack(alignment: .top, spacing: -AppSpacing.roomy) {
+        cover(albums.first)
+          .frame(width: AppSize.largeControl, height: AppSize.largeControl)
+          .overlay {
+            RoundedRectangle(cornerRadius: AppRadius.tile)
+              .strokeBorder(AppColor.panel, lineWidth: AppSpacing.hair)
+          }
+          .zIndex(1)
+        cover(albums.dropFirst().first)
+          .frame(width: AppSize.recentAlbumCover, height: AppSize.recentAlbumCover)
+          .padding(.top, AppSpacing.edge)
+      }
+      .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
+        Text(albums.first?.title ?? "The quiet hours")
+          .font(AppType.section)
+        Text(albums.dropFirst().first?.title ?? "Slow tide")
+          .font(AppType.primary)
+          .foregroundStyle(AppColor.supporting)
+          .padding(.leading, AppSpacing.group)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .multilineTextAlignment(.leading)
+      .lineLimit(type.isAccessibilitySize ? 2 : 1)
+      .redacted(reason: albums.isEmpty ? .placeholder : [])
+    }
+    .padding(AppSpacing.compact)
+    .padding(.trailing, AppSpacing.detail)
+    .themePanel(radius: AppRadius.tile + AppSpacing.compact)
+    .contentShape(.rect)
   }
 }
 
@@ -301,43 +341,71 @@ private struct DiscoveryFeature: View {
   let feature: AlbumFeature
   @Namespace private var artwork
   @State private var pending: Task<Void, Never>?
+  @State private var showAlbums = false
 
   var body: some View {
     let pair = FeaturedPair(discovery: discovery, topic: topic, feature: feature, pending: $pending)
+    let albums = feature.albums
+    let home = discovery.show != nil
+    let boundary = home ? discovery.store.albumBoundary(
+      origin: discovery.origin, recommendations: discovery.recommendations) : nil
+    let queued = albums.count == 2 && boundary?.album.id == albums.first?.id && boundary?.queued?.id == albums.last?.id
     VStack(spacing: AppSpacing.compact) {
-      DiscoveryFeatureHeading(pair: pair)
-      PairPanel {
-        ForEach(feature.albums.enumerated(), id: \.element.id) { index, album in
-          Button {
-            if pair.isCurrent { discovery.open(album, artwork) }
-          } label: {
-            PairRow(index: index, album: album) {
-              CatalogCover(
-                store: discovery.store, item: album, origin: discovery.origin,
-                cornerRadius: AppRadius.tile, showsBorder: false
-              ) {
-                if discovery.isCurrent() { discovery.picks.failedCovers.insert(album) }
-              }
-              .matchedTransitionSource(id: album.id, in: artwork) {
-                $0.clipShape(.rect(cornerRadius: AppRadius.tile))
+      DiscoveryFeatureHeading(pair: pair, otherQueue: queued ? nil : boundary)
+      if home && albums.count == 2 {
+        let playback = pair.playback
+        Button {
+          if pair.isCurrent { showAlbums = true }
+        } label: {
+          AlbumStack(albums: albums) { item in
+            if let item { cover(item) }
+          }
+        }
+        .modifier(PairMenu(pair: pair, suggestions: true))
+        .accessibilityLabel(albums.map { $0.title + ", " + discoveryCaption($0) }.joined(separator: ", then "))
+        .accessibilityHint("Opens Next Album")
+        .accessibilityIdentifier("discovery-pair")
+        .nextAlbumDrawer(
+          isPresented: $showAlbums, discovery: discovery, boundary: queued ? boundary : nil, albums: albums,
+          play: { pair.toggle(playback) })
+      } else {
+        PairPanel {
+          ForEach(albums.enumerated(), id: \.element.id) { index, album in
+            Button {
+              if pair.isCurrent { discovery.open(album, artwork) }
+            } label: {
+              PairRow(index: index, album: album) {
+                cover(album)
+                  .matchedTransitionSource(id: album.id, in: artwork) {
+                    $0.clipShape(.rect(cornerRadius: AppRadius.tile))
+                  }
               }
             }
+            .modifier(PairMenu(pair: pair, index: index))
+            .accessibilityLabel("Explore album " + album.title)
+            .accessibilityValue("\(index + 1) of \(albums.count), " + discoveryCaption(album))
+            .accessibilityIdentifier("featured-album-" + album.id)
           }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Explore album " + album.title)
-          .accessibilityValue("\(index + 1) of \(feature.albums.count), " + discoveryCaption(album))
-          .accessibilityIdentifier("featured-album-" + album.id)
-          .modifier(PairMenu(pair: pair, index: index))
         }
       }
     }
     .onChange(of: feature.albums) { pair.cancel() }
     .onDisappear { pair.cancel() }
   }
+
+  private func cover(_ album: MusicItem) -> some View {
+    CatalogCover(
+      store: discovery.store, item: album, origin: discovery.origin,
+      cornerRadius: AppRadius.tile, showsBorder: false
+    ) {
+      if discovery.isCurrent() { discovery.picks.failedCovers.insert(album) }
+    }
+  }
 }
 
 private struct DiscoveryFeatureHeading: View {
   let pair: FeaturedPair
+  let otherQueue: AlbumBoundary?
   private var discovery: DiscoverySections { pair.discovery }
 
   private var open: (() -> Void)? {
@@ -353,6 +421,11 @@ private struct DiscoveryFeatureHeading: View {
     let albums = pair.feature.albums
     let playback = pair.playback
     FeatureHeading(feature: pair.feature, notice: playback.notice, open: open) {
+      if let otherQueue {
+        NextAlbumCard(
+          store: discovery.store, boundary: otherQueue, recommendations: discovery.recommendations,
+          isCurrent: discovery.isCurrent, open: discovery.open)?.inHeading()
+      }
       if albums.count == 2 {
         PairButton(state: playback) { pair.toggle(playback) }
           .disabled(discovery.origin == nil || playback == .loading || discovery.store.outputBusy)
@@ -387,12 +460,17 @@ private struct DiscoveryFeatureHeading: View {
 private struct PairMenu: ViewModifier {
   let pair: FeaturedPair
   var index: Int?
+  var suggestions = false
   @Environment(\.playlistPicker) private var playlistPicker
 
   func body(content: Content) -> some View {
-    content
-      .contextMenu { actions }
-      .accessibilityActions { actions }
+    if pair.feature.albums.count == 2 {
+      content.musicMenu { actions }
+    } else {
+      content.albumMenu(
+        pair.feature.albums.first, store: pair.discovery.store, browser: pair.discovery.browser,
+        origin: pair.discovery.origin, action: .init(isCurrent: { pair.isCurrent }))
+    }
   }
 
   @ViewBuilder private var actions: some View {
@@ -417,7 +495,7 @@ private struct PairMenu: ViewModifier {
         }
       }
     }
-    if let index { DiscoveryActions(pair: pair, index: index) }
+    if suggestions || index != nil { DiscoveryActions(pair: pair, index: index) }
   }
 }
 
@@ -451,7 +529,7 @@ private struct DiscoveryActions: View {
   }
 }
 
-private extension AlbumPairState {
+extension AlbumPairState {
   var notice: String? {
     guard case .failed(let album) = self else { return nil }
     return "Couldn’t load “\(album)”"
@@ -488,7 +566,6 @@ private struct PairButton: View {
       .frame(width: AppSize.target, height: AppSize.target)
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
     .accessibilityLabel(state == .loading ? "Loading albums" : state.actionTitle)
     .accessibilityHint(state.notice ?? "")
     .accessibilityIdentifier("discovery-play-both")
@@ -496,15 +573,20 @@ private struct PairButton: View {
 }
 
 struct DiscoveryHeroSkeleton: View {
+  var home = false
   var body: some View {
     VStack(spacing: AppSpacing.compact) {
       FeatureHeading(feature: nil) {
         Skeleton(radius: AppRadius.pill).frame(width: AppSize.control, height: AppSize.control)
           .frame(width: AppSize.target, height: AppSize.target)
       }
-      PairPanel {
-        ForEach(0..<2) { index in
-          PairRow(index: index, album: nil) { Skeleton(radius: AppRadius.tile) }
+      if home {
+        AlbumStack(albums: []) { _ in Skeleton(radius: AppRadius.tile) }
+      } else {
+        PairPanel {
+          ForEach(0..<2) { index in
+            PairRow(index: index, album: nil) { Skeleton(radius: AppRadius.tile) }
+          }
         }
       }
       LibraryCategoryTabs(

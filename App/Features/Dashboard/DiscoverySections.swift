@@ -132,7 +132,7 @@ enum DiscoveryAnchor: String, Hashable {
 
   @ViewBuilder var hero: some View {
     DiscoveryHero(discovery: self).pagePadding().id(DiscoveryAnchor.top)
-    DiscoveryContinuation(discovery: self)
+    if show == nil || activeTopic == nil { DiscoveryContinuation(discovery: self) }
   }
 
   var similar: some View { RelatedShelf(discovery: self) }
@@ -261,7 +261,7 @@ struct DiscoveryShelfSkeleton: View {
   var home = true
   var body: some View {
     if anchor == .top {
-      DiscoveryHeroSkeleton()
+      DiscoveryHeroSkeleton(home: home)
     } else {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         VStack(alignment: .leading, spacing: 0) {

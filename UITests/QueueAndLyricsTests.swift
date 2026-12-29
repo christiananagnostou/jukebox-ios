@@ -248,7 +248,7 @@ extension JukeboxUITests {
     tapControl(app.buttons["Sleep timer"])
     tapControl(app.buttons["End of this album"])
     closePlayerQueue(app)
-    let next = home.buttons["next-album"]
+    let next = home.buttons["discovery-pair"]
     XCTAssertTrue(next.appears(within: 5))
     revealInBrowse(next, app: app)
     tapControl(next)

@@ -34,6 +34,16 @@ struct QueueTrash: View {
   }
 }
 
+private extension PlayerStore {
+  func queueRowAction() -> CatalogAction {
+    let membership = queueContents.id
+    let revision = outputRevision
+    return CatalogAction(isCurrent: {
+      !self.macSelected && !self.outputBusy && self.queueContents.id == membership && self.outputRevision == revision
+    })
+  }
+}
+
 struct QueueHistoryList: View {
   let store: PlayerStore
   let query: String
@@ -56,6 +66,7 @@ struct QueueHistoryList: View {
   var body: some View {
     let contents = store.queueContents
     let revision = store.outputRevision
+    let action = store.queueRowAction()
     let search = Search(
       queue: contents.id, text: query.trimmingCharacters(in: .whitespacesAndNewlines))
     let rows =
@@ -81,9 +92,9 @@ struct QueueHistoryList: View {
               .queueListRow(inset: AppSpacing.compact)
           }
           ForEach(rows) { entry in
-            QueueSong(store: store, entry: entry, onSelect: onSelect) { edit in
-              guard !store.macSelected, !store.outputBusy, contents.id == store.queueContents.id,
-                revision == store.outputRevision, let index = contents.entries.firstIndex(where: { $0.id == entry.id })
+            QueueSong(store: store, entry: entry, action: action, onSelect: onSelect) { edit in
+              guard action.isCurrent(), !store.hasRemainingQueue,
+                let index = contents.entries.firstIndex(where: { $0.id == entry.id })
               else { return }
               if case .remove = edit, index == store.queueIndex {
                 store.remove([entry.id])
@@ -127,9 +138,13 @@ struct QueueHistoryList: View {
 struct QueueRestorationRows: View {
   let store: PlayerStore
   var body: some View {
+    let action = store.queueRowAction()
     if store.hasRemainingQueue {
       if store.queueRestoreFailed {
-        Button("Retry loading saved queue") { store.retryQueueRestoration() }
+        Button("Retry loading saved queue") {
+          guard action.isCurrent(), store.queueRestoreFailed else { return }
+          store.retryQueueRestoration()
+        }.disabled(store.outputBusy)
       } else {
         QueueLoading()
       }
@@ -138,7 +153,8 @@ struct QueueRestorationRows: View {
       Section {
         Text("The next track couldn’t prepare. Your current track can keep playing.")
           .font(AppType.notice).foregroundStyle(AppColor.supporting)
-        Button("Retry next track") { store.retryNext() }
+        Button("Retry next track") { action.perform { store.retryNext() } }
+          .disabled(store.outputBusy)
       }
     }
   }
@@ -223,6 +239,7 @@ private struct QueueSongLabel<Artwork: View>: View {
 private struct QueueSong: View {
   let store: PlayerStore
   let entry: QueueEntry
+  let action: CatalogAction
   let onSelect: () -> Void
   let edit: (PlayerStore.UpcomingEdit) -> Void
 
@@ -230,8 +247,10 @@ private struct QueueSong: View {
     let current = entry.id == store.current?.id
     let editable = !store.hasRemainingQueue && !store.outputBusy
     Button {
-      store.select(entry.id)
-      onSelect()
+      action.perform {
+        store.select(entry.id)
+        onSelect()
+      }
     } label: {
       QueueSongLabel(
         title: entry.track.title, artist: entry.track.artist, duration: entry.track.duration,
@@ -248,7 +267,8 @@ private struct QueueSong: View {
     .contextMenu {
       if let origin = store.playbackOrigin(library: entry.libraryID) {
         DownloadAction(store: store, song: entry.track, origin: origin) {
-          store.queueContents.entries.contains { $0.id == entry.id }
+          action.isCurrent() && store.playbackOrigin(library: entry.libraryID) == origin
+            && store.queueContents.entries.contains { $0.id == entry.id }
         }
       }
       if editable {
@@ -265,6 +285,7 @@ private struct QueueSong: View {
     .swipeActions(allowsFullSwipe: false) {
       if editable { QueueTrash { edit(.remove) } }
     }
+    .disabled(store.outputBusy)
   }
 }
 

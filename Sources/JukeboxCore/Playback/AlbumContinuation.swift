@@ -46,22 +46,7 @@ extension AlbumContent {
 }
 
 struct AlbumContinuation: Equatable {
-  let last: UUID
-  let target: UUID?
   let album: MusicItem?
-  let ownsTail: Bool
-  let introduce: Bool
-
-  func introduction(from current: UUID?, to next: UUID) -> String? {
-    guard introduce, current == last, next == target, let album else { return nil }
-    return Self.announcement(album)
-  }
-
-  static func announcement(_ album: MusicItem) -> String {
-    let name = MusicDetails.plain(album.title, limit: 80)
-    let artist = MusicDetails.plain(album.artist, limit: 55)
-    return artist.isEmpty ? "Now playing \(name)." : "Now playing \(name) by \(artist)."
-  }
 }
 
 struct AlbumBoundary: Identifiable {
@@ -72,7 +57,8 @@ struct AlbumBoundary: Identifiable {
   let id: UUID
   let queued: MusicItem?
   let decision: AlbumContinuation?
-  var fixed: Bool { queued != nil && decision?.ownsTail != true }
+  let tracksAfterQueuedAlbum: Int
+  var fixed: Bool { queued != nil && decision == nil }
 
   init?(
     contents: QueueContents, index: Int, origin: PlaybackOrigin, decision: AlbumContinuation?,
@@ -92,15 +78,20 @@ struct AlbumBoundary: Identifiable {
     range = first..<end
     id = entries[end - 1].id
     self.decision = decision
-    if end == entries.count {
+    guard end < entries.count else {
       queued = nil
-    } else if let chosen = decision?.album {
+      tracksAfterQueuedAlbum = 0
+      return
+    }
+    if let chosen = decision?.album {
       queued = chosen
+      tracksAfterQueuedAlbum = 0
     } else {
-      guard let nextID = entries[end].track.albumID, !nextID.isEmpty,
-        let next = Self.record(entries[end...].prefix { $0.track.albumID == nextID }, recommendations)
-      else { return nil }
+      guard let nextID = entries[end].track.albumID, !nextID.isEmpty else { return nil }
+      let nextTracks = entries[end...].prefix { $0.track.albumID == nextID }
+      guard let next = Self.record(nextTracks, recommendations) else { return nil }
       queued = next
+      tracksAfterQueuedAlbum = entries.endIndex - nextTracks.endIndex
     }
   }
 

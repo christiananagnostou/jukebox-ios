@@ -139,7 +139,7 @@ import XCTest
     let (store, driver, origin) = try await playingFirstAlbum()
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
     store.setSleepTimer(endOfAlbum: boundary, occurrence: try XCTUnwrap(store.current?.id))
-    try await store.setNextAlbum(second, at: boundary, announce: false)
+    try await store.setNextAlbum(second, at: boundary)
     let entries = store.queue.entries
     for _ in 0..<3 {
       try await wait { driver.prepared.count == 2 }
@@ -311,19 +311,19 @@ import XCTest
     try await wait { store.playing }
     let initial = store.queue.entries
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
-    try await store.setNextAlbum(second, at: boundary, announce: false)
+    try await store.setNextAlbum(second, at: boundary)
     try await wait { driver.prepared.count == 2 }
     XCTAssertEqual(driver.prepared.last, store.queue.successor?.id)
     let queued = try XCTUnwrap(store.albumBoundary(origin: origin))
     XCTAssertEqual(queued.queued?.id, second.id)
     XCTAssertFalse(queued.fixed)
     let other = CatalogFixtures.album(2)
-    try await store.setNextAlbum(other, at: queued, announce: false)
+    try await store.setNextAlbum(other, at: queued)
     try await wait { driver.prepared.count == 2 }
     XCTAssertEqual(driver.prepared.last, store.queue.successor?.id)
     XCTAssertEqual(store.queue.successor?.track.albumID, other.id)
     XCTAssertEqual(store.queue.entries.count, 8)
-    try await store.setNextAlbum(nil, at: XCTUnwrap(store.albumBoundary(origin: origin)), announce: true)
+    try await store.setNextAlbum(nil, at: XCTUnwrap(store.albumBoundary(origin: origin)))
     XCTAssertEqual(store.queue.entries, initial)
     XCTAssertEqual(driver.prepared, [boundary.id])
     XCTAssertEqual(driver.starts, 1)
@@ -337,7 +337,7 @@ import XCTest
     let (store, _, origin) = try await playingFirstAlbum(api)
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
     await api.holdDetails()
-    let update = Task { try await store.setNextAlbum(second, at: boundary, announce: true) }
+    let update = Task { try await store.setNextAlbum(second, at: boundary) }
     try await wait { await api.detailCalls == 1 }
     store.enqueue(CatalogFixtures.tracks(second)[0], next: false, origin: origin)
     let afterEdit = store.queue.entries
@@ -351,18 +351,15 @@ import XCTest
     XCTAssertNil(store.albumBoundary(origin: origin))
   }
 
-  func testExistingPairIsProtectedAndOnlyItsNaturalBoundaryCanSpeakOnce() async throws {
+  func testExistingPairKeepsItsPreparedSuccessorAndEndsAfterTheSecondAlbum() async throws {
     let (store, driver, origin) = try await player()
-    let barrier = controlledSleep()
-    var spoken: [String] = []
-    store.introduceAlbum = { spoken.append($0); await barrier.hold() }
     store.toggleAlbumPair([first, second], origin: origin)
     try await wait { driver.prepared.count == 2 }
     let fixed = try XCTUnwrap(store.albumBoundary(origin: origin))
     XCTAssertTrue(fixed.fixed)
     XCTAssertEqual(fixed.queued?.id, second.id)
     do {
-      try await store.setNextAlbum(nil, at: fixed, announce: false)
+      try await store.setNextAlbum(nil, at: fixed)
       XCTFail("A pre-existing second album must be preserved")
     } catch AlbumContinuationError.queueChanged {}
     let occurrences = store.queue.entries
@@ -372,78 +369,52 @@ import XCTest
     }
     try await wait { driver.prepared.count == 2 }
     XCTAssertEqual(store.current?.id, fixed.id)
-    XCTAssertTrue(spoken.isEmpty)
-    try await store.setNextAlbum(fixed.queued, at: fixed, announce: true)
-    XCTAssertEqual(driver.prepared, [fixed.id])
-    XCTAssertEqual(store.queue.entries, occurrences)
-    driver.finishCurrent()
-    try await wait { await barrier.calls == 1 }
-    XCTAssertEqual(spoken, ["Now playing \(second.title) by \(second.artist)."])
-    XCTAssertNil(driver.current)
-    XCTAssertTrue(store.playbackRequested)
-    XCTAssertNil(store.playbackWaitStarted)
-    let nativeStart = controlledSleep()
-    driver.beforeStart = { await nativeStart.hold() }
-    let speechEnd = ContinuousClock.now
-    await barrier.releaseAll()
-    try await wait { await nativeStart.calls == 1 }
-    XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.playbackWaitStarted), speechEnd)
-    await nativeStart.releaseAll()
-    try await wait { driver.prepared.count == 2 }
-    XCTAssertNil(store.playbackWaitStarted)
-    XCTAssertEqual(driver.current, occurrences[4].id)
-    XCTAssertEqual(driver.starts, 2)
-    XCTAssertNil(store.albumBoundary(origin: origin)?.decision)
-    driver.advance()
-    XCTAssertEqual(spoken.count, 1)
-  }
-
-  func testManualSkipIsSilentAndPauseDuringIntroductionCannotResumeMusic() async throws {
-    let (store, driver, origin) = try await player()
-    let barrier = controlledSleep()
-    store.introduceAlbum = { _ in await barrier.hold() }
-    for skip in [true, false] {
-      store.playItems(CatalogFixtures.tracks(first), startAt: 3, origin: origin)
-      try await wait { store.playing }
-      let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
-      try await store.setNextAlbum(second, at: boundary, announce: true)
-      if skip {
-        store.next()
-        try await wait { store.playing && store.current?.track.albumID == self.second.id }
-        let calls = await barrier.calls
-        XCTAssertEqual(calls, 0)
-      } else {
-        let starts = driver.starts
-        driver.finishCurrent()
-        try await wait { await barrier.calls == 1 }
-        let settle = store.deferredPlaybackSettlementForCheck()
-        store.handleRemote(.pause)
-        await barrier.releaseAll()
-        await settle()
-        XCTAssertEqual(store.phase, .paused)
-        XCTAssertEqual(driver.starts, starts)
-        XCTAssertNil(driver.current)
-      }
+    XCTAssertEqual(fixed.tracksAfterQueuedAlbum, 0)
+    XCTAssertEqual(driver.prepared, [fixed.id, occurrences[4].id])
+    for entry in occurrences.dropFirst(4) {
+      try await wait { driver.prepared.count == 2 }
+      driver.advance()
+      XCTAssertEqual(store.current?.id, entry.id)
     }
+    XCTAssertEqual(driver.starts, 1)
+    XCTAssertEqual(store.queue.entries, occurrences)
+    XCTAssertNil(store.albumBoundary(origin: origin)?.queued)
+    driver.finishCurrent()
+    XCTAssertEqual(store.phase, .paused)
+    XCTAssertFalse(store.playbackRequested)
+    XCTAssertEqual(driver.starts, 1)
   }
 
-  func testSeekDuringAnIntroductionWinsEvenIfSpeechFinishesLate() async throws {
+  func testAThirdAlbumRemainsInTheQueueAfterThePair() async throws {
     let (store, driver, origin) = try await player()
-    let barrier = controlledSleep()
-    store.introduceAlbum = { _ in await barrier.hold() }
+    let third = CatalogFixtures.tracks(CatalogFixtures.album(2))
+    let pair = CatalogFixtures.tracks(first) + CatalogFixtures.tracks(second)
+    store.playItems(pair + third, origin: origin)
+    try await wait { driver.prepared.count == 2 }
+    let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
+    XCTAssertTrue(boundary.fixed)
+    XCTAssertEqual(boundary.tracksAfterQueuedAlbum, third.count)
+    for _ in pair {
+      try await wait { driver.prepared.count == 2 }
+      driver.advance()
+    }
+    XCTAssertEqual(store.current?.track.id, third.first?.id)
+    XCTAssertEqual(driver.starts, 1)
+  }
+
+  func testManualSkipToChosenAlbumPreservesItsOrderAndClearsTheDecision() async throws {
+    let (store, driver, origin) = try await player()
     store.playItems(CatalogFixtures.tracks(first), startAt: 3, origin: origin)
     try await wait { store.playing }
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
-    try await store.setNextAlbum(second, at: boundary, announce: true)
-    driver.finishCurrent()
-    try await wait { await barrier.calls == 1 }
-    let settle = store.deferredPlaybackSettlementForCheck()
-    store.handleRemote(.seek(5))
-    await barrier.releaseAll()
-    await settle()
-    try await wait { store.playing }
-    XCTAssertEqual(driver.startedPositions, [0, 5])
-    XCTAssertEqual(store.current?.track.albumID, second.id)
+    try await store.setNextAlbum(second, at: boundary)
+    try await wait { driver.prepared.count == 2 }
+    let items = store.queue.entries
+    store.next()
+    try await wait { store.playing && store.current?.track.albumID == self.second.id }
+    XCTAssertEqual(store.current?.id, items[4].id)
+    XCTAssertEqual(store.queue.entries, items)
+    XCTAssertNil(store.albumBoundary(origin: origin)?.decision)
   }
 
   func testMacPairCommandUsesBothCompleteAlbumsAndRefusesFalseConfirmation() async throws {
@@ -518,7 +489,7 @@ import XCTest
     try await wait { store.playing }
     let entries = store.queue.entries
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
-    let update = Task { try await store.setNextAlbum(second, at: boundary, announce: true) }
+    let update = Task { try await store.setNextAlbum(second, at: boundary) }
     try await wait { await api.detailCalls == 2 }
     desktop.remote.output = .desktop
     await api.releaseAllDetails()

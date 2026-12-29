@@ -172,6 +172,11 @@ struct PlayerScreen: View {
       if store.isOffline { return }
       await content.load()
     }
+    .onChange(of: store.requestedQueue, initial: true) { _, request in
+      guard let request else { return }
+      if request == store.queueContents.id, !store.macSelected { panel = .queue }
+      store.requestedQueue = nil
+    }
     .interactiveDismissDisabled(panel == .cover)
     .presentationDetents([.large])
     .presentationContentInteraction(.scrolls)

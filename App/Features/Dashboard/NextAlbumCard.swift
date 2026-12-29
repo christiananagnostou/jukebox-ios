@@ -1,15 +1,27 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Next album — two records already queued") {
+    NextAlbumSheet(
+      choices: NextAlbumChoices(
+        current: CatalogFixtures.album(0), same: nil, related: [],
+        queued: CatalogFixtures.album(1), fixed: true),
+      cover: { album in
+        CoverArt(data: nil, demo: true, fallbackTitle: album.title, cornerRadius: AppRadius.tile)
+      }, open: { _ in }, viewQueue: {}, apply: { _ in }
+    )
+    .frame(width: 375)
+  }
+
   #Preview("Next album — Cover Flow, related") {
     NextAlbumSheet(
       choices: NextAlbumChoices(
-        title: CatalogFixtures.album(0).title,
+        current: CatalogFixtures.album(0),
         same: CatalogFixtures.album(6), related: [CatalogFixtures.album(1), CatalogFixtures.album(2)]),
       cover: { album in
         CoverArt(data: nil, demo: true, fallbackTitle: album.title, cornerRadius: AppRadius.tile)
           .hueRotation(.degrees(Double(album.title.utf8.count * 19)))
-      }, open: { _ in }, apply: { _, _ in }
+      }, open: { _ in }, viewQueue: {}, apply: { _ in }
     )
     .preferredColorScheme(.dark)
   }
@@ -17,13 +29,13 @@ import SwiftUI
   #Preview("Next album — Cover Flow, stopped on a narrow phone") {
     NextAlbumSheet(
       choices: NextAlbumChoices(
-        title: CatalogFixtures.album(0).title,
+        current: CatalogFixtures.album(0),
         same: CatalogFixtures.album(6), related: (1...5).map { CatalogFixtures.album($0) },
         stopped: true),
       cover: { album in
         CoverArt(data: nil, demo: true, fallbackTitle: album.title, cornerRadius: AppRadius.tile)
           .hueRotation(.degrees(Double(album.title.utf8.count * 19)))
-      }, open: { _ in }, apply: { _, _ in }
+      }, open: { _ in }, viewQueue: {}, apply: { _ in }
     )
     .frame(width: 320)
   }
@@ -31,12 +43,12 @@ import SwiftUI
   #Preview("Next album — pair, large text and RTL") {
     NextAlbumSheet(
       choices: NextAlbumChoices(
-        title: CatalogFixtures.album(0).title, same: nil, related: [],
-        queued: CatalogFixtures.album(2), fixed: true, introduce: true),
+        current: CatalogFixtures.album(0), same: nil, related: [],
+        queued: CatalogFixtures.album(2), fixed: true, following: 4),
       cover: { album in
         CoverArt(data: nil, demo: true, fallbackTitle: album.title, cornerRadius: AppRadius.tile)
           .hueRotation(.degrees(Double(album.title.utf8.count * 19)))
-      }, open: { _ in }, apply: { _, _ in }
+      }, open: { _ in }, viewQueue: {}, apply: { _ in }
     )
     .environment(\.dynamicTypeSize, .accessibility1)
     .environment(\.layoutDirection, .rightToLeft)
@@ -52,7 +64,11 @@ struct NextAlbumCard: View {
 
   private var expanded: Binding<Bool>?
   @State private var presented: AlbumBoundary?
-  @State private var destination: MusicItem?
+  private enum Destination {
+    case album(MusicItem)
+    case queue
+  }
+  @State private var destination: Destination?
 
   init?(
     store: PlayerStore, boundary: AlbumBoundary, recommendations: AlbumRecommendations,
@@ -76,20 +92,30 @@ struct NextAlbumCard: View {
     }
     .sheet(item: $presented, onDismiss: {
       defer { destination = nil }
-      if let destination, isCurrent() { open(destination, nil) }
+      guard isCurrent() else { return }
+      switch destination {
+      case .album(let item): open(item, nil)
+      case .queue: store.openQueue()
+      case nil: break
+      }
     }) { snapshot in
       NextAlbumSheet(
         choices: choices, cover: { artwork($0, origin: snapshot.origin) },
         open: { selection in
-          destination = selection
+          destination = .album(selection)
           presented = nil
         },
-        apply: { album, announce in
+        viewQueue: expanded == nil ? {
+          destination = .queue
+          presented = nil
+        } : nil,
+        apply: { album in
           guard isCurrent() else { throw AlbumContinuationError.queueChanged }
-          try await store.setNextAlbum(album, at: snapshot, announce: announce)
+          try await store.setNextAlbum(album, at: snapshot)
         })
     }
     .onChange(of: boundary.id) { presented = nil }
+    .onChange(of: boundary.membership) { presented = nil }
   }
 
   func inQueue(_ binding: Binding<Bool>) -> Self {
@@ -105,12 +131,22 @@ struct NextAlbumCard: View {
     } label: {
       HStack(spacing: AppSpacing.group) {
         if let album {
-          artwork(album, origin: boundary.origin).frame(width: AppSize.trackCover + AppSpacing.block)
+          if choices.queued != nil {
+            HStack(spacing: -AppSpacing.block) {
+              artwork(boundary.album, origin: boundary.origin).frame(width: AppSize.trackCover)
+              artwork(album, origin: boundary.origin).frame(width: AppSize.thumbnail)
+                .appShadow(.subtle)
+            }
+            .accessibilityHidden(true)
+          } else {
+            artwork(album, origin: boundary.origin).frame(width: AppSize.mediaRow)
+          }
         } else {
           Image(systemName: "stop").font(AppType.identity).frame(width: AppSize.sheetTarget)
         }
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          Text("Next album").font(AppType.secondary).foregroundStyle(AppColor.supporting)
+          Text(choices.queued == nil ? "Next album" : "Queued next")
+            .font(AppType.secondary.weight(.semibold)).foregroundStyle(AppColor.supporting)
           if let album {
             MusicIdentityLabel(title: album.title, subtitle: discoveryCaption(album), context: .album(album.id))
           } else {
@@ -166,8 +202,8 @@ struct NextAlbumCard: View {
 private extension NextAlbumChoices {
   init(_ boundary: AlbumBoundary, recommendations: AlbumRecommendations) {
     if boundary.fixed {
-      self.init(title: boundary.album.title, same: nil, related: [], queued: boundary.queued,
-        fixed: true, introduce: boundary.decision?.introduce == true)
+      self.init(current: boundary.album, same: nil, related: [], queued: boundary.queued,
+        fixed: true, following: boundary.tracksAfterQueuedAlbum)
       return
     }
     let options = recommendations.next(after: boundary.album)
@@ -181,20 +217,19 @@ private extension NextAlbumChoices {
       }
     }
     self.init(
-      title: boundary.album.title, same: same, related: related, queued: boundary.queued,
-      stopped: boundary.decision != nil && boundary.queued == nil,
-      introduce: boundary.decision?.introduce == true)
+      current: boundary.album, same: same, related: related, queued: boundary.queued,
+      stopped: boundary.decision != nil && boundary.queued == nil)
   }
 }
 
 private struct NextAlbumChoices {
-  let title: String
+  let current: MusicItem
   let same: MusicItem?
   let related: [MusicItem]
   var queued: MusicItem?
   var fixed = false
   var stopped = false
-  var introduce = false
+  var following = 0
   var initial: MusicItem? { queued ?? related.first ?? same }
   var hasOptions: Bool { queued != nil || same != nil || !related.isEmpty }
   var action: String { stopped ? "Change" : queued == nil ? "Choose" : "Queued" }
@@ -205,20 +240,20 @@ private struct NextAlbumSheet<Record: View>: View {
   let records: [MusicItem]
   let cover: (MusicItem) -> Record
   let open: (MusicItem) -> Void
-  let apply: (MusicItem?, Bool) async throws -> Void
+  let viewQueue: (() -> Void)?
+  let apply: (MusicItem?) async throws -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var focused: MusicItem?
   @State private var stopped: Bool
-  @State private var options = false
-  @State private var introduce: Bool
   @State private var saving = false
   @State private var errorText: String?
 
   init(
     choices: NextAlbumChoices, @ViewBuilder cover: @escaping (MusicItem) -> Record,
-    open: @escaping (MusicItem) -> Void, apply: @escaping (MusicItem?, Bool) async throws -> Void
+    open: @escaping (MusicItem) -> Void, viewQueue: (() -> Void)?,
+    apply: @escaping (MusicItem?) async throws -> Void
   ) {
     self.choices = choices
     if choices.fixed, let queued = choices.queued {
@@ -228,16 +263,22 @@ private struct NextAlbumSheet<Record: View>: View {
     }
     self.cover = cover
     self.open = open
+    self.viewQueue = viewQueue
     self.apply = apply
     _focused = State(initialValue: choices.initial)
     _stopped = State(initialValue: choices.stopped)
-    _introduce = State(initialValue: choices.introduce)
   }
 
   private var selection: MusicItem? { stopped ? nil : focused }
+  private var unchanged: Bool {
+    if let selection { return selection.id == choices.queued?.id }
+    return choices.stopped
+  }
+
   private var action: String {
-    guard let selection else { return "Stop after this album" }
-    return selection.id == choices.queued?.id ? "Keep queued" : "Queue album"
+    if unchanged { return viewQueue == nil ? "Open album" : "View queue" }
+    if stopped { return "Stop after this album" }
+    return choices.queued == nil ? "Queue album" : "Replace queued album"
   }
 
   var body: some View {
@@ -245,26 +286,21 @@ private struct NextAlbumSheet<Record: View>: View {
       VStack(spacing: AppSpacing.group) {
         header.pagePadding()
         if let focused {
-          if options && !stopped { speech(focused).pagePadding().disabled(saving) }
-          covers.disabled(saving)
-          VStack(spacing: 0) {
-            identity(focused).pagePadding()
-            if records.count > 1 { dots(focused) }
-            if !choices.fixed { stop.pagePadding() }
-          }.disabled(saving)
+          if choices.fixed {
+            pair(focused).pagePadding().disabled(saving)
+          } else {
+            covers.disabled(saving)
+            VStack(spacing: 0) {
+              identity(focused).pagePadding()
+              if records.count > 1 { dots(focused) }
+              stop.pagePadding()
+            }.disabled(saving)
+          }
+          if let errorText {
+            Text(errorText).font(AppType.notice).foregroundStyle(AppColor.supporting).pagePadding()
+          }
+          primaryAction(focused).pagePadding()
         }
-        if let errorText {
-          Text(errorText).font(AppType.notice).foregroundStyle(AppColor.supporting).pagePadding()
-        }
-        Button { saving = true } label: {
-          Text(action).font(AppType.section)
-            .frame(maxWidth: .infinity, minHeight: AppSize.target)
-            .opacity(saving ? 0 : 1)
-            .overlay { if saving { ProgressView().tint(AppColor.onTint) } }
-        }
-        .buttonStyle(.borderedProminent).foregroundStyle(AppColor.onTint).disabled(saving)
-        .accessibilityIdentifier("next-album-apply")
-        .pagePadding()
       }
       .padding(.vertical, AppSpacing.block)
     }
@@ -275,7 +311,7 @@ private struct NextAlbumSheet<Record: View>: View {
     .task(id: saving) {
       guard saving else { return }
       do {
-        try await apply(selection, selection != nil && introduce)
+        try await apply(selection)
         if !Task.isCancelled { dismiss() }
       } catch {
         guard !Task.isCancelled else { return }
@@ -289,32 +325,76 @@ private struct NextAlbumSheet<Record: View>: View {
     HStack(spacing: AppSpacing.compact) {
       Text("Next album").font(AppType.identity).accessibilityAddTraits(.isHeader)
       Spacer(minLength: 0)
-      if !stopped {
-        Button { options.toggle() } label: {
-          PageActionLabel(title: "Spoken intro options", symbol: AppSymbol.more)
-        }
-        .buttonStyle(.plain)
-        .controlGlass(in: .circle, interactive: true)
-        .disabled(saving)
-        .accessibilityValue(introduce ? "On" : "Off")
-        .accessibilityAddTraits(options ? .isSelected : [])
-        .accessibilityIdentifier("next-album-options")
-      }
       MusicSheetClose(title: "Close", symbol: AppSymbol.close, identifier: "next-album-close")
         .controlGlass(in: .circle, interactive: true)
     }
   }
 
-  private func speech(_ album: MusicItem) -> some View {
-    Toggle(isOn: $introduce) {
-      VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text("Spoken intro").font(AppType.control)
-        Text(introduce ? "“\(AlbumContinuation.announcement(album))”" : "Say the title and artist once between albums.")
-          .font(AppType.notice).foregroundStyle(AppColor.supporting)
+  private func pair(_ next: MusicItem) -> some View {
+    let layout = typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(spacing: AppSpacing.group))
+      : AnyLayout(HStackLayout(alignment: .top, spacing: AppSpacing.block))
+    return VStack(spacing: AppSpacing.block) {
+      layout {
+        record(choices.current, label: "Current album")
+        record(next, label: "Queued next")
       }
+      let following = choices.following
+      Text(following == 0 ? "Playback stops after the second album."
+        : following == 1 ? "One more track follows the second album."
+        : "\(following) more tracks follow the second album.")
+        .font(AppType.primary).foregroundStyle(AppColor.supporting)
+        .multilineTextAlignment(.center)
+        .accessibilityIdentifier("next-album-outcome")
     }
-    .tint(AppColor.switchOn)
-    .accessibilityIdentifier("next-album-introduction")
+  }
+
+  private func record(_ album: MusicItem, label: String) -> some View {
+    let layout = typeSize.isAccessibilitySize
+      ? AnyLayout(HStackLayout(spacing: AppSpacing.group))
+      : AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.compact))
+    return Button { open(album) } label: {
+      layout {
+        cover(album).aspectRatio(1, contentMode: .fit)
+          .frame(maxWidth: typeSize.isAccessibilitySize ? AppSize.mediaRow : AppSize.featuredCover)
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text(label).font(AppType.secondary.weight(.semibold)).foregroundStyle(AppColor.tint)
+          Text(album.title).font(AppType.section)
+          if !album.artist.isEmpty {
+            Text(album.artist).font(AppType.notice).foregroundStyle(AppColor.supporting)
+          }
+        }
+        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("\(label), \(album.title), \(album.artist)")
+    .accessibilityHint("Open album")
+    .accessibilityIdentifier("next-album-cover-" + album.id)
+  }
+
+  private func primaryAction(_ album: MusicItem) -> some View {
+    Button {
+      if unchanged {
+        if let viewQueue { viewQueue() } else { open(album) }
+      } else {
+        saving = true
+      }
+    } label: {
+      HStack(spacing: AppSpacing.compact) {
+        if unchanged && viewQueue != nil { Image(systemName: "music.note.list") }
+        Text(action).font(AppType.section)
+      }
+      .frame(maxWidth: .infinity, minHeight: AppSize.target)
+      .opacity(saving ? 0 : 1)
+      .overlay { if saving { ProgressView().tint(AppColor.onTint) } }
+    }
+    .buttonStyle(.borderedProminent).foregroundStyle(AppColor.onTint).disabled(saving)
+    .accessibilityLabel(action)
+    .accessibilityIdentifier(unchanged ? "next-album-view" : "next-album-apply")
   }
 
   private func select(_ album: MusicItem) {
@@ -372,13 +452,13 @@ private struct NextAlbumSheet<Record: View>: View {
   }
 
   private func identity(_ album: MusicItem) -> some View {
-    let source = choices.fixed
-      ? "After " + choices.title
+    let source = album.id == choices.queued?.id ? "Queued next"
       : album.id == choices.same?.id ? "Same artist" : "Related artist"
     let caption = [album.artist, source].filter { !$0.isEmpty }.joined(separator: " · ")
     return VStack(spacing: AppSpacing.detail) {
       Text(album.title).font(AppType.section)
       Text(caption).font(AppType.primary).foregroundStyle(AppColor.supporting)
+      Text("After " + choices.current.title).font(AppType.notice).foregroundStyle(AppColor.supporting)
     }
     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
     .multilineTextAlignment(.center)

@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-reduced-motion: no-preference)" srcset="docs/jukebox.webp">
-  <img alt="Jukebox for iPhone showing recently played albums, Now Playing and a month of listening history" src="docs/jukebox.jpg" width="100%">
+  <img alt="Jukebox for iPhone showing Music Home, monthly listening history and an illustrated EPUB" src="docs/jukebox.jpg" width="100%">
 </picture>
 
 # Jukebox for iOS
@@ -8,6 +8,45 @@
 **Jukebox is a native Jellyfin client for iPhone and iPad.** Stream music and movies from your server, browse photos and download books and audiobooks for offline use.
 
 [Build from source](#build-the-app) · [User guide](#user-guide) · [Contribute](CONTRIBUTING.md)
+
+<details>
+<summary><strong>Preview six themes</strong></summary>
+
+Choose a theme in Settings to change the app colors and Home Screen icon together. Open any two previews to compare them.
+
+<details>
+<summary>Jukebox</summary>
+<img src="docs/jukebox.jpg" alt="Music Home and Listening in the Jukebox theme" width="100%">
+</details>
+
+<details>
+<summary>Mochi</summary>
+<img src="docs/themes/mochi.webp" alt="Music Home and Listening in the Mochi theme" width="100%">
+</details>
+
+<details>
+<summary>Nord</summary>
+<img src="docs/themes/nord.webp" alt="Music Home and Listening in the Nord theme" width="100%">
+</details>
+
+<details>
+<summary>Nocturne</summary>
+<img src="docs/themes/nocturne.webp" alt="Music Home and Listening in the Nocturne theme" width="100%">
+</details>
+
+<details>
+<summary>Lagoon</summary>
+<img src="docs/themes/lagoon.webp" alt="Music Home and Listening in the Lagoon theme" width="100%">
+</details>
+
+<details>
+<summary>Gruvbox</summary>
+<img src="docs/themes/gruvbox.webp" alt="Music Home and Listening in the Gruvbox theme" width="100%">
+</details>
+
+</details>
+
+[Watch the 12-second film](docs/jukebox.mp4) · [Explore the icons and artwork studio](Design/Iconography.md#artwork-studio)
 
 **Try it without a server.** Build the app on a Mac, then choose **Try invented music** on the connection screen to explore the demo without an account. Play an album, tap the mini player and open **Queue**.
 

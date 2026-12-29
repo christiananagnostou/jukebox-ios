@@ -43,6 +43,7 @@ extension JukeboxUITests {
 
   @MainActor func testThemeFirstRowAfterScrollingAndChangingAppearance() throws {
     let app = launchThemeFixture()
+    let preview = app.descendants(matching: .any)["theme-icon-preview"]
     let first = app.buttons["theme-jukebox"]
     let next = app.buttons["theme-gruvbox"]
 
@@ -62,6 +63,8 @@ extension JukeboxUITests {
     }
 
     try checkPrints()
+    XCTAssertTrue(hasValue("Jukebox", in: preview))
+    XCTAssertEqual(preview.label, "App icon matches theme")
     let fourAcross = abs(first.frame.midY - app.buttons["theme-nocturne"].frame.midY) < 2
     capture("theme-grid-first", app: app)
     tapControl(app.segmentedControls.buttons["Dark"])
@@ -84,6 +87,7 @@ extension JukeboxUITests {
     revealThemeControl(app.segmentedControls.buttons["Dark"], in: app, towardTop: true)
     try checkPrints()
     XCTAssertTrue(mochi.isSelected)
+    XCTAssertTrue(hasValue("Mochi", in: preview))
     capture("theme-grid-return", app: app)
   }
 
@@ -238,6 +242,7 @@ extension JukeboxUITests {
     tapControl(app.buttons["theme-reset"])
     tapControl(app.buttons["Reset Theme"])
     XCTAssertTrue(jukebox.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertTrue(hasValue("Jukebox", in: app.descendants(matching: .any)["theme-icon-preview"]))
     XCTAssertTrue(appearance["System"].isSelected)
     XCTAssertTrue(hasValue("1", in: gradient))
     XCTAssertTrue(hasValue("1", in: albumColors))
@@ -359,7 +364,8 @@ extension JukeboxUITests {
         XCTAssertTrue(albumColors.exists)
         let gap = choice.frame.minY - albumColors.frame.maxY
         XCTAssertGreaterThanOrEqual(gap, 0)
-        XCTAssertLessThanOrEqual(gap, 160, "Only the Color theme header should separate controls and themes")
+        XCTAssertLessThanOrEqual(gap, 160, "Only the selected theme header should separate controls and themes")
+        capture("theme-icon-large", app: app)
       }
     }
     capture("theme-gallery-large", app: app)

@@ -6,6 +6,7 @@ Start a design review with [the principles](Principles.md). For a specific task,
 
 | Decision | Guide | Starting preview |
 | --- | --- | --- |
+| How do the app icon, wordmark and controls fit together? | [Iconography](Iconography.md) | Navigation — glass toolbar, dark artwork and docked player |
 | How prominent should a control be? | [Visual language](VisualLanguage.md) | Shared components — light / dark |
 | What happens when the title grows? | [Typography](Typography.md) | Typography study — large text and RTL |
 | Where does Back take me? | [Navigation](Navigation.md) | Album artwork — open and return with a paused song |

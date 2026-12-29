@@ -525,6 +525,7 @@ private struct AppPresentation: View {
       \.dynamicTypeSize,
       arguments.contains("--fixture") && arguments.contains("--large-text") ? .accessibility3 : size
     )
+    .environment(arguments.contains("--fixture") ? nil : ThemeIcon.shared)
     #if DEBUG
       .defaultAppStorage(arguments.contains("--fixture") ? Self.fixtureDefaults : .standard)
       .environment(

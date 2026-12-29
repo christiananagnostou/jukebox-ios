@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Jukebox · Icons &amp; themes</title>
+    <!-- styles -->
+  </head>
+  <body>
+    <header>
+      <button class="logo" id="home" aria-label="Jukebox showcase">
+        <img id="brand" alt="" />Jukebox
+      </button>
+      <nav id="nav" aria-label="Studio"></nav>
+      <a id="readme" class="action" href="https://github.com/christiananagnostou/jukebox-ios#readme"
+        >README ↗</a
+      >
+    </header>
+    <main>
+      <section id="show">
+        <div class="row tools">
+          <div class="tabs" id="scenes" role="group" aria-label="Banner layout"></div>
+          <div class="tabs" id="reading" role="group" aria-label="Banner page color" hidden></div>
+          <a class="action pill" id="save"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.9"
+            >
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg
+            >Save banner</a
+          >
+        </div>
+        <button class="hero" id="openbanner" aria-label="Enlarge banner">
+          <img id="banner" width="1600" height="800" alt="" />
+        </button>
+        <div class="looks" id="looks" role="group" aria-label="Library theme"></div>
+        <div class="row section">
+          <div>
+            <h2>Inside Jukebox</h2>
+            <p id="selected"></p>
+          </div>
+          <div class="tabs" id="paper" role="group" aria-label="Reader appearance"></div>
+        </div>
+        <div class="phones" id="screens"></div>
+      </section>
+      <section id="art" hidden>
+        <div class="row pagehead">
+          <div>
+            <h1>Record sleeves</h1>
+            <p><span id="count"></span> albums from the Jukebox library</p>
+          </div>
+          <a class="pill outline" href="#novel" id="booklink">Book jacket ↓</a>
+        </div>
+        <div class="artgrid" id="sleeves"></div>
+        <div class="jacket" id="novel">
+          <button id="enlargebook"><img id="book" alt="" /></button>
+          <div>
+            <h2 id="bookname"></h2>
+            <p id="byline"></p>
+            <blockquote id="excerpt"></blockquote>
+            <a class="action pill outline" id="seeReader">Open in Reader ↗</a>
+            <details id="story"><summary>Read the story</summary></details>
+          </div>
+        </div>
+      </section>
+      <section id="icons" hidden>
+        <div class="row pagehead">
+          <h1>Iconography</h1>
+          <div class="sw">
+            <a class="action pill outline" id="guide">Design guide ↓</a
+            ><a class="action pill" id="mark">Mark SVG ↓</a>
+          </div>
+        </div>
+        <button class="plate" id="wordmark">
+          <img alt="Horizontal Jukebox signature and app icon" id="lockup" />
+        </button>
+        <div class="twocol">
+          <figure>
+            <button class="plate" id="construction">
+              <img alt="The app icon construction grid and measured proportions" id="grid" />
+            </button>
+            <figcaption>
+              <h3>Shape and scale</h3>
+              <p>
+                The arched cabinet is a jukebox. Two discs suggest a record and a
+                CD. A turned corner makes the screen a page.
+              </p>
+            </figcaption>
+          </figure>
+          <figure>
+            <button class="plate" id="colormap">
+              <img alt="The default icon and its four principal colors" id="colors" />
+            </button>
+            <figcaption>
+              <h3>The window</h3>
+              <p>
+                A TV screen doubles as a photo frame. Its colors repeat in the records and page curl.
+              </p>
+            </figcaption>
+          </figure>
+        </div>
+        <div class="section row">
+          <h2>Theme icons</h2>
+          <a id="iconszip" class="pill outline">All 24 icons ↓</a>
+        </div>
+        <div class="showcase" aria-live="polite">
+          <div class="swatchrow">
+            <img class="tile" id="chosen" alt="" />
+            <div>
+              <h3 id="chosenname"></h3>
+              <small id="discinfo"></small>
+            </div>
+          </div>
+          <div class="sw">
+            <a id="vector" class="pill outline">SVG ↓</a><a id="raster" class="pill">1,024 px PNG ↓</a>
+          </div>
+        </div>
+        <div class="palette" id="picks" role="group" aria-label="Icon colors"></div>
+      </section>
+    </main>
+    <footer>
+      <div class="row foot">
+        <span>Jukebox for iPhone and iPad</span
+        ><a class="film" id="film" href="../docs/jukebox.mp4">Watch the film · 12s ↗</a
+        ><a href="https://github.com/christiananagnostou/jukebox-ios">GitHub ↗</a>
+      </div>
+    </footer>
+    <dialog id="viewer" aria-labelledby="vtitle">
+      <div class="modal">
+        <img id="big" alt="" />
+        <div>
+          <h3 id="vtitle"></h3>
+          <small id="meta"></small>
+        </div>
+        <div class="row">
+          <button id="prev" class="pill outline" aria-label="Previous">←</button
+          ><button id="next" class="pill outline" aria-label="Next">→</button
+          ><a id="savebig" class="pill">Save image</a
+          ><button class="pill outline" id="quit">Close</button>
+        </div>
+      </div>
+    </dialog>
+    <!-- scripts -->
+  </body>
+</html>

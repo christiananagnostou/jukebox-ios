@@ -1,0 +1,149 @@
+{
+  "themes": ["Jukebox", "Mochi", "Nord", "Nocturne", "Lagoon", "Gruvbox"],
+  "icons": [
+    "Jukebox",
+    "Mochi",
+    "Nord",
+    "Nocturne",
+    "Lagoon",
+    "Gruvbox",
+    "Espresso",
+    "Matcha",
+    "Indigo",
+    "Ember",
+    "Rosewater",
+    "Alpine",
+    "Aurora",
+    "Solstice",
+    "Plum",
+    "Graphite",
+    "Arcade",
+    "Orchard",
+    "Twilight",
+    "Haze",
+    "Terrazzo",
+    "Meadow",
+    "Cherry",
+    "Eclipse"
+  ],
+  "book": {
+    "title": "My Father Lied About the Fog",
+    "author": "Grace Arnou",
+    "line": "Seven meant our kitchen.",
+    "chapters": [
+      {
+        "name": "Seven seconds",
+        "paragraphs": [
+          "My father said you could tell where you were on the island by counting the seconds between the flash and the bell.",
+          "Seven meant our kitchen. Nine put you at the post office. At eleven, he said, you’d better know how to swim.",
+          "I was thirty-four when I finally saw the bell. It hung from a buoy and rang whenever the sea felt like it.",
+          "The night we buried Dad, I sat in his kitchen and counted. At seven, a frog in the sink gave a single, solemn croak.",
+          "“You’re early,” said Mum."
+        ]
+      },
+      {
+        "name": "The receipt",
+        "paragraphs": [
+          "I was still laughing when Mum opened the cutlery drawer. Behind the fish knives was a bicycle bell, screwed to a block of wood.",
+          "She gave it a flick. I was six again, in wet socks, with my forehead against the cold window.",
+          "“He did the counting,” she said. “I did the bell.”",
+          "On the back of a receipt from the ironmonger’s he had written, in his careful capitals, KITCHEN 7, POST OFFICE 9, PIER 11.",
+          "Below that, in Mum’s hand: TEACH HER TO SWIM."
+        ]
+      }
+    ]
+  },
+  "records": [
+    {
+      "title": "You Owe Me a Sunday",
+      "artist": "Ida Bell",
+      "art": "you-owe-me-a-sunday.webp"
+    },
+    {
+      "title": "Betty, Please",
+      "artist": "Salt Tax",
+      "art": "betty-please.webp"
+    },
+    {
+      "title": "Breakwater",
+      "artist": "Kiko Imai",
+      "art": "breakwater.webp"
+    },
+    {
+      "title": "High Strung",
+      "artist": "Half Fare",
+      "art": "high-strung.webp"
+    },
+    {
+      "title": "Koi Weather",
+      "artist": "The Duluth Five",
+      "art": "koi-weather.webp"
+    },
+    {
+      "title": "Tin Star",
+      "artist": "The Molars",
+      "art": "tin-star.webp"
+    },
+    {
+      "title": "Three Lanes",
+      "artist": "Half Fare",
+      "art": "three-lanes.webp"
+    },
+    {
+      "title": "The Piano Boat",
+      "artist": "The Molars",
+      "art": "the-piano-boat.webp"
+    },
+    {
+      "title": "Spindle",
+      "artist": "The Duluth Five",
+      "art": "spindle.webp"
+    },
+    {
+      "title": "Roy at Noon",
+      "artist": "Salt Tax",
+      "art": "roy-at-noon.webp"
+    },
+    {
+      "title": "Blown Fuse",
+      "artist": "Salt Tax",
+      "art": "blown-fuse.webp"
+    },
+    {
+      "title": "The Long Way Up",
+      "artist": "Half Fare",
+      "art": "the-long-way-up.webp"
+    },
+    {
+      "title": "45 RPM",
+      "artist": "Kiko Imai",
+      "art": "45-rpm.webp"
+    },
+    {
+      "title": "Bird Call",
+      "artist": "The Duluth Five",
+      "art": "bird-call.webp"
+    },
+    {
+      "title": "Pips",
+      "artist": "Ida Bell",
+      "art": "pips.webp"
+    },
+    {
+      "title": "A Side / B Side",
+      "artist": "Ida Bell",
+      "art": "a-side-b-side.webp"
+    },
+    {
+      "title": "Brass Tax",
+      "artist": "The Molars",
+      "art": "brass-tax.webp"
+    },
+    {
+      "title": "Tape Jam",
+      "artist": "Kiko Imai",
+      "art": "tape-jam.webp"
+    }
+  ],
+  "featured": ["spindle.webp", "roy-at-noon.webp"]
+}

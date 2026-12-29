@@ -18,21 +18,34 @@ struct AlbumPair: Equatable {
   }
 }
 
-struct MacAlbumQueue {
+struct MacPlaybackSelection {
   let session: String
+  let origin: PlaybackOrigin
   let tracks: [String]
+  let start: Int
+  let playlistID: String?
+  let albumID: String?
+  let pair: AlbumPair?
+  let secondStart: Int?
 
-  func matches(_ queue: DesktopPlayback.Queue?, atStart: Bool = false) -> Bool {
-    guard let queue, queue.id.session == session else { return false }
+  func position(in queue: DesktopPlayback.Queue?) -> Int? {
+    guard let queue, queue.id.session == session, tracks.indices.contains(start) else { return nil }
     var visible: [String] = []
     for entry in [queue.current] + queue.upNext {
-      guard case .jellyfin(_, _, let item) = entry.source else { return false }
+      guard case .jellyfin(_, _, let item) = entry.source else { return nil }
       visible.append(playlistTrackKey(item))
     }
-    guard let current = visible.first, let index = tracks.firstIndex(of: current),
-      !atStart || index == 0 else { return false }
-    let remaining = tracks[index...]
-    return remaining.starts(with: visible) && queue.hasMore == (remaining.count > visible.count)
+    guard let current = visible.first else { return nil }
+    let index = queue.hasMore ? tracks[start...].firstIndex(of: current) : tracks.count - visible.count
+    guard let index, index >= start, index < tracks.count,
+      tracks[index...].starts(with: visible), queue.hasMore == (tracks.count - index > visible.count)
+    else { return nil }
+    return index
+  }
+
+  func matches(_ selection: PlaybackSelection) -> Bool {
+    albumID == nil && pair == nil && selection.origin == origin && selection.playlist?.id == playlistID
+      && tracks.count == selection.items.count && tracks.elementsEqual(selection.items.lazy.map { playlistTrackKey($0.id) })
   }
 }
 

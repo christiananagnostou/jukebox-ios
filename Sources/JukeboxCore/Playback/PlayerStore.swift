@@ -162,7 +162,7 @@ struct PlaybackClock: Sendable {
   @ObservationIgnored private var libraryOwners: [String: UUID] = [:]
   @ObservationIgnored private let coverRequests = QueryCache<CoverKey, Data?>(capacity: 0)
   private var preparation = PlaybackPreparation.idle
-  private var playingPair: (pair: AlbumPair, mac: MacAlbumQueue?)?
+  private var playingPair: AlbumPair?
   private var failedPair: (pair: AlbumPair, album: String)?
   private var continuation: AlbumContinuation?
   var showPlayer = false {
@@ -1253,10 +1253,9 @@ struct PlaybackClock: Sendable {
       return .loading
     }
     if let failedPair, failedPair.pair == pair { return .failed(album: failedPair.album) }
-    guard let playingPair, playingPair.pair == pair else { return .ready }
-    if let mac = playingPair.mac {
-      guard macSelected, mac.matches(desktop?.remote.queue) else { return .ready }
-    } else if macSelected { return .ready }
+    if macSelected {
+      guard desktop?.remote.selection?.pair == pair else { return .ready }
+    } else if playingPair != pair { return .ready }
     return outputRequested ? .playing : .paused
   }
   func toggleAlbumPair(_ albums: [MusicItem], origin: PlaybackOrigin?) {
@@ -1332,7 +1331,7 @@ struct PlaybackClock: Sendable {
       log?.event(.intent, .init(.detail, .succeeded))
       self.adoptItems(
         selection.items, origin: selection.origin, diagnostic: log, shuffle: pair == nil ? nil : false,
-        continuingIntent: true, pair: pair)
+        continuingIntent: true, pair: pair, albumID: pair == nil ? album.id : nil)
     }
     preparation = .album(request, task)
     driver.renewRemoteIntent()
@@ -1511,7 +1510,7 @@ struct PlaybackClock: Sendable {
   private func adoptItems(
     _ items: [MusicItem], startAt index: Int = 0, origin: PlaybackOrigin? = nil,
     library: String? = nil, diagnostic: DiagnosticContext? = nil, playlistID: String? = nil,
-    shuffle: Bool? = nil, continuingIntent: Bool, pair: AlbumPair? = nil
+    shuffle: Bool? = nil, continuingIntent: Bool, pair: AlbumPair? = nil, albumID: String? = nil
   ) {
     guard service != nil else { return }
     if let origin, !accepts(origin) { return }
@@ -1522,16 +1521,18 @@ struct PlaybackClock: Sendable {
       var ids = items[index...].map(\.id)
       if shuffle == true { ids.shuffle() }
       diagnostic?.retire(.sourceRetired)
-      desktop?.send(.items(.playItems, ids), player: self) { [weak self, ids] accepted in
-        guard accepted, let self, self.macSelected else { return }
-        self.playingPair = nil
-        guard let pair, self.accepts(pair.origin), let queue = self.desktop?.remote.queue else { return }
-        let mac = MacAlbumQueue(session: queue.id.session, tracks: ids.map(playlistTrackKey))
-        guard mac.matches(queue, atStart: true) else {
+      let source = origin ?? playbackOrigin(library: library)
+      let tracks = shuffle == true ? ids.map(playlistTrackKey) : items.map { playlistTrackKey($0.id) }
+      let secondStart = pair.flatMap { pair in items.firstIndex { $0.albumID == pair.second } }
+      desktop?.send(.items(.playItems, ids), player: self) { [weak self] accepted in
+        guard accepted, let self, self.macSelected, let remote = self.desktop?.remote else { return }
+        guard let source, self.accepts(source), let queue = remote.queue else { return remote.confirm(nil) }
+        remote.confirm(MacPlaybackSelection(
+          session: queue.id.session, origin: source, tracks: tracks, start: shuffle == true ? 0 : index,
+          playlistID: playlistID, albumID: albumID, pair: pair, secondStart: secondStart))
+        if pair != nil, remote.selection == nil {
           self.error = "Couldn’t confirm both albums on the Mac. Check the queue."
-          return
         }
-        self.playingPair = (pair, mac)
       }
       return
     }
@@ -1546,12 +1547,17 @@ struct PlaybackClock: Sendable {
       entries: entries, at: index, diagnostic: diagnostic, canonicalOrder: canonicalOrder,
       shuffle: shuffle, playlistID: playlistID)
     if let pair, current?.id == entries[index].id {
-      playingPair = (pair, nil)
+      playingPair = pair
       if repeatMode != .off { setRepeatMode(.off) }
     }
   }
+  func macAlbumIsCurrent(_ album: MusicItem, origin: PlaybackOrigin) -> Bool {
+    guard macSelected, accepts(origin), let remote = desktop?.remote else { return false }
+    return remote.selection?.origin == origin && remote.albumID == album.id
+  }
   func selectionIsCurrent(_ selection: PlaybackSelection) -> Bool {
-    guard !macSelected, accepts(selection) else { return false }
+    guard accepts(selection) else { return false }
+    if macSelected { return desktop?.remote.selection?.matches(selection) == true }
     if let pending = restoringQueue {
       guard current != nil else { return false }
       return pending.matches(selection, account: epoch)
@@ -1559,9 +1565,13 @@ struct PlaybackClock: Sendable {
     return queueContents.matches(
       selection, shuffled: selection.playlist?.id != nil && shuffleEnabled)
   }
-  func toggleSelection(_ selection: PlaybackSelection) {
+  func toggleSelection(_ selection: PlaybackSelection, album: MusicItem? = nil) {
     guard accepts(selection) else { return }
-    if selectionIsCurrent(selection) { toggle() } else { playSelection(selection) }
+    if let album, macSelected {
+      if macAlbumIsCurrent(album, origin: selection.origin) { toggleOutput() }
+      else { adoptItems(selection.items, origin: selection.origin, continuingIntent: false, albumID: album.id) }
+    } else if selectionIsCurrent(selection) { toggleOutput() }
+    else { playSelection(selection) }
   }
   func shuffleSelection(_ selection: PlaybackSelection) {
     guard accepts(selection) else { return }
@@ -2550,7 +2560,7 @@ struct PlaybackClock: Sendable {
     let entries = queueContents.entries
     let order = canonicalQueueOrder
     let shuffled = shuffleEnabled
-    let pair = playingPair?.pair
+    let pair = playingPair
     let decision = continuation
     let removedOrigin: PlaybackOrigin?
     let changed: UUID?
@@ -2589,7 +2599,7 @@ struct PlaybackClock: Sendable {
     }, commitOrder: {
       canonicalQueueOrder = undo.order
       shuffleEnabled = undo.shuffled
-      playingPair = undo.pair.map { ($0, nil) }
+      playingPair = undo.pair
       continuation = undo.continuation
     }, valid: { canUndoUpcoming(undo) && !outputBusy })
   }

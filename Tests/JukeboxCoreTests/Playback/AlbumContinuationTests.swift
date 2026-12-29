@@ -435,9 +435,13 @@ import XCTest
       "current": rows[0], "upNext": Array(rows.dropFirst()), "hasMore": true,
     ]) { _, new in new }
     let truncated = active.merging(["hasMore": false]) { _, new in new }
+    let onSecond = truncated.merging(["current": rows[1], "upNext": Array(rows.dropFirst(2))]) { _, new in new }
+    let paused = onSecond.merging(["status": "paused"]) { _, new in new }
+    let alone = onSecond.merging(["upNext": []]) { _, new in new }
     let http = ScriptedHTTP([
       (200, ["deviceName": "Studio", "token": String(repeating: "b", count: 64)]),
       (200, idle), (200, active), (200, truncated), (200, truncated),
+      (200, onSecond), (200, paused), (200, onSecond), (200, alone),
     ])
     let desktop = LinkedDesktop(account: "invented", vault: MemoryVault(), transport: http)
     let (store, driver) = memoryPlayer()
@@ -452,6 +456,8 @@ import XCTest
     XCTAssertTrue(store.macSelected)
     store.toggleAlbumPair(pair, origin: origin)
     try await wait { store.albumPairState(pair, origin: origin) == .playing }
+    XCTAssertTrue(store.macAlbumIsCurrent(first, origin: origin))
+    XCTAssertFalse(store.macAlbumIsCurrent(second, origin: origin))
     let requests = await http.requests.filter { $0.url?.lastPathComponent == "command" }
     XCTAssertEqual(requests.count, 1)
     let body = try JSONSerialization.jsonObject(with: XCTUnwrap(requests.first?.httpBody)) as? [String: Any]
@@ -463,6 +469,24 @@ import XCTest
     store.toggleAlbumPair(pair, origin: origin)
     try await wait { store.error != nil }
     XCTAssertEqual(store.albumPairState(pair, origin: origin), .ready)
+    XCTAssertFalse(store.macAlbumIsCurrent(first, origin: origin))
+    let mix = PlaybackSelection(items: Array(tracks.prefix(4)), origin: origin)
+    store.playSelection(mix, startAt: 1)
+    try await wait { !store.outputBusy && store.selectionIsCurrent(mix) }
+    XCTAssertFalse(store.macAlbumIsCurrent(first, origin: origin))
+    let song = try XCTUnwrap(store.outputEntry?.id)
+    store.toggleSelection(mix)
+    try await wait { !store.outputBusy && !store.outputRequested }
+    store.toggleSelection(mix)
+    try await wait { !store.outputBusy && store.outputRequested }
+    XCTAssertEqual(store.outputEntry?.id, song)
+    let actions = try await http.requests.filter { $0.url?.lastPathComponent == "command" }.map {
+      try (JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any])?["action"] as? String
+    }
+    XCTAssertEqual(Array(actions.suffix(3)), ["playItems", "pause", "play"])
+    await desktop.read(pairing, player: store)
+    XCTAssertFalse(store.selectionIsCurrent(mix))
+    XCTAssertFalse(store.macAlbumIsCurrent(first, origin: origin))
     XCTAssertTrue(store.queue.entries.isEmpty)
     XCTAssertEqual(driver.starts, 0)
   }

@@ -1,24 +1,22 @@
 import Foundation
 
 extension MusicItem {
-  func isCurrentRecord(in entries: [QueueEntry], at index: Int, library: String) -> Bool {
+  func isCurrentRecord(in contents: QueueContents, at index: Int, library: String) -> Bool {
+    let entries = contents.entries
     func matches(_ entry: QueueEntry) -> Bool {
       entry.libraryID == library && entry.track.albumID == id
     }
-    guard kind == "MusicAlbum", entries.indices.contains(index), matches(entries[index]) else { return false }
-    let count = max(1, trackCount ?? 2)
-    guard entries.count >= count else { return false }
-    if count == 1 { return true }
-    let before = entries[..<index].suffix(count - 1).reversed().prefix(while: matches).count
-    let needed = count - 1 - before
-    if entries.dropFirst(index + 1).prefix(needed).prefix(while: matches).count == needed { return true }
-    guard trackCount != nil else { return false }
-    var tracks = Set<String>()
-    for entry in entries where matches(entry) {
-      tracks.insert(entry.track.id)
-      if tracks.count == count { return true }
+    guard kind == "MusicAlbum", contents.playlistID == nil, entries.indices.contains(index),
+      matches(entries[index]) else { return false }
+    if let trackCount {
+      return contents.containsRecord(id, library: library, trackCount: trackCount)
     }
-    return false
+    let song = playlistTrackKey(entries[index].track.id)
+    func hasOtherSong(at position: Int) -> Bool {
+      entries.indices.contains(position) && matches(entries[position])
+        && playlistTrackKey(entries[position].track.id) != song
+    }
+    return hasOtherSong(at: index - 1) || hasOtherSong(at: index + 1)
   }
 }
 

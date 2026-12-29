@@ -7,8 +7,14 @@ struct QueueContents: Sendable {
   let duration: Double?
   private let account: UUID?
   private let tracks: [String: Int]
+  private let recordCounts: [Record: Int]
   let playlistID: String?
   let runs: [Run]
+
+  private struct Record: Hashable, Sendable {
+    let library: String
+    let album: String
+  }
 
   struct Run: Identifiable, Sendable {
     let id: UUID
@@ -53,18 +59,28 @@ struct QueueContents: Sendable {
     self.account = account
     var root = entries.first?.libraryID
     var counts: [String: Int] = [:]
+    var songs: [Record: Set<String>] = [:]
     var total: Double? = 0
     for entry in entries {
       if entry.libraryID != root { root = nil }
       counts[entry.track.id, default: 0] += 1
+      if playlistID == nil, let library = entry.libraryID, let album = entry.track.albumID {
+        songs[Record(library: library, album: album), default: []].insert(playlistTrackKey(entry.track.id))
+      }
       let seconds = entry.track.duration
       if let running = total {
         total = seconds > 0 && seconds.isFinite ? running + seconds : nil
       }
     }
     tracks = counts
+    recordCounts = songs.mapValues(\.count)
     library = root
     duration = total.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+  }
+
+  func containsRecord(_ album: String, library: String, trackCount: Int) -> Bool {
+    let record = Record(library: library, album: album)
+    return trackCount > 0 && recordCounts[record, default: 0] >= trackCount
   }
 
   func matches(_ selection: PlaybackSelection, shuffled: Bool) -> Bool {

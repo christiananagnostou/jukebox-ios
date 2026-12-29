@@ -372,18 +372,63 @@ import XCTest
     func entries(_ album: MusicItem) -> [QueueEntry] {
       CatalogFixtures.tracks(album).map { QueueEntry($0, libraryID: "music") }
     }
-    let queue = entries(first) + entries(second)
-    for index in queue.indices {
+    let queue = QueueContents(QueueState(entries: entries(first) + entries(second)))
+    for index in queue.entries.indices {
       XCTAssertEqual(first.isCurrentRecord(in: queue, at: index, library: "music"), index < 4)
       XCTAssertEqual(second.isCurrentRecord(in: queue, at: index, library: "music"), index >= 4)
     }
-    var interrupted = entries(first)
-    interrupted.insert(contentsOf: entries(second), at: 1)
+    var reordered = entries(first)
+    reordered.insert(contentsOf: entries(second), at: 1)
+    let interrupted = QueueContents(QueueState(entries: reordered))
     XCTAssertTrue(first.isCurrentRecord(in: interrupted, at: 0, library: "music"))
     XCTAssertTrue(first.isCurrentRecord(in: interrupted, at: 5, library: "music"))
     XCTAssertFalse(first.isCurrentRecord(in: queue, at: 1, library: "another-library"))
-    XCTAssertFalse(first.isCurrentRecord(in: [queue[1], queue[5], queue[2], queue[4]], at: 0, library: "music"))
-    XCTAssertFalse(first.isCurrentRecord(in: [], at: 0, library: "music"))
+    let highlights = QueueContents(QueueState(entries: [1, 5, 2, 4].map { queue.entries[$0] }))
+    XCTAssertFalse(first.isCurrentRecord(in: highlights, at: 0, library: "music"))
+    XCTAssertFalse(first.isCurrentRecord(in: QueueContents(), at: 0, library: "music"))
+  }
+
+  func testAlbumTransportCountsDistinctSongsPerLibraryAcrossQueueEdits() {
+    let album = CatalogFixtures.album(0)
+    let songs = CatalogFixtures.tracks(album)
+    var queue = QueueState(entries: (0..<4).map { _ in QueueEntry(songs[0], libraryID: "music") })
+    XCTAssertFalse(album.isCurrentRecord(in: QueueContents(queue), at: 2, library: "music"))
+    queue.entries = [2, 0, 1, 0].map { QueueEntry(songs[$0], libraryID: "music") }
+    queue.entries.append(QueueEntry(songs[3], libraryID: "other"))
+    let partial = QueueContents(queue)
+    XCTAssertFalse(album.isCurrentRecord(in: partial, at: 0, library: "music"))
+    XCTAssertFalse(album.isCurrentRecord(in: partial, at: 4, library: "other"))
+    queue.entries.append(QueueEntry(songs[3], libraryID: "music"))
+    let complete = QueueContents(queue)
+    XCTAssertTrue(album.isCurrentRecord(in: complete, at: 0, library: "music"))
+    XCTAssertTrue(album.isCurrentRecord(in: complete, at: 5, library: "music"))
+    XCTAssertFalse(album.isCurrentRecord(in: complete, at: 4, library: "other"))
+    XCTAssertFalse(album.isCurrentRecord(in: complete, at: -1, library: "music"))
+    XCTAssertFalse(album.isCurrentRecord(in: complete, at: 6, library: "music"))
+    queue.playlistID = "playlist"
+    XCTAssertFalse(album.isCurrentRecord(in: QueueContents(queue), at: 0, library: "music"))
+  }
+
+  func testAlbumTransportRecognizesSongAliasesAndRequiresADistinctNeighborWithoutACount() {
+    var album = CatalogFixtures.album(122)
+    func entry(_ id: String, library: String = "music") -> QueueEntry {
+      let song = MusicItem(
+        id: id, title: "Song", artist: album.artist, album: album.title, duration: 30, number: 1,
+        kind: "Audio", imageID: nil, imageTag: nil, albumID: album.id)
+      return QueueEntry(song, libraryID: library)
+    }
+    let first = entry("12345678-ABCD-1234-5678-123456789ABC")
+    let alias = entry("12345678abcd12345678123456789abc")
+    let repeated = QueueContents(QueueState(entries: [first, alias]))
+    XCTAssertFalse(album.isCurrentRecord(in: repeated, at: 0, library: "music"))
+    album.trackCount = nil
+    XCTAssertFalse(album.isCurrentRecord(in: repeated, at: 1, library: "music"))
+    let queue = QueueContents(QueueState(entries: [
+      first, entry("other-song", library: "other"), alias, entry("second-song"),
+    ]))
+    XCTAssertFalse(album.isCurrentRecord(in: queue, at: 0, library: "music"))
+    XCTAssertTrue(album.isCurrentRecord(in: queue, at: 2, library: "music"))
+    XCTAssertTrue(album.isCurrentRecord(in: queue, at: 3, library: "music"))
   }
 
   func testHistoryShapesFavoritesGemsAndRelatedWithoutMixingArtists() throws {

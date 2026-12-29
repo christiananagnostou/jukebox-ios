@@ -118,8 +118,10 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
   }
 
-  @MainActor private func openPair(_ app: XCUIApplication, preview: Bool = true) throws -> [String] {
-    let bar = app.scrollViews["home-scroll"].buttons["discovery-pair"]
+  @MainActor private func openPair(
+    _ app: XCUIApplication, from page: XCUIElement? = nil, preview: Bool = true
+  ) throws -> [String] {
+    let bar = (page ?? app.scrollViews["home-scroll"]).buttons["discovery-pair"]
     XCTAssertTrue(bar.wait(for: \.isHittable, toEqual: true, timeout: 6))
     tapControl(bar)
     let action = app.buttons[preview ? "next-album-play" : "next-album-view"]
@@ -129,7 +131,7 @@ extension JukeboxUITests {
     XCTAssertEqual(covers.count, 2)
     XCTAssertTrue(try XCTUnwrap(covers.first).label.hasPrefix(preview ? "First, " : "Current album, "))
     XCTAssertTrue(try XCTUnwrap(covers.last).label.hasPrefix(preview ? "Then, " : "Queued next, "))
-    return covers.map { $0.identifier.replacingOccurrences(of: "next-album-cover-", with: "featured-album-") }
+    return covers.map { String($0.identifier.dropFirst("next-album-cover-".count)) }
   }
 
   @MainActor private func closePair(_ app: XCUIApplication) {
@@ -148,21 +150,7 @@ extension JukeboxUITests {
     let artist = app.buttons["discovery-topic-artist"]
     XCTAssertTrue(artist.appears(within: 5))
     XCTAssertGreaterThanOrEqual(artist.frame.height + 0.01, 44)
-    @MainActor func featuredAlbums() -> [String] {
-      app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'featured-album-'"))
-        .allElementsBoundByIndex.filter(\.isHittable).map(\.identifier)
-    }
-    func changedPair(from old: [String], replacing index: Int = 0) -> [String] {
-      let updated = NSPredicate { _, _ in
-        MainActor.assumeIsolated {
-          let visible = featuredAlbums()
-          return visible.count == 2 && visible[index] != old[index]
-        }
-      }
-      let ready = XCTNSPredicateExpectation(predicate: updated, object: nil)
-      XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
-      return featuredAlbums()
-    }
+    let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'featured-album-'"))
     revealInBrowse(entry, app: app)
     let bar = home.buttons["discovery-pair"]
     let frame = try visibleFrame(bar, timeout: 5)
@@ -172,7 +160,7 @@ extension JukeboxUITests {
     XCTAssertTrue(home.frame.contains(frame))
     XCTAssertLessThanOrEqual(frame.maxY, artist.frame.minY)
     XCTAssertEqual(frame.minX, entry.frame.minX, accuracy: 1)
-    XCTAssertTrue(featuredAlbums().isEmpty)
+    XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.isHittable })
     capture("home-mix-pair", app: app)
     let initial = try openPair(app)
     XCTAssertNotEqual(initial[0], initial[1])
@@ -196,7 +184,7 @@ extension JukeboxUITests {
     XCTAssertEqual(entry.label, "Good " + daypart.label.lowercased())
     let minutes = Int((Double(pairQueueSongs(initial).count) * 18 / 60).rounded())
     XCTAssertEqual(entry.value as? String, "2 albums · \(minutes) min")
-    XCTAssertFalse(initial.contains("featured-album-fixture-album-4"))
+    XCTAssertFalse(initial.contains("fixture-album-4"))
     XCTAssertEqual(daypart.frame.midY, artist.frame.midY, accuracy: 1)
     XCTAssertGreaterThanOrEqual(daypart.frame.width, 44)
     XCTAssertGreaterThanOrEqual(daypart.frame.height, 44)
@@ -223,7 +211,7 @@ extension JukeboxUITests {
     let replaced = try openPair(app)
     XCTAssertEqual(replaced[0], initial[0])
     XCTAssertNotEqual(replaced[1], initial[1])
-    let second = app.buttons["next-album-cover-" + String(replaced[1].dropFirst("featured-album-".count))]
+    let second = app.buttons["next-album-cover-" + replaced[1]]
     let choice = second.label
     tapControl(second)
     let albumTitle = app.staticTexts["album-heading"]
@@ -246,48 +234,70 @@ extension JukeboxUITests {
     }
     let opened = try visible(home.buttons, "music-discovery")
     let selected = opened.label
+    let selectedPair = bar.label
     capture("home-artist-spotlight", app: app)
     opened.tap()
     XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
     capture("discovery-opened-artist", app: app)
-    let viewArtist = try visible(app.buttons, "discovery-view-artist")
+    let page = app.scrollViews.containing(.staticText, identifier: "discovery-heading").firstMatch
+    let pair = page.buttons["discovery-pair"]
+    func previewPair(changedFrom previous: String? = nil) throws -> [String] {
+      if let previous {
+        let changed = XCTNSPredicateExpectation(
+          predicate: NSPredicate(format: "exists == YES AND label != %@", previous), object: pair)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+      }
+      let albums = try openPair(app, from: page)
+      closePair(app)
+      return albums
+    }
     let heading = try visible(app.staticTexts, "discovery-heading")
     XCTAssertEqual(heading.label, selected)
-    XCTAssertEqual(featuredAlbums().count, 2)
-    viewArtist.tap()
+    XCTAssertTrue(pair.wait(for: \.label, toEqual: selectedPair, timeout: 5))
+    XCTAssertEqual(pair.frame.height, frame.height, accuracy: 1)
+    XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.isHittable })
+    let artistPair = try previewPair()
+    XCTAssertEqual(artistPair.count, 2)
+    tapControl(page.buttons["discovery-view-artist"])
     XCTAssertTrue(app.staticTexts["artist-heading"].appears(within: 5))
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
     XCTAssertTrue(artist.appears(within: 4))
     XCTAssertTrue(artist.isSelected)
+    XCTAssertTrue(pair.wait(for: \.label, toEqual: selectedPair, timeout: 5))
     let focus = app.buttons["discovery-topic-focus"]
     revealInBrowse(focus, app: app)
     focus.tap()
-    XCTAssertTrue(focus.isSelected)
-    let options = try visible(app.buttons, "discovery-options")
+    XCTAssertTrue(focus.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertTrue(page.staticTexts["discovery-heading"].wait(for: \.label, toEqual: "Quiet hours", timeout: 5))
+    let firstPair = try previewPair()
+    XCTAssertEqual(firstPair.count, 2)
+    let firstLabel = pair.label
+    let options = page.buttons["discovery-options"]
+    XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertGreaterThanOrEqual(options.frame.width + 0.01, 44)
     XCTAssertGreaterThanOrEqual(options.frame.height + 0.01, 44)
-    let firstPair = featuredAlbums()
-    XCTAssertEqual(firstPair.count, 2)
     options.tap()
     let shuffle = app.buttons["New pair"]
     XCTAssertTrue(shuffle.wait(for: \.isHittable, toEqual: true, timeout: 5))
     shuffle.tap()
-    let shuffled = changedPair(from: firstPair)
+    let shuffled = try previewPair(changedFrom: firstLabel)
     XCTAssertEqual(shuffled.count, 2)
     XCTAssertTrue(Set(firstPair).isDisjoint(with: shuffled))
-    let replace = app.buttons["Replace album"]
-    try visible(app.buttons, shuffled[0]).press(forDuration: 0.85)
-    XCTAssertTrue(replace.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    replace.tap()
-    let nextPair = changedPair(from: shuffled)
+    let shuffledLabel = pair.label
+    XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    pair.press(forDuration: 0.85)
+    XCTAssertTrue(replacements.element(boundBy: 1).wait(for: \.isHittable, toEqual: true, timeout: 5))
+    assertPairMenu(app)
+    tapControl(replacements.element(boundBy: 0))
+    let nextPair = try previewPair(changedFrom: shuffledLabel)
     XCTAssertEqual(nextPair.count, 2)
     XCTAssertNotEqual(nextPair[0], shuffled[0])
     XCTAssertEqual(nextPair[1], shuffled[1])
     XCTAssertFalse(app.buttons["Open now playing"].exists)
     capture("discovery-fresh-pair", app: app)
-    let play = try visible(app.buttons, "discovery-play-both")
-    play.tap()
+    let play = page.buttons["discovery-play-both"]
+    tapControl(play)
     XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause", timeout: 8))
     play.tap()
     XCTAssertTrue(play.wait(for: \.label, toEqual: "Resume", timeout: 6))
@@ -308,8 +318,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["next-album-apply"].exists)
     XCTAssertFalse(app.buttons["next-album-stop"].exists)
     XCTAssertFalse(app.staticTexts["next-album-outcome"].exists)
-    for identifier in nextPair {
-      let album = String(identifier.dropFirst("featured-album-".count))
+    for album in nextPair {
       XCTAssertTrue(app.buttons["next-album-cover-" + album].isHittable)
     }
     capture("album-boundary", app: app)
@@ -347,8 +356,7 @@ extension JukeboxUITests {
   }
 
   private func pairQueueSongs(_ pair: [String]) -> [String] {
-    pair.flatMap { identifier in
-      let album = String(identifier.dropFirst("featured-album-".count))
+    pair.flatMap { album in
       let count = album == "fixture-album-3" ? 18 : 4
       let prefix = album == "fixture-album" ? "fixture" : album
       return (0..<count).map { "queue-song-\(prefix)-track-\($0)" }
@@ -489,7 +497,7 @@ extension JukeboxUITests {
     XCTAssertTrue(play.appears(within: 8))
     let albums = try openPair(app)
     let first = try XCTUnwrap(albums.first)
-    let total = albums.contains("featured-album-fixture-album-3") ? 22 : 8
+    let total = albums.contains("fixture-album-3") ? 22 : 8
     tapControl(app.buttons["next-album-play"])
     XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause", timeout: 8))
     tapControl(app.buttons["Next track"])
@@ -498,7 +506,7 @@ extension JukeboxUITests {
     tapControl(play)
     XCTAssertTrue(play.wait(for: \.label, toEqual: "Resume", timeout: 5))
     XCTAssertEqual(try openPair(app, preview: false), albums)
-    tapControl(app.buttons["next-album-cover-" + String(first.dropFirst("featured-album-".count))])
+    tapControl(app.buttons["next-album-cover-" + first])
     let detail = app.scrollViews["album-scroll"].buttons["album-play"]
     XCTAssertTrue(detail.wait(for: \.isEnabled, toEqual: true, timeout: 6))
     XCTAssertEqual(detail.value as? String, "Resume")

@@ -90,8 +90,10 @@ extension JukeboxUITests {
     XCTAssertFalse(justify.exists)
     advancedLayout.tap()
     let hyphenation = app.switches["Hyphenation"]
+    expose(hyphenation)
     for control in [justify, hyphenation] {
       expose(control)
+      XCTAssertTrue(app.frame.contains(control.frame))
       XCTAssertTrue(hasValue("0", in: control))
       control.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.5)).tap()
       XCTAssertTrue(hasValue("1", in: control), "\(control.label) should be on in EPUB")
@@ -114,7 +116,7 @@ extension JukeboxUITests {
     capture("unified-pdf-reader-settings", app: app)
     expose(advancedLayout)
     advancedLayout.tap()
-    expose(justify)
+    expose(hyphenation)
     XCTAssertTrue(hasValue("1", in: justify))
     XCTAssertTrue(hasValue("1", in: hyphenation))
     done.tap()

@@ -31,6 +31,11 @@ extension JukeboxUITests {
     XCTAssertTrue(current.appears(within: 6))
     XCTAssertEqual(current.label, title)
     capture("page-daily-playing", app: app)
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    tapControl(toggle)
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+    XCTAssertEqual(current.label, title)
     revealInBrowse(app.buttons["daily-tracks"], app: app, up: false)
     app.buttons["daily-tracks"].tap()
     app.swipeUp()
@@ -532,19 +537,21 @@ extension JukeboxUITests {
     revealInBrowse(cover, app: app)
     revealInBrowse(favorites.buttons["Play " + title], app: app)
     let original = cover.frame
+    let customize = app.buttons["home-customize"]
+    XCTAssertTrue(customize.isHittable)
+    let buttonFrame = customize.frame
     capture("album-origin", app: app)
     cover.tap()
     XCTAssertTrue(heading.wait(for: \.label, toEqual: title, timeout: 5))
-    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
-    edge.press(
-      forDuration: 0.08, thenDragTo: edge.withOffset(CGVector(dx: 38, dy: 0)),
-      withVelocity: .slow, thenHoldForDuration: 0.3)
-    XCTAssertTrue(app.buttons["Play album"].isHittable)
+    XCTAssertFalse(customize.exists && customize.isHittable)
+    cancelAlbumReturn(app)
     capture("album-cancelled-return", app: app)
     app.navigationBars.buttons.element(boundBy: 0).tap()
     XCTAssertTrue(cover.appears(within: 5))
     XCTAssertTrue(cover.isHittable)
     XCTAssertEqual(cover.frame, original)
+    XCTAssertTrue(customize.isHittable)
+    XCTAssertEqual(customize.frame, buttonFrame)
     XCTAssertTrue(favorites.buttons["Play " + title].isHittable)
     capture("album-returned", app: app)
 
@@ -563,7 +570,18 @@ extension JukeboxUITests {
       }
       XCTAssertEqual(target.frame.minY, before.minY, accuracy: 2)
       XCTAssertTrue(collection.buttons["Play The quiet hours"].isHittable)
+      XCTAssertFalse(app.buttons["Open now playing"].exists, layout)
     }
+    collection.buttons["Play The quiet hours"].tap()
+    XCTAssertTrue(app.staticTexts["mini-title"].wait(for: \.label, toEqual: "First light", timeout: 5))
+  }
+
+  @MainActor private func cancelAlbumReturn(_ app: XCUIApplication) {
+    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
+    edge.press(
+      forDuration: 0.08, thenDragTo: edge.withOffset(CGVector(dx: 38, dy: 0)),
+      withVelocity: .slow, thenHoldForDuration: 0.3)
+    XCTAssertTrue(app.buttons["Play album"].isHittable)
     XCTAssertFalse(app.buttons["Open now playing"].exists)
   }
 
@@ -574,7 +592,9 @@ extension JukeboxUITests {
     revealInBrowse(app.buttons["Open The quiet hours"], app: app)
     app.buttons["Open The quiet hours"].tap()
     XCTAssertTrue(app.buttons["Play album"].appears(within: 5))
+    cancelAlbumReturn(app)
     app.buttons["Play album"].tap()
+    XCTAssertTrue(app.buttons["mini-toggle"].wait(for: \.label, toEqual: "Pause", timeout: 5))
     app.navigationBars.buttons.element(boundBy: 0).tap()
     let recent = app.buttons["home-heading-recent"]
     XCTAssertTrue(recent.appears(within: 8))

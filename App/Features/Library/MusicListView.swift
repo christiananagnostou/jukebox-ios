@@ -16,6 +16,7 @@ struct MusicListView: View {
   let store: PlayerStore
   let browser: MusicBrowser
   let open: (MusicItem, Namespace.ID?) -> Void
+  let isCurrent: () -> Bool
   var artistTitle: String? = nil
   private var artist: Bool { artistTitle != nil }
   let libraryBounds: CGRect
@@ -185,11 +186,15 @@ struct MusicListView: View {
           emptyCatalog(category: category)
         }
         if artistAlbums {
-          ArtistAppearanceSection(store: store, browser: browser, open: openItem, search: search)
+          ArtistAppearanceSection(
+            store: store, browser: browser, isCurrent: isCurrent, open: openItem, search: search)
         }
       }
     } row: { item, bindingIsCurrent in
-      let actionsAreCurrent = { bindingIsCurrent() && current() }
+      let actionsAreCurrent = {
+        isCurrent() && showingCatalog && !showingTimeline && store.catalogLayout == layout
+          && bindingIsCurrent() && current()
+      }
       let action = CatalogAction(isCurrent: actionsAreCurrent)
       switch category {
       case .songs:
@@ -257,7 +262,8 @@ struct MusicListView: View {
           LazyVGrid(columns: [column], alignment: .leading, spacing: layout == .list ? 0 : metrics.rowGap) {
             ForEach(entries) { item in
               album(item, layout: layout, action: CatalogAction(isCurrent: {
-                browser.scope == owner && browser.metadataIsCurrent && browser.libraryCollection == .recent
+                isCurrent() && browser.scope == owner && browser.metadataIsCurrent
+                  && browser.libraryCollection == .recent && store.catalogLayout == layout
               }))
             }
           }

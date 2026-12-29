@@ -1,8 +1,8 @@
 import Foundation
 
 enum PlaylistEditError: Error, LocalizedError, Equatable {
-  case readOnly, changed, ambiguousEntry, limitedToLibrary, invalidName, uncertain,
-    coverPermission, copyUnconfirmed
+  case readOnly, changed, ambiguousEntry, limitedToLibrary, invalidName,
+    coverPermission, creationUnconfirmed
 
   var errorDescription: String? {
     switch self {
@@ -12,10 +12,9 @@ enum PlaylistEditError: Error, LocalizedError, Equatable {
       "Jellyfin gives these copies the same entry ID, so it can’t edit just this copy."
     case .limitedToLibrary: "This playlist includes items outside the selected Music library."
     case .invalidName: "Enter a playlist name of 1 to 128 characters."
-    case .uncertain: "The change couldn’t be confirmed. Refresh the playlist before trying again."
     case .coverPermission: "This Jellyfin account can’t change playlist artwork."
-    case .copyUnconfirmed:
-      "Jellyfin may have created the copy. Check your playlists before making another."
+    case .creationUnconfirmed:
+      "Jellyfin may have created this playlist. Check your playlists before making another."
     }
   }
 }

@@ -207,6 +207,11 @@ struct BrowserShell: View {
     }
   }
 
+  private func rootIsCurrent(_ page: MediaTab, scope: UUID) -> Bool {
+    mode == .music && tab == page && browser.scope == scope
+      && (sizeClass == .regular || activePath.wrappedValue.isEmpty)
+  }
+
   private var tabs: some View {
     GeometryReader { shell in
       let layout = SplitBarLayout(width: shell.size.width)
@@ -222,10 +227,7 @@ struct BrowserShell: View {
             DashboardView(
               store: store, browser: browser, canvas: browseBounds, positions: homePositions,
               feed: discovery,
-              isCurrent: {
-                mode == .music && tab == .home && (dashboardPath.isEmpty || sizeClass == .regular)
-                  && browser.scope == owner
-              },
+              isCurrent: { rootIsCurrent(.home, scope: owner) },
               open: open, openPlaylist: { append(.playlist($0, scope: owner)) },
               openGenre: { append(.genre($0, scope: owner)) },
               openShelf: { section in
@@ -265,7 +267,7 @@ struct BrowserShell: View {
             let owner = browser.scope
             MusicListView(
               store: store, browser: browser, open: open,
-              libraryBounds: browseBounds,
+              isCurrent: { rootIsCurrent(.library, scope: owner) }, libraryBounds: browseBounds,
               openCollection: { item, visibleScope in
                 guard tab == .library, browser.scope == visibleScope else { return }
                 switch item {
@@ -479,7 +481,7 @@ struct BrowserShell: View {
             }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
               .padding(AppSpacing.wide).frame(maxWidth: .infinity, maxHeight: .infinity)
               .themeCanvas()
-              .navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
+              .navigationDestination(for: BrowseStep.self) { destination($0, on: page, canvas: canvas) }
               .modifier(PageNavigation.scrolling)
           }
         }
@@ -490,7 +492,7 @@ struct BrowserShell: View {
               collection(section, page: page)
                 .id(section)
             } else {
-              content().navigationDestination(for: BrowseStep.self) { destination($0, canvas: canvas) }
+              content().navigationDestination(for: BrowseStep.self) { destination($0, on: page, canvas: canvas) }
             }
           }
           .environment(\.browseActions, actions)
@@ -552,9 +554,10 @@ struct BrowserShell: View {
       isCurrent: { barMenu.active == nil && menuIdentity == context && representedBrowser === source },
       shellSheet: $shellSheet)
     let trailing: BrowseActions.Action?
-    if let source, page == .home, dashboardPath.isEmpty || sizeClass == .regular {
+    if let source, page == .home {
       trailing = .customize {
-        if menuIdentity == context { shellSheet = .homeEditor(source.scope) }
+        guard menuIdentity == context, dashboardPath.isEmpty || sizeClass == .regular else { return }
+        shellSheet = .homeEditor(source.scope)
       }
     } else if mode == .music, page != .home, store.downloads != nil {
       trailing = .downloads {
@@ -574,9 +577,9 @@ struct BrowserShell: View {
     return BrowseActions(settings: settings, trailing: trailing)
   }
 
-  @ViewBuilder private func destination(_ step: BrowseStep, canvas: CGRect) -> some View {
+  @ViewBuilder private func destination(_ step: BrowseStep, on ownerTab: MediaTab, canvas: CGRect) -> some View {
     let route = step.route
-    let selectedTab = tab
+    let isFrontmost = { mode == .music && tab == ownerTab && activePath.wrappedValue.last == step }
     let sourceScope = browser.scope
     Group {
       switch route {
@@ -589,25 +592,23 @@ struct BrowserShell: View {
         if browser.scope == owner, browser.metadataIsCurrent {
           DiscoveryView(
             store: store, browser: browser, scope: owner,
-            isCurrent: {
-              tab == selectedTab && activePath.wrappedValue.last == step
-                && browser.scope == owner && browser.metadataIsCurrent
-            },
+            isCurrent: { isFrontmost() && browser.scope == owner && browser.metadataIsCurrent },
             open: open, find: { find($0, $1, source: browser, owner: owner) }, feed: discovery, page: page, canvas: canvas)
             .id(route)
         }
       case .genre(let genre, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
-          GenreAlbumsView(store: store, browser: browser, scope: owner, genre: genre, canvas: canvas, open: open)
-            .id(route)
+          GenreAlbumsView(
+            store: store, browser: browser, scope: owner, genre: genre, canvas: canvas,
+            isCurrent: isFrontmost, open: open
+          ).id(route)
         }
       case .playlist(let playlist, let owner):
         if browser.scope == owner, browser.metadataIsCurrent {
           PlaylistDetailView(
             store: store, browser: browser, scope: owner, playlist: playlist, canvas: canvas
           ) { copy in
-            guard tab == selectedTab, activePath.wrappedValue.last == step,
-              browser.scope == owner, browser.playlistIndex.permitsOpening(copy.id)
+            guard isFrontmost(), browser.scope == owner, browser.playlistIndex.permitsOpening(copy.id)
             else { return }
             append(.playlist(copy, scope: owner))
           }
@@ -618,7 +619,7 @@ struct BrowserShell: View {
           ArtistDetailView(
             store: store, parent: route.browser, artist: route.item,
             canvas: canvas, open: openScopedItem, page: .catalog(category),
-            shellSheet: $shellSheet, isCurrent: { route.isCurrent },
+            shellSheet: $shellSheet, isCurrent: { isFrontmost() && route.isCurrent },
             search: { value, category, child in
               find(value, category, source: child, owner: child.scope)
             }
@@ -627,17 +628,15 @@ struct BrowserShell: View {
       case .item(let item):
         itemDestination(
           item, source: browser, canvas: canvas, artwork: step.artwork, openItem: { open($0) },
-          isCurrent: {
-            tab == selectedTab && browser.scope == sourceScope && browser.metadataIsCurrent
-          })
+          isCurrent: { isFrontmost() && browser.scope == sourceScope && browser.metadataIsCurrent })
       case .scopedItem(let route):
         if route.isCurrent {
           itemDestination(
             route.item, source: route.browser, canvas: canvas, artwork: step.artwork,
             openItem: { item in
-              guard route.isCurrent else { return }
+              guard isFrontmost(), route.isCurrent else { return }
               openScopedItem(item, source: route.browser)
-            }, isCurrent: { tab == selectedTab && route.isCurrent })
+            }, isCurrent: { isFrontmost() && route.isCurrent })
         }
 
       }
@@ -667,7 +666,7 @@ struct BrowserShell: View {
     } else if let detail = source.detail(item) {
       let owner = source.scope
       let album = CatalogAlbumView(
-        store: store, content: detail, canvas: canvas, open: openItem,
+        store: store, content: detail, canvas: canvas, isCurrent: isCurrent, open: openItem,
         find: { find($0, $1, source: source, owner: owner) }
       ).id(item.id + source.scope.uuidString)
       if let artwork {

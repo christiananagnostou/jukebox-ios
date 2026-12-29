@@ -1,6 +1,16 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — Home, first book at large type") {
+    BookHomePreview(reading: []).environment(\.dynamicTypeSize, .accessibility3)
+  }
+
+  #Preview("Books — Home, cold start at large type") {
+    NavigationStack {
+      MediaPlaceholders(section: .books, page: .home, layout: .grid)
+    }.environment(\.dynamicTypeSize, .accessibility3)
+  }
+
   #Preview("Books — Home, continue reading and listening") {
     BookHomePreview(reading: ["coast"])
   }
@@ -300,7 +310,8 @@ struct BookHomeLoading: View {
       Text("Continue reading").font(AppType.notice)
       Text("Featured book").font(AppType.identity)
       Text("Author").font(AppType.primary)
-      Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)
+      MediaStartButton(title: "Read", reading: true) {}
+        .hidden().overlay { Capsule().fill(AppColor.placeholder) }
     }
     .pagePadding()
     .redacted(reason: .placeholder)

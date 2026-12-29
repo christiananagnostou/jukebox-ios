@@ -10,6 +10,10 @@ struct AlbumTimeline {
   var offset: Double { starts[trackNumber - 1] }
   var ticks: ArraySlice<Double> { starts.dropFirst() }
 
+  static func sliderTime(_ value: Float, ticks: ArraySlice<Double>) -> Double {
+    ticks.first { Float($0) == value } ?? Double(value)
+  }
+
   @MainActor init?(_ store: PlayerStore, boundary: AlbumBoundary?) {
     guard let current = store.current, let boundary, boundary.membership == store.queueContents.id,
       boundary.range.contains(store.queueIndex) else { return nil }

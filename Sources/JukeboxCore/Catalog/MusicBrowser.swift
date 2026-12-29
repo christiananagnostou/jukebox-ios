@@ -21,6 +21,7 @@ import Observation
   }
   @ObservationIgnored var preferencesChanged: (@MainActor (CatalogBrowsePreferences) -> Void)?
   private var preferenceRoot: MusicBrowser { preferenceOwner ?? self }
+  private let albumPages = AlbumPageCache()
   var selectionHapticsEnabled: Bool {
     get { preferenceRoot.browsePreferences.selectionHaptics ?? true }
     set {
@@ -280,15 +281,23 @@ import Observation
   }
   var searchRecentsNeedRetry: Bool {
     guard metadataIsCurrent, normalizedSearch.isEmpty else { return false }
-    return historyRead.failed.contains { searchCategory == nil || $0.category == searchCategory }
+    return historyRead.failed.contains { searchIncludes($0.category) }
   }
   var searchRecents: [MusicItem] {
     guard isSearch, metadataIsCurrent, let library = authorizedLibrary else { return [] }
     return searchRecentIDs.compactMap { id in
-      guard id.library == library, searchCategory == nil || id.category == searchCategory
-      else { return nil }
+      guard id.library == library, searchIncludes(id.category) else { return nil }
       return searchRecentItems[id]
     }
+  }
+  private func searchIncludes(_ category: MusicCategory) -> Bool {
+    searchCategory == nil || searchCategory == category
+  }
+  private func searchIdentity(_ item: MusicItem, library: String) -> RecentSearchIdentity? {
+    guard let category = MusicCategory.allCases.first(where: { $0.itemType == item.kind }),
+      searchIncludes(category)
+    else { return nil }
+    return RecentSearchIdentity(library: library, category: category, id: item.id)
   }
   private func cancelHistoryRead() {
     if case .loading(_, let task, _) = historyRead { task.cancel() }
@@ -302,11 +311,10 @@ import Observation
       normalizedSearch == query, let library
     else { return false }
     let value = item()
-    guard let category = MusicCategory.allCases.first(where: { $0.itemType == value.kind }),
-      let identity = RecentSearchIdentity(library: library, category: category, id: value.id),
+    guard let identity = searchIdentity(value, library: library),
       query.isEmpty
         ? searchRecentItems[identity] == value
-        : searchWindow(category).items.contains(value)
+        : searchWindow(identity.category).items.contains(value)
     else { return false }
     let failed = historyRead.failed
     cancelHistoryRead()
@@ -325,11 +333,7 @@ import Observation
   func removeSearchRecent(_ item: @autoclosure () -> MusicItem, scope owner: UUID, library: String?)
   {
     guard !Task.isCancelled, isSearch, metadataIsCurrent(scope: owner, library: library),
-      let library
-    else { return }
-    let item = item()
-    guard let category = MusicCategory.allCases.first(where: { $0.itemType == item.kind }),
-      let identity = RecentSearchIdentity(library: library, category: category, id: item.id),
+      normalizedSearch.isEmpty, let library, let identity = searchIdentity(item(), library: library),
       searchRecentIDs.contains(identity)
     else { return }
     cancelHistoryRead()
@@ -861,7 +865,7 @@ import Observation
       state.loaded, !state.loading, state.error == nil, direction != .stationary
     else { return }
     if isSearch {
-      guard searchCategory == nil || searchCategory == category else { return }
+      guard searchIncludes(category) else { return }
       if searchCategory == nil { selectSearchCategory(category) }
     } else {
       guard self.category == category, state.options == options else { return }
@@ -878,6 +882,7 @@ import Observation
   }
   func retryListing() { loadListing(offset: window.requestedOffset, force: true) }
   func loadListing(offset: Int? = nil, debounce: Bool = false, force: Bool = false) {
+    if force && category == .albums { preferenceRoot.albumPages.invalidate(libraryID) }
     if isSearch, offset == nil {
       loadSearch(debounce: debounce, force: force)
       return
@@ -1010,6 +1015,7 @@ import Observation
   }
 
   func loadDashboard(force: Bool = false) {
+    if force { preferenceRoot.albumPages.invalidate(libraryID) }
     for shelf in CatalogShelf.allCases
     where !homeLayout.hidden.contains(shelf.section) && (shelf != .artists || shelves[shelf] != nil)
     {
@@ -1429,7 +1435,7 @@ import Observation
       if metadataIsCurrent(scope: owner, library: library), !(error is CancellationError),
         !change.changesSharingOnly,
         (error as? PlaylistEditError).map({
-          $0 == .changed || $0 == .uncertain || $0 == .copyUnconfirmed
+          $0 == .changed || $0 == .creationUnconfirmed
         }) != false
       {
         root.playlistChanged(id: state?.playlist.id, tracks: true, refreshing: self)
@@ -1464,13 +1470,17 @@ import Observation
   func detail(_ album: MusicItem) -> AlbumContent? {
     guard ownerIsCurrent(), let service, let libraryID = authorizedLibrary else { return nil }
     let owner = scope
+    let root = preferenceRoot
+    let favorite = root.favorite(for: album, library: libraryID)
+    let query = album.kind == "MusicAlbum"
+      ? root.albumPages.query(library: libraryID, album: album, favorite: favorite) : nil
     return AlbumContent(
       album: album, library: libraryID, service: service,
       isCurrent: { [weak self] in
         self?.scope == owner && self?.service != nil && self?.ownerIsCurrent() == true
       },
       rejected: { [weak self] reason in _ = self?.rejectAuthorization(reason) },
-      favorite: preferenceRoot.favorite(for: album, library: libraryID))
+      favorite: favorite, query: query)
   }
 
   func favorite(for item: MusicItem, library: String) -> MusicFavorite {
@@ -1685,6 +1695,7 @@ import Observation
     loadingLibraries = false
   }
   private func invalidateLibraryScope() {
+    albumPages.clear()
     scope = UUID()
     searchOrderQuery = nil
     request = UUID()

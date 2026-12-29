@@ -93,7 +93,8 @@ private actor PlaylistWire: HTTPTransport {
   var created: [String] = []
   var access = Access.owner
   enum CreationResult: Equatable, Sendable {
-    case exact, omitRepeats, loseReply, publicCopy, readOnlyCopy
+    case exact, omitRepeats, loseReply, invalidReply, publicCopy, readOnlyCopy
+    case denied, expired, cancelled, disconnected, rejected
   }
   private var creationResult = CreationResult.exact
   func setCreationResult(_ result: CreationResult) { creationResult = result }
@@ -131,6 +132,12 @@ private actor PlaylistWire: HTTPTransport {
           var seen = Set<String>()
           created = created.filter { seen.insert($0).inserted }
         case .loseReply: throw URLError(.networkConnectionLost)
+        case .invalidReply: return try data(["Id": ""])
+        case .denied: return HTTPReply(data: Data(), status: 403)
+        case .expired: return HTTPReply(data: Data(), status: 401)
+        case .cancelled: throw CancellationError()
+        case .disconnected: throw URLError(.notConnectedToInternet)
+        case .rejected: return HTTPReply(data: Data(), status: 400)
         }
         return try data(["Id": "new"])
       }
@@ -249,12 +256,38 @@ extension PlaylistEditingTests {
         XCTAssertNotNil(save.notice)
       } catch {
         XCTAssertEqual(result, .loseReply)
-        XCTAssertEqual(error as? PlaylistEditError, .copyUnconfirmed)
+        XCTAssertEqual(error as? PlaylistEditError, .creationUnconfirmed)
       }
       let writes = await wire.writes
       XCTAssertEqual(writes.count, 1)
     }
   }
+  func testNewPlaylistTreatsLostAndInvalidCreationRepliesLikeACopy() async throws {
+    for result in [PlaylistWire.CreationResult.loseReply, .invalidReply, .denied, .expired,
+      .cancelled, .disconnected, .rejected] {
+      let wire = PlaylistWire()
+      await wire.setCreationResult(result)
+      let client = try network(wire)
+      do {
+        _ = try await client.changePlaylist(
+          library: "music", state: nil, change: .create("New", []), isCurrent: { true })
+        XCTFail("Unconfirmed playlist was treated as created")
+      } catch {
+        switch result {
+        case .denied: XCTAssertEqual(error as? ClientError, .forbidden)
+        case .expired: XCTAssertEqual(error as? ClientError, .unauthorized)
+        case .cancelled: XCTAssertTrue(error is CancellationError)
+        case .disconnected: XCTAssertEqual((error as? URLError)?.code, .notConnectedToInternet)
+        case .rejected:
+          guard case PlaybackProblem.httpStatus(400) = error else { return XCTFail("Lost rejection") }
+        default: XCTAssertEqual(error as? PlaylistEditError, .creationUnconfirmed)
+        }
+      }
+      let writes = await wire.writes
+      XCTAssertEqual(writes.count, 1)
+    }
+  }
+
   private func network(_ wire: PlaylistWire) throws -> JellyfinClient {
     try JellyfinClient(
       connection: Connection(

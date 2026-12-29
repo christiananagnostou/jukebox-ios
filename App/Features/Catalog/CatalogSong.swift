@@ -34,7 +34,8 @@ import SwiftUI
   }
 
   func enqueue(next: Bool) {
-    action.perform { store.enqueue(track, next: next, origin: selection?.origin) }
+    guard let origin = selection?.origin else { return }
+    action.perform { store.enqueue(track, next: next, origin: origin) }
   }
 }
 
@@ -62,14 +63,11 @@ struct CatalogSongRow: View {
             Spacer(minLength: AppSpacing.detail)
           }.frame(minHeight: MusicCategory.songs.listRowHeight).contentShape(.rect)
         }
-      }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play \(track.title)")
-        .accessibilityValue(
-          [track.artist, track.album].filter { !$0.isEmpty }.joined(separator: ", ")
-        )
-        .accessibilityIdentifier("song-" + track.id)
-        .contextMenu {
-          CatalogSongMenu(song: song, index: albumIndex ?? queueIndex, information: information)
-        }
+      }
+      .musicMenu { CatalogSongMenu(song: song, index: albumIndex ?? queueIndex, information: information) }
+      .accessibilityLabel("Play \(track.title)")
+      .accessibilityValue([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: ", "))
+      .accessibilityIdentifier("song-" + track.id)
       CatalogSongActions(song: song, index: albumIndex ?? queueIndex, information: information)
     }
   }
@@ -143,7 +141,7 @@ struct CatalogSongActions: View {
     } label: {
       Image(systemName: AppSymbol.more).frame(width: AppSize.target, height: AppSize.target)
     }.accessibilityLabel("Actions for \(song.track.title)")
-      .accessibilityIdentifier("song-actions-" + song.track.id).buttonStyle(MusicButtonStyle())
+      .accessibilityIdentifier("song-actions-" + song.track.id).musicMenuStyle()
   }
 }
 
@@ -158,22 +156,24 @@ struct CatalogSongMenu: View {
     let origin = song.selection?.origin
     let perform = song.action.perform
     Section {
-      if song.selection != nil {
+      if origin != nil {
         Button("Play", systemImage: "play.fill") { song.play(at: index) }
-      }
-      Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-        song.enqueue(next: true)
-      }
-      Button("Add to queue", systemImage: "text.badge.plus") {
-        song.enqueue(next: false)
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+          song.enqueue(next: true)
+        }
+        Button("Add to queue", systemImage: "text.badge.plus") {
+          song.enqueue(next: false)
+        }
       }
     }
     Section {
       if let origin {
         DownloadAction(store: song.store, song: track, origin: origin, isCurrent: song.action.isCurrent)
-      }
-      Button("Add to playlist", systemImage: "music.note.list") {
-        perform { playlistPicker?.present([track], from: origin, store: song.store) }
+        if let playlistPicker {
+          Button("Add to playlist", systemImage: "music.note.list") {
+            perform { playlistPicker.present([track], from: origin, store: song.store) }
+          }
+        }
       }
       if let information {
         Button("Track information", systemImage: AppSymbol.information) {
@@ -219,10 +219,11 @@ struct CatalogSongCard: View {
           song.cover
           MusicIdentityLabel(title: track.title, subtitle: track.artist, context: .track(track.id))
         }.contentShape(.rect)
-      }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + track.title)
-        .accessibilityValue(track.artist + ", " + track.album).accessibilityIdentifier(
-          "song-" + track.id)
-        .contextMenu { CatalogSongMenu(song: song) }
+      }
+      .musicMenu { CatalogSongMenu(song: song) }
+      .accessibilityLabel("Play " + track.title)
+      .accessibilityValue(track.artist + ", " + track.album)
+      .accessibilityIdentifier("song-" + track.id)
       HStack {
         MusicDurationLabel(seconds: track.duration)
         Spacer(minLength: 0)

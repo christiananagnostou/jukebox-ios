@@ -175,7 +175,7 @@ struct HomeTile<Artwork: View>: View {
   }
 }
 
-private struct HomeTileLabel<Artwork: View>: View {
+struct HomeTileLabel<Artwork: View>: View {
   let title: String
   let subtitle: String?
   var context: MusicTextContext = .browsing

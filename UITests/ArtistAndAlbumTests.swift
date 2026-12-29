@@ -406,6 +406,38 @@ extension JukeboxUITests {
     XCTAssertEqual(toggle.label, "Play")
   }
 
+  @MainActor func testSongMenuSlideQueuesOnlyTheReleasedAction() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    loadPausedFixtureAlbum(app)
+    tapControl(app.browseTabButtons["Library"])
+    tapControl(app.buttons["music-category-Songs"])
+    let song = app.collectionViews["music-collection"].buttons["song-fixture-track-0"]
+    XCTAssertTrue(song.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let center = song.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    center.press(forDuration: 0.85)
+    let append = app.buttons["Add to queue"]
+    XCTAssertTrue(append.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    let frame = append.frame
+    capture("library-song-hold", app: app, screen: true)
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.12)).tap()
+    XCTAssertTrue(append.waitForNonExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["queue-undo"].exists)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+
+    let target = app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY))
+    center.press(forDuration: 0.85, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.15)
+    XCTAssertTrue(app.buttons["queue-undo"].appears(within: 4))
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    let list = openPlayerQueue(app)
+    let summary = list.descendants(matching: .any)["queue-summary"].firstMatch
+    XCTAssertTrue(summary.appears(within: 4))
+    XCTAssertTrue(summary.label.contains("Song 1 of 5"), summary.label)
+    let copies = list.buttons.matching(identifier: "queue-song-fixture-track-0")
+    XCTAssertEqual(copies.count, 2)
+    XCTAssertGreaterThan(copies.element(boundBy: 1).frame.midY, list.buttons["queue-song-fixture-track-3"].frame.midY)
+  }
+
   @MainActor func testCompactAlbumActionsAndEntityMetadata() throws {
     let app = launchPlaybackFixture()
     openQuietHours(app)

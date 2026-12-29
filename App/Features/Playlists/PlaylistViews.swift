@@ -355,22 +355,25 @@ struct PlaylistDetailView: View {
       } duration: {
         MusicDurationLabel(seconds: track.duration)
       }
-    }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + track.title)
-      .accessibilityValue("Track \(row.index + 1) of \(count), \(track.artist)")
-      .accessibilityIdentifier("playlist-track-\(row.index + 1)")
-      .contextMenu {
-        DownloadAction(store: store, song: track, origin: selection.origin) {
-          guard let source = selection.playlist else { return false }
-          return browser.acceptsPlaylist(source)
-        }
-        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-          store.enqueue(track, next: true, origin: selection.origin)
-        }
-        Button("Add to playlist", systemImage: "text.badge.plus") {
-          guard let source = selection.playlist, browser.acceptsPlaylist(source) else { return }
-          playlistPicker?.present([track], from: selection.origin, store: store)
+    }
+    .musicMenu {
+      let current = {
+        guard let source = selection.playlist else { return false }
+        return browser.acceptsPlaylist(source)
+      }
+      Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+        if current() { store.enqueue(track, next: true, origin: selection.origin) }
+      }
+      if let playlistPicker {
+        Button("Add to playlist", systemImage: "music.note.list") {
+          if current() { playlistPicker.present([track], from: selection.origin, store: store) }
         }
       }
+      DownloadAction(store: store, song: track, origin: selection.origin, isCurrent: current)
+    }
+    .accessibilityLabel("Play " + track.title)
+    .accessibilityValue("Track \(row.index + 1) of \(count), \(track.artist)")
+    .accessibilityIdentifier("playlist-track-\(row.index + 1)")
   }
 }
 

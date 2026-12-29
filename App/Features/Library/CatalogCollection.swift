@@ -25,6 +25,8 @@ private final class LibraryItemCell: CatalogReusableCell {
 
   required init?(coder: NSCoder) { fatalError("Catalog cells are registered by type") }
 
+  var isDisplaying: Bool { host.parent != nil }
+
   func setRow(_ row: some View) { host.rootView = AnyView(row) }
 
   func display(in parent: UIViewController) {
@@ -334,7 +336,7 @@ struct CatalogCollection<Header: View, Row: View, Footer: View>:
         let item = rows[index.item]
         let binding = CatalogActionBinding(
           scope: owner, revision: revision, category: category, id: item.id,
-          isRenderedCurrent: { [weak self, weak cell] in self?.live == true && cell != nil })
+          isRenderedCurrent: { [weak self, weak cell] in self?.live == true && cell?.isDisplaying == true })
         cell.receipt = binding
         let browser = input.browser
         cell.setRow(host(input.row(item, { binding.isCurrent(in: browser) }).id(item.id)))

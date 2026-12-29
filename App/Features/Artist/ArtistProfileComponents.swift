@@ -191,9 +191,10 @@ struct ArtistHighlightRow: View {
           song.play(at: rank - 1)
         } label: {
           label
-        }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + song.track.title)
-          .accessibilityValue(song.track.album).accessibilityIdentifier("artist-highlight-" + song.track.id)
-          .contextMenu { CatalogSongMenu(song: song, index: rank - 1) }
+        }
+        .musicMenu { CatalogSongMenu(song: song, index: rank - 1) }
+        .accessibilityLabel("Play " + song.track.title)
+        .accessibilityValue(song.track.album).accessibilityIdentifier("artist-highlight-" + song.track.id)
         CatalogSongActions(song: song, index: rank - 1)
       } else {
         label.redacted(reason: .placeholder)

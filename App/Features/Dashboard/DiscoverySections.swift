@@ -347,10 +347,10 @@ private struct DiscoveryRecord: View {
           }
         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
       }
-      .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
-      .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
       .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
         action: .init(isCurrent: discovery.isCurrent))
+      .accessibilityLabel("Explore album " + album.title)
+      .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
       AlbumPlaybackControl(
         store: discovery.store, album: album, origin: discovery.origin, action: .init(isCurrent: discovery.isCurrent))
     }
@@ -377,19 +377,19 @@ private struct DiscoveryTrack: View {
       let song = CatalogSong(
         store: discovery.store, track: track, selection: selection, action: .init(isCurrent: discovery.isCurrent),
         open: { discovery.open($0, nil) }, find: nil)
+      let actions = CatalogSongMenu(song: song)
       Group {
         if let album {
           Button { if discovery.isCurrent() { discovery.open(album, nil) } } label: { identity }
-            .buttonStyle(MusicButtonStyle())
+            .musicMenu { actions }
             .accessibilityHint("Open " + album.title)
         } else {
-          identity.accessibilityElement(children: .combine)
+          Menu { actions } label: { identity }
+            .musicMenuStyle()
         }
       }
       .accessibilityLabel(track.title + " by " + track.artist)
       .accessibilityIdentifier("standalone-song-" + track.id)
-      .contextMenu { CatalogSongMenu(song: song) }
-      .accessibilityActions { CatalogSongMenu(song: song) }
       DiscoveryPlayControl(store: discovery.store, selection: selection, title: track.title, isCurrent: discovery.isCurrent)
         .accessibilityIdentifier("standalone-play-" + track.id)
     }

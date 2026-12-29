@@ -261,10 +261,7 @@ private struct QueueSong: View {
         )
       }
     }
-    .buttonStyle(MusicButtonStyle(radius: AppRadius.panel))
-    .accessibilityValue(current ? store.phase.accessibilityDescription : "Queued")
-    .accessibilityIdentifier("queue-song-" + entry.track.id)
-    .contextMenu {
+    .musicMenu {
       if let origin = store.playbackOrigin(library: entry.libraryID) {
         DownloadAction(store: store, song: entry.track, origin: origin) {
           action.isCurrent() && store.playbackOrigin(library: entry.libraryID) == origin
@@ -282,6 +279,8 @@ private struct QueueSong: View {
         Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
       }
     }
+    .accessibilityValue(current ? store.phase.accessibilityDescription : "Queued")
+    .accessibilityIdentifier("queue-song-" + entry.track.id)
     .swipeActions(allowsFullSwipe: false) {
       if editable { QueueTrash { edit(.remove) } }
     }

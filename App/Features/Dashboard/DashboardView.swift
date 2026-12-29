@@ -262,8 +262,9 @@ struct DashboardView: View {
               CatalogCover(store: store, item: album, origin: origin, cornerRadius: 0)
                 .matchedTransitionSource(id: album.id, in: recentArtwork)
             }
-          }.buttonStyle(.plain).accessibilityLabel("Open recent album " + album.title)
-            .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: current))
+          }
+          .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: current))
+          .accessibilityLabel("Open recent album " + album.title)
         }
       }.accessibilityIdentifier("recently-played")
     } else if browser.recentPhase == .ready {
@@ -305,17 +306,17 @@ struct DashboardView: View {
         let song = CatalogSong(
           store: store, track: item, selection: selection, action: .init(isCurrent: current),
           open: { open($0, nil) }, find: nil)
-        HomeTile(
-          title: item.title, subtitle: item.artist, actionLabel: "Play " + item.title,
-          action: { song.play() }
-        ) {
-          CatalogCover(store: store, item: item, origin: selection?.origin)
-            .overlay(alignment: .bottomTrailing) {
+        Button { song.play() } label: {
+          HomeTileLabel(title: item.title, subtitle: item.artist) {
+            song.cover.overlay(alignment: .bottomTrailing) {
               ArtworkPlayGlyph(onArtwork: true).allowsHitTesting(false)
             }
+          }
         }
+        .musicMenu { CatalogSongMenu(song: song) }
+        .accessibilityLabel("Play " + item.title)
+        .accessibilityValue(item.artist)
         .accessibilityIdentifier("home-song-" + item.id)
-        .contextMenu { CatalogSongMenu(song: song) }
       }
     }
   }

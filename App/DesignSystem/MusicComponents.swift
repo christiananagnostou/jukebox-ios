@@ -72,6 +72,32 @@ struct FavoriteButton: View {
   }
 }
 
+extension View {
+  @MainActor func musicMenu<Actions: View>(@ViewBuilder _ actions: () -> Actions) -> some View {
+    buttonStyle(MusicMenuStyle(actions: actions()))
+  }
+
+  func musicMenuStyle() -> some View {
+    menuOrder(.priority).menuIndicator(.hidden).buttonStyle(MusicButtonStyle())
+  }
+}
+
+private struct MusicMenuStyle<Actions: View>: PrimitiveButtonStyle {
+  let actions: Actions
+
+  func makeBody(configuration: Configuration) -> some View {
+    Menu {
+      actions
+    } label: {
+      configuration.label
+    } primaryAction: {
+      configuration.trigger()
+    }
+    .accessibilityActions { actions }
+    .musicMenuStyle()
+  }
+}
+
 struct MusicButtonStyle: ButtonStyle {
   var radius: CGFloat = AppRadius.artwork
   @Environment(\.isEnabled) private var enabled

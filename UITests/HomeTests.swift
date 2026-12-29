@@ -162,28 +162,35 @@ extension JukeboxUITests {
     let rows = app.buttons.matching(songPlayButton)
     let second = rows.element(boundBy: 1)
     XCTAssertTrue(second.appears(within: 5))
-    let title = String(second.label.dropFirst("Play ".count))
+    let song = try second.snapshot()
+    let title = String(song.label.dropFirst("Play ".count))
+    let details = try XCTUnwrap(song.value as? String)
+    let current = app.staticTexts["mini-title"]
+    func playingButton(_ identifier: String, _ label: String) -> XCUIElement {
+      app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", identifier, label)).firstMatch
+    }
+    let toggle = app.buttons["mini-toggle"]
+    let pause = playingButton("mini-toggle", "Pause")
+    func pauseAndVerifySelectedSong(using button: XCUIElement) {
+      XCTAssertTrue(pause.appears(within: 5))
+      XCTAssertEqual(current.label, title)
+      tapControl(button)
+      XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+      XCTAssertEqual(current.label, title)
+      let artist = app.staticTexts["mini-artist"].label
+      XCTAssertTrue(details.hasPrefix(artist + ", "), "Expected \(details), playing \(artist)")
+    }
     revealInBrowse(second, app: app)
     capture("page-daily-tracks", app: app)
     second.tap()
-    let current = app.staticTexts["mini-title"]
     XCTAssertTrue(current.appears(within: 6))
-    XCTAssertEqual(current.label, title)
-    XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause daily mix", timeout: 5))
+    XCTAssertTrue(playingButton("daily-play", "Pause daily mix").appears(within: 5))
     capture("page-daily-playing", app: app)
-    let toggle = app.buttons["mini-toggle"]
-    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
-    tapControl(toggle)
-    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
-    XCTAssertEqual(current.label, title)
+    pauseAndVerifySelectedSong(using: toggle)
     XCTAssertTrue(play.wait(for: \.label, toEqual: "Resume daily mix", timeout: 5))
     revealInBrowse(play, app: app, up: false)
     tapControl(play)
-    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
-    XCTAssertEqual(current.label, title)
-    tapControl(play)
-    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
-    XCTAssertEqual(current.label, title)
+    pauseAndVerifySelectedSong(using: play)
     revealInBrowse(app.buttons["daily-tracks"], app: app, up: false)
     app.buttons["daily-tracks"].tap()
     app.swipeUp()

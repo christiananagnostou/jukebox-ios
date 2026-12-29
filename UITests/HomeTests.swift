@@ -254,17 +254,17 @@ extension JukeboxUITests {
     XCTAssertTrue(artist.wait(for: \.isSelected, toEqual: true, timeout: 4))
     XCTAssertFalse(daypart.isSelected)
     XCTAssertEqual(gems.allElementsBoundByIndex.map(\.identifier), original)
-    func visible(_ query: XCUIElementQuery, _ id: String) throws -> XCUIElement {
-      try XCTUnwrap(query.matching(identifier: id).allElementsBoundByIndex.first { $0.isHittable })
-    }
-    let opened = try visible(home.buttons, "music-discovery")
-    let selected = opened.label
+    XCTAssertTrue(entry.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let selected = entry.label
     let selectedPair = bar.label
     capture("home-artist-spotlight", app: app)
-    opened.tap()
+    entry.tap()
     XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
-    capture("discovery-opened-artist", app: app)
     let page = app.scrollViews.containing(.staticText, identifier: "discovery-heading").firstMatch
+    let heading = page.staticTexts["discovery-heading"]
+    XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(heading.label, selected)
+    capture("discovery-opened-artist", app: app)
     let pair = page.buttons["discovery-pair"]
     func previewPair(changedFrom previous: String? = nil) throws -> [String] {
       if let previous {
@@ -276,14 +276,12 @@ extension JukeboxUITests {
       closePair(app)
       return albums
     }
-    let heading = try visible(app.staticTexts, "discovery-heading")
-    XCTAssertEqual(heading.label, selected)
     XCTAssertTrue(pair.wait(for: \.label, toEqual: selectedPair, timeout: 5))
     XCTAssertEqual(pair.frame.height, frame.height, accuracy: 1)
     XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.isHittable })
     let artistPair = try previewPair()
     XCTAssertEqual(artistPair.count, 2)
-    tapControl(try visible(app.buttons, "discovery-view-artist"))
+    tapControl(app.buttons["discovery-view-artist"])
     XCTAssertTrue(app.staticTexts["artist-heading"].appears(within: 5))
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
@@ -294,11 +292,11 @@ extension JukeboxUITests {
     revealInBrowse(focus, app: app)
     focus.tap()
     XCTAssertTrue(focus.wait(for: \.isSelected, toEqual: true, timeout: 5))
-    XCTAssertTrue(page.staticTexts["discovery-heading"].wait(for: \.label, toEqual: "Quiet hours", timeout: 5))
+    XCTAssertTrue(heading.wait(for: \.label, toEqual: "Quiet hours", timeout: 5))
     let firstPair = try previewPair()
     XCTAssertEqual(firstPair.count, 2)
     let firstLabel = pair.label
-    let options = try visible(app.buttons, "discovery-options")
+    let options = app.buttons["discovery-options"]
     XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertGreaterThanOrEqual(options.frame.width + 0.01, 44)
     XCTAssertGreaterThanOrEqual(options.frame.height + 0.01, 44)

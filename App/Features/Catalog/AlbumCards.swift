@@ -83,23 +83,28 @@ private struct AlbumMenu: ViewModifier {
     }
   }
 
-  @ViewBuilder private func actions(_ album: MusicItem, origin: PlaybackOrigin) -> some View {
+  private func actions(_ album: MusicItem, origin: PlaybackOrigin) -> [MusicCommand] {
     let command = AlbumCommand(album, store: store, origin: origin)
-    Button(command.title + " album", systemImage: command.playing ? "pause.fill" : "play.fill") {
-      action.perform { command.perform(album, store: store, origin: origin) }
-    }
-    .disabled(store.isPreparingAlbum(album.id, origin: origin) || store.outputBusy)
-    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-      enqueue(album, origin: origin, next: true)
-    }
-    Button("Add to queue", systemImage: "text.badge.plus") {
-      enqueue(album, origin: origin, next: false)
-    }
-    if let playlistPicker {
-      Button("Add to playlist", systemImage: "music.note.list") {
-        withTracks(album, origin: origin) { playlistPicker.present($0.items, from: origin, store: store) }
+    var items = [
+      MusicCommand(
+        command.title + " album", systemImage: command.playing ? "pause.fill" : "play.fill",
+        disabled: store.isPreparingAlbum(album.id, origin: origin) || store.outputBusy
+      ) {
+        action.perform { command.perform(album, store: store, origin: origin) }
+      },
+      MusicCommand("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+        enqueue(album, origin: origin, next: true)
+      },
+      MusicCommand("Add to queue", systemImage: "text.badge.plus") {
+        enqueue(album, origin: origin, next: false)
       }
+    ]
+    if let playlistPicker {
+      items.append(MusicCommand("Add to playlist", systemImage: "music.note.list") {
+        withTracks(album, origin: origin) { playlistPicker.present($0.items, from: origin, store: store) }
+      })
     }
+    return items
   }
 
   private func enqueue(_ album: MusicItem, origin: PlaybackOrigin, next: Bool) {

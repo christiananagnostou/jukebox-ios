@@ -408,6 +408,7 @@ private struct DiscoveryFeature: View {
 private struct DiscoveryFeatureHeading: View {
   let pair: FeaturedPair
   let otherQueue: AlbumBoundary?
+  @Environment(\.accessibilityReduceMotion) private var reduced
   private var discovery: DiscoverySections { pair.discovery }
 
   private var open: (() -> Void)? {
@@ -441,7 +442,7 @@ private struct DiscoveryFeatureHeading: View {
   @ViewBuilder private var options: some View {
     if discovery.recommendations.canShuffle(pair.topic) {
       Menu {
-        DiscoveryActions(pair: pair)
+        MusicCommands(items: DiscoveryActions(pair: pair, reduced: reduced).items)
       } label: {
         PageActionLabel(title: "Recommendation options", symbol: AppSymbol.more)
       }
@@ -464,6 +465,7 @@ private struct PairMenu: ViewModifier {
   var index: Int?
   var suggestions = false
   @Environment(\.playlistPicker) private var playlistPicker
+  @Environment(\.accessibilityReduceMotion) private var reduced
 
   func body(content: Content) -> some View {
     if pair.feature.albums.count == 2 {
@@ -475,53 +477,66 @@ private struct PairMenu: ViewModifier {
     }
   }
 
-  @ViewBuilder private var actions: some View {
+  private var actions: [MusicCommand] {
     let store = pair.discovery.store
+    var items: [MusicCommand] = []
     if pair.discovery.origin != nil {
       let playback = pair.playback
-      Group {
-        Button(playback.actionTitle, systemImage: playback == .playing ? "pause.fill" : "play.fill") {
-          pair.toggle(playback)
-        }
-        .accessibilityIdentifier("discovery-pair-toggle")
-        Button("Add both to queue", systemImage: "text.badge.plus") {
-          pair.enqueue(next: false)
-        }
-        Button("Play both next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-          pair.enqueue(next: true)
-        }
-      }.disabled(playback == .loading || store.outputBusy)
+      let disabled = playback == .loading || store.outputBusy
+      items.append(MusicCommand(
+        playback.actionTitle, systemImage: playback == .playing ? "pause.fill" : "play.fill",
+        id: "discovery-pair-toggle", disabled: disabled
+      ) {
+        pair.toggle(playback)
+      })
+      items.append(MusicCommand("Add both to queue", systemImage: "text.badge.plus", disabled: disabled) {
+        pair.enqueue(next: false)
+      })
+      items.append(MusicCommand(
+        "Play both next", systemImage: "text.line.first.and.arrowtriangle.forward", disabled: disabled
+      ) {
+        pair.enqueue(next: true)
+      })
       if let playlistPicker {
-        Button("Add both to playlist", systemImage: "music.note.list") {
+        items.append(MusicCommand("Add both to playlist", systemImage: "music.note.list") {
           pair.withTracks { playlistPicker.present($0.items, from: $0.origin, store: store) }
-        }
+        })
       }
     }
-    if suggestions || index != nil { DiscoveryActions(pair: pair, index: index) }
+    if suggestions || index != nil {
+      items += DiscoveryActions(pair: pair, reduced: reduced, index: index).items
+    }
+    return items
   }
 }
 
-private struct DiscoveryActions: View {
+@MainActor private struct DiscoveryActions {
   let pair: FeaturedPair
+  let reduced: Bool
   var index: Int?
-  @Environment(\.accessibilityReduceMotion) private var reduced
 
-  var body: some View {
+  var items: [MusicCommand] {
     let topic = pair.topic
-    if pair.discovery.recommendations.canShuffle(topic) {
-      if topic != .artist {
-        if let index {
-          Button("Replace album", systemImage: "arrow.left.arrow.right") { replace(index) }
-            .accessibilityIdentifier("discovery-replace-album")
-        } else {
-          ForEach(pair.feature.albums.prefix(2).enumerated(), id: \.element.id) { index, album in
-            Button("Replace “\(album.title)”", systemImage: "arrow.left.arrow.right") { replace(index) }
-          }
+    guard pair.discovery.recommendations.canShuffle(topic) else { return [] }
+    var items: [MusicCommand] = []
+    if topic != .artist {
+      if let index {
+        items.append(MusicCommand(
+          "Replace album", systemImage: "arrow.left.arrow.right", id: "discovery-replace-album"
+        ) { replace(index) })
+      } else {
+        for (index, album) in pair.feature.albums.prefix(2).enumerated() {
+          items.append(MusicCommand("Replace “\(album.title)”", systemImage: "arrow.left.arrow.right") {
+            replace(index)
+          })
         }
       }
-      Button(topic == .artist ? "Next artist" : "New pair", systemImage: "shuffle") { replace(nil) }
-        .accessibilityIdentifier(topic == .artist ? "discovery-next-artist" : "discovery-new-pair")
     }
+    items.append(MusicCommand(
+      topic == .artist ? "Next artist" : "New pair", systemImage: "shuffle",
+      id: topic == .artist ? "discovery-next-artist" : "discovery-new-pair"
+    ) { replace(nil) })
+    return items
   }
 
   private func replace(_ index: Int?) {

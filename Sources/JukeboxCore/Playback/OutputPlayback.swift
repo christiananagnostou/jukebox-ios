@@ -102,11 +102,11 @@ extension PlayerStore {
     if macSelected, let desktop {
       let pairing = desktop.pairing
       let access = desktop.access
-      let version = desktop.remote.queue?.id
+      let snapshot = desktop.remote.queue
       return { [weak self, weak desktop] in
         guard let self, let desktop else { return false }
         return self.desktop === desktop && self.macSelected && !desktop.busy
-          && desktop.pairing == pairing && desktop.access == access && desktop.remote.queue?.id == version
+          && desktop.pairing == pairing && desktop.access == access && desktop.remote.queue == snapshot
       }
     }
     let command = playbackCommandIsCurrent()

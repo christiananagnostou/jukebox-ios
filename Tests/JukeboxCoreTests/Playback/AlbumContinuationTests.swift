@@ -567,7 +567,7 @@ import XCTest
     let truncated = active.merging(["hasMore": false]) { _, new in new }
     let onSecond = truncated.merging(["current": rows[1], "upNext": Array(rows.dropFirst(2))]) { _, new in new }
     let paused = onSecond.merging(["status": "paused"]) { _, new in new }
-    let alone = onSecond.merging(["upNext": [], "revision": 2]) { _, new in new }
+    let alone = onSecond.merging(["upNext": []]) { _, new in new }
     let http = ScriptedHTTP([
       (200, ["deviceName": "Studio", "token": String(repeating: "b", count: 64)]),
       (200, idle), (200, active), (200, truncated), (200, truncated),
@@ -615,8 +615,11 @@ import XCTest
     }
     XCTAssertEqual(Array(actions.suffix(3)), ["playItems", "pause", "play"])
     let edit = store.queueEditIsCurrent()
+    let access = try XCTUnwrap(desktop.access)
     XCTAssertTrue(edit())
     await desktop.read(pairing, player: store)
+    XCTAssertEqual(desktop.access, access)
+    XCTAssertEqual(desktop.remote.queue?.upNext.count, 0)
     XCTAssertEqual(store.outputEntry?.id, song)
     XCTAssertFalse(edit())
     XCTAssertFalse(store.selectionIsCurrent(mix))

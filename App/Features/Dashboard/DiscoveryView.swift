@@ -166,6 +166,8 @@ struct DiscoveryView: View {
     let scope: UUID
     let window: ListeningWindow
     let revision: UInt64
+    let lease: UUID?
+    let sources: ListeningHighlights.Sources
     let device: String?
     let sharedRevision: Int?
   }
@@ -175,6 +177,7 @@ struct DiscoveryView: View {
   }
   private var rankingRequest: RankingRequest {
     RankingRequest(context: .init(scope: scope, window: window, revision: store.listeningRevision,
+      lease: store.mediaStorage?.lease, sources: rankingSources,
       device: selectedDevice, sharedRevision: store.desktop?.rankingSync.revision), attempt: rankingAttempt)
   }
   private func current(_ request: RankingRequest, library: String) -> Bool {
@@ -191,6 +194,7 @@ struct DiscoveryView: View {
   @State private var selectedDevice: String?
   @State private var rankingAttempt = 0
   @State private var rankings = Rankings.loading
+  @State private var refreshFailed = false
   @State private var expanded = false
   @Namespace private var artwork
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -217,6 +221,7 @@ struct DiscoveryView: View {
               let available = rankingSources.permits(selectedPeer)
               ListeningDashboard(store: store, highlight: available ? highlight : nil, rankingsAvailable: available,
                 window: $window, selected: $selectedDevice)
+                .id(store.mediaStorage?.lease)
               if available {
                 VStack(alignment: .leading, spacing: AppSpacing.block) { listeningHistory }
                   .task(id: rankingRequest) { await loadRankings() }
@@ -237,6 +242,10 @@ struct DiscoveryView: View {
           positioned = true
         }
       }
+    }
+    .onChange(of: store.mediaStorage?.lease) {
+      resetRankings()
+      metadata = [:]
     }
     .onChange(of: window) { resetRankings() }
     .onChange(of: selectedDevice) { resetRankings() }
@@ -380,7 +389,7 @@ struct DiscoveryView: View {
   private func loadRankings() async {
     guard let library = browser.authorizedLibrary else { return }
     let request = rankingRequest
-    if case .ready(let summary, let prior) = rankings, prior.context == request.context,
+    if !refreshFailed, case .ready(let summary, let prior) = rankings, prior.context == request.context,
       prior.attempt != request.attempt {
       await loadAlbums(summary, known: metadata, request: request, library: library)
       return
@@ -406,7 +415,14 @@ struct DiscoveryView: View {
       let summary = await ListeningHighlights.build(window: period, items: entries, tracks: known)
       await loadAlbums(summary, known: known, request: request, library: library)
     } catch {
-      if current(request, library: library) { rankings = .failed }
+      guard current(request, library: library) else { return }
+      if case .ready(_, let previous) = rankings,
+        previous.context.window == period, previous.context.device == device, previous.context.scope == scope,
+        previous.context.lease == request.context.lease, rankingSources.retains(previous.context.sources) {
+        refreshFailed = true
+      } else {
+        rankings = .failed
+      }
     }
   }
 
@@ -420,6 +436,7 @@ struct DiscoveryView: View {
     }
     guard current(request, library: library) else { return }
     metadata = known
+    refreshFailed = false
     rankings = .ready(summary, request)
   }
 
@@ -431,7 +448,9 @@ struct DiscoveryView: View {
     case .ready(let summary, _):
       let known = metadata
       if !summary.artists.isEmpty { artists(summary) }
-      if !summary.missingAlbums(in: known).isEmpty {
+      if refreshFailed {
+        RetryNotice(message: "Listening history couldn’t refresh.") { rankingAttempt += 1 }.pagePadding()
+      } else if !summary.missingAlbums(in: known).isEmpty {
         RetryNotice(message: "Some albums couldn’t load.") { rankingAttempt += 1 }.pagePadding()
       }
       let albums = summary.albums
@@ -538,7 +557,7 @@ private struct DiscoveryRefresh: ViewModifier {
   func body(content: Content) -> some View {
     if case .music = page {
       content.refreshable {
-        if isCurrent() { feed.reload() }
+        if isCurrent() { await feed.refreshAndWait() }
       }
     } else {
       content

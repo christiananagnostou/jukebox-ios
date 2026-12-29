@@ -132,7 +132,7 @@ enum DiscoveryAnchor: String, Hashable {
     self.topics = topics
     let belowPair = browser.homeLayout.visible.drop(while: { $0 != .forYou }).dropFirst()
     linkShelf = show == nil || topics.isEmpty ? nil
-      : belowPair.compactMap(\.discoveryAnchor).first { anchor in
+      : belowPair.prefix(while: { $0.discoveryAnchor != nil }).compactMap(\.discoveryAnchor).first { anchor in
         switch anchor {
         case .top: false
         case .gems: !recommendations.shelfGems.isEmpty
@@ -192,7 +192,7 @@ enum DiscoveryAnchor: String, Hashable {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       VStack(alignment: .leading, spacing: 0) {
         if let show {
-          HStack(spacing: AppSpacing.compact) {
+          DiscoveryHeading {
             Button {
               if isCurrent() { show(anchor) }
             } label: {
@@ -210,6 +210,18 @@ enum DiscoveryAnchor: String, Hashable {
       content()
     }
     .pagePadding().id(anchor)
+  }
+}
+
+private struct DiscoveryHeading<Content: View>: View {
+  @Environment(\.dynamicTypeSize) private var type
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    let layout = type.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+    layout { content() }
   }
 }
 

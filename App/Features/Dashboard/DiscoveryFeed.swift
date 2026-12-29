@@ -12,6 +12,7 @@ import SwiftUI
   private(set) var day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0
   private(set) var refresh = 0
   private(set) var loaded: Request?
+  private var finished = -1
 
   struct Request: Equatable {
     let owner: ObjectIdentifier
@@ -27,7 +28,15 @@ import SwiftUI
     refresh += 1
   }
 
+  func refreshAndWait() async {
+    reload()
+    let requested = refresh
+    let progress = Observations { self.finished >= requested || self.refresh != requested }
+    for await done in progress where done { break }
+  }
+
   func load(_ request: Request, store: PlayerStore, browser: MusicBrowser) async {
+    defer { finished = max(finished, request.refresh) }
     day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0
     if loaded == request { return }
     if let loaded, loaded.scope != request.scope || loaded.library != request.library

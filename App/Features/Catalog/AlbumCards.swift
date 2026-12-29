@@ -35,7 +35,7 @@ enum AlbumCommand: Equatable {
       guard store.macAlbumIsCurrent(album, origin: origin) else { return }
     } else {
       guard let entry = store.current, entry.libraryID == origin.library, entry.track.albumID == album.id else { return }
-      if !store.hasRemainingQueue {
+      if !store.hasRemainingQueue && !store.isPlayingRecord(origin: origin) {
         let contents = store.queueContents
         guard contents.playlistID == nil,
           album.isCurrentRecord(in: contents, at: store.queueIndex, library: origin.library) else { return }
@@ -189,13 +189,13 @@ struct AlbumCard: View {
         .accessibilityIdentifier((source == .recommendation ? "recommended-album-" : "album-artwork-") + album.id)
         AlbumPlaybackControl(
           store: store, album: album, origin: origin, action: .init(isCurrent: isCurrent), onArtwork: true)
-          .accessibilityIdentifier("album-transport-" + album.id)
+          .accessibilityIdentifier((source == .recommendation ? "recommended-transport-" : "album-transport-") + album.id)
       }
       .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: isCurrent))
       Button(action: showAlbum) {
         AlbumCardLabels(
           title: album.title, artist: subtitle ?? album.artist, context: .album(album.id))
-      }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("album-caption-" + album.id)
+      }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier((source == .recommendation ? "recommended-caption-" : "album-caption-") + album.id)
     }
   }
 }

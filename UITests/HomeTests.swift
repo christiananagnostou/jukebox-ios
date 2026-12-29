@@ -326,7 +326,7 @@ extension JukeboxUITests {
     let cover = home.buttons[chosen].firstMatch
     let title = String(cover.label.dropFirst("Explore album ".count))
     let id = String(chosen.dropFirst("recommended-album-".count))
-    let transport = home.buttons["album-transport-" + id].firstMatch
+    let transport = home.buttons["recommended-transport-" + id].firstMatch
     revealInBrowse(transport, app: app)
     XCTAssertEqual(transport.label, "Play " + title)
     XCTAssertGreaterThanOrEqual(transport.frame.width + 0.01, 44)

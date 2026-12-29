@@ -389,8 +389,13 @@ import XCTest
     let (store, driver, origin) = try await player()
     let third = CatalogFixtures.tracks(CatalogFixtures.album(2))
     let pair = CatalogFixtures.tracks(first) + CatalogFixtures.tracks(second)
-    store.playItems(pair + third, origin: origin)
+    store.toggleAlbumPair([first, second], origin: origin)
     try await wait { driver.prepared.count == 2 }
+    store.enqueueSelection(PlaybackSelection(items: third, origin: origin), next: false)
+    XCTAssertEqual(store.albumPairState([first, second], origin: origin), .playing)
+    store.toggleAlbumPair([first, second], origin: origin)
+    XCTAssertEqual(store.albumPairState([first, second], origin: origin), .paused)
+    store.toggleAlbumPair([first, second], origin: origin)
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
     XCTAssertTrue(boundary.fixed)
     XCTAssertEqual(boundary.tracksAfterQueuedAlbum, third.count)
@@ -399,6 +404,7 @@ import XCTest
       driver.advance()
     }
     XCTAssertEqual(store.current?.track.id, third.first?.id)
+    XCTAssertEqual(store.albumPairState([first, second], origin: origin), .ready)
     XCTAssertEqual(driver.starts, 1)
   }
 

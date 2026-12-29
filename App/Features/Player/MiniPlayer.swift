@@ -292,7 +292,7 @@ private struct PlayerSwipe: ViewModifier {
 
   func body(content: Content) -> some View {
     content.highPriorityGesture(
-      DragGesture(minimumDistance: 3, coordinateSpace: .global)
+      DragGesture(minimumDistance: AppMenu.slop + 1, coordinateSpace: .global)
         .updating($lastMovement) { value, time, _ in time = value.time }
         .onChanged { value in
           guard !reduced, drag != 0 || edgeOffset != 0 ||

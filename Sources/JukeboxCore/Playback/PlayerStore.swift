@@ -32,7 +32,10 @@ struct PlaybackClock: Sendable {
         if sleepStop?.applies(to: queue, previous: oldValue) == false { sleepStop = nil }
       }
       if changed {
-        playingPair = nil
+        if let localRecord, queue.current.map({ localRecord.occurrences.contains($0.id) }) != true,
+          !queue.entries.contains(where: { localRecord.occurrences.contains($0.id) }) {
+          self.localRecord = nil
+        }
         failedPair = nil
       }
       if changed || (queue.index != oldValue.index && queue.current?.track.albumID != oldValue.current?.track.albumID) {
@@ -162,7 +165,16 @@ struct PlaybackClock: Sendable {
   @ObservationIgnored private var libraryOwners: [String: UUID] = [:]
   @ObservationIgnored private let coverRequests = QueryCache<CoverKey, Data?>(capacity: 0)
   private var preparation = PlaybackPreparation.idle
-  private var playingPair: AlbumPair?
+  fileprivate struct LocalRecord {
+    let origin: PlaybackOrigin
+    let pair: AlbumPair?
+    let occurrences: Set<UUID>
+  }
+  private var localRecord: LocalRecord?
+  func isPlayingRecord(origin: PlaybackOrigin) -> Bool {
+    guard let localRecord, localRecord.origin == origin, let current else { return false }
+    return localRecord.occurrences.contains(current.id)
+  }
   private var failedPair: (pair: AlbumPair, album: String)?
   private var continuation: AlbumContinuation?
   var showPlayer = false {
@@ -1255,7 +1267,7 @@ struct PlaybackClock: Sendable {
     if let failedPair, failedPair.pair == pair { return .failed(album: failedPair.album) }
     if macSelected {
       guard desktop?.remote.selection?.pair == pair else { return .ready }
-    } else if playingPair != pair { return .ready }
+    } else if localRecord?.pair != pair || !isPlayingRecord(origin: pair.origin) { return .ready }
     return outputRequested ? .playing : .paused
   }
   func toggleAlbumPair(_ albums: [MusicItem], origin: PlaybackOrigin?) {
@@ -1546,9 +1558,9 @@ struct PlaybackClock: Sendable {
     replaceQueueTarget(
       entries: entries, at: index, diagnostic: diagnostic, canonicalOrder: canonicalOrder,
       shuffle: shuffle, playlistID: playlistID)
-    if let pair, current?.id == entries[index].id {
-      playingPair = pair
-      if repeatMode != .off { setRepeatMode(.off) }
+    if let origin, pair != nil || albumID != nil, current?.id == entries[index].id {
+      localRecord = LocalRecord(origin: origin, pair: pair, occurrences: Set(canonicalOrder))
+      if pair != nil, repeatMode != .off { setRepeatMode(.off) }
     }
   }
   func macAlbumIsCurrent(_ album: MusicItem, origin: PlaybackOrigin) -> Bool {
@@ -1567,8 +1579,9 @@ struct PlaybackClock: Sendable {
   }
   func toggleSelection(_ selection: PlaybackSelection, album: MusicItem? = nil) {
     guard accepts(selection) else { return }
-    if let album, macSelected {
-      if macAlbumIsCurrent(album, origin: selection.origin) { toggleOutput() }
+    if let album {
+      let current = macSelected ? macAlbumIsCurrent(album, origin: selection.origin) : selectionIsCurrent(selection)
+      if current { toggleOutput() }
       else { adoptItems(selection.items, origin: selection.origin, continuingIntent: false, albumID: album.id) }
     } else if selectionIsCurrent(selection) { toggleOutput() }
     else { playSelection(selection) }
@@ -2538,7 +2551,7 @@ struct PlaybackClock: Sendable {
     fileprivate let currentIndex: Int
     fileprivate let order: [UUID]
     fileprivate let shuffled: Bool
-    fileprivate let pair: AlbumPair?
+    fileprivate let record: LocalRecord?
     fileprivate let continuation: AlbumContinuation?
     fileprivate let mode: RepeatMode
     fileprivate let afterShuffle: Bool
@@ -2560,7 +2573,7 @@ struct PlaybackClock: Sendable {
     let entries = queueContents.entries
     let order = canonicalQueueOrder
     let shuffled = shuffleEnabled
-    let pair = playingPair
+    let record = localRecord
     let decision = continuation
     let removedOrigin: PlaybackOrigin?
     let changed: UUID?
@@ -2581,7 +2594,7 @@ struct PlaybackClock: Sendable {
     return UpcomingUndo(
       membership: changed, revision: revision, removedOrigin: removedOrigin,
       entries: entries, currentIndex: currentIndex, order: order, shuffled: shuffled,
-      pair: pair, continuation: decision, mode: repeatMode, afterShuffle: shuffleEnabled)
+      record: record, continuation: decision, mode: repeatMode, afterShuffle: shuffleEnabled)
   }
 
   func canUndoUpcoming(_ undo: UpcomingUndo) -> Bool {
@@ -2599,7 +2612,7 @@ struct PlaybackClock: Sendable {
     }, commitOrder: {
       canonicalQueueOrder = undo.order
       shuffleEnabled = undo.shuffled
-      playingPair = undo.pair
+      localRecord = undo.record
       continuation = undo.continuation
     }, valid: { canUndoUpcoming(undo) && !outputBusy })
   }
@@ -2784,7 +2797,7 @@ struct PlaybackClock: Sendable {
     }
     switch completion {
     case .stop:
-      if advance { playingPair = nil }
+      if advance { localRecord = nil }
     case .awaitRetry(let index):
       queue.index = index
       phase = .failed

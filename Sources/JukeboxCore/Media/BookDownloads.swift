@@ -177,10 +177,9 @@ import Observation
   ) async throws -> DownloadedBook {
     try Task.checkCancellation()
     let library = MediaLibrary(id: request.id.library, title: "", section: .books)
-    let query = MediaQuery(library: library, kind: request.item.kind, ids: [request.item.id], limit: 1)
-    guard let item = try await service.mediaPage(query, offset: 0).items.first,
-      DownloadedBook.ID(item) == request.id, item.kind == request.item.kind,
-      DownloadedBook.supports(item) else { throw ClientError.forbidden }
+    let item = try await service.verifiedItem(request.item.id, kind: request.item.kind, in: library)
+    guard DownloadedBook.ID(item) == request.id, DownloadedBook.supports(item)
+    else { throw ClientError.forbidden }
     if let advertised = item.fileSize { try MediaDownload.checkLimit(advertised) }
     try Task.checkCancellation()
     let url = try await service.originalBook(item)

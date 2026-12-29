@@ -45,8 +45,8 @@ import Foundation
       self.revision = revision
     }
   }
-  private let pages = AlbumRead<Response>()
-  private let portraits = AlbumRead<MusicItem>()
+  private let pages = QueryCache<String, Response>()
+  private let portraits = QueryCache<String, MusicItem>()
   private let tag: String?
   private let count: Int?
   private var saved: Response?
@@ -71,12 +71,12 @@ import Foundation
   }
 
   func expirePage(at time: ContinuousClock.Instant = .now) {
-    if let saved, saved.verified.duration(to: time) >= .seconds(300) { discardPage() }
+    if let saved, saved.verified.duration(to: time) >= QueryLifetime.retention { discardPage() }
   }
 
   func fresh(at time: ContinuousClock.Instant = .now) -> Bool {
     guard let saved, saved.started >= invalidated else { return false }
-    return saved.verified.duration(to: time) < .seconds(60)
+    return saved.verified.duration(to: time) < QueryLifetime.fresh
   }
 
   func invalidate() {
@@ -84,8 +84,8 @@ import Foundation
   }
 
   func clear() {
-    pages.cancel()
-    portraits.cancel()
+    pages.clear()
+    portraits.clear()
     discardPage()
   }
 
@@ -100,7 +100,7 @@ import Foundation
   ) async throws -> MusicAlbumPage {
     let started = ContinuousClock.now
     let version = favorite.revision
-    let response = try await pages.run { [library] in
+    let response = try await pages.read(id, policy: .concurrent) { [library] in
       let result = try await service.albumDetail(library: library, album: album)
       try Task.checkCancellation()
       return Response(page: result.withAlbumArtwork(), revision: version, started: started)
@@ -110,7 +110,7 @@ import Foundation
     if saved === response { return result }
     favorite.accept(result.album.favorite, readAt: response.revision)
     if page?.album.artistCredits?.first?.id != result.album.artistCredits?.first?.id {
-      portraits.cancel()
+      portraits.clear()
       portrait = nil
     }
     portraitVerified = false
@@ -119,7 +119,7 @@ import Foundation
   }
 
   func artist(_ credit: MusicCredit, service: any MusicCatalogServing) async throws -> MusicItem {
-    try await portraits.run { [library] in
+    try await portraits.read(credit.id, policy: .concurrent) { [library] in
       try await service.artistDetail(library: library, artist: credit.item)
     }
   }
@@ -128,32 +128,6 @@ import Foundation
     guard page?.album.artistCredits?.first?.id == artist.id else { return }
     portrait = artist
     portraitVerified = true
-  }
-}
-
-@MainActor private final class AlbumRead<Value: Sendable> {
-  private var pending: SharedMediaRead<Value, Error>?
-  private weak var latest: SharedMediaRead<Value, Error>?
-
-  func cancel() {
-    latest = nil
-    pending?.cancel()
-    pending = nil
-  }
-
-  func run(_ operation: @escaping @Sendable () async throws -> Value) async throws -> Value {
-    let request: SharedMediaRead<Value, Error>
-    if let pending, pending.join() {
-      request = pending
-    } else {
-      request = SharedMediaRead(Task { try await operation() })
-      pending = request
-      latest = request
-    }
-    let result = await request.result()
-    if pending === request { pending = nil }
-    guard latest === request, !Task.isCancelled else { throw CancellationError() }
-    return try result.get()
   }
 }
 

@@ -14,8 +14,8 @@ extension LibraryMedia {
     }
     let firstPage = needsPDFCover || needsComicCover
     let source = firstPage ? (needsComicCover ? "comic" : "pdf") : "cover"
-    return ArtworkCache.Key(library: libraryID, image: "\(source):\(id)",
-      tag: firstPage ? revision : imageTag, section: section)
+    let tag = firstPage ? revision : imageTag ?? (kind == .photo ? revision : nil)
+    return ArtworkCache.Key(library: libraryID, image: "\(source):\(id)", tag: tag, section: section)
   }
 }
 

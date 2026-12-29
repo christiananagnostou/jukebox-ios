@@ -1,5 +1,10 @@
 import Foundation
 
+struct LibraryBookmarkSelection: Hashable, Sendable {
+  let item: LibraryMedia
+  let page: Int
+}
+
 struct LibraryBookBookmarks: Identifiable, Sendable {
   struct ID: Hashable, Sendable {
     let library: String
@@ -12,7 +17,7 @@ struct LibraryBookBookmarks: Identifiable, Sendable {
   var id: ID { ID(library: library.id, item: item.id) }
 
   @concurrent static func load(
-    libraries: [MediaLibrary], from service: any MediaCatalogServing, access: CatalogSnapshotAccess
+    libraries: [MediaLibrary], from service: any MediaPageReading, access: CatalogSnapshotAccess
   ) async throws -> [Self] {
     let keys = try await access.storage.bookGuideKeys(access)
     guard !keys.isEmpty else { return [] }

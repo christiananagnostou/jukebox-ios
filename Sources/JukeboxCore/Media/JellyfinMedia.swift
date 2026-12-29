@@ -257,13 +257,16 @@ extension MediaSection {
 
 extension JellyfinClient: MediaCatalogServing {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary] {
-    let data = try await userViews()
+    try await mediaLibraries(for: section, refresh: false)
+  }
+
+  func mediaLibraries(for section: MediaSection, refresh: Bool) async throws -> [MediaLibrary] {
+    let data = try await userViews(for: section, refresh: refresh)
     let views = try JSONDecoder().decode(MediaResults<LibraryView>.self, from: data).items
-    let result = views.compactMap(\.library).filter { $0.section == section }
-    guard views.count <= 128, Set(result.map(\.id)).count == result.count else {
-      throw ClientError.invalidResponse
+    return try viewLibraries(views) { view in
+      guard let library = view.library, library.section == section else { return nil }
+      return library
     }
-    return result
   }
 
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex {

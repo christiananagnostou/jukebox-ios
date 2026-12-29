@@ -45,7 +45,7 @@ struct MusicDiscovery: Sendable {
   static func load(
     from service: any DiscoveryServing, library: String, history: ListeningHistory?,
     recentAlbums: Set<String>, home: [MusicItem] = [], shared: RankingExchange? = nil,
-    now: Date = .now, calendar: Calendar = .current,
+    now: Date = .now, calendar: Calendar = .current, queries: MusicQueries? = nil,
     isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> Self {
     func check() async throws {
@@ -65,8 +65,8 @@ struct MusicDiscovery: Sendable {
       .subtracting(known)
     if !missing.isEmpty {
       try await check()
-      let tracks = try await service.catalog(CatalogQuery(
-        library: library, category: .songs, ids: missing.sorted()))
+      let request = CatalogQuery(library: library, category: .songs, ids: missing.sorted())
+      let tracks = try await service.catalog(request, sharing: queries)
       pool += tracks.filter { missing.contains(playlistTrackKey($0.id)) }.map { DiscoverySong(item: $0) }
       try await check()
     }

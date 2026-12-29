@@ -98,7 +98,7 @@ typealias PlaylistSongsUpdate = @MainActor @Sendable (String, [MusicItem]) -> Vo
 struct PlaylistDetailCache: Sendable {
   static let listLimit = 8
   static let occurrenceLimit = 16_384
-  static let freshness: Duration = .seconds(60)
+  static let freshness = QueryLifetime.fresh
   private struct Entry {
     let contents: PlaylistContents
     var verified: ContinuousClock.Instant?

@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 
 @testable import JukeboxCore
@@ -141,15 +142,19 @@ import XCTest
   }
 
   func testCancelledCleanupCannotRestoreRemovedBookLibrary() async throws {
-    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    let (storage, _, _) = try diskStoreContext()
     let owner = await access(storage)
     let book = LibraryMedia(id: "page", title: "Book", kind: .book, libraryID: "shelf")
+    let staged = await storage.directory.appendingPathComponent("page.pdf")
+    try Data([1]).write(to: staged)
+    let saved = try await storage.installBook(book, staged: staged, cover: nil, access: owner)
+    let installed = try await storage.downloadedBookFile(book, access: owner)
+    let file = try XCTUnwrap(installed)
     let page: [String: Any] = [
       "Items": [["Id": book.id, "Name": book.title, "Type": "Book"]], "TotalRecordCount": 1,
     ]
     let catalog = try client(ScriptedHTTP([(200, views), (200, page), (200, ["Items": []])]))
-    let downloads = BookDownloads(
-      saved: [.init(item: book, bytes: 1, saved: .distantPast)], access: owner, service: catalog)
+    let downloads = BookDownloads(saved: [saved], access: owner, service: catalog)
     let space = MediaSpace(section: .books, service: catalog, access: owner, bookDownloads: downloads)
     await space.open()
     await space.library.prepare(try XCTUnwrap(space.libraryOptions))
@@ -166,9 +171,11 @@ import XCTest
     XCTAssertNil(space.selected)
     XCTAssertTrue(space.library.items.isEmpty)
     XCTAssertEqual(revoked, ["shelf"])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     gate.release()
     await refresh.value
     XCTAssertEqual(space.phase, .empty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
   }
 
   func testFilmstripFollowsMixedPagesInOrderWithoutDuplicates() {
@@ -597,7 +604,8 @@ import XCTest
       ]
     ]
     let response = ["Items": [["Id": "photo", "Type": "Photo", "Name": "Light"]]]
-    let http = ScriptedHTTP([(200, both), (200, response), (200, response)])
+    let updated = ["Items": [["Id": "new", "Type": "Photo", "Name": "New light"]]]
+    let http = ScriptedHTTP([(200, both), (200, response), (200, response), (200, updated)])
     let space = MediaSpace(section: .photos, service: try client(http))
     await space.open()
     let old = try XCTUnwrap(space.libraryOptions)
@@ -606,7 +614,8 @@ import XCTest
     space.searchText = "Light"
     space.searchAnchor = "photo"
     space.layout = .list
-    let delayed = await hold("Items", on: http) { await space.search.prepare(old) }
+    let search = MediaQuery(library: old.library, text: space.searchText)
+    let delayed = await hold("Items", on: http) { await space.search.prepare(search) }
     space.select(try XCTUnwrap(space.libraries.last))
     await http.release()
     await delayed.value
@@ -617,6 +626,9 @@ import XCTest
     XCTAssertNil(space.searchAnchor)
     XCTAssertTrue(space.library.photos.images.isEmpty)
     XCTAssertTrue(space.search.items.isEmpty)
+    space.select(old.library)
+    await space.library.prepare(old)
+    XCTAssertEqual(space.library.items.map(\.id), ["new"])
   }
 
   func testFilterResetRestoresEachLibraryOrderAndPreservesSearchAndLayout() async throws {
@@ -755,6 +767,179 @@ import XCTest
     await http.release()
     await stale.value
     XCTAssertEqual(feed.items.map(\.id), ["c"])
+  }
+
+  #if DEBUG
+    func testLeavingOneBrowserDoesNotCancelAnotherBrowsersMatchingPage() async throws {
+      let http = ScriptedHTTP([(200, page(["shared"]))])
+      let service = try client(http)
+      let pages = MediaPageReader.Cache()
+      let library = MediaBrowser(section: .movies, service: service, pages: pages)
+      let search = MediaBrowser(section: .movies, service: service, pages: pages)
+      let root = MediaLibrary(id: "films", title: "Films", section: .movies)
+      library.connect(root)
+      search.connect(root)
+      let request = MediaQuery(library: root)
+      let first = await hold("Items", on: http) { await library.prepare(request) }
+      let second = Task { await search.prepare(request) }
+      do {
+        try await wait { pages.pendingReaderCount == 2 }
+      } catch {
+        await http.release()
+        throw error
+      }
+      first.cancel()
+      await http.release()
+      await first.value
+      await second.value
+      XCTAssertTrue(library.items.isEmpty)
+      XCTAssertEqual(search.items.map(\.id), ["shared"])
+      await library.prepare(request)
+      XCTAssertEqual(library.items, search.items)
+      let calls = await http.requests.count
+      XCTAssertEqual(calls, 1)
+    }
+  #endif
+
+  func testStaleFirstPageRemainsVisibleWithoutAnOldCursorWhileVerifying() async throws {
+    let clock = Mutex(ContinuousClock.now)
+    let pages = MediaPageReader.Cache(now: { clock.withLock { $0 } })
+    let http = ScriptedHTTP([(200, page(["a"], total: 2)), (200, page(["b"]))])
+    let service = try client(http)
+    let library = MediaLibrary(id: "films", title: "Films", section: .movies)
+    let request = MediaQuery(library: library)
+    let first = MediaBrowser(section: .movies, service: service, pages: pages)
+    first.connect(library)
+    await first.prepare(request)
+    XCTAssertEqual(first.nextOffset, 1)
+    clock.withLock { $0 += QueryLifetime.fresh }
+    let other = MediaBrowser(section: .movies, service: service, pages: pages)
+    other.connect(library)
+    let refreshing = await hold("Items", on: http) { await other.prepare(request) }
+    XCTAssertTrue(other.hasPage)
+    XCTAssertNil(other.nextOffset)
+    XCTAssertEqual(other.items.map(\.id), ["a"])
+    await http.release()
+    await refreshing.value
+    XCTAssertEqual(other.items.map(\.id), ["b"])
+    XCTAssertEqual(first.items.map(\.id), ["a"])
+    let calls = await http.requests.count
+    XCTAssertEqual(calls, 2)
+  }
+
+  func testGroupRefreshDeliversNewPageToExistingLibraryReader() async throws {
+    let http = ScriptedHTTP([(200, views), (200, page(["old"])), (200, page(["new"]))])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let request = try XCTUnwrap(space.libraryOptions)
+    let first = await hold("Items", on: http) { await space.library.prepare(request) }
+    let group = space.groupBrowser(for: request.library)
+    await group.reload(request)
+    await http.release()
+    await first.value
+    XCTAssertEqual(space.library.items.map(\.id), ["new"])
+    XCTAssertEqual(group.items, space.library.items)
+    XCTAssertEqual(space.library.phase, .ready)
+    let calls = await http.requests.count
+    XCTAssertEqual(calls, 3)
+  }
+
+  func testMatchingLibrarySearchAndGroupPagesShareOnlyTheFirstPage() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, page(["a"], total: 2)), (200, page(["b"], start: 1)),
+      (200, page(["c"], start: 1)), (200, page(["match"])), (200, page(["latest"])),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let request = try XCTUnwrap(space.libraryOptions)
+    await space.library.prepare(request)
+    await space.search.prepare(request)
+    await space.search.more()
+    XCTAssertEqual(space.search.items.map(\.id), ["a", "b"])
+    XCTAssertEqual(space.library.items.map(\.id), ["a"])
+    XCTAssertEqual(space.library.nextOffset, 1)
+    await space.library.more()
+    XCTAssertEqual(space.library.items.map(\.id), ["a", "c"])
+
+    let filter = MediaQuery(library: request.library, text: "other")
+    await space.search.prepare(filter)
+    XCTAssertEqual(space.search.items.map(\.id), ["match"])
+    await space.search.prepare(request)
+    XCTAssertEqual(space.search.items.map(\.id), ["a"])
+    XCTAssertEqual(space.search.nextOffset, 1)
+
+    let shelf = try XCTUnwrap(space.homeQuery(.newest))
+    await space.shelves[.newest]?.prepare(shelf)
+    let group = space.groupBrowser(for: request.library)
+    await group.prepare(shelf)
+    XCTAssertEqual(group.items.map(\.id), ["latest"])
+    let calls = await http.requests.dropFirst().map(query)
+    XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "1", "1", "0", "0"])
+    XCTAssertEqual(calls.compactMap { $0["SearchTerm"] }, ["other"])
+  }
+
+  func testPageRefreshReplacesTheSharedResultAndDenialErasesIt() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, page(["before"])), (200, page(["after"])), (403, [:]),
+      (200, views), (200, page(["restored"])),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let request = try XCTUnwrap(space.libraryOptions)
+    let group = space.groupBrowser(for: request.library)
+    await space.library.prepare(request)
+    await group.reload(request)
+    XCTAssertEqual(group.items.map(\.id), ["after"])
+    await space.search.prepare(request)
+    XCTAssertEqual(space.search.items.map(\.id), ["after"])
+    await group.reload(MediaQuery(library: request.library, text: "denied"))
+    XCTAssertNil(space.selected)
+    XCTAssertTrue(group.items.isEmpty)
+    XCTAssertTrue(space.library.items.isEmpty)
+    XCTAssertTrue(space.search.items.isEmpty)
+    await space.open(refresh: true)
+    await space.library.prepare(request)
+    XCTAssertEqual(space.library.items.map(\.id), ["restored"])
+    let requests = await http.requests.count
+    XCTAssertEqual(requests, 6)
+  }
+
+  func testConfirmedMarkInvalidatesUnfilteredPagesInOtherBrowsers() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, page(["a"])), (200, page(["a"])), (200, ["IsFavorite": true]),
+      (200, page(["a", "b"])),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let request = try XCTUnwrap(space.libraryOptions)
+    await space.library.prepare(request)
+    let item = try XCTUnwrap(space.library.items.first)
+    await space.toggle(.favorite, on: item)
+    XCTAssertTrue(space.has(.favorite, on: item))
+    await space.search.prepare(request)
+    XCTAssertEqual(space.search.items.map(\.id), ["a", "b"])
+  }
+
+  func testFreshBrowsersDoNotReuseVolatileMediaPages() async throws {
+    let library = MediaLibrary(id: "films", title: "Films", section: .movies)
+    let requests = [
+      MediaQuery(library: library, sort: .random), MediaQuery(library: library, sort: .recent),
+      MediaQuery(library: library, favorites: true), MediaQuery(library: library, playback: .resume),
+      MediaQuery(library: library, projection: .progress), MediaQuery(library: library, text: "private"),
+    ]
+    let replies = [views] + requests.flatMap { _ in [page(["first"]), page(["second"])] }
+    let http = ScriptedHTTP(replies: try replies.map {
+      HTTPReply(data: try JSONSerialization.data(withJSONObject: $0), status: 200)
+    })
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    for request in requests {
+      for id in ["first", "second"] {
+        let group = space.groupBrowser(for: library)
+        await group.prepare(request)
+        XCTAssertEqual(group.items.map(\.id), [id], "\(request)")
+      }
+    }
   }
 
   func testCancelledFirstPageCanBeRequestedAgainBeforeItsResponseArrives() async throws {
@@ -964,6 +1149,32 @@ import XCTest
     }
   }
 
+  func testCombinedPhotosShareRootPagesButKeepSeparateMergeBuffers() async throws {
+    let roots = ["Items": ["camera", "scans"].map {
+      ["Id": $0, "Name": $0, "Type": "UserView", "CollectionType": "photos"]
+    }]
+    func photo(_ id: String) -> [String: Any] {
+      ["Items": [["Id": id, "Name": id, "Type": "Photo"]], "TotalRecordCount": 1]
+    }
+    let http = ScriptedHTTP([(200, roots), (200, photo("b")), (200, photo("a"))])
+    let space = MediaSpace(section: .photos, service: try client(http))
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    let request = space.acrossPhotos(MediaQuery(library: root, limit: 1))
+    let group = space.groupBrowser(for: root)
+    await space.library.prepare(request)
+    await group.prepare(request)
+    await group.more()
+    XCTAssertEqual(group.photos.images.map(\.id), ["a", "b"])
+    XCTAssertEqual(space.library.photos.images.map(\.id), ["a"])
+    XCTAssertEqual(space.library.nextOffset, 1)
+    await space.library.more()
+    XCTAssertEqual(space.library.photos.images, group.photos.images)
+    XCTAssertNil(space.library.nextOffset)
+    let calls = await http.requests.dropFirst().map(query)
+    XCTAssertEqual(calls.compactMap { $0["ParentId"] }.sorted(), ["camera", "scans"])
+  }
+
   func testCombinedPhotosMergeUnevenPagesAndKeepTheNextRootBuffered() async throws {
     let camera = MediaLibrary(id: "camera", title: "Camera", section: .photos)
     let scans = MediaLibrary(id: "scans", title: "Scans", section: .photos)
@@ -1070,6 +1281,7 @@ import XCTest
     let http = ScriptedHTTP([
       (200, both), (200, photos("before")), (200, photos("removed")),
       (200, photos("a")), (200, photos("b")), (200, views), (200, photos("after")),
+      (200, photos("only-current")),
     ])
     let space = MediaSpace(section: .photos, service: try client(http))
     await space.open()
@@ -1086,10 +1298,15 @@ import XCTest
     XCTAssertEqual(removed.photos.images, removed.items)
     XCTAssertEqual(Set(combined.items.map(\.id)), ["a", "b"])
     XCTAssertEqual(combined.photos.images, combined.items)
+    let prior = try XCTUnwrap(space.request(for: .library))
+    await space.library.prepare(prior)
+    XCTAssertEqual(space.library.photos.images, combined.photos.images)
+    space.editFilters(in: root, on: .search) { $0.favorites = true }
+    XCTAssertEqual(space.request(for: .search)?.sources.count, 2)
     let old = folder.refreshToken
     await space.open(refresh: true)
     XCTAssertEqual(space.libraries, [root])
-    for browser in [removed, combined] {
+    for browser in [removed, combined, space.library] {
       XCTAssertNil(browser.query)
       XCTAssertTrue(browser.items.isEmpty)
       XCTAssertTrue(browser.photos.images.isEmpty)
@@ -1098,6 +1315,12 @@ import XCTest
     XCTAssertEqual(folder.items.map(\.id), ["before"])
     await folder.prepare(request)
     XCTAssertEqual(folder.items.map(\.id), ["after"])
+    XCTAssertTrue(space.acrossPhotos(prior).sources.isEmpty)
+    let search = try XCTUnwrap(space.request(for: .search))
+    XCTAssertTrue(search.sources.isEmpty)
+    await space.search.prepare(search)
+    let reads = await http.requests.suffix(2).map(query)
+    XCTAssertEqual(reads.compactMap { $0["ParentId"] }, ["pics", "pics"])
   }
 
   func testPhotoLibrariesCombineEveryTabButKeepFoldersAndEditsScoped() async throws {
@@ -1641,6 +1864,28 @@ extension MediaCatalogTests {
     XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "1", "0"])
     XCTAssertEqual(calls.compactMap { $0["Limit"] }, ["3", "3", "1"])
     XCTAssertTrue(calls.allSatisfy { $0["ParentId"] == library.id && $0["IsFavorite"] == "true" })
+  }
+
+  func testReplacingSparseBookPagingStopsTheOldBatchBeforeAnotherRead() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, bookPage(["a"])), (200, bookPage([])),
+      (200, bookPage(["replacement"])), (200, bookPage(["obsolete"])),
+    ])
+    let space = MediaSpace(section: .books, service: try client(http))
+    await space.open()
+    let library = try XCTUnwrap(space.selected)
+    let selected = MediaQuery(
+      library: library, bookTab: .finished, selection: ["a", "b", "c", "d", "obsolete"], limit: 2)
+    await space.library.prepare(selected)
+    XCTAssertEqual(space.library.nextOffset, 2)
+    let pending = await hold("Items", on: http) { await space.library.more() }
+    await space.library.prepare(MediaQuery(library: library))
+    await http.release()
+    await pending.value
+    XCTAssertEqual(space.library.items.map(\.id), ["replacement"])
+    let calls = await http.requests.dropFirst().map(query)
+    XCTAssertEqual(calls.count, 3)
+    XCTAssertEqual(calls.compactMap { $0["Ids"] }, ["a,b", "c,d"])
   }
 
   func testSelectedBooksDrainSortKeysAndDisplayPagesWithoutRepeatingTheSort() async throws {

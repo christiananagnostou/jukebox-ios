@@ -40,6 +40,8 @@ Use atomic design to decide where a change belongs. Trace a similar screen in an
 
 ## Own state and resource lifetimes
 
+For any data read, follow the [data-loading guide](docs/data-loading.md). Reuse MusicBrowser or MediaSpace, build a typed request and keep policy in MusicQueries or MediaPageReader. Use QueryCache for shared work. Keep credentials, permissions, writes and streams on their dedicated paths. Check cancellation, invalidation, account changes and request counts in the same batch.
+
 Keep one owner for a query, selection or navigation path. Check the existing browser, artwork and storage code before adding state or another fetch. Keep loading and cache policy out of individual tiles.
 
 - Scope reusable results to the active account, library, resource identity and relevant request parameters. Invalidate changed content, reject stale completions after a switch, and clear private state on loss of access. Share identical in-flight work while consumers remain.

@@ -1126,7 +1126,7 @@ import Observation
     }
   }
   func libraryGenres(offset: Int, scope owner: UUID, retry: Bool = false) async throws -> MusicGenrePage {
-    try await genrePage(offset: offset, scope: owner) { service, library in
+    try await scopedPage(offset: offset, scope: owner) { service, library in
       let key = MusicQueries.Genres(library: library, offset: offset)
       let policy = QueryPolicy.display(retain: offset == 0, refresh: retry)
       return try await queries.genres.read(key, policy: policy) {
@@ -1140,12 +1140,18 @@ import Observation
     return queries.pages.cached(CatalogQuery(library: library, genreID: genre.id))
   }
   func genreAlbums(_ genre: HomeGenre, offset: Int, scope owner: UUID) async throws -> CatalogPage {
-    try await genrePage(offset: offset, scope: owner) { service, library in
+    try await scopedPage(offset: offset, scope: owner) { service, library in
       let query = CatalogQuery(library: library, offset: offset, genreID: genre.id)
       return try await queries.page(query, from: service, policy: query.displayPolicy(force: false))
     }
   }
-  private func genrePage<Page: Sendable>(
+  func albumCoverPage(offset: Int, scope owner: UUID) async throws -> CatalogPage {
+    try await scopedPage(offset: offset, scope: owner) { service, library in
+      let query = CatalogQuery(library: library, offset: offset, albumCoverTagsOnly: true)
+      return try await queries.page(query, from: service, policy: query.displayPolicy(force: false))
+    }
+  }
+  private func scopedPage<Page: Sendable>(
     offset: Int, scope owner: UUID,
     load: @MainActor (any MusicCatalogServing, String) async throws -> Page
   ) async throws -> Page {

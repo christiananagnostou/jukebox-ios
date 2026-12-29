@@ -565,7 +565,8 @@ extension JukeboxUITests {
     let customize = app.buttons["home-customize"]
     for destination in ["Home", "Search", "Library"] {
       let tab = tabs[destination]
-      XCTAssertEqual(tab.label, destination)
+      XCTAssertEqual(tab.identifier, destination)
+      XCTAssertEqual(tab.label, destination == "Home" ? "Music overview" : destination)
       XCTAssertTrue(tab.isHittable)
       tab.tap()
       XCTAssertTrue(tab.isSelected)
@@ -785,8 +786,8 @@ extension JukeboxUITests {
     XCTAssertTrue(app.frame.contains(current.frame))
     XCTAssertGreaterThanOrEqual(current.frame.height, 44)
     capture("tablet-queue-dark-large", app: app)
-    app.buttons["queue-history"].tap()
-    XCTAssertTrue(app.buttons["queue-history"].wait(for: \.isSelected, toEqual: false, timeout: 3))
+    chooseQueueAction("Show up next", in: app)
+    XCTAssertTrue(app.buttons["queue-actions"].wait(for: \.label, toEqual: "Up next", timeout: 3))
     XCTAssertTrue(app.buttons["close-player"].waitForExistence(timeout: 3))
     XCTAssertEqual(toggle.label, "Play")
   }

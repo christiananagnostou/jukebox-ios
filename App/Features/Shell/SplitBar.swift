@@ -12,48 +12,16 @@ enum BarChoice: Hashable {
 }
 typealias BarMenu = PressMenu<BarAnchor, BarChoice>
 
-private struct HomeGlyph: Shape {
-  func path(in rect: CGRect) -> Path {
-    let left = CGPoint(x: 0, y: 6)
-    let peak = CGPoint(x: 10, y: -0.5)
-    let right = CGPoint(x: 20, y: 6)
-    var path = Path()
-    path.move(to: CGPoint(x: 7, y: 20))
-    path.addArc(tangent1End: CGPoint(x: 0, y: 20), tangent2End: left, radius: 2.5)
-    path.addArc(tangent1End: left, tangent2End: peak, radius: 2.5)
-    path.addArc(tangent1End: peak, tangent2End: right, radius: 2.5)
-    path.addArc(tangent1End: right, tangent2End: CGPoint(x: 20, y: 20), radius: 2.5)
-    path.addArc(tangent1End: CGPoint(x: 20, y: 20), tangent2End: CGPoint(x: 13, y: 20), radius: 2.5)
-    path.addLine(to: CGPoint(x: 13, y: 20))
-    path.addRelativeArc(center: CGPoint(x: 10, y: 15), radius: 3, startAngle: .zero, delta: .degrees(-180))
-    path.closeSubpath()
-    return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
-      .scaledBy(x: rect.width / 20, y: rect.height / 20))
-  }
-}
-
 private struct NavigationIcon: View {
   let symbol: String
   var selected = false
   @Environment(\.legibilityWeight) private var weight
 
   var body: some View {
-    if symbol == AppSymbol.home {
-      let stroke = weight == .bold ? AppSymbol.navigationStrokeBold : AppSymbol.navigationStroke
-      let size = AppSymbol.navigationSize
-      if selected {
-        HomeGlyph().fill(AppColor.tint)
-          .frame(width: size, height: size)
-      } else {
-        HomeGlyph().stroke(AppColor.foreground, style: StrokeStyle(lineWidth: stroke, lineJoin: .round))
-          .frame(width: size - stroke, height: size - stroke)
-      }
-    } else {
-      Image(systemName: symbol)
-        .symbolVariant(selected ? .fill : .none)
-        .font(weight == .bold ? AppSymbol.navigationBold : AppSymbol.navigation)
-        .foregroundStyle(AppColor.foreground)
-    }
+    Image(systemName: symbol)
+      .symbolVariant(selected ? .fill : .none)
+      .font(weight == .bold ? AppSymbol.navigationBold : AppSymbol.navigation)
+      .foregroundStyle(AppColor.foreground)
   }
 }
 
@@ -174,17 +142,30 @@ struct PlayerLift {
     collapse = min(1, max(0, position / Self.travel))
   }
 
+  var translation: CGFloat { min(Self.travel, max(0, position)) }
+
+  static func limit(compact: Bool) -> CGFloat {
+    compact ? AppBar.bottomInset + AppBar.inset : AppBar.height * 0.4
+  }
+
   var resistance: CGFloat {
-    let excess = position - min(Self.travel, max(0, position))
+    let excess = position - translation
     guard excess != 0 else { return 0 }
-    let limit = excess < 0 ? AppBar.spacing : AppBar.bottomInset
-    let pull = excess * 0.55
-    return limit * pull / (limit + abs(pull))
+    let limit = Self.limit(compact: excess > 0)
+    return excess / (1 + abs(excess) / limit)
   }
 
   var span: CGFloat { 1 - collapse }
   var bottom: CGFloat { Self.travel * span }
   var detailOpacity: CGFloat { min(1, max(0, (span - 0.5) * 4)) }
+}
+
+private struct PlayerEdgeOffset: ViewModifier {
+  @Binding var offset: CGFloat
+
+  func body(content: Content) -> some View {
+    content.offset(y: offset)
+  }
 }
 
 struct PlayerLiftReader<Content: View>: View {
@@ -200,7 +181,7 @@ struct PlayerLiftReader<Content: View>: View {
 extension MediaTab {
   var symbol: String {
     switch self {
-    case .home: AppSymbol.home
+    case .home: AppSymbol.overview
     case .search: AppSymbol.search
     case .library: AppSymbol.library
     }
@@ -216,6 +197,7 @@ extension MediaTab {
 }
 
 private struct BrowseTabs: View {
+  let mode: MediaMode
   let selection: MediaTab
   let select: (MediaTab) -> Void
   @Namespace private var indicator
@@ -236,7 +218,8 @@ private struct BrowseTabs: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(tab.title)
+        .accessibilityLabel(tab == .home ? "\(mode.title) overview" : tab.title)
+        .accessibilityIdentifier(tab.title)
         .accessibilityAddTraits(selection == tab ? .isSelected : [])
       }
     }
@@ -264,6 +247,7 @@ struct SplitBarLayout {
 
 struct SplitBar: View {
   let layout: SplitBarLayout
+  let mode: MediaMode
   let tab: MediaTab
   let player: MiniPlayer?
   let selectTab: (MediaTab) -> Void
@@ -271,6 +255,7 @@ struct SplitBar: View {
   @Namespace private var coverSpace
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var drag: CGFloat = 0
+  @State private var edgeOffset: CGFloat = 0
   @ScaledMetric(relativeTo: .body) private var textHeight = AppBar.textHeight
 
   var body: some View {
@@ -280,8 +265,8 @@ struct SplitBar: View {
     let cell = min(AppBar.dockWidth, max(2 * AppSize.target, available - corner - gap - AppBar.minTabs))
     let docked = !playerHidden && player?.compact == true
     let following = playerHidden ? nil : player?.following(
-      $drag, width: available, cell: cell, coverSpace: reduced ? nil : coverSpace)
-    let tabs = BrowseTabs(selection: tab, select: selectTab)
+      $drag, edgeOffset: $edgeOffset, width: available, cell: cell, coverSpace: reduced ? nil : coverSpace)
+    let tabs = BrowseTabs(mode: mode, selection: tab, select: selectTab)
     PlayerLiftReader(compact: docked, drag: $drag) { lift in
       let playerWidth = cell + (available - cell) * lift.span
       let tabInset = (cell + gap) * lift.collapse
@@ -292,7 +277,8 @@ struct SplitBar: View {
             .frame(width: playerWidth)
             .frame(height: docked ? AppBar.height : 2 * AppBar.inset + max(AppSize.target, textHeight), alignment: .bottom)
             .padding(.bottom, docked ? 0 : PlayerLift.travel)
-            .offset(y: (docked ? 0 : PlayerLift.travel) - lift.bottom + lift.resistance)
+            .offset(y: (docked ? 0 : PlayerLift.travel) - lift.bottom)
+            .modifier(PlayerEdgeOffset(offset: $edgeOffset))
             .transition(.opacity)
         } else if let player, !reduced {
           MiniCover(store: player.store).equatable().clipShape(.circle)
@@ -315,11 +301,24 @@ struct SplitBar: View {
 }
 
 #if DEBUG
+  #Preview("Collection overview and Library · navigation") {
+    VStack(spacing: AppSpacing.group) {
+      BrowseTabs(mode: .music, selection: .home, select: { _ in })
+      BrowseTabs(mode: .collection(.books), selection: .library, select: { _ in })
+        .environment(\.legibilityWeight, .bold)
+    }
+    .frame(width: 284, height: AppBar.height * 2 + AppSpacing.group)
+    .padding()
+    .background(AppColor.canvas)
+  }
+
   extension SplitBar {
     init(preview store: PlayerStore, layout: SplitBarLayout, collapse: CGFloat) {
-      self.init(layout: layout, tab: .home,
+      self.init(layout: layout, mode: .music, tab: .home,
         player: MiniPlayer(store: store, compact: .constant(false), hide: {}), selectTab: { _ in })
-      _drag = State(initialValue: PlayerLift.travel * collapse)
+      let lift = PlayerLift(compact: false, drag: PlayerLift.travel * collapse)
+      _drag = State(initialValue: lift.translation)
+      _edgeOffset = State(initialValue: lift.resistance)
     }
   }
 #endif

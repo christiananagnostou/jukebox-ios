@@ -704,74 +704,216 @@ extension StoreTests {
 }
 
 extension StoreTests {
-  func testRefreshRecentCoversUsesOneScopedQueryAndOnlyDownloadsChangedArt() async throws {
-    let roots = try JSONSerialization.data(withJSONObject: musicViews("Music"))
-    let image = Data([4, 2])
-    let http = ScriptedHTTP { request in
-      if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: roots, status: 200) }
-      if request.url?.lastPathComponent == "Primary" { return HTTPReply(data: image, status: 200) }
-      let ids = query(request)["Ids"]?.split(separator: ",").map(String.init) ?? []
-      let items = ids.map { id -> [String: Any] in
-        var item: [String: Any] = ["Id": id, "Type": "MusicAlbum"]
-        if id == "album-44" { item["ImageTags"] = ["Primary": "fresh"] }
-        return item
-      }
-      let data = try! JSONSerialization.data(withJSONObject: ["Items": items])
-      return HTTPReply(data: data, status: 200)
-    }
+  private func albumCoverPlayer(_ http: ScriptedHTTP, directory: URL? = nil) async throws -> PlayerStore {
     let api = try JellyfinClient(
       connection: Connection(server: ServerAddress("https://fixture.invalid"), userID: "test", username: "Demo"),
       token: "fixture-token", deviceID: "fixture", transport: http)
-    let directory = temporaryFixtureURL()
-    func player() async throws -> PlayerStore {
-      let store = PlayerStore(
-        storage: try LibraryStorage(directory: directory), vault: MemoryVault(),
-        driver: DriverSpy(), deviceID: "fixture")
-      await store.enterFixture(service: api)
-      await store.browser?.start()
-      return store
-    }
-    let store = try await player()
-    let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
-    let browser = try XCTUnwrap(store.browser)
-    let albums = (0..<45).map { index in
-      MusicItem(id: "album-\(index)", title: "Album", artist: "", album: "", duration: 0, number: 0,
-        kind: "MusicAlbum", imageID: nil, imageTag: nil)
-    }
-    for album in albums { _ = await store.displayCover(album, origin: origin) }
-    _ = await store.displayCover(albums[44], origin: origin)
-    let initial = await http.requests
-    XCTAssertFalse(initial.contains { query($0)["Ids"] != nil || $0.url?.lastPathComponent == "Primary" })
-    let result = try await store.refreshRecentCovers(scope: browser.scope)
-    XCTAssertEqual(result.checked, CatalogQuery.batchSize)
-    XCTAssertEqual(result.updated, 1)
-    XCTAssertEqual(result.failed, 0)
-    XCTAssertEqual(store.cover(albums[44]), image)
-    let cold = await http.requests
-    let lookups = cold.filter { query($0)["Ids"] != nil }
-    XCTAssertEqual(lookups.count, 1)
-    let lookup = query(try XCTUnwrap(lookups.first))
-    XCTAssertEqual(lookup["ParentId"], "music")
-    XCTAssertEqual(lookup["UserId"], "test")
-    XCTAssertEqual(lookup["IncludeItemTypes"], "MusicAlbum")
-    XCTAssertEqual(lookup["Ids"], (5..<45).reversed().map { "album-\($0)" }.joined(separator: ","))
-    XCTAssertTrue(cold.allSatisfy { $0.httpMethod == "GET" && $0.httpBody == nil })
-    let downloaded = cold.filter { $0.url?.lastPathComponent == "Primary" }
-    XCTAssertEqual(downloaded.count, 1)
-    XCTAssertEqual(downloaded.first?.url?.path, "/Items/album-44/Images/Primary")
-    XCTAssertEqual(query(try XCTUnwrap(downloaded.first))["tag"], "fresh")
-    let warm = try await store.refreshRecentCovers(scope: browser.scope)
-    XCTAssertEqual(warm.updated, 0)
-    let relaunched = try await player()
-    let current = MusicItem(id: "album-44", title: "Album", artist: "", album: "", duration: 0,
-      number: 0, kind: "MusicAlbum", imageID: "album-44", imageTag: "fresh")
-    await relaunched.loadCover(current)
-    XCTAssertEqual(relaunched.cover(current), image)
-    let final = await http.requests
-    XCTAssertEqual(final.filter { $0.url?.lastPathComponent == "Primary" }.count, 1)
+    let storage = try directory.map { try LibraryStorage(directory: $0) } ?? LibraryStorage()
+    let store = PlayerStore(storage: storage, vault: MemoryVault(), driver: DriverSpy(), deviceID: "fixture")
+    await store.enterFixture(service: api)
+    await store.browser?.start()
+    return store
   }
 
-  func testRefreshRecentCoversStopsOnExpiredSessionButContinuesPastMissingImages() async throws {
+  func testRefreshAlbumCoversPagesWholeLibraryAndOnlyDownloadsChangedOrMissingArt() async throws {
+    let roots = try JSONSerialization.data(withJSONObject: musicViews("Music"))
+    let image = Data([4, 2])
+    let count = CatalogQuery.windowSize * 2 + 13
+    let http = ScriptedHTTP { request in
+      if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: roots, status: 200) }
+      let params = query(request)
+      if request.url?.lastPathComponent == "Primary" {
+        return HTTPReply(data: params["tag"] == "fresh" ? image : Data([1]), status: 200)
+      }
+      guard params["EnableImageTypes"] == "Primary", let start = Int(params["StartIndex"] ?? ""),
+        let limit = Int(params["Limit"] ?? ""), start < count
+      else { return HTTPReply(data: Data(#"{"Items":[]}"#.utf8), status: 200) }
+      let items = (start..<min(count, start + limit)).map { index -> [String: Any] in
+        var item: [String: Any] = ["Id": "album-\(index)", "Type": "MusicAlbum"]
+        if index == 1 { item["ImageTags"] = ["Primary": "same"] }
+        if index == 0 || index > 44 { item["ImageTags"] = ["Primary": "fresh"] }
+        return item
+      }
+      let data = try! JSONSerialization.data(withJSONObject: [
+        "Items": items, "StartIndex": start, "TotalRecordCount": count
+      ])
+      return HTTPReply(data: data, status: 200)
+    }
+    func album(_ index: Int, tag: String? = nil) -> MusicItem {
+      let id = "album-\(index)"
+      return MusicItem(id: id, title: "Album", artist: "", album: "", duration: 0, number: 0,
+        kind: "MusicAlbum", imageID: tag == nil ? nil : id, imageTag: tag)
+    }
+    let directory = temporaryFixtureURL()
+    let store = try await albumCoverPlayer(http, directory: directory)
+    let browser = try XCTUnwrap(store.browser)
+    let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
+    let unseen = try await store.refreshAlbumCovers(scope: browser.scope)
+    XCTAssertEqual(unseen.checked, count)
+    XCTAssertEqual(unseen.updated, 0)
+    let beforeBrowsing = await http.requests
+    XCTAssertFalse(beforeBrowsing.contains { $0.url?.lastPathComponent == "Primary" })
+    let first = album(0)
+    let unchanged = album(1, tag: "same")
+    let last = album(count - 1, tag: "old")
+    _ = await store.displayCover(first, origin: origin)
+    _ = await store.displayCover(unchanged, origin: origin)
+    for index in 2...44 { _ = await store.displayCover(album(index), origin: origin) }
+    _ = await store.displayCover(last, origin: origin)
+    let initial = await http.requests.count
+    let progress = Mutex<[Int]>([])
+    let result = try await store.refreshAlbumCovers(scope: browser.scope) { report in
+      progress.withLock { $0.append(report.checked) }
+    }
+    XCTAssertEqual(result.checked, count)
+    XCTAssertEqual(result.total, count)
+    XCTAssertEqual(result.updated, 2)
+    XCTAssertEqual(result.failed, 0)
+    XCTAssertFalse(result.incomplete)
+    XCTAssertTrue(progress.withLock { $0.contains(CatalogQuery.windowSize) && $0.last == count })
+    XCTAssertEqual(store.cover(first), image)
+    XCTAssertEqual(store.cover(last), image)
+    XCTAssertEqual(store.cover(unchanged), Data([1]))
+    let cold = await http.requests.dropFirst(initial)
+    let lookups = cold.filter { query($0)["EnableImageTypes"] == "Primary" }.map(query)
+    XCTAssertEqual(lookups.compactMap { $0["StartIndex"].flatMap(Int.init) },
+      [0, CatalogQuery.windowSize, 2 * CatalogQuery.windowSize])
+    XCTAssertEqual(lookups.compactMap { $0["EnableTotalRecordCount"] }, ["true", "false", "false"])
+    for lookup in lookups {
+      XCTAssertEqual(lookup["ParentId"], "music")
+      XCTAssertEqual(lookup["UserId"], "test")
+      XCTAssertEqual(lookup["IncludeItemTypes"], "MusicAlbum")
+      XCTAssertEqual(lookup["Recursive"], "true")
+      XCTAssertEqual(lookup["EnableUserData"], "false")
+      XCTAssertEqual(lookup["Limit"], String(CatalogQuery.windowSize))
+      XCTAssertNil(lookup["Fields"])
+      XCTAssertNil(lookup["Ids"])
+    }
+    XCTAssertTrue(cold.allSatisfy { $0.httpMethod == "GET" && $0.httpBody == nil })
+    let downloaded = cold.filter { $0.url?.lastPathComponent == "Primary" }
+    XCTAssertEqual(downloaded.compactMap { $0.url?.path }, [first, last].map { "/Items/\($0.id)/Images/Primary" })
+    XCTAssertEqual(downloaded.compactMap { query($0)["tag"] }, ["fresh", "fresh"])
+    let warm = try await store.refreshAlbumCovers(scope: browser.scope)
+    XCTAssertEqual(warm.updated, 0)
+    XCTAssertEqual(warm.checked, count)
+    let relaunched = try await albumCoverPlayer(http, directory: directory)
+    await relaunched.loadCover(album(0, tag: "fresh"))
+    XCTAssertEqual(relaunched.cover(album(0, tag: "fresh")), image)
+    let final = await http.requests
+    XCTAssertEqual(final.filter { $0.url?.lastPathComponent == "Primary" }.count, 4)
+    XCTAssertEqual(final.filter { query($0)["EnableImageTypes"] == "Primary" }.count, 9)
+  }
+
+  func testRefreshAlbumCoversRepairsFailedImageWithSameTagAndSkipsItOnRepeat() async throws {
+    try await withCoverStore { store, api, _ in
+      let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
+      let scope = try XCTUnwrap(store.browser?.scope)
+      let album = CatalogFixtures.album(72)
+      await api.respondWithArtwork(nil)
+      var display = await store.displayCover(album, origin: origin)
+      XCTAssertNotNil(display)
+      XCTAssertNil(display?.data)
+      XCTAssertNil(store.cover(album))
+      await api.respondWithArtwork(Data([8]))
+      let repaired = try await store.refreshAlbumCovers(scope: scope)
+      XCTAssertEqual(repaired.checked, CatalogFixtures.albumCount)
+      XCTAssertEqual(repaired.updated, 1)
+      XCTAssertEqual(display?.data, Data([8]))
+      XCTAssertEqual(store.cover(album), Data([8]))
+      let repeated = try await store.refreshAlbumCovers(scope: scope)
+      XCTAssertEqual(repeated.updated, 0)
+      let calls = await api.coverCalls
+      XCTAssertEqual(calls, 2)
+
+      await api.respondWithArtwork(Data([9]))
+      let others = (0..<CatalogFixtures.albumCount).map(CatalogFixtures.album)
+        .filter { $0.id != album.id && $0.imageID != nil }.prefix(65)
+      for item in others { await store.loadCover(item, origin: origin) }
+      await store.loadCover(album, origin: origin)
+      let totalCalls = await api.coverCalls
+      XCTAssertEqual(totalCalls, calls + others.count)
+      XCTAssertEqual(store.cover(album), Data([8]))
+      XCTAssertEqual(display?.data, Data([8]))
+      display = nil
+      XCTAssertNil(store.cover(album))
+    }
+  }
+
+  func testRefreshAlbumCoversReportsOutageAndPartialScanWithoutDiscardingRepairs() async throws {
+    let roots = try JSONSerialization.data(withJSONObject: musicViews("Music"))
+    for failure in ["outage", "interrupted", "repeated", "nonadjacent", "truncated"] {
+      let http = ScriptedHTTP { request in
+        if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: roots, status: 200) }
+        if request.url?.lastPathComponent == "Primary" { return HTTPReply(data: Data([7]), status: 200) }
+        let params = query(request)
+        let empty = HTTPReply(data: Data(#"{"Items":[]}"#.utf8), status: 200)
+        guard params["EnableImageTypes"] == "Primary" else { return empty }
+        if failure == "outage" || (params["StartIndex"] == "1" && failure == "interrupted") {
+          return HTTPReply(data: Data(), status: 503)
+        }
+        if params["StartIndex"] == "1", failure == "truncated" { return empty }
+        let total = failure == "nonadjacent" ? 3 : 2
+        let id = failure == "nonadjacent" && params["StartIndex"] == "1" ? "other" : "fixture-album"
+        let payload = #"{"TotalRecordCount":\#(total),"Items":[{"Id":"\#(id)","Type":"MusicAlbum","ImageTags":{"Primary":"new"}}]}"#
+        return HTTPReply(data: Data(payload.utf8), status: 200)
+      }
+      let store = try await albumCoverPlayer(http)
+      let browser = try XCTUnwrap(store.browser)
+      let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
+      _ = await store.displayCover(.fixtureAlbum, origin: origin)
+      do {
+        let result = try await store.refreshAlbumCovers(scope: browser.scope)
+        XCTAssertNotEqual(failure, "outage")
+        XCTAssertTrue(result.incomplete)
+        XCTAssertEqual(result.checked, failure == "nonadjacent" ? 2 : 1)
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(store.cover(.fixtureAlbum), Data([7]))
+      } catch {
+        XCTAssertEqual(failure, "outage")
+        XCTAssertFalse(error is CancellationError)
+        XCTAssertNil(store.cover(.fixtureAlbum))
+      }
+      XCTAssertEqual(browser.authorizedLibrary, "music")
+    }
+  }
+
+  func testRefreshAlbumCoversCancelsHeldPageWhenTheAccountIsReplaced() async throws {
+    let roots = try JSONSerialization.data(withJSONObject: musicViews("Music"))
+    let http = ScriptedHTTP { request in
+      if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: roots, status: 200) }
+      let params = query(request)
+      guard params["EnableImageTypes"] == "Primary" else {
+        return HTTPReply(data: Data(#"{"Items":[]}"#.utf8), status: 200)
+      }
+      let id = params["StartIndex"] == "0" ? "first" : "fixture-album"
+      let payload = #"{"TotalRecordCount":2,"Items":[{"Id":"\#(id)","Type":"MusicAlbum","ImageTags":{"Primary":"new"}}]}"#
+      return HTTPReply(data: Data(payload.utf8), status: 200)
+    }
+    let store = try await albumCoverPlayer(http)
+    let scope = try XCTUnwrap(store.browser?.scope)
+    let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
+    _ = await store.displayCover(.fixtureAlbum, origin: origin)
+    await http.holdNext("Items", at: 1)
+    let refresh = Task { try await store.refreshAlbumCovers(scope: scope) }
+    try await wait { await http.waiting }
+    do {
+      _ = try await store.refreshAlbumCovers(scope: scope)
+      XCTFail("A second check started while the first was active")
+    } catch ClientError.unavailable {}
+    await store.enterFixture(service: HeldCatalog())
+    await store.browser?.start()
+    await http.release()
+    do {
+      _ = try await refresh.value
+      XCTFail("The retired page was accepted")
+    } catch is CancellationError {}
+    let paths = await http.paths
+    XCTAssertFalse(paths.contains { $0.hasSuffix("/Images/Primary") })
+    XCTAssertNil(store.cover(.fixtureAlbum))
+    XCTAssertEqual(store.browser?.authorizedLibrary, "fixture-music")
+  }
+
+  func testRefreshAlbumCoversStopsOnExpiredSessionButContinuesPastMissingImages() async throws {
     let roots = try JSONSerialization.data(withJSONObject: musicViews("Music"))
     let ids = ["first", "second"]
     let metadata = try JSONSerialization.data(withJSONObject: [
@@ -784,15 +926,10 @@ extension StoreTests {
           let first = request.url?.path == "/Items/first/Images/Primary"
           return HTTPReply(data: Data([9]), status: first ? status : 200)
         }
-        let data = query(request)["Ids"] == nil ? Data(#"{"Items":[]}"#.utf8) : metadata
+        let data = query(request)["EnableImageTypes"] == "Primary" ? metadata : Data(#"{"Items":[]}"#.utf8)
         return HTTPReply(data: data, status: 200)
       }
-      let api = try JellyfinClient(
-        connection: Connection(server: ServerAddress("https://fixture.invalid"), userID: "test", username: "Demo"),
-        token: "fixture-token", deviceID: "fixture", transport: http)
-      let (store, _) = memoryPlayer()
-      await store.enterFixture(service: api)
-      await store.browser?.start()
+      let store = try await albumCoverPlayer(http)
       let browser = try XCTUnwrap(store.browser)
       let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
       for id in ids {
@@ -801,7 +938,7 @@ extension StoreTests {
         _ = await store.displayCover(album, origin: origin)
       }
       do {
-        let result = try await store.refreshRecentCovers(scope: browser.scope)
+        let result = try await store.refreshAlbumCovers(scope: browser.scope)
         XCTAssertNotEqual(status, 401)
         XCTAssertEqual(result.checked, 2)
         XCTAssertEqual(result.failed, 1)
@@ -817,7 +954,7 @@ extension StoreTests {
     }
   }
 
-  func testRefreshRecentCoversIgnoresExpiredSessionAfterSwitch() async throws {
+  func testRefreshAlbumCoversIgnoresExpiredSessionAfterSwitch() async throws {
     for replaceSession in [false, true] {
       try await withCoverStore { store, api, _ in
         let browser = try XCTUnwrap(store.browser)
@@ -825,7 +962,7 @@ extension StoreTests {
         let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
         _ = await store.displayCover(.fixtureAlbum, origin: origin)
         await api.holdArtwork()
-        let refresh = Task { try await store.refreshRecentCovers(scope: scope) }
+        let refresh = Task { try await store.refreshAlbumCovers(scope: scope) }
         try await wait { await api.coverCalls == 1 }
         if replaceSession {
           await store.enterFixture(service: api)
@@ -844,7 +981,7 @@ extension StoreTests {
     }
   }
 
-  func testRefreshRecentCoversPreservesTrackArtAndOldBytesUntilReplacementSucceeds() async throws {
+  func testRefreshAlbumCoversPreservesTrackArtAndOldBytesUntilReplacementSucceeds() async throws {
     try await withCoverStore { store, api, driver in
       let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
       let other = try XCTUnwrap(store.playbackOrigin(library: "fixture-concerts"))
@@ -863,12 +1000,12 @@ extension StoreTests {
       try await wait { driver.currentArtwork == Data([1]) }
       let occurrence = store.current?.id
       await api.respondWithArtwork(nil)
-      let failed = try await store.refreshRecentCovers(scope: scope)
-      XCTAssertEqual(failed.checked, 1)
+      let failed = try await store.refreshAlbumCovers(scope: scope)
+      XCTAssertEqual(failed.checked, CatalogFixtures.albumCount)
       XCTAssertEqual(failed.failed, 1)
       XCTAssertEqual(store.cover(album), Data([1]))
       await api.respondWithArtwork(Data([2]))
-      let result = try await store.refreshRecentCovers(scope: scope)
+      let result = try await store.refreshAlbumCovers(scope: scope)
       XCTAssertEqual(result.updated, 1)
       XCTAssertEqual(store.cover(album), Data([2]))
       XCTAssertEqual(store.cover(inherited), Data([2]))
@@ -879,12 +1016,12 @@ extension StoreTests {
       await store.enterFixture(service: api)
       await store.browser?.start()
       XCTAssertEqual(store.coverKey(album, library: origin.library).tag, "old")
-      let next = try await store.refreshRecentCovers(scope: XCTUnwrap(store.browser?.scope))
-      XCTAssertEqual(next.checked, 0)
+      let next = try await store.refreshAlbumCovers(scope: XCTUnwrap(store.browser?.scope))
+      XCTAssertEqual(next.checked, CatalogFixtures.albumCount)
     }
   }
 
-  func testRefreshRecentCoversSkipsOfflineDownloads() async throws {
+  func testRefreshAlbumCoversSkipsOfflineDownloads() async throws {
     let (store, _) = memoryPlayer()
     let collection = DownloadCollection(
       id: .init(library: "music", kind: .playlist, item: "mix"), title: "Mix",
@@ -893,14 +1030,14 @@ extension StoreTests {
     let origin = try XCTUnwrap(store.playbackOrigin(library: "music"))
     _ = await store.displayCover(.fixtureAlbum, origin: origin)
     do {
-      _ = try await store.refreshRecentCovers(scope: XCTUnwrap(store.browser?.scope))
+      _ = try await store.refreshAlbumCovers(scope: XCTUnwrap(store.browser?.scope))
       XCTFail("Offline playback must not request a refresh")
     } catch ClientError.unavailable {}
     XCTAssertTrue(store.isOffline)
     XCTAssertEqual(store.browser?.authorizedLibrary, "music")
   }
 
-  func testRefreshRecentCoversRejectsLateLibrarySwitchCancellationAndSignOut() async throws {
+  func testRefreshAlbumCoversRejectsLateLibrarySwitchCancellationAndSignOut() async throws {
     for action in ["switch", "cancel", "logout"] {
       try await withCoverStore { store, api, _ in
         let browser = try XCTUnwrap(store.browser)
@@ -908,13 +1045,14 @@ extension StoreTests {
         let origin = try XCTUnwrap(store.playbackOrigin(library: "fixture-music"))
         _ = await store.displayCover(.fixtureAlbum, origin: origin)
         await api.holdArtwork()
-        let refresh = Task { try await store.refreshRecentCovers(scope: scope) }
+        let refresh = Task { try await store.refreshAlbumCovers(scope: scope) }
         try await wait { await api.coverCalls == 1 }
         switch action {
         case "switch": browser.selectLibrary("fixture-concerts")
         case "cancel": refresh.cancel()
         default: await store.logout()
         }
+        try await wait { await api.cancelledCovers == [1] }
         await api.releaseArtwork(Data([9]))
         do {
           _ = try await refresh.value

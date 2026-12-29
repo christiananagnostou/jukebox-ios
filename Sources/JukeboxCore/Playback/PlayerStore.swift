@@ -32,7 +32,10 @@ struct PlaybackClock: Sendable {
         if sleepStop?.applies(to: queue, previous: oldValue) == false { sleepStop = nil }
       }
       if changed {
-        playingPair = nil
+        if let localRecord, queue.current.map({ localRecord.occurrences.contains($0.id) }) != true,
+          !queue.entries.contains(where: { localRecord.occurrences.contains($0.id) }) {
+          self.localRecord = nil
+        }
         failedPair = nil
       }
       if changed || (queue.index != oldValue.index && queue.current?.track.albumID != oldValue.current?.track.albumID) {
@@ -145,7 +148,7 @@ struct PlaybackClock: Sendable {
   }
   private typealias CoverKey = ArtworkCache.Key
   private let covers = ArtworkCache()
-  @ObservationIgnored private var refreshingCovers: UUID?
+  @ObservationIgnored private var refreshingCovers: (scope: UUID, task: Task<CoverRefresh, Error>)?
   private let artworkTone: @Sendable (Data) async -> ArtworkTone?
   private let prepareCover: @Sendable (Data) async -> Data?
   @ObservationIgnored private var playCommandRevision: UInt64 = 0
@@ -162,11 +165,26 @@ struct PlaybackClock: Sendable {
   @ObservationIgnored private var libraryOwners: [String: UUID] = [:]
   @ObservationIgnored private let coverRequests = QueryCache<CoverKey, Data?>(capacity: 0)
   private var preparation = PlaybackPreparation.idle
-  private var playingPair: (pair: AlbumPair, mac: MacAlbumQueue?)?
+  fileprivate struct LocalRecord {
+    let origin: PlaybackOrigin
+    let pair: AlbumPair?
+    let occurrences: Set<UUID>
+  }
+  private var localRecord: LocalRecord?
+  func isPlayingRecord(origin: PlaybackOrigin) -> Bool {
+    guard let localRecord, localRecord.origin == origin, let current else { return false }
+    return localRecord.occurrences.contains(current.id)
+  }
   private var failedPair: (pair: AlbumPair, album: String)?
   private var continuation: AlbumContinuation?
-  @ObservationIgnored var introduceAlbum: @MainActor (String) async -> Void = AlbumIntroduction.speak
-  var showPlayer = false
+  var showPlayer = false {
+    didSet { if !showPlayer { requestedQueue = nil } }
+  }
+  var requestedQueue: UUID?
+  func openQueue() {
+    requestedQueue = queueContents.id
+    showPlayer = true
+  }
   private(set) var isFixture = false
   @ObservationIgnored private let diagnostics: DiagnosticSession
   @ObservationIgnored private var playbackDiagnostic: DiagnosticContext?
@@ -1237,6 +1255,33 @@ struct PlaybackClock: Sendable {
     else { return nil }
     return PlaybackSelection(items: contents.tracks, origin: origin, playlist: source)
   }
+  func albumPairSelection(_ albums: [MusicItem], origin: PlaybackOrigin) async throws -> PlaybackSelection {
+    guard let browser else { throw CancellationError() }
+    let scope = browser.scope
+    func checkScope() throws {
+      guard !Task.isCancelled, self.browser === browser, accepts(origin),
+        browser.metadataIsCurrent(scope: scope, library: origin.library)
+      else { throw CancellationError() }
+    }
+    try checkScope()
+    guard let pair = AlbumPair(albums, origin: origin),
+      playlistTrackKey(pair.first) != playlistTrackKey(pair.second),
+      albums.allSatisfy({ JellyfinID.valid($0.id) && AlbumRecommendations.hasCover($0) })
+    else { throw AlbumContinuationError.unavailable }
+
+    var tracks: [MusicItem] = []
+    for album in albums {
+      guard let content = browser.detail(album) else { throw CancellationError() }
+      await content.load()
+      try checkScope()
+      guard content.canQueue(album, order: .ascending), AlbumRecommendations.hasCover(content.album)
+      else { throw AlbumContinuationError.unavailable }
+      tracks.append(contentsOf: content.tracks)
+    }
+    guard Set(tracks.map { playlistTrackKey($0.id) }).count == tracks.count
+    else { throw AlbumContinuationError.unavailable }
+    return PlaybackSelection(items: tracks, origin: origin)
+  }
   func playAlbum(_ album: MusicItem, origin: PlaybackOrigin?) {
     guard let origin, album.kind == "MusicAlbum" else { return }
     playAlbums([album], origin: origin)
@@ -1247,10 +1292,9 @@ struct PlaybackClock: Sendable {
       return .loading
     }
     if let failedPair, failedPair.pair == pair { return .failed(album: failedPair.album) }
-    guard let playingPair, playingPair.pair == pair else { return .ready }
-    if let mac = playingPair.mac {
-      guard macSelected, mac.matches(desktop?.remote.queue) else { return .ready }
-    } else if macSelected { return .ready }
+    if macSelected {
+      guard desktop?.remote.selection?.pair == pair else { return .ready }
+    } else if localRecord?.pair != pair || !isPlayingRecord(origin: pair.origin) { return .ready }
     return outputRequested ? .playing : .paused
   }
   func toggleAlbumPair(_ albums: [MusicItem], origin: PlaybackOrigin?) {
@@ -1326,7 +1370,7 @@ struct PlaybackClock: Sendable {
       log?.event(.intent, .init(.detail, .succeeded))
       self.adoptItems(
         selection.items, origin: selection.origin, diagnostic: log, shuffle: pair == nil ? nil : false,
-        continuingIntent: true, pair: pair)
+        continuingIntent: true, pair: pair, albumID: pair == nil ? album.id : nil)
     }
     preparation = .album(request, task)
     driver.renewRemoteIntent()
@@ -1505,7 +1549,7 @@ struct PlaybackClock: Sendable {
   private func adoptItems(
     _ items: [MusicItem], startAt index: Int = 0, origin: PlaybackOrigin? = nil,
     library: String? = nil, diagnostic: DiagnosticContext? = nil, playlistID: String? = nil,
-    shuffle: Bool? = nil, continuingIntent: Bool, pair: AlbumPair? = nil
+    shuffle: Bool? = nil, continuingIntent: Bool, pair: AlbumPair? = nil, albumID: String? = nil
   ) {
     guard service != nil else { return }
     if let origin, !accepts(origin) { return }
@@ -1516,16 +1560,18 @@ struct PlaybackClock: Sendable {
       var ids = items[index...].map(\.id)
       if shuffle == true { ids.shuffle() }
       diagnostic?.retire(.sourceRetired)
-      desktop?.send(.items(.playItems, ids), player: self) { [weak self, ids] accepted in
-        guard accepted, let self, self.macSelected else { return }
-        self.playingPair = nil
-        guard let pair, self.accepts(pair.origin), let queue = self.desktop?.remote.queue else { return }
-        let mac = MacAlbumQueue(session: queue.id.session, tracks: ids.map(playlistTrackKey))
-        guard mac.matches(queue, atStart: true) else {
+      let source = origin ?? playbackOrigin(library: library)
+      let tracks = shuffle == true ? ids.map(playlistTrackKey) : items.map { playlistTrackKey($0.id) }
+      let secondStart = pair.flatMap { pair in items.firstIndex { $0.albumID == pair.second } }
+      desktop?.send(.items(.playItems, ids), player: self) { [weak self] accepted in
+        guard accepted, let self, self.macSelected, let remote = self.desktop?.remote else { return }
+        guard let source, self.accepts(source), let queue = remote.queue else { return remote.confirm(nil) }
+        remote.confirm(MacPlaybackSelection(
+          session: queue.id.session, origin: source, tracks: tracks, start: shuffle == true ? 0 : index,
+          playlistID: playlistID, albumID: albumID, pair: pair, secondStart: secondStart))
+        if pair != nil, remote.selection == nil {
           self.error = "Couldn’t confirm both albums on the Mac. Check the queue."
-          return
         }
-        self.playingPair = (pair, mac)
       }
       return
     }
@@ -1539,13 +1585,18 @@ struct PlaybackClock: Sendable {
     replaceQueueTarget(
       entries: entries, at: index, diagnostic: diagnostic, canonicalOrder: canonicalOrder,
       shuffle: shuffle, playlistID: playlistID)
-    if let pair, current?.id == entries[index].id {
-      playingPair = (pair, nil)
-      if repeatMode != .off { setRepeatMode(.off) }
+    if let origin, pair != nil || albumID != nil, current?.id == entries[index].id {
+      localRecord = LocalRecord(origin: origin, pair: pair, occurrences: Set(canonicalOrder))
+      if pair != nil, repeatMode != .off { setRepeatMode(.off) }
     }
   }
+  func macAlbumIsCurrent(_ album: MusicItem, origin: PlaybackOrigin) -> Bool {
+    guard macSelected, accepts(origin), let remote = desktop?.remote else { return false }
+    return remote.selection?.origin == origin && remote.albumID == album.id
+  }
   func selectionIsCurrent(_ selection: PlaybackSelection) -> Bool {
-    guard !macSelected, accepts(selection) else { return false }
+    guard accepts(selection) else { return false }
+    if macSelected { return desktop?.remote.selection?.matches(selection) == true }
     if let pending = restoringQueue {
       guard current != nil else { return false }
       return pending.matches(selection, account: epoch)
@@ -1553,9 +1604,14 @@ struct PlaybackClock: Sendable {
     return queueContents.matches(
       selection, shuffled: selection.playlist?.id != nil && shuffleEnabled)
   }
-  func toggleSelection(_ selection: PlaybackSelection) {
+  func toggleSelection(_ selection: PlaybackSelection, album: MusicItem? = nil) {
     guard accepts(selection) else { return }
-    if selectionIsCurrent(selection) { toggle() } else { playSelection(selection) }
+    if let album {
+      let current = macSelected ? macAlbumIsCurrent(album, origin: selection.origin) : selectionIsCurrent(selection)
+      if current { toggleOutput() }
+      else { adoptItems(selection.items, origin: selection.origin, continuingIntent: false, albumID: album.id) }
+    } else if selectionIsCurrent(selection) { toggleOutput() }
+    else { playSelection(selection) }
   }
   func shuffleSelection(_ selection: PlaybackSelection) {
     guard accepts(selection) else { return }
@@ -1615,18 +1671,21 @@ struct PlaybackClock: Sendable {
       contents: queueContents, index: queueIndex, origin: origin, decision: continuation,
       recommendations: recommendations)
   }
-  func setNextAlbum(_ album: MusicItem?, at boundary: AlbumBoundary, announce: Bool) async throws {
+  func setNextAlbum(_ album: MusicItem?, at boundary: AlbumBoundary) async throws {
     func valid() -> Bool {
       !Task.isCancelled && acceptsContinuation && !outputBusy && accepts(boundary.origin)
         && preparation.pendingAlbum == nil && queueContents.id == boundary.membership
         && boundary.range.contains(queueIndex) && boundary.decision == continuation
     }
-    let replacing = album?.id != boundary.queued?.id
-    guard valid(), !boundary.fixed || !replacing, album?.id != boundary.album.id, let service
+    guard valid(), !boundary.fixed, album?.id != boundary.album.id, let service
     else { throw AlbumContinuationError.queueChanged }
+    guard album?.id != boundary.queued?.id else {
+      if album == nil { continuation = AlbumContinuation(album: nil) }
+      return
+    }
     let library = boundary.origin.library
     var entries: [QueueEntry] = []
-    if replacing, let album {
+    if let album {
       let detail = AlbumContent(
         album: album, library: library, service: service, isCurrent: valid,
         rejected: { [weak self] reason in _ = self?.browser?.rejectAuthorization(reason) })
@@ -1636,22 +1695,15 @@ struct PlaybackClock: Sendable {
       else { throw AlbumContinuationError.unavailable }
       entries = detail.tracks.map { QueueEntry($0, libraryID: library) }
     }
-    let speech = album != nil && announce
     guard valid(), retainCurrentBeforeFutureEdit(keeping: {
-      current?.id == boundary.id && (replacing || speech) ? nil : queue.successor?.id
+      current?.id == boundary.id ? nil : queue.successor?.id
     }), valid() else { throw AlbumContinuationError.queueChanged }
-    let start = boundary.range.upperBound
-    if current?.id == boundary.id, replacing || speech { retireSuccessor(.superseded) }
-    if replacing {
-      queue.entries.replaceSubrange(start..., with: entries)
-      canonicalQueueOrder = queue.entries.map(\.id)
-    }
-    continuation = AlbumContinuation(
-      last: boundary.id, target: queue.entries.indices.contains(start) ? queue.entries[start].id : nil,
-      album: boundary.queued?.id == album?.id ? boundary.queued : album,
-      ownsTail: !boundary.fixed, introduce: speech)
+    if current?.id == boundary.id { retireSuccessor(.superseded) }
+    queue.entries.replaceSubrange(boundary.range.upperBound..., with: entries)
+    canonicalQueueOrder = queue.entries.map(\.id)
+    continuation = AlbumContinuation(album: album)
     prepareNext()
-    if replacing { persist() }
+    persist()
   }
   private func insert(_ entries: [QueueEntry], next: Bool) {
     let incumbent = current?.id
@@ -1792,69 +1844,112 @@ struct PlaybackClock: Sendable {
     originalCoverKey(coverSource(item, library: library), library: library)
   }
 
-  struct CoverRefresh {
-    let checked: Int
+  struct CoverRefresh: Sendable {
+    var checked = 0
+    var total: Int?
     var updated = 0
     var failed = 0
+    var incomplete = false
   }
 
-  func refreshRecentCovers(scope: UUID) async throws -> CoverRefresh {
+  func refreshAlbumCovers(
+    scope: UUID, progress: @escaping @MainActor @Sendable (CoverRefresh) -> Void = { _ in }
+  ) async throws -> CoverRefresh {
+    try Task.checkCancellation()
     guard let browser, let library = browser.authorizedLibrary, let service, !isOffline,
-      let owner = libraryOwner(library: library), refreshingCovers != scope
+      let owner = libraryOwner(library: library), refreshingCovers?.scope != scope
     else { throw ClientError.unavailable }
+    guard browser.metadataIsCurrent(scope: scope, library: library) else { throw CancellationError() }
+    let task = Task {
+      try await self.checkAlbumCovers(
+        scope: scope, browser: browser, library: library, owner: owner, service: service, progress: progress)
+    }
+    refreshingCovers = (scope, task)
+    defer { if refreshingCovers?.scope == scope { refreshingCovers = nil } }
+    return try await withTaskCancellationHandler {
+      let result = try await task.value
+      try Task.checkCancellation()
+      guard self.browser === browser, browser.metadataIsCurrent(scope: scope, library: library)
+      else { throw CancellationError() }
+      return result
+    } onCancel: { task.cancel() }
+  }
+
+  private func checkAlbumCovers(
+    scope: UUID, browser: MusicBrowser, library: String, owner: LibraryOwner,
+    service: any MusicCatalogServing, progress: @MainActor (CoverRefresh) -> Void
+  ) async throws -> CoverRefresh {
     @MainActor func checkScope() throws {
       guard !Task.isCancelled, self.browser === browser,
         browser.metadataIsCurrent(scope: scope, library: library), acceptsLibraryOwner(owner)
       else { throw CancellationError() }
     }
     try checkScope()
-    let keys = covers.recentAlbumKeys(in: library)
-    var ids = Set<String>()
-    let requested = keys.map(\.image).filter { ids.insert($0).inserted }
-    var result = CoverRefresh(checked: requested.count)
-    guard !requested.isEmpty else { return result }
-    refreshingCovers = scope
-    defer { if refreshingCovers == scope { refreshingCovers = nil } }
-    let albums: [MusicItem]
-    do {
-      albums = try await service.catalog(CatalogQuery(library: library, category: .albums, ids: requested))
-    } catch {
-      try checkScope()
-      browser.rejectAuthorization(error)
-      throw error
+    var keys = covers.albumKeys(in: library)
+    if let current, current.libraryID == library, let key = albumKey(current.track, library: library) {
+      covers.rememberAlbum(key, missing: playbackArtwork == nil)
+      keys.insert(key)
     }
-    try checkScope()
-    for album in albums where album.kind == "MusicAlbum" && ids.remove(album.id) != nil {
-      guard album.imageID == album.id, let tag = album.imageTag,
-        !tag.isEmpty, tag.utf8.count <= 128 else { continue }
-      let affected = keys.filter { $0.image == album.id }
-      let changed = affected.contains { (covers[refreshed: $0]?.imageTag ?? $0.tag) != tag }
-      let fresh = originalCoverKey(album, library: library)
-      if !changed, covers[fresh] != nil { continue }
-      let data: Data?
+    var pending = Dictionary(grouping: keys, by: \.image)
+    var result = CoverRefresh()
+    var seen = Set<String>()
+    let limit = CatalogQuery(library: library, albumCoverTagsOnly: true).pageLimit
+    while true {
+      try checkScope()
+      let page: CatalogPage
       do {
-        data = try await requestCover(album, owner: owner, service: service)
-      } catch ClientError.unauthorized {
+        page = try await browser.albumCoverPage(offset: result.checked, scope: scope)
         try checkScope()
-        browser.rejectAuthorization(ClientError.unauthorized)
-        throw ClientError.unauthorized
+        if result.checked == 0 { result.total = page.totalAlbums }
+        let end = result.checked + page.rawCount
+        guard end <= Int(Int32.max), page.items.count == page.rawCount,
+          page.items.allSatisfy({ seen.insert($0.id).inserted }),
+          result.total.map({ end <= $0 && $0 <= Int(Int32.max) && (end == $0 || page.rawCount > 0) }) ?? true
+        else { throw ClientError.invalidResponse }
       } catch {
-        data = nil
+        if let reason = error as? ClientError, reason == .unauthorized || reason == .forbidden {
+          throw reason
+        }
+        try checkScope()
+        guard result.checked > 0, !(error is CancellationError) else { throw error }
+        result.incomplete = true
+        return result
       }
-      try checkScope()
-      guard data != nil else {
-        result.failed += 1
-        continue
+      for album in page.items {
+        result.checked += 1
+        guard let affected = pending.removeValue(forKey: album.id), let tag = album.imageTag else { continue }
+        guard album.kind == "MusicAlbum", album.imageID == album.id, JellyfinID.valid(album.id),
+          !tag.isEmpty, tag.utf8.count <= 128 else {
+          result.failed += 1
+          continue
+        }
+        guard affected.contains(where: { covers.needsAlbum($0, tag: tag) }) else { continue }
+        progress(result)
+        let data: Data?
+        do {
+          data = try await requestCover(album, owner: owner, service: service)
+        } catch ClientError.unauthorized {
+          try checkScope()
+          browser.rejectAuthorization(ClientError.unauthorized)
+          throw ClientError.unauthorized
+        } catch {
+          data = nil
+        }
+        try checkScope()
+        guard data != nil else {
+          result.failed += 1
+          continue
+        }
+        for key in affected { covers.acceptAlbum(album, replacing: key) }
+        if let current, current.libraryID == library,
+          coverKey(current.track, library: library) == originalCoverKey(album, library: library) {
+          updateNowPlayingArtwork()
+        }
+        result.updated += 1
       }
-      for key in affected { covers.acceptAlbum(album, replacing: key) }
-      if let current, current.libraryID == library,
-        coverKey(current.track, library: library) == fresh {
-        updateNowPlayingArtwork()
-      }
-      result.updated += 1
+      progress(result)
+      if result.total.map({ result.checked == $0 }) ?? (page.rawCount < limit) { return result }
     }
-    result.failed += ids.count
-    return result
   }
   private func cover(_ item: MusicItem, library: String?) -> Data? {
     covers[coverKey(item, library: library)]?.data
@@ -1887,20 +1982,27 @@ struct PlaybackClock: Sendable {
   }
   func displayCover(_ item: MusicItem, origin: PlaybackOrigin) async -> ArtworkCache.Display? {
     guard accepts(origin), !Task.isCancelled else { return nil }
-    if let key = albumKey(item, library: origin.library) { covers.rememberAlbum(key) }
-    guard coverSource(item, library: origin.library).imageID != nil else { return nil }
+    guard coverSource(item, library: origin.library).imageID != nil else {
+      if let key = albumKey(item, library: origin.library) { covers.rememberAlbum(key, missing: true) }
+      return nil
+    }
     let display = covers.display(coverKey(item, library: origin.library))
     if display.data == nil { await loadCover(item, origin: origin) }
-    guard !Task.isCancelled, accepts(origin), display.data != nil else { return nil }
+    guard !Task.isCancelled, accepts(origin) else { return nil }
     return display
   }
   func loadCover(_ item: MusicItem, origin: PlaybackOrigin? = nil) async {
     if let origin, !accepts(origin) { return }
-    guard let service else { return }
-    let owner = libraryOwner(library: origin?.library ?? browser?.libraryID)
-    let source = coverSource(item, library: owner?.library)
-    guard source.imageID != nil else { return }
-    _ = try? await requestCover(source, owner: owner, service: service)
+    guard let service, let owner = libraryOwner(library: origin?.library ?? browser?.libraryID),
+      !Task.isCancelled else { return }
+    let source = coverSource(item, library: owner.library)
+    var data: Data?
+    if source.imageID != nil {
+      data = try? await requestCover(source, owner: owner, service: service)
+    }
+    if !Task.isCancelled, acceptsLibraryOwner(owner), let key = albumKey(item, library: owner.library) {
+      covers.rememberAlbum(key, missing: data == nil)
+    }
   }
   private func libraryOwner(library: String?) -> LibraryOwner? {
     guard active != nil else { return nil }
@@ -1982,6 +2084,7 @@ struct PlaybackClock: Sendable {
     }
   #endif
   private func retireCovers(except authorized: Set<String>?) {
+    refreshingCovers?.task.cancel()
     guard let authorized else { coverRequests.clear(); return }
     coverRequests.clear { $0.library.map(authorized.contains) == false }
   }
@@ -2339,10 +2442,6 @@ struct PlaybackClock: Sendable {
     seekDiagnostic = log
     log?.event(.intent, .init(.seek, .started))
     let target = min(max(0, seconds), max(0, seekUpperBound - 0.05))
-    if case .introduction = preparation {
-      startPlayback(position: target, diagnostic: log)
-      return
-    }
     if let current, driver.hasPending(current.id), playbackRequested {
       startPlayback(position: target, diagnostic: log)
       return
@@ -2476,45 +2575,53 @@ struct PlaybackClock: Sendable {
     fileprivate let revision: UUID
     fileprivate let removedOrigin: PlaybackOrigin?
     fileprivate let entries: [QueueEntry]
+    fileprivate let currentIndex: Int
     fileprivate let order: [UUID]
     fileprivate let shuffled: Bool
-    fileprivate let pair: AlbumPair?
+    fileprivate let record: LocalRecord?
     fileprivate let continuation: AlbumContinuation?
     fileprivate let mode: RepeatMode
     fileprivate let afterShuffle: Bool
   }
 
   func editUpcoming(_ edit: UpcomingEdit, at index: Int, membership: UUID, revision: UUID) -> UpcomingUndo? {
+    guard index > queueIndex else { return nil }
+    if case .move(let destination) = edit, destination <= queueIndex { return nil }
+    return editQueueSong(edit, at: index, membership: membership, revision: revision)
+  }
+
+  func editQueueSong(_ edit: UpcomingEdit, at index: Int, membership: UUID, revision: UUID) -> UpcomingUndo? {
     func valid() -> Bool {
       !macSelected && !outputBusy && !hasRemainingQueue && outputRevision == revision
         && queueContents.id == membership
     }
-    guard valid(), current != nil, index > queueIndex, queueContents.entries.indices.contains(index)
-    else { return nil }
+    guard valid(), current != nil, queueContents.entries.indices.contains(index) else { return nil }
+    let currentIndex = queueIndex
     let entries = queueContents.entries
     let order = canonicalQueueOrder
     let shuffled = shuffleEnabled
-    let pair = playingPair?.pair
+    let record = localRecord
     let decision = continuation
     let removedOrigin: PlaybackOrigin?
     let changed: UUID?
     switch edit {
     case .remove:
+      guard index != currentIndex else { return nil }
       let entry = entries[index]
       removedOrigin = playbackOrigin(library: entry.libraryID)
       changed = removeOccurrences([entry.id], valid: valid)
       guard entry.libraryID == nil || removedOrigin != nil else { return nil }
     case .move(let destination):
       removedOrigin = nil
-      guard destination > queueIndex, destination <= entries.count,
+      guard destination >= 0, destination <= entries.count,
         destination != index, destination != index + 1 else { return nil }
       changed = moveOccurrence(from: index, to: destination, valid: valid)
     }
     guard let changed else { return nil }
     return UpcomingUndo(
       membership: changed, revision: revision, removedOrigin: removedOrigin,
-      entries: entries, order: order, shuffled: shuffled,
-      pair: pair, continuation: decision, mode: repeatMode, afterShuffle: shuffleEnabled)
+      entries: entries, currentIndex: currentIndex, order: order, shuffled: shuffled,
+      record: record, continuation: decision, mode: repeatMode, afterShuffle: shuffleEnabled)
   }
 
   func canUndoUpcoming(_ undo: UpcomingUndo) -> Bool {
@@ -2526,10 +2633,13 @@ struct PlaybackClock: Sendable {
 
   func undoUpcoming(_ undo: UpcomingUndo) {
     guard canUndoUpcoming(undo), !outputBusy else { return }
-    editQueue({ $0.entries = undo.entries }, commitOrder: {
+    editQueue({
+      $0.entries = undo.entries
+      $0.index = undo.currentIndex
+    }, commitOrder: {
       canonicalQueueOrder = undo.order
       shuffleEnabled = undo.shuffled
-      playingPair = undo.pair.map { ($0, nil) }
+      localRecord = undo.record
       continuation = undo.continuation
     }, valid: { canUndoUpcoming(undo) && !outputBusy })
   }
@@ -2714,38 +2824,16 @@ struct PlaybackClock: Sendable {
     }
     switch completion {
     case .stop:
-      if advance { playingPair = nil }
+      if advance { localRecord = nil }
     case .awaitRetry(let index):
       queue.index = index
       phase = .failed
       banner = (UUID(), "The next track couldn’t load. Tap Play to retry.", current?.id)
     case .play(let index):
-      let introduction = continuation?.introduction(from: current?.id, to: queue.entries[index].id)
       queue.index = index
-      if let introduction, !macSelected {
-        introduceNextAlbum(introduction, intent: listening)
-      } else {
-        startPlayback(position: 0, continuingIntent: listening)
-      }
+      startPlayback(position: 0, continuingIntent: listening)
     }
     persist()
-  }
-  private func introduceNextAlbum(_ text: String, intent: UUID) {
-    let generation = epoch, request = playID, occurrence = current?.id
-    let speak = introduceAlbum
-    phase = .preparing
-    playbackWaitStarted = nil
-    preparation = .introduction(observedPreparationTask { [weak self] in
-      guard !Task.isCancelled else { return }
-      await speak(text)
-      guard let self, !Task.isCancelled, self.ownsCommand(generation, request, occurrence) else { return }
-      self.preparation.finish()
-      guard self.playbackRequested, !self.macSelected else {
-        self.phase = .paused
-        return
-      }
-      self.startPlayback(position: 0, continuingIntent: intent)
-    })
   }
   var listeningTimeRevision: UInt64 { listeningMeter.revision }
   func listeningTimeIsCurrent(_ revision: UInt64) -> Bool {
@@ -2866,8 +2954,7 @@ struct PlaybackClock: Sendable {
   private func prepareNext(diagnostic: DiagnosticContext? = nil) {
     guard playbackRequested, let api = service, let current,
       sleepStop?.target != current.id,
-      let entry = queue.lookahead(repeating: repeatMode),
-      continuation?.introduction(from: current.id, to: entry.id) == nil
+      let entry = queue.lookahead(repeating: repeatMode)
     else {
       retireSuccessor(.superseded)
       return

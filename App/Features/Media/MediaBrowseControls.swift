@@ -142,7 +142,7 @@ struct MediaSortSheet: View {
             Task { await space.loadIndex() }
           }
         } else {
-          ForEach(0..<4) { _ in Skeleton().frame(height: AppSize.target) }
+          Skeleton.rows("Loading choices", count: 4)
         }
       }
       .task { await space.loadIndex() }

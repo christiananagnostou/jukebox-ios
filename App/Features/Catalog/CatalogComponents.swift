@@ -177,7 +177,7 @@ struct CatalogCover: View {
       let cover = await store.displayCover(item, origin: origin)
       guard !Task.isCancelled else { return }
       displayed = cover
-      if cover == nil { onUnavailable?() }
+      if cover?.data == nil { onUnavailable?() }
     }.onDisappear { displayed = nil }
   }
 }

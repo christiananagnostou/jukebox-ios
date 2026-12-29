@@ -241,6 +241,7 @@ import SwiftUI
     #if DEBUG
       var configured = catalogFixture
       if case .interactive(let run) = transport {
+        if args.contains("--hold-years") { configured.listingGate = .init(.years) }
         if args.contains("--hold-library") { configured.listingGate = .init(.library) }
         if args.contains("--hold-home") { configured.listingGate = .init(.home) }
         if args.contains("--retry-song-page") { configured.songPageRetry = .init() }
@@ -365,7 +366,8 @@ import SwiftUI
                 let moves = arguments.contains("--transfer-fixture")
                 let desktop = arguments.contains("--desktop-fixture") || moves
                   ? LinkedDesktop(account: "invented", vault: MemoryVault(),
-                    transport: DesktopFixture(revokeOnce: arguments.contains("--desktop-revoked")))
+                    transport: DesktopFixture(revokeOnce: arguments.contains("--desktop-revoked"),
+                      offlineOnce: arguments.contains("--desktop-offline-once")))
                   : nil
                 await store.enterFixture(service: fixture, desktop: desktop)
               }

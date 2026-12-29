@@ -198,36 +198,55 @@ struct MusicDiscovery: Sendable {
   }
 
   static func mix(_ ranked: [DiscoverySong], day: Int) -> [MusicItem] {
-    func rotate(_ songs: [DiscoverySong]) -> [MusicItem] {
-      AlbumRecommendations.rotated(songs, by: day).map(\.item)
+    struct Track {
+      let item: MusicItem
+      let artist: String
+      let album: String
+
+      init(_ song: DiscoverySong) {
+        let item = song.item
+        self.item = item
+        artist = item.albumArtistIDs?.first ?? item.artistCredits?.first?.id ?? item.artist.lowercased()
+        album = item.albumID ?? (item.album.isEmpty ? item.id : item.album.lowercased())
+      }
+    }
+    func rotate(_ songs: [DiscoverySong]) -> [Track] {
+      AlbumRecommendations.rotated(songs, by: day).map(Track.init)
     }
     var familiar = rotate(ranked.filter { $0.plays > 0 || $0.item.favorite == true })
     var new = rotate(ranked.filter { $0.plays == 0 && $0.item.favorite != true })
     var result: [MusicItem] = []
     var artists = Set<String>()
     var albums = Set<String>()
+    var recent: [Track] = []
     while result.count < 20 && !(familiar.isEmpty && new.isEmpty) {
-      func score(_ item: MusicItem) -> Int {
-        if !artists.contains(item.artist) { return 3 }
-        if item.artist == result.last?.artist { return 0 }
-        return albums.contains(item.albumID ?? item.album) ? 1 : 2
+      func score(_ track: Track) -> Int {
+        if track.album == recent.last?.album { return 0 }
+        if track.artist == recent.last?.artist {
+          return recent.contains(where: { $0.album == track.album }) ? 1 : 2
+        }
+        if !artists.contains(track.artist) { return 6 }
+        if recent.contains(where: { $0.artist == track.artist }) { return 3 }
+        return albums.contains(track.album) ? 4 : 5
       }
-      func best(_ choices: [MusicItem]) -> (index: Int, score: Int) {
+      func best(_ choices: [Track]) -> (index: Int, score: Int) {
         var best = (0, -1)
         for (index, song) in choices.enumerated() {
           let value = score(song)
           if value > best.1 { best = (index, value) }
-          if value == 3 { break }
+          if value == 6 { break }
         }
         return best
       }
       let known = best(familiar)
       let fresh = best(new)
       let anchor = known.score == fresh.score ? result.count.isMultiple(of: 3) : known.score > fresh.score
-      let item = anchor ? familiar.remove(at: known.index) : new.remove(at: fresh.index)
-      result.append(item)
-      artists.insert(item.artist)
-      albums.insert(item.albumID ?? item.album)
+      let track = anchor ? familiar.remove(at: known.index) : new.remove(at: fresh.index)
+      result.append(track.item)
+      artists.insert(track.artist)
+      albums.insert(track.album)
+      recent.append(track)
+      if recent.count > 2 { recent.removeFirst() }
     }
     return result
   }

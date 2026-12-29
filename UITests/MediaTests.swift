@@ -254,6 +254,34 @@ extension JukeboxUITests {
     XCTAssertTrue(app.navigationBars["Now playing"].waitForExistence(timeout: 4))
   }
 
+  @MainActor func testPlayerPullAndReleasePerformance() {
+    continueAfterFailure = false
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    loadPausedFixtureAlbum(app)
+    let open = app.buttons["Open now playing"]
+    let next = app.buttons["Next track"]
+    XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let wide = open.frame
+    let tabs = app.browseTabs.frame
+    let picker = app.buttons["media-picker"]
+    let corner = picker.frame
+    let options = XCTMeasureOptions()
+    options.iterationCount = 5
+    measure(metrics: [XCTHitchMetric(application: app), XCTCPUMetric(application: app)], options: options) {
+      for dy: CGFloat in [78, -116] {
+        let start = open.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.06, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)),
+          withVelocity: XCUIGestureVelocity(rawValue: 88), thenHoldForDuration: 0.25)
+        XCTAssertEqual(next.exists && next.isHittable, dy < 0)
+        XCTAssertEqual(app.browseTabs.frame.midY, tabs.midY, accuracy: 1)
+        XCTAssertEqual(picker.frame, corner)
+      }
+      XCTAssertEqual(open.frame, wide)
+    }
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    XCTAssertFalse(app.buttons["player-toggle"].exists)
+  }
+
   @MainActor func testSplitBarKeepsPlaybackAndMediaGesturesIndependent() throws {
     continueAfterFailure = false
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
@@ -807,8 +835,11 @@ extension JukeboxUITests {
     let picker = app.buttons["media-picker"]
     XCTAssertTrue(picker.waitForExistence(timeout: 8))
     let homeY = picker.frame.midY
+    let overview = app.browseTabButtons["Home"]
+    XCTAssertEqual(overview.label, "Music overview")
     capture("switch-music", app: app)
     openCollection("Books", app: app)
+    XCTAssertTrue(overview.wait(for: \.label, toEqual: "Books overview", timeout: 4))
     capture("switch-books", app: app)
     openCollection("Music", app: app)
     XCTAssertEqual(picker.frame.midY, homeY, accuracy: 1)

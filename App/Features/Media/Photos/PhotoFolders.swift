@@ -104,7 +104,7 @@ struct FolderLinks: View {
           }
         }
       } else if !space.folderError {
-        ForEach(0..<3) { _ in Skeleton().frame(height: AppSize.folder).padding(.bottom, AppSpacing.group) }
+        Skeleton.rows("Loading folders", count: 3, height: AppSize.folder, spacing: AppSpacing.group)
       }
     }
     .task(id: space.folderRevision) { await space.loadFolders() }

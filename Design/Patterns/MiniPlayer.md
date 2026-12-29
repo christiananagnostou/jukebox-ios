@@ -16,6 +16,10 @@ Separate the player that owns the queue from the sound output. A Mac can own pla
 
 Open **Photos — compact Mac player**, its large right-to-left variant and **Split bar — Photos, docked** in [CatalogPreview](../../App/Acceptance/CatalogPreview.swift). Measure the Play hit area. Verify with [the transfer scenario](../../UITests/AccountTests.swift) and [docking and media switching](../../UITests/MediaTests.swift). Check physical routes separately.
 
+## Collection navigation
+
+The first tab shows an overview of the active collection. Use the three-panel symbol and name the collection in its VoiceOver label. Library keeps the stacked rectangles and the layout selector keeps the four-square grid. Change collections with the separate media button. Verify the icon and label in **Collection overview and Library · navigation** in [SplitBar](../../App/Features/Shell/SplitBar.swift) and switch from Music to Books in [MediaTests](../../UITests/MediaTests.swift).
+
 ## Decision · 26 December 2026
 
 Swipe down anywhere on the expanded player to dock it. Swipe up on the docked cover to expand. A tap on either cover or the track title opens Now Playing. Dismiss it to return to the same bar size. Dragging on the docked transport cannot expand it. A short drag settles back. Follow the finger exactly between sizes. Beyond either end, move only the player with [progressively increasing resistance](https://developer.apple.com/videos/play/wwdc2018/803/). Limit overpull to the air above the bar or the inset below the dock. Keep the tabs level with the media button throughout a drag and reversal. The left edge slides horizontally as the player changes size. Keep the explicit hide action in the context menu separate from resizing. Show progress around the artwork in both sizes.
@@ -31,3 +35,9 @@ Keep Play and Pause in place during brief waits. For a continuous wait longer th
 Use the center toolbar slot for short notices on Home, on album details and in Now Playing. Keep the audio destination available as an icon until the notice clears. Leave Search, filters and navigation accessible by floating notices immediately below an occupied header. Use that extra room for longer messages and larger Dynamic Type too. Preserve the original deadline and the identity of a notice that moves between surfaces.
 
 Present a playback error over the active screen. Keep the warning short, offer Retry and support an upward dismissal and the accessibility escape action. Check the artwork and transport frames before, during and after the notice. Close the player during a failure and confirm the action remains available in the browser. Dismissing it once should dismiss it in both places.
+
+## Queue
+
+Compare **Queue — three albums on a short phone** in [PlayerQueuePanel](../../App/Features/Player/PlayerQueuePanel.swift) with **Queue — large type** in [CatalogPreview](../../App/Acceptance/CatalogPreview.swift). Up next groups consecutive tracks from the same album and library. It keeps mixed songs in order. The second album starts expanded. Its chevron hides or reveals tracks without changing playback.
+
+Open the Up next menu for all songs including earlier tracks, search, reorder handles and Save to playlist. The All songs menu can also jump to the current track on a long queue. Swipe a song left and check the trash symbol and its accessible name. Undo an edit to a paused queue and check the same occurrence, song position and order, including repeated songs. Removing the current track changes playback, so All songs requires a tap on the trash action. Switch back to the cover and check the full-size controls.

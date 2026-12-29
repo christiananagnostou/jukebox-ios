@@ -32,6 +32,24 @@ import XCTest
     XCTAssertEqual(MusicDiscovery.mix([ranked[0]], day: 1), [ranked[0].item])
   }
 
+  func testDailyMixBalancesFamiliarSongsAndNewArtistsAndAvoidsBackToBackAlbums() {
+    let songs = (0..<12).map { index in
+      let album = CatalogFixtures.album(index)
+      return DiscoverySong(item: CatalogFixtures.tracks(album)[0], plays: index % 3 == 0 ? 5 : 0)
+    }
+    let tracks = MusicDiscovery.mix(songs, day: 1)
+    XCTAssertEqual(tracks.count, songs.count)
+    XCTAssertEqual(Set(tracks.prefix(6).map(\.artist)).count, 6)
+    let familiar = Set(songs.filter { $0.plays > 0 || $0.item.favorite == true }.map(\.item.id))
+    XCTAssertTrue(familiar.contains(tracks[0].id))
+    XCTAssertTrue(tracks[1...2].allSatisfy { !familiar.contains($0.id) })
+    let singleArtist = [0, 6, 12].flatMap { index in
+      CatalogFixtures.tracks(CatalogFixtures.album(index)).map { DiscoverySong(item: $0) }
+    }
+    let albums = MusicDiscovery.mix(singleArtist, day: 0).compactMap(\.albumID)
+    XCTAssertTrue(zip(albums, albums.dropFirst()).allSatisfy { $0 != $1 })
+  }
+
   func testSamePlayIsNotCountedTwiceAndLocalListensKeepAlbumsOutOfRediscover() async throws {
     let now = try XCTUnwrap(mediaDate("2026-09-01T00:00:00Z"))
     let old = "2026-01-13T12:30:20.0000000Z"

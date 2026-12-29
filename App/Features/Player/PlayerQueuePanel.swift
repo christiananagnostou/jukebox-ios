@@ -1,13 +1,30 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Queue — three albums on a short phone") {
+    @Previewable @State var store = PlayerStore.preview()
+    PlayerScreen(store: store, related: { _, _ in }, panel: .queue)
+      .frame(width: 375, height: 667)
+      .preferredColorScheme(.dark)
+      .task {
+        await store.enterFixture(service: FixtureCatalog.preview())
+        await store.browser?.loadLibraries()
+        let songs = [0, 1, 2].flatMap { CatalogFixtures.tracks(CatalogFixtures.album($0)) }
+        store.playItems(songs, startAt: 1, library: "fixture-music")
+        store.pause()
+      }
+  }
+#endif
+
 struct PlayerQueuePanel: View {
   let store: PlayerStore
   let nextAlbum: NextAlbumCard?
   let searchFocus: FocusState<Bool>.Binding
   @Environment(\.playlistPicker) private var playlistPicker
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var undo: PlayerStore.UpcomingUndo?
-  @State private var expanded = false
+  @State private var expanded = true
   @State private var showHistory = false
   @State private var searching = false
   @State private var query = ""
@@ -24,7 +41,7 @@ struct PlayerQueuePanel: View {
           ContentUnavailableView("Nothing queued", systemImage: "music.note")
         }
       } else if showHistory || searching {
-        QueueHistoryList(store: store, query: query, focusRequest: focusRequest) {
+        QueueHistoryList(store: store, query: query, focusRequest: focusRequest, undo: $undo) {
           guard searching else { return }
           showHistory = true
           closeSearch()
@@ -38,8 +55,12 @@ struct PlayerQueuePanel: View {
     .padding(.horizontal, AppSpacing.section)
     .onChange(of: store.outputRevision) {
       undo = nil
-      expanded = false
+      expanded = true
     }
+    .onChange(of: store.queueContents.id) {
+      if let undo, !store.canUndoUpcoming(undo) { self.undo = nil }
+    }
+    .selectionHaptic(trigger: showHistory)
     .onChange(of: store.macSelected) {
       closeSearch()
       showHistory = false
@@ -53,73 +74,99 @@ struct PlayerQueuePanel: View {
     query = ""
   }
 
+  private var heading: String { showHistory ? "All songs" : "Up next" }
+
   private var header: some View {
-    HStack(spacing: 0) {
+    HStack(spacing: AppSpacing.compact) {
       if searching, !store.macSelected {
         MediaSearchField(title: "Song, artist or album", identifier: "queue-search-field",
           text: $query, focused: searchFocus)
           .onAppear { searchFocus.wrappedValue = true }
-        Button(action: closeSearch) { symbol("xmark") }
-          .accessibilityLabel("Close search")
-          .accessibilityIdentifier("queue-search-close")
-      } else {
-        ViewThatFits(in: .horizontal) {
-          Text(showHistory ? "All songs" : "Up next").fixedSize()
-          Text("Queue")
+        Button(action: closeSearch) {
+          Image(systemName: AppSymbol.close)
+            .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
         }
-        .font(AppType.identity).lineLimit(1).accessibilityAddTraits(.isHeader)
-        Spacer(minLength: AppSpacing.detail)
-        if !store.macSelected { controls }
+        .accessibilityLabel("Close search")
+        .accessibilityIdentifier("queue-search-close")
+      } else if store.macSelected || editMode.isEditing {
+        Text(heading).font(AppType.section).accessibilityAddTraits(.isHeader)
+        Spacer(minLength: 0)
+        if editMode.isEditing {
+          Button { editMode = .inactive } label: {
+            Text("Done").font(AppType.control)
+              .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
+          }
+          .accessibilityIdentifier("queue-reorder-done")
+        }
+      } else {
+        actions
+        Spacer(minLength: 0)
+        if let undo, store.canUndoUpcoming(undo) {
+          Button {
+            store.undoUpcoming(undo)
+            self.undo = nil
+          } label: {
+            Label("Undo", systemImage: "arrow.uturn.backward")
+              .font(AppType.control).padding(.horizontal, AppSpacing.group)
+              .frame(minHeight: AppSize.accessory)
+              .background(AppColor.subdued, in: .capsule)
+              .frame(minHeight: AppSize.target).contentShape(.rect)
+          }
+          .accessibilityLabel("Undo queue edit").accessibilityIdentifier("queue-edit-undo")
+          .disabled(store.outputBusy)
+        }
       }
     }
     .buttonStyle(.plain)
     .frame(minHeight: AppSize.target)
   }
 
-  @ViewBuilder private var controls: some View {
-    if showHistory {
-      let contents = store.queueContents
-      if editMode.isEditing {
-        EditButton().buttonStyle(SongOrderButtonStyle())
-      } else {
-        if contents.entries.count > 8 {
-          Button { focusRequest += 1 } label: { symbol("scope") }
-            .accessibilityLabel("Go to current song").accessibilityIdentifier("queue-current")
-        }
-        if !store.hasRemainingQueue, !contents.entries.isEmpty {
-          Menu {
-            Button("Edit queue", systemImage: "pencil") { editMode = .active }
-            if !store.isOffline, let library = contents.library {
-              Button("Save to playlist", systemImage: "music.note.list") {
-                guard !store.macSelected, contents.id == store.queueContents.id else { return }
-                playlistPicker?.present(contents.entries.map(\.track),
-                  from: store.playbackOrigin(library: library), store: store)
-              }
-            }
-          } label: { symbol("ellipsis") }
-            .accessibilityLabel("Queue options")
-        }
+  private var actions: some View {
+    let contents = store.queueContents
+    return Menu {
+      Button(showHistory ? "Show up next" : "Show all songs", systemImage: showHistory ? "music.note.list" : "clock") {
+        showHistory.toggle()
       }
-    } else if let undo, store.canUndoUpcoming(undo) {
-      Button { store.undoUpcoming(undo) } label: { symbol("arrow.uturn.backward.circle.fill") }
-        .accessibilityLabel("Undo queue edit").accessibilityIdentifier("queue-edit-undo")
-        .disabled(store.outputBusy)
-    }
-    if !editMode.isEditing {
-      Button { showHistory.toggle() } label: {
-        symbol(showHistory ? "clock.fill" : "clock.arrow.circlepath")
-      }
-      .accessibilityLabel(showHistory ? "Show up next" : "Show earlier songs")
       .accessibilityIdentifier("queue-history")
-      .accessibilityAddTraits(showHistory ? .isSelected : [])
-      .selectionHaptic(trigger: showHistory)
-      Button { searching = true } label: { symbol("magnifyingglass") }
-        .accessibilityLabel("Search queue").accessibilityIdentifier("queue-search")
+      if showHistory, contents.entries.count > 8 {
+        Button("Go to current song", systemImage: "waveform") { focusRequest += 1 }
+          .accessibilityIdentifier("queue-current")
+      }
+      if contents.entries.count > 1 {
+        Button("Search queue", systemImage: AppSymbol.search) { searching = true }
+          .accessibilityIdentifier("queue-search")
+      }
+      if !store.hasRemainingQueue, !contents.entries.isEmpty {
+        Divider()
+        if contents.entries.count > 1 {
+          Button("Reorder songs", systemImage: "arrow.up.arrow.down") {
+            showHistory = true
+            editMode = .active
+          }
+          .disabled(store.outputBusy)
+          .accessibilityIdentifier("queue-reorder")
+        }
+        if !store.isOffline, let library = contents.library, let playlistPicker {
+          Button("Save to playlist", systemImage: "music.note.list") {
+            guard !store.macSelected, contents.id == store.queueContents.id else { return }
+            playlistPicker.present(contents.entries.map(\.track),
+              from: store.playbackOrigin(library: library), store: store)
+          }
+          .accessibilityIdentifier("queue-save")
+        }
+      }
+    } label: {
+      HStack(spacing: AppSpacing.inset) {
+        Text(heading).font(AppType.section).lineLimit(1)
+        Image(systemName: "chevron.down").font(AppSymbol.disclosure)
+          .foregroundStyle(AppColor.supporting)
+      }
+      .frame(minHeight: AppSize.target).contentShape(.rect)
     }
-  }
-
-  private func symbol(_ name: String) -> some View {
-    Image(systemName: name).frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
+    .menuStyle(.button)
+    .accessibilityLabel(heading)
+    .accessibilityHint("Queue options")
+    .accessibilityIdentifier("queue-actions")
   }
 
   private var upcoming: some View {
@@ -128,44 +175,42 @@ struct PlayerQueuePanel: View {
     let card = nextAlbum.flatMap {
       $0.boundary.membership == contents.id && $0.boundary.range.contains(store.queueIndex) ? $0 : nil
     }
-    let boundary = card?.boundary
     let start = min(store.queueIndex + 1, contents.entries.count)
-    let end = boundary?.range.upperBound ?? contents.entries.count
-    let upcoming = contents.entries[start..<end]
+    let runs = contents.runs.drop { $0.range.upperBound <= start }
     return List {
       Group {
         QueueRestorationRows(store: store)
         if store.repeatMode == .one {
           Text("Repeating this track").font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
-        if !upcoming.isEmpty {
-          if let boundary {
-            albumSummary(boundary.album, tracks: upcoming)
+        ForEach(runs) { run in
+          let lower = max(start, run.range.lowerBound)
+          let rows = contents.entries[lower..<run.range.upperBound]
+          let showsNext = card?.boundary.range.upperBound == lower && card?.boundary.queued != nil
+          Section {
+            if showsNext, let card {
+              card.inQueue($expanded).padding(.vertical, AppSpacing.compact)
+            } else if run.isAlbum, let first = rows.first {
+              albumSummary(first, tracks: rows, current: run.range.contains(store.queueIndex))
+            }
+            if !showsNext || expanded {
+              tracks(rows, in: run, membership: contents.id, revision: revision)
+            }
           }
-          tracks(upcoming, membership: contents.id, revision: revision, showArtists: boundary == nil)
-        } else if !store.hasRemainingQueue && store.repeatMode != .one {
-          Text(store.repeatMode == .all ? "The queue repeats at the end" : boundary == nil
-            ? "End of queue" : "Last song on this album")
-            .font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
-        if let card, let queued = card.boundary.queued {
-          card.inQueue($expanded).padding(.vertical, AppSpacing.compact)
-          let tail = contents.entries[end...]
-          let later = tail.firstIndex { $0.track.albumID != queued.id } ?? tail.endIndex
-          if expanded {
-            tracks(tail[..<later], membership: contents.id, revision: revision)
-          }
-          if later < tail.endIndex {
-            Text("Later").font(AppType.secondary.weight(.semibold)).foregroundStyle(AppColor.supporting)
-            tracks(tail[later...], membership: contents.id, revision: revision, showArtists: true)
-          }
+        if !store.hasRemainingQueue && store.repeatMode != .one {
+          Text(store.repeatMode == .all ? "The queue repeats at the end" : "End of queue")
+            .font(AppType.notice).foregroundStyle(AppColor.supporting)
+            .padding(.vertical, AppSpacing.compact)
         }
       }
       .listRowInsets(EdgeInsets())
       .listRowBackground(Color.clear)
       .listRowSeparator(.hidden)
+      .listSectionSeparator(.hidden)
     }
     .listStyle(.plain)
+    .listSectionSpacing(0)
     .environment(\.defaultMinListRowHeight, AppSpacing.section)
     .scrollContentBackground(.hidden)
     .animation(reduceMotion ? nil : AppMotion.feedback, value: contents.id)
@@ -173,23 +218,43 @@ struct PlayerQueuePanel: View {
     .accessibilityIdentifier("queue-upcoming")
   }
 
-  private func albumSummary(_ album: MusicItem, tracks: ArraySlice<QueueEntry>) -> some View {
+  private func albumSummary(_ entry: QueueEntry, tracks: ArraySlice<QueueEntry>, current: Bool) -> some View {
+    let track = entry.track
     let seconds = tracks.reduce(0.0) { $0 + $1.track.duration }
+    let count = tracks.count == 1 ? "1 track" : "\(tracks.count) tracks"
+    let layout = typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
+      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
     return HStack(spacing: AppSpacing.compact) {
-      Text(album.title).lineLimit(1)
-      Spacer(minLength: 0)
-      Text(tracks.count == 1 ? "1 track" : "\(tracks.count) tracks")
-      if seconds > 0, tracks.allSatisfy({ $0.track.duration > 0 }),
-        let minutes = Int(exactly: (seconds / 60).rounded(.up)) {
-        Text("· \(minutes) min")
+      if !current {
+        CatalogCover(store: store, item: track, origin: store.playbackOrigin(library: entry.libraryID))
+          .frame(width: AppSize.trackCover, height: AppSize.trackCover)
+          .accessibilityHidden(true)
+      }
+      layout {
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text(track.album).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+          if !current && !track.artist.isEmpty {
+            Text(track.artist).font(AppType.secondary).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if seconds > 0, tracks.allSatisfy({ $0.track.duration > 0 }),
+          let minutes = Int(exactly: (seconds / 60).rounded(.up)) {
+          Text("\(count) · \(minutes) min")
+        } else {
+          Text(count)
+        }
       }
     }
-    .font(AppType.secondary.weight(.medium)).foregroundStyle(AppColor.supporting)
-    .accessibilityElement(children: .combine)
+    .font(AppType.notice.weight(.medium)).foregroundStyle(AppColor.supporting)
+    .padding(.vertical, current ? AppSpacing.detail : AppSpacing.compact)
+    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    .accessibilityIdentifier("queue-album-\(tracks.startIndex)")
   }
 
   private func tracks(
-    _ rows: ArraySlice<QueueEntry>, membership: UUID, revision: UUID, showArtists: Bool = false
+    _ rows: ArraySlice<QueueEntry>, in run: QueueContents.Run, membership: UUID, revision: UUID
   ) -> some View {
     let start = rows.startIndex
     let editable = !store.outputBusy && !store.hasRemainingQueue
@@ -201,7 +266,7 @@ struct PlayerQueuePanel: View {
     return ForEach(rows.enumerated(), id: \.element.id) { offset, entry in
       let index = start + offset
       UpcomingTrack(
-        track: entry.track, range: rows.indices, showArtist: showArtists, editable: editable,
+        entry: entry, store: store, run: run, editable: editable,
         play: {
           guard !store.macSelected, store.outputRevision == revision, store.queueContents.id == membership,
             !store.outputBusy else { return }
@@ -217,9 +282,10 @@ struct PlayerQueuePanel: View {
 }
 
 private struct UpcomingTrack: View {
-  let track: MusicItem
-  let range: Range<Int>
-  let showArtist: Bool
+  let entry: QueueEntry
+  let store: PlayerStore
+  private var track: MusicItem { entry.track }
+  let run: QueueContents.Run
   let editable: Bool
   let play: () -> Void
   let edit: (PlayerStore.UpcomingEdit) -> Void
@@ -231,12 +297,18 @@ private struct UpcomingTrack: View {
     HStack(spacing: AppSpacing.detail) {
       Button(action: play) {
         HStack(spacing: AppSpacing.group) {
-          Text(showArtist || track.number <= 0 ? String(index + 1) : String(track.number))
-            .font(AppType.secondary.monospacedDigit()).foregroundStyle(AppColor.supporting).frame(minWidth: AppSize.indexColumn)
+          if !run.isAlbum {
+            CatalogCover(store: store, item: track, origin: store.playbackOrigin(library: entry.libraryID))
+              .frame(width: AppSize.control, height: AppSize.control).accessibilityHidden(true)
+          } else {
+            Text(track.number <= 0 ? String(index + 1) : String(track.number))
+              .font(AppType.secondary.monospacedDigit()).foregroundStyle(AppColor.supporting)
+              .frame(minWidth: AppSize.indexColumn)
+          }
           VStack(alignment: .leading, spacing: AppSpacing.detail) {
             Text(track.title).font(AppType.control)
               .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            if showArtist && !track.artist.isEmpty {
+            if run.showArtists && !track.artist.isEmpty {
               Text(track.artist).font(AppType.secondary).foregroundStyle(AppColor.supporting)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             }
@@ -246,7 +318,7 @@ private struct UpcomingTrack: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           if !typeSize.isAccessibilitySize { MusicDurationLabel(seconds: track.duration) }
         }
-        .frame(minHeight: AppSize.sheetTarget).contentShape(.rect)
+        .frame(minHeight: AppSize.target).contentShape(.rect)
       }
       .accessibilityValue("Queued")
       .accessibilityIdentifier("queue-upcoming-\(index)")
@@ -257,15 +329,15 @@ private struct UpcomingTrack: View {
               edit(.move(before: firstUpcoming))
             }
           }
-          if index > range.lowerBound {
+          if index > max(firstUpcoming, run.range.lowerBound) {
             Button("Move up", systemImage: "arrow.up") { edit(.move(before: index - 1)) }
           }
-          if index < range.upperBound - 1 {
+          if index < run.range.upperBound - 1 {
             Button("Move down", systemImage: "arrow.down") { edit(.move(before: index + 2)) }
           }
-          Button("Remove from queue", systemImage: "minus.circle", role: .destructive) { edit(.remove) }
+          Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
         } label: {
-          Image(systemName: "line.3.horizontal").font(AppType.control).foregroundStyle(AppColor.supporting)
+          Image(systemName: AppSymbol.more).font(AppType.control).foregroundStyle(AppColor.supporting)
             .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
         }
         .accessibilityLabel("Queue options for " + track.title)
@@ -274,13 +346,10 @@ private struct UpcomingTrack: View {
     }
     .buttonStyle(.plain)
     .swipeActions {
-      if editable {
-        Button("Remove", systemImage: "minus.circle", role: .destructive) { edit(.remove) }
-          .removalSwipeStyle()
-      }
+      if editable { QueueTrash { edit(.remove) } }
     }
     .overlay(alignment: .bottom) {
-      if index < range.upperBound - 1 { Divider().padding(.leading, AppSpacing.wide) }
+      if index < run.range.upperBound - 1 { Divider().padding(.leading, AppSpacing.wide) }
     }
   }
 }

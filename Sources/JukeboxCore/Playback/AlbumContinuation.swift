@@ -18,21 +18,34 @@ struct AlbumPair: Equatable {
   }
 }
 
-struct MacAlbumQueue {
+struct MacPlaybackSelection {
   let session: String
+  let origin: PlaybackOrigin
   let tracks: [String]
+  let start: Int
+  let playlistID: String?
+  let albumID: String?
+  let pair: AlbumPair?
+  let secondStart: Int?
 
-  func matches(_ queue: DesktopPlayback.Queue?, atStart: Bool = false) -> Bool {
-    guard let queue, queue.id.session == session else { return false }
+  func position(in queue: DesktopPlayback.Queue?) -> Int? {
+    guard let queue, queue.id.session == session, tracks.indices.contains(start) else { return nil }
     var visible: [String] = []
     for entry in [queue.current] + queue.upNext {
-      guard case .jellyfin(_, _, let item) = entry.source else { return false }
+      guard case .jellyfin(_, _, let item) = entry.source else { return nil }
       visible.append(playlistTrackKey(item))
     }
-    guard let current = visible.first, let index = tracks.firstIndex(of: current),
-      !atStart || index == 0 else { return false }
-    let remaining = tracks[index...]
-    return remaining.starts(with: visible) && queue.hasMore == (remaining.count > visible.count)
+    guard let current = visible.first else { return nil }
+    let index = queue.hasMore ? tracks[start...].firstIndex(of: current) : tracks.count - visible.count
+    guard let index, index >= start, index < tracks.count,
+      tracks[index...].starts(with: visible), queue.hasMore == (tracks.count - index > visible.count)
+    else { return nil }
+    return index
+  }
+
+  func matches(_ selection: PlaybackSelection) -> Bool {
+    albumID == nil && pair == nil && selection.origin == origin && selection.playlist?.id == playlistID
+      && tracks.count == selection.items.count && tracks.elementsEqual(selection.items.lazy.map { playlistTrackKey($0.id) })
   }
 }
 
@@ -46,22 +59,7 @@ extension AlbumContent {
 }
 
 struct AlbumContinuation: Equatable {
-  let last: UUID
-  let target: UUID?
   let album: MusicItem?
-  let ownsTail: Bool
-  let introduce: Bool
-
-  func introduction(from current: UUID?, to next: UUID) -> String? {
-    guard introduce, current == last, next == target, let album else { return nil }
-    return Self.announcement(album)
-  }
-
-  static func announcement(_ album: MusicItem) -> String {
-    let name = MusicDetails.plain(album.title, limit: 80)
-    let artist = MusicDetails.plain(album.artist, limit: 55)
-    return artist.isEmpty ? "Now playing \(name)." : "Now playing \(name) by \(artist)."
-  }
 }
 
 struct AlbumBoundary: Identifiable {
@@ -72,7 +70,7 @@ struct AlbumBoundary: Identifiable {
   let id: UUID
   let queued: MusicItem?
   let decision: AlbumContinuation?
-  var fixed: Bool { queued != nil && decision?.ownsTail != true }
+  var fixed: Bool { queued != nil && decision == nil }
 
   init?(
     contents: QueueContents, index: Int, origin: PlaybackOrigin, decision: AlbumContinuation?,
@@ -92,14 +90,16 @@ struct AlbumBoundary: Identifiable {
     range = first..<end
     id = entries[end - 1].id
     self.decision = decision
-    if end == entries.count {
+    guard end < entries.count else {
       queued = nil
-    } else if let chosen = decision?.album {
+      return
+    }
+    if let chosen = decision?.album {
       queued = chosen
     } else {
-      guard let nextID = entries[end].track.albumID, !nextID.isEmpty,
-        let next = Self.record(entries[end...].prefix { $0.track.albumID == nextID }, recommendations)
-      else { return nil }
+      guard let nextID = entries[end].track.albumID, !nextID.isEmpty else { return nil }
+      let nextTracks = entries[end...].prefix { $0.track.albumID == nextID }
+      guard let next = Self.record(nextTracks, recommendations) else { return nil }
       queued = next
     }
   }

@@ -16,9 +16,13 @@ extension JukeboxUITests {
   @MainActor private func showMotionPanel(in settings: XCUIApplication) -> Bool {
     let reduce = settings.switches["Reduce Motion"]
     if reduce.waitForExistence(timeout: 2) { return true }
-    let motion = settings.staticTexts["Motion"].firstMatch
+    func row(_ title: String) -> XCUIElement {
+      settings.descendants(matching: .any)
+        .matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+    let motion = row("Motion")
     if !motion.exists || !motion.isHittable {
-      let accessibility = settings.staticTexts["Accessibility"].firstMatch
+      let accessibility = row("Accessibility")
       for _ in 0..<6 {
         if accessibility.exists && accessibility.isHittable { break }
         settings.swipeUp()
@@ -26,7 +30,7 @@ extension JukeboxUITests {
       guard accessibility.exists, accessibility.isHittable else { return false }
       accessibility.tap()
     }
-    guard motion.waitForExistence(timeout: 3), motion.isHittable else { return false }
+    guard motion.wait(for: \.isHittable, toEqual: true, timeout: 5) else { return false }
     motion.tap()
     return reduce.waitForExistence(timeout: 3)
   }
@@ -186,8 +190,8 @@ extension JukeboxUITests {
     XCTAssertTrue(current.waitForExistence(timeout: 3))
     XCTAssertEqual(current.value as? String, "Paused")
     current.swipeLeft()
-    let delete = app.buttons["Delete"]
-    XCTAssertTrue(delete.waitForExistence(timeout: 3))
+    let delete = app.buttons["Remove from queue"]
+    XCTAssertTrue(delete.appears(within: 3))
     delete.tap()
     XCTAssertTrue(app.staticTexts["Nothing queued"].waitForExistence(timeout: 3))
     XCTAssertFalse(current.exists)
@@ -267,6 +271,8 @@ extension JukeboxUITests {
     let output = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
     XCTAssertTrue(output.isHittable)
     XCTAssertLessThanOrEqual(retry.frame.maxX, output.frame.minX)
+    let deviceFrame = output.frame
+    XCTAssertGreaterThanOrEqual(deviceFrame.height, 44)
     capture("recovery-full", app: app)
     retry.tap()
     XCTAssertTrue(retry.waitForNonExistence(timeout: 4))
@@ -276,6 +282,7 @@ extension JukeboxUITests {
     XCTAssertEqual(currentPlayerTitle(app), "First light")
     XCTAssertEqual(jacket.frame, artwork)
     XCTAssertEqual(main.frame, transport)
+    XCTAssertEqual(output.frame, deviceFrame)
     capture("retry-full", app: app)
   }
 
@@ -367,6 +374,8 @@ extension JukeboxUITests {
     XCTAssertTrue(window.contains(undoFrame))
     XCTAssertEqual(undoFrame.midY, backFrame.midY, accuracy: 2)
     XCTAssertLessThanOrEqual(backFrame.maxX, undoFrame.minX)
+    let confirmation = try visibleFrame(app.staticTexts["Queued next"].firstMatch, timeout: 2)
+    XCTAssertLessThanOrEqual(confirmation.maxX, undoFrame.minX)
     capture("toast-queue-undo", app: app, screen: true)
     corner.withOffset(CGVector(dx: undoFrame.midX - window.minX, dy: undoFrame.midY - window.minY)).tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))
@@ -492,9 +501,8 @@ extension JukeboxUITests {
     XCTAssertTrue(queueList.buttons.matching(repeated).element(boundBy: 1).waitForExistence(timeout: 5))
     XCTAssertEqual(queueList.buttons.matching(repeated).count, 2)
     XCTAssertFalse(app.buttons["close-queue"].exists)
-    let history = app.buttons["queue-history"]
-    history.tap()
-    XCTAssertTrue(history.wait(for: \.isSelected, toEqual: false, timeout: 3))
+    chooseQueueAction("Show up next", in: app)
+    XCTAssertTrue(app.buttons["queue-actions"].wait(for: \.label, toEqual: "Up next", timeout: 3))
     let upcoming = app.descendants(matching: .any).matching(identifier: "queue-upcoming").firstMatch
     XCTAssertTrue(upcoming.waitForExistence(timeout: 3))
     XCTAssertEqual(albumLink.label, "Open album for " + title)
@@ -506,8 +514,8 @@ extension JukeboxUITests {
     let duplicate = copies.element(boundBy: 1)
     XCTAssertTrue(duplicate.wait(for: \.isHittable, toEqual: true, timeout: 4))
     duplicate.swipeLeft()
-    let delete = app.buttons["Delete"]
-    XCTAssertTrue(delete.waitForExistence(timeout: 3))
+    let delete = app.buttons["Remove from queue"]
+    XCTAssertTrue(delete.appears(within: 3))
     delete.tap()
     XCTAssertTrue(delete.waitForNonExistence(timeout: 4))
     XCTAssertEqual(copies.count, 1, "Deleting one occurrence must preserve the other")

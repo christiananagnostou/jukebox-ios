@@ -21,10 +21,34 @@ private extension View {
   }
 }
 
+struct QueueTrash: View {
+  let remove: () -> Void
+
+  var body: some View {
+    Button(role: .destructive, action: remove) {
+      Image(systemName: "trash")
+    }
+    .accessibilityLabel("Remove from queue")
+    .accessibilityIdentifier("queue-remove")
+    .removalSwipeStyle()
+  }
+}
+
+private extension PlayerStore {
+  func queueRowAction() -> CatalogAction {
+    let membership = queueContents.id
+    let revision = outputRevision
+    return CatalogAction(isCurrent: {
+      !self.macSelected && !self.outputBusy && self.queueContents.id == membership && self.outputRevision == revision
+    })
+  }
+}
+
 struct QueueHistoryList: View {
   let store: PlayerStore
   let query: String
   let focusRequest: Int
+  @Binding var undo: PlayerStore.UpcomingUndo?
   let onSelect: () -> Void
   @State private var result: SearchResult?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,10 +65,17 @@ struct QueueHistoryList: View {
 
   var body: some View {
     let contents = store.queueContents
+    let revision = store.outputRevision
+    let action = store.queueRowAction()
     let search = Search(
       queue: contents.id, text: query.trimmingCharacters(in: .whitespacesAndNewlines))
     let rows =
       search.text.isEmpty ? contents.entries : result?.search == search ? result?.entries : nil
+    func apply(_ edit: PlayerStore.UpcomingEdit, at index: Int) {
+      if let receipt = store.editQueueSong(edit, at: index, membership: contents.id, revision: revision) {
+        undo = receipt
+      }
+    }
     return ScrollViewReader { proxy in
       List {
         QueueRestorationRows(store: store)
@@ -61,15 +92,21 @@ struct QueueHistoryList: View {
               .queueListRow(inset: AppSpacing.compact)
           }
           ForEach(rows) { entry in
-            QueueSong(store: store, entry: entry, onSelect: onSelect)
-              .queueListRow(inset: 0)
+            QueueSong(store: store, entry: entry, action: action, onSelect: onSelect) { edit in
+              guard action.isCurrent(), !store.hasRemainingQueue,
+                let index = contents.entries.firstIndex(where: { $0.id == entry.id })
+              else { return }
+              if case .remove = edit, index == store.queueIndex {
+                store.remove([entry.id])
+              } else {
+                apply(edit, at: index)
+              }
+            }
+            .queueListRow(inset: 0)
           }
-          .onDelete { offsets in
-            store.remove(Set(offsets.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }))
-          }
-          .onMove(perform: !search.text.isEmpty || store.hasRemainingQueue ? nil : { offsets, destination in
-            guard contents.id == store.queueContents.id, let from = offsets.first else { return }
-            store.move(from: from, to: destination)
+          .onMove(perform: !search.text.isEmpty || store.hasRemainingQueue || store.outputBusy ? nil : { offsets, destination in
+            guard let from = offsets.first, offsets.count == 1 else { return }
+            apply(.move(before: destination), at: from)
           })
         } else {
           QueueLoading()
@@ -101,9 +138,13 @@ struct QueueHistoryList: View {
 struct QueueRestorationRows: View {
   let store: PlayerStore
   var body: some View {
+    let action = store.queueRowAction()
     if store.hasRemainingQueue {
       if store.queueRestoreFailed {
-        Button("Retry loading saved queue") { store.retryQueueRestoration() }
+        Button("Retry loading saved queue") {
+          guard action.isCurrent(), store.queueRestoreFailed else { return }
+          store.retryQueueRestoration()
+        }.disabled(store.outputBusy)
       } else {
         QueueLoading()
       }
@@ -112,7 +153,8 @@ struct QueueRestorationRows: View {
       Section {
         Text("The next track couldn’t prepare. Your current track can keep playing.")
           .font(AppType.notice).foregroundStyle(AppColor.supporting)
-        Button("Retry next track") { store.retryNext() }
+        Button("Retry next track") { action.perform { store.retryNext() } }
+          .disabled(store.outputBusy)
       }
     }
   }
@@ -197,13 +239,18 @@ private struct QueueSongLabel<Artwork: View>: View {
 private struct QueueSong: View {
   let store: PlayerStore
   let entry: QueueEntry
+  let action: CatalogAction
   let onSelect: () -> Void
+  let edit: (PlayerStore.UpcomingEdit) -> Void
 
   var body: some View {
     let current = entry.id == store.current?.id
+    let editable = !store.hasRemainingQueue && !store.outputBusy
     Button {
-      store.select(entry.id)
-      onSelect()
+      action.perform {
+        store.select(entry.id)
+        onSelect()
+      }
     } label: {
       QueueSongLabel(
         title: entry.track.title, artist: entry.track.artist, duration: entry.track.duration,
@@ -220,18 +267,25 @@ private struct QueueSong: View {
     .contextMenu {
       if let origin = store.playbackOrigin(library: entry.libraryID) {
         DownloadAction(store: store, song: entry.track, origin: origin) {
-          store.queueContents.entries.contains { $0.id == entry.id }
+          action.isCurrent() && store.playbackOrigin(library: entry.libraryID) == origin
+            && store.queueContents.entries.contains { $0.id == entry.id }
         }
       }
-      if !current {
-        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-          store.moveNext(entry.id)
+      if editable {
+        let next = store.queueIndex + 1
+        let entries = store.queueContents.entries
+        if !current, !entries.indices.contains(next) || entries[next].id != entry.id {
+          Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            edit(.move(before: next))
+          }
         }
-      }
-      Button("Remove from queue", systemImage: "minus.circle", role: .destructive) {
-        store.remove([entry.id])
+        Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
       }
     }
+    .swipeActions(allowsFullSwipe: false) {
+      if editable { QueueTrash { edit(.remove) } }
+    }
+    .disabled(store.outputBusy)
   }
 }
 

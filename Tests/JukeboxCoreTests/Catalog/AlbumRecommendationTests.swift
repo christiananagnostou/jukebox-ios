@@ -320,6 +320,117 @@ import XCTest
     XCTAssertFalse(AlbumRecommendations.canPlayAlbum(unknown, tracks: [tracks[0], tracks[2], tracks[3]]))
   }
 
+  func testShelfOrderIsIndependentOfPairReplacementAndCoverFailures() throws {
+    let date = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    let albums = (0..<26).map { illustratedRecord($0) }
+    let entries = albums.enumerated().map { DiscoveryAlbum(item: $1, plays: $0 < 5 ? 1 : 0) }
+    let dates = [
+      albums[0].id: date,
+      albums[1].id: date.addingTimeInterval(-30 * 86400),
+      albums[2].id: date.addingTimeInterval(-60 * 86400),
+      albums[3].id: date.addingTimeInterval(-80 * 86400),
+    ]
+    let result = AlbumRecommendations(
+      entries: entries, songs: [], recent: [albums[3].id], lastPlayed: dates, now: date, calendar: calendar)
+    XCTAssertEqual(Set(result.shelfRediscover), Set([albums[1], albums[2]]))
+    XCTAssertTrue(Set(result.gems.map(\.id)).isDisjoint(with: dates.keys))
+    XCTAssertTrue(result.gems.contains(albums[4]))
+    let paired = Set(DiscoveryTopic.allCases.flatMap { result.feature($0)?.albums ?? [] })
+    XCTAssertEqual(result.shelfGems.count, 6)
+    XCTAssertTrue(paired.isDisjoint(with: result.shelfGems))
+    let replacement = result.excludingFailedCovers(Set(paired.map(\.id)))
+    XCTAssertEqual(replacement.shelfGems, result.shelfGems)
+    XCTAssertEqual(replacement.shelfRediscover, result.shelfRediscover)
+    let small = picks([0, 1], at: date)
+    XCTAssertEqual(Set(small.shelfGems), Set(small.gems))
+  }
+
+  func testRelatedPicksUseFamiliarSeedsAndRotateAcrossArtists() throws {
+    let date = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    let entries = (0..<24).map { index in
+      var record = illustratedRecord(index)
+      record.details = MusicDetails(genres: ["Instrumental"])
+      return DiscoveryAlbum(item: record, plays: index < 3 ? 6 - index : 0)
+    }
+    let result = AlbumRecommendations(
+      entries: entries, songs: [], recent: [], lastPlayed: [:], now: date, calendar: calendar)
+    XCTAssertEqual(result.moreLike.map(\.seed), entries.prefix(3).map(\.item))
+    let seed = try XCTUnwrap(result.moreLike.first)
+    XCTAssertTrue(seed.canRotate)
+    XCTAssertTrue(seed.albums.allSatisfy { $0.artist != seed.seed.artist })
+    XCTAssertEqual(Set(seed.page(0).map(\.artist)).count, 3)
+    XCTAssertTrue(Set(seed.page(0)).isDisjoint(with: seed.page(1)))
+    let reordered = AlbumRecommendations(
+      entries: entries.reversed(), songs: [], recent: [], lastPlayed: [:], now: date, calendar: calendar)
+    XCTAssertEqual(seed.page(0), reordered.moreLike.first?.page(0))
+    XCTAssertTrue(picks(Array(0..<10), at: date).moreLike.isEmpty)
+  }
+
+  func testAlbumTransportRecognizesAFullRecordWithinTheQueueButNotAHighlight() {
+    let first = CatalogFixtures.album(0)
+    let second = CatalogFixtures.album(1)
+    func entries(_ album: MusicItem) -> [QueueEntry] {
+      CatalogFixtures.tracks(album).map { QueueEntry($0, libraryID: "music") }
+    }
+    let queue = QueueContents(QueueState(entries: entries(first) + entries(second)))
+    for index in queue.entries.indices {
+      XCTAssertEqual(first.isCurrentRecord(in: queue, at: index, library: "music"), index < 4)
+      XCTAssertEqual(second.isCurrentRecord(in: queue, at: index, library: "music"), index >= 4)
+    }
+    var reordered = entries(first)
+    reordered.insert(contentsOf: entries(second), at: 1)
+    let interrupted = QueueContents(QueueState(entries: reordered))
+    XCTAssertTrue(first.isCurrentRecord(in: interrupted, at: 0, library: "music"))
+    XCTAssertTrue(first.isCurrentRecord(in: interrupted, at: 5, library: "music"))
+    XCTAssertFalse(first.isCurrentRecord(in: queue, at: 1, library: "another-library"))
+    let highlights = QueueContents(QueueState(entries: [1, 5, 2, 4].map { queue.entries[$0] }))
+    XCTAssertFalse(first.isCurrentRecord(in: highlights, at: 0, library: "music"))
+    XCTAssertFalse(first.isCurrentRecord(in: QueueContents(), at: 0, library: "music"))
+  }
+
+  func testAlbumTransportCountsDistinctSongsPerLibraryAcrossQueueEdits() {
+    let album = CatalogFixtures.album(0)
+    let songs = CatalogFixtures.tracks(album)
+    var queue = QueueState(entries: (0..<4).map { _ in QueueEntry(songs[0], libraryID: "music") })
+    XCTAssertFalse(album.isCurrentRecord(in: QueueContents(queue), at: 2, library: "music"))
+    queue.entries = [2, 0, 1, 0].map { QueueEntry(songs[$0], libraryID: "music") }
+    queue.entries.append(QueueEntry(songs[3], libraryID: "other"))
+    let partial = QueueContents(queue)
+    XCTAssertFalse(album.isCurrentRecord(in: partial, at: 0, library: "music"))
+    XCTAssertFalse(album.isCurrentRecord(in: partial, at: 4, library: "other"))
+    queue.entries.append(QueueEntry(songs[3], libraryID: "music"))
+    let complete = QueueContents(queue)
+    XCTAssertTrue(album.isCurrentRecord(in: complete, at: 0, library: "music"))
+    XCTAssertTrue(album.isCurrentRecord(in: complete, at: 5, library: "music"))
+    XCTAssertFalse(album.isCurrentRecord(in: complete, at: 4, library: "other"))
+    XCTAssertFalse(album.isCurrentRecord(in: complete, at: -1, library: "music"))
+    XCTAssertFalse(album.isCurrentRecord(in: complete, at: 6, library: "music"))
+    queue.playlistID = "playlist"
+    XCTAssertFalse(album.isCurrentRecord(in: QueueContents(queue), at: 0, library: "music"))
+  }
+
+  func testAlbumTransportRecognizesSongAliasesAndRequiresADistinctNeighborWithoutACount() {
+    var album = CatalogFixtures.album(122)
+    func entry(_ id: String, library: String = "music") -> QueueEntry {
+      let song = MusicItem(
+        id: id, title: "Song", artist: album.artist, album: album.title, duration: 30, number: 1,
+        kind: "Audio", imageID: nil, imageTag: nil, albumID: album.id)
+      return QueueEntry(song, libraryID: library)
+    }
+    let first = entry("12345678-ABCD-1234-5678-123456789ABC")
+    let alias = entry("12345678abcd12345678123456789abc")
+    let repeated = QueueContents(QueueState(entries: [first, alias]))
+    XCTAssertFalse(album.isCurrentRecord(in: repeated, at: 0, library: "music"))
+    album.trackCount = nil
+    XCTAssertFalse(album.isCurrentRecord(in: repeated, at: 1, library: "music"))
+    let queue = QueueContents(QueueState(entries: [
+      first, entry("other-song", library: "other"), alias, entry("second-song"),
+    ]))
+    XCTAssertFalse(album.isCurrentRecord(in: queue, at: 0, library: "music"))
+    XCTAssertTrue(album.isCurrentRecord(in: queue, at: 2, library: "music"))
+    XCTAssertTrue(album.isCurrentRecord(in: queue, at: 3, library: "music"))
+  }
+
   func testHistoryShapesFavoritesGemsAndRelatedWithoutMixingArtists() throws {
     let old = Date.now.addingTimeInterval(-60 * 86400)
     let albums = (0..<8).map { CatalogFixtures.album($0) }
@@ -334,7 +445,8 @@ import XCTest
     let next = recs.next(after: track)
     XCTAssertEqual(next.sameArtist, [albums[6]])
     XCTAssertEqual(next.related.first, albums[2])
-    XCTAssertEqual(recs.similar, next.related)
+    XCTAssertEqual(recs.moreLike.first?.seed, albums[0])
+    XCTAssertEqual(recs.moreLike.first?.albums, next.related)
     XCTAssertTrue(next.related.allSatisfy { $0.artist != albums[0].artist })
   }
 

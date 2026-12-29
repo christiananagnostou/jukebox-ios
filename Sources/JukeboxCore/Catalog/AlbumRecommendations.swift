@@ -1,5 +1,25 @@
 import Foundation
 
+extension MusicItem {
+  func isCurrentRecord(in contents: QueueContents, at index: Int, library: String) -> Bool {
+    let entries = contents.entries
+    func matches(_ entry: QueueEntry) -> Bool {
+      entry.libraryID == library && entry.track.albumID == id
+    }
+    guard kind == "MusicAlbum", contents.playlistID == nil, entries.indices.contains(index),
+      matches(entries[index]) else { return false }
+    if let trackCount {
+      return contents.containsRecord(id, library: library, trackCount: trackCount)
+    }
+    let song = playlistTrackKey(entries[index].track.id)
+    func hasOtherSong(at position: Int) -> Bool {
+      entries.indices.contains(position) && matches(entries[position])
+        && playlistTrackKey(entries[position].track.id) != song
+    }
+    return hasOtherSong(at: index - 1) || hasOtherSong(at: index + 1)
+  }
+}
+
 enum DiscoveryTopic: String, CaseIterable, Identifiable, Hashable, Sendable {
   case time, artist, focus, move
   var id: Self { self }
@@ -30,7 +50,9 @@ struct AlbumRecommendations: Sendable {
   let rediscover: [MusicItem]
   let standalone: [MusicItem]
   let anchor: MusicItem?
-  let similar: [MusicItem]
+  let moreLike: [RelatedAlbums]
+  let shelfGems: [MusicItem]
+  let shelfRediscover: [MusicItem]
   private let albums: [String: MusicItem]
   private let dates: [String: Date]
   private let candidates: [MusicItem]
@@ -63,18 +85,17 @@ struct AlbumRecommendations: Sendable {
       return albums[id]?.trackCount != nil && !recordIDs.contains(id)
     }, by: day)
     let familiar = records.sorted { plays[$0.id, default: 0] > plays[$1.id, default: 0] }
-    let anchor = familiar.first { plays[$0.id, default: 0] > 0 || $0.favorite == true || recent.contains($0.id) }
+    let seeds = familiar.filter { plays[$0.id, default: 0] > 0 || $0.favorite == true || recent.contains($0.id) }
+    let anchor = seeds.first
     self.anchor = anchor
-    self.similar = anchor.map { Self.next(after: $0, in: records).related } ?? []
     let older = familiar.filter {
-      guard !recent.contains($0.id), let date = lastPlayed[$0.id], date <= cutoff else { return false }
-      return plays[$0.id, default: 0] > 0 || $0.favorite == true
+      !recent.contains($0.id) && (lastPlayed[$0.id] ?? .distantFuture) <= cutoff
     }
     self.rediscover = older
-    let past = Set(older.map(\.id))
-    self.gems = records.filter {
-      !recent.contains($0.id) && !past.contains($0.id) && $0.favorite != true && plays[$0.id, default: 0] <= 1
+    let gems = records.filter {
+      !recent.contains($0.id) && lastPlayed[$0.id] == nil && $0.favorite != true && plays[$0.id, default: 0] <= 1
     }.sorted { plays[$0.id, default: 0] < plays[$1.id, default: 0] }
+    self.gems = gems
     let credits = records.flatMap { album in Self.artistIDs(album).map { ($0, album) } }
     self.fullByArtist = Dictionary(credits, uniquingKeysWith: { first, _ in first })
     self.period = period
@@ -95,6 +116,56 @@ struct AlbumRecommendations: Sendable {
     var features = Self.doubleFeatures(in: groups, taste: taste, period: period, day: day)
     features[.artist] = Self.spotlights(in: artists)
     self.features = features
+    let featured = Set(features.values.flatMap { $0.first?.albums.map(\.id) ?? [] })
+    let gemShelf = Self.prioritize(gems, avoiding: featured).prefix(6)
+    let pastShelf = Self.prioritize(older, avoiding: featured).prefix(2)
+    shelfGems = Array(gemShelf)
+    shelfRediscover = Array(pastShelf)
+    let shown = featured.union(gemShelf.map(\.id)).union(pastShelf.map(\.id))
+    moreLike = Self.relatedAlbums(seeds: seeds, candidates: records, avoiding: shown)
+  }
+
+  struct RelatedAlbums: Identifiable, Sendable {
+    let seed: MusicItem
+    let albums: [MusicItem]
+    var id: String { seed.id }
+    var canRotate: Bool { albums.count > 3 }
+
+    func page(_ turn: Int) -> [MusicItem] {
+      guard canRotate else { return albums }
+      let step = min(3, albums.count - 3)
+      let start = (max(0, turn) % albums.count) * step
+      return Array(AlbumRecommendations.rotated(albums, by: start).prefix(3))
+    }
+  }
+
+  private static func prioritize(_ albums: [MusicItem], avoiding used: Set<String>) -> [MusicItem] {
+    albums.filter { !used.contains($0.id) } + albums.filter { used.contains($0.id) }
+  }
+
+  private static func relatedAlbums(
+    seeds: [MusicItem], candidates: [MusicItem], avoiding used: Set<String>
+  ) -> [RelatedAlbums] {
+    var choices: [RelatedAlbums] = []
+    for seed in seeds.prefix(12) {
+      let matches = next(after: seed, in: candidates).related
+      guard !matches.isEmpty else { continue }
+      let genres = tags(seed)
+      let shared = matches.filter { !genres.isDisjoint(with: tags($0)) }
+      let others = matches.filter { genres.isDisjoint(with: tags($0)) }
+      var pool = prioritize(shared, avoiding: used) + prioritize(others, avoiding: used)
+      var results: [MusicItem] = []
+      while !pool.isEmpty {
+        let recent = results.suffix(2)
+        let index = pool.firstIndex { other in !recent.contains { sameArtist($0, other) } }
+          ?? pool.firstIndex { other in !results.suffix(1).contains { sameArtist($0, other) } }
+          ?? 0
+        results.append(pool.remove(at: index))
+      }
+      choices.append(RelatedAlbums(seed: seed, albums: results))
+      if choices.count == 6 { break }
+    }
+    return choices
   }
 
   static func spotlightCandidates(in entries: [DiscoveryAlbum], songs: [DiscoverySong], day: Int) -> [String] {
@@ -193,15 +264,15 @@ struct AlbumRecommendations: Sendable {
     }
     return true
   }
-}
 
-private extension AlbumRecommendations {
   static func hasCover(_ album: MusicItem) -> Bool {
     guard let id = album.imageID, JellyfinID.valid(id),
       let tag = album.imageTag, tag.utf8.count <= 128 else { return false }
     return !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
+}
 
+private extension AlbumRecommendations {
   enum Exposure: CaseIterable {
     case unheard, occasional, familiar, recent, onRepeat
   }

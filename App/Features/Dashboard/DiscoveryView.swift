@@ -166,6 +166,8 @@ struct DiscoveryView: View {
     let scope: UUID
     let window: ListeningWindow
     let revision: UInt64
+    let lease: UUID?
+    let sources: ListeningHighlights.Sources
     let device: String?
     let sharedRevision: Int?
   }
@@ -175,6 +177,7 @@ struct DiscoveryView: View {
   }
   private var rankingRequest: RankingRequest {
     RankingRequest(context: .init(scope: scope, window: window, revision: store.listeningRevision,
+      lease: store.mediaStorage?.lease, sources: rankingSources,
       device: selectedDevice, sharedRevision: store.desktop?.rankingSync.revision), attempt: rankingAttempt)
   }
   private func current(_ request: RankingRequest, library: String) -> Bool {
@@ -191,6 +194,7 @@ struct DiscoveryView: View {
   @State private var selectedDevice: String?
   @State private var rankingAttempt = 0
   @State private var rankings = Rankings.loading
+  @State private var refreshFailed = false
   @State private var expanded = false
   @Namespace private var artwork
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -198,7 +202,7 @@ struct DiscoveryView: View {
 
   var body: some View {
     BrowseScrollViewport(canvas: canvas) { insets, _ in
-      ScrollViewReader { proxy in
+      AlbumScrollReader { proxy in
         let loaded = feed.content.loaded
         let expectsHeader = canvas != nil
         ScrollView {
@@ -217,6 +221,7 @@ struct DiscoveryView: View {
               let available = rankingSources.permits(selectedPeer)
               ListeningDashboard(store: store, highlight: available ? highlight : nil, rankingsAvailable: available,
                 window: $window, selected: $selectedDevice)
+                .id(store.mediaStorage?.lease)
               if available {
                 VStack(alignment: .leading, spacing: AppSpacing.block) { listeningHistory }
                   .task(id: rankingRequest) { await loadRankings() }
@@ -228,6 +233,7 @@ struct DiscoveryView: View {
           .padding(.bottom, AppSpacing.section)
         }
         .pageMargins(insets)
+        .modifier(DiscoveryRefresh(feed: feed, page: page, isCurrent: isCurrent))
         .onScrollGeometryChange(for: Bool.self) { geometry in
           loaded && geometry.contentSize.height > 0 && (!expectsHeader || geometry.contentInsets.top > 0)
         } action: { _, ready in
@@ -236,6 +242,10 @@ struct DiscoveryView: View {
           positioned = true
         }
       }
+    }
+    .onChange(of: store.mediaStorage?.lease) {
+      resetRankings()
+      metadata = [:]
     }
     .onChange(of: window) { resetRankings() }
     .onChange(of: selectedDevice) { resetRankings() }
@@ -279,20 +289,27 @@ struct DiscoveryView: View {
   private func dailyMix(_ tracks: [MusicItem]) -> some View {
     let selection = store.playbackSelection(tracks, library: browser.authorizedLibrary)
     var seen = Set<String>()
-    let artists = Array(tracks.map(\.artist).filter { seen.insert($0).inserted }.prefix(3)).formatted(.list(type: .and))
+    let artists = Array(tracks.map(\.artist).filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(3))
+      .formatted(.list(type: .and))
+    let songs = tracks.count == 1 ? "1 song" : "\(tracks.count) songs"
+    let seconds = tracks.reduce(0) { $0 + $1.duration }
+    let length = tracks.allSatisfy { $0.duration > 0 } ? Int(exactly: (seconds / 60).rounded()) : nil
     let layout = typeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.group))
       : AnyLayout(HStackLayout(spacing: AppSpacing.block))
     return layout {
       MixArtwork().frame(width: AppSize.sheetTarget * 2)
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text("Daily mix").font(AppType.identity)
-        Text(artists).font(AppType.notice).foregroundStyle(AppColor.supporting).lineLimit(2)
+        Text("Daily mix").font(AppType.identity).accessibilityAddTraits(.isHeader)
+        if !artists.isEmpty {
+          Text(artists).font(AppType.notice).foregroundStyle(AppColor.supporting)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+        }
         Button {
           withAnimation(reduceMotion ? nil : AppMotion.feedback) { expanded.toggle() }
         } label: {
           HStack(spacing: AppSpacing.detail) {
-            Text(tracks.count == 1 ? "1 song" : "\(tracks.count) songs")
+            Text(length.map { songs + " · " + String(max(1, $0)) + " min" } ?? songs)
             Image(systemName: expanded ? "chevron.up" : "chevron.down")
               .font(AppType.secondary.weight(.semibold))
           }.font(AppType.control).frame(minHeight: AppSize.target).contentShape(.rect)
@@ -301,14 +318,8 @@ struct DiscoveryView: View {
         .accessibilityLabel(expanded ? "Hide mix songs" : "Show mix songs")
         .accessibilityIdentifier("daily-tracks")
       }.frame(maxWidth: .infinity, alignment: .leading)
-      Button {
-        if isCurrent(), let selection { store.playSelection(selection) }
-      } label: {
-        Image(systemName: "play.fill").font(.body.weight(.semibold))
-          .frame(width: AppSize.target, height: AppSize.target)
-          .foregroundStyle(AppColor.onTint).background(AppColor.tint, in: .circle)
-      }.buttonStyle(.plain).disabled(selection == nil)
-        .accessibilityLabel("Play daily mix").accessibilityIdentifier("daily-play")
+      DiscoveryPlayControl(store: store, selection: selection, title: "daily mix", isCurrent: isCurrent, prominent: true)
+        .accessibilityIdentifier("daily-play")
     }
     .padding(AppSpacing.block)
     .themePanel(radius: AppRadius.feature)
@@ -378,7 +389,7 @@ struct DiscoveryView: View {
   private func loadRankings() async {
     guard let library = browser.authorizedLibrary else { return }
     let request = rankingRequest
-    if case .ready(let summary, let prior) = rankings, prior.context == request.context,
+    if !refreshFailed, case .ready(let summary, let prior) = rankings, prior.context == request.context,
       prior.attempt != request.attempt {
       await loadAlbums(summary, known: metadata, request: request, library: library)
       return
@@ -404,7 +415,14 @@ struct DiscoveryView: View {
       let summary = await ListeningHighlights.build(window: period, items: entries, tracks: known)
       await loadAlbums(summary, known: known, request: request, library: library)
     } catch {
-      if current(request, library: library) { rankings = .failed }
+      guard current(request, library: library) else { return }
+      if case .ready(_, let previous) = rankings,
+        previous.context.window == period, previous.context.device == device, previous.context.scope == scope,
+        previous.context.lease == request.context.lease, rankingSources.retains(previous.context.sources) {
+        refreshFailed = true
+      } else {
+        rankings = .failed
+      }
     }
   }
 
@@ -418,6 +436,7 @@ struct DiscoveryView: View {
     }
     guard current(request, library: library) else { return }
     metadata = known
+    refreshFailed = false
     rankings = .ready(summary, request)
   }
 
@@ -429,7 +448,9 @@ struct DiscoveryView: View {
     case .ready(let summary, _):
       let known = metadata
       if !summary.artists.isEmpty { artists(summary) }
-      if !summary.missingAlbums(in: known).isEmpty {
+      if refreshFailed {
+        RetryNotice(message: "Listening history couldn’t refresh.") { rankingAttempt += 1 }.pagePadding()
+      } else if !summary.missingAlbums(in: known).isEmpty {
         RetryNotice(message: "Some albums couldn’t load.") { rankingAttempt += 1 }.pagePadding()
       }
       let albums = summary.albums
@@ -524,6 +545,22 @@ struct DiscoveryView: View {
         let portraits = try? await browser.rankingMetadata(ids, category: .artists, scope: scope),
         current(request, library: library) else { return }
       metadata.merge(portraits) { _, fresh in fresh }
+    }
+  }
+}
+
+private struct DiscoveryRefresh: ViewModifier {
+  let feed: DiscoveryFeed
+  let page: DiscoveryView.Page
+  let isCurrent: () -> Bool
+
+  func body(content: Content) -> some View {
+    if case .music = page {
+      content.refreshable {
+        if isCurrent() { await feed.refreshAndWait() }
+      }
+    } else {
+      content
     }
   }
 }

@@ -138,14 +138,12 @@ struct PlayerScreen: View {
           MusicSheetClose(
             title: "Close now playing", symbol: "chevron.down", identifier: "close-player")
         }
-        ToolbarItem(placement: .principal) {
-          HStack(spacing: AppSpacing.compact) {
-            if inHeader {
-              ToastOverlay(store: store, pending: confirmation, inHeader: true)
-            }
-            outputDestination(compact: inHeader)
-          }
-        }.sharedBackgroundVisibility(.hidden)
+        if inHeader {
+          ToolbarItem(placement: .principal) {
+            ToastOverlay(store: store, pending: confirmation, inHeader: true)
+          }.sharedBackgroundVisibility(.hidden)
+        }
+        PageIconItem(placement: .topBarTrailing) { outputDestination }
         PageIconItem(placement: .topBarTrailing) {
           if let entry = store.outputEntry {
             PlayerMore(store: store, entry: entry, presentation: details, recommendations: recommendations, related: related,
@@ -174,6 +172,11 @@ struct PlayerScreen: View {
       if store.isOffline { return }
       await content.load()
     }
+    .onChange(of: store.requestedQueue, initial: true) { _, request in
+      guard let request else { return }
+      if request == store.queueContents.id, !store.macSelected { panel = .queue }
+      store.requestedQueue = nil
+    }
     .interactiveDismissDisabled(panel == .cover)
     .presentationDetents([.large])
     .presentationContentInteraction(.scrolls)
@@ -189,33 +192,27 @@ struct PlayerScreen: View {
     }
   }
 
-  @ViewBuilder private func outputDestination(compact: Bool) -> some View {
+  @ViewBuilder private var outputDestination: some View {
     if store.desktop != nil {
       Button {
         devices = true
       } label: {
-        HStack(spacing: AppSpacing.compact) {
-          Image(systemName: store.macSelected ? "laptopcomputer" : LocalPlaybackDevice.symbol)
-          if !compact {
-            Text(store.macSelected ? store.outputName : LocalPlaybackDevice.name).lineLimit(1)
-            Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(AppColor.supporting)
-          }
-        }
-        .font(AppType.control)
-        .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
+        Image(systemName: store.macSelected ? "laptopcomputer" : LocalPlaybackDevice.symbol)
+          .font(AppSymbol.toolbar).foregroundStyle(AppColor.foreground)
+          .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
       }
       .buttonStyle(.plain).accessibilityLabel("Playback devices")
       .accessibilityValue(store.macSelected ? store.outputName : LocalPlaybackDevice.name)
       .accessibilityIdentifier("player-devices")
     } else {
-      PlayerRoute(style: compact ? .icon : .header)
+      PlayerRoute(style: .icon)
     }
   }
 }
 
 struct PlayerRoute: View {
-  enum Style { case header, icon, row }
-  var style = Style.header
+  enum Style { case icon, row }
+  let style: Style
   private var fullWidth: Bool { style == .row }
   @State private var destination = airPlayName()
 
@@ -230,13 +227,11 @@ struct PlayerRoute: View {
         Spacer()
         Image(systemName: "airplayaudio")
       } else {
-        Image(systemName: "airplayaudio")
-        if style != .icon {
-          Text(destination ?? LocalPlaybackDevice.name).font(AppType.control).lineLimit(1)
-        }
+        Image(systemName: "airplayaudio").font(AppSymbol.toolbar)
+          .foregroundStyle(destination == nil ? AppColor.foreground : AppColor.tint)
       }
     }
-    .padding(.horizontal, fullWidth ? AppSpacing.block : AppSpacing.compact)
+    .padding(.horizontal, fullWidth ? AppSpacing.block : 0)
     .frame(minWidth: AppSize.target, minHeight: fullWidth ? AppSize.sheetTarget : AppSize.target)
     .background(fullWidth ? AppColor.panel : .clear, in: .rect(cornerRadius: AppRadius.panel))
     .accessibilityHidden(true)
@@ -377,13 +372,14 @@ private struct PlayerStage: View {
     GeometryReader { bounds in
       let wide = bounds.size.width > 540 && (bounds.size.height < 430 || !typeSize.isAccessibilitySize)
       let compact = wide && bounds.size.height < 430
-      let balanced = !wide && !typeSize.isAccessibilitySize && bounds.size.height >= 540
-      let spacing = compact ? 0 : AppSpacing.compact
+      let queue = panel == .queue
+      let balanced = !queue && !wide && !typeSize.isAccessibilitySize && bounds.size.height >= 540
+      let spacing = compact ? 0 : queue ? AppSpacing.detail : AppSpacing.compact
       let layout = wide
         ? AnyLayout(HStackLayout(spacing: AppSpacing.section))
         : AnyLayout(VStackLayout(spacing: AppSpacing.detail))
       layout {
-        VStack(spacing: AppSpacing.compact) {
+        VStack(spacing: queue ? 0 : AppSpacing.compact) {
           if panel == .cover { artworkSlot }
           if !wide { identity(compact: panel != .cover).padding(.horizontal, AppSpacing.section) }
           switch panel {
@@ -399,8 +395,8 @@ private struct PlayerStage: View {
         .accessibilityIdentifier("player-stage")
         VStack(spacing: spacing) {
           if wide { identity(compact: compact || panel != .cover) }
-          PlayerProgress(store: store, occurrence: entry.id, boundary: boundary, isCurrent: current)
-          PlayerTransport(store: store, isCurrent: current)
+          PlayerProgress(store: store, occurrence: entry.id, boundary: boundary, isCurrent: current, compact: queue)
+          PlayerTransport(store: store, isCurrent: current, compact: queue)
           if store.macSelected, store.desktop?.access == nil {
             Text("Mac unavailable. Check Playback devices.").font(AppType.notice)
           }
@@ -461,8 +457,9 @@ private struct PlayerStage: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: AppSpacing.group) {
         if panel != .cover {
+          let side = panel == .queue ? AppSize.sheetTarget : AppSize.thumbnail
           Button { panel = .cover } label: {
-            Color.clear.frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
+            Color.clear.frame(width: side, height: side)
               .anchorPreference(key: JacketSlot.self, value: .bounds) { $0 }
               .contentShape(.rect)
           }
@@ -471,7 +468,7 @@ private struct PlayerStage: View {
           .accessibilityIdentifier("player-thumbnail")
         }
         PlayerIdentity(
-          track: track, related: openRelated, compact: compact)
+          track: track, related: openRelated, compact: compact, queue: panel == .queue)
       }
       if let error = presentation?.content.favoriteError {
         Text(error).font(AppType.notice).foregroundStyle(AppColor.supporting)
@@ -483,9 +480,12 @@ private struct PlayerStage: View {
 private struct PlayerTransport: View {
   let store: PlayerStore
   let isCurrent: () -> Bool
+  let compact: Bool
   @State private var modeChanged = false
   @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
+    let side = compact ? AppSize.sheetTarget : AppSize.primaryAction
+    let symbolSize = compact ? AppSymbol.transportSize : AppSymbol.largeTransportSize
     HStack(spacing: 0) {
       if !store.macSelected {
         Button {
@@ -502,15 +502,15 @@ private struct PlayerTransport: View {
         guard isCurrent() else { return }
         store.advanceOutput(forward: false)
       } label: {
-        MusicTransportSymbol(name: "backward.end.fill", size: AppSymbol.largeTransportSize)
+        MusicTransportSymbol(name: "backward.end.fill", size: symbolSize)
           .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget).contentShape(.rect)
       }.accessibilityLabel("Previous track").accessibilityIdentifier("player-previous")
-      PlayerToggle(store: store, size: AppSymbol.largeTransportSize, ink: AppColor.onTint) { icon in
+      PlayerToggle(store: store, size: symbolSize, ink: AppColor.onTint) { icon in
         Button {
           guard isCurrent() else { return }
           store.toggleOutput()
         } label: {
-          icon.frame(width: AppSize.primaryAction, height: AppSize.primaryAction)
+          icon.frame(width: side, height: side)
             .background(AppColor.tint, in: .circle).contentShape(.circle)
         }
         .accessibilityLabel(store.outputRequested ? "Pause" : "Play")
@@ -520,7 +520,7 @@ private struct PlayerTransport: View {
         guard isCurrent() else { return }
         store.advanceOutput(forward: true)
       } label: {
-        MusicTransportSymbol(name: "forward.end.fill", size: AppSymbol.largeTransportSize)
+        MusicTransportSymbol(name: "forward.end.fill", size: symbolSize)
           .frame(maxWidth: .infinity, minHeight: AppSize.sheetTarget).contentShape(.rect)
       }.accessibilityLabel("Next track").accessibilityIdentifier("player-next")
       if !store.macSelected {
@@ -785,6 +785,7 @@ private struct PlayerIdentity: View {
   let track: MusicItem
   let related: ((MusicItem) -> Void)?
   let compact: Bool
+  let queue: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
 
   private var credits: [MusicCredit] {
@@ -859,7 +860,11 @@ private struct PlayerIdentity: View {
         .lineLimit(compact ? 1 : 2)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("player-title")
-      if compact {
+      if queue {
+        Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · "))
+          .font(AppType.notice).lineLimit(1).foregroundStyle(AppColor.supporting)
+          .accessibilityIdentifier("player-album-context")
+      } else if compact {
         if !track.artist.isEmpty {
           Text(track.artist).font(AppType.notice).lineLimit(1).foregroundStyle(AppColor.supporting)
         }

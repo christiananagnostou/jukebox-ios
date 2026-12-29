@@ -8,6 +8,41 @@ private struct CatalogWirePage<Row: Decodable>: Decodable {
   let items: [Row]
   enum CodingKeys: String, CodingKey { case items = "Items" }
 }
+private struct AlbumCoverPage: Decodable {
+  struct Row: Decodable {
+    let id: String
+    let type: String
+    let tags: [String: String]?
+    enum CodingKeys: String, CodingKey {
+      case id = "Id"
+      case type = "Type"
+      case tags = "ImageTags"
+    }
+  }
+  let items: [Row]
+  let total: Int?
+  let start: Int?
+  enum CodingKeys: String, CodingKey {
+    case items = "Items"
+    case total = "TotalRecordCount"
+    case start = "StartIndex"
+  }
+
+  func page(for query: CatalogQuery) throws -> CatalogPage {
+    guard items.count <= query.pageLimit, start == nil || start == query.offset else {
+      throw ClientError.invalidResponse
+    }
+    let albums = try items.map { item in
+      guard item.type == "MusicAlbum", JellyfinID.valid(item.id) else { throw ClientError.invalidResponse }
+      let tag = item.tags?["Primary"]
+      return MusicItem(
+        id: item.id, title: "", artist: "", album: "", duration: 0, number: 0,
+        kind: item.type, imageID: tag == nil ? nil : item.id, imageTag: tag)
+    }
+    return CatalogPage(items: albums, rawCount: albums.count, totalAlbums: query.offset == 0 ? total : nil)
+  }
+}
+
 private struct GenreRow: Decodable {
   let genre: HomeGenre?
   enum CodingKeys: String, CodingKey {
@@ -960,6 +995,20 @@ extension JellyfinClient: MusicCatalogServing {
       .init(name: "Fields", value: "Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio"),
       .init(name: "EnableTotalRecordCount", value: "false"),
     ]
+    if input.albumCoverTagsOnly {
+      guard input == CatalogQuery(library: input.library, offset: input.offset, albumCoverTagsOnly: true)
+      else { throw ClientError.invalidResponse }
+      query.removeAll { $0.name == "Fields" || $0.name == "EnableTotalRecordCount" }
+      query += [
+        .init(name: "EnableTotalRecordCount", value: input.offset == 0 ? "true" : "false"),
+        .init(name: "EnableUserData", value: "false"),
+        .init(name: "EnableImageTypes", value: "Primary"),
+        .init(name: "ImageTypeLimit", value: "1"),
+      ]
+      let data = try await request("Items", query: query)
+      try Task.checkCancellation()
+      return try JSONDecoder().decode(AlbumCoverPage.self, from: data).page(for: input)
+    }
     if input.category != .artists, !input.options.years.isAll {
       let facet = try await catalogYears(library: input.library)
       guard let years = try facet.wireYears(for: input.options.years), !years.isEmpty

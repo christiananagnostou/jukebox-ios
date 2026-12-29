@@ -75,10 +75,7 @@ struct AppToast<Actions: View>: View {
       if inHeader {
         ViewThatFits(in: .horizontal) {
           summary.fixedSize()
-          symbol.padding(.horizontal, AppSpacing.compact)
-            .frame(minHeight: AppSize.target)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: title))
+          message.padding(.horizontal, AppSpacing.inset)
             .accessibilityAction(named: "Dismiss", dismiss)
         }
       } else {
@@ -122,19 +119,23 @@ struct AppToast<Actions: View>: View {
       .foregroundStyle(AppColor.tint)
   }
 
+  private var message: some View {
+    Text(verbatim: inHeader && style == .recovery ? "Can’t play" : title)
+      .font(AppType.control)
+      .accessibilityLabel(Text(verbatim: title))
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true).textSwap(title)
+      .frame(minHeight: AppSize.target).contentShape(.rect)
+      .simultaneousGesture(swipe(.leading(direction)), isEnabled: style != .recovery && !voiceOver)
+      .accessibilityActions {
+        if style == .recovery { Button("Dismiss", action: dismiss) }
+      }
+  }
+
   private var summary: some View {
     HStack(spacing: inHeader ? AppSpacing.inset : AppSpacing.compact) {
       symbol.accessibilityHidden(true)
-      Text(verbatim: inHeader && style == .recovery ? "Can’t play" : title)
-        .font(inHeader ? AppType.notice.weight(.medium) : AppType.control)
-        .accessibilityLabel(Text(verbatim: title))
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true).textSwap(title)
-        .frame(minHeight: AppSize.target).contentShape(.rect)
-        .simultaneousGesture(swipe(.leading(direction)), isEnabled: style != .recovery && !voiceOver)
-        .accessibilityActions {
-          if style == .recovery { Button("Dismiss", action: dismiss) }
-        }
+      message
     }
     .padding(.horizontal, inHeader ? AppSpacing.compact : AppSpacing.group)
     .padding(.vertical, style == .error ? AppSpacing.detail : 0)

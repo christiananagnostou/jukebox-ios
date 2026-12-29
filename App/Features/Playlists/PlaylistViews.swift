@@ -387,7 +387,7 @@ private struct PlaylistPlaybackButton: View {
   let store: PlayerStore
   let selection: PlaybackSelection?
   var body: some View {
-    let playing = selection.map { store.selectionIsCurrent($0) && store.playbackRequested } ?? false
+    let playing = selection.map { store.selectionIsCurrent($0) && store.outputRequested } ?? false
     Button {
       if let selection { store.toggleSelection(selection) }
     } label: {

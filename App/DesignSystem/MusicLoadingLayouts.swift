@@ -4,6 +4,7 @@ import SwiftUI
   #Preview("Album play buttons — list and covers in Nord") {
     HStack {
       ArtworkPlayGlyph()
+      ArtworkPlayGlyph(playing: true)
       ForEach([Color.white, .black], id: \.self) { color in
         color.frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
           .overlay(alignment: .bottomTrailing) { ArtworkPlayGlyph(onArtwork: true) }
@@ -17,6 +18,7 @@ import SwiftUI
 
 struct ArtworkPlayGlyph: View {
   var preparing = false
+  var playing = false
   var onArtwork = false
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.colorSchemeContrast) private var contrast
@@ -24,8 +26,9 @@ struct ArtworkPlayGlyph: View {
   var body: some View {
     let solid = reduceTransparency || contrast == .increased
     let ink = onArtwork ? AppColor.onTint : AppColor.tint
-    Image(systemName: preparing ? "ellipsis" : "play.fill")
-      .symbolSwap(preparing)
+    let symbol = preparing ? "ellipsis" : playing ? "pause.fill" : "play.fill"
+    Image(systemName: symbol)
+      .symbolSwap(symbol)
       .font(AppSymbol.badge)
       .foregroundStyle(ink)
       .frame(width: AppSize.badge, height: AppSize.badge)
@@ -131,9 +134,7 @@ struct MusicLoadingRows: View {
     VStack(spacing: 0) {
       ForEach(0..<count, id: \.self) { _ in PlaylistSongSkeleton() }
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(label))
-    .allowsHitTesting(false)
+    .loadingPlaceholder(label)
   }
 }
 

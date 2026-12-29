@@ -14,13 +14,18 @@ extension JukeboxUITests {
     let app = launchPlaybackFixture()
     app.browseTabButtons["Library"].tap()
     let control = app.buttons["music-layout"]
-    let menu = app.collectionViews.containing(.staticText, identifier: "Library view").firstMatch
+    let menu = app.descendants(matching: .any).matching(identifier: "library-layout-options").firstMatch
     let rail = app.collectionViews["music-timeline"]
     for category in ["Albums", "Artists"] {
       app.buttons["music-category-" + category].tap()
       chooseBrowseLayout(app, "List")
       control.tap()
       XCTAssertTrue(menu.appears(within: 5))
+      let options = menu.buttons["List"]
+      XCTAssertTrue(waitForButton(options, in: app, timeout: 4))
+      XCTAssertGreaterThanOrEqual(options.frame.minY, control.frame.maxY)
+      XCTAssertEqual(options.frame.midX, control.frame.midX, accuracy: 12)
+      if category == "Albums" { capture("library-layout-choices", app: app) }
       XCTAssertEqual(
         menu.buttons.allElementsBoundByIndex.map(\.label),
         ["Grid", "List", "Timeline"])

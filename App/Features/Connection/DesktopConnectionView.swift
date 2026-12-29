@@ -273,10 +273,6 @@ struct DesktopConnectionView: View {
       output(.phone, name: LocalPlaybackDevice.name, symbol: LocalPlaybackDevice.symbol)
       output(.desktop, name: desktop.deviceName ?? "Mac", symbol: "laptopcomputer")
     }
-    if case .offline = desktop.feed {
-      if desktop.message == nil { notice("Mac offline. Open Jukebox on your Mac to reconnect.") }
-      retry { await desktop.refresh(player: store) }
-    }
     switch desktop.activity {
     case .limited(let review):
       notice("Only the current song and the next \(review.next.count) songs can move. The rest stay on the original device.")
@@ -299,7 +295,11 @@ struct DesktopConnectionView: View {
     if moving {
       indicator = ("ellipsis", "Switching")
     } else if unavailable {
-      indicator = desktop.feed == .waiting ? ("ellipsis", "Connecting") : ("minus.circle", "Unavailable")
+      switch desktop.feed {
+      case .waiting: indicator = ("ellipsis", "Connecting")
+      case .offline: indicator = ("wifi.slash", "Offline")
+      default: indicator = ("minus.circle", "Unavailable")
+      }
     } else if selected {
       indicator = store.outputRequested ? ("waveform", "Playing") : ("checkmark", "")
     } else {

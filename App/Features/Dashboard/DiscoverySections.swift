@@ -42,6 +42,20 @@ enum DiscoveryAnchor: String, Hashable {
     }
   }
 
+  fileprivate var detail: String? {
+    switch self {
+    case .gems: "Albums you’ve played at most once"
+    case .rediscover: "Last played 30 days ago or more"
+    case .top, .standalone: nil
+    }
+  }
+
+  @MainActor @ViewBuilder fileprivate var subtitle: some View {
+    if let detail {
+      Text(detail).font(AppType.notice).foregroundStyle(AppColor.supporting)
+    }
+  }
+
   @MainActor fileprivate func heading(home: Bool) -> some View {
     ShelfTitle(title: title, showsChevron: home, destination: "For You")
   }
@@ -51,6 +65,26 @@ enum DiscoveryAnchor: String, Hashable {
   var topic = DiscoveryTopic.time
   var failedCovers = Set<MusicItem>()
   private var turns: [DiscoveryTopic: (first: Int, second: Int)] = [:]
+  private var seed: String?
+  private(set) var relatedTurn = 0
+
+  func related(in suggestions: [AlbumRecommendations.RelatedAlbums]) -> AlbumRecommendations.RelatedAlbums? {
+    suggestions.first { $0.id == seed } ?? suggestions.first
+  }
+
+  func chooseSeed(_ id: String?) {
+    seed = id
+    relatedTurn = 0
+  }
+
+  func refreshRelated(in suggestions: [AlbumRecommendations.RelatedAlbums]) {
+    guard let current = related(in: suggestions) else { return }
+    if current.canRotate {
+      relatedTurn += 1
+    } else if let index = suggestions.firstIndex(where: { $0.id == current.id }), suggestions.count > 1 {
+      chooseSeed(suggestions[(index + 1) % suggestions.count].id)
+    }
+  }
 
   func shuffle(_ topic: DiscoveryTopic, replacing index: Int? = nil) {
     var turn = turns[topic] ?? (first: 0, second: 0)
@@ -74,10 +108,8 @@ enum DiscoveryAnchor: String, Hashable {
   let open: (MusicItem, Namespace.ID?) -> Void
   let show: ((DiscoveryAnchor) -> Void)?
   let origin: PlaybackOrigin?
-  private let boundary: AlbumBoundary?
-  private let gemAlbums: [MusicItem]
-  private let pastAlbums: [MusicItem]
-  private let relatedAlbums: [MusicItem]
+  let topics: [DiscoveryTopic]
+  var activeTopic: DiscoveryTopic? { topics.contains(picks.topic) ? picks.topic : topics.first }
 
   init(
     store: PlayerStore, browser: MusicBrowser, picks: DiscoveryPicks,
@@ -95,59 +127,30 @@ enum DiscoveryAnchor: String, Hashable {
     self.open = open
     self.show = show
     self.origin = origin
-    boundary = store.albumBoundary(origin: origin, recommendations: recommendations)
-    var used = Set(DiscoveryTopic.allCases.flatMap {
-      picks.feature(in: recommendations, for: $0)?.albums.map(\.id) ?? []
-    })
-    if let current = store.outputEntry?.track.albumID { used.insert(current) }
-    if let next = boundary?.queued { used.insert(next.id) }
-    gemAlbums = Self.records(recommendations.gems, count: show == nil ? 6 : 3, avoiding: used)
-    pastAlbums = Self.records(recommendations.rediscover, count: show == nil ? 2 : 1, avoiding: used)
-    used.formUnion(gemAlbums.map(\.id))
-    used.formUnion(pastAlbums.map(\.id))
-    relatedAlbums = show == nil ? Self.records(recommendations.similar, count: 3, avoiding: used) : []
-  }
-
-  private static func records(_ source: [MusicItem], count: Int, avoiding used: Set<String>) -> [MusicItem] {
-    var fresh: [MusicItem] = []
-    var fallback: [MusicItem] = []
-    for album in source {
-      if used.contains(album.id) { fallback.append(album) }
-      else { fresh.append(album) }
-      if fresh.count == count { return fresh }
-    }
-    return fresh + fallback.prefix(count - fresh.count)
+    self.topics = DiscoveryTopic.allCases.filter { recommendations.feature($0) != nil }
   }
 
   @ViewBuilder var hero: some View {
     DiscoveryHero(discovery: self).pagePadding().id(DiscoveryAnchor.top)
-    if let boundary {
-      NextAlbumCard(store: store, boundary: boundary, recommendations: recommendations,
-        isCurrent: isCurrent, open: open)
-    }
+    DiscoveryContinuation(discovery: self)
   }
 
-  @ViewBuilder var similar: some View {
-    if let anchor = recommendations.anchor, !relatedAlbums.isEmpty {
-      VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        ShelfTitle(title: "More like " + anchor.title, showsChevron: false)
-        DiscoveryCovers(discovery: self, albums: relatedAlbums)
-      }.pagePadding()
-    }
-  }
+  var similar: some View { RelatedShelf(discovery: self) }
 
   @ViewBuilder var gems: some View {
-    if !gemAlbums.isEmpty {
+    let albums = recommendations.shelfGems
+    if !albums.isEmpty {
       shelf(.gems) {
-        DiscoveryCovers(discovery: self, albums: gemAlbums)
+        DiscoveryCovers(discovery: self, albums: show == nil ? albums : Array(albums.prefix(3)))
       }
     }
   }
 
   @ViewBuilder var rediscover: some View {
-    if !pastAlbums.isEmpty {
+    let albums = recommendations.shelfRediscover
+    if !albums.isEmpty {
       shelf(.rediscover) {
-        ForEach(pastAlbums) { album in
+        ForEach(albums.prefix(show == nil ? 2 : 1)) { album in
           DiscoveryRecord(discovery: self, album: album)
         }
       }
@@ -175,20 +178,81 @@ enum DiscoveryAnchor: String, Hashable {
 
   private func shelf(_ anchor: DiscoveryAnchor, @ViewBuilder content: () -> some View) -> some View {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      if let show {
-        Button {
-          if isCurrent() { show(anchor) }
-        } label: {
-          anchor.heading(home: true)
+      VStack(alignment: .leading, spacing: 0) {
+        if let show {
+          Button {
+            if isCurrent() { show(anchor) }
+          } label: {
+            anchor.heading(home: true)
+          }
+          .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
+          .accessibilityIdentifier("home-" + anchor.rawValue)
+        } else {
+          anchor.heading(home: false)
         }
-        .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
-        .accessibilityIdentifier("home-" + anchor.rawValue)
-      } else {
-        anchor.heading(home: false)
+        anchor.subtitle
       }
       content()
     }
     .pagePadding().id(anchor)
+  }
+}
+
+private struct DiscoveryContinuation: View {
+  let discovery: DiscoverySections
+
+  var body: some View {
+    if let boundary = discovery.store.albumBoundary(origin: discovery.origin, recommendations: discovery.recommendations) {
+      NextAlbumCard(
+        store: discovery.store, boundary: boundary, recommendations: discovery.recommendations,
+        isCurrent: discovery.isCurrent, open: discovery.open)
+    }
+  }
+}
+
+private struct RelatedShelf: View {
+  let discovery: DiscoverySections
+  @Environment(\.accessibilityReduceMotion) private var reduced
+
+  var body: some View {
+    let options = discovery.recommendations.moreLike
+    let picks = discovery.picks
+    if let selected = picks.related(in: options) {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        let title = "More like " + selected.seed.title
+        if options.count > 1 || selected.canRotate {
+          Menu {
+            if selected.canRotate {
+              Button("Refresh suggestions", systemImage: "arrow.clockwise") {
+                guard discovery.isCurrent() else { return }
+                withAnimation(reduced ? nil : AppMotion.feedback) { picks.refreshRelated(in: options) }
+              }
+            }
+            if options.count > 1 {
+              Picker("Based on", selection: Binding(get: { selected.id }, set: { id in
+                guard discovery.isCurrent() else { return }
+                withAnimation(reduced ? nil : AppMotion.feedback) { picks.chooseSeed(id) }
+              })) {
+                ForEach(options) { option in
+                  Text(option.seed.title + " · " + option.seed.artist).tag(option.id)
+                }
+              }.pickerStyle(.inline)
+            }
+          } label: {
+            HStack(spacing: AppSpacing.compact) {
+              ShelfTitle(title: title, showsChevron: false)
+              Image(systemName: "chevron.down").font(AppSymbol.disclosure).foregroundStyle(AppColor.supporting)
+            }.contentShape(.rect)
+          }
+          .buttonStyle(.plain).accessibilityLabel(title)
+          .accessibilityHint("Change recommendations")
+          .accessibilityIdentifier("related-options")
+        } else {
+          ShelfTitle(title: title, showsChevron: false)
+        }
+        DiscoveryCovers(discovery: discovery, albums: selected.page(picks.relatedTurn))
+      }.pagePadding()
+    }
   }
 }
 
@@ -200,7 +264,10 @@ struct DiscoveryShelfSkeleton: View {
       DiscoveryHeroSkeleton()
     } else {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        anchor.heading(home: home)
+        VStack(alignment: .leading, spacing: 0) {
+          anchor.heading(home: home)
+          anchor.subtitle
+        }
         switch anchor {
         case .gems:
           DiscoveryGrid(total: 3) {
@@ -240,19 +307,9 @@ struct DiscoveryCovers: View {
   var body: some View {
     DiscoveryGrid(total: albums.count) {
       ForEach(albums) { album in
-        HomeTile(
-          title: album.title, subtitle: album.artist,
-          actionLabel: "Explore album " + album.title,
-          action: { if discovery.isCurrent() { discovery.open(album, artwork) } }
-        ) {
-          CatalogCover(store: discovery.store, item: album, origin: discovery.origin, cornerRadius: AppRadius.tile)
-            .matchedTransitionSource(id: album.id, in: artwork) {
-              $0.clipShape(.rect(cornerRadius: AppRadius.tile))
-            }
-        }
-        .accessibilityIdentifier("recommended-album-" + album.id)
-        .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
-          action: .init(isCurrent: discovery.isCurrent))
+        AlbumCard(
+          store: discovery.store, album: album, browser: discovery.browser, artwork: artwork,
+          open: discovery.open, isCurrent: discovery.isCurrent, source: .recommendation)
       }
     }
   }
@@ -272,31 +329,33 @@ private struct DiscoveryRecord: View {
 
   var body: some View {
     let date = related ? nil : discovery.recommendations.lastPlayed(for: album)
-    Button {
-      if discovery.isCurrent() { discovery.open(album, artwork) }
-    } label: {
-      HStack(spacing: AppSpacing.group) {
-        CatalogCover(store: discovery.store, item: album, origin: discovery.origin, cornerRadius: AppRadius.tile)
-          .frame(width: AppSize.trackCover + AppSpacing.block)
-          .matchedTransitionSource(id: album.id, in: artwork)
-        VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          MusicIdentityLabel(title: album.title, subtitle: related ? discoveryCaption(album) : album.artist,
-            context: .album(album.id))
-          if let date {
-            Text("Last played \(date.formatted(.dateTime.day().month().year()))")
-              .font(AppType.secondary).foregroundStyle(AppColor.supporting)
+    HStack(spacing: AppSpacing.compact) {
+      Button {
+        if discovery.isCurrent() { discovery.open(album, artwork) }
+      } label: {
+        HStack(spacing: AppSpacing.group) {
+          CatalogCover(store: discovery.store, item: album, origin: discovery.origin, cornerRadius: AppRadius.tile)
+            .frame(width: AppSize.trackCover + AppSpacing.block)
+            .matchedTransitionSource(id: album.id, in: artwork)
+          VStack(alignment: .leading, spacing: AppSpacing.detail) {
+            MusicIdentityLabel(title: album.title, subtitle: related ? discoveryCaption(album) : album.artist,
+              context: .album(album.id))
+            if let date {
+              Text("Last played \(date.formatted(.dateTime.day().month().year()))")
+                .font(AppType.secondary).foregroundStyle(AppColor.supporting)
+            }
           }
-        }
-        Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
-          .foregroundStyle(AppColor.supporting)
+        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
       }
-      .padding(AppSpacing.group)
-      .themePanel().contentShape(.rect)
+      .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
+      .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
+      .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
+        action: .init(isCurrent: discovery.isCurrent))
+      AlbumPlaybackControl(
+        store: discovery.store, album: album, origin: discovery.origin, action: .init(isCurrent: discovery.isCurrent))
     }
-    .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
-    .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
-    .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
-      action: .init(isCurrent: discovery.isCurrent))
+    .padding(AppSpacing.group)
+    .themePanel()
   }
 }
 
@@ -331,15 +390,34 @@ private struct DiscoveryTrack: View {
       .accessibilityIdentifier("standalone-song-" + track.id)
       .contextMenu { CatalogSongMenu(song: song) }
       .accessibilityActions { CatalogSongMenu(song: song) }
-      Button {
-        if discovery.isCurrent(), let selection { discovery.store.playSelection(selection) }
-      } label: {
-        MusicTransportSymbol(name: "play.fill", size: AppSymbol.inlineSize)
-          .foregroundStyle(AppColor.tint)
-          .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
-      }
-      .buttonStyle(.plain).disabled(selection == nil).accessibilityLabel("Play " + track.title)
-      .accessibilityIdentifier("standalone-play-" + track.id)
+      DiscoveryPlayControl(store: discovery.store, selection: selection, title: track.title, isCurrent: discovery.isCurrent)
+        .accessibilityIdentifier("standalone-play-" + track.id)
     }
+  }
+}
+
+struct DiscoveryPlayControl: View {
+  let store: PlayerStore
+  let selection: PlaybackSelection?
+  let title: String
+  let isCurrent: () -> Bool
+  var prominent = false
+
+  var body: some View {
+    let current = selection.map { store.selectionIsCurrent($0) } == true
+    let playing = current && store.outputRequested
+    let action = playing ? "Pause" : current ? "Resume" : "Play"
+    Button {
+      guard isCurrent(), let selection, !store.outputBusy, store.selectionIsCurrent(selection) == current else { return }
+      store.toggleSelection(selection)
+    } label: {
+      MusicTransportSymbol(name: playing ? "pause.fill" : "play.fill", size: AppSymbol.inlineSize)
+        .foregroundStyle(prominent ? AppColor.onTint : AppColor.tint)
+        .frame(width: AppSize.target, height: AppSize.target)
+        .background(prominent ? AppColor.tint : Color.clear, in: .circle)
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain).disabled(selection == nil || store.outputBusy)
+    .accessibilityLabel(action + " " + title)
   }
 }

@@ -90,7 +90,7 @@ enum AppRadius {
 }
 
 enum AppSymbol {
-  static let home = "house"
+  static let overview = "rectangle.3.group"
   static let search = "magnifyingglass"
   static let library = "rectangle.stack"
   static let settings = "gearshape"
@@ -106,8 +106,6 @@ enum AppSymbol {
   static let inlineSize: CGFloat = 16
   static let skipSize: CGFloat = 18
   static let navigationSize: CGFloat = 19
-  static let navigationStroke: CGFloat = 1.5
-  static let navigationStrokeBold: CGFloat = 2
   static let transportSize: CGFloat = 20
   static let largeTransportSize: CGFloat = 24
   static let primaryAction = Font.title3.weight(.medium)
@@ -185,6 +183,7 @@ enum AppMotion {
   static let photo = Animation.smooth(duration: 0.28)
   static let tab = Animation.smooth(duration: 0.16)
   static let settle = Animation.smooth(duration: 0.18)
+  static let edgeReturn = Animation.spring(duration: 0.30, bounce: 0.06)
   static let presentation = Animation.smooth(duration: 0.22)
   static let tuck = Animation.smooth(duration: 0.25)
   static let menuOpen = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.20)

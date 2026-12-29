@@ -2,6 +2,7 @@ import Foundation
 
 extension CatalogQuery {
   func displayPolicy(force: Bool) -> QueryPolicy {
+    if albumCoverTagsOnly { return .concurrent }
     let stable = offset == 0 && search.isEmpty && ids.isEmpty && shelf == nil && !includeDetails
       && !rankArtistSongs && !options.favoritesOnly && options.sort != .recentlyAdded
     return .display(retain: stable, refresh: force)
@@ -30,7 +31,7 @@ extension CatalogQuery {
   ) async throws -> CatalogPage {
     try await pages.read(query, policy: service is OfflineCatalog ? .direct : policy) {
       let page = try await service.catalogPage(query)
-      if query.displayPolicy(force: false) == .browse {
+      if query.albumCoverTagsOnly || query.displayPolicy(force: false) == .browse {
         guard (0...query.pageLimit).contains(page.rawCount), page.items.count <= page.rawCount
         else { throw ClientError.invalidResponse }
       }

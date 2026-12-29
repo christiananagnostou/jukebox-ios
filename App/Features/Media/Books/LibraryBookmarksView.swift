@@ -81,9 +81,7 @@ struct BookLibraryBookmarks: View {
   }
 
   private var placeholder: some View {
-    VStack(spacing: AppSpacing.block) {
-      ForEach(0..<3) { _ in Skeleton().frame(height: AppSize.target) }
-    }.pagePadding().accessibilityLabel("Loading bookmarks")
+    Skeleton.rows("Loading bookmarks", count: 3).pagePadding()
   }
 
   private func load(_ target: Scope) async {

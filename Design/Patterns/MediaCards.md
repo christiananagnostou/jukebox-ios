@@ -11,13 +11,17 @@
 
 ## Music recommendations
 
-Use **For You — two square covers on Music Home** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Tap each cover to open its album. **Play both** starts the pair in display order. Switch topics below the covers and verify that browsing leaves the queue alone. Open **For You** and check **View artist** on an artist feature. When replacing one album, keep the other cover in place. A neighboring topic can legitimately recommend the same album.
+Open **Music Home — open For You from the greeting, hold Play for both albums** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Show both album names, artists and positions together. Put the combined runtime beneath the greeting when both durations are known. Tapping either line of the heading opens For You. Keep Play separate and give each album its own tap target.
 
-Compare **Next album — Cover Flow, related** and **Next album — pair, large text and RTL** in [NextAlbumCard](../../App/Features/Dashboard/NextAlbumCard.swift). Browsing changes the centered cover. Only confirmation changes the queue. Keep a fixed second album distinct from browsing recommendations.
+Check **For You — hold either album to queue both**. Play both starts the pair in order. Holding either row or the shared Play control offers both records together for Play next, Add to queue or Add to playlist. Verify that canceling the playlist picker leaves playback unchanged. Replace album changes only the held row. Switch topics without changing the queue and check View artist on an artist feature.
 
-Use the same native [album menu](../../App/Features/Catalog/AlbumCards.swift) on Home and in Library. Keep Play, Play next, queue and playlist actions together. A featured cover can also offer replacement. A row naming a single song must use the [song menu](../../App/Features/Catalog/CatalogSong.swift), even if tapping it opens an album. Check a continuous press and slide, cancellation and the accessible actions. Allow iOS to position the menu around the selection.
+In [NextAlbumCard](../../App/Features/Dashboard/NextAlbumCard.swift), try **Next album — Cover Flow, related album queued**. Browsing changes the centered cover. Only confirmation changes the queue. Check that the queued album’s caption ends with the current album name unless a sleep timer is active.
 
-Only feature illustrated pairs. A missing cover must leave the album browsable on ordinary shelves. Use **Settings → Music → Refresh recent covers** to recheck the active library’s recent cover tags. Reuse the artwork owner and retain the last good image during replacement. Avoid server library scans. Test a successful repair, an unreachable server and switching libraries during the request.
+Open **Next album — current and queued on a compact phone**. Check that **Current album** and **Queued next** show both album names and that each cover opens its own album. **View queue** opens Up next without restarting playback. Keep details about later tracks in the queue. In **Next album — pair with sleep timer, large text and RTL**, check that the active timer notice appears below the albums. With repeat off and no timer, playback ends after the pair unless more music is queued.
+
+Use the same native [album menu](../../App/Features/Catalog/AlbumCards.swift) for individual albums on Home and in Library. Keep Play, Play next, queue and playlist actions together. A row naming a single song must use the [song menu](../../App/Features/Catalog/CatalogSong.swift), even if tapping it opens an album. Check a continuous press and slide, cancellation and the accessible actions. Allow iOS to position the menu around the selection.
+
+Only feature illustrated pairs. A missing cover must leave the album browsable on ordinary shelves. Use **Settings → Music → Refresh album covers** to check every album in the active library. Page through Jellyfin’s primary image tags and fetch thumbnails only for known covers that changed or failed to load. Keep the last good image until its replacement succeeds. Leave untouched artwork to load on demand and avoid triggering a server scan. Check a successful repair, an unreachable server, an interrupted page and a library switch.
 
 ## Reuse and verification
 

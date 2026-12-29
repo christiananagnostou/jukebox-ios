@@ -67,7 +67,7 @@ extension JukeboxUITests {
     }
   }
 
-  @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() {
+  @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")
     func tap(_ title: String) { tapControl(app.buttons[title].firstMatch, title) }
@@ -80,7 +80,16 @@ extension JukeboxUITests {
     let player = app.buttons["Open now playing"]
     XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
     row.tap()
-    tap("mini-toggle")
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 8))
+    let target = try visibleFrame(toggle, timeout: 5)
+    let window = app.frame
+    XCTAssertTrue(window.contains(target) && target.width >= 44 && target.height >= 44)
+    XCTAssertTrue(toggle.isEnabled)
+    app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: target.midX - window.minX, dy: target.midY - window.minY)
+    ).tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 3))
     XCTAssertTrue(player.appears(within: 5))
     let playerTop = player.frame.minY
     let alert = app.alerts.firstMatch
@@ -339,6 +348,32 @@ extension JukeboxUITests {
     XCTAssertTrue(waitForButton(done, in: app, timeout: 5))
     XCTAssertGreaterThanOrEqual(row.frame.minY, done.frame.maxY - 1)
     XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+  }
+
+  @MainActor func testReleaseYearsKeepSelectionAboveLoadingGrid() throws {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--single-library", "--hold-years")
+    app.browseTabButtons["Library"].tap()
+    tapControl(app.buttons["music-sort-filter"])
+    tapControl(app.buttons["browse-release-years"])
+    let status = app.descendants(matching: .any).matching(identifier: "loading-release-years").firstMatch
+    let grid = try visibleFrame(status, timeout: 5)
+    let caption = app.staticTexts["browse-years-caption"]
+    let reserved = try visibleFrame(caption, timeout: 4)
+    XCTAssertFalse(app.buttons["browse-years-all"].exists)
+    capture("release-year-loading", app: app, screen: true)
+    releaseListing(in: app)
+    let first = app.buttons["browse-years-all"]
+    XCTAssertTrue(waitForButton(first, in: app, timeout: 5))
+    XCTAssertEqual(caption.frame, reserved)
+    XCTAssertEqual(first.frame.minY, grid.minY, accuracy: 1)
+    XCTAssertFalse(status.exists)
+    capture("release-year-ready", app: app, screen: true)
+    backToDrawerRow("browse-release-years", in: app)
+    tapControl(app.buttons["browse-release-years"])
+    XCTAssertTrue(waitForButton(first, in: app, timeout: 5))
+    XCTAssertFalse(status.exists)
+    XCTAssertEqual(caption.frame, reserved)
   }
 
   @MainActor func testFilterDrawerFitsExpandsAndReturns() throws {

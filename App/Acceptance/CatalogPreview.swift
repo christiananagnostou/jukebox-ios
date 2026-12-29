@@ -19,11 +19,20 @@
     private var revokeOnce: Bool
     private var rankingsShared = false
 
-    init(revokeOnce: Bool = false) { self.revokeOnce = revokeOnce }
+    private var offlineOnce: Bool
+
+    init(revokeOnce: Bool = false, offlineOnce: Bool = false) {
+      self.revokeOnce = revokeOnce
+      self.offlineOnce = offlineOnce
+    }
 
     func send(_ request: URLRequest) throws -> HTTPReply {
       guard request.url?.host == "example.test" else { throw ClientError.invalidServer }
       if let url = request.url, url.lastPathComponent != "pair" {
+        if offlineOnce && url.lastPathComponent == "playback" {
+          offlineOnce = false
+          throw URLError(.notConnectedToInternet)
+        }
         if revokeOnce {
           revokeOnce = false
           return HTTPReply(data: Data(), status: 401)
@@ -441,7 +450,7 @@
           let browser = store.browser, browser.authorizedLibrary != nil {
           GeometryReader { canvas in
             TabView {
-              Tab("Music", systemImage: screen == .library ? "folder" : "house") {
+              Tab("Music", systemImage: screen == .library ? AppSymbol.library : AppSymbol.overview) {
                 NavigationStack {
                   if screen == .library {
                     MusicListView(

@@ -50,7 +50,7 @@ enum ToastMessage: Equatable, Identifiable {
   var title: String {
     switch self {
     case .confirmation(.playlist): "Added to playlist"
-    case .confirmation(.queue(let addition)): addition.next ? "Queued next" : "Added to queue"
+    case .confirmation(.queue(let addition)): addition.next ? "Queued next" : "Queued"
     case .playback: "Couldn’t play this track"
     case .error(let message, _), .download(let message, _): message
     }

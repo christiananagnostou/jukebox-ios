@@ -3,12 +3,56 @@ import XCTest
 @testable import JukeboxCore
 
 @MainActor final class UpcomingQueueTests: XCTestCase, StoreTestSupport {
+  func testAlbumRunsRespectOccurrenceOrderAndLibraryBoundaries() async {
+    func tracks(_ album: Int, in library: String = "fixture-music") -> [QueueEntry] {
+      CatalogFixtures.tracks(CatalogFixtures.album(album)).map { QueueEntry($0, libraryID: library) }
+    }
+    var entries = tracks(0) + [tracks(1)[0], tracks(2)[0]] + tracks(0)
+    entries += tracks(0, in: "fixture-concerts") + [tracks(1)[1]]
+    let contents = QueueContents(QueueState(entries: entries, index: 1))
+    XCTAssertEqual(contents.runs.map(\.range), [0..<4, 4..<6, 6..<10, 10..<14, 14..<15])
+    XCTAssertEqual(contents.runs.map(\.isAlbum), [true, false, true, true, false])
+    XCTAssertEqual(contents.runs.map(\.showArtists), [false, true, false, false, true])
+    XCTAssertEqual(Set(contents.runs.map(\.id)).count, 5)
+    XCTAssertEqual(contents.runs.flatMap { contents.entries[$0.range] }, entries)
+    XCTAssertTrue(QueueContents().runs.isEmpty)
+  }
+
   private func playing() async throws -> (PlayerStore, DriverSpy) {
     let (store, driver) = memoryPlayer()
     await store.enterFixture(service: LookaheadCatalog())
     store.playSelection(try await acceptedAlbumSelection(store))
     try await wait { driver.prepared.count == 2 }
     return (store, driver)
+  }
+
+  func testUndoEarlierRemovalAndReorderKeepThePlayingOccurrenceAndPosition() async throws {
+    let (store, driver) = try await playing()
+    driver.advance()
+    let current = try XCTUnwrap(store.current)
+    let entries = store.queueContents.entries
+    let revision = store.outputRevision
+    XCTAssertNil(store.editUpcoming(.remove, at: 0, membership: store.queueContents.id, revision: revision))
+    XCTAssertNil(store.editQueueSong(.remove, at: 1, membership: store.queueContents.id, revision: revision))
+    let removal = try XCTUnwrap(store.editQueueSong(
+      .remove, at: 0, membership: store.queueContents.id, revision: revision))
+    XCTAssertEqual(store.queueIndex, 0)
+    XCTAssertEqual(store.current, current)
+    driver.onEvent?(.position(current.id, 6))
+    store.undoUpcoming(removal)
+    XCTAssertEqual(store.queueIndex, 1)
+    XCTAssertEqual(store.current, current)
+    XCTAssertEqual(store.queue.entries, entries)
+    let move = try XCTUnwrap(store.editQueueSong(
+      .move(before: 0), at: 2, membership: store.queueContents.id, revision: revision))
+    XCTAssertEqual(store.queueIndex, 2)
+    store.undoUpcoming(move)
+    XCTAssertEqual(store.queueIndex, 1)
+    XCTAssertEqual(store.current, current)
+    XCTAssertEqual(store.queue.position, 6)
+    XCTAssertEqual(store.queue.entries, entries)
+    XCTAssertEqual(driver.starts, 1)
+    await store.logout()
   }
 
   func testRemovalAndPlayNextUndoKeepExactOccurrencesAndLiveClock() async throws {

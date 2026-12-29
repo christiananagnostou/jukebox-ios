@@ -251,12 +251,18 @@ final class JukeboxUITests: XCTestCase {
     return showQueueHistory(app)
   }
 
+  @MainActor func chooseQueueAction(
+    _ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    tapControl(app.buttons["queue-actions"], timeout: 5, file: file, line: line)
+    tapControl(app.buttons[title], timeout: 5, file: file, line: line)
+  }
+
   @MainActor func showQueueHistory(_ app: XCUIApplication) -> XCUIElement {
-    let history = app.buttons["queue-history"]
-    XCTAssertTrue(history.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    XCTAssertFalse(history.isSelected)
-    history.tap()
-    XCTAssertTrue(history.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    let actions = app.buttons["queue-actions"]
+    XCTAssertTrue(actions.wait(for: \.label, toEqual: "Up next", timeout: 5))
+    chooseQueueAction("Show all songs", in: app)
+    XCTAssertTrue(actions.wait(for: \.label, toEqual: "All songs", timeout: 4))
     let list = app.descendants(matching: .any).matching(identifier: "queue-list").firstMatch
     XCTAssertTrue(list.appears(within: 5))
     XCTAssertTrue(app.buttons["player-queue"].isSelected)

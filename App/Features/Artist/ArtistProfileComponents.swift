@@ -112,7 +112,7 @@ struct ArtistProfileActions: View {
     let selection = (songs?.allLoadedTracks).flatMap {
       store.playbackSelection($0, library: library)
     }
-    let playing = selection.map(store.selectionIsCurrent) == true && store.playbackRequested
+    let playing = selection.map(store.selectionIsCurrent) == true && store.outputRequested
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       HStack(spacing: AppSpacing.compact) {
         Button {
@@ -131,7 +131,7 @@ struct ArtistProfileActions: View {
           .disabled(songs?.highlights.isEmpty != false || pending != nil)
         Button {
           if let selection, store.selectionIsCurrent(selection), isCurrent() {
-            store.toggle()
+            store.toggleOutput()
           } else {
             play(shuffled: false)
           }

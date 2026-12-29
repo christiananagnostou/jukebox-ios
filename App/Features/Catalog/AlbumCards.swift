@@ -10,6 +10,57 @@ extension View {
   }
 }
 
+enum AlbumCommand: Equatable {
+  case play
+  case pause(UUID)
+  case resume(UUID)
+
+  var title: String {
+    switch self {
+    case .play: "Play"
+    case .pause: "Pause"
+    case .resume: "Resume"
+    }
+  }
+
+  var playing: Bool {
+    if case .pause = self { return true }
+    return false
+  }
+
+  @MainActor init(_ album: MusicItem, store: PlayerStore, origin: PlaybackOrigin?) {
+    self = .play
+    guard let origin, let occurrence = store.outputEntry?.id else { return }
+    if store.macSelected {
+      guard store.macAlbumIsCurrent(album, origin: origin) else { return }
+    } else {
+      guard let entry = store.current, entry.libraryID == origin.library, entry.track.albumID == album.id else { return }
+      if !store.hasRemainingQueue && !store.isPlayingRecord(origin: origin) {
+        let contents = store.queueContents
+        guard contents.playlistID == nil,
+          album.isCurrentRecord(in: contents, at: store.queueIndex, library: origin.library) else { return }
+      }
+    }
+    self = store.outputRequested ? .pause(occurrence) : .resume(occurrence)
+  }
+
+  @MainActor func perform(
+    _ album: MusicItem, store: PlayerStore, origin: PlaybackOrigin?, selection: PlaybackSelection? = nil
+  ) {
+    guard let origin, store.playbackOrigin(library: origin.library) == origin,
+      !store.outputBusy, !store.isPreparingAlbum(album.id, origin: origin),
+      self == Self(album, store: store, origin: origin) else { return }
+    if self != .play {
+      store.toggleOutput()
+    } else if let selection {
+      guard selection.origin == origin else { return }
+      store.toggleSelection(selection, album: album)
+    } else {
+      store.playAlbum(album, origin: origin)
+    }
+  }
+}
+
 private struct AlbumMenu<Extra: View>: ViewModifier {
   let album: MusicItem?
   let store: PlayerStore
@@ -32,9 +83,11 @@ private struct AlbumMenu<Extra: View>: ViewModifier {
 
   @ViewBuilder private var actions: some View {
     if let album, let origin {
-      Button("Play album", systemImage: "play.fill") {
-        action.perform { store.playAlbum(album, origin: origin) }
+      let command = AlbumCommand(album, store: store, origin: origin)
+      Button(command.title + " album", systemImage: command.playing ? "pause.fill" : "play.fill") {
+        action.perform { command.perform(album, store: store, origin: origin) }
       }
+      .disabled(store.isPreparingAlbum(album.id, origin: origin) || store.outputBusy)
       Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
         enqueue(album, origin: origin, next: true)
       }
@@ -51,10 +104,9 @@ private struct AlbumMenu<Extra: View>: ViewModifier {
   }
 
   private func enqueue(_ album: MusicItem, origin: PlaybackOrigin, next: Bool) {
-    let command = store.playbackCommandIsCurrent()
-    let output = store.macSelected
+    let current = store.queueEditIsCurrent()
     withTracks(album, origin: origin) { selection in
-      guard command(), store.macSelected == output else { return }
+      guard current() else { return }
       store.enqueueSelection(selection, next: next)
     }
   }
@@ -81,21 +133,62 @@ private struct AlbumMenu<Extra: View>: ViewModifier {
   }
 }
 
+private extension EnvironmentValues {
+  @Entry var albumScroll: AlbumScroll?
+}
+
+private struct AlbumScroll {
+  let proxy: ScrollViewProxy
+  @Binding var requested: Namespace.ID?
+}
+
+struct AlbumScrollReader<Content: View>: View {
+  @ViewBuilder let content: (ScrollViewProxy) -> Content
+  @State private var requested: Namespace.ID?
+
+  var body: some View {
+    ScrollViewReader { proxy in
+      content(proxy)
+        .environment(\.albumScroll, AlbumScroll(proxy: proxy, requested: $requested))
+        .onScrollPhaseChange { _, phase in
+          if phase == .interacting { requested = nil }
+        }
+        .onDisappear { requested = nil }
+    }
+  }
+}
+
 struct AlbumPlaybackControl: View {
   let store: PlayerStore
   let album: MusicItem
   let origin: PlaybackOrigin?
   let action: CatalogAction
   var onArtwork = false
+  var caption: Namespace.ID?
+  @Environment(\.albumScroll) private var scroll
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @Namespace private var control
 
   var body: some View {
     let preparing = store.isPreparingAlbum(album.id, origin: origin)
+    let command = AlbumCommand(album, store: store, origin: origin)
     Button {
-      action.perform { store.playAlbum(album, origin: origin) }
+      action.perform {
+        scroll?.requested = command == .play ? control : nil
+        command.perform(album, store: store, origin: origin)
+      }
     } label: {
-      ArtworkPlayGlyph(preparing: preparing, onArtwork: onArtwork)
+      ArtworkPlayGlyph(preparing: preparing, playing: command.playing, onArtwork: onArtwork)
     }.buttonStyle(.plain)
-      .disabled(preparing).accessibilityLabel("Play " + album.title)
+      .id(control)
+      .onChange(of: preparing ? nil : command) {
+        guard !preparing, let scroll, scroll.requested == control else { return }
+        scroll.requested = nil
+        guard command != .play, action.isCurrent() else { return }
+        withAnimation(reduced ? nil : AppMotion.feedback) { scroll.proxy.scrollTo(caption ?? control) }
+      }
+      .disabled(preparing || origin == nil || store.outputBusy)
+      .accessibilityLabel(command.title + " " + album.title)
       .accessibilityValue(preparing ? "Preparing" : "")
   }
 }
@@ -108,6 +201,10 @@ struct AlbumCard: View {
   let open: (MusicItem, Namespace.ID?) -> Void
   let isCurrent: () -> Bool
   var subtitle: String? = nil
+  enum Source { case shelf, recommendation }
+  var source = Source.shelf
+  @Namespace private var caption
+
   private func showAlbum() {
     if isCurrent() { open(album, artwork) }
   }
@@ -126,20 +223,27 @@ struct AlbumCard: View {
             }
             .appShadow(.subtle)
         }
-        .buttonStyle(MusicButtonStyle()).accessibilityLabel("Open \(album.title)")
+        .buttonStyle(MusicButtonStyle())
+        .accessibilityLabel((source == .recommendation ? "Explore album " : "Open ") + album.title)
+        .accessibilityIdentifier((source == .recommendation ? "recommended-album-" : "album-artwork-") + album.id)
         AlbumPlaybackControl(
-          store: store, album: album, origin: origin, action: .init(isCurrent: isCurrent), onArtwork: true)
+          store: store, album: album, origin: origin, action: .init(isCurrent: isCurrent), onArtwork: true, caption: caption)
+          .accessibilityIdentifier((source == .recommendation ? "recommended-transport-" : "album-transport-") + album.id)
       }
       .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: isCurrent))
       Button(action: showAlbum) {
         AlbumCardLabels(
           title: album.title, artist: subtitle ?? album.artist, context: .album(album.id))
-      }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier("album-caption-" + album.id)
+      }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier((source == .recommendation ? "recommended-caption-" : "album-caption-") + album.id)
+        .id(caption)
     }
   }
 }
 
 #if DEBUG
+  #Preview("Library — resume an album from its cover or menu") {
+    QueuePreview(.library).preferredColorScheme(.light)
+  }
   #Preview("Album shelves and genre cards — loading") {
     VStack(spacing: AppSpacing.group) {
       AlbumShelfSkeleton()

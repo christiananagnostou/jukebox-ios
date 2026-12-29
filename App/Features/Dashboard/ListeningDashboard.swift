@@ -146,7 +146,9 @@ struct ListeningDashboard: View {
       local = .loaded(phone)
       return true
     } catch {
-      if !Task.isCancelled { local = .failed }
+      guard !Task.isCancelled else { return false }
+      if case .loaded = local, store.mediaStorage != nil, !(error is CancellationError) { return false }
+      local = .failed
       return false
     }
   }

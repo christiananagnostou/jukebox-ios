@@ -238,57 +238,84 @@ private struct AlbumArtworkSettings: View {
   let store: PlayerStore
   let scope: UUID
   @State private var checking = false
-  @State private var status: String?
+  @State private var showProgress = false
+  @State private var result: PlayerStore.CoverRefresh?
 
   var body: some View {
-    Section {
-      Button {
-        checking = true
-      } label: {
-        HStack {
-          MusicFormLabel(title: "Refresh recent covers", symbol: "arrow.clockwise", detail: nil)
-          if checking { ProgressView().controlSize(.small) }
-        }
-      }
-      .listRowInsets(MusicFormLabel.insets)
-      .accessibilityValue(Text(footer))
-      .accessibilityIdentifier("settings-refresh-covers")
-      .disabled(checking || store.isOffline)
-    } footer: {
-      Text(footer).accessibilityIdentifier("settings-refresh-covers-status")
+    AlbumCoverAction(
+      offline: store.isOffline, checking: checking, showProgress: showProgress, result: result
+    ) {
+      result = nil
+      checking = true
     }
-    .themeRow()
     .task(id: checking) {
       guard checking else { return }
-      defer { checking = false }
+      let delay = Task { @MainActor in
+        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        if !Task.isCancelled { showProgress = true }
+      }
+      defer {
+        delay.cancel()
+        showProgress = false
+        checking = false
+      }
       do {
-        let result = try await store.refreshRecentCovers(scope: scope)
-        guard !Task.isCancelled else { return }
-        if result.checked == 0 {
-          status = "Browse albums in this library to check their covers."
-        } else if result.failed > 0 {
-          status = "Some covers couldn’t load. Try again."
-        } else if result.updated == 0 {
-          status = "No new covers found."
-        } else {
-          status = result.updated == 1 ? "Updated one cover." : "Updated \(result.updated) covers."
+        let completed = try await store.refreshAlbumCovers(scope: scope) { progress in
+          result = progress
         }
+        result = Task.isCancelled ? nil : completed
       } catch is CancellationError {
+        result = nil
       } catch {
-        status = "Couldn’t check Jellyfin for covers. Try again."
+        result = .init(incomplete: true)
       }
     }
   }
+}
 
-  private var footer: String {
-    if store.isOffline { return "Reconnect to Jellyfin to check for new covers." }
-    if checking { return "Checking album covers…" }
-    return status ?? "Check Jellyfin for new covers on up to \(CatalogQuery.batchSize) albums recently viewed in this library."
+private struct AlbumCoverAction: View {
+  let offline: Bool
+  let checking: Bool
+  let showProgress: Bool
+  let result: PlayerStore.CoverRefresh?
+  let refresh: () -> Void
+
+  private var detail: String? {
+    if offline { return "Offline" }
+    guard let result else { return nil }
+    if checking {
+      guard showProgress else { return nil }
+      if let total = result.total { return "\(result.checked.formatted()) of \(total.formatted())" }
+      return "\(result.checked.formatted()) checked"
+    }
+    if result.incomplete || result.failed > 0 {
+      return result.updated > 0 ? "\(result.updated.formatted()) updated · Retry" : "Try again"
+    }
+    return result.updated == 0 ? "Up to date" : "\(result.updated.formatted()) updated"
+  }
+
+  var body: some View {
+    let title = "Refresh album covers"
+    Section {
+      Button(action: refresh) {
+        HStack(spacing: AppSpacing.compact) {
+          MusicFormLabel(title: title, symbol: "arrow.clockwise", detail: detail)
+          if showProgress { ProgressView().controlSize(.small).accessibilityHidden(true) }
+        }
+      }
+      .listRowInsets(MusicFormLabel.insets)
+      .accessibilityLabel(Text(title))
+      .accessibilityValue(Text(detail ?? (checking ? "Checking" : "")))
+      .accessibilityHint("Checks this music library for missing or changed covers.")
+      .accessibilityIdentifier("settings-refresh-covers")
+      .disabled(checking || offline)
+    }
+    .themeRow()
   }
 }
 
 #if DEBUG
-  #Preview("Music settings — recent album missing its cover") {
+  #Preview("Music settings — check covers before browsing any albums") {
     @Previewable @State var store = PlayerStore.preview()
     NavigationStack {
       Form {
@@ -302,9 +329,25 @@ private struct AlbumArtworkSettings: View {
     .task {
       await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
       await store.browser?.loadLibraries()
-      if let origin = store.playbackOrigin(library: store.browser?.authorizedLibrary) {
-        _ = await store.displayCover(.fixtureAlbum, origin: origin)
-      }
     }
+  }
+
+  #Preview("Music settings — checking artwork in a large library") {
+    Form {
+      AlbumCoverAction(offline: false, checking: true, showProgress: true,
+        result: .init(checked: 320, total: 2140)) {}
+    }
+    .modifier(MusicFormSurface())
+    .frame(maxWidth: 320)
+  }
+
+  #Preview("Music settings — artwork updated, large RTL") {
+    Form {
+      AlbumCoverAction(offline: false, checking: false, showProgress: false, result: .init(updated: 3)) {}
+    }
+    .modifier(MusicFormSurface())
+    .environment(\.dynamicTypeSize, .accessibility1)
+    .environment(\.layoutDirection, .rightToLeft)
+    .preferredColorScheme(.dark)
   }
 #endif

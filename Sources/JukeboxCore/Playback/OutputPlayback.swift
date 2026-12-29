@@ -5,6 +5,19 @@ import Observation
   var output = PlaybackOutput.phone
   private(set) var current: QueueEntry?
   private(set) var queue: DesktopPlayback.Queue?
+  private(set) var selection: MacPlaybackSelection?
+  private(set) var albumID: String?
+
+  func confirm(_ source: MacPlaybackSelection?) {
+    guard let source, let index = source.position(in: queue), index == source.start else {
+      selection = nil
+      albumID = nil
+      return
+    }
+    selection = source
+    albumID = source.pair?.first ?? source.albumID
+  }
+
   private(set) var playing = false
   private var sampledAt = ContinuousClock.now
   private var seconds = 0.0
@@ -31,6 +44,7 @@ import Observation
     artwork = nil
     self.output = output
     queue = nil
+    confirm(nil)
     current = nil
     playing = false
     seconds = 0
@@ -50,6 +64,13 @@ import Observation
     seconds = Double(next.positionMs) / 1000
     sampledAt = .now
     queue = next.queue
+    if let selection {
+      if let index = selection.position(in: queue) {
+        if let pair = selection.pair, let boundary = selection.secondStart {
+          albumID = index >= boundary ? pair.second : pair.first
+        }
+      } else { confirm(nil) }
+    }
     guard changed else { return }
     artwork?.cancel()
     let row = next.current
@@ -76,6 +97,27 @@ extension PlayerStore {
   var outputSeekLimit: Double { macSelected ? max(1, outputDuration ?? 0) : seekUpperBound }
   var outputBusy: Bool { desktop?.busy == true }
   var outputName: String { desktop?.deviceName ?? "Mac" }
+
+  func queueEditIsCurrent() -> @MainActor () -> Bool {
+    if macSelected, let desktop {
+      let pairing = desktop.pairing
+      let access = desktop.access
+      let snapshot = desktop.remote.queue
+      return { [weak self, weak desktop] in
+        guard let self, let desktop else { return false }
+        return self.desktop === desktop && self.macSelected && !desktop.busy
+          && desktop.pairing == pairing && desktop.access == access && desktop.remote.queue == snapshot
+      }
+    }
+    let command = playbackCommandIsCurrent()
+    let revision = playerContentRevision
+    let membership = queueContents.id
+    return { [weak self] in
+      guard let self else { return false }
+      return command() && !self.macSelected && !self.outputBusy
+        && self.playerContentRevision == revision && self.queueContents.id == membership
+    }
+  }
 
   func toggleOutput() {
     if macSelected { desktop?.send(.transport(outputRequested ? .pause : .play), player: self) }

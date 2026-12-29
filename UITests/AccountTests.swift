@@ -140,6 +140,23 @@ extension JukeboxUITests {
     connect.tap()
   }
 
+  @MainActor func testOfflineMacReconnectsWithoutPrompting() {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--desktop-fixture", "--desktop-offline-once")
+    pairDesktop(in: app)
+    let mac = app.buttons["output-desktop"]
+    XCTAssertTrue(hasValue("Offline", in: mac))
+    XCTAssertFalse(mac.isEnabled)
+    XCTAssertFalse(app.buttons["Try again"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["desktop-notice"].exists)
+    let frame = mac.frame
+    capture("devices-automatic-retry", app: app)
+    XCTAssertTrue(mac.wait(for: \.isSelected, toEqual: true, timeout: 20))
+    XCTAssertTrue(mac.isEnabled)
+    XCTAssertEqual(mac.frame, frame)
+    capture("devices-automatic-return", app: app)
+  }
+
   @MainActor func testPairMacRecoversFromRevocationAtLargeType() throws {
     continueAfterFailure = false
     let app = launchFixture(
@@ -364,8 +381,11 @@ extension JukeboxUITests {
     capture("settings-music", app: app)
     let refresh = app.buttons["settings-refresh-covers"]
     XCTAssertTrue(waitForButton(refresh, in: app, timeout: 5))
+    XCTAssertEqual(refresh.label, "Refresh album covers")
+    XCTAssertGreaterThanOrEqual(refresh.frame.height, 44)
     refresh.tap()
-    XCTAssertTrue(hasValue("No new covers found.", in: refresh))
+    XCTAssertTrue(hasValue("Up to date", in: refresh))
+    XCTAssertTrue(refresh.isEnabled)
     capture("settings-music-covers-checked", app: app)
     app.buttons["settings-customize-home"].tap()
     let gems = app.buttons["Hide Hidden gems"]
@@ -969,8 +989,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["sign-in-continue"].isEnabled)
   }
   @MainActor func testPlaybackReportWithAPausedQueue() throws {
-    continueAfterFailure = false
-    let app = launchFixture("--appearance-dark")
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     loadPausedFixtureAlbum(app)
     openAccountAction("Connection details", in: app)
     XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 6))

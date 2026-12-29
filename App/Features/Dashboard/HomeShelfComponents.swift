@@ -395,7 +395,7 @@ struct HomeCollectionArt: View {
         guard let cover = await store.displayCover(item, origin: origin) else { continue }
         let count = photos.images.count
         let full = photos.add(cover.data)
-        if count != photos.images.count { loaded.append(cover) }
+        if cover.data == nil || count != photos.images.count { loaded.append(cover) }
         if full { break }
       }
       if !Task.isCancelled { displayed = loaded }

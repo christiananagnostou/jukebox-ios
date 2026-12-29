@@ -1,6 +1,11 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Home — play Hidden gems with the player closed") {
+    DiscoveryPreview(home: true)
+      .preferredColorScheme(.dark)
+  }
+
   #Preview("Home — Gruvbox with a paused album") {
     QueuePreview(.home)
       .environment(\.appTheme, ThemeChoice(preset: .gruvbox))
@@ -40,10 +45,14 @@ struct DashboardView: View {
   @Namespace private var discoveryArtwork
 
   var body: some View {
+    AlbumScrollReader { _ in dashboard }
+  }
+
+  private var dashboard: some View {
     let owner = browser.scope
     let current = { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
     let sections = browser.homeLayout.visible
-    BrowseScrollViewport(canvas: canvas) { insets, _ in
+    return BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         HomeShelfStack {
           if browser.libraryError != nil || (browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary) {

@@ -1,5 +1,47 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Settings — Music at full height") {
+    PairedSettingsPreview(showDevices: false)
+  }
+
+  #Preview("Playback devices — Music settings with history on") {
+    PairedSettingsPreview(showDevices: true)
+  }
+
+  private struct PairedSettingsPreview: View {
+    let showDevices: Bool
+    @State private var store = PlayerStore.preview()
+    @State private var showing = false
+
+    var body: some View {
+      Button("Settings") { showing = true }
+        .task {
+          guard let invitation = DesktopInvitation(DesktopFixture.invitation) else { return }
+          let desktop = LinkedDesktop(account: "preview", vault: MemoryVault(), transport: DesktopFixture())
+          await store.enterFixture(service: FixtureCatalog.preview(), desktop: desktop)
+          await store.browser?.loadLibraries()
+          await desktop.restore()
+          await desktop.pair(invitation, catalog: store.transferCatalog, shareRankings: true)
+          await desktop.syncListening(store)?.value
+          showing = true
+        }
+        .sheet(isPresented: $showing) {
+          if let browser = store.browser, let account = store.active {
+            AccountSettings(preview: store, browser: browser, account: account, showDevices: showDevices)
+          }
+        }
+    }
+  }
+
+  private extension AccountSettings {
+    init(preview store: PlayerStore, browser: MusicBrowser, account: Connection, showDevices: Bool) {
+      self.init(store: store, browser: browser, account: account, openListening: {})
+      _path = State(initialValue: showDevices ? [.music, .devices] : [.music])
+    }
+  }
+#endif
+
 struct AccountSettings: View {
   let store: PlayerStore
   @Bindable var browser: MusicBrowser
@@ -76,6 +118,7 @@ struct AccountSettings: View {
       }
     }
     .tint(AppColor.tint)
+    .presentationDetents([.large])
     .presentationDragIndicator(.visible)
   }
 
@@ -123,6 +166,9 @@ struct AccountSettings: View {
         if store.desktop?.pairing != nil { Text("Manage listening history in Playback devices.") }
       }
       .themeRow()
+      if browser.authorizedLibrary != nil {
+        AlbumArtworkSettings(store: store, scope: browser.scope).id(browser.scope)
+      }
     }
     .modifier(MusicFormSurface())
     .navigationTitle("Music").pageHeader()
@@ -187,3 +233,78 @@ struct SettingsDetailSheet<Content: View>: View {
     .presentationDragIndicator(.visible)
   }
 }
+
+private struct AlbumArtworkSettings: View {
+  let store: PlayerStore
+  let scope: UUID
+  @State private var checking = false
+  @State private var status: String?
+
+  var body: some View {
+    Section {
+      Button {
+        checking = true
+      } label: {
+        HStack {
+          MusicFormLabel(title: "Refresh recent covers", symbol: "arrow.clockwise", detail: nil)
+          if checking { ProgressView().controlSize(.small) }
+        }
+      }
+      .listRowInsets(MusicFormLabel.insets)
+      .accessibilityValue(Text(footer))
+      .accessibilityIdentifier("settings-refresh-covers")
+      .disabled(checking || store.isOffline)
+    } footer: {
+      Text(footer).accessibilityIdentifier("settings-refresh-covers-status")
+    }
+    .themeRow()
+    .task(id: checking) {
+      guard checking else { return }
+      defer { checking = false }
+      do {
+        let result = try await store.refreshRecentCovers(scope: scope)
+        guard !Task.isCancelled else { return }
+        if result.checked == 0 {
+          status = "Browse albums in this library to check their covers."
+        } else if result.failed > 0 {
+          status = "Some covers couldn’t load. Try again."
+        } else if result.updated == 0 {
+          status = "No new covers found."
+        } else {
+          status = result.updated == 1 ? "Updated one cover." : "Updated \(result.updated) covers."
+        }
+      } catch is CancellationError {
+      } catch {
+        status = "Couldn’t check Jellyfin for covers. Try again."
+      }
+    }
+  }
+
+  private var footer: String {
+    if store.isOffline { return "Reconnect to Jellyfin to check for new covers." }
+    if checking { return "Checking album covers…" }
+    return status ?? "Check Jellyfin for new covers on up to \(CatalogQuery.batchSize) albums recently viewed in this library."
+  }
+}
+
+#if DEBUG
+  #Preview("Music settings — recent album missing its cover") {
+    @Previewable @State var store = PlayerStore.preview()
+    NavigationStack {
+      Form {
+        if let browser = store.browser, browser.authorizedLibrary != nil {
+          AlbumArtworkSettings(store: store, scope: browser.scope)
+        }
+      }
+      .modifier(MusicFormSurface())
+      .navigationTitle("Music").pageHeader()
+    }
+    .task {
+      await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
+      await store.browser?.loadLibraries()
+      if let origin = store.playbackOrigin(library: store.browser?.authorizedLibrary) {
+        _ = await store.displayCover(.fixtureAlbum, origin: origin)
+      }
+    }
+  }
+#endif

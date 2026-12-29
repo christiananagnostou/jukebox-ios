@@ -132,7 +132,7 @@ private struct LibraryDrawerReset: View {
     Button(action: action) {
       Text("Reset").font(AppType.primary).foregroundStyle(AppColor.foreground)
         .padding(.horizontal, AppSpacing.group)
-        .frame(minHeight: AppSize.target).contentShape(.capsule)
+        .frame(minHeight: AppSize.sheetTarget).contentShape(.capsule)
     }
     .buttonStyle(.plain).fixedSize()
     .controlGlass(in: .capsule, interactive: enabled)
@@ -152,7 +152,7 @@ struct LibrarySortSheet<Content: View>: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    PageDrawer {
+    PageDrawer(sizing: .fitted) {
       LibraryChoiceList { content }
         .accessibilityIdentifier(identifier)
         .navigationTitle(title)

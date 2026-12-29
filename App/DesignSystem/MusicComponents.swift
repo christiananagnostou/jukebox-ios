@@ -345,6 +345,7 @@ struct MusicSheetClose: View {
       (sheetDismiss ?? dismiss)()
     } label: {
       PageActionLabel(title: title, symbol: symbol)
+        .frame(minWidth: AppSize.sheetTarget, minHeight: AppSize.sheetTarget).contentShape(.rect)
     }.buttonStyle(.plain)
       .accessibilityIdentifier(identifier)
   }

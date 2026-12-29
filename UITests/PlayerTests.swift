@@ -212,6 +212,136 @@ extension JukeboxUITests {
     return app
   }
 
+  @MainActor private func playbackRetry(in app: XCUIApplication) -> XCUIElement {
+    let buttons = app.buttons.matching(identifier: "player-playback-retry")
+    let retry = buttons.firstMatch
+    XCTAssertTrue(waitForButton(retry, in: app, timeout: 6))
+    XCTAssertEqual(buttons.count, 1)
+    XCTAssertEqual(retry.label, "Retry")
+    XCTAssertTrue(app.staticTexts["Couldn’t play this track"].exists)
+    XCTAssertFalse(app.buttons["toast-dismiss"].exists)
+    XCTAssertFalse(app.buttons["copy-playback-diagnostics"].exists)
+    XCTAssertLessThan(retry.frame.midY, app.frame.midY)
+    return retry
+  }
+
+  @MainActor private func checkRecoveryHeader(
+    _ app: XCUIApplication, retry: XCUIElement, leading: String, trailing: String
+  ) {
+    let left = app.buttons[leading]
+    let right = app.buttons[trailing]
+    let title = app.staticTexts["Couldn’t play this track"]
+    XCTAssertTrue(left.isHittable)
+    XCTAssertTrue(right.isHittable)
+    XCTAssertGreaterThanOrEqual(title.frame.minX, left.frame.maxX)
+    XCTAssertGreaterThanOrEqual(retry.frame.minX, title.frame.maxX)
+    XCTAssertLessThanOrEqual(retry.frame.maxX, right.frame.minX)
+    XCTAssertEqual(retry.frame.midY, left.frame.midY, accuracy: 2)
+    XCTAssertEqual(title.frame.midY, right.frame.midY, accuracy: 2)
+  }
+
+  @MainActor func testDesignPlaybackRecovery() throws {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--hold-transport", "--appearance-dark")
+    openQuietHours(app)
+    let play = app.buttons["album-play"]
+    XCTAssertTrue(play.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+    play.tap()
+    let waiting = app.buttons.matching(NSPredicate(format: "value == %@", "Buffering"))
+    XCTAssertTrue(waiting["mini-toggle"].appears(within: 5))
+    capture("wait-mini", app: app)
+    tapControl(app.buttons["Open now playing"])
+    let main = app.buttons["player-toggle"]
+    XCTAssertTrue(waiting["player-toggle"].appears(within: 5))
+    XCTAssertTrue(main.isHittable)
+    let jacket = app.descendants(matching: .any).matching(identifier: "player-jacket").firstMatch
+    let artwork = try visibleFrame(jacket, timeout: 4)
+    let transport = main.frame
+    capture("wait-full", app: app)
+    releaseListing(in: app)
+    let retry = playbackRetry(in: app)
+    XCTAssertEqual(jacket.frame, artwork)
+    XCTAssertEqual(main.frame, transport)
+    XCTAssertTrue(main.isHittable)
+    checkRecoveryHeader(app, retry: retry, leading: "close-player", trailing: "player-more")
+    let output = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
+    XCTAssertTrue(output.isHittable)
+    XCTAssertLessThanOrEqual(retry.frame.maxX, output.frame.minX)
+    capture("recovery-full", app: app)
+    retry.tap()
+    XCTAssertTrue(retry.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(main.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    main.tap()
+    XCTAssertTrue(main.wait(for: \.label, toEqual: "Play", timeout: 4))
+    XCTAssertEqual(currentPlayerTitle(app), "First light")
+    XCTAssertEqual(jacket.frame, artwork)
+    XCTAssertEqual(main.frame, transport)
+    capture("retry-full", app: app)
+  }
+
+  @MainActor private func failPlaybackOnHome() -> XCUIApplication {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--hold-transport", "--paused-album")
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 10))
+    let frame = toggle.frame
+    toggle.tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 4))
+    releaseListing(in: app)
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 4))
+    XCTAssertEqual(toggle.frame, frame)
+    return app
+  }
+
+  @MainActor func testPlaybackRecoveryFollowsTheDrawer() {
+    let app = failPlaybackOnHome()
+    let notice = playbackRetry(in: app)
+    checkRecoveryHeader(app, retry: notice, leading: "Accounts", trailing: "home-customize")
+    capture("recovery-home", app: app)
+    let library = app.browseTabButtons["Library"]
+    tapControl(library)
+    XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    XCTAssertTrue(waitForButton(notice, in: app, timeout: 4))
+    capture("recovery-library", app: app)
+    tapControl(app.buttons["Open now playing"])
+    XCTAssertTrue(app.buttons["close-player"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    _ = playbackRetry(in: app)
+    app.buttons["close-player"].tap()
+    let home = app.browseTabButtons["Home"]
+    tapControl(home)
+    XCTAssertTrue(home.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    playbackRetry(in: app).tap()
+    XCTAssertTrue(notice.waitForNonExistence(timeout: 4))
+    let mini = app.buttons["mini-toggle"]
+    XCTAssertTrue(mini.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    mini.tap()
+    XCTAssertTrue(mini.wait(for: \.label, toEqual: "Play", timeout: 4))
+    XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
+    XCTAssertFalse(app.buttons["player-toggle"].exists)
+    capture("retry-home", app: app)
+  }
+
+  @MainActor func testPlaybackRecoverySwipeDismissal() {
+    let app = failPlaybackOnHome()
+    tapControl(app.buttons["Open now playing"])
+    let close = app.buttons["close-player"]
+    XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let retry = playbackRetry(in: app)
+    let message = app.staticTexts["Couldn’t play this track"]
+    let start = message.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -72)))
+    XCTAssertTrue(retry.waitForNonExistence(timeout: 3))
+    XCTAssertFalse(message.exists)
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+    XCTAssertEqual(currentPlayerTitle(app), "First light")
+    capture("recovery-dismissed", app: app)
+    close.tap()
+    XCTAssertTrue(app.buttons["mini-toggle"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(retry.exists)
+    XCTAssertFalse(message.exists)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+  }
+
   @MainActor func testQueueUndoAndPlaylistConfirmation() throws {
     let app = launchPlaybackFixture()
     openQuietHours(app)
@@ -222,6 +352,8 @@ extension JukeboxUITests {
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     toggle.tap()
     let playerTop = toggle.frame.minY
+    let back = app.navigationBars.buttons.firstMatch
+    let backFrame = try visibleFrame(back, timeout: 3)
     let actions = app.buttons["album-actions"]
     let window = app.frame
     let corner = app.coordinate(withNormalizedOffset: .zero)
@@ -233,6 +365,8 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(undoFrame.height, 44)
     XCTAssertGreaterThanOrEqual(undoFrame.width, 44)
     XCTAssertTrue(window.contains(undoFrame))
+    XCTAssertEqual(undoFrame.midY, backFrame.midY, accuracy: 2)
+    XCTAssertLessThanOrEqual(backFrame.maxX, undoFrame.minX)
     capture("toast-queue-undo", app: app, screen: true)
     corner.withOffset(CGVector(dx: undoFrame.midX - window.minX, dy: undoFrame.midY - window.minY)).tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))
@@ -250,6 +384,7 @@ extension JukeboxUITests {
         let notice = try visibleFrame(confirmed, timeout: 2)
         XCTAssertLessThanOrEqual(notice.maxY, toggle.frame.minY)
         XCTAssertTrue(window.contains(notice))
+        XCTAssertEqual(notice.midY, backFrame.midY, accuracy: 2)
         capture("toast-playlist-confirmation", app: app, screen: true)
       }
       XCTAssertTrue(destination.waitForNonExistence(timeout: 5))

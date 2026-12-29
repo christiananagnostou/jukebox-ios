@@ -3,7 +3,7 @@ import Foundation
 struct FixtureCatalog {
   #if DEBUG
     struct ListingGate: Sendable {
-      enum Screen: Sendable { case home, library, album, song, artwork }
+      enum Screen: Sendable { case home, library, album, song, artwork, transport }
       private let screen: Screen
       private let signal: AsyncStream<Void>.Continuation
       private let completion: Task<Void, Never>
@@ -150,6 +150,7 @@ struct FixtureCatalog {
       throw ClientError.forbidden
     }
     #if DEBUG
+      try await listingGate?.wait(for: .transport)
       if let playbackRetry, await playbackRetry.shouldFail() { throw ClientError.unavailable }
     #endif
     return MediaSource(url: source, quality: quality)

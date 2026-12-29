@@ -295,7 +295,6 @@ private struct ScrubBubble: View {
   let title: String?
   let marked: Bool
   let precision: Double
-  var backing: Color = .clear
   @Environment(\.verticalSizeClass) private var height
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.accessibilityReduceMotion) private var reduced
@@ -323,7 +322,7 @@ private struct ScrubBubble: View {
     .foregroundStyle(.primary)
     .padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.compact)
     .padding(.bottom, reach)
-    .readerGlass(in: shape, backing: backing)
+    .controlGlass(in: shape)
     .animation(reduced ? nil : .smooth(duration: 0.12), value: precision)
     .allowsHitTesting(false)
   }
@@ -336,19 +335,11 @@ private struct ScrubTrack: PreferenceKey {
   }
 }
 
-private extension View {
-  func readerGlass(in shape: some Shape, backing: Color) -> some View {
-    background(backing, in: shape).controlGlass(in: shape)
-  }
-}
-
 struct ReaderCaption: ViewModifier {
-  let backing: Color
-
   func body(content: Content) -> some View {
     content.lineLimit(1).foregroundStyle(.primary)
       .padding(.horizontal, AppSpacing.group).padding(.vertical, AppSpacing.inset)
-      .readerGlass(in: .capsule, backing: backing)
+      .controlGlass(in: .capsule)
   }
 }
 
@@ -363,7 +354,6 @@ struct ReaderFooter<Finish: View>: View {
   let scrub: (Int) -> Void
   let appearance: (() -> Void)?
   var appearanceValue: String? = nil
-  var backing: Color = .clear
   @ViewBuilder let finish: () -> Finish
   @Environment(\.layoutDirection) private var direction
   @Environment(\.scenePhase) private var scene
@@ -424,7 +414,7 @@ struct ReaderFooter<Finish: View>: View {
       }
     }
     .font(AppType.notice.weight(.medium))
-    .modifier(ReaderCaption(backing: backing))
+    .modifier(ReaderCaption())
     .allowsHitTesting(false)
   }
 
@@ -435,7 +425,7 @@ struct ReaderFooter<Finish: View>: View {
     let center = reduced ? width / 2 : x
     let available = max(1, min(360, 2 * (min(center, width - center) - AppSpacing.compact)))
     return ScrubBubble(page: drag.page, count: count, title: chapters.last(where: { $0.page <= drag.page })?.title,
-      marked: marks.contains(drag.page), precision: drag.precision, backing: backing)
+      marked: marks.contains(drag.page), precision: drag.precision)
       .fixedSize(horizontal: false, vertical: true)
       .frame(width: available, height: 0, alignment: .bottom)
       .position(x: center, y: reduced ? track.minY - AppSpacing.block : track.midY + 12)
@@ -463,7 +453,7 @@ struct ReaderFooter<Finish: View>: View {
     }
     .buttonStyle(MusicButtonStyle())
     .padding(.horizontal, spacing)
-    .readerGlass(in: .capsule, backing: backing)
+    .controlGlass(in: .capsule)
   }
 
   var body: some View {

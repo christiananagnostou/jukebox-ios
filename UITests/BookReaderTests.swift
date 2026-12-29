@@ -758,6 +758,7 @@ extension JukeboxUITests {
     _ labels: [CGRect], image: CGImage, screen: CGRect, dark: Bool,
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
+    var surfaces = [Int]()
     for label in labels {
       let samples = try stride(from: label.minX, to: label.maxX, by: 1).map { x in
         try screenColor(image, screen: screen, xOffset: x - screen.minX, y: label.midY)
@@ -776,16 +777,18 @@ extension JukeboxUITests {
       XCTAssertGreaterThan(green[green.count - 1] - green[0], 100,
         "The label must stand out from its background", file: file, line: line)
       let glass = green[dark ? green.count / 4 : 3 * green.count / 4]
+      surfaces.append(glass)
       if dark {
-        XCTAssertGreaterThan(glass, 24, "Bright paper should still show through", file: file, line: line)
-        XCTAssertLessThan(glass, 136, "Keep dark controls legible on bright paper", file: file, line: line)
+        XCTAssertLessThan(glass, 136, "Use dark glass on dark paper", file: file, line: line)
       } else {
-        XCTAssertGreaterThan(glass, 136, "Keep light controls legible on dark paper", file: file, line: line)
+        XCTAssertGreaterThan(glass, 136, "Use light glass on bright paper", file: file, line: line)
       }
     }
+    let spread = try XCTUnwrap(surfaces.max()) - XCTUnwrap(surfaces.min())
+    XCTAssertLessThan(spread, 64, "Title and page count should match on uniform paper", file: file, line: line)
   }
 
-  @MainActor func testLightReaderControlsOnDarkPaper() throws {
+  @MainActor func testReaderGlassMatchesDarkPaperInLightMode() throws {
     continueAfterFailure = false
     let app = launchFixture("--amber-reader", "--appearance-light")
     defer { app.terminate() }
@@ -794,7 +797,7 @@ extension JukeboxUITests {
     XCTAssertTrue(title.appears(within: 6))
     XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 3", timeout: 5))
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
-    try checkReaderGlass([title.frame, position.frame], image: image, screen: app.frame, dark: false)
+    try checkReaderGlass([title.frame, position.frame], image: image, screen: app.frame, dark: true)
     for y in [title.frame.midY, position.frame.midY] {
       let paper = try screenColor(image, screen: app.frame, y: y)
       XCTAssertLessThan(try XCTUnwrap(paper.max()), 50,
@@ -837,7 +840,7 @@ extension JukeboxUITests {
     let barCenters = [back.frame.midY, position.frame.midY]
     capture("original-controls", app: app)
     let controls = try XCTUnwrap(app.screenshot().image.cgImage)
-    try checkReaderGlass([title.frame, position.frame], image: controls, screen: screen, dark: true)
+    try checkReaderGlass([title.frame, position.frame], image: controls, screen: screen, dark: false)
     center.tap()
     XCTAssertTrue(position.waitForNonExistence(timeout: 4))
     XCTAssertTrue(title.waitForNonExistence(timeout: 4))

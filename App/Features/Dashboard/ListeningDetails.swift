@@ -3,7 +3,6 @@ import SwiftUI
 struct ListeningSyncControl: View {
   let store: PlayerStore
   let desktop: LinkedDesktop
-  @State private var showing = false
 
   private var status: String {
     if desktop.pairing == nil { return "Pair a Mac" }
@@ -20,8 +19,8 @@ struct ListeningSyncControl: View {
   }
 
   var body: some View {
-    Button {
-      showing = true
+    NavigationLink {
+      DesktopConnectionView(desktop: desktop, store: store, context: .settings(nil))
     } label: {
       HStack(spacing: AppSpacing.group) {
         Image(systemName: "speaker.wave.2")
@@ -36,9 +35,6 @@ struct ListeningSyncControl: View {
     .accessibilityLabel("Playback devices")
     .accessibilityValue(status)
     .accessibilityIdentifier("listening-sync")
-    .sheet(isPresented: $showing) {
-      DesktopConnectionView(desktop: desktop, store: store, context: .listening)
-    }
   }
 }
 

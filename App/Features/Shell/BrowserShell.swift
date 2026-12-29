@@ -137,6 +137,11 @@ struct BrowserShell: View {
       _barMenu = State(initialValue: menu)
     }
 
+    init(store: PlayerStore, browser: MusicBrowser, previewAlbum: MusicItem) {
+      self.init(store: store, browser: browser)
+      _dashboardPath = State(initialValue: [BrowseStep(route: .item(previewAlbum), artwork: nil)])
+    }
+
     init(store: PlayerStore, browser: MusicBrowser, previewSearch: MusicBrowser) {
       self.init(store: store, browser: browser)
       _tab = State(initialValue: .search)
@@ -163,7 +168,7 @@ struct BrowserShell: View {
                 isCurrent: { store.isOffline && store.browser === browser }, shellSheet: $shellSheet)
             }
         }
-        .overlay(alignment: .bottom) { browseToast }
+        .overlay(alignment: .top) { browseToast.padding(.top, AppBar.height) }
         .overlay { menuDismissal }
         .modifier(PlaybackInset(player: playerHidden ? nil : player?.standalone))
         .overlay(alignment: .bottomTrailing) {
@@ -194,8 +199,32 @@ struct BrowserShell: View {
       await browser.start()
     }
   }
+
+  private enum NoticeSlot { case home, album }
+
+  private var noticeSlot: NoticeSlot? {
+    guard !store.isOffline, !store.showPlayer, !reading,
+      ToastMessage.current(in: store, pending: confirmation)?.fitsHeader(typeSize) == true
+    else { return nil }
+    if mode == .music, let step = activePath.wrappedValue.last {
+      switch step.route {
+      case .item(let item) where item.kind == "MusicAlbum": return .album
+      case .scopedItem(let source) where source.isCurrent && source.item.kind == "MusicAlbum": return .album
+      default: return nil
+      }
+    }
+    return tab == .home && mediaRoutes[.home] == nil ? .home : nil
+  }
+
+  private var headerNotice: some ToolbarContent {
+    ToolbarItem(placement: .principal) {
+      ToastOverlay(store: store, pending: $confirmation, inHeader: true)
+    }
+    .sharedBackgroundVisibility(.hidden)
+  }
+
   @ViewBuilder private var browseToast: some View {
-    if !store.showPlayer { ToastOverlay(store: store, pending: $confirmation) }
+    if !store.showPlayer && noticeSlot == nil { ToastOverlay(store: store, pending: $confirmation) }
   }
 
   @ViewBuilder private var menuDismissal: some View {
@@ -280,7 +309,12 @@ struct BrowserShell: View {
         }
       }
       .tabViewStyle(.tabBarOnly)
-      .overlay(alignment: .bottom) { browseToast }
+      .overlayPreferenceValue(PageBarBottom.self) { bottom in
+        GeometryReader { area in
+          let edge = bottom.map { area[$0].y } ?? AppBar.height
+          browseToast.padding(.top, max(0, edge)).frame(maxWidth: .infinity)
+        }
+      }
       .onPreferenceChange(ReadingInShell.self) { reading = $0 }
       .overlay { menuDismissal }
       .modifier(PlaybackInset(player: reading ? nil : SplitBar(
@@ -467,7 +501,7 @@ struct BrowserShell: View {
     return Group {
       if sizeClass == .regular, mode == .music {
         NavigationSplitView {
-          content().environment(\.browseActions, actions).toolbar { controls(actions) }
+          content().environment(\.browseActions, actions).toolbar { controls(actions, on: page) }
             .modifier(PageNavigation.scrolling)
             .navigationSplitViewColumnWidth(
               min: 360, ideal: 460, max: 600)
@@ -496,7 +530,7 @@ struct BrowserShell: View {
             }
           }
           .environment(\.browseActions, actions)
-          .toolbar { controls(actions) }
+          .toolbar { controls(actions, on: page) }
           .modifier(PageNavigation.scrolling)
         }
       }
@@ -539,8 +573,9 @@ struct BrowserShell: View {
   private var menuIdentity: ShellMenuIdentity {
     ShellMenuIdentity(account: store.active?.id, scope: representedBrowser?.scope, tab: tab, mode: mode)
   }
-  @ToolbarContentBuilder private func controls(_ actions: BrowseActions) -> some ToolbarContent {
+  @ToolbarContentBuilder private func controls(_ actions: BrowseActions, on page: MediaTab) -> some ToolbarContent {
     actions.settings
+    if page == .home && noticeSlot == .home { headerNotice }
     if let trailing = actions.trailing {
       PageIconItem(placement: .topBarTrailing) { trailing }
     }
@@ -640,7 +675,11 @@ struct BrowserShell: View {
         }
 
       }
-    }.modifier(PageNavigation.scrolling)
+    }
+    .modifier(PageNavigation.scrolling)
+    .toolbar {
+      if noticeSlot == .album && isFrontmost() { headerNotice }
+    }
   }
   @ViewBuilder private func itemDestination(
     _ item: MusicItem, source: MusicBrowser, canvas: CGRect, artwork: Namespace.ID?,

@@ -105,15 +105,18 @@ struct CatalogCover: View {
   let origin: PlaybackOrigin?
   let cornerRadius: CGFloat
   let showsBorder: Bool
+  let onUnavailable: (() -> Void)?
   init(
     store: PlayerStore, item: MusicItem, origin: PlaybackOrigin?,
-    cornerRadius: CGFloat = AppRadius.artwork, showsBorder: Bool = true
+    cornerRadius: CGFloat = AppRadius.artwork, showsBorder: Bool = true,
+    onUnavailable: (() -> Void)? = nil
   ) {
     self.store = store
     self.item = item
     self.origin = origin
     self.cornerRadius = cornerRadius
     self.showsBorder = showsBorder
+    self.onUnavailable = onUnavailable
   }
   #if DEBUG
     private var measuresPlayerSurface = false
@@ -135,13 +138,12 @@ struct CatalogCover: View {
     return result
   }
   private struct Input: Equatable {
-    let image: String?
-    let tag: String?
+    let cover: ArtworkCache.Key
     let origin: PlaybackOrigin?
   }
   @State private var displayed: ArtworkCache.Display?
   var body: some View {
-    let input = Input(image: item.imageID, tag: item.imageTag, origin: origin)
+    let input = Input(cover: store.coverKey(item, library: origin?.library), origin: origin)
     let data = origin.flatMap { store.cover(item, origin: $0) }
     Group {
       if item.kind == "MusicArtist" {
@@ -153,6 +155,8 @@ struct CatalogCover: View {
               Image(systemName: "person.fill").font(AppSymbol.portrait).foregroundStyle(AppColor.supporting)
             }
           }.clipShape(.circle).accessibilityHidden(true)
+      } else if data == nil, onUnavailable != nil {
+        Skeleton(radius: cornerRadius).aspectRatio(1, contentMode: .fit)
       } else {
         artwork(data)
           .hueRotation(
@@ -171,7 +175,9 @@ struct CatalogCover: View {
       displayed = nil
       guard let origin, !Task.isCancelled else { return }
       let cover = await store.displayCover(item, origin: origin)
-      if !Task.isCancelled { displayed = cover }
+      guard !Task.isCancelled else { return }
+      displayed = cover
+      if cover == nil { onUnavailable?() }
     }.onDisappear { displayed = nil }
   }
 }

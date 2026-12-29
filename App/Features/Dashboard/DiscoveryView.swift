@@ -44,6 +44,7 @@ import SwiftUI
     var paired = true
     var home = false
     var multipleLibraries = false
+    var recent = [Int]()
     var initialTopic: DiscoveryTopic = .time
     var initialShelf: DiscoveryAnchor = .top
     @State private var seeded = false
@@ -86,6 +87,9 @@ import SwiftUI
           await desktop.pair(invitation, catalog: store.transferCatalog)
         }
         await store.browser?.loadLibraries()
+        if !recent.isEmpty, let browser = store.browser {
+          await browser.loadRecentAlbums(recent.map { CatalogFixtures.album($0).id }, scope: browser.scope)
+        }
         guard let library = store.browser?.authorizedLibrary, let access = store.mediaStorage else { return }
         for index in (0..<21).reversed() {
           let album = showTime ? (index < 4 ? index : index % 3) : index % 5
@@ -254,7 +258,7 @@ struct DiscoveryView: View {
     parts.gems
     parts.rediscover
     parts.standalone
-    if music.daily.isEmpty && music.recommendations.feature(.time) == nil {
+    if music.daily.isEmpty && !DiscoveryTopic.allCases.contains(where: { parts.recommendations.feature($0) != nil }) {
       ContentUnavailableView("No songs yet", systemImage: "music.note",
         description: Text("Your mix starts with songs from this library."))
     } else if !music.daily.isEmpty {

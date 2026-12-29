@@ -14,7 +14,7 @@ Open **Books — restored PDF, page two** in [BookReader](../../App/Features/Med
 
 ## Reader controls and book navigation
 
-Compare **Books — white paper behind the title and page count** and **Books — light Reader controls over black paper** in BookReader. The floating controls follow the app appearance. Check that the title and page count stay legible while the paper keeps its selected color.
+Compare **Books — matching glass over white paper in dark mode** and **Books — matching glass over black paper in light mode** in BookReader. Use the same paper appearance for the navigation bar, title, page counter, scrub preview and controls. Let the native glass sample the document directly. Check both labels for contrast, then hide the controls and confirm the page stays in place and retains its color. Reader typography and color choices remain local to the book.
 
 Open **Books — Pages drawer centered on page 126** in [ReadingPage](../../App/Features/Media/Books/ReadingPage.swift). Scroll the grid, switch to Bookmarks and return to Pages. The selected row should center below the pinned tabs. Pages, Contents, Bookmarks and Search share the same soft edge as rows pass under the tabs. Check **Books — last grid row above recent locations** at large text. Page 1,000 should remain visible and tappable above the floating return button. Touch and hold the button to see recent locations.
 

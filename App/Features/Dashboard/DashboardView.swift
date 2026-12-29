@@ -254,6 +254,7 @@ struct DashboardView: View {
                 .matchedTransitionSource(id: album.id, in: recentArtwork)
             }
           }.buttonStyle(.plain).accessibilityLabel("Open recent album " + album.title)
+            .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: current))
         }
       }.accessibilityIdentifier("recently-played")
     } else if browser.recentPhase == .ready {
@@ -292,11 +293,12 @@ struct DashboardView: View {
         }
       } else {
         let selection = store.playbackSelection([item], library: browser.authorizedLibrary)
+        let song = CatalogSong(
+          store: store, track: item, selection: selection, action: .init(isCurrent: current),
+          open: { open($0, nil) }, find: nil)
         HomeTile(
           title: item.title, subtitle: item.artist, actionLabel: "Play " + item.title,
-          action: {
-            if current(), let selection { store.playSelection(selection) }
-          }
+          action: { song.play() }
         ) {
           CatalogCover(store: store, item: item, origin: selection?.origin)
             .overlay(alignment: .bottomTrailing) {
@@ -304,6 +306,7 @@ struct DashboardView: View {
             }
         }
         .accessibilityIdentifier("home-song-" + item.id)
+        .contextMenu { CatalogSongMenu(song: song) }
       }
     }
   }

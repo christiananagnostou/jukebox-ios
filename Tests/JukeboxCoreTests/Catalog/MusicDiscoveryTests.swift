@@ -87,8 +87,8 @@ import XCTest
       }
     }
     let albums: [[String: Any]] = [
-      ["Id": "top-album-0", "Type": "MusicAlbum", "ChildCount": 6],
-      ["Id": "old-album-0", "Type": "MusicAlbum", "ChildCount": 4],
+      ["Id": "top-album-0", "Type": "MusicAlbum", "ChildCount": 6, "ImageTags": ["Primary": "one"]],
+      ["Id": "old-album-0", "Type": "MusicAlbum", "ChildCount": 4, "ImageTags": ["Primary": "two"]],
       ["Id": "slice-album-0", "Type": "MusicAlbum", "ChildCount": 1],
       ["Id": "outside", "Type": "MusicAlbum", "ChildCount": 7],
       ["Id": "slice-album-39", "Type": "MusicAlbum", "ChildCount": 5],
@@ -142,6 +142,7 @@ import XCTest
   func testSpotlightExpandsSingletonCreditsInOneScopedReadAndKeepsOnlyMatchingAlbums() async throws {
     func album(_ index: Int, _ artist: Int) -> [String: Any] {
       ["Id": "album-\(index)", "Type": "MusicAlbum", "ChildCount": 4,
+        "ImageTags": ["Primary": "cover-\(index)"],
         "AlbumArtists": [["Id": "artist-\(artist)", "Name": "Artist \(artist)"]]]
     }
     let first = (0..<12).map { album($0, $0 % 10) }

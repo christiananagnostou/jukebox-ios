@@ -16,12 +16,12 @@ import SwiftUI
     }.tint(AppColor.tint)
   }
 
-  #Preview("Books — white paper behind the title and page count") {
+  #Preview("Books — matching glass over white paper in dark mode") {
     bookReaderPreview(singleLibrary: true, page: 0, mode: .original, colors: .original)
       .preferredColorScheme(.dark)
   }
 
-  #Preview("Books — light Reader controls over black paper") {
+  #Preview("Books — matching glass over black paper in light mode") {
     bookReaderPreview(singleLibrary: true, page: 1, mode: .reader, colors: .black)
       .preferredColorScheme(.light)
   }
@@ -197,7 +197,6 @@ struct BookReader: View {
     let paper: Color = if let epub { epub.paper } else if adjustable {
       style.value.paper
     } else if case .pdf = book { colors.background } else { AppColor.document }
-    let backing = scheme == paperScheme ? Color.clear : AppColor.canvas.opacity(0.7)
     let hidden = quiet && !voiceOver
     let choose: (Int) -> Void = { target in
       if isComic(book) { page = target } else { jump(to: target) }
@@ -219,7 +218,7 @@ struct BookReader: View {
       ReaderFooter(count: guide.pageCount, page: $page, preview: $preview, leaf: leaf, chapters: guide.chapters,
         marks: guide.marks, pages: { panel = .pages }, scrub: choose,
         appearance: isComic(book) ? nil : { panel = .appearance },
-        appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label, backing: backing) {
+        appearanceValue: adjustable ? nil : pdfZoom.wrappedValue.label) {
           if case .pdf(let pdf) = book, let leaf, leaf.id == page, printed || leaf.isRecognized,
             copy.original?.allowsCopying == true {
             ScanAction(leaf: leaf, pdf: pdf).id(leaf.id)
@@ -228,13 +227,14 @@ struct BookReader: View {
             FinishBookButton(item: item, space: space).labelStyle(.iconOnly)
           }
         }
+        .environment(\.colorScheme, paperScheme)
     }
     .background { paper.ignoresSafeArea().environment(\.colorScheme, mode) }
     .toolbar {
       ToolbarItem(placement: .principal) {
         Text(item.title).font(AppType.primary.weight(.semibold))
-          .modifier(ReaderCaption(backing: backing))
-          .environment(\.colorScheme, scheme)
+          .modifier(ReaderCaption())
+          .environment(\.colorScheme, paperScheme)
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("book-reader-title")
       }.sharedBackgroundVisibility(.hidden)

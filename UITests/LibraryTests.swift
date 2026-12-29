@@ -336,9 +336,66 @@ extension JukeboxUITests {
     XCTAssertEqual(done.label, "Done")
     XCTAssertEqual(row.label, "Release year")
     XCTAssertEqual(row.value as? String, "All years")
-    XCTAssertLessThan(done.frame.midY, app.frame.minY + app.frame.height / 3)
+    XCTAssertTrue(waitForButton(done, in: app, timeout: 5))
     XCTAssertGreaterThanOrEqual(row.frame.minY, done.frame.maxY - 1)
     XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+  }
+
+  @MainActor func testFilterDrawerFitsExpandsAndReturns() throws {
+    try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Requires an edge-attached sheet")
+    continueAfterFailure = false
+    let app = launchFixture("--single-library")
+    let library = app.browseTabButtons["Library"]
+    XCTAssertTrue(library.appears(within: 8))
+    library.tap()
+    let filters = app.buttons["music-sort-filter"]
+    XCTAssertTrue(waitForButton(filters, in: app, timeout: 5))
+    filters.tap()
+    let done = app.buttons["close-browse-sheet"]
+    let last = app.buttons["browse-sort-recentlyAdded"]
+    let screen = app.frame
+    func waitForHeader(_ range: ClosedRange<CGFloat>) {
+      let matches = NSPredicate { _, _ in
+        MainActor.assumeIsolated {
+          guard let frame = try? done.snapshot().frame, !frame.isEmpty else { return false }
+          return range.contains(frame.midY)
+        }
+      }
+      if !matches.evaluate(with: nil) {
+        wait(for: [XCTNSPredicateExpectation(predicate: matches, object: nil)], timeout: 5)
+      }
+    }
+    func dragHeader(to y: CGFloat) {
+      let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+      let start = top.withOffset(CGVector(dx: 0, dy: done.frame.midY - screen.minY))
+      let end = top.withOffset(CGVector(dx: 0, dy: y - screen.minY))
+      start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.25)
+    }
+    func checkYears(at height: CGFloat, captureName: String) {
+      tapControl(app.buttons["browse-release-years"])
+      XCTAssertTrue(waitForButton(app.buttons["browse-years-all"], in: app, timeout: 5))
+      XCTAssertEqual(done.frame.midY, height, accuracy: 2, "Opening Release year moved the drawer")
+      capture(captureName, app: app, screen: true)
+      backToDrawerRow("browse-release-years", in: app)
+      XCTAssertTrue(waitForButton(last, in: app, timeout: 5))
+      XCTAssertEqual(done.frame.midY, height, accuracy: 2, "Back moved the drawer")
+    }
+    XCTAssertTrue(waitForButton(last, in: app, timeout: 5))
+    let fitted = done.frame.midY
+    XCTAssertGreaterThan(fitted, screen.minY + screen.height * 0.25)
+    XCTAssertLessThan(screen.maxY - last.frame.maxY, 100)
+    capture("music-filters-fitted", app: app, screen: true)
+    checkYears(at: fitted, captureName: "music-filters-years-fitted")
+    dragHeader(to: screen.minY + screen.height * 0.1)
+    waitForHeader(screen.minY...(screen.minY + screen.height * 0.2))
+    XCTAssertTrue(last.isHittable)
+    capture("music-filters-expanded", app: app, screen: true)
+    checkYears(at: done.frame.midY, captureName: "music-filters-years-expanded")
+    dragHeader(to: fitted)
+    waitForHeader((fitted - 2)...(fitted + 2))
+    XCTAssertTrue(last.isHittable)
+    done.tap()
+    XCTAssertTrue(done.waitForNonExistence(timeout: 4))
   }
 
   @MainActor func testMusicBrowseLayoutsSortFilterAndRetention() async throws {

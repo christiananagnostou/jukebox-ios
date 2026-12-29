@@ -295,6 +295,7 @@ final class TransportControlEntryTests: XCTestCase {
     let base = ["--fixture", "--muted", "--transport-ui=" + id.uuidString]
     for options in [
       ["--large-text", "--appearance-dark"], ["--paused-album"],
+      ["--hold-transport", "--appearance-dark"], ["--hold-transport", "--paused-album"],
       ["--single-library", "--appearance-dark"],
       ["--catalog-error"], ["--hold-album"], ["--quick-connect-fixture", "--large-text", "--appearance-dark"],
       ["--hold-library"], ["--hold-library", "--large-text", "--appearance-dark"], ["--hold-song"],
@@ -320,6 +321,7 @@ final class TransportControlEntryTests: XCTestCase {
     }
     for options in [
       ["--desktop-fixture", "--transfer-fixture"], ["--transfer-fixture", "--saved-account-fixture"],
+      ["--hold-transport", "--desktop-fixture"], ["--hold-transport", "--hold-album"],
       ["--desktop-revoked"], ["--desktop-fixture", "--desktop-revoked", "--saved-account-fixture"],
       ["--example-saved-connections"], ["--offline-first-reconnect"],
       ["--example-saved-connections", "--offline-first-reconnect"],

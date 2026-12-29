@@ -287,9 +287,7 @@ private struct PlayerSwipe: ViewModifier {
         .updating($lastMovement) { value, time, _ in time = value.time }
         .onChanged { value in
           guard !reduced, drag != 0 || abs(value.translation.height) > abs(value.translation.width) * AppBar.dragBias else { return }
-          let limit = PlayerLift.travel
-          let distance = min(compact ? 0 : limit, max(compact ? -limit : 0, value.translation.height))
-          if drag != distance { drag = distance }
+          if drag != value.translation.height { drag = value.translation.height }
         }
         .onEnded { value in
           let distance = value.translation.height

@@ -267,11 +267,14 @@ extension JukeboxUITests {
     button.press(forDuration: 0.65)
     let initialChoice = app.buttons["collection-movies"]
     XCTAssertTrue(initialChoice.wait(for: \.isHittable, toEqual: true, timeout: 3))
-    let moviesPoint = initialChoice.frame
+    let movies = try visibleFrame(initialChoice, timeout: 3)
     button.tap()
     XCTAssertTrue(initialChoice.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(picker.wait(for: \.isSelected, toEqual: false, timeout: 3))
+    let origin = try visibleFrame(picker, timeout: 3)
+    XCTAssertTrue(app.frame.contains(movies) && app.frame.contains(origin))
     button.press(forDuration: 0.4, thenDragTo: button.withOffset(CGVector(
-      dx: moviesPoint.midX - picker.frame.midX, dy: moviesPoint.midY - picker.frame.midY)),
+      dx: movies.midX - origin.midX, dy: movies.midY - origin.midY)),
       withVelocity: .slow, thenHoldForDuration: 0.1)
     XCTAssertTrue(hasValue("Movies", in: picker))
     openCollection("Music", app: app)

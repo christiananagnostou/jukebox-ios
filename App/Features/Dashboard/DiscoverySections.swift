@@ -49,6 +49,7 @@ enum DiscoveryAnchor: String, Hashable {
 
 @MainActor @Observable final class DiscoveryPicks {
   var topic = DiscoveryTopic.time
+  var failedCovers = Set<MusicItem>()
   private var turns: [DiscoveryTopic: (first: Int, second: Int)] = [:]
 
   func shuffle(_ topic: DiscoveryTopic, replacing index: Int? = nil) {
@@ -86,11 +87,13 @@ enum DiscoveryAnchor: String, Hashable {
     self.store = store
     self.browser = browser
     self.picks = picks
+    let origin = store.playbackOrigin(library: browser.authorizedLibrary)
+    let missing = picks.failedCovers.compactMap { store.cover($0, origin: origin) == nil ? $0.id : nil }
+    let recommendations = recommendations.excludingFailedCovers(Set(missing))
     self.recommendations = recommendations
     self.isCurrent = isCurrent
     self.open = open
     self.show = show
-    let origin = store.playbackOrigin(library: browser.authorizedLibrary)
     self.origin = origin
     boundary = store.albumBoundary(origin: origin, recommendations: recommendations)
     var used = Set(DiscoveryTopic.allCases.flatMap {
@@ -248,6 +251,8 @@ struct DiscoveryCovers: View {
             }
         }
         .accessibilityIdentifier("recommended-album-" + album.id)
+        .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
+          action: .init(isCurrent: discovery.isCurrent))
       }
     }
   }
@@ -290,6 +295,8 @@ private struct DiscoveryRecord: View {
     }
     .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
     .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
+    .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
+      action: .init(isCurrent: discovery.isCurrent))
   }
 }
 
@@ -308,14 +315,22 @@ private struct DiscoveryTrack: View {
         MusicIdentityLabel(title: track.title, subtitle: track.artist, context: .track(track.id))
       }
       .frame(minHeight: CatalogItemMetrics(category: .songs, typeSize: typeSize).rowHeight).contentShape(.rect)
-      if let album {
-        Button { if discovery.isCurrent() { discovery.open(album, nil) } } label: { identity }
-          .buttonStyle(MusicButtonStyle())
-          .accessibilityLabel(track.title + " by " + track.artist)
-          .accessibilityHint("Open " + album.title)
-      } else {
-        identity
+      let song = CatalogSong(
+        store: discovery.store, track: track, selection: selection, action: .init(isCurrent: discovery.isCurrent),
+        open: { discovery.open($0, nil) }, find: nil)
+      Group {
+        if let album {
+          Button { if discovery.isCurrent() { discovery.open(album, nil) } } label: { identity }
+            .buttonStyle(MusicButtonStyle())
+            .accessibilityHint("Open " + album.title)
+        } else {
+          identity.accessibilityElement(children: .combine)
+        }
       }
+      .accessibilityLabel(track.title + " by " + track.artist)
+      .accessibilityIdentifier("standalone-song-" + track.id)
+      .contextMenu { CatalogSongMenu(song: song) }
+      .accessibilityActions { CatalogSongMenu(song: song) }
       Button {
         if discovery.isCurrent(), let selection { discovery.store.playSelection(selection) }
       } label: {

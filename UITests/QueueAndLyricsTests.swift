@@ -65,7 +65,8 @@ extension JukeboxUITests {
     let mini = app.buttons["Open now playing"]
     XCTAssertTrue(mini.waitForExistence(timeout: 8))
     XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
-    XCTAssertGreaterThanOrEqual(app.buttons["mini-toggle"].frame.height, 44)
+    XCTAssertTrue(waitForButton(app.buttons["mini-toggle"], in: app, timeout: 5),
+      "The mini player needs a visible, hittable 44-point playback target")
     capture("mini-player-ready", app: app)
     mini.tap()
     let pause = app.buttons["player-toggle"]

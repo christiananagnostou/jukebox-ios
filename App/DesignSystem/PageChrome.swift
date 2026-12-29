@@ -1,6 +1,14 @@
 import SwiftUI
 import UIKit
 
+struct PageBarBottom: PreferenceKey {
+  static var defaultValue: Anchor<CGPoint>? { nil }
+
+  static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) {
+    value = nextValue() ?? value
+  }
+}
+
 extension View {
   func pageHeader(_ style: PageNavigation = .scrolling) -> some View {
     navigationBarTitleDisplayMode(.inline).modifier(style)
@@ -19,6 +27,7 @@ extension View {
           .frame(maxWidth: .infinity)
           .padding(.bottom, AppSpacing.compact)
           .contentShape(.rect)
+          .anchorPreference(key: PageBarBottom.self, value: .bottom) { $0 }
       }
       .scrollEdgeEffectHidden(true, for: .top)
     } else {
@@ -33,14 +42,58 @@ extension View {
   func pageScrollEdges() -> some View {
     scrollEdgeEffectStyle(.soft, for: .vertical)
   }
+
+  func fittedDrawer() -> some View {
+    FittedDrawer { height in self.measuringDrawerRoot(height) }
+  }
+
+  fileprivate func measuringDrawerRoot(_ height: Binding<CGFloat?>) -> some View {
+    onScrollGeometryChange(for: CGFloat.self) { scroll in
+      guard scroll.contentSize.height > 0 else { return 0 }
+      return (scroll.contentSize.height + scroll.contentInsets.top).rounded(.up)
+    } action: { _, measured in
+      if measured > 0, measured != height.wrappedValue { height.wrappedValue = measured }
+    }
+  }
+}
+
+private struct FittedDrawer<Content: View>: View {
+  @ViewBuilder let content: (Binding<CGFloat?>) -> Content
+  @Environment(\.horizontalSizeClass) private var width
+  @State private var height: CGFloat?
+  @State private var expanded = false
+
+  var body: some View {
+    let fitted = height.map { PresentationDetent.height($0) } ?? .large
+    let selection = Binding<PresentationDetent>(
+      get: { expanded ? .large : fitted },
+      set: { if fitted != .large { expanded = $0 == .large } })
+    content($height)
+      .frame(idealHeight: height)
+      .presentationSizing(.automatic.fitted(horizontal: false, vertical: width == .regular && height != nil))
+      .presentationDetents([fitted, .large], selection: selection)
+      .presentationDragIndicator(.visible)
+  }
+}
+
+enum PageDrawerSizing {
+  case automatic, fitted
 }
 
 struct PageDrawer<Content: View>: View {
+  var sizing: PageDrawerSizing = .automatic
   @ViewBuilder let content: Content
 
   var body: some View {
-    NavigationStack { content.pageScrollEdges() }
-      .presentationDragIndicator(.visible)
+    switch sizing {
+    case .automatic:
+      NavigationStack { content.pageScrollEdges() }
+        .presentationDragIndicator(.visible)
+    case .fitted:
+      FittedDrawer { height in
+        NavigationStack { content.pageScrollEdges().measuringDrawerRoot(height) }
+      }
+    }
   }
 }
 

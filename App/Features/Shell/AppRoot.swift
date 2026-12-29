@@ -36,7 +36,7 @@ struct AppRoot: View {
     }
     .overlay(alignment: .bottom) {
       if store.browser == nil, store.pendingSignOut == nil {
-        ToastOverlay(store: store, pending: .constant(nil))
+        ToastOverlay(store: store, pending: .constant(nil)).padding(.bottom, AppBar.spacing)
       }
     }
     .tint(AppColor.tint)

@@ -16,6 +16,14 @@ import XCTest
       lastPlayed: [:], now: now, calendar: calendar)
   }
 
+  private func illustratedRecord(_ index: Int) -> MusicItem {
+    let item = CatalogFixtures.album(index)
+    return MusicItem(
+      id: item.id, title: item.title, artist: item.artist, album: item.album, duration: item.duration,
+      number: 0, kind: item.kind, imageID: item.id, imageTag: "square",
+      artistCredits: item.artistCredits, albumArtistIDs: item.albumArtistIDs, trackCount: item.trackCount)
+  }
+
   func testInventedCatalogHasTwoPairsForEveryTopicAndAllThreeShortReleasesEvenWithHistory() async throws {
     let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
     let day = try XCTUnwrap(mediaDate("2026-12-22T00:00:00Z"))
@@ -50,7 +58,9 @@ import XCTest
       (17, "Evening", 22), (22, "Night", 24)]
     for (hour, label, next) in boundaries {
       let now = day.addingTimeInterval(Double(hour * 3600))
-      XCTAssertEqual(picks([], at: now).label(for: .time), label)
+      let current = picks([0, 1], at: now)
+      XCTAssertEqual(current.label(for: .time), label)
+      XCTAssertEqual(current.feature(.time)?.title, "Good " + label.lowercased())
       XCTAssertEqual(AlbumRecommendations.nextChange(after: now, calendar: calendar),
         day.addingTimeInterval(Double(next * 3600)))
     }
@@ -58,6 +68,56 @@ import XCTest
     let first = picks(ids, at: day)
     let next = picks(ids, at: day.addingTimeInterval(86400))
     XCTAssertNotEqual(first.gems.first?.id, next.gems.first?.id)
+  }
+
+  func testOnlyFeaturedPairsRequireArtworkAndEveryReplacementHasACover() throws {
+    let mixed = picks(Array(0..<24))
+    for topic in DiscoveryTopic.allCases {
+      for turn in 0..<16 {
+        let pair = try XCTUnwrap(mixed.feature(topic, turn: turn, secondTurn: turn + 1))
+        XCTAssertTrue(pair.albums.allSatisfy { $0.imageID != nil && $0.imageTag != nil })
+      }
+    }
+    let sparse = picks([0, 4, 9])
+    XCTAssertTrue(DiscoveryTopic.allCases.allSatisfy { sparse.feature($0) == nil })
+    XCTAssertEqual(sparse.gems.count, 3)
+    XCTAssertEqual(sparse.album(byID: "fixture-album-4"), CatalogFixtures.album(4))
+    let singles = [4, 10].map { DiscoveryAlbum(item: CatalogFixtures.album($0)) }
+    XCTAssertEqual(AlbumRecommendations.spotlightCandidates(in: singles, songs: [], day: 1), ["fixture-artist-4"])
+    XCTAssertNil(picks([4, 10]).feature(.artist))
+    XCTAssertEqual(picks([4, 10, 16]).feature(.artist)?.albums.count, 2)
+  }
+
+  func testUnusableCoverReferencesCannotFillASecondSlot() {
+    let references: [(String?, String?)] = [
+      (nil, "tag"), ("album", nil), ("album", "  "), ("bad/id", "tag"), ("album", String(repeating: "x", count: 129)),
+    ]
+    for (id, tag) in references {
+      let invalid = MusicItem(
+        id: "album", title: "Album", artist: "Artist", album: "", duration: 1_800,
+        number: 0, kind: "MusicAlbum", imageID: id, imageTag: tag)
+      let records = [CatalogFixtures.album(0), invalid].map { DiscoveryAlbum(item: $0) }
+      let result = AlbumRecommendations(entries: records, songs: [], recent: [], lastPlayed: [:])
+      XCTAssertNil(result.feature(.time))
+      XCTAssertEqual(result.gems.count, 2)
+    }
+  }
+
+  func testFailedImagesAreExcludedAcrossTopicsAndRepeatedFailuresFallBackToTheMix() throws {
+    let original = picks(Array(0..<24))
+    let missing = try XCTUnwrap(original.feature(.time)?.albums.first)
+    let filtered = original.excludingFailedCovers([missing.id])
+    XCTAssertNotNil(filtered.feature(.time))
+    XCTAssertTrue(filtered.gems.contains(missing))
+    for topic in DiscoveryTopic.allCases {
+      for turn in 0..<12 {
+        XCTAssertFalse(try XCTUnwrap(filtered.feature(topic, turn: turn)).albums.contains(missing))
+      }
+    }
+    let unavailable = original.excludingFailedCovers(Set(original.gems.prefix(3).map(\.id)))
+    XCTAssertTrue(DiscoveryTopic.allCases.allSatisfy { unavailable.feature($0) == nil })
+    XCTAssertEqual(unavailable.gems, original.gems)
+    XCTAssertNotNil(original.feature(.time))
   }
 
   func testPairsSurviveUnorderedResponsesAndNewPairReplacesBothAlbums() throws {
@@ -113,9 +173,8 @@ import XCTest
   func testDoubleFeaturesExploreUnplayedRecordsBeforeReturningToRecentFavorites() throws {
     let now = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
     let entries = (0..<12).map { index in
-      var album = CatalogFixtures.album(index)
+      var album = illustratedRecord(index)
       album.favorite = index < 6
-      album.details = nil
       return DiscoveryAlbum(item: album, plays: index < 6 ? 10 : 0)
     }
     let recent = Set(entries.prefix(6).map(\.item.id))
@@ -150,11 +209,7 @@ import XCTest
 
   func testThreeTopicsRotateThroughFreshRecordsBeforeReusingAnyInAnUntaggedLibrary() throws {
     let now = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
-    let entries = (0..<36).map { index in
-      var album = CatalogFixtures.album(index)
-      album.details = nil
-      return DiscoveryAlbum(item: album)
-    }
+    let entries = (0..<36).map { DiscoveryAlbum(item: illustratedRecord($0)) }
     let picks = AlbumRecommendations(entries: entries, songs: [], recent: [], lastPlayed: [:],
       now: now, calendar: calendar)
     var pairs = Set<Set<String>>()

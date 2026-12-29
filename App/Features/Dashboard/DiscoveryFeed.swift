@@ -33,6 +33,7 @@ import SwiftUI
     if let loaded, loaded.scope != request.scope || loaded.library != request.library
       || !loaded.peers.isSubset(of: request.peers) {
       self.loaded = nil
+      picks.failedCovers.removeAll()
       content = .loading
     }
     do {
@@ -43,6 +44,7 @@ import SwiftUI
       guard !Task.isCancelled, refresh == request.refresh,
         browser.metadataIsCurrent(scope: request.scope, library: request.library) else { return }
       loaded = request
+      picks.failedCovers.removeAll()
       content = .ready(result)
     } catch {
       if !Task.isCancelled, !content.loaded { content = .failed }

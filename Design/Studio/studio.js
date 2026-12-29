@@ -139,7 +139,7 @@ let pool = [],
 function go(step) {
   idx = (idx + step + pool.length) % pool.length
   const [src, main, extra, filename] = pool[idx]
-  $('big').style.maxHeight = src === data.fog ? '68dvh' : ''
+  $('big').style.maxHeight = src === data.jacket ? '68dvh' : ''
   $('big').src = src
   $('big').alt = main
   $('vtitle').textContent = main
@@ -171,7 +171,8 @@ const recordArt = data.records.map(({ title, artist }, i) => [
   artist,
   title.replaceAll('/', '-') + '.webp',
 ])
-const jacket = [data.fog, data.book.title, data.book.author, data.book.title + '.webp']
+download('epub', data.epub, data.book.title + '.epub')
+const jacket = [data.jacket, data.book.title, data.book.author, data.book.title + '.webp']
 const artwork = [...recordArt, jacket]
 $('count').textContent = recordArt.length
 $('book').alt = data.book.title + ' by ' + data.book.author
@@ -182,10 +183,16 @@ for (const chapter of data.book.chapters) {
   const heading = document.createElement('h3')
   heading.textContent = chapter.name
   $('story').append(heading)
-  for (const paragraph of chapter.paragraphs) {
+  for (const [index, paragraph] of chapter.paragraphs.entries()) {
     const p = document.createElement('p')
     p.textContent = paragraph
     $('story').append(p)
+    if (chapter === data.book.chapters[0] && index === 0) {
+      const landscape = new Image()
+      landscape.src = data.coast
+      landscape.alt = data.book.illustration
+      $('story').append(landscape)
+    }
   }
 }
 for (let [i, [src, title, by]] of recordArt.entries()) {
@@ -201,7 +208,7 @@ for (let [i, [src, title, by]] of recordArt.entries()) {
   b.onclick = () => lightbox(artwork, i)
   $('sleeves').append(b)
 }
-$('book').src = data.fog
+$('book').src = data.jacket
 $('enlargebook').onclick = () => lightbox(artwork, recordArt.length)
 $('booklink').onclick = (e) => {
   e.preventDefault()

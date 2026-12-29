@@ -46,7 +46,7 @@ Each palette keeps the same outline, window and fold. To check a themed export, 
 From the repository root, run `python3 -B Design/Studio/build.py` and open the file URL it prints. The studio builds offline with Python’s standard library. It writes to `.build/studio.html`. Commit the sources and selected exports, and keep the generated page local.
 
 - **Showcase** pairs music and listening captures from the same theme. Change the scene and choose Paper or Slate for Reader. Use **Save banner** for a 1,600 × 800 JPEG.
-- **Cover art** has the full sleeves, book jacket and story. Edit [catalog.json](Studio/catalog.json) for titles, the two featured sleeves and the book. Add the matching WebP files to [art](Studio/art). The story, artwork and listening history are fictional.
+- **Cover art** has the full sleeves, book jacket and story. Edit [catalog.json](Studio/catalog.json) for titles, the two featured sleeves and the book. The EPUB download uses the same chapters and illustrations as the gallery. Update the book’s modification date and the matching WebP files in [art](Studio/art), then check the export with `python3 -B -m unittest Design.Studio.test_book`. The story, artwork and listening history are fictional.
 - **Icon guide** exports the plates and all 24 icons. PNGs come directly from the [app asset catalog](../App/Assets.xcassets). Keep the [default SVG](Iconography/Jukebox.svg), [alternate vectors](Studio/vectors), app icons and their preview images in sync.
 
 ### Refresh the screenshots

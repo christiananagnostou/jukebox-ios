@@ -2,6 +2,7 @@ import argparse
 import base64
 import io
 import json
+from html import escape
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
@@ -23,12 +24,58 @@ def picture(path):
     return uri(path.read_bytes(), "image/" + types[path.suffix])
 
 
-def archive(files):
+def archive(files, mime="application/zip"):
     buffer = io.BytesIO()
     with ZipFile(buffer, "w", ZIP_STORED) as bundle:
-        for name, path in files.items():
-            bundle.writestr(ZipInfo(name), path.read_bytes())
-    return uri(buffer.getvalue(), "application/zip")
+        for name, source in files.items():
+            bundle.writestr(ZipInfo(name), source.read_bytes() if isinstance(source, Path) else source)
+    return uri(buffer.getvalue(), mime)
+
+
+def xhtml(title, body):
+    return f"""<html xmlns="http://www.w3.org/1999/xhtml"
+    xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+    <head><title>{escape(title)}</title>
+    <style>img {{ width: 100%; height: auto }} p {{ line-height: 1.45 }}</style></head>
+    <body>{body}</body></html>"""
+
+
+def illustrated_book(book, jacket, landscape):
+    files = {
+        "mimetype": "application/epub+zip",
+        "META-INF/container.xml": """<container version="1.0"
+            xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+            <rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/>
+            </rootfiles></container>""",
+        "cover.webp": jacket.read_bytes(),
+        "landscape.webp": landscape.read_bytes(),
+    }
+    contents, items, spine = [], [], []
+    for n, chapter in enumerate(book["chapters"], 1):
+        name = chapter["name"]
+        paragraphs = [f"<p>{escape(p)}</p>" for p in chapter["paragraphs"]]
+        if n == 1:
+            paragraphs.insert(1, f'<img src="landscape.webp" alt="{escape(book["illustration"])}"/>')
+        files[f"{n}.xhtml"] = xhtml(name, f"<h1>{escape(name)}</h1>" + "".join(paragraphs))
+        contents.append(f'<li><a href="{n}.xhtml">{escape(name)}</a></li>')
+        items.append(f'<item id="c{n}" href="{n}.xhtml" media-type="application/xhtml+xml"/>')
+        spine.append(f'<itemref idref="c{n}"/>')
+
+    files["nav.xhtml"] = xhtml(book["title"], f'<nav epub:type="toc"><h1>{escape(book["title"])}</h1>'
+                                               f'<ol>{"".join(contents)}</ol></nav>')
+    files["book.opf"] = f"""<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:identifier id="id">urn:uuid:{escape(book["id"])}</dc:identifier>
+      <dc:title>{escape(book["title"])}</dc:title><dc:creator>{escape(book["author"])}</dc:creator>
+      <dc:language>en</dc:language><meta property="dcterms:modified">{escape(book["modified"])}</meta>
+    </metadata>
+    <manifest>
+      <item id="cover" href="cover.webp" media-type="image/webp" properties="cover-image"/>
+      <item id="art" href="landscape.webp" media-type="image/webp"/>
+      <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+      {"".join(items)}
+    </manifest><spine>{"".join(spine)}</spine></package>"""
+    return archive(files, "application/epub+zip")
 
 
 def icon_files(name):
@@ -74,8 +121,11 @@ def collect():
     data["sleeves"] = [picture(HERE / "art" / album["art"]) for album in data["records"]]
     if len(set(data["sleeves"])) != len(data["records"]):
         raise ValueError("Give each album its own artwork")
-    data["fog"] = picture(HERE / "art/cover.webp")
-    data["coast"] = picture(HERE / "art/headland.webp")
+    jacket = HERE / "art/cover.webp"
+    landscape = HERE / "art/headland.webp"
+    data["jacket"] = picture(jacket)
+    data["coast"] = picture(landscape)
+    data["epub"] = illustrated_book(data["book"], jacket, landscape)
 
     def screen(name):
         return picture(HERE / f"screens/{name}.webp")

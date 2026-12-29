@@ -27,28 +27,36 @@
     "Eclipse"
   ],
   "book": {
-    "title": "My Father Lied About the Fog",
-    "author": "Grace Arnou",
-    "line": "Seven meant our kitchen.",
+    "title": "My Father Lied About the Frog",
+    "author": "Gabe Aubineau",
+    "id": "d2a21b42-c6db-45af-9a49-12c95b89daa1",
+    "modified": "2026-12-29T06:30:00Z",
+    "illustration": "A frog presides over a water-filled pothole on the road through the dunes.",
+    "line": "I took off my hat.",
     "chapters": [
       {
-        "name": "Seven seconds",
+        "name": "His Honor",
         "paragraphs": [
-          "My father said you could tell where you were on the island by counting the seconds between the flash and the bell.",
-          "Seven meant our kitchen. Nine put you at the post office. At eleven, he said, you’d better know how to swim.",
-          "I was thirty-four when I finally saw the bell. It hung from a buoy and rang whenever the sea felt like it.",
-          "The night we buried Dad, I sat in his kitchen and counted. At seven, a frog in the sink gave a single, solemn croak.",
-          "“You’re early,” said Mum."
+          "My father told me the frog in the pothole was the mayor of Moss Landing. I was six. I took off my hat.",
+          "“Then why won’t he fix the road?” I asked.",
+          "Dad took his pipe out of his mouth. “Would you vote to fill in your house?”",
+          "On Monday, Mrs. Silva told the whole first grade that Moss Landing didn’t have a mayor.",
+          "“Of course she’d say that,” Dad said. “She ran against him.”"
         ]
       },
       {
-        "name": "The receipt",
+        "name": "The recount",
         "paragraphs": [
-          "I was still laughing when Mum opened the cutlery drawer. Behind the fish knives was a bicycle bell, screwed to a block of wood.",
-          "She gave it a flick. I was six again, in wet socks, with my forehead against the cold window.",
-          "“He did the counting,” she said. “I did the bell.”",
-          "On the back of a receipt from the ironmonger’s he had written, in his careful capitals, KITCHEN 7, POST OFFICE 9, PIER 11.",
-          "Below that, in Mum’s hand: TEACH HER TO SWIM."
+          "I was thirty when Mrs. Silva came into the hardware store for a washer. I told her I’d finally figured out why Dad had made up the election.",
+          "“I’d punched air holes in Mom’s good cake tin. I was going to take that frog home. Dad knew I’d leave him alone if I thought he had a job.”",
+          "Mrs. Silva put the washer down.",
+          "“He told you I lost?”",
+          "“Well, yes.”",
+          "“Gabe, I won, thirty-eight to one. Your father came to my porch that night with a bottle of wine and a letter of resignation for me to sign.”",
+          "“Did you sign it?”",
+          "“I made him fix the road first.”",
+          "“But the pothole was there for years.”",
+          "“That,” she said, “was City Hall.”"
         ]
       }
     ]

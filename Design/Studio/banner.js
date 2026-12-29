@@ -269,7 +269,7 @@ async function makeBanner(index, scene) {
       glow(c, 310, 670, 710, 320, wash + '52', wash + '00')
       signature(c, mark, [], 78, 182, 116)
       text(c, '“' + data.book.line + '”', 75, 332, 46, 'Georgia,serif', '#fff3da', -0.035)
-      sleeve(c, await bitmap(data.fog), 256, 397, 245, -7)
+      sleeve(c, await bitmap(data.jacket), 256, 397, 245, -7)
       device(c, await bitmap(data.readers[Number(slate)]), 990, 68, 518, 5)
       break
     default:

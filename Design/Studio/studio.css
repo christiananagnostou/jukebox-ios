@@ -355,8 +355,15 @@ h3 + p {
     serif;
   color: #e7e6ed;
 }
-.jacket a {
-  width: fit-content;
+.book-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+#story img {
+  margin: 16px 0;
+  border-radius: 6px;
 }
 .plate {
   border-radius: 14px;

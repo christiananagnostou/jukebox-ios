@@ -1,6 +1,17 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Music Home — short titles and long titles at the same height") {
+    VStack(spacing: AppSpacing.compact) {
+      ForEach([0, 2], id: \.self) { index in
+        let pair = AlbumFeature.pair(CatalogFixtures.album(index), CatalogFixtures.album(index + 1), title: "Focus")
+        DiscoveryAlbumStack(feature: pair) { album in
+          CoverArt(data: nil, demo: true, fallbackTitle: album?.title, cornerRadius: AppRadius.tile)
+        }
+      }
+    }
+    .pagePadding().themeCanvas()
+  }
   #Preview("Music Home — compact staggered pair above Hidden gems") {
     DiscoveryShelfPreview(home: true).preferredColorScheme(.dark)
   }
@@ -200,52 +211,65 @@ private struct FeatureHeading<Actions: View>: View {
   }
 }
 
-private struct AlbumStack<Cover: View>: View {
-  var albums: [MusicItem]
+struct DiscoveryAlbumStack<Cover: View>: View {
+  let feature: AlbumFeature?
   @ViewBuilder let cover: (MusicItem?) -> Cover
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
+    let first = feature?.albums.first
+    let next = feature?.albums.last
     HStack(spacing: AppSpacing.group) {
       HStack(alignment: .top, spacing: -AppSpacing.roomy) {
-        cover(albums.first)
+        cover(first)
           .frame(width: AppSize.largeControl, height: AppSize.largeControl)
           .overlay {
             RoundedRectangle(cornerRadius: AppRadius.tile)
               .strokeBorder(AppColor.panel, lineWidth: AppSpacing.hair)
           }
           .zIndex(1)
-        cover(albums.dropFirst().first)
+        cover(next)
           .frame(width: AppSize.recentAlbumCover, height: AppSize.recentAlbumCover)
           .padding(.top, AppSpacing.edge)
       }
       .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text(albums.first?.title ?? "The quiet hours")
-          .font(AppType.section)
-        Text(albums.dropFirst().first?.title ?? "Slow tide")
-          .font(AppType.primary)
+        line(first, placeholder: "The quiet hours").font(AppType.section)
+        line(next, placeholder: "Slow tide").font(AppType.primary)
           .foregroundStyle(AppColor.supporting)
           .padding(.leading, AppSpacing.group)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .multilineTextAlignment(.leading)
       .lineLimit(type.isAccessibilitySize ? 2 : 1)
-      .redacted(reason: albums.isEmpty ? .placeholder : [])
+      .redacted(reason: feature == nil ? .placeholder : [])
     }
-    .padding(AppSpacing.compact)
     .padding(.trailing, AppSpacing.detail)
-    .themePanel(radius: AppRadius.tile + AppSpacing.compact)
+    .pairPanel()
     .contentShape(.rect)
+  }
+
+  @ViewBuilder private func line(_ album: MusicItem?, placeholder: String) -> some View {
+    let title = Text(album?.title ?? placeholder)
+    if let artist = album?.artist, !artist.isEmpty, artist != "Unknown artist",
+      artist != feature?.artist?.title
+    {
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.group) {
+          title.frame(maxWidth: .infinity, alignment: .leading)
+          Text(artist).font(AppType.notice).foregroundStyle(AppColor.supporting)
+        }
+        title
+      }
+    } else {
+      title
+    }
   }
 }
 
-private struct PairPanel<Content: View>: View {
-  @ViewBuilder let content: () -> Content
-
-  var body: some View {
-    VStack(spacing: AppSpacing.compact, content: content)
-      .padding(AppSpacing.compact)
+private extension View {
+  func pairPanel() -> some View {
+    padding(AppSpacing.compact)
       .themePanel(radius: AppRadius.tile + AppSpacing.compact)
   }
 }
@@ -359,7 +383,7 @@ private struct DiscoveryFeature: View {
         Button {
           if pair.isCurrent { showAlbums = true }
         } label: {
-          AlbumStack(albums: albums) { item in
+          DiscoveryAlbumStack(feature: feature) { item in
             if let item { cover(item) }
           }
         }
@@ -371,7 +395,7 @@ private struct DiscoveryFeature: View {
           isPresented: $showAlbums, discovery: discovery, boundary: queued ? boundary : nil, albums: albums,
           play: { pair.toggle(playback) })
       } else {
-        PairPanel {
+        VStack(spacing: AppSpacing.compact) {
           ForEach(albums.enumerated(), id: \.element.id) { index, album in
             Button {
               if pair.isCurrent { discovery.open(album, artwork) }
@@ -389,6 +413,7 @@ private struct DiscoveryFeature: View {
             .accessibilityIdentifier("featured-album-" + album.id)
           }
         }
+        .pairPanel()
       }
     }
     .onChange(of: feature.albums) { pair.cancel() }
@@ -598,13 +623,14 @@ struct DiscoveryHeroSkeleton: View {
           .frame(width: AppSize.target, height: AppSize.target)
       }
       if home {
-        AlbumStack(albums: []) { _ in Skeleton(radius: AppRadius.tile) }
+        DiscoveryAlbumStack(feature: nil) { _ in Skeleton(radius: AppRadius.tile) }
       } else {
-        PairPanel {
+        VStack(spacing: AppSpacing.compact) {
           ForEach(0..<2) { index in
             PairRow(index: index, album: nil) { Skeleton(radius: AppRadius.tile) }
           }
         }
+        .pairPanel()
       }
       LibraryCategoryTabs(
         choices: DiscoveryTopic.allCases, selection: .time, idPrefix: "loading-topic-",

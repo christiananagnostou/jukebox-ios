@@ -4,6 +4,9 @@ import SwiftUI
   #Preview("Album discovery — Music Home") {
     DiscoveryPreview(home: true).preferredColorScheme(.dark)
   }
+  #Preview("For You — space between Rediscover records") {
+    DiscoveryPreview().preferredColorScheme(.dark)
+  }
   #Preview("Album discovery — For You, narrow") {
     DiscoveryPreview().frame(maxWidth: 320)
   }
@@ -149,8 +152,10 @@ enum DiscoveryAnchor: String, Hashable {
     let albums = recommendations.shelfRediscover
     if !albums.isEmpty {
       shelf(.rediscover) {
-        ForEach(albums.prefix(show == nil ? 2 : 1)) { album in
-          DiscoveryRecord(discovery: self, album: album)
+        VStack(spacing: AppSpacing.compact) {
+          ForEach(albums.prefix(show == nil ? 2 : 1)) { album in
+            DiscoveryRecord(discovery: self, album: album)
+          }
         }
       }
     }

@@ -67,7 +67,7 @@ extension JukeboxUITests {
     }
   }
 
-  @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() {
+  @MainActor func testDownloadRemovalConfirmsAbovePlayerAndCancelsSafely() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--download-library")
     func tap(_ title: String) { tapControl(app.buttons[title].firstMatch, title) }
@@ -80,7 +80,16 @@ extension JukeboxUITests {
     let player = app.buttons["Open now playing"]
     XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
     row.tap()
-    tap("mini-toggle")
+    let toggle = app.buttons["mini-toggle"]
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 8))
+    let target = try visibleFrame(toggle, timeout: 5)
+    let window = app.frame
+    XCTAssertTrue(window.contains(target) && target.width >= 44 && target.height >= 44)
+    XCTAssertTrue(toggle.isEnabled)
+    app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: target.midX - window.minX, dy: target.midY - window.minY)
+    ).tap()
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 3))
     XCTAssertTrue(player.appears(within: 5))
     let playerTop = player.frame.minY
     let alert = app.alerts.firstMatch

@@ -429,6 +429,41 @@ import XCTest
     XCTAssertEqual(settings.pageColors?.baseline, custom)
   }
 
+  func testPreLayoutReadingPreferencesSurviveUpgradeAndNextSave() async throws {
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    let owner = await access(storage)
+    let folder = try await storage.readingDirectory(owner.account)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("preferences.json")
+    let legacy = Data(#"{"mode":"Reader","theme":"Dark","face":"Sans","spacing":"Open","size":25}"#.utf8)
+    try legacy.write(to: file)
+
+    var restored = try await storage.readerPreferences(owner)
+    let prior = ReaderPreferences(mode: .reader, theme: .dark, face: .sans, spacing: .open, size: 25)
+    XCTAssertEqual(restored, prior)
+    XCTAssertEqual(try Data(contentsOf: file), legacy)
+
+    restored.zoom = .trim
+    try await storage.saveReaderPreferences(restored, access: owner)
+    let reopened = try LibraryStorage(directory: directory)
+    let saved = try await reopened.readerPreferences(access(reopened))
+    var expected = prior
+    expected.zoom = .trim
+    XCTAssertEqual(saved, expected)
+  }
+
+  func testMalformedReaderSettingsAreNotTreatedAsMissingLayoutOptions() throws {
+    let data = try JSONEncoder().encode(ReaderPreferences())
+    var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    for key in ["zoom", "flow", "pageColors", "size"] {
+      let original = fields.updateValue("invalid", forKey: key)
+      let changed = try JSONSerialization.data(withJSONObject: fields)
+      XCTAssertThrowsError(try JSONDecoder().decode(ReaderPreferences.self, from: changed), key)
+      fields[key] = original
+    }
+  }
+
   func testSharedReaderSettingsRoundTripAcrossFormats() throws {
     var preferences = ReaderPreferences()
     preferences.pageColors = .night
@@ -481,6 +516,122 @@ import XCTest
     XCTAssertEqual(style, preference)
     XCTAssertEqual(defaults.mode, .original)
     try await checkErasure(owner)
+  }
+
+  func testLibraryBookmarksReadExistingGuidesAcrossDownloadedLibrariesAndRespectRevocation() async throws {
+    let storage = LibraryStorage()
+    let owner = await access(storage)
+    let first = book("coast")
+    let second = book("reference")
+    let missing = LibraryMedia(id: "missing", title: "No bookmark", kind: .book, libraryID: "coast")
+    let removed = LibraryMedia(id: "removed", title: "Removed", kind: .book, libraryID: "coast")
+    let fillers = (0..<MediaPage.size).map { index in
+      LibraryMedia(id: "book-\(index)", title: "Book \(index)", kind: .book, libraryID: "coast")
+    }
+    var guide = BookGuide()
+    guide.update(count: 12, chapters: [.init(page: 0, title: "First chapter")])
+    guide.toggle(3)
+    try await storage.saveBookGuide(guide, for: first, access: owner)
+    try await storage.saveBookGuide(guide, for: removed, access: owner)
+    guide.toggle(3)
+    guide.toggle(8)
+    try await storage.saveBookGuide(guide, for: second, access: owner)
+    try await storage.saveReaderPreferences(ReaderPreferences(theme: .dark), access: owner)
+    let downloads = BookDownloads(saved: (fillers + [missing, first, second]).map {
+      DownloadedBook(item: $0, bytes: 1, saved: .now)
+    }, access: owner, service: nil)
+    let catalog = OfflineBooksCatalog(downloads: downloads)
+    let libraries = try await catalog.mediaLibraries(for: .books)
+    let keys = try await storage.bookGuideKeys(owner)
+    XCTAssertEqual(keys.count, 3, "Ignore the preference file")
+    let rows = try await LibraryBookBookmarks.load(libraries: libraries, from: catalog, access: owner)
+    XCTAssertEqual(rows.map(\.library.id), ["coast", "reference"])
+    XCTAssertEqual(rows.map(\.item.id), [first.id, second.id])
+    XCTAssertEqual(rows.map(\.guide.marks), [Set([3]), Set([8])])
+    let stored = try await storage.bookGuide(first, access: owner)
+    XCTAssertEqual(stored.marks, [3], "The aggregated list must not modify a guide")
+    let other = await access(storage, account: String(repeating: "b", count: 64))
+    let empty = try await LibraryBookBookmarks.load(libraries: libraries, from: catalog, access: other)
+    XCTAssertTrue(empty.isEmpty)
+    guide.toggle(8)
+    try await storage.saveBookGuide(guide, for: second, access: owner)
+    let updated = try await LibraryBookBookmarks.load(libraries: libraries, from: catalog, access: owner)
+    XCTAssertEqual(updated.map(\.library.id), ["coast"], "An empty guide is not a bookmarked book")
+    try await storage.retainCatalogLibraries(["coast"], access: owner, section: .books)
+    do {
+      _ = try await LibraryBookBookmarks.load(libraries: libraries, from: catalog, access: owner)
+      XCTFail("A revoked library must invalidate the collection")
+    } catch is CancellationError {}
+    let allowed = try await LibraryBookBookmarks.load(libraries: libraries.filter { $0.id == "coast" },
+      from: catalog, access: owner)
+    XCTAssertEqual(allowed.map(\.item.id), [first.id])
+    try await storage.retire(account: owner.account, erase: false)
+    do {
+      _ = try await LibraryBookBookmarks.load(libraries: libraries, from: catalog, access: owner)
+      XCTFail("A retired lease must not reveal bookmarks")
+    } catch is CancellationError {}
+  }
+
+  func testBookmarkRechecksTheSavedPageAndRootWithoutChangingTheSourceLibrary() async throws {
+    let storage = LibraryStorage()
+    let owner = await access(storage)
+    let local = book("coast")
+    let other = book("reference")
+    let downloads = BookDownloads(saved: [local, other].map {
+      DownloadedBook(item: $0, bytes: 1, saved: .now)
+    }, access: owner, service: nil)
+    let space = MediaSpace(section: .books, service: OfflineBooksCatalog(downloads: downloads),
+      access: owner, bookDownloads: downloads)
+    await space.open()
+    XCTAssertEqual(space.selected?.id, "coast")
+    var guide = BookGuide()
+    guide.update(count: 10, chapters: [])
+    guide.toggle(3)
+    for item in [local, other] { try await storage.saveBookGuide(guide, for: item, access: owner) }
+    let here = try await space.resolveBookmark(.init(item: local, page: 3))
+    XCTAssertTrue(here.space === space)
+    let selection = LibraryBookmarkSelection(item: other, page: 3)
+    let there = try await space.resolveBookmark(selection)
+    XCTAssertEqual(there.book.libraryID, "reference")
+    XCTAssertEqual(there.space.selected?.id, "reference")
+    XCTAssertEqual(space.selected?.id, "coast")
+    guide.toggle(3)
+    try await storage.saveBookGuide(guide, for: other, access: owner)
+    do {
+      _ = try await space.resolveBookmark(selection)
+      XCTFail("A removed bookmark remained openable")
+    } catch ClientError.forbidden {}
+    try await storage.retainCatalogLibraries(["coast"], access: owner, section: .books)
+    do {
+      _ = try await space.resolveBookmark(selection)
+      XCTFail("A removed library remained openable")
+    } catch is CancellationError {}
+  }
+
+  func testLibraryBookmarksRejectRevocationWhileCatalogPageIsPending() async throws {
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    let owner = await access(storage)
+    let item = book()
+    var guide = BookGuide()
+    guide.update(count: 12, chapters: [])
+    guide.toggle(5)
+    try await storage.saveBookGuide(guide, for: item, access: owner)
+    let library = MediaLibrary(id: "coast", title: "Books", section: .books)
+    let http = ScriptedHTTP([(200, ["Items": [["Id": item.id, "Type": "Book", "Name": item.title]],
+      "TotalRecordCount": 1])])
+    let catalog = try JellyfinClient(connection: Connection(server: ServerAddress("https://fixture.test"),
+      userID: "reader", username: "Reader"), token: "invented-token", deviceID: "test", transport: http)
+    await http.holdNext("Items")
+    let load = Task { try await LibraryBookBookmarks.load(libraries: [library], from: catalog, access: owner) }
+    try await waitForCatalogHold(attempts: 200) { await http.waiting }
+    try await storage.retainCatalogLibraries([], access: owner, section: .books)
+    await http.release()
+    do {
+      _ = try await load.value
+      XCTFail("A late catalog page cannot reveal bookmarks from a revoked library")
+    } catch is CancellationError {}
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 1, "Do not hydrate details after revocation")
   }
 
   func testUnreadableGuideIsDistinctFromMissingBookmarks() async throws {

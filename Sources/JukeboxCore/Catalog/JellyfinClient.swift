@@ -356,6 +356,17 @@ actor JellyfinClient {
   let deviceID: String
   private var firstVerifiedPlaylist: (library: String, id: String)?
   private var playlistFolderIndexes: [String: PlaylistFolderIndex] = [:]
+  private struct MetadataKey: Hashable, Sendable {
+    let library: String
+    let generation: UUID
+    let path: String
+    let query: [URLQueryItem]
+    let allowMissing: Bool
+  }
+  private let metadataReads = QueryCache<MetadataKey, Data>(capacity: 0)
+  private let viewReads = QueryCache<UUID, Data>(capacity: 0)
+  private var viewGeneration = UUID()
+  private var mediaRefreshes: [MediaSection: UUID] = [:]
   private var musicRoots: [MusicLibrary]?
   private var artistCursors: [Bool: (query: CatalogQuery, cursor: ArtistDirectoryCursor)] = [:]
   private var musicRootRequest = UUID()
@@ -729,13 +740,50 @@ extension JellyfinClient: QuickConnectAuthorizing {
 }
 
 extension JellyfinClient: MusicCatalogServing {
-  func userViews() async throws -> Data {
-    try await request(
+  #if DEBUG
+    var pendingMetadataReaders: Int { get async { await metadataReads.pendingReaderCount } }
+    var pendingViewReaders: Int { get async { await viewReads.pendingReaderCount } }
+  #endif
+
+  private func fetchUserViews(sharing generation: UUID?) async throws -> Data {
+    defer {
+      if !Task.isCancelled, generation == viewGeneration { viewGeneration = UUID() }
+    }
+    return try await request(
       "UserViews",
       query: [
         .init(name: "UserId", value: connection.userID),
         .init(name: "IncludeExternalContent", value: "false"),
       ])
+  }
+
+  func userViews(for section: MediaSection? = nil, refresh: Bool) async throws -> Data {
+    try Task.checkCancellation()
+    if refresh {
+      viewGeneration = UUID()
+      if let section { mediaRefreshes[section] = viewGeneration }
+    }
+    let generation = viewGeneration
+    let owner = section.flatMap { mediaRefreshes[$0] }
+    let result: Result<Data, Error>
+    do {
+      let data = try await viewReads.read(generation, policy: refresh ? .direct : .concurrent) {
+        try await self.fetchUserViews(sharing: refresh ? nil : generation)
+      }
+      result = .success(data)
+    } catch { result = .failure(error) }
+    try Task.checkCancellation()
+    guard owner == section.flatMap({ mediaRefreshes[$0] }) else { throw CancellationError() }
+    return try result.get()
+  }
+
+  func viewLibraries<Row, Library: Identifiable>(
+    _ views: [Row], selecting library: (Row) -> Library?
+  ) throws -> [Library] {
+    guard views.count <= 128 else { throw ClientError.invalidResponse }
+    let roots = views.compactMap(library)
+    guard Set(roots.map(\.id)).count == roots.count else { throw ClientError.invalidResponse }
+    return roots
   }
 
   func musicLibraries(refresh: Bool = false) async throws -> [MusicLibrary] {
@@ -748,29 +796,29 @@ extension JellyfinClient: MusicCatalogServing {
     guard await isCurrent() else { throw CancellationError() }
     try Task.checkCancellation()
     if !refresh, let musicRoots { return musicRoots }
-    let ticket = UUID()
-    musicRootRequest = ticket
-    playlistFolderIndexes.removeAll()
-    artistCursors.removeAll()
-    firstVerifiedPlaylist = nil
-    yearGeneration = UUID()
-    yearFacet = nil
+    let ticket = refresh ? UUID() : viewGeneration
+    if ticket != musicRootRequest {
+      musicRootRequest = ticket
+      playlistFolderIndexes.removeAll()
+      artistCursors.removeAll()
+      firstVerifiedPlaylist = nil
+      yearGeneration = ticket
+      yearFacet = nil
+    }
     defer {
-      if musicRootRequest == ticket {
+      if yearGeneration == ticket {
         yearGeneration = UUID()
         yearFacet = nil
       }
     }
     do {
-      let data = try await userViews()
+      let data = try await userViews(refresh: refresh)
       try Task.checkCancellation()
       guard await isCurrent() else { throw CancellationError() }
       try Task.checkCancellation()
       guard musicRootRequest == ticket else { throw CancellationError() }
       let views = try JSONDecoder().decode(CatalogWirePage<MusicView>.self, from: data).items
-      guard views.count <= 128 else { throw ClientError.invalidResponse }
-      let roots = views.compactMap(\.library)
-      guard Set(roots.map(\.id)).count == roots.count else { throw ClientError.invalidResponse }
+      let roots = try viewLibraries(views, selecting: \.library)
       musicRoots = roots
       return roots
     } catch {
@@ -778,6 +826,12 @@ extension JellyfinClient: MusicCatalogServing {
       guard await isCurrent() else { throw CancellationError() }
       try Task.checkCancellation()
       guard musicRootRequest == ticket else { throw CancellationError() }
+      if let reason = error as? ClientError, reason == .unauthorized || reason == .forbidden {
+        musicRoots = nil
+        playlistFolderIndexes.removeAll()
+        artistCursors.removeAll()
+        firstVerifiedPlaylist = nil
+      }
       throw error
     }
   }
@@ -1647,9 +1701,9 @@ extension JellyfinClient: MusicCatalogServing {
       throw ClientError.forbidden
     }
     guard fresh.hasLyrics == true else { return nil }
-    let data = try await request("Audio/" + track.id + "/Lyrics", allowMissing: true)
-    try Task.checkCancellation()
-    guard await isCurrent(), musicRootRequest == rootRequest else { throw CancellationError() }
+    let data = try await musicMetadata(
+      "Audio/" + track.id + "/Lyrics", library: library, generation: rootRequest,
+      allowMissing: true, isCurrent: isCurrent)
     return data.isEmpty ? nil : try MusicLyrics.decode(data)
   }
   func trackInformation(library: String, track: MusicItem) async throws -> MusicTechnicalInfo {
@@ -1657,12 +1711,12 @@ extension JellyfinClient: MusicCatalogServing {
       try await catalog(CatalogQuery(library: library, category: .songs, ids: [track.id])).contains(
         where: { $0.id == track.id && $0.kind == "Audio" })
     else { throw ClientError.forbidden }
-    let data = try await request(
+    let data = try await musicMetadata(
       "Items/" + track.id,
       query: [
         .init(name: "UserId", value: connection.userID),
         .init(name: "Fields", value: "MediaStreams"),
-      ])
+      ], library: library, generation: musicRootRequest)
     struct Result: Decodable {
       let id: String
       let type: String
@@ -1933,16 +1987,9 @@ extension JellyfinClient: MusicPlaylistEditing {
       })
     else { throw ClientError.forbidden }
     let order = try await verifiedPlaylistOrder(source.id, candidate: candidate, read: read)
-    let id: String
-    do {
-      id = try await createPrivatePlaylist(name: name, ids: order, read: read)
-    } catch ClientError.forbidden { throw ClientError.forbidden } catch ClientError.unauthorized {
-      throw ClientError.unauthorized
-    } catch is CancellationError { throw CancellationError() } catch {
-      throw PlaylistEditError.copyUnconfirmed
-    }
+    let id = try await createPrivatePlaylist(name: name, ids: order, read: read)
     guard playlistTrackKey(id) != playlistTrackKey(source.id) else {
-      throw PlaylistEditError.copyUnconfirmed
+      throw PlaylistEditError.creationUnconfirmed
     }
 
     struct CopyDetails: Decodable {
@@ -1989,13 +2036,27 @@ extension JellyfinClient: MusicPlaylistEditing {
   private func createPrivatePlaylist(name: String, ids: [String], read: PlaylistRead) async throws
     -> String
   {
-    let data = try await readPlaylistValue(read) {
-      try await request(
-        "Playlists",
-        body: [
-          "Name": name, "UserId": connection.userID, "MediaType": "Audio", "IsPublic": false,
-          "Ids": ids,
-        ])
+    let data: Data
+    do {
+      data = try await readPlaylistValue(read) {
+        try await request(
+          "Playlists",
+          body: [
+            "Name": name, "UserId": connection.userID, "MediaType": "Audio", "IsPublic": false,
+            "Ids": ids,
+          ])
+      }
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch let error as ClientError where error == .forbidden || error == .unauthorized {
+      throw error
+    } catch PlaybackProblem.httpStatus(let code) where (400..<500).contains(code) {
+      throw PlaybackProblem.httpStatus(code)
+    } catch let error as URLError where [.notConnectedToInternet, .cannotConnectToHost,
+      .cannotFindHost, .dnsLookupFailed].contains(error.code) {
+      throw error
+    } catch {
+      throw PlaylistEditError.creationUnconfirmed
     }
     struct Created: Decodable {
       let id: String
@@ -2003,7 +2064,7 @@ extension JellyfinClient: MusicPlaylistEditing {
     }
     guard let id = try? JSONDecoder().decode(Created.self, from: data).id,
       JellyfinID.valid(id)
-    else { throw PlaylistEditError.uncertain }
+    else { throw PlaylistEditError.creationUnconfirmed }
     return id
   }
   private func confirmPlaylistAddition(
@@ -2025,13 +2086,17 @@ extension JellyfinClient: MusicPlaylistEditing {
 }
 
 private extension JellyfinClient {
-  func discoveryData(
-    _ path: String, query: [URLQueryItem], library: String, generation: UUID, allowMissing: Bool,
-    isCurrent: @escaping @MainActor @Sendable () -> Bool
+  func musicMetadata(
+    _ path: String, query: [URLQueryItem] = [], library: String, generation: UUID, allowMissing: Bool = false,
+    isCurrent: @escaping @MainActor @Sendable () -> Bool = { true }
   ) async throws -> Data {
     let read = PlaylistRead(library: library, generation: generation, isCurrent: isCurrent)
+    let key = MetadataKey(
+      library: library, generation: generation, path: path, query: query, allowMissing: allowMissing)
     return try await readPlaylistValue(read) {
-      try await request(path, query: query, allowMissing: allowMissing)
+      try await metadataReads.read(key, policy: .concurrent) {
+        try await self.request(path, query: query, allowMissing: allowMissing)
+      }
     }
   }
 }
@@ -2046,7 +2111,7 @@ extension JellyfinClient: SimilarArtistServing {
     else { throw ClientError.forbidden }
     let generation = musicRootRequest
     func rows(_ path: String, limit: Int, filters: [URLQueryItem]) async throws -> [MusicItem] {
-      let data = try await discoveryData(
+      let data = try await musicMetadata(
         path, query: filters + [
           .init(name: "UserId", value: connection.userID), .init(name: "Limit", value: String(limit)),
         ], library: library, generation: generation, allowMissing: true, isCurrent: isCurrent)
@@ -2156,7 +2221,7 @@ extension JellyfinClient: DiscoveryServing {
       .init(name: "Limit", value: String(byArtist ? CatalogQuery.batchSize : ids.count)),
       .init(name: "EnableUserData", value: "true"), .init(name: "EnableTotalRecordCount", value: "false"),
     ]
-    let data = try await discoveryData(
+    let data = try await musicMetadata(
       "Items", query: fields, library: library, generation: musicRootRequest,
       allowMissing: false, isCurrent: isCurrent)
     let rows = try JSONDecoder().decode(DiscoveryPage.self, from: data).Items
@@ -2194,7 +2259,7 @@ extension JellyfinClient: DiscoveryServing {
         .init(name: "EnableTotalRecordCount", value: sort.hasPrefix("PlayCount") ? "true" : "false"),
       ]
       if played { query.append(.init(name: "Filters", value: "IsPlayed")) }
-      let data = try await discoveryData(
+      let data = try await musicMetadata(
         "Items", query: query, library: library, generation: generation, allowMissing: false,
         isCurrent: isCurrent)
       let page = try JSONDecoder().decode(DiscoveryPage.self, from: data)

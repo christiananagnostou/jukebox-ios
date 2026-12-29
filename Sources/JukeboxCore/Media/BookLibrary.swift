@@ -4,6 +4,7 @@ enum BookTab: String, CaseIterable, Sendable {
   case all = "All"
   case reading = "Reading"
   case wanted = "Want to read"
+  case bookmarks = "Bookmarks"
   case finished = "Finished"
   case audio = "Audiobooks"
   case years = "Years"
@@ -178,7 +179,7 @@ struct BookDirectory: Sendable {
 
   func ids(for credit: BookCredit) -> [String] { members[credit] ?? [] }
 
-  @concurrent static func load(_ library: MediaLibrary, from service: any MediaCatalogServing)
+  @concurrent static func load(_ library: MediaLibrary, from service: any MediaPageReading)
     async throws -> Self
   {
     let request = MediaQuery(library: library, projection: .credits)
@@ -214,7 +215,7 @@ struct SelectedBooks {
   private var sorted: [String]?
 
   mutating func load(
-    _ selection: [String], matching query: MediaQuery, offset: Int, from service: any MediaCatalogServing
+    _ selection: [String], matching query: MediaQuery, offset: Int, from service: any MediaPageReading
   ) async throws -> MediaPage {
     guard query.library.section == .books, offset >= 0, offset <= selection.count,
       (1...MediaPage.size).contains(query.limit) else { throw ClientError.invalidResponse }
@@ -250,7 +251,7 @@ struct SelectedBooks {
   }
 
   private static func readBatch(
-    _ request: MediaQuery, from service: any MediaCatalogServing
+    _ request: MediaQuery, from service: any MediaPageReading
   ) async throws -> [LibraryMedia] {
     var remaining = Set(request.ids)
     var rows: [LibraryMedia] = []
@@ -273,7 +274,7 @@ struct SelectedBooks {
   }
 
   @concurrent private func ordered(
-    _ ids: [String], query: MediaQuery, from service: any MediaCatalogServing
+    _ ids: [String], query: MediaQuery, from service: any MediaPageReading
   ) async throws -> [String] {
     var lookup = query
     lookup.projection = .sortKeys

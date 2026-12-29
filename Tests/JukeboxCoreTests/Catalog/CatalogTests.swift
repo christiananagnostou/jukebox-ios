@@ -2739,11 +2739,15 @@ private actor AlbumMutationCatalog: MusicCatalogServing {
     heldRead = nil
   }
   func releaseWrite(_ index: Int, value: Bool? = nil) {
+    guard let reply = replies.removeValue(forKey: index) else {
+      XCTFail("No pending favorite write at position \(index)")
+      return
+    }
     if let value {
       favorite = value
-      replies.removeValue(forKey: index)?.resume(returning: value)
+      reply.resume(returning: value)
     } else {
-      replies.removeValue(forKey: index)?.resume(throwing: PlaybackProblem.httpStatus(503))
+      reply.resume(throwing: PlaybackProblem.httpStatus(503))
     }
   }
   private var page: MusicAlbumPage {
@@ -3481,6 +3485,328 @@ extension CatalogTests {
     XCTAssertEqual(calls.filter { $0.shelf == .discover }.count, 1)
     XCTAssertEqual(calls.filter { $0.shelf == .favorites }.count, 3, "Initial read and two refreshes")
   }
+
+  @MainActor func testAlbumBrowseReopensWithTracksDetailsAndPortraitBeforeMount() async throws {
+    let (service, browser) = await startedBrowser()
+    let first = try XCTUnwrap(browser.detail(CatalogFixtures.album(0)))
+    await first.loadWithArtistPortrait()
+    XCTAssertEqual(first.tracks.count, 4)
+    XCTAssertNotNil(first.artistPortrait)
+    let search = try XCTUnwrap(browser.searchBrowser())
+    let next = try XCTUnwrap(search.detail(.fixtureAlbum))
+    XCTAssertFalse(first === next)
+    XCTAssertFalse(next.loading)
+    XCTAssertEqual(next.tracks, first.tracks)
+    XCTAssertEqual(next.album.details, first.album.details)
+    XCTAssertEqual(next.artistPortrait, first.artistPortrait)
+    await next.loadWithArtistPortrait()
+    let reads = await service.detailLibraries
+    let portraits = await service.artistCalls
+    XCTAssertEqual(reads, ["music"])
+    XCTAssertEqual(portraits, 1)
+    await first.load()
+    let refreshed = await service.detailLibraries
+    XCTAssertEqual(refreshed, ["music", "music"], "Explicit reload revalidates the page")
+  }
+
+  @MainActor func testAlbumBrowseIsolatesAlbumsLibrariesAndAudioReads() async throws {
+    let (service, browser) = await startedBrowser()
+    let album = CatalogFixtures.album(0)
+    let first = try XCTUnwrap(browser.detail(album))
+    await first.loadWithArtistPortrait()
+    let other = try XCTUnwrap(browser.detail(CatalogFixtures.album(1)))
+    XCTAssertTrue(other.tracks.isEmpty)
+    let search = try XCTUnwrap(browser.searchBrowser())
+    search.selectLibrary("live")
+    let second = try XCTUnwrap(search.detail(album))
+    XCTAssertTrue(second.tracks.isEmpty)
+    XCTAssertNil(second.artistPortrait)
+    await second.loadWithArtistPortrait()
+    let roots = await service.detailLibraries
+    XCTAssertEqual(roots, ["music", "live"])
+    let songs = try await service.catalog(CatalogQuery(library: "music", category: .songs))
+    let song = try XCTUnwrap(songs.first)
+    for _ in 0..<2 {
+      let audio = try XCTUnwrap(browser.detail(song))
+      XCTAssertTrue(audio.tracks.isEmpty)
+      await audio.loadWithArtistPortrait()
+      XCTAssertEqual(audio.tracks.map(\.id), [song.id])
+    }
+    let reads = await service.queries.filter { $0.includeDetails && $0.ids == [song.id] }
+    XCTAssertEqual(reads.count, 2)
+  }
+
+  @MainActor func testAlbumBrowseSharesHeldReadWhenFirstReaderLeaves() async throws {
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    let service = PagedCatalog(albumTrackGate: gate.stream)
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let album = CatalogFixtures.album(0)
+    let first = try XCTUnwrap(browser.detail(album))
+    let second = try XCTUnwrap(browser.detail(album))
+    let leaving = Task { await first.loadWithArtistPortrait() }
+    try await waitForDetail { await service.detailLibraries.count == 1 }
+    let staying = Task { await second.loadWithArtistPortrait() }
+    try await waitForDetail { second.fetching }
+    leaving.cancel()
+    gate.continuation.finish()
+    await leaving.value
+    await staying.value
+    XCTAssertTrue(first.tracks.isEmpty)
+    XCTAssertEqual(second.tracks.count, 4)
+    XCTAssertNotNil(second.artistPortrait)
+    let reads = await service.detailLibraries
+    XCTAssertEqual(reads, ["music"])
+  }
+
+  @MainActor func testAlbumBrowseDenialDropsWarmPageAndLateRefreshAfterReadmission() async throws {
+    let service = AlbumMutationCatalog()
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let old = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    await old.loadWithArtistPortrait()
+    await service.holdNextRead()
+    addTeardownBlock { await service.releaseRead() }
+    let refresh = Task { await old.load() }
+    try await waitForDetail { await service.readWaiting }
+    XCTAssertTrue(browser.rejectAuthorization(ClientError.forbidden))
+    XCTAssertNil(old.authorizedLibrary)
+    await browser.loadLibraries()
+    await service.releaseRead()
+    await refresh.value
+    let fresh = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    XCTAssertTrue(fresh.tracks.isEmpty)
+    await fresh.loadWithArtistPortrait()
+    XCTAssertEqual(fresh.tracks.count, 4)
+  }
+
+  @MainActor func testAlbumBrowseHeldRefreshCannotRestoreOldFavoriteOnReopen() async throws {
+    let service = AlbumMutationCatalog()
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    do {
+      let first = try XCTUnwrap(browser.detail(.fixtureAlbum))
+      await first.loadWithArtistPortrait()
+      XCTAssertEqual(first.favoriteValue, false)
+      await service.holdNextRead()
+      addTeardownBlock { await service.releaseRead() }
+      let refresh = Task { await first.load() }
+      try await waitForDetail { await service.readWaiting }
+      first.toggleFavorite()
+      try await waitForDetail { await service.writes.count == 1 }
+      await service.releaseWrite(1, value: true)
+      try await waitForDetail { !first.favoritePending }
+      await service.releaseRead()
+      await refresh.value
+      XCTAssertEqual(first.favoriteValue, true)
+    }
+    let reopened = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    XCTAssertEqual(reopened.favoriteValue, true)
+    await reopened.loadWithArtistPortrait()
+    XCTAssertEqual(reopened.favoriteValue, true)
+  }
+
+  @MainActor func testAlbumBrowseStaleRefreshKeepsRowsAndRetriesAfterNetworkFailure() async throws {
+    let (service, browser) = await startedBrowser()
+    let album = CatalogFixtures.album(0)
+    let first = try XCTUnwrap(browser.detail(album))
+    await first.loadWithArtistPortrait()
+    browser.loadDashboard(force: true)
+    let second = try XCTUnwrap(browser.detail(album))
+    XCTAssertEqual(second.tracks, first.tracks)
+    await service.fail(.unavailable)
+    await second.loadWithArtistPortrait()
+    XCTAssertNotNil(second.error)
+    XCTAssertEqual(second.tracks, first.tracks)
+    XCTAssertEqual(second.artistPortrait, first.artistPortrait)
+    await service.fail(nil)
+    await service.largeAlbum(5)
+    await second.loadWithArtistPortrait()
+    XCTAssertEqual(second.tracks.count, 5)
+    XCTAssertNil(second.error)
+    await service.fail(.forbidden)
+    await second.load()
+    XCTAssertTrue(second.tracks.isEmpty)
+    XCTAssertNil(browser.detail(album))
+  }
+
+  @MainActor func testAlbumBrowseVisibleDuringHeldRefresh() async throws {
+    let service = AlbumMutationCatalog()
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let first = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    await first.loadWithArtistPortrait()
+    await service.holdNextRead()
+    addTeardownBlock { await service.releaseRead() }
+    browser.loadDashboard(force: true)
+    let next = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    let reload = Task { await next.loadWithArtistPortrait() }
+    try await waitForDetail { await service.readWaiting }
+    XCTAssertEqual(next.tracks, first.tracks)
+    XCTAssertFalse(next.loading)
+    await service.releaseRead()
+    await reload.value
+    XCTAssertNil(next.error)
+  }
+
+  @MainActor func testAlbumBrowseWindowBoundsAgeChangedHintsAndRecency() async throws {
+    let service = PagedCatalog()
+    let cache = AlbumPageCache()
+    func entry(_ index: Int) -> AlbumQuery {
+      let favorite = MusicFavorite(nil, isCurrent: { true }, rejected: { _ in })
+      return cache.query(library: "music", album: CatalogFixtures.album(index), favorite: favorite)
+    }
+    let first = entry(0)
+    let album = CatalogFixtures.album(0)
+    _ = try await first.read(album, service: service, isCurrent: { true })
+    let now = ContinuousClock.now
+    XCTAssertTrue(first.fresh(at: now))
+    XCTAssertFalse(first.fresh(at: now + .seconds(60)))
+    first.expirePage(at: now + .seconds(61))
+    XCTAssertNotNil(first.page)
+    first.expirePage(at: now + .seconds(300))
+    XCTAssertNil(first.page)
+    var changed = album
+    changed.trackCount = 17
+    XCTAssertFalse(first.matches(changed))
+    let second = entry(1)
+    for index in 2..<8 { _ = entry(index) }
+    XCTAssertTrue(entry(0) === first)
+    _ = entry(8)
+    XCTAssertFalse(entry(1) === second)
+    await service.largeAlbum(2_049)
+    let large = entry(2)
+    let result = try await large.read(CatalogFixtures.album(2), service: service, isCurrent: { true })
+    XCTAssertEqual(result.tracks.count, 2_049)
+    XCTAssertNil(large.page)
+    XCTAssertFalse(large.fresh())
+  }
+
+  @MainActor func testAlbumBrowseExpiryDropsRowsWithoutCancellingTheRefresh() async throws {
+    let service = AlbumMutationCatalog()
+    let favorite = MusicFavorite(nil, isCurrent: { true }, rejected: { _ in })
+    let entry = AlbumQuery(library: "music", album: .fixtureAlbum, favorite: favorite)
+    _ = try await entry.read(.fixtureAlbum, service: service, isCurrent: { true })
+    await service.holdNextRead()
+    addTeardownBlock { await service.releaseRead() }
+    let refresh = Task { try await entry.read(.fixtureAlbum, service: service, isCurrent: { true }) }
+    try await waitForDetail { await service.readWaiting }
+    entry.expirePage(at: .now + .seconds(300))
+    XCTAssertNil(entry.page)
+    await service.releaseRead()
+    let refreshed = try await refresh.value
+    XCTAssertEqual(refreshed.tracks.count, 4)
+    XCTAssertEqual(entry.page?.tracks, refreshed.tracks)
+  }
+
+  @MainActor func testAlbumBrowseReappearingBeforeCancelledLoadReturnsStartsANewRead() async throws {
+    let service = AlbumMutationCatalog()
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let detail = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    await service.holdNextRead()
+    addTeardownBlock { await service.releaseRead() }
+    let abandoned = Task { await detail.loadWithArtistPortrait() }
+    try await waitForDetail { await service.readWaiting }
+    abandoned.cancel()
+    await detail.loadWithArtistPortrait()
+    XCTAssertEqual(detail.tracks.count, 4)
+    XCTAssertFalse(detail.loading)
+    await service.releaseRead()
+    await abandoned.value
+    XCTAssertEqual(detail.tracks.count, 4)
+    XCTAssertNil(detail.error)
+  }
+
+  @MainActor func testAlbumBrowseEvictionDuringColdReadOffersRetryInsteadOfEmptyAlbum() async throws {
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    let service = PagedCatalog(albumTrackGate: gate.stream)
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let first = try XCTUnwrap(browser.detail(CatalogFixtures.album(0)))
+    let read = Task { await first.loadWithArtistPortrait() }
+    try await waitForDetail { await service.detailLibraries.count == 1 }
+    for index in 1...8 { _ = browser.detail(CatalogFixtures.album(index)) }
+    gate.continuation.finish()
+    await read.value
+    XCTAssertFalse(first.loading)
+    XCTAssertNotNil(first.error)
+    await first.loadWithArtistPortrait()
+    XCTAssertNil(first.error)
+    XCTAssertEqual(first.tracks.count, 4)
+  }
+
+  @MainActor func testAlbumBrowseRefreshDuringColdReadKeepsRowsButChecksThemAgain() async throws {
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    let service = PagedCatalog(albumTrackGate: gate.stream)
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let album = CatalogFixtures.album(0)
+    let detail = try XCTUnwrap(browser.detail(album))
+    let request = Task { await detail.loadWithArtistPortrait() }
+    try await waitForDetail { await service.detailLibraries.count == 1 }
+    browser.loadDashboard(force: true)
+    gate.continuation.finish()
+    await request.value
+    XCTAssertNil(detail.error)
+    XCTAssertEqual(detail.tracks.count, 4)
+    let again = try XCTUnwrap(browser.detail(album))
+    XCTAssertEqual(again.tracks, detail.tracks)
+    await again.loadWithArtistPortrait()
+    let reads = await service.detailLibraries
+    XCTAssertEqual(reads, ["music", "music"])
+  }
+
+  @MainActor func testAlbumBrowseRetiredSearchCannotSeedParentOrUpdateFavorite() async throws {
+    let service = AlbumMutationCatalog()
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let child = try XCTUnwrap(browser.searchBrowser())
+    let detail = try XCTUnwrap(child.detail(.fixtureAlbum))
+    await service.holdNextRead()
+    addTeardownBlock { await service.releaseRead() }
+    let read = Task { await detail.loadWithArtistPortrait() }
+    try await waitForDetail { await service.readWaiting }
+    child.retire()
+    await service.releaseRead()
+    await read.value
+    let root = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    XCTAssertTrue(root.tracks.isEmpty)
+    XCTAssertNil(root.favoriteValue)
+    await root.loadWithArtistPortrait()
+    XCTAssertEqual(root.tracks.count, 4)
+    XCTAssertEqual(root.favoriteValue, false)
+  }
+
+  @MainActor func testAlbumBrowseCoalescesArtistAndTracksForTwoActiveViews() async throws {
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    let service = PagedCatalog(albumTrackGate: gate.stream)
+    let browser = MusicBrowser(service: service)
+    await browser.start()
+    let album = CatalogFixtures.album(0)
+    let first = try XCTUnwrap(browser.detail(album))
+    let second = try XCTUnwrap(browser.detail(album))
+    let a = Task { await first.loadWithArtistPortrait() }
+    try await waitForDetail { await service.detailLibraries.count == 1 }
+    let b = Task { await second.loadWithArtistPortrait() }
+    try await waitForDetail { second.fetching }
+    gate.continuation.finish()
+    await a.value
+    await b.value
+    XCTAssertEqual(first.tracks.count, 4)
+    XCTAssertEqual(first.tracks, second.tracks)
+    XCTAssertNotNil(first.artistPortrait)
+    XCTAssertEqual(first.artistPortrait, second.artistPortrait)
+    let reads = await service.detailLibraries
+    let portraits = await service.artistCalls
+    XCTAssertEqual(reads, ["music"])
+    XCTAssertEqual(portraits, 1)
+  }
+
   @MainActor func testAlbumRetryLoadsArtistPortraitAfterTransientFailure() async throws {
     let service = PagedCatalog()
     let content = AlbumContent(
@@ -3960,5 +4286,177 @@ extension CatalogTests {
       _ = try await api.lyrics(library: "invented-denied-root", track: first, isCurrent: { true })
       XCTFail("Fixture crossed its authorized library")
     } catch { XCTAssertEqual(error as? ClientError, .forbidden) }
+  }
+}
+
+extension CatalogTests {
+  @MainActor func testMusicQueriesShareArtistDisplayPagesButKeepWindowsIndependent() async throws {
+    let (api, browser) = await startedBrowser()
+    let artist = CatalogFixtures.artist(0)
+    let profile = try XCTUnwrap(browser.artistBrowser(artist))
+    await profile.listingTask?.value
+    await profile.loadAppearances()
+    await profile.loadArtistMetadata(artist)
+    let anchor = try XCTUnwrap(profile.window.items.first?.id)
+    profile.setAnchor(anchor)
+
+    let all = try XCTUnwrap(profile.artistBrowser(artist))
+    XCTAssertEqual(all.window.items, profile.window.items)
+    XCTAssertFalse(all.window === profile.window)
+    XCTAssertNotEqual(all.window.revision, profile.window.revision)
+    XCTAssertNil(all.window.anchor)
+    await all.listingTask?.value
+    await all.loadAppearances()
+    XCTAssertEqual(all.appearancePage?.offset, 0)
+    XCTAssertEqual(all.appearancePage?.hasMore, true)
+    await all.loadArtistMetadata(artist)
+    XCTAssertEqual(all.artistMetadata, profile.artistMetadata)
+    let metadataReads = await api.artistCalls
+    XCTAssertEqual(metadataReads, 1)
+
+    all.loadMore()
+    await all.listingTask?.value
+    XCTAssertNotNil(all.window.pages[40])
+    XCTAssertNil(profile.window.pages[40])
+    XCTAssertEqual(profile.window.anchor, anchor)
+    let reads = await api.queries.filter { $0.artist == artist.id }
+    XCTAssertEqual(reads, [
+      CatalogQuery(library: "music", artist: artist.id),
+      CatalogQuery(library: "music", category: .songs, artist: artist.id, appearancesOnly: true),
+      CatalogQuery(library: "music", offset: 40, artist: artist.id),
+    ])
+
+    let another = try XCTUnwrap(profile.artistBrowser(artist))
+    await another.listingTask?.value
+    another.loadMore()
+    await another.listingTask?.value
+    all.loadListing(force: true)
+    await all.listingTask?.value
+    all.loadMore()
+    await all.listingTask?.value
+    let afterRefresh = await api.queries.filter { $0.artist == artist.id && !$0.appearancesOnly }
+    XCTAssertEqual(afterRefresh.map(\.offset), [0, 40, 40, 0, 40])
+    browser.retire()
+  }
+
+  @MainActor func testMusicQueriesKeepOtherReaderWhenOneAppearanceLoadIsCancelled() async throws {
+    let (api, browser) = await startedBrowser()
+    let artist = CatalogFixtures.artist(0)
+    let first = try XCTUnwrap(browser.artistBrowser(artist))
+    let second = try XCTUnwrap(first.artistBrowser(artist))
+    await api.holdSearch("", categories: [.songs])
+    addTeardownBlock { await api.releaseSearches() }
+    let leaving = Task { await first.loadAppearances() }
+    try await waitForDetail { await api.heldCount("") == 1 }
+    let staying = Task { await second.loadAppearances() }
+    try await settle { second.appearancesLoading }
+    leaving.cancel()
+    await api.releaseSearches()
+    await leaving.value
+    await staying.value
+    let reads = await api.queries.filter(\.appearancesOnly)
+    XCTAssertEqual(reads.count, 1)
+    XCTAssertNil(first.appearancePage)
+    XCTAssertNil(first.appearanceFailure)
+    XCTAssertEqual(second.appearancePage?.offset, 0)
+    XCTAssertNil(second.appearanceFailure)
+    browser.retire()
+  }
+
+  @MainActor func testMusicQueriesPreserveRawPagingOnAReusedSparseArtistPage() async throws {
+    let http = SparseCatalogHTTP()
+    let browser = MusicBrowser(service: try client(http))
+    await browser.start()
+    await browser.listingTask?.value
+    let artist = CatalogFixtures.artist(0)
+    let profile = try XCTUnwrap(browser.artistBrowser(artist))
+    await profile.listingTask?.value
+    let all = try XCTUnwrap(profile.artistBrowser(artist))
+    await all.listingTask?.value
+    XCTAssertEqual(all.window.items.map(\.id), ["accepted-first"])
+    XCTAssertEqual(all.window.rawCounts[0], 40)
+    XCTAssertTrue(all.window.hasNext)
+    all.loadMore()
+    await all.listingTask?.value
+    XCTAssertEqual(all.window.items.map(\.id), ["accepted-first", "accepted-later"])
+    let offsets = await http.offsets
+    XCTAssertEqual(offsets, [0, 0, 40])
+    browser.retire()
+  }
+
+  @MainActor func testMusicQueriesDistinguishGenresOffsetsAndLibrariesAndDropSearchTerms() async throws {
+    let (api, browser) = await startedBrowser()
+    let first = HomeGenre(id: "genre-a", name: "First")
+    let second = HomeGenre(id: "genre-b", name: "Second")
+    let scope = browser.scope
+    for genre in [first, second, first] {
+      _ = try await browser.genreAlbums(genre, offset: 0, scope: scope)
+    }
+    _ = try await browser.genreAlbums(first, offset: 40, scope: scope)
+    for _ in 0..<2 {
+      let search = try XCTUnwrap(browser.searchBrowser())
+      search.searchText = "evening"
+      search.selectSearchCategory(.songs)
+      await search.listingTask?.value
+      XCTAssertTrue(search.resultsAreCurrent)
+    }
+    browser.selectLibrary("live")
+    _ = try await browser.genreAlbums(first, offset: 0, scope: browser.scope)
+    browser.selectLibrary("music")
+    _ = try await browser.genreAlbums(first, offset: 0, scope: browser.scope)
+    let reads = await api.queries
+    XCTAssertEqual(reads.filter { $0.genreID != nil }, [
+      CatalogQuery(library: "music", genreID: first.id),
+      CatalogQuery(library: "music", genreID: second.id),
+      CatalogQuery(library: "music", offset: 40, genreID: first.id),
+      CatalogQuery(library: "live", genreID: first.id),
+      CatalogQuery(library: "music", genreID: first.id),
+    ])
+    XCTAssertEqual(reads.filter { $0.search == "evening" }.count, 2)
+    browser.retire()
+  }
+
+  @MainActor func testMusicQueriesRefreshFailureKeepsVisibleRowsWithoutReseedingThem() async throws {
+    let (api, browser) = await startedBrowser()
+    let artist = CatalogFixtures.artist(0)
+    let profile = try XCTUnwrap(browser.artistBrowser(artist))
+    await profile.listingTask?.value
+    let original = profile.window.items
+    await api.fail(.unavailable)
+    profile.loadListing(force: true)
+    await profile.listingTask?.value
+    XCTAssertNotNil(profile.window.error)
+    XCTAssertEqual(profile.window.items, original)
+    await api.fail(nil)
+    let retry = try XCTUnwrap(browser.artistBrowser(artist))
+    XCTAssertFalse(retry.window.loaded)
+    await retry.listingTask?.value
+    XCTAssertNil(retry.window.error)
+    XCTAssertEqual(retry.window.items, original)
+    let calls = await api.queries.filter { $0.artist == artist.id }
+    XCTAssertEqual(calls.count, 3)
+    browser.retire()
+  }
+
+  @MainActor func testMusicQueriesDiscardArtistPageAfterFavoriteWrite() async throws {
+    let api = AlbumMutationCatalog()
+    let browser = MusicBrowser(service: api)
+    await browser.start()
+    let artist = CatalogFixtures.artist(0)
+    let first = try XCTUnwrap(browser.artistBrowser(artist))
+    await first.listingTask?.value
+    XCTAssertEqual(first.window.items.first?.favorite, false)
+    let detail = try XCTUnwrap(browser.detail(.fixtureAlbum))
+    await detail.load()
+    detail.toggleFavorite()
+    try await waitForDetail { await api.writes == [true] }
+    await api.releaseWrite(1, value: true)
+    try await settle { !detail.favoritePending }
+    let second = try XCTUnwrap(browser.artistBrowser(artist))
+    await second.listingTask?.value
+    XCTAssertEqual(second.window.items.first?.favorite, true)
+    let reads = await api.queries.filter { $0.artist == artist.id }
+    XCTAssertEqual(reads.count, 2)
+    browser.retire()
   }
 }

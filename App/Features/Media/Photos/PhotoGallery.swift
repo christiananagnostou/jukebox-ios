@@ -8,7 +8,7 @@ struct PhotoGallery: View {
 
   private enum Phase { case opening, browsing, closing }
   private struct Request: Equatable {
-    let id: String?
+    let slot: MediaArtwork.Slot?
     let attempt: Int
   }
 
@@ -18,8 +18,8 @@ struct PhotoGallery: View {
   @State private var chrome = true
   @State private var details: Bool
   @State private var drag: CGSize = .zero
-  @State private var full: (id: String, photo: UIImage)?
-  @State private var failure: String?
+  @State private var full: (slot: MediaArtwork.Slot, photo: UIImage)?
+  @State private var failure: MediaArtwork.Slot?
   @State private var attempt = 0
   @State private var page: String?
   @State private var paging = false
@@ -39,8 +39,9 @@ struct PhotoGallery: View {
 
   private var browser: MediaBrowser { session.browser }
   private var selected: LibraryMedia? { browser.photos.image(session.current) }
-  private var still: String? {
-    paging || scrubbing || phase != .browsing ? nil : session.current
+  private var still: MediaArtwork.Slot? {
+    guard !paging, !scrubbing, phase == .browsing, let selected else { return nil }
+    return artwork.slot(for: selected)
   }
   private var pull: CGFloat { details ? 0 : max(0, drag.height) }
   private var information: CGFloat {
@@ -66,7 +67,7 @@ struct PhotoGallery: View {
           .opacity(phase == .browsing ? 1 : 0)
           .allowsHitTesting(phase == .browsing)
         if phase != .browsing, let selected,
-          let image = full?.id == selected.id ? full?.photo : artwork.thumbnail(for: selected)
+          let image = full?.slot == artwork.slot(for: selected) ? full?.photo : artwork.thumbnail(for: selected)
         {
           let origin = source.map { box[$0.bounds] }
           let fit = min(size.width / image.size.width, height / image.size.height) * scale
@@ -114,15 +115,15 @@ struct PhotoGallery: View {
       withAnimation(motion) { expanded = false } completion: { close() }
     }
     .onChange(of: selected == nil) { if selected == nil { close() } }
-    .task(id: Request(id: still, attempt: attempt)) {
-      guard let item = selected, still == item.id, full?.id != item.id else { return }
+    .task(id: Request(slot: still, attempt: attempt)) {
+      guard let item = selected, let slot = still, full?.slot != slot else { return }
       failure = nil
       full = nil
       do {
         let photo = try await artwork.image(for: item, fullSize: true)
-        if !Task.isCancelled, still == item.id { full = (item.id, photo) }
+        if !Task.isCancelled, still == slot { full = (slot, photo) }
       } catch {
-        if !Task.isCancelled, still == item.id { failure = item.id }
+        if !Task.isCancelled, still == slot { failure = slot }
       }
     }
     .task(id: browser.pendingPhotoPage(near: session.current)) {
@@ -137,8 +138,8 @@ struct PhotoGallery: View {
       LazyHStack(spacing: 0) {
         ForEach(browser.photos.images) { item in
           PhotoPage(
-            item: item, artwork: artwork, full: full?.id == item.id ? full?.photo : nil,
-            failed: failure == item.id, retry: { attempt += 1 },
+            item: item, artwork: artwork, full: full?.slot == artwork.slot(for: item) ? full?.photo : nil,
+            failed: failure == artwork.slot(for: item), retry: { attempt += 1 },
             toggle: {
               if details { showDetails(false) }
               else { withAnimation(AppMotion.feedback) { chrome.toggle() } }
@@ -197,7 +198,7 @@ struct PhotoGallery: View {
   private func actions(_ item: LibraryMedia) -> some View {
     HStack(spacing: AppSpacing.compact) {
       Group {
-        if let full, full.id == item.id {
+        if let full, full.slot == artwork.slot(for: item) {
           ShareLink(
             item: Image(uiImage: full.photo),
             preview: SharePreview(item.title, image: Image(uiImage: full.photo))

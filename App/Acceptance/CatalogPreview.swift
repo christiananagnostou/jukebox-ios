@@ -162,7 +162,7 @@
           if let content = store.browser?.detail(CatalogFixtures.album(0)) {
             CatalogAlbumView(
               store: store, content: content, canvas: canvas.frame(in: .global),
-              open: { _ in }, find: { _, _ in })
+              isCurrent: { true }, open: { _ in }, find: { _, _ in })
           }
         }
       }.tint(AppColor.tint).task {
@@ -319,7 +319,7 @@
         GeometryReader { canvas in
           if let browser = store.browser {
             MusicListView(
-              store: store, browser: browser, open: { _, _ in },
+              store: store, browser: browser, open: { _, _ in }, isCurrent: { true },
               libraryBounds: canvas.frame(in: .global), openCollection: { _, _ in }, search: { _, _ in })
           }
         }
@@ -437,13 +437,14 @@
                 NavigationStack {
                   if screen == .library {
                     MusicListView(
-                      store: store, browser: browser, open: { _, _ in }, libraryBounds: canvas.frame(in: .global),
+                      store: store, browser: browser, open: { _, _ in }, isCurrent: { true },
+                      libraryBounds: canvas.frame(in: .global),
                       openCollection: { _, _ in }, search: { _, _ in })
                   } else if screen == .genre {
                     GenreAlbumsView(
                       store: store, browser: browser, scope: browser.scope,
                       genre: HomeGenre(id: "fixture-instrumental", name: "Instrumental"),
-                      canvas: canvas.frame(in: .global), open: { _, _ in })
+                      canvas: canvas.frame(in: .global), isCurrent: { true }, open: { _, _ in })
                       .defaultScrollAnchor(.bottom, for: .initialOffset)
                   } else {
                     DiscoveryView(store: store, browser: browser, scope: browser.scope,

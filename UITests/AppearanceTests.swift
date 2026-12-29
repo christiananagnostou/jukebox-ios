@@ -748,9 +748,7 @@ extension JukeboxUITests {
     XCTAssertTrue(
       app.staticTexts["Couldn’t load results. Try again."].firstMatch.waitForExistence(
         timeout: 5))
-    app.scrollViews["music-collection"].coordinate(
-      withNormalizedOffset: CGVector(dx: 0.985, dy: 0.6)
-    ).tap()
+    tapVisibleSearchGap(app, anchor: app.buttons["Retry"].firstMatch, trailing: true)
     assertSearchKeyboardDismissed(app)
     XCTAssertEqual(field.value as? String, "North Window")
   }

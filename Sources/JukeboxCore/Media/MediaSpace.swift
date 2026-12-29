@@ -98,6 +98,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   let homeShelves: [MediaShelf]
   let shelves: [MediaShelf: MediaBrowser]
   private let feeds: [MediaBrowser]
+  private let pages: MediaPageReader.Cache
+  private var pageReader: MediaPageReader { MediaPageReader(service: service, cache: pages) }
   private(set) var libraries: [MediaLibrary] = []
   private(set) var selected: MediaLibrary?
   private(set) var phase: Phase = .idle
@@ -141,8 +143,10 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     self.access = access
     self.bookDownloads = bookDownloads
     if section == .photos { searchLayout = .grid }
-    library = MediaBrowser(section: section, service: service)
-    search = MediaBrowser(section: section, service: service)
+    let pages = MediaPageReader.Cache(capacity: 8)
+    self.pages = pages
+    library = MediaBrowser(section: section, service: service, pages: pages)
+    search = MediaBrowser(section: section, service: service, pages: pages)
     homeShelves = switch section {
     case .movies: [.local, .resume, .newest, .favorites, .unwatched]
     case .books: [.local, .resume, .wanted, .favorites, .recordings, .newest, .finished]
@@ -151,14 +155,15 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     shelves = Dictionary(
       uniqueKeysWithValues: homeShelves.map {
         ($0, MediaBrowser(
-          section: section, service: service, favoriteShelf: $0 == .favorites ? FavoriteShelf(access) : nil))
+          section: section, service: service, pages: pages,
+          favoriteShelf: $0 == .favorites ? FavoriteShelf(access) : nil))
       })
     feeds = [library, search] + shelves.values
     for feed in feeds { feed.revoked = { [weak self] in self?.revoke() } }
   }
 
   func groupBrowser(for target: MediaLibrary) -> MediaBrowser {
-    let group = MediaBrowser(section: section, service: service)
+    let group = MediaBrowser(section: section, service: service, pages: pages)
     group.connect(libraries.contains(target) ? target : nil)
     group.revoked = library.revoked
     groups.add(group)
@@ -167,18 +172,19 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func open(refresh: Bool = false) async {
     if !refresh, phase != .idle, phase != .opening { return }
-    await discovery.run(replacing: refresh, discoverLibraries)
+    await discovery.run(replacing: refresh) { await self.discoverLibraries(refresh: refresh) }
     if phase == .opening, !discovery.isPending { phase = .idle }
   }
 
-  private func discoverLibraries() async {
+  private func discoverLibraries(refresh: Bool) async {
     if selected == nil {
       phase = .opening
     } else {
+      pages.invalidate()
       for feed in feeds { feed.stopPaging() }
     }
     do {
-      let available = try await service.mediaLibraries(for: section)
+      let available = try await service.mediaLibraries(for: section, refresh: refresh)
       guard !Task.isCancelled else { return }
       let roots = available.filter { $0.section == section }
       let previous = selected
@@ -189,22 +195,21 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         reset(to: next)
         phase = next == nil ? .empty : .ready
       } else {
+        pages.clear()
         if !changes.isEmpty {
           for feed in feeds + groups.allObjects { feed.preserveMarks(changes) }
         }
         changes.removeAll()
         invalidateBooks()
         invalidateFolders(clear: previousRoots != libraries)
-        for group in groups.allObjects {
-          if let query = group.query,
+        for feed in feeds + groups.allObjects {
+          if let query = feed.query,
             !libraries.contains(query.library) || (!query.sources.isEmpty && query.sources != libraries) {
-            group.connect(nil)
-          } else {
-            group.markForRefresh()
+            feed.connect(feeds.contains { $0 === feed } ? next : nil)
           }
+          feed.markForRefresh()
         }
         invalidateIndex()
-        for feed in feeds { feed.markForRefresh() }
       }
       if section == .books, !offlineBooks, let bookDownloads {
         let owner = scope
@@ -236,6 +241,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   private func reset(to target: MediaLibrary? = nil) {
     scope = UUID()
+    pages.clear()
     invalidateIndex()
     placeRequest = nil
     listRequest = nil
@@ -296,9 +302,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func acrossPhotos(_ request: MediaQuery) -> MediaQuery {
     var value = request
-    if section == .photos, libraries.count > 1, value.folder == nil {
-      value.sources = libraries
-    }
+    value.sources = section == .photos && libraries.count > 1 && value.folder == nil ? libraries : []
     return value
   }
 
@@ -377,11 +381,11 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     guard query.library == selected else { return }
     var scoped = query
     scoped.selection = nil
+    scoped.sources = []
     if page == .search {
       searchOptions = scoped
       searchAnchor = nil
     } else {
-      scoped.sources = []
       libraryOptions = scoped
       libraryAnchor = nil
       if layout == .index { layout = .grid }
@@ -531,6 +535,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     do {
       try await service.setMediaMark(mark, item: item, in: library, value: value)
       guard scope == owner else { return }
+      pages.invalidate()
       changes[mark, default: [:]][item.id] = value
       if mark == .favorite { shelves[.favorites]?.favoriteChanged(item, saved: value) }
       for feed in feeds + groups.allObjects {
@@ -586,6 +591,7 @@ extension MediaSpace {
         } else {
           let date = try await service.setBookFinished(item, in: library, value: adding, at: .now)
           guard owner == scope else { return }
+          pages.invalidate()
           try await updateLists(in: library) { $0.mark(item.id, finished: adding, date: date) }
         }
       } else {
@@ -596,7 +602,7 @@ extension MediaSpace {
       }
       guard owner == scope else { return }
       if list == .finished {
-        for feed in feeds where feed.query?.playback != .any { feed.markForRefresh() }
+        for feed in feeds + groups.allObjects where feed.query?.playback != .any { feed.markForRefresh() }
       }
     } catch {
       guard owner == scope, !Task.isCancelled else { return }
@@ -644,6 +650,7 @@ extension MediaSpace {
         let date = try await service.setBookFinished(
           id: id, kind: pending.kind, in: library, value: adding, at: mark.date)
         try Task.checkCancellation()
+        pages.invalidate()
         try await updateLists(in: library) { lists in
           lists.confirm(id, pending: mark, date: date)
         }
@@ -670,7 +677,7 @@ extension MediaSpace {
         var marks: [String: BookLists.Mark] = [:]
         while true {
           try Task.checkCancellation()
-          let page = try await service.mediaPage(query, offset: offset)
+          let page = try await pageReader.mediaPage(query, offset: offset)
           let previous = marks.count
           for book in page.items {
             guard book.isBook, book.played, book.libraryID == selected.id else { throw ClientError.invalidResponse }
@@ -691,12 +698,69 @@ extension MediaSpace {
     }
   }
 
+  func bookmarkLibrary(for selection: LibraryBookmarkSelection) -> MediaLibrary? {
+    guard section == .books, selection.item.kind == .book,
+      !offlineBooks || bookDownloads?.contains(selection.item) == true else { return nil }
+    return libraries.first { $0.id == selection.item.libraryID }
+  }
+
+  func resolveBookmark(_ selection: LibraryBookmarkSelection) async throws -> (space: MediaSpace, book: LibraryMedia) {
+    guard let library = bookmarkLibrary(for: selection), let access else { throw ClientError.forbidden }
+    let owner = scope
+    func check() async throws {
+      try Task.checkCancellation()
+      guard await access.storage.allowsReading(access, in: library.id), scope == owner,
+        bookmarkLibrary(for: selection) == library else { throw CancellationError() }
+      try Task.checkCancellation()
+    }
+    try await check()
+    let book = try await service.verifiedItem(selection.item.id, kind: .book, in: library)
+    try await check()
+    let guide = try await access.storage.bookGuide(book, access: access)
+    try await check()
+    guard guide.marks.contains(selection.page) else { throw ClientError.forbidden }
+    if selected == library { return (self, book) }
+    let destination = MediaSpace(section: .books, service: service, access: access, bookDownloads: bookDownloads)
+    await destination.open()
+    try await check()
+    guard let target = destination.libraries.first(where: { $0.id == library.id }) else {
+      throw ClientError.forbidden
+    }
+    destination.select(target)
+    await destination.loadPlaces(access)
+    try await check()
+    guard destination.selected == target else { throw CancellationError() }
+    return (destination, book)
+  }
+
+  func readingFile(for item: LibraryMedia) async throws -> (file: ReadingFile, item: LibraryMedia) {
+    let owner = scope
+    guard section == .books, item.kind == .book else { throw ClientError.forbidden }
+    if let bookDownloads, let url = try await bookDownloads.file(for: item),
+      let saved = bookDownloads.savedItem(for: item) {
+      guard !Task.isCancelled, owner == scope else { throw CancellationError() }
+      return (ReadingFile(url, temporary: false), saved)
+    }
+    guard !Task.isCancelled, owner == scope else { throw CancellationError() }
+    let file = try await readingFiles.open(item) { [service] in try await service.document(item) }
+    guard !Task.isCancelled, owner == scope else { throw CancellationError() }
+    return (file, item)
+  }
+
+  func bookmarks(in roots: [MediaLibrary]) async throws -> [LibraryBookBookmarks] {
+    guard section == .books, let access, roots == libraries else { throw CancellationError() }
+    let owner = scope
+    let result = try await LibraryBookBookmarks.load(libraries: roots, from: pageReader, access: access)
+    guard !Task.isCancelled, roots == libraries, owner == scope else { throw CancellationError() }
+    return result
+  }
+
   func loadBookDirectory() async {
     guard section == .books, !offlineBooks, let selected, bookDirectory == nil else { return }
     await directoryRequest.run { [self] in
       directoryFailed = false
       do {
-        let value = try await BookDirectory.load(selected, from: service)
+        let value = try await BookDirectory.load(selected, from: pageReader)
         if !Task.isCancelled { bookDirectory = value }
       } catch {
         guard !Task.isCancelled else { return }
@@ -717,7 +781,7 @@ extension MediaSpace {
         var offset = 0
         while true {
           try Task.checkCancellation()
-          let page = try await service.mediaPage(request, offset: offset)
+          let page = try await pageReader.mediaPage(request, offset: offset)
           try Task.checkCancellation()
           let before = seen.count
           for item in page.items {
@@ -743,7 +807,7 @@ extension MediaSpace {
       query.selection = positions.readingIDs(including: remote, excluding: bookLists.finished)
     case .wanted: query.selection = bookLists.wanted
     case .finished: query.selection = bookLists.finished
-    case .all, .audio, .years, .genres: break
+    case .all, .audio, .years, .genres, .bookmarks: break
     }
     if let format = query.bookFormat {
       let matches = bookDirectory?.formats[format] ?? []

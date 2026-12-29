@@ -41,7 +41,7 @@ extension BookTab {
     switch self {
     case .years: .years
     case .genres: .genres
-    case .all, .reading, .wanted, .finished, .audio: nil
+    case .all, .reading, .wanted, .finished, .audio, .bookmarks: nil
     }
   }
 }

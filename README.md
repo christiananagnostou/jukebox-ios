@@ -90,7 +90,7 @@ Movies and home videos use the original stream when possible and Jellyfin’s H.
 
 On Books Home, swipe through **Continue reading** to find an unfinished book. Tap its cover for details or **Resume** to go straight to your page. Tap **Continue reading** to see the full list in Library. Audiobooks have their own row and play button.
 
-Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Reaching the last page of a multi-page PDF or EPUB saves your place and automatically marks the book Finished. You can also use **Mark finished** in a book or audiobook’s menu. **Undo finished** keeps your saved place.
+Choose **Reading**, **Want to read**, **Finished** or **Audiobooks** in Library. The heart filters Jellyfin favorites in any of these views. Reaching the last page of a multi-page PDF or EPUB saves your place and automatically marks the book Finished. You can also use **Mark finished** in a book or audiobook’s menu. **Undo finished** keeps your saved place. The **Bookmarks** tab groups saved pages by book across your accessible Books libraries and opens the chosen page. Downloads also offers bookmarks for books on this device. Bookmarks remain private to this account on this device.
 
 Open **Finished** from Home or Library. Timeline groups titles by year, with **Date Unknown** at the end. Switch to Grid for a cover view. Both show one entry per item, newest first, and Jukebox remembers your view on this device.
 

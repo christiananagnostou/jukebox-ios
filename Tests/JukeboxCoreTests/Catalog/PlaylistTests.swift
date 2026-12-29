@@ -983,6 +983,7 @@ import XCTest
     await browser.loadPlaylistIndex(scope: scope)
     let list = try XCTUnwrap(browser.playlistIndex.items?.first)
     let first = try await browser.playlistContents(list, scope: scope)
+    let initial = await http.paths.filter { $0.hasSuffix("/Playlists/mix") }.count
     await http.holdNext("mix")
     addTeardownBlock { await http.release() }
     let one = Task { try await browser.playlistContents(list, scope: scope, refresh: true) }
@@ -1001,6 +1002,7 @@ import XCTest
     } catch is CancellationError {}
     let after = await http.paths.filter { $0.hasSuffix("/Playlists/mix") }.count
     XCTAssertEqual(before, after)
+    XCTAssertEqual(after, initial + 1)
     browser.librariesRevoked = { removed in XCTAssertFalse(removed.contains("music")) }
     await http.holdNext("mix")
     let removed = Task { try await browser.playlistContents(list, scope: scope, refresh: true) }

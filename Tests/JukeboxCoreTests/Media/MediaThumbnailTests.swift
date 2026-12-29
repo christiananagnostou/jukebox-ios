@@ -140,6 +140,18 @@ import XCTest
     XCTAssertEqual(requests.count, 1)
   }
 
+  func testUntaggedPhotoVersionAndLibraryChangeItsArtworkIdentity() {
+    var photo = LibraryMedia(id: "one", title: "Coast", kind: .photo, libraryID: "a", revision: "v1")
+    let first = photo.thumbnailKey
+    photo.revision = "v2"
+    let second = photo.thumbnailKey
+    XCTAssertNotEqual(first, second)
+    photo.libraryID = "b"
+    XCTAssertNotEqual(second, photo.thumbnailKey)
+    photo.imageTag = "cover"
+    XCTAssertEqual(photo.thumbnailKey.tag, "cover")
+  }
+
   func testFullSizePhotoRequiresAccessBothBeforeAndAfterTransfer() async throws {
     let (storage, _, _) = try diskStoreContext()
     let photo = LibraryMedia(id: "coast", title: "Scene", kind: .photo, imageTag: "front", libraryID: "shelf")

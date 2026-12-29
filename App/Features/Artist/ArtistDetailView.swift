@@ -22,6 +22,7 @@ import SwiftUI
 struct ArtistAppearanceSection: View {
   let store: PlayerStore
   let browser: MusicBrowser
+  let isCurrent: () -> Bool
   let open: (MusicItem) -> Void
   let search: (String, MusicCategory) -> Void
 
@@ -30,7 +31,7 @@ struct ArtistAppearanceSection: View {
     let owner = browser.scope
     let library = browser.authorizedLibrary
     let current = {
-      browser.metadataIsCurrent(scope: owner, library: library) && browser.category == .albums
+      isCurrent() && browser.metadataIsCurrent(scope: owner, library: library) && browser.category == .albums
         && browser.appearancePage?.id == page?.id
     }
     if let page, !page.albums.isEmpty || page.offset > 0 || page.hasMore {
@@ -117,7 +118,7 @@ struct ArtistDetailView: View {
             MusicListView(
               store: store, browser: model,
               open: { if current() { open($0, model, $1) } },
-              artistTitle: artist.title, libraryBounds: canvas,
+              isCurrent: current, artistTitle: artist.title, libraryBounds: canvas,
               search: { if current() { search($0, $1, model) } })
           }
         }.toolbar {
@@ -249,7 +250,8 @@ private struct ArtistOverview: View {
             }.revealAfterLoading(
               waiting: model.window.items.isEmpty && model.window.loading,
               populated: !model.window.items.isEmpty)
-            ArtistAppearanceSection(store: store, browser: model, open: { open($0, nil) }, search: search)
+            ArtistAppearanceSection(
+              store: store, browser: model, isCurrent: current, open: { open($0, nil) }, search: search)
               .pagePadding()
             if !similar.isEmpty, model.artistMetadata != nil {
               SimilarArtistShelf(

@@ -340,7 +340,7 @@ enum CatalogSort: String, CaseIterable, Identifiable, Codable, Sendable {
     [.titleDescending, .year, .recentlyAdded].contains(self) ? "Descending" : "Ascending"
   }
 }
-struct CatalogBrowseOptions: Equatable, Sendable {
+struct CatalogBrowseOptions: Hashable, Sendable {
   var sort = CatalogSort.title
   var favoritesOnly = false
   var years = CatalogYearRange.all
@@ -348,7 +348,7 @@ struct CatalogBrowseOptions: Equatable, Sendable {
     CatalogSort.choices(for: category).contains(sort)
   }
 }
-struct CatalogPage: Sendable {
+struct CatalogPage: Equatable, Sendable {
   let items: [MusicItem]
   let rawCount: Int
   var playedIDs: Set<String> = []
@@ -392,7 +392,7 @@ struct MusicGenreIndex {
   }
 }
 
-struct CatalogQuery: Equatable, Sendable {
+struct CatalogQuery: Hashable, Sendable {
   static let batchSize = 40
   static let windowSize = batchSize * 4
   let library: String
@@ -488,18 +488,26 @@ struct MusicAlbumPage: Sendable {
   let tracks: [MusicItem]
 }
 extension MusicCatalogServing {
-  func catalogWindow(_ ids: ArraySlice<String>, library: String, category: MusicCategory) async throws -> [MusicItem] {
+  func catalog(_ request: CatalogQuery, sharing queries: MusicQueries?) async throws -> [MusicItem] {
+    guard let queries else { return try await catalog(request) }
+    return try await queries.page(request, from: self, policy: .concurrent).items
+  }
+
+  func catalogWindow(
+    _ ids: ArraySlice<String>, library: String, category: MusicCategory, sharing queries: MusicQueries? = nil
+  ) async throws -> [MusicItem] {
     guard !ids.isEmpty, ids.count <= CatalogQuery.windowSize else { throw ClientError.forbidden }
     let size = CatalogQuery.batchSize
     if ids.count <= size {
-      return try await catalog(CatalogQuery(library: library, category: category, ids: Array(ids)))
+      let request = CatalogQuery(library: library, category: category, ids: Array(ids))
+      return try await catalog(request, sharing: queries)
     }
     return try await withThrowingTaskGroup(of: (Int, [MusicItem]).self) { group in
       for offset in stride(from: ids.startIndex, to: ids.endIndex, by: size) {
         let batch = Array(ids[offset..<min(offset + size, ids.endIndex)])
         group.addTask {
           let query = CatalogQuery(library: library, category: category, ids: batch)
-          return (offset, try await self.catalog(query))
+          return (offset, try await self.catalog(query, sharing: queries))
         }
       }
       var pages: [(Int, [MusicItem])] = []

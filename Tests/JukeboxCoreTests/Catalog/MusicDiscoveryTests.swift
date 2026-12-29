@@ -198,6 +198,70 @@ import XCTest
     }
   }
 
+  #if DEBUG
+    func testRankingsAndOtherMetadataObserversShareOnlyTheMatchingRead() async throws {
+      let rows = [["Id": "one", "Name": "One", "Type": "Audio"]]
+      let http = ScriptedHTTP([
+        (200, ["Items": rows]), (200, ["Items": []]), (200, ["Items": []]),
+      ], musicRoot: true)
+      let api = try client(http)
+      let queries = MusicQueries()
+      let request = CatalogQuery(library: "music", category: .songs, ids: ["one"])
+      await http.holdNext("Items")
+      addTeardownBlock { await http.release() }
+      let ranked = Task {
+        try await api.catalogWindow(["one"], library: "music", category: .songs, sharing: queries)
+      }
+      try await wait { await http.waiting }
+      let displayed = Task { try await api.catalog(request, sharing: queries) }
+      try await wait { queries.pages.pendingReaderCount == 2 }
+      let proof = try await api.catalog(request)
+      XCTAssertTrue(proof.isEmpty)
+      await http.release()
+      let first = try await ranked.value
+      let second = try await displayed.value
+      XCTAssertEqual(first.map(\.id), ["one"])
+      XCTAssertEqual(first, second)
+      let later = try await api.catalog(request, sharing: queries)
+      XCTAssertTrue(later.isEmpty)
+      let paths = await http.paths
+      XCTAssertEqual(paths, ["/UserViews", "/Items", "/Items", "/Items"])
+    }
+
+    func testOverlappingDiscoveryReadsKeepSeparateOwnersAndDoNotCacheRankings() async throws {
+      let http = ScriptedHTTP([
+        (200, ["Items": [["Id": "a", "Name": "First", "Type": "MusicAlbum"]]]),
+        (200, ["Items": []]), (200, ["Items": []]),
+      ], musicRoot: true)
+      let api = try client(http)
+      let browser = MusicBrowser(service: api)
+      await http.holdNext("Items")
+      addTeardownBlock { await http.release() }
+      let retired = Task {
+        try await api.discoveryAlbums(library: "music", ids: ["a"], isCurrent: { browser.metadataIsCurrent })
+      }
+      try await wait { await http.waiting }
+      let living = Task {
+        try await api.discoveryAlbums(library: "music", ids: ["a"], isCurrent: { true })
+      }
+      try await wait { await api.pendingMetadataReaders == 2 }
+      browser.retire()
+      let other = try await api.discoveryAlbums(library: "music", ids: ["b"], isCurrent: { true })
+      XCTAssertTrue(other.isEmpty)
+      await http.release()
+      do {
+        _ = try await retired.value
+        XCTFail("An obsolete screen must not receive the shared response")
+      } catch is CancellationError {}
+      let values = try await living.value
+      XCTAssertEqual(values.map(\.item.id), ["a"])
+      let later = try await api.discoveryAlbums(library: "music", ids: ["a"], isCurrent: { true })
+      XCTAssertTrue(later.isEmpty)
+      let ids = await http.requests.compactMap { query($0)["Ids"] }
+      XCTAssertEqual(ids, ["a", "b", "a"])
+    }
+  #endif
+
   func testEveryDayVisitsAFreshSliceEvenWithSeventySixSongs() async throws {
     let http = ScriptedHTTP([
       (200, ["Items": [], "TotalRecordCount": 76]), (200, ["Items": []]),

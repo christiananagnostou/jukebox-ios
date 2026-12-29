@@ -176,7 +176,7 @@ struct DashboardView: View {
     .task(id: library) {
       guard library != nil, current() else { return }
       switch section {
-      case .recent: await store.loadRecentAlbums()
+      case .recent where browser.recentPhase != .ready: await store.loadRecentAlbums()
       case .playlists: await browser.loadPlaylistIndex(scope: owner)
       default: break
       }

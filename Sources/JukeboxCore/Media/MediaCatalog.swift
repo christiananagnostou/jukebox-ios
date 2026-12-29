@@ -307,15 +307,19 @@ struct MediaPage: Sendable {
   var total: Int?
 }
 
-protocol MediaCatalogServing: Sendable {
+protocol MediaPageReading: Sendable {
+  func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage
+}
+
+protocol MediaCatalogServing: MediaPageReading {
   func mediaLibraries(for section: MediaSection) async throws -> [MediaLibrary]
+  func mediaLibraries(for section: MediaSection, refresh: Bool) async throws -> [MediaLibrary]
   func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder]
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws
   func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
     async throws -> Date?
-  func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data
   func stream(_ item: LibraryMedia, transcode: Bool) async throws -> MediaSource
   func document(_ item: LibraryMedia) async throws -> URL
@@ -323,6 +327,10 @@ protocol MediaCatalogServing: Sendable {
 }
 
 extension MediaCatalogServing {
+  func mediaLibraries(for section: MediaSection, refresh: Bool) async throws -> [MediaLibrary] {
+    try await mediaLibraries(for: section)
+  }
+
   func setBookFinished(_ item: LibraryMedia, in library: MediaLibrary, value: Bool, at date: Date = .now)
     async throws -> Date?
   {
@@ -388,14 +396,19 @@ struct PhotoSequence: Sendable {
   @ObservationIgnored private var seen = Set<String>()
   @ObservationIgnored private var combined = CombinedPhotoPage()
   @ObservationIgnored private var selectionCursor = SelectedBooks()
-  private let firstPage = MediaRead()
+  private let pageRead = MediaRead()
+  private let pages: MediaPageReader.Cache
   private(set) var refreshToken = 0
 
   private let favoriteShelf: FavoriteShelf?
 
-  init(section: MediaSection, service: any MediaCatalogServing, favoriteShelf: FavoriteShelf? = nil) {
+  init(
+    section: MediaSection, service: any MediaCatalogServing, pages: MediaPageReader.Cache = .init(),
+    favoriteShelf: FavoriteShelf? = nil
+  ) {
     self.section = section
     self.service = service
+    self.pages = pages
     self.favoriteShelf = favoriteShelf
   }
 
@@ -431,7 +444,7 @@ struct PhotoSequence: Sendable {
   }
 
   func connect(_ target: MediaLibrary?) {
-    firstPage.cancel()
+    pageRead.cancel()
     generation = UUID()
     library = target?.section == section ? target : nil
     query = nil
@@ -442,6 +455,7 @@ struct PhotoSequence: Sendable {
 
   func stopPaging() {
     guard nextOffset != nil else { return }
+    pageRead.cancel()
     generation = UUID()
     nextOffset = nil
     needsRefresh = true
@@ -449,7 +463,7 @@ struct PhotoSequence: Sendable {
   }
 
   func markForRefresh() {
-    firstPage.cancel()
+    pageRead.cancel()
     generation = UUID()
     needsRefresh = true
     refreshToken &+= 1
@@ -458,26 +472,42 @@ struct PhotoSequence: Sendable {
   func prepare(_ request: MediaQuery, debounce: Bool = false) async {
     if query == request {
       guard needsRefresh else { return }
-      if await firstPage.join() { return }
+      if await pageRead.join() { return }
     }
-    await reload(request, debounce: debounce)
+    await load(request, offset: 0, refresh: false, debounce: debounce)
   }
 
   func reload(_ request: MediaQuery, debounce: Bool = false) async {
+    await load(request, offset: 0, refresh: true, debounce: debounce)
+  }
+
+  private func load(_ request: MediaQuery, offset: Int, refresh: Bool, debounce: Bool = false) async {
     guard !Task.isCancelled, library == request.library else { return }
     let ticket = UUID()
     generation = ticket
-    phase = .opening
-    needsRefresh = true
-    nextOffset = nil
-    if query != request { resetItems() }
-    query = request
-    await firstPage.run(replacing: true) { [self] in
+    if offset == 0 {
+      phase = .opening
+      needsRefresh = true
+      nextOffset = nil
+      if query != request { resetItems() }
+      query = request
+      if !hasPage, request.sources.isEmpty, request.displayPolicy(offset: 0, refresh: refresh) == .browse,
+        let cached = pages.cached(.init(query: request, offset: 0)) {
+        items = cached.items.filter { seen.insert($0.id).inserted }
+        if section == .photos { photos.append(items) }
+        total = cached.total
+        hasPage = true
+      }
+    } else {
+      phase = .loadingMore
+    }
+    await pageRead.run(replacing: true) { [self] in
       do {
         if debounce { try await Task.sleep(for: .milliseconds(250)) }
-        try await fetch(request, offset: 0, ticket: ticket)
+        try await fetch(request, offset: offset, ticket: ticket, refresh: refresh)
       } catch { fail(error, ticket: ticket) }
     }
+    if generation == ticket, phase == .loadingMore { phase = .ready }
   }
 
   func pendingPhotoPage(near id: String?) -> Int? {
@@ -491,11 +521,7 @@ struct PhotoSequence: Sendable {
 
   func more() async {
     guard let query, let nextOffset, phase == .ready || canRetryPage else { return }
-    phase = .loadingMore
-    let ticket = generation
-    do {
-      try await fetch(query, offset: nextOffset, ticket: ticket)
-    } catch { fail(error, ticket: ticket) }
+    await load(query, offset: nextOffset, refresh: canRetryPage)
   }
 
   private var canRetryPage: Bool {
@@ -514,18 +540,20 @@ struct PhotoSequence: Sendable {
     nextOffset = nil
   }
 
-  private func fetch(_ request: MediaQuery, offset: Int, ticket: UUID) async throws {
+  private func fetch(_ request: MediaQuery, offset: Int, ticket: UUID, refresh: Bool) async throws {
     guard ticket == generation else { return }
     try Task.checkCancellation()
     var cursor = offset == 0 ? CombinedPhotoPage() : combined
     var books = offset == 0 ? SelectedBooks() : selectionCursor
+    let reader = MediaPageReader(
+      service: service, cache: pages, policy: request.displayPolicy(offset: offset, refresh: refresh))
     let result: MediaPage
     if let selection = request.selection {
-      result = try await books.load(selection, matching: request, offset: offset, from: service)
+      result = try await books.load(selection, matching: request, offset: offset, from: reader)
     } else if request.sources.isEmpty {
-      result = try await service.mediaPage(request, offset: offset)
+      result = try await reader.mediaPage(request, offset: offset)
     } else {
-      result = try await cursor.load(request, service: service, offset: offset)
+      result = try await cursor.load(request, service: reader, offset: offset)
     }
     guard ticket == generation else { return }
     try Task.checkCancellation()
@@ -540,7 +568,7 @@ struct PhotoSequence: Sendable {
       ) { library, ids in
         guard let root = roots.first(where: { $0.id == library }) else { return [] }
         let check = MediaQuery(library: root, favorites: true, ids: ids, limit: ids.count)
-        return try await service.mediaPage(check, offset: 0).items
+        return try await reader.mediaPage(check, offset: 0).items
       }
       guard ticket == generation else { return }
       try Task.checkCancellation()
@@ -552,7 +580,7 @@ struct PhotoSequence: Sendable {
     {
       combined = cursor
       nextOffset = next
-      try await fetch(request, offset: next, ticket: ticket)
+      try await fetch(request, offset: next, ticket: ticket, refresh: refresh)
       return
     }
     let additions = rows.filter { seen.insert($0.id).inserted }

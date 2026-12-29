@@ -90,6 +90,69 @@ import XCTest
     XCTAssertEqual(resultsWithGaps.plays, 2)
   }
 
+  func testShortListensBreakAlbumAndArtistTiesOnBothColdAndWarmLoads() async throws {
+    let window = ListeningWindow(.week, now: try XCTUnwrap(ListeningDay.parse("2026-04-16")))
+    let a = CatalogFixtures.tracks(CatalogFixtures.album(0))
+    let b = CatalogFixtures.tracks(CatalogFixtures.album(1))
+    let items = ListeningItems(items: [
+      .init(date: "2026-04-10", itemId: b[1].id, listenedMs: 3_000, plays: 0),
+      .init(date: "2026-04-13", itemId: a[0].id, listenedMs: 10_000, plays: 1),
+      .init(date: "2026-04-14", itemId: b[0].id, listenedMs: 12_000, plays: 1),
+      .init(date: "2026-04-15", itemId: a[1].id, listenedMs: 4_000, plays: 0),
+      .init(date: "2026-04-16", itemId: a[1].id, listenedMs: 1_000, plays: 0),
+      .init(date: "2026-04-17", itemId: b[2].id, listenedMs: 8_000, plays: 0),
+    ])
+    let tracks = Dictionary(uniqueKeysWithValues: (a + b).map { ($0.id, $0) })
+    let requested = await ListeningHighlights.trackIDs(items, window: window, known: [:])
+    XCTAssertEqual(requested, [a[0].id, b[0].id, a[1].id])
+    let warmRequest = await ListeningHighlights.trackIDs(items, window: window, known: tracks)
+    XCTAssertTrue(warmRequest.isEmpty)
+    let cold = ListeningHighlights(
+      window: window, items: items, tracks: tracks.filter { requested.contains($0.key) })
+    let warm = ListeningHighlights(window: window, items: items, tracks: tracks)
+    XCTAssertEqual(cold.albums, warm.albums)
+    XCTAssertEqual(cold.artists, warm.artists)
+    XCTAssertEqual(cold.albums.map(\.listenedMs), [15_000, 12_000])
+    XCTAssertEqual(cold.artists.map(\.listenedMs), [15_000, 12_000])
+    XCTAssertEqual(cold.songs.map(\.id), [b[0].id, a[0].id])
+    XCTAssertEqual(cold.plays, 2)
+    XCTAssertFalse(cold.partial)
+    let unavailable = ListeningHighlights(
+      window: window, items: items, tracks: tracks.filter { $0.key != a[1].id })
+    XCTAssertTrue(unavailable.partial)
+    XCTAssertEqual(unavailable.songs, cold.songs)
+  }
+
+  func testEmptyRankingPeriodDoesNotReportDeliberatelyUnrequestedHistoryAsMissing() async throws {
+    let window = ListeningWindow(.week, now: try XCTUnwrap(ListeningDay.parse("2026-04-16")))
+    var items = ListeningItems(items: [
+      .init(date: "2026-04-12", itemId: "earlier", listenedMs: 35_000, plays: 1),
+      .init(date: "2026-04-13", itemId: "preview", listenedMs: 4_000, plays: 0),
+    ])
+    let requested = await ListeningHighlights.trackIDs(items, window: window, known: [:])
+    XCTAssertTrue(requested.isEmpty)
+    let result = ListeningHighlights(window: window, items: items, tracks: [:])
+    XCTAssertEqual(result.plays, 0)
+    XCTAssertFalse(result.partial)
+    items.partial = true
+    XCTAssertTrue(ListeningHighlights(window: window, items: items, tracks: [:]).partial)
+  }
+
+  func testRediscoveryUsesTheSamePeriodCountsRegardlessOfDeviceOrder() throws {
+    let window = ListeningWindow(.year, now: try XCTUnwrap(ListeningDay.parse("2026-04-16")))
+    let album = CatalogFixtures.tracks(CatalogFixtures.album(0))
+    let known = Dictionary(uniqueKeysWithValues: album.map { ($0.id, $0) })
+    let earlier = ListeningItem(date: "2026-01-02", itemId: album[0].id, listenedMs: 90_000, plays: 2)
+    let skipped = ListeningItem(date: "2026-02-01", itemId: album[1].id, listenedMs: 4_000, plays: 0)
+    let returned = ListeningItem(date: "2026-02-01", itemId: album[0].id, listenedMs: 50_000, plays: 1)
+    for rows in [[earlier, skipped, returned], [returned, skipped, earlier]] {
+      let report = ListeningHighlights(window: window, items: .init(items: rows), tracks: known)
+      XCTAssertEqual(report.rediscovered, report.albums)
+      XCTAssertEqual(report.rediscovered.first?.plays, 3)
+      XCTAssertEqual(report.rediscovered.first?.listenedMs, 144_000)
+    }
+  }
+
   func testRediscoveryNeedsMetadataEvenOutsideTheTopSixAlbums() throws {
     let now = try XCTUnwrap(ListeningDay.parse("2026-04-16"))
     let albums = (0...6).map { CatalogFixtures.album($0) }

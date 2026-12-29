@@ -116,7 +116,7 @@ struct CombinedPhotoPage {
   private var buffers: [String: ArraySlice<LibraryMedia>] = [:]
 
   mutating func load(
-    _ query: MediaQuery, service: any MediaCatalogServing, offset: Int
+    _ query: MediaQuery, service: any MediaPageReading, offset: Int
   ) async throws -> MediaPage {
     let roots = query.sources
     guard roots.count <= 128, roots.contains(query.library), query.folder == nil,

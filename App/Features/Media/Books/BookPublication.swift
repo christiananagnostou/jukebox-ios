@@ -14,14 +14,8 @@ import UIKit
   }
 
   static func open(_ item: LibraryMedia, in space: MediaSpace) async throws -> ReadingCopy {
-    if let downloads = space.bookDownloads, let url = try await downloads.file(for: item),
-      let saved = downloads.savedItem(for: item) {
-      return ReadingCopy(ReadingFile(url, temporary: false), source: saved)
-    }
-    let file = try await space.readingFiles.open(item) { [service = space.service] in
-      try await service.document(item)
-    }
-    return ReadingCopy(file, source: item)
+    let copy = try await space.readingFile(for: item)
+    return ReadingCopy(copy.file, source: copy.item)
   }
 }
 

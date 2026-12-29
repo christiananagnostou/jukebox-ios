@@ -159,12 +159,7 @@ struct PlaybackClock: Sendable {
     let root: UUID?
   }
   @ObservationIgnored private var libraryOwners: [String: UUID] = [:]
-  @MainActor private final class CoverRequest {
-    let id = UUID()
-    var consumers: [UUID: CheckedContinuation<Data?, Never>] = [:]
-    var producer: Task<Void, Never>?
-  }
-  @ObservationIgnored private var coverRequests: [CoverKey: CoverRequest] = [:]
+  @ObservationIgnored private let coverRequests = QueryCache<CoverKey, Data?>(capacity: 0)
   private var preparation = PlaybackPreparation.idle
   private var playingPair: (pair: AlbumPair, mac: MacAlbumQueue?)?
   private var failedPair: (pair: AlbumPair, album: String)?
@@ -1132,8 +1127,8 @@ struct PlaybackClock: Sendable {
       consumers: Int, producer: Task<Void, Never>?, cached: Bool
     ) {
       let key = coverKey(item, library: library ?? browser?.libraryID)
-      let request = coverRequests[key]
-      return (request?.consumers.count ?? 0, request?.producer, covers[key] != nil)
+      let request = coverRequests.pendingRead(key)
+      return (request.consumers, request.producer, covers[key] != nil)
     }
     func deferredAuthorizationLogoutForCheck() -> @MainActor @Sendable () async -> Void {
       authorizationLogoutOperation()
@@ -1218,7 +1213,7 @@ struct PlaybackClock: Sendable {
         }
         if reason == .unauthorized { Task(operation: self.authorizationLogoutOperation()) }
       },
-      favorite: browser?.favorite(for: entry.track, library: library))
+      favorite: browser?.favorite(for: entry.track, library: library), queries: browser?.queries)
   }
   func playbackOrigin(library: String?) -> PlaybackOrigin? {
     guard let library, !library.isEmpty, let owner = libraryOwner(library: library),
@@ -1849,36 +1844,23 @@ struct PlaybackClock: Sendable {
     let library = owner.library
     let key = coverKey(item, library: library)
     if let cached = covers[key]?.data { return Task.isCancelled ? nil : cached }
-    let consumer = UUID()
-    return await withTaskCancellationHandler {
-      await withCheckedContinuation { continuation in
-        guard !Task.isCancelled, acceptsLibraryOwner(owner) else {
-          continuation.resume(returning: nil)
-          return
-        }
-        if let request = coverRequests[key] {
-          request.consumers[consumer] = continuation
-          return
-        }
-        let request = CoverRequest()
-        request.consumers[consumer] = continuation
-        coverRequests[key] = request
-        let token = request.id
-        request.producer = Task { [weak self] in
-          let data = await self?.readCover(item, key: key, owner: owner, service: service)
-          guard let self, self.acceptsLibraryOwner(owner), !Task.isCancelled,
-            self.coverRequests[key]?.id == token
-          else { return }
-          let tone =
-            if let data, data.count <= 3_000_000 { await self.artworkTone(data) } else {
-              nil as ArtworkTone?
-            }
-          self.finishCover(data, tone: tone, key: key, token: token, owner: owner)
-        }
-      }
-    } onCancel: {
-      Task { @MainActor [weak self] in self?.cancelCoverConsumer(consumer, key: key) }
+    let data = try? await coverRequests.read(key, policy: .concurrent) { [weak self] in
+      await self?.prepareArtwork(item, key: key, owner: owner, service: service)
     }
+    guard acceptsLibraryOwner(owner), !Task.isCancelled else { return nil }
+    return data
+  }
+  private func prepareArtwork(
+    _ item: MusicItem, key: CoverKey, owner: LibraryOwner, service: any MusicCatalogServing
+  ) async -> Data? {
+    guard let data = await readCover(item, key: key, owner: owner, service: service),
+      data.count <= 3_000_000, acceptsLibraryOwner(owner), !Task.isCancelled
+    else { return nil }
+    let tone = await artworkTone(data)
+    guard acceptsLibraryOwner(owner), !Task.isCancelled else { return nil }
+    let playing = current.map { coverKey($0.track, library: $0.libraryID) }
+    covers.insert(.init(data: data, tone: tone), for: key, keeping: playing)
+    return data
   }
   private func readCover(
     _ item: MusicItem, key: CoverKey, owner: LibraryOwner, service: any MusicCatalogServing
@@ -1918,36 +1900,9 @@ struct PlaybackClock: Sendable {
       }
     }
   #endif
-  private func finishCover(
-    _ data: Data?, tone: ArtworkTone?, key: CoverKey, token: UUID, owner: LibraryOwner
-  ) {
-    guard let request = coverRequests[key], request.id == token else { return }
-    coverRequests[key] = nil
-    let accepted = acceptsLibraryOwner(owner)
-    let bounded = accepted ? data.flatMap { $0.count <= 3_000_000 ? $0 : nil } : nil
-    if let bounded {
-      let currentKey = current.map { coverKey($0.track, library: $0.libraryID) }
-      covers.insert(.init(data: bounded, tone: tone), for: key, keeping: currentKey)
-    }
-    for consumer in request.consumers.values { consumer.resume(returning: bounded) }
-  }
-  private func cancelCoverConsumer(_ consumer: UUID, key: CoverKey) {
-    guard let request = coverRequests[key],
-      let continuation = request.consumers.removeValue(forKey: consumer)
-    else { return }
-    continuation.resume(returning: nil)
-    if request.consumers.isEmpty {
-      coverRequests[key] = nil
-      request.producer?.cancel()
-    }
-  }
   private func retireCovers(except authorized: Set<String>?) {
-    for (key, request) in coverRequests
-    where authorized.map({ roots in key.library.map(roots.contains) ?? true }) != true {
-      coverRequests[key] = nil
-      request.producer?.cancel()
-      for consumer in request.consumers.values { consumer.resume(returning: nil) }
-    }
+    guard let authorized else { coverRequests.clear(); return }
+    coverRequests.clear { $0.library.map(authorized.contains) == false }
   }
   func saveNow() async throws {
     flushListening()

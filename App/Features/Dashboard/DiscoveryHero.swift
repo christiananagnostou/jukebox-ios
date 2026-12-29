@@ -12,6 +12,9 @@ import SwiftUI
     }
     .pagePadding().themeCanvas()
   }
+  #Preview("For You — Focus with recommendation tools in the toolbar") {
+    DiscoveryPreview(initialTopic: .focus)
+  }
   #Preview("Music Home and For You — same album bar, two destinations") {
     TabView {
       DiscoveryShelfPreview(home: true)
@@ -415,28 +418,27 @@ private struct DiscoveryFeatureHeading: View {
     }
     .toolbar {
       if discovery.show == nil {
-        ToolbarItemGroup(placement: .topBarTrailing) { options }
+        if discovery.recommendations.canShuffle(pair.topic) {
+          PageIconItem(placement: .topBarTrailing) {
+            Menu {
+              MusicCommands(items: DiscoveryActions(pair: pair, reduced: reduced).items)
+            } label: {
+              PageActionLabel(title: "Recommendation options", symbol: AppSymbol.more)
+            }
+            .accessibilityIdentifier("discovery-options")
+          }
+        }
+        if let artist = pair.feature.artist {
+          PageIconItem(placement: .topBarTrailing) {
+            Button {
+              if pair.isCurrent { discovery.open(artist, nil) }
+            } label: {
+              PageActionLabel(title: "View artist", symbol: "person")
+            }
+            .accessibilityIdentifier("discovery-view-artist")
+          }
+        }
       }
-    }
-  }
-
-  @ViewBuilder private var options: some View {
-    if discovery.recommendations.canShuffle(pair.topic) {
-      Menu {
-        MusicCommands(items: DiscoveryActions(pair: pair, reduced: reduced).items)
-      } label: {
-        PageActionLabel(title: "Recommendation options", symbol: AppSymbol.more)
-      }
-      .buttonStyle(.plain).accessibilityIdentifier("discovery-options")
-    }
-    if let artist = pair.feature.artist {
-      Button {
-        if pair.isCurrent { discovery.open(artist, nil) }
-      } label: {
-        Image(systemName: "person").font(AppType.primary)
-          .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
-      }
-      .buttonStyle(.plain).accessibilityLabel("View artist").accessibilityIdentifier("discovery-view-artist")
     }
   }
 }

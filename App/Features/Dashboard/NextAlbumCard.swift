@@ -78,8 +78,15 @@ struct NextAlbumCard: View {
     self.boundary = boundary
     self.isCurrent = isCurrent
     self.open = open
-    choices = NextAlbumChoices(boundary, recommendations: recommendations)
-    guard choices.hasOptions else { return nil }
+    var options = NextAlbumChoices(boundary, recommendations: recommendations)
+    guard options.hasOptions else { return nil }
+    switch store.sleepTimerEnd {
+    case .song: options.timer = "The sleep timer stops playback after this song."
+    case .album: options.timer = "The sleep timer stops playback after the current album."
+    case nil:
+      if store.sleepTimerDeadline != nil { options.timer = "The sleep timer may stop playback earlier." }
+    }
+    choices = options
   }
 
   var body: some View {
@@ -230,6 +237,15 @@ private struct NextAlbumChoices {
   var fixed = false
   var stopped = false
   var following = 0
+  var timer: String?
+
+  var outcome: String {
+    if let timer { return timer }
+    if following == 0 { return "Playback stops after the second album." }
+    if following == 1 { return "One more track follows the second album." }
+    return "\(following) more tracks follow the second album."
+  }
+
   var initial: MusicItem? { queued ?? related.first ?? same }
   var hasOptions: Bool { queued != nil || same != nil || !related.isEmpty }
   var action: String { stopped ? "Change" : queued == nil ? "Choose" : "Queued" }
@@ -339,10 +355,7 @@ private struct NextAlbumSheet<Record: View>: View {
         record(choices.current, label: "Current album")
         record(next, label: "Queued next")
       }
-      let following = choices.following
-      Text(following == 0 ? "Playback stops after the second album."
-        : following == 1 ? "One more track follows the second album."
-        : "\(following) more tracks follow the second album.")
+      Text(choices.outcome)
         .font(AppType.primary).foregroundStyle(AppColor.supporting)
         .multilineTextAlignment(.center)
         .accessibilityIdentifier("next-album-outcome")
@@ -459,6 +472,10 @@ private struct NextAlbumSheet<Record: View>: View {
       Text(album.title).font(AppType.section)
       Text(caption).font(AppType.primary).foregroundStyle(AppColor.supporting)
       Text("After " + choices.current.title).font(AppType.notice).foregroundStyle(AppColor.supporting)
+      if album.id == choices.queued?.id && !stopped {
+        Text(choices.outcome).font(AppType.notice).foregroundStyle(AppColor.supporting)
+          .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+      }
     }
     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
     .multilineTextAlignment(.center)

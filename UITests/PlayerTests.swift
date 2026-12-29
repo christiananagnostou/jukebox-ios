@@ -186,8 +186,8 @@ extension JukeboxUITests {
     XCTAssertTrue(current.waitForExistence(timeout: 3))
     XCTAssertEqual(current.value as? String, "Paused")
     current.swipeLeft()
-    let delete = app.buttons["Delete"]
-    XCTAssertTrue(delete.waitForExistence(timeout: 3))
+    let delete = app.buttons["Remove from queue"]
+    XCTAssertTrue(delete.appears(within: 3))
     delete.tap()
     XCTAssertTrue(app.staticTexts["Nothing queued"].waitForExistence(timeout: 3))
     XCTAssertFalse(current.exists)
@@ -497,9 +497,8 @@ extension JukeboxUITests {
     XCTAssertTrue(queueList.buttons.matching(repeated).element(boundBy: 1).waitForExistence(timeout: 5))
     XCTAssertEqual(queueList.buttons.matching(repeated).count, 2)
     XCTAssertFalse(app.buttons["close-queue"].exists)
-    let history = app.buttons["queue-history"]
-    history.tap()
-    XCTAssertTrue(history.wait(for: \.isSelected, toEqual: false, timeout: 3))
+    chooseQueueAction("Show up next", in: app)
+    XCTAssertTrue(app.buttons["queue-actions"].wait(for: \.label, toEqual: "Up next", timeout: 3))
     let upcoming = app.descendants(matching: .any).matching(identifier: "queue-upcoming").firstMatch
     XCTAssertTrue(upcoming.waitForExistence(timeout: 3))
     XCTAssertEqual(albumLink.label, "Open album for " + title)
@@ -511,8 +510,8 @@ extension JukeboxUITests {
     let duplicate = copies.element(boundBy: 1)
     XCTAssertTrue(duplicate.wait(for: \.isHittable, toEqual: true, timeout: 4))
     duplicate.swipeLeft()
-    let delete = app.buttons["Delete"]
-    XCTAssertTrue(delete.waitForExistence(timeout: 3))
+    let delete = app.buttons["Remove from queue"]
+    XCTAssertTrue(delete.appears(within: 3))
     delete.tap()
     XCTAssertTrue(delete.waitForNonExistence(timeout: 4))
     XCTAssertEqual(copies.count, 1, "Deleting one occurrence must preserve the other")

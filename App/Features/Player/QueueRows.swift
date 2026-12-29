@@ -21,10 +21,24 @@ private extension View {
   }
 }
 
+struct QueueTrash: View {
+  let remove: () -> Void
+
+  var body: some View {
+    Button(role: .destructive, action: remove) {
+      Image(systemName: "trash")
+    }
+    .accessibilityLabel("Remove from queue")
+    .accessibilityIdentifier("queue-remove")
+    .removalSwipeStyle()
+  }
+}
+
 struct QueueHistoryList: View {
   let store: PlayerStore
   let query: String
   let focusRequest: Int
+  @Binding var undo: PlayerStore.UpcomingUndo?
   let onSelect: () -> Void
   @State private var result: SearchResult?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,6 +55,7 @@ struct QueueHistoryList: View {
 
   var body: some View {
     let contents = store.queueContents
+    let revision = store.outputRevision
     let search = Search(
       queue: contents.id, text: query.trimmingCharacters(in: .whitespacesAndNewlines))
     let rows =
@@ -61,15 +76,21 @@ struct QueueHistoryList: View {
               .queueListRow(inset: AppSpacing.compact)
           }
           ForEach(rows) { entry in
-            QueueSong(store: store, entry: entry, onSelect: onSelect)
-              .queueListRow(inset: 0)
+            QueueSong(store: store, entry: entry, onSelect: onSelect) { edit in
+              guard !store.macSelected, !store.outputBusy, contents.id == store.queueContents.id,
+                revision == store.outputRevision, let index = contents.entries.firstIndex(where: { $0.id == entry.id })
+              else { return }
+              if case .remove = edit, index == store.queueIndex {
+                store.remove([entry.id])
+              } else {
+                undo = store.editQueueSong(edit, at: index, membership: contents.id, revision: revision)
+              }
+            }
+            .queueListRow(inset: 0)
           }
-          .onDelete { offsets in
-            store.remove(Set(offsets.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }))
-          }
-          .onMove(perform: !search.text.isEmpty || store.hasRemainingQueue ? nil : { offsets, destination in
-            guard contents.id == store.queueContents.id, let from = offsets.first else { return }
-            store.move(from: from, to: destination)
+          .onMove(perform: !search.text.isEmpty || store.hasRemainingQueue || store.outputBusy ? nil : { offsets, destination in
+            guard let from = offsets.first, offsets.count == 1 else { return }
+            undo = store.editQueueSong(.move(before: destination), at: from, membership: contents.id, revision: revision)
           })
         } else {
           QueueLoading()
@@ -198,9 +219,11 @@ private struct QueueSong: View {
   let store: PlayerStore
   let entry: QueueEntry
   let onSelect: () -> Void
+  let edit: (PlayerStore.UpcomingEdit) -> Void
 
   var body: some View {
     let current = entry.id == store.current?.id
+    let editable = !store.hasRemainingQueue && !store.outputBusy
     Button {
       store.select(entry.id)
       onSelect()
@@ -223,14 +246,17 @@ private struct QueueSong: View {
           store.queueContents.entries.contains { $0.id == entry.id }
         }
       }
-      if !current {
-        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-          store.moveNext(entry.id)
+      if editable {
+        if !current {
+          Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            edit(.move(before: store.queueIndex + 1))
+          }
         }
+        Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
       }
-      Button("Remove from queue", systemImage: "minus.circle", role: .destructive) {
-        store.remove([entry.id])
-      }
+    }
+    .swipeActions(allowsFullSwipe: false) {
+      if editable { QueueTrash { edit(.remove) } }
     }
   }
 }

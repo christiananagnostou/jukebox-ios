@@ -785,8 +785,8 @@ extension JukeboxUITests {
     XCTAssertTrue(app.frame.contains(current.frame))
     XCTAssertGreaterThanOrEqual(current.frame.height, 44)
     capture("tablet-queue-dark-large", app: app)
-    app.buttons["queue-history"].tap()
-    XCTAssertTrue(app.buttons["queue-history"].wait(for: \.isSelected, toEqual: false, timeout: 3))
+    chooseQueueAction("Show up next", in: app)
+    XCTAssertTrue(app.buttons["queue-actions"].wait(for: \.label, toEqual: "Up next", timeout: 3))
     XCTAssertTrue(app.buttons["close-player"].waitForExistence(timeout: 3))
     XCTAssertEqual(toggle.label, "Play")
   }

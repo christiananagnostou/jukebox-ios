@@ -31,3 +31,9 @@ Keep Play and Pause in place during brief waits. For a continuous wait longer th
 Use the center toolbar slot for short notices on Home, on album details and in Now Playing. Keep the audio destination available as an icon until the notice clears. Leave Search, filters and navigation accessible by floating notices immediately below an occupied header. Use that extra room for longer messages and larger Dynamic Type too. Preserve the original deadline and the identity of a notice that moves between surfaces.
 
 Present a playback error over the active screen. Keep the warning short, offer Retry and support an upward dismissal and the accessibility escape action. Check the artwork and transport frames before, during and after the notice. Close the player during a failure and confirm the action remains available in the browser. Dismissing it once should dismiss it in both places.
+
+## Queue
+
+Compare **Queue — three albums on a short phone** in [PlayerQueuePanel](../../App/Features/Player/PlayerQueuePanel.swift) with **Queue — large type** in [CatalogPreview](../../App/Acceptance/CatalogPreview.swift). Up next groups consecutive tracks from the same album and library. It keeps mixed songs in order. The second album starts expanded. Its chevron hides or reveals tracks without changing playback.
+
+Open the Up next menu for all songs including earlier tracks, search, reorder handles and Save to playlist. The All songs menu can also jump to the current track on a long queue. Swipe a song left and check the trash symbol and its accessible name. Undo an edit to a paused queue and check the same occurrence, song position and order, including repeated songs. Removing the current track changes playback, so All songs requires a tap on the trash action. Switch back to the cover and check the full-size controls.

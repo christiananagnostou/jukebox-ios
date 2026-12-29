@@ -8,10 +8,47 @@ struct QueueContents: Sendable {
   private let account: UUID?
   private let tracks: [String: Int]
   let playlistID: String?
+  let runs: [Run]
+
+  struct Run: Identifiable, Sendable {
+    let id: UUID
+    let range: Range<Int>
+    let isAlbum: Bool
+    let showArtists: Bool
+  }
+
+  private static func group(_ entries: [QueueEntry]) -> [Run] {
+    var runs: [Run] = []
+    var singles = 0
+    var cursor = 0
+    while cursor < entries.count {
+      let start = cursor
+      let first = entries[start]
+      cursor += 1
+      guard let album = first.track.albumID, !album.isEmpty, !first.track.album.isEmpty else { continue }
+      var guests = false
+      while cursor < entries.count, entries[cursor].libraryID == first.libraryID,
+        entries[cursor].track.albumID == album {
+        if entries[cursor].track.artist != first.track.artist { guests = true }
+        cursor += 1
+      }
+      guard cursor > start + 1 else { continue }
+      if singles < start {
+        runs.append(Run(id: entries[singles].id, range: singles..<start, isAlbum: false, showArtists: true))
+      }
+      runs.append(Run(id: first.id, range: start..<cursor, isAlbum: true, showArtists: guests))
+      singles = cursor
+    }
+    if singles < entries.count {
+      runs.append(Run(id: entries[singles].id, range: singles..<entries.count, isAlbum: false, showArtists: true))
+    }
+    return runs
+  }
 
   init(_ queue: QueueState = QueueState(), account: UUID? = nil) {
     id = queue.membershipRevision
     entries = queue.entries
+    runs = Self.group(queue.entries)
     playlistID = queue.playlistID
     self.account = account
     var root = entries.first?.libraryID

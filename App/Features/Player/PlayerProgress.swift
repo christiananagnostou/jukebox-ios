@@ -17,6 +17,7 @@ struct PlayerProgress: View {
   let occurrence: UUID
   let boundary: AlbumBoundary?
   let isCurrent: () -> Bool
+  var compact = false
   @State private var albumID: UUID?
 
   private struct Scope: Hashable {
@@ -26,7 +27,8 @@ struct PlayerProgress: View {
 
   var body: some View {
     let album = AlbumTimeline(store, boundary: boundary)
-    PlayerSlider(store: store, occurrence: occurrence, isCurrent: isCurrent, album: album, albumID: $albumID)
+    PlayerSlider(store: store, occurrence: occurrence, isCurrent: isCurrent, album: album,
+      albumID: $albumID, compact: compact)
       .id(Scope(revision: store.outputRevision, membership: album?.boundary.membership))
       .onChange(of: album?.boundary.id) { albumID = nil }
   }
@@ -38,6 +40,8 @@ private struct PlayerSlider: View {
   let isCurrent: () -> Bool
   let album: AlbumTimeline?
   @Binding var albumID: UUID?
+  let compact: Bool
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var scrub = PlaybackScrub()
 
   private var timeline: AlbumTimeline? { album?.boundary.id == albumID ? album : nil }
@@ -55,34 +59,48 @@ private struct PlayerSlider: View {
     let value = displayedPosition
     let elapsed = musicClockText(value)
     let label = timeline == nil ? "Playback position" : "Album position"
-    return VStack(spacing: 0) {
-      slider
-        .frame(minHeight: AppSize.target)
-        .disabled(store.outputBusy)
-        .tint(AppColor.tint)
-        .accessibilityLabel(label)
-        .accessibilityValue(duration.map { elapsed + " of " + $0 } ?? elapsed)
-        .accessibilityAdjustableAction { direction in
-          switch direction {
-          case .increment: seek(position + 10)
-          case .decrement: seek(position - 10)
-          @unknown default: break
-          }
-        }
-      HStack {
-        Text(elapsed).accessibilityIdentifier("player-elapsed")
-        Spacer(minLength: 4)
-        if let album {
-          timelineButton(album)
-          Spacer(minLength: 4)
-        }
-        Text(seconds.map { "−" + musicClockText(max(0, $0 - value)) } ?? "—").accessibilityLabel(
-          duration.map { durationLabel + ": " + $0 } ?? "Duration unavailable"
-        ).accessibilityIdentifier("player-duration")
-      }
-      .font(AppType.secondary.weight(.medium).monospacedDigit()).foregroundStyle(AppColor.supporting)
+    let scrubber = slider
       .frame(minHeight: AppSize.target)
+      .disabled(store.outputBusy)
+      .tint(AppColor.tint)
+      .accessibilityLabel(label)
+      .accessibilityValue(duration.map { elapsed + " of " + $0 } ?? elapsed)
+      .accessibilityAdjustableAction { direction in
+        switch direction {
+        case .increment: seek(position + 10)
+        case .decrement: seek(position - 10)
+        @unknown default: break
+        }
+      }
+    let elapsedTime = Text(elapsed).accessibilityIdentifier("player-elapsed")
+    let remaining = Text(seconds.map { "−" + musicClockText(max(0, $0 - value)) } ?? "—")
+      .accessibilityLabel(duration.map { durationLabel + ": " + $0 } ?? "Duration unavailable")
+      .accessibilityIdentifier("player-duration")
+    return Group {
+      if compact {
+        HStack(spacing: AppSpacing.compact) {
+          elapsedTime.lineLimit(1)
+          scrubber.frame(minWidth: AppSize.primaryAction)
+          if !typeSize.isAccessibilitySize { remaining.lineLimit(1) }
+          if let album { timelineButton(album) }
+        }
+      } else {
+        VStack(spacing: 0) {
+          scrubber
+          HStack {
+            elapsedTime
+            Spacer(minLength: 4)
+            if let album {
+              timelineButton(album)
+              Spacer(minLength: 4)
+            }
+            remaining
+          }
+          .frame(minHeight: AppSize.target)
+        }
+      }
     }
+    .font(AppType.secondary.weight(.medium).monospacedDigit()).foregroundStyle(AppColor.supporting)
   }
 
   @ViewBuilder private var slider: some View {
@@ -119,13 +137,15 @@ private struct PlayerSlider: View {
     } label: {
       HStack(spacing: AppSpacing.detail) {
         Image(systemName: timeline == nil ? "waveform" : "opticaldisc")
-        ViewThatFits(in: .horizontal) {
-          Text(title).fixedSize()
-          Text(timeline == nil ? "\(number)/\(count)" : "Album")
+        if !compact {
+          ViewThatFits(in: .horizontal) {
+            Text(title).fixedSize()
+            Text(timeline == nil ? "\(number)/\(count)" : "Album")
+          }
+          Image(systemName: "chevron.up.chevron.down").imageScale(.small)
         }
-        Image(systemName: "chevron.up.chevron.down").imageScale(.small)
       }
-      .fontWeight(.semibold).frame(minHeight: AppSize.target).contentShape(.rect)
+      .fontWeight(.semibold).frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
     }
     .buttonStyle(.plain)
     .selectionHaptic(trigger: albumID)

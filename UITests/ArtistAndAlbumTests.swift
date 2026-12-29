@@ -463,9 +463,7 @@ extension JukeboxUITests {
     XCTAssertTrue(summary.waitForExistence(timeout: 5))
     XCTAssertTrue(summary.label.contains("Song 1 of 8"), summary.label)
     capture("album-enqueued", app: app)
-    let find = app.buttons["queue-search"]
-    XCTAssertTrue(find.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    find.tap()
+    chooseQueueAction("Search queue", in: app)
     let query = app.textFields["queue-search-field"]
     for track in ["First light", "A place to return", "Slow current", "Still here"] {
       XCTAssertTrue(query.wait(for: \.isHittable, toEqual: true, timeout: 4))

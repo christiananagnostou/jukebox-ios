@@ -643,6 +643,29 @@ extension JukeboxUITests {
     capture("pair-appended", app: app)
   }
 
+  @MainActor func testForYouKeepsTitleAndOnePairAcrossTopics() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    loadPausedFixtureAlbum(app)
+    let heading = app.scrollViews["home-scroll"].buttons["music-discovery"]
+    revealInBrowse(heading, app: app, up: false)
+    tapControl(heading)
+    let nav = app.navigationBars["For You"]
+    let title = nav.staticTexts["For You"]
+    let page = app.scrollViews.containing(.staticText, identifier: "discovery-heading").firstMatch
+    XCTAssertTrue(nav.appears(within: 5))
+    for topic in ["artist", "focus", "artist", "time"] {
+      let button = page.buttons["discovery-topic-" + topic]
+      tapControl(button)
+      XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 4))
+      let frame = try visibleFrame(title, timeout: 4)
+      XCTAssertTrue(nav.frame.contains(frame))
+      XCTAssertEqual(page.buttons.matching(identifier: "discovery-pair").count, 1)
+      XCTAssertFalse(page.buttons["next-album"].exists)
+    }
+    capture("discovery-stable-title", app: app)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+  }
+
   @MainActor func testNextAlbumCoverFlowSelectsAndStops() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: false)
     loadPausedFixtureAlbum(app)

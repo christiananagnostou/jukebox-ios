@@ -162,6 +162,15 @@ struct LibraryFilterButton: View {
   }
 }
 
+#if DEBUG
+  #Preview("Library view — choice directly below the layout control") {
+    @Previewable @State var layout = "List"
+    LibraryLayoutPicker(selection: layout, choices: ["List", "Grid", "Timeline"],
+      title: { $0 }, symbol: { ["List": "list.bullet", "Grid": "square.grid.2x2"][$0] ?? "chart.xyaxis.line" },
+      select: { layout = $0 }).padding()
+  }
+#endif
+
 struct LibraryLayoutPicker<Choice: Hashable>: View {
   let selection: Choice
   let choices: [Choice]
@@ -169,18 +178,42 @@ struct LibraryLayoutPicker<Choice: Hashable>: View {
   let symbol: (Choice) -> String
   let select: (Choice) -> Void
 
+  @State private var showing = false
+
   var body: some View {
-    Menu {
-      Section("Library view") {
+    Button { showing = true } label: {
+      PageActionLabel(title: "Library view", symbol: symbol(selection))
+    }
+    .accessibilityLabel("Library view").accessibilityValue(title(selection))
+    .popover(isPresented: $showing, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+      VStack(alignment: .leading, spacing: AppSpacing.detail) {
         ForEach(choices, id: \.self) { option in
-          Button(title(option), systemImage: option == selection ? "checkmark" : symbol(option)) {
-            select(option)
+          Button {
+            showing = false
+            if option != selection { select(option) }
+          } label: {
+            HStack(spacing: AppSpacing.compact) {
+              Image(systemName: symbol(option)).frame(width: AppSize.accessory)
+              Text(title(option)).font(AppType.control)
+              Spacer(minLength: AppSpacing.group)
+              Image(systemName: "checkmark").opacity(selection == option ? 1 : 0)
+            }
+            .padding(.horizontal, AppSpacing.compact)
+            .frame(minHeight: AppSize.target)
+            .contentShape(.rect)
           }
+          .buttonStyle(.plain)
+          .accessibilityLabel(title(option))
+          .accessibilityAddTraits(option == selection ? .isSelected : [])
         }
       }
-    } label: {
-      PageActionLabel(title: "Library view", symbol: symbol(selection))
-    }.accessibilityLabel("Library view").accessibilityValue(title(selection))
+      .fixedSize(horizontal: true, vertical: true)
+      .foregroundStyle(AppColor.foreground)
+      .padding(AppSpacing.compact)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("library-layout-options")
+      .presentationCompactAdaptation(.popover)
+    }
   }
 }
 

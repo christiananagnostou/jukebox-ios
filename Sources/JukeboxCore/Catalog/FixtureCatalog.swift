@@ -3,7 +3,7 @@ import Foundation
 struct FixtureCatalog {
   #if DEBUG
     struct ListingGate: Sendable {
-      enum Screen: Sendable { case home, library, album, song, artwork, transport }
+      enum Screen: Sendable { case home, library, album, song, artwork, transport, years }
       private let screen: Screen
       private let signal: AsyncStream<Void>.Continuation
       private let completion: Task<Void, Never>
@@ -387,6 +387,9 @@ extension FixtureCatalog: MusicCatalogServing {
       ? [music] : [music, MusicLibrary(id: "fixture-concerts", title: "Live recordings")]
   }
   func catalogYears(library: String) async throws -> CatalogYearFacet {
+    #if DEBUG
+      try await listingGate?.wait(for: .years)
+    #endif
     guard availableLibraryIDs.contains(library) else { throw ClientError.forbidden }
     try await Task.sleep(for: catalogDelay)
     let albums = (0..<CatalogFixtures.albumCount).map(album).filter {

@@ -35,15 +35,19 @@ struct MiniPlayer: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @ScaledMetric(relativeTo: .body) private var textHeight = AppBar.textHeight
   var drag: Binding<CGFloat> = .constant(0)
+  var edgeOffset: Binding<CGFloat> = .constant(0)
 
   var coverSpace: Namespace.ID?
   var expandedWidth: CGFloat?
   var horizontalInset = AppBar.inset
 
-  func following(_ distance: Binding<CGFloat>, width: CGFloat, cell: CGFloat, coverSpace: Namespace.ID?) -> Self {
+  func following(
+    _ distance: Binding<CGFloat>, edgeOffset: Binding<CGFloat>, width: CGFloat, cell: CGFloat, coverSpace: Namespace.ID?
+  ) -> Self {
     var player = self
     player.coverSpace = coverSpace
     player.drag = distance
+    player.edgeOffset = edgeOffset
     player.expandedWidth = width
     player.horizontalInset = min(AppSpacing.compact, max(0, (cell - 2 * AppSize.target) / 2))
     return player
@@ -134,7 +138,8 @@ struct MiniPlayer: View {
           cover.frame(height: AppSize.target + max(0, textHeight - AppSize.target) * lift.span)
         }
       }
-      .modifier(PlayerSwipe(enabled: compact && menu.active != .player, compact: compact, drag: drag, settle: settle, openPlayer: openPlayer))
+      .modifier(PlayerSwipe(enabled: compact && menu.active != .player, compact: compact,
+          drag: drag, edgeOffset: edgeOffset, settle: settle, openPlayer: openPlayer))
       .accessibilityLabel("Open now playing")
       .accessibilityValue(playbackDescription)
       .accessibilityAdjustableAction { direction in
@@ -192,7 +197,8 @@ struct MiniPlayer: View {
     .controlGlass(in: Capsule())
     .geometryGroup()
     .accessibilityAction(named: "Player actions") { menu.show(.player) }
-    .modifier(PlayerSwipe(enabled: !compact && menu.active != .player, compact: compact, drag: drag, settle: settle, openPlayer: openPlayer))
+    .modifier(PlayerSwipe(enabled: !compact && menu.active != .player, compact: compact,
+          drag: drag, edgeOffset: edgeOffset, settle: settle, openPlayer: openPlayer))
   }
 
   private var playbackDescription: String {
@@ -210,8 +216,10 @@ struct MiniPlayer: View {
 
   private func settle(to docked: Bool) {
     if compact != docked { dismissActions() }
-    withAnimation(reduced ? nil : AppMotion.settle) {
+    let animation = edgeOffset.wrappedValue == 0 ? AppMotion.settle : AppMotion.edgeReturn
+    withAnimation(reduced ? nil : animation) {
       drag.wrappedValue = 0
+      edgeOffset.wrappedValue = 0
       compact = docked
     }
   }
@@ -276,6 +284,7 @@ private struct PlayerSwipe: ViewModifier {
   let enabled: Bool
   let compact: Bool
   @Binding var drag: CGFloat
+  @Binding var edgeOffset: CGFloat
   let settle: (Bool) -> Void
   let openPlayer: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduced
@@ -286,8 +295,12 @@ private struct PlayerSwipe: ViewModifier {
       DragGesture(minimumDistance: 3, coordinateSpace: .global)
         .updating($lastMovement) { value, time, _ in time = value.time }
         .onChanged { value in
-          guard !reduced, drag != 0 || abs(value.translation.height) > abs(value.translation.width) * AppBar.dragBias else { return }
-          if drag != value.translation.height { drag = value.translation.height }
+          guard !reduced, drag != 0 || edgeOffset != 0 ||
+            abs(value.translation.height) > abs(value.translation.width) * AppBar.dragBias else { return }
+          let lift = PlayerLift(compact: compact, drag: value.translation.height)
+          let progress = lift.translation - (compact ? PlayerLift.travel : 0)
+          if drag != progress { drag = progress }
+          if edgeOffset != lift.resistance { edgeOffset = lift.resistance }
         }
         .onEnded { value in
           let distance = value.translation.height
@@ -305,7 +318,9 @@ private struct PlayerSwipe: ViewModifier {
             if !compact && distance < -AppBar.minimumDrag && projected < -AppBar.openDistance { openPlayer() }
           }
         }, isEnabled: enabled)
-      .onChange(of: lastMovement != nil) { if lastMovement == nil && drag != 0 { settle(compact) } }
+      .onChange(of: lastMovement != nil) {
+        if lastMovement == nil && (drag != 0 || edgeOffset != 0) { settle(compact) }
+      }
   }
 }
 

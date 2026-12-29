@@ -1,5 +1,43 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Release year — cold open, active selection") {
+    ReleaseYearLoading(selection: CatalogYearRange(lower: 1990, upper: 1999)!)
+      .pagePadding().themeCanvas()
+  }
+#endif
+
+private struct YearGrid<Content: View>: View {
+  @ScaledMetric(relativeTo: .subheadline) private var column = 76.0
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    let item = GridItem(.adaptive(minimum: min(145, column)), spacing: AppSpacing.compact)
+    LazyVGrid(columns: [item], spacing: AppSpacing.compact, content: content)
+  }
+}
+
+struct ReleaseYearLoading: View {
+  let selection: CatalogYearRange
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.group) {
+      HStack {
+        Text(selection.label).font(AppType.section.monospacedDigit())
+          .accessibilityIdentifier("browse-years-caption")
+        Spacer()
+        Skeleton().frame(width: AppSize.target * 2, height: AppSpacing.group)
+      }.frame(minHeight: AppSize.sheetTarget)
+      YearGrid {
+        ForEach(0..<8) { _ in
+          Skeleton(radius: AppRadius.panel).frame(height: AppSize.sheetTarget)
+        }
+      }.loadingPlaceholder("Loading release years")
+        .accessibilityIdentifier("loading-release-years")
+    }
+  }
+}
+
 struct ReleaseYearControl: View {
   let years: CatalogYearFacet
   let selection: CatalogYearRange
@@ -7,13 +45,8 @@ struct ReleaseYearControl: View {
   let isCurrent: () -> Bool
   let commit: (CatalogYearRange) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @ScaledMetric(relativeTo: .subheadline) private var column = 76.0
   @State private var feedback = 0
   @State private var gate = CatalogSelectionFeedback()
-
-  private var columns: [GridItem] {
-    [GridItem(.adaptive(minimum: min(145, column)), spacing: AppSpacing.compact)]
-  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.group) {
@@ -33,7 +66,7 @@ struct ReleaseYearControl: View {
           }.accessibilityIdentifier("browse-years-from")
         }
       }
-      LazyVGrid(columns: columns, spacing: AppSpacing.compact) {
+      YearGrid {
         option("All", selected: selection.isAll, id: "all") { accept(.all) }
         ForEach(years.decades.reversed(), id: \.self) { decade in
           let start = decade.lowerBound / 10 * 10
@@ -46,7 +79,7 @@ struct ReleaseYearControl: View {
       }
       if let start = selectedDecade {
         Text("Year").font(AppType.control).foregroundStyle(AppColor.supporting).padding(.top, AppSpacing.compact)
-        LazyVGrid(columns: columns, spacing: AppSpacing.compact) {
+        YearGrid {
           ForEach(years.values.filter { $0 / 10 * 10 == start }, id: \.self) { year in
             option(
               String(year), selected: selection.lower == year && selection.upper == year,

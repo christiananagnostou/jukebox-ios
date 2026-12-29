@@ -174,17 +174,30 @@ struct PlayerLift {
     collapse = min(1, max(0, position / Self.travel))
   }
 
+  var translation: CGFloat { min(Self.travel, max(0, position)) }
+
+  static func limit(compact: Bool) -> CGFloat {
+    compact ? AppBar.bottomInset + AppBar.inset : AppBar.height * 0.4
+  }
+
   var resistance: CGFloat {
-    let excess = position - min(Self.travel, max(0, position))
+    let excess = position - translation
     guard excess != 0 else { return 0 }
-    let limit = excess < 0 ? AppBar.spacing : AppBar.bottomInset
-    let pull = excess * 0.55
-    return limit * pull / (limit + abs(pull))
+    let limit = Self.limit(compact: excess > 0)
+    return excess / (1 + abs(excess) / limit)
   }
 
   var span: CGFloat { 1 - collapse }
   var bottom: CGFloat { Self.travel * span }
   var detailOpacity: CGFloat { min(1, max(0, (span - 0.5) * 4)) }
+}
+
+private struct PlayerEdgeOffset: ViewModifier {
+  @Binding var offset: CGFloat
+
+  func body(content: Content) -> some View {
+    content.offset(y: offset)
+  }
 }
 
 struct PlayerLiftReader<Content: View>: View {
@@ -271,6 +284,7 @@ struct SplitBar: View {
   @Namespace private var coverSpace
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var drag: CGFloat = 0
+  @State private var edgeOffset: CGFloat = 0
   @ScaledMetric(relativeTo: .body) private var textHeight = AppBar.textHeight
 
   var body: some View {
@@ -280,7 +294,7 @@ struct SplitBar: View {
     let cell = min(AppBar.dockWidth, max(2 * AppSize.target, available - corner - gap - AppBar.minTabs))
     let docked = !playerHidden && player?.compact == true
     let following = playerHidden ? nil : player?.following(
-      $drag, width: available, cell: cell, coverSpace: reduced ? nil : coverSpace)
+      $drag, edgeOffset: $edgeOffset, width: available, cell: cell, coverSpace: reduced ? nil : coverSpace)
     let tabs = BrowseTabs(selection: tab, select: selectTab)
     PlayerLiftReader(compact: docked, drag: $drag) { lift in
       let playerWidth = cell + (available - cell) * lift.span
@@ -292,7 +306,8 @@ struct SplitBar: View {
             .frame(width: playerWidth)
             .frame(height: docked ? AppBar.height : 2 * AppBar.inset + max(AppSize.target, textHeight), alignment: .bottom)
             .padding(.bottom, docked ? 0 : PlayerLift.travel)
-            .offset(y: (docked ? 0 : PlayerLift.travel) - lift.bottom + lift.resistance)
+            .offset(y: (docked ? 0 : PlayerLift.travel) - lift.bottom)
+            .modifier(PlayerEdgeOffset(offset: $edgeOffset))
             .transition(.opacity)
         } else if let player, !reduced {
           MiniCover(store: player.store).equatable().clipShape(.circle)
@@ -319,7 +334,9 @@ struct SplitBar: View {
     init(preview store: PlayerStore, layout: SplitBarLayout, collapse: CGFloat) {
       self.init(layout: layout, tab: .home,
         player: MiniPlayer(store: store, compact: .constant(false), hide: {}), selectTab: { _ in })
-      _drag = State(initialValue: PlayerLift.travel * collapse)
+      let lift = PlayerLift(compact: false, drag: PlayerLift.travel * collapse)
+      _drag = State(initialValue: lift.translation)
+      _edgeOffset = State(initialValue: lift.resistance)
     }
   }
 #endif

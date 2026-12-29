@@ -1,6 +1,13 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Loading — rows reserve their space with one announcement") {
+    VStack {
+      Skeleton.rows("Loading filters", count: 4)
+      LoadingText(label: "Loading description")
+    }.pagePadding()
+  }
+
   #Preview("Loading status — one accessible row") {
     VStack {
       Skeleton.status("Searching subfolders")
@@ -17,7 +24,21 @@ struct Skeleton: View {
   }
 
   static func status(_ label: LocalizedStringKey) -> some View {
-    VStack { Skeleton().frame(height: AppSize.target) }
+    rows(label, count: 1)
+  }
+
+  static func rows(_ label: LocalizedStringKey, count: Int, height: CGFloat = AppSize.target,
+    spacing: CGFloat = AppSpacing.block
+  ) -> some View {
+    VStack(spacing: spacing) {
+      ForEach(0..<count, id: \.self) { _ in Skeleton().frame(height: height) }
+    }.loadingPlaceholder(label)
+  }
+}
+
+extension View {
+  func loadingPlaceholder(_ label: LocalizedStringKey) -> some View {
+    allowsHitTesting(false)
       .accessibilityElement(children: .ignore).accessibilityLabel(label)
   }
 }
@@ -33,8 +54,6 @@ struct LoadingText: View {
           .padding(.trailing, index == lines - 1 ? 82 : AppSpacing.block)
       }
     }.padding(.vertical, AppSpacing.compact)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Text(label))
-      .allowsHitTesting(false)
+      .loadingPlaceholder(label)
   }
 }

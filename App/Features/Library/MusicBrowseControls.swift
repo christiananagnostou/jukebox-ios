@@ -182,7 +182,7 @@ struct MusicBrowseSheetView: View {
 
   private var yearStatus: some View {
     VStack(spacing: AppSpacing.group) {
-      if !browser.options.years.isAll {
+      if !browser.options.years.isAll && (browser.yearsError || browser.releaseYears != nil) {
         Button("Show all years") {
           if current { browser.setReleaseYears(.all) }
         }.frame(minHeight: AppSize.sheetTarget)
@@ -192,11 +192,7 @@ struct MusicBrowseSheetView: View {
           if current { browser.loadYears(scope: input.owner) }
         }.frame(minHeight: AppSize.sheetTarget).accessibilityIdentifier("browse-years-retry")
       } else if browser.releaseYears == nil {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76))]) {
-          ForEach(0..<8) { _ in
-            RoundedRectangle(cornerRadius: AppRadius.panel).fill(AppColor.placeholder).frame(height: AppSize.sheetTarget)
-          }
-        }.accessibilityHidden(true)
+        ReleaseYearLoading(selection: browser.options.years)
       } else {
         Text("No dated releases").foregroundStyle(AppColor.supporting)
       }

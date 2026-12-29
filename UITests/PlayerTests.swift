@@ -267,6 +267,8 @@ extension JukeboxUITests {
     let output = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
     XCTAssertTrue(output.isHittable)
     XCTAssertLessThanOrEqual(retry.frame.maxX, output.frame.minX)
+    let deviceFrame = output.frame
+    XCTAssertGreaterThanOrEqual(deviceFrame.height, 44)
     capture("recovery-full", app: app)
     retry.tap()
     XCTAssertTrue(retry.waitForNonExistence(timeout: 4))
@@ -276,6 +278,7 @@ extension JukeboxUITests {
     XCTAssertEqual(currentPlayerTitle(app), "First light")
     XCTAssertEqual(jacket.frame, artwork)
     XCTAssertEqual(main.frame, transport)
+    XCTAssertEqual(output.frame, deviceFrame)
     capture("retry-full", app: app)
   }
 
@@ -367,6 +370,8 @@ extension JukeboxUITests {
     XCTAssertTrue(window.contains(undoFrame))
     XCTAssertEqual(undoFrame.midY, backFrame.midY, accuracy: 2)
     XCTAssertLessThanOrEqual(backFrame.maxX, undoFrame.minX)
+    let confirmation = try visibleFrame(app.staticTexts["Queued next"].firstMatch, timeout: 2)
+    XCTAssertLessThanOrEqual(confirmation.maxX, undoFrame.minX)
     capture("toast-queue-undo", app: app, screen: true)
     corner.withOffset(CGVector(dx: undoFrame.midX - window.minX, dy: undoFrame.midY - window.minY)).tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))

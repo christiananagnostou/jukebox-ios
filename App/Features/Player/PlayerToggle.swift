@@ -44,45 +44,47 @@ struct PlayerToggleIcon: View {
   }
 }
 
-private struct PlaybackOrbit: Shape {
+private struct PlaybackRibbon: Shape {
   func path(in rect: CGRect) -> Path {
+    var fold = Path()
+    fold.move(to: CGPoint(x: -0.84, y: -0.54))
+    fold.addCurve(to: CGPoint(x: 0.86, y: -0.51),
+      control1: CGPoint(x: -0.46, y: -1.17), control2: CGPoint(x: 0.49, y: -1.15))
+    fold.addCurve(to: CGPoint(x: 0.38, y: 0.38),
+      control1: CGPoint(x: 0.89, y: -0.13), control2: CGPoint(x: 0.67, y: 0.21))
+    fold.addCurve(to: CGPoint(x: 0.18, y: -0.43),
+      control1: CGPoint(x: 0.52, y: 0.01), control2: CGPoint(x: 0.43, y: -0.24))
+    fold.addCurve(to: CGPoint(x: -0.84, y: -0.54),
+      control1: CGPoint(x: -0.1, y: -0.66), control2: CGPoint(x: -0.52, y: -0.68))
+    fold.closeSubpath()
     let radius = min(rect.width, rect.height) / 2
-    let ring = CGRect(x: -radius, y: -radius * 0.38, width: radius * 2, height: radius * 0.76)
-    let center = CGAffineTransform(translationX: rect.midX, y: rect.midY)
-    var path = Path()
+    let base = CGAffineTransform(translationX: rect.midX, y: rect.midY).scaledBy(x: radius, y: radius)
+    var ribbon = Path()
     for index in 0..<3 {
-      path.addEllipse(in: ring, transform: center.rotated(by: CGFloat(index) * .pi / 3))
+      ribbon.addPath(fold, transform: base.rotated(by: CGFloat(index) * 2 * .pi / 3))
     }
-    return path
+    return ribbon
   }
 }
 
 private struct PlaybackWait: View {
   let size: CGFloat
   let animated: Bool
-  @Environment(\.colorSchemeContrast) private var contrast
   @State private var turning = false
 
   var body: some View {
-    let diameter = min(AppSymbol.skipSize, size * 0.75)
-    if animated {
-      let stroke = diameter * (contrast == .increased ? 0.095 : 0.075)
-      PlaybackOrbit()
-        .stroke(lineWidth: stroke)
-        .padding(stroke / 2)
-        .frame(width: diameter, height: diameter)
-        .rotationEffect(.degrees(turning ? 360 : 0))
-        .animation(turning ? .linear(duration: 9).repeatForever(autoreverses: false) : nil, value: turning)
-        .onAppear { turning = true }
-        .onDisappear { turning = false }
-    } else {
-      MusicTransportSymbol(name: "hourglass", size: diameter)
-    }
+    PlaybackRibbon()
+      .fill()
+      .frame(width: size, height: size)
+      .rotationEffect(.degrees(turning ? 360 : 0))
+      .animation(turning ? .linear(duration: 3.6).repeatForever(autoreverses: false) : nil, value: turning)
+      .onChange(of: animated, initial: true) { turning = animated }
+      .onDisappear { turning = false }
   }
 }
 
 #if DEBUG
-  #Preview("Playback wait — orbit, Next track and Reduce Motion") {
+  #Preview("Playback wait — folded ribbon, Next track and Reduce Motion") {
     VStack(spacing: 0) {
       ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
         VStack(spacing: AppSpacing.section) {

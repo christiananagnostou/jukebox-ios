@@ -911,6 +911,13 @@ extension JukeboxUITests {
     let later = app.buttons["Open The quiet hours · Volume 6"]
     XCTAssertTrue(later.appears(within: 5))
     XCTAssertFalse(album.exists)
+    let retained = try visibleFrame(later, timeout: 5)
+    later.tap()
+    let title = app.staticTexts["album-heading"]
+    XCTAssertTrue(title.appears(within: 5))
+    edgeBack(app, leaving: title, returningTo: later)
+    XCTAssertEqual(try visibleFrame(later, timeout: 5).midY, retained.midY, accuracy: 2)
+    XCTAssertFalse(album.exists)
     page("Previous albums")
     XCTAssertTrue(later.waitForNonExistence(timeout: 5))
     _ = try visibleFrame(album, timeout: 5)

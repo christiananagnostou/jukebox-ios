@@ -131,9 +131,7 @@ struct MusicLoadingRows: View {
     VStack(spacing: 0) {
       ForEach(0..<count, id: \.self) { _ in PlaylistSongSkeleton() }
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(label))
-    .allowsHitTesting(false)
+    .loadingPlaceholder(label)
   }
 }
 

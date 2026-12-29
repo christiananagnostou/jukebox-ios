@@ -32,9 +32,22 @@ final class PlayerLiftTests: XCTestCase {
     }
   }
 
+  @MainActor func testOverpullStartsAtFingerSpeedAndLeavesLayoutAtRest() {
+    for compact in [false, true] {
+      let direction: CGFloat = compact ? 1 : -1
+      let endpoint = compact ? PlayerLift.travel : 0
+      for distance in [CGFloat(0.001), 1, 12, 120, 1024, 4096] {
+        let lift = PlayerLift(compact: compact, drag: distance * direction)
+        XCTAssertEqual(lift.translation, endpoint)
+        XCTAssertLessThan(abs(lift.resistance), PlayerLift.limit(compact: compact))
+        if distance < 1 { XCTAssertEqual(lift.resistance / distance, direction, accuracy: 0.001) }
+      }
+    }
+  }
+
   @MainActor func testResistanceSlowsAtBothLimitsAndReversesWithoutHysteresis() {
     for compact in [false, true] {
-      let limit = compact ? AppBar.bottomInset : AppBar.spacing
+      let limit = PlayerLift.limit(compact: compact)
       let direction: CGFloat = compact ? 1 : -1
       var last: CGFloat = 0
       var step: CGFloat = 1

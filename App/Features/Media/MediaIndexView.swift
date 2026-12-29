@@ -140,7 +140,7 @@ struct MediaIndexView: View {
         } else if space.index == nil {
           LibraryGenreGrid {
             ForEach(0..<6) { _ in Skeleton().frame(height: AppSize.sheetTarget) }
-          }.accessibilityHidden(true)
+          }.loadingPlaceholder("Loading filters")
         }
       }
     }

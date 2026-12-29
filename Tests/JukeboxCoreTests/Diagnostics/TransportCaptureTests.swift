@@ -301,6 +301,7 @@ final class TransportControlEntryTests: XCTestCase {
       ["--hold-library"], ["--hold-library", "--large-text", "--appearance-dark"], ["--hold-song"],
       ["--hold-home"], ["--hold-home", "--large-text", "--appearance-dark"], ["--hold-home", "--single-library"],
       ["--desktop-fixture"], ["--transfer-fixture"],
+      ["--single-library", "--hold-years"], ["--desktop-fixture", "--desktop-offline-once"],
       ["--desktop-fixture", "--desktop-revoked", "--large-text", "--appearance-dark"],
       ["--read-only-mix"], ["--quick-connect-fixture", "--codes-disabled"],
       ["--quick-connect-fixture", "--example-saved-connections"],
@@ -322,6 +323,7 @@ final class TransportControlEntryTests: XCTestCase {
     for options in [
       ["--desktop-fixture", "--transfer-fixture"], ["--transfer-fixture", "--saved-account-fixture"],
       ["--hold-transport", "--desktop-fixture"], ["--hold-transport", "--hold-album"],
+      ["--desktop-offline-once"], ["--hold-years", "--saved-account-fixture"],
       ["--desktop-revoked"], ["--desktop-fixture", "--desktop-revoked", "--saved-account-fixture"],
       ["--example-saved-connections"], ["--offline-first-reconnect"],
       ["--example-saved-connections", "--offline-first-reconnect"],

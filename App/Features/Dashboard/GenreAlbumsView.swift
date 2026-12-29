@@ -13,6 +13,13 @@ struct GenreAlbumsView: View {
   private enum Albums {
     case loading, ready(CatalogPage, refreshFailed: Bool = false), failed
   }
+  private struct Page: Equatable {
+    let owner: UUID
+    let genre: String
+    let offset: Int
+  }
+  private var page: Page { Page(owner: scope, genre: genre.id, offset: offset) }
+  @State private var resolved: Page?
   @State private var albums = Albums.loading
   @State private var retry = 0
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -28,14 +35,15 @@ struct GenreAlbumsView: View {
   }
 
   var body: some View {
+    let content = resolved == page && browser.scope == scope && browser.metadataIsCurrent ? albums : .loading
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         VStack(alignment: .leading, spacing: AppSpacing.group) {
-          switch albums {
+          switch content {
           case .loading:
             LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.block) {
               ForEach(0..<6) { _ in AlbumCardSkeleton() }
-            }.accessibilityElement(children: .ignore).accessibilityLabel("Loading albums")
+            }.loadingPlaceholder("Loading albums")
           case .failed:
             RetryNotice(message: "Albums couldn’t load.") { retry += 1 }
           case .ready(let page, let refreshFailed):
@@ -58,7 +66,7 @@ struct GenreAlbumsView: View {
             let step = CatalogQuery.batchSize
             if offset > 0 { pageButton("Previous albums", move: -step) }
             Spacer()
-            if case .ready(let page, _) = albums, page.rawCount == step { pageButton("More albums", move: step) }
+            if case .ready(let page, _) = content, page.rawCount == step { pageButton("More albums", move: step) }
           }
         }.pagePadding().padding(.vertical)
       }
@@ -67,19 +75,20 @@ struct GenreAlbumsView: View {
     }
     .themeCanvas()
     .navigationTitle(genre.name.genreTitle).pageHeader()
-    .task(id: [offset, retry]) {
-      let cached = browser.cachedGenreAlbums(genre, offset: offset, scope: scope)
+    .task(id: [offset, retry]) { [page] in
+      guard browser.scope == scope, browser.metadataIsCurrent else { return }
+      var cached = browser.cachedGenreAlbums(genre, offset: page.offset, scope: scope)
+      if cached == nil, resolved == page, case .ready(let previous, _) = albums {
+        cached = previous
+      }
+      resolved = page
       albums = cached.map { .ready($0) } ?? .loading
       do {
-        let value = try await browser.genreAlbums(genre, offset: offset, scope: scope)
-        if !Task.isCancelled, value != cached { albums = .ready(value) }
+        let value = try await browser.genreAlbums(genre, offset: page.offset, scope: scope)
+        if !Task.isCancelled, resolved == page, value != cached { albums = .ready(value) }
       } catch {
-        guard !Task.isCancelled, browser.scope == scope else { return }
-        if let page = browser.cachedGenreAlbums(genre, offset: offset, scope: scope) {
-          albums = .ready(page, refreshFailed: true)
-        } else {
-          albums = .failed
-        }
+        guard !Task.isCancelled, browser.scope == scope, browser.metadataIsCurrent, resolved == page else { return }
+        albums = cached.map { .ready($0, refreshFailed: true) } ?? .failed
       }
     }
   }

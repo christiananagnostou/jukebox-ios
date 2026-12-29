@@ -140,6 +140,23 @@ extension JukeboxUITests {
     connect.tap()
   }
 
+  @MainActor func testOfflineMacReconnectsWithoutPrompting() {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--desktop-fixture", "--desktop-offline-once")
+    pairDesktop(in: app)
+    let mac = app.buttons["output-desktop"]
+    XCTAssertTrue(hasValue("Offline", in: mac))
+    XCTAssertFalse(mac.isEnabled)
+    XCTAssertFalse(app.buttons["Try again"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["desktop-notice"].exists)
+    let frame = mac.frame
+    capture("devices-automatic-retry", app: app)
+    XCTAssertTrue(mac.wait(for: \.isSelected, toEqual: true, timeout: 20))
+    XCTAssertTrue(mac.isEnabled)
+    XCTAssertEqual(mac.frame, frame)
+    capture("devices-automatic-return", app: app)
+  }
+
   @MainActor func testPairMacRecoversFromRevocationAtLargeType() throws {
     continueAfterFailure = false
     let app = launchFixture(

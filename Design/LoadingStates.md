@@ -17,6 +17,22 @@ For a loading change, record cold open, warm return and fresh-process relaunch s
 
 Music downloads can run in the background. For book downloads, keep Jukebox open until the transfer finishes. Use the status and recovery options for the actual transfer owner. Removing a download, editing a queue and deleting a server item have different consequences.
 
+## Choose a loading layout
+
+Find the closest populated screen first. The [query owner](../docs/data-loading.md) supplies the state. A view draws the same layout on either side of the request. A placeholder must never start its own request or hide a valid value during refresh.
+
+| Surface | Reuse | What stays in place |
+| --- | --- | --- |
+| One status, a short list, settings or a filter | `Skeleton.status` or `Skeleton.rows` in [Loading.swift](../App/DesignSystem/Loading.swift) | Row height, spacing and one accessibility label |
+| Variable text such as lyrics or detail notes | `LoadingText` | Scaled line height and the final text column |
+| Release years, genres and other grids | Real grid with `Skeleton` cells and one `.loadingPlaceholder` on the grid | Selected value, column width, radius and control height |
+| Music Home, For You and Listening | `OpeningLibrary`, `HomeShelfSkeleton` and `DiscoveryLoading` | Shelf heading, cover slots and the active tab |
+| Album, song, playlist, artist and search | `AlbumTrackSkeleton`, `MusicLoadingRows`, `MusicBrowseSkeleton` or `CatalogLoadingRows` | Identity column, artwork, trailing duration and scroll anchor |
+| Books, Movies and Photos | `MediaPlaceholders`, `MediaGridPlaceholder` or `MediaCardPlaceholder` | Actual aspect ratio and caption height |
+| Player and background operations | `PlayerToggle` for a delayed playback wait, native progress for a transfer | The available action and its hit area, with counts when known |
+
+Use the smallest matching part. For a new composition put `.loadingPlaceholder("Loading …")` on its outer group. It makes the entire region passive and replaces decorative children with one status. Keep available actions outside the group. Use the existing SwiftUI Preview **Release year — cold open, active selection** with the fitted filter preview. The recorded test `testReleaseYearsKeepSelectionAboveLoadingGrid` holds only the years response and releases it explicitly. A quick response should never incur a display delay.
+
 ## Cover reveal · 26 December 2026
 
 In [CollectionDetailPreviews](../App/Acceptance/CollectionDetailPreviews.swift), use **Movies — waiting for artwork, double-tap to reveal**. Double-tap empty space to release the held request. Compare **Movies — long title and resume** and **Movies — return with cached artwork** on the same device. A memory hit displays immediately. A missing thumbnail can fade into its reserved space. Reduce Motion skips the fade. [MediaArtwork](../App/Features/Media/MediaArtwork.swift) still owns loading and reuse.

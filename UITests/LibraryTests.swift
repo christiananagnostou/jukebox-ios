@@ -341,6 +341,32 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(row.frame.height, 44)
   }
 
+  @MainActor func testReleaseYearsKeepSelectionAboveLoadingGrid() throws {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--single-library", "--hold-years")
+    app.browseTabButtons["Library"].tap()
+    tapControl(app.buttons["music-sort-filter"])
+    tapControl(app.buttons["browse-release-years"])
+    let status = app.descendants(matching: .any).matching(identifier: "loading-release-years").firstMatch
+    let grid = try visibleFrame(status, timeout: 5)
+    let caption = app.staticTexts["browse-years-caption"]
+    let reserved = try visibleFrame(caption, timeout: 4)
+    XCTAssertFalse(app.buttons["browse-years-all"].exists)
+    capture("release-year-loading", app: app, screen: true)
+    releaseListing(in: app)
+    let first = app.buttons["browse-years-all"]
+    XCTAssertTrue(waitForButton(first, in: app, timeout: 5))
+    XCTAssertEqual(caption.frame, reserved)
+    XCTAssertEqual(first.frame.minY, grid.minY, accuracy: 1)
+    XCTAssertFalse(status.exists)
+    capture("release-year-ready", app: app, screen: true)
+    backToDrawerRow("browse-release-years", in: app)
+    tapControl(app.buttons["browse-release-years"])
+    XCTAssertTrue(waitForButton(first, in: app, timeout: 5))
+    XCTAssertFalse(status.exists)
+    XCTAssertEqual(caption.frame, reserved)
+  }
+
   @MainActor func testFilterDrawerFitsExpandsAndReturns() throws {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Requires an edge-attached sheet")
     continueAfterFailure = false

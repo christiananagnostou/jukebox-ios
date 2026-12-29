@@ -138,14 +138,12 @@ struct PlayerScreen: View {
           MusicSheetClose(
             title: "Close now playing", symbol: "chevron.down", identifier: "close-player")
         }
-        ToolbarItem(placement: .principal) {
-          HStack(spacing: AppSpacing.compact) {
-            if inHeader {
-              ToastOverlay(store: store, pending: confirmation, inHeader: true)
-            }
-            outputDestination(compact: inHeader)
-          }
-        }.sharedBackgroundVisibility(.hidden)
+        if inHeader {
+          ToolbarItem(placement: .principal) {
+            ToastOverlay(store: store, pending: confirmation, inHeader: true)
+          }.sharedBackgroundVisibility(.hidden)
+        }
+        PageIconItem(placement: .topBarTrailing) { outputDestination }
         PageIconItem(placement: .topBarTrailing) {
           if let entry = store.outputEntry {
             PlayerMore(store: store, entry: entry, presentation: details, recommendations: recommendations, related: related,
@@ -189,33 +187,27 @@ struct PlayerScreen: View {
     }
   }
 
-  @ViewBuilder private func outputDestination(compact: Bool) -> some View {
+  @ViewBuilder private var outputDestination: some View {
     if store.desktop != nil {
       Button {
         devices = true
       } label: {
-        HStack(spacing: AppSpacing.compact) {
-          Image(systemName: store.macSelected ? "laptopcomputer" : LocalPlaybackDevice.symbol)
-          if !compact {
-            Text(store.macSelected ? store.outputName : LocalPlaybackDevice.name).lineLimit(1)
-            Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(AppColor.supporting)
-          }
-        }
-        .font(AppType.control)
-        .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
+        Image(systemName: store.macSelected ? "laptopcomputer" : LocalPlaybackDevice.symbol)
+          .font(AppSymbol.toolbar).foregroundStyle(AppColor.foreground)
+          .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
       }
       .buttonStyle(.plain).accessibilityLabel("Playback devices")
       .accessibilityValue(store.macSelected ? store.outputName : LocalPlaybackDevice.name)
       .accessibilityIdentifier("player-devices")
     } else {
-      PlayerRoute(style: compact ? .icon : .header)
+      PlayerRoute(style: .icon)
     }
   }
 }
 
 struct PlayerRoute: View {
-  enum Style { case header, icon, row }
-  var style = Style.header
+  enum Style { case icon, row }
+  let style: Style
   private var fullWidth: Bool { style == .row }
   @State private var destination = airPlayName()
 
@@ -230,13 +222,11 @@ struct PlayerRoute: View {
         Spacer()
         Image(systemName: "airplayaudio")
       } else {
-        Image(systemName: "airplayaudio")
-        if style != .icon {
-          Text(destination ?? LocalPlaybackDevice.name).font(AppType.control).lineLimit(1)
-        }
+        Image(systemName: "airplayaudio").font(AppSymbol.toolbar)
+          .foregroundStyle(destination == nil ? AppColor.foreground : AppColor.tint)
       }
     }
-    .padding(.horizontal, fullWidth ? AppSpacing.block : AppSpacing.compact)
+    .padding(.horizontal, fullWidth ? AppSpacing.block : 0)
     .frame(minWidth: AppSize.target, minHeight: fullWidth ? AppSize.sheetTarget : AppSize.target)
     .background(fullWidth ? AppColor.panel : .clear, in: .rect(cornerRadius: AppRadius.panel))
     .accessibilityHidden(true)

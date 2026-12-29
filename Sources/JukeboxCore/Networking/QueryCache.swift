@@ -160,13 +160,6 @@ enum QueryLifetime {
     return flight
   }
 
-  func join(_ key: Key) async -> Bool {
-    let request = Request(key: key, version: version)
-    guard !Task.isCancelled, let flight = pending[request], flight.join() else { return false }
-    _ = try? await observe(flight, request: request)
-    return true
-  }
-
   private func observe(_ flight: Flight, request: Request) async throws -> Value {
     let id = UUID()
     let task = flight.work

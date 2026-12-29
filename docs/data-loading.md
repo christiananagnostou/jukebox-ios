@@ -45,6 +45,8 @@ For Music, reuse `MusicBrowser` or its scoped children. A genre page can take `c
 
 `invalidate()` separates the next generation of reads and prevents old work from seeding it. `clear()` also cancels shared work. Keep owner checks around independent operations. Errors are never cached as successes. The cache uses a bounded LRU. Expired values become unavailable on lookup. A network failure may leave previously displayed content available, while loss of access must remove it.
 
+A cancelled query observer can leave immediately. Use [MediaRead](../Sources/JukeboxCore/Media/MediaRead.swift) for a media operation that must finish cleanup before it returns. Reads inside it still use the scoped reader. For example, Books hides a revoked library immediately and waits for its offline files to be removed even if the user leaves the screen.
+
 Ordinary requests use [LiveHTTP](../Sources/JukeboxCore/Networking/HTTPTransport.swift) with bounded bodies and an ephemeral session. The six reviewed session construction sites cover ordinary HTTP, pairing, media bridge, queued transcoding, file downloads and background music transfers. Protocol-specific owners handle streaming, authentication and writes. There is no blanket GET replay, credential cache or automatic retry of writes.
 
 ## Prove the behavior

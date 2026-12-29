@@ -142,15 +142,19 @@ import XCTest
   }
 
   func testCancelledCleanupCannotRestoreRemovedBookLibrary() async throws {
-    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    let (storage, _, _) = try diskStoreContext()
     let owner = await access(storage)
     let book = LibraryMedia(id: "page", title: "Book", kind: .book, libraryID: "shelf")
+    let staged = await storage.directory.appendingPathComponent("page.pdf")
+    try Data([1]).write(to: staged)
+    let saved = try await storage.installBook(book, staged: staged, cover: nil, access: owner)
+    let installed = try await storage.downloadedBookFile(book, access: owner)
+    let file = try XCTUnwrap(installed)
     let page: [String: Any] = [
       "Items": [["Id": book.id, "Name": book.title, "Type": "Book"]], "TotalRecordCount": 1,
     ]
     let catalog = try client(ScriptedHTTP([(200, views), (200, page), (200, ["Items": []])]))
-    let downloads = BookDownloads(
-      saved: [.init(item: book, bytes: 1, saved: .distantPast)], access: owner, service: catalog)
+    let downloads = BookDownloads(saved: [saved], access: owner, service: catalog)
     let space = MediaSpace(section: .books, service: catalog, access: owner, bookDownloads: downloads)
     await space.open()
     await space.library.prepare(try XCTUnwrap(space.libraryOptions))
@@ -167,9 +171,11 @@ import XCTest
     XCTAssertNil(space.selected)
     XCTAssertTrue(space.library.items.isEmpty)
     XCTAssertEqual(revoked, ["shelf"])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     gate.release()
     await refresh.value
     XCTAssertEqual(space.phase, .empty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
   }
 
   func testFilmstripFollowsMixedPagesInOrderWithoutDuplicates() {

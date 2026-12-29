@@ -1840,7 +1840,7 @@ struct PlaybackClock: Sendable {
     }
     var pending = Dictionary(grouping: keys, by: \.image)
     var result = CoverRefresh()
-    var previous = Set<String>()
+    var seen = Set<String>()
     let limit = CatalogQuery(library: library, albumCoverTagsOnly: true).pageLimit
     while true {
       try checkScope()
@@ -1849,12 +1849,11 @@ struct PlaybackClock: Sendable {
         page = try await browser.albumCoverPage(offset: result.checked, scope: scope)
         try checkScope()
         if result.checked == 0 { result.total = page.totalAlbums }
-        let ids = Set(page.items.map(\.id))
         let end = result.checked + page.rawCount
-        guard end <= Int(Int32.max), ids.count == page.rawCount, previous.isDisjoint(with: ids),
+        guard end <= Int(Int32.max), page.items.count == page.rawCount,
+          page.items.allSatisfy({ seen.insert($0.id).inserted }),
           result.total.map({ end <= $0 && $0 <= Int(Int32.max) && (end == $0 || page.rawCount > 0) }) ?? true
         else { throw ClientError.invalidResponse }
-        previous = ids
       } catch {
         if let reason = error as? ClientError, reason == .unauthorized || reason == .forbidden {
           throw reason
@@ -1937,7 +1936,7 @@ struct PlaybackClock: Sendable {
     }
     let display = covers.display(coverKey(item, library: origin.library))
     if display.data == nil { await loadCover(item, origin: origin) }
-    guard !Task.isCancelled, accepts(origin), display.data != nil else { return nil }
+    guard !Task.isCancelled, accepts(origin) else { return nil }
     return display
   }
   func loadCover(_ item: MusicItem, origin: PlaybackOrigin? = nil) async {

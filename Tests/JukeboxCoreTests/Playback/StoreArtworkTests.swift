@@ -810,23 +810,38 @@ extension StoreTests {
       let scope = try XCTUnwrap(store.browser?.scope)
       let album = CatalogFixtures.album(72)
       await api.respondWithArtwork(nil)
-      _ = await store.displayCover(album, origin: origin)
+      var display = await store.displayCover(album, origin: origin)
+      XCTAssertNotNil(display)
+      XCTAssertNil(display?.data)
       XCTAssertNil(store.cover(album))
       await api.respondWithArtwork(Data([8]))
       let repaired = try await store.refreshAlbumCovers(scope: scope)
       XCTAssertEqual(repaired.checked, CatalogFixtures.albumCount)
       XCTAssertEqual(repaired.updated, 1)
+      XCTAssertEqual(display?.data, Data([8]))
       XCTAssertEqual(store.cover(album), Data([8]))
       let repeated = try await store.refreshAlbumCovers(scope: scope)
       XCTAssertEqual(repeated.updated, 0)
       let calls = await api.coverCalls
       XCTAssertEqual(calls, 2)
+
+      await api.respondWithArtwork(Data([9]))
+      let others = (0..<CatalogFixtures.albumCount).map(CatalogFixtures.album)
+        .filter { $0.id != album.id && $0.imageID != nil }.prefix(65)
+      for item in others { await store.loadCover(item, origin: origin) }
+      await store.loadCover(album, origin: origin)
+      let totalCalls = await api.coverCalls
+      XCTAssertEqual(totalCalls, calls + others.count)
+      XCTAssertEqual(store.cover(album), Data([8]))
+      XCTAssertEqual(display?.data, Data([8]))
+      display = nil
+      XCTAssertNil(store.cover(album))
     }
   }
 
   func testRefreshAlbumCoversReportsOutageAndPartialScanWithoutDiscardingRepairs() async throws {
     let roots = try JSONSerialization.data(withJSONObject: musicViews("Music"))
-    for failure in ["outage", "interrupted", "repeated", "truncated"] {
+    for failure in ["outage", "interrupted", "repeated", "nonadjacent", "truncated"] {
       let http = ScriptedHTTP { request in
         if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: roots, status: 200) }
         if request.url?.lastPathComponent == "Primary" { return HTTPReply(data: Data([7]), status: 200) }
@@ -837,7 +852,9 @@ extension StoreTests {
           return HTTPReply(data: Data(), status: 503)
         }
         if params["StartIndex"] == "1", failure == "truncated" { return empty }
-        let payload = #"{"TotalRecordCount":2,"Items":[{"Id":"fixture-album","Type":"MusicAlbum","ImageTags":{"Primary":"new"}}]}"#
+        let total = failure == "nonadjacent" ? 3 : 2
+        let id = failure == "nonadjacent" && params["StartIndex"] == "1" ? "other" : "fixture-album"
+        let payload = #"{"TotalRecordCount":\#(total),"Items":[{"Id":"\#(id)","Type":"MusicAlbum","ImageTags":{"Primary":"new"}}]}"#
         return HTTPReply(data: Data(payload.utf8), status: 200)
       }
       let store = try await albumCoverPlayer(http)
@@ -848,7 +865,7 @@ extension StoreTests {
         let result = try await store.refreshAlbumCovers(scope: browser.scope)
         XCTAssertNotEqual(failure, "outage")
         XCTAssertTrue(result.incomplete)
-        XCTAssertEqual(result.checked, 1)
+        XCTAssertEqual(result.checked, failure == "nonadjacent" ? 2 : 1)
         XCTAssertEqual(result.updated, 1)
         XCTAssertEqual(store.cover(.fixtureAlbum), Data([7]))
       } catch {

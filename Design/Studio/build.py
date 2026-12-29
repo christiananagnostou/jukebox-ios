@@ -63,10 +63,11 @@ def illustrated_book(book, jacket, landscape):
 
     files["nav.xhtml"] = xhtml(book["title"], f'<nav epub:type="toc"><h1>{escape(book["title"])}</h1>'
                                                f'<ol>{"".join(contents)}</ol></nav>')
+    creators = "".join(f"<dc:creator>{escape(name)}</dc:creator>" for name in book["authors"])
     files["book.opf"] = f"""<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
     <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
       <dc:identifier id="id">urn:uuid:{escape(book["id"])}</dc:identifier>
-      <dc:title>{escape(book["title"])}</dc:title><dc:creator>{escape(book["author"])}</dc:creator>
+      <dc:title>{escape(book["title"])}</dc:title>{creators}
       <dc:language>en</dc:language><meta property="dcterms:modified">{escape(book["modified"])}</meta>
     </metadata>
     <manifest>

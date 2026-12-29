@@ -172,7 +172,8 @@ const recordArt = data.records.map(({ title, artist }, i) => [
   title.replaceAll('/', '-') + '.webp',
 ])
 download('epub', data.epub, data.book.title + '.epub')
-const jacket = [data.jacket, data.book.title, data.book.author, data.book.title + '.webp']
+const byline = new Intl.ListFormat('en').format(data.book.authors)
+const jacket = [data.jacket, data.book.title, byline, data.book.title + '.webp']
 const artwork = [...recordArt, jacket]
 const portraits = Object.entries(data.portraits).map(([artist, src]) => [
   src,
@@ -200,10 +201,10 @@ function artworkGrid(id, entries, slides) {
 }
 artworkGrid('sleeves', recordArt, artwork)
 artworkGrid('artists', portraits, portraits)
-$('book').alt = data.book.title + ' by ' + data.book.author
+$('book').alt = data.book.title + ' by ' + byline
 $('bookname').textContent = data.book.title
-$('byline').textContent = data.book.author
-$('excerpt').textContent = '“' + data.book.chapters[0].paragraphs[0] + '”'
+$('byline').textContent = byline
+$('excerpt').textContent = data.book.chapters[0].paragraphs[0]
 for (const chapter of data.book.chapters) {
   const heading = document.createElement('h3')
   heading.textContent = chapter.name
@@ -287,6 +288,15 @@ function phones(container, items, cap = items.length) {
       return el
     })
   )
+}
+
+$('strip').onclick = async () => {
+  const ticket = revision
+  const src = await detailStrip(t, paper)
+  if (ticket !== revision) return
+  const format = src.startsWith('data:image/webp') ? 'webp' : 'png'
+  const name = themes[t] + '-' + (paper ? 'Slate' : 'Paper')
+  lightbox([[src, 'Inside Jukebox', 'Music, Listening and Reader', 'Jukebox-' + name + '.' + format]])
 }
 
 function render() {

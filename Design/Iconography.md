@@ -55,6 +55,8 @@ Use an isolated simulator and invented data. Capture Music Home and Listening to
 
 Replace the corresponding [screens](Studio/screens) using the existing names and portrait proportions. For a new showcase theme, add its name to `themes` in the catalog, a matching [background](Studio/fields), and both `Name.webp` and `Name-Listening.webp`. Rebuild, inspect the exported JPEG and update the [README](../README.md) images separately. Changes to the catalog alone cannot change text already inside a screenshot.
 
+For the README, select Jukebox and Paper. Under **Inside Jukebox**, open **View details** and save the transparent image to [inside-jukebox.webp](../docs/inside-jukebox.webp). Check the crops on light and dark backgrounds. If a screen moves, adjust the capture coordinates in [detailStrip](Studio/banner.js). Save the matching EPUB from **Cover art** as [ten-minutes-tops.epub](../docs/ten-minutes-tops.epub).
+
 ## Controls inside the app
 
 Choose an action from [AppSymbol](../App/DesignSystem/AppTheme.swift) before introducing a new symbol. Use directional chevrons for navigation so Back and Forward follow the reading direction. A 19-point navigation glyph sits inside a touch target of at least 44 by 44 points. Give an icon-only control an accessibility label that names the action.

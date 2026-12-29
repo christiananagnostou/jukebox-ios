@@ -5,7 +5,7 @@ import unittest
 from xml.etree import ElementTree
 from zipfile import ZIP_STORED, ZipFile
 
-from Design.Studio.build import HERE, illustrated_book
+from Design.Studio.build import HERE, ROOT, illustrated_book
 
 
 class StudioBookTests(unittest.TestCase):
@@ -39,6 +39,20 @@ class StudioBookTests(unittest.TestCase):
                 document = ElementTree.fromstring(archive.read(path))
                 self.assertEqual(document.find(".//{*}h1").text, chapter["name"])
                 self.assertEqual([node.text for node in document.findall(".//{*}p")], chapter["paragraphs"])
+
+    def test_readme_sample_matches_studio_download(self):
+        with self.download() as studio, ZipFile(ROOT / "docs/ten-minutes-tops.epub") as sample:
+            self.assertEqual(sample.namelist(), studio.namelist())
+            for name in studio.namelist():
+                with self.subTest(name=name):
+                    self.assertEqual(sample.read(name), studio.read(name))
+
+    def test_each_author_has_an_ordered_credit(self):
+        self.book["authors"] = ["A & B", "Second <writer>"]
+        with self.download() as archive:
+            package = ElementTree.fromstring(archive.read("book.opf"))
+            names = [creator.text for creator in package.findall(".//{*}creator")]
+            self.assertEqual(names, self.book["authors"])
 
     def test_edited_text_round_trips_as_text(self):
         value = '“Salt & pepper” <2> "votes"'

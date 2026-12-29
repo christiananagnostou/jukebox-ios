@@ -1,10 +1,10 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Music Home — evening pair, Hidden gems and Rediscover") {
+  #Preview("Music Home — ordered albums above Hidden gems") {
     DiscoveryShelfPreview(home: true).preferredColorScheme(.dark)
   }
-  #Preview("For You — evening pair and related albums") {
+  #Preview("For You — ordered albums and recommendations") {
     DiscoveryShelfPreview(home: false).preferredColorScheme(.light)
   }
   #Preview("For You — Daily mix over a paused album") {
@@ -75,8 +75,11 @@ import SwiftUI
       .environment(\.appTheme, ThemeChoice(preset: .gruvbox))
       .preferredColorScheme(.light)
   }
-  #Preview("For You — two square covers on Music Home") {
+  #Preview("Music Home — open For You from the greeting, hold Play for both albums") {
     DiscoveryPreview(home: true).preferredColorScheme(.dark)
+  }
+  #Preview("For You — hold either album to queue both") {
+    DiscoveryPreview(paired: false).preferredColorScheme(.dark)
   }
   #Preview("For You — Focus pair on a narrow page") {
     DiscoveryPreview(initialTopic: .focus).frame(maxWidth: 320).preferredColorScheme(.light)
@@ -102,7 +105,7 @@ import SwiftUI
     }
   }
 
-  #Preview("Album discovery — loading and controls") {
+  #Preview("Music Home — loading two ordered album rows") {
     VStack(spacing: AppSpacing.section) {
       DiscoveryHeroSkeleton()
       DiscoveryShelfSkeleton(anchor: .gems)
@@ -121,11 +124,8 @@ struct DiscoveryHero: View {
     if let active = discovery.activeTopic {
       VStack(spacing: AppSpacing.compact) {
         if let feature = discovery.picks.feature(in: recommendations, for: active) {
-          VStack(spacing: AppSpacing.compact) {
-            DiscoveryFeatureHeading(discovery: discovery, topic: active, feature: feature)
-            DiscoveryFeatureArtwork(discovery: discovery, topic: active, feature: feature)
-          }
-          .id(active).transition(.opacity)
+          DiscoveryFeature(discovery: discovery, topic: active, feature: feature)
+            .id(active).transition(.opacity)
         }
         if topics.count > 1 {
           LibraryCategoryTabs(
@@ -135,9 +135,6 @@ struct DiscoveryHero: View {
             guard discovery.isCurrent() else { return }
             withAnimation(reduced ? nil : AppMotion.selection) { discovery.picks.topic = topic }
           }
-        }
-        if discovery.show != nil, discovery.linkShelf == nil {
-          DiscoveryLink(discovery: discovery)
         }
       }
     } else if let show = discovery.show {
@@ -159,87 +156,222 @@ struct DiscoveryHero: View {
 private struct FeatureHeading<Actions: View>: View {
   let feature: AlbumFeature?
   var notice: String?
+  var open: (() -> Void)?
   @ViewBuilder let actions: () -> Actions
   @Environment(\.dynamicTypeSize) private var type
+
+  private var caption: String {
+    guard let feature else { return "2 albums · 75 min" }
+    guard feature.artist != nil, feature.albums.count == 2 else { return feature.caption }
+    return AlbumFeature.pair(feature.albums[0], feature.albums[1], title: feature.title).caption
+  }
+
+  private var identity: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.hair) {
+      Text(feature?.title ?? "Good evening").font(AppType.identity)
+        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("discovery-heading")
+      Text(caption).font(AppType.notice).foregroundStyle(AppColor.supporting)
+      if let notice { Text(notice).font(AppType.notice).foregroundStyle(AppColor.supporting) }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
+    .contentShape(.rect)
+    .redacted(reason: feature == nil ? .placeholder : [])
+  }
 
   var body: some View {
     let layout = type.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
       : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
     layout {
-      VStack(alignment: .leading, spacing: AppSpacing.hair) {
-        Text(feature?.title ?? "Good evening").font(AppType.identity)
-          .accessibilityAddTraits(.isHeader).accessibilityIdentifier("discovery-heading")
-        Text(notice ?? feature?.caption ?? "2 albums").font(AppType.notice).foregroundStyle(AppColor.supporting)
+      if let open, let feature {
+        Button(action: open) { identity }
+          .buttonStyle(.plain)
+          .accessibilityLabel(feature.title)
+          .accessibilityValue(caption)
+          .accessibilityHint("Opens For You")
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("music-discovery")
+      } else {
+        identity
       }
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .redacted(reason: feature == nil ? .placeholder : [])
       HStack(spacing: 0, content: actions).fixedSize(horizontal: true, vertical: false)
     }
   }
 }
 
-struct DiscoveryLink: View {
-  let discovery: DiscoverySections
+private struct PairPanel<Content: View>: View {
+  @ViewBuilder let content: () -> Content
 
   var body: some View {
-    if let show = discovery.show, let topic = discovery.activeTopic,
-      let feature = discovery.picks.feature(in: discovery.recommendations, for: topic) {
-      Button {
-        guard discovery.isCurrent() else { return }
-        discovery.picks.topic = topic
-        show(.top)
-      } label: {
-        HStack(spacing: AppSpacing.detail) {
-          Text("For You").font(AppType.notice)
-          Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
-        }
+    VStack(spacing: AppSpacing.compact, content: content)
+      .padding(AppSpacing.compact)
+      .themePanel(radius: AppRadius.tile + AppSpacing.compact)
+  }
+}
+
+private struct PairRow<Cover: View>: View {
+  let index: Int
+  let album: MusicItem?
+  @ViewBuilder let cover: () -> Cover
+
+  var body: some View {
+    HStack(spacing: AppSpacing.group) {
+      Text((index + 1).formatted()).font(AppType.notice.monospacedDigit())
         .foregroundStyle(AppColor.supporting)
-        .frame(minWidth: AppSize.target, minHeight: AppSize.target)
-        .contentShape(.rect)
+        .frame(minWidth: AppSize.indexColumn)
+        .accessibilityHidden(true)
+      cover().frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
+      MusicIdentityLabel(
+        title: album?.title ?? "The quiet hours", subtitle: album?.artist ?? "North Window",
+        context: album.map { .album($0.id) } ?? .inactive)
+        .redacted(reason: album == nil ? .placeholder : [])
+    }
+    .padding(.trailing, AppSpacing.compact)
+    .contentShape(.rect)
+  }
+}
+
+@MainActor private struct FeaturedPair {
+  let discovery: DiscoverySections
+  let topic: DiscoveryTopic
+  let feature: AlbumFeature
+  @Binding var pending: Task<Void, Never>?
+
+  var playback: AlbumPairState {
+    discovery.store.albumPairState(feature.albums, origin: discovery.origin)
+  }
+
+  var isCurrent: Bool {
+    let picks = discovery.picks
+    guard discovery.isCurrent(), discovery.activeTopic == topic,
+      picks.feature(in: discovery.recommendations, for: topic)?.albums == feature.albums,
+      discovery.store.playbackOrigin(library: discovery.browser.authorizedLibrary) == discovery.origin
+    else { return false }
+    return !feature.albums.contains {
+      picks.failedCovers.contains($0) && discovery.store.cover($0, origin: discovery.origin) == nil
+    }
+  }
+
+  func cancel() {
+    pending?.cancel()
+    pending = nil
+  }
+
+  func toggle(_ expected: AlbumPairState) {
+    guard isCurrent, playback == expected else { return }
+    cancel()
+    discovery.store.toggleAlbumPair(feature.albums, origin: discovery.origin)
+  }
+
+  func withTracks(_ perform: @escaping (PlaybackSelection) -> Void) {
+    let store = discovery.store
+    guard isCurrent, let origin = discovery.origin, playback != .loading, !store.outputBusy else { return }
+    let command = store.playbackCommandIsCurrent()
+    let output = store.macSelected
+    let revision = store.outputRevision
+    let membership = store.queueContents.id
+    func valid() -> Bool {
+      !Task.isCancelled && isCurrent && command() && !store.outputBusy
+        && store.macSelected == output && store.outputRevision == revision && store.queueContents.id == membership
+    }
+    cancel()
+    pending = Task {
+      defer { if !Task.isCancelled { pending = nil } }
+      guard valid() else { return }
+      do {
+        let selection = try await store.albumPairSelection(feature.albums, origin: origin)
+        guard valid(), selection.origin == origin else { return }
+        perform(selection)
+      } catch is CancellationError {
+        return
+      } catch {
+        if valid() { store.showError(error.localizedDescription) }
       }
-      .buttonStyle(.plain).accessibilityLabel("For you")
-      .accessibilityValue(feature.title + ", " + feature.caption)
-      .accessibilityIdentifier("music-discovery")
     }
   }
 }
 
-private struct DiscoveryFeatureHeading: View {
+private struct DiscoveryFeature: View {
   let discovery: DiscoverySections
   let topic: DiscoveryTopic
   let feature: AlbumFeature
+  @Namespace private var artwork
+  @State private var pending: Task<Void, Never>?
 
   var body: some View {
-    let albums = feature.albums
-    let origin = discovery.origin
-    let playback = discovery.store.albumPairState(albums, origin: origin)
-    FeatureHeading(feature: feature, notice: playback.notice) {
-      if albums.count == 2 {
-        PairButton(state: playback) {
-          guard discovery.isCurrent(), discovery.store.albumPairState(albums, origin: origin) == playback else { return }
-          discovery.store.toggleAlbumPair(albums, origin: origin)
+    let pair = FeaturedPair(discovery: discovery, topic: topic, feature: feature, pending: $pending)
+    VStack(spacing: AppSpacing.compact) {
+      DiscoveryFeatureHeading(pair: pair)
+      PairPanel {
+        ForEach(feature.albums.enumerated(), id: \.element.id) { index, album in
+          Button {
+            if pair.isCurrent { discovery.open(album, artwork) }
+          } label: {
+            PairRow(index: index, album: album) {
+              CatalogCover(
+                store: discovery.store, item: album, origin: discovery.origin,
+                cornerRadius: AppRadius.tile, showsBorder: false
+              ) {
+                if discovery.isCurrent() { discovery.picks.failedCovers.insert(album) }
+              }
+              .matchedTransitionSource(id: album.id, in: artwork) {
+                $0.clipShape(.rect(cornerRadius: AppRadius.tile))
+              }
+            }
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Explore album " + album.title)
+          .accessibilityValue("\(index + 1) of \(feature.albums.count), " + discoveryCaption(album))
+          .accessibilityIdentifier("featured-album-" + album.id)
+          .modifier(PairMenu(pair: pair, index: index))
         }
-        .disabled(origin == nil || playback == .loading || discovery.store.outputBusy)
-        .accessibilityValue(albums.map(\.title).joined(separator: ", then "))
+      }
+    }
+    .onChange(of: feature.albums) { pair.cancel() }
+    .onDisappear { pair.cancel() }
+  }
+}
+
+private struct DiscoveryFeatureHeading: View {
+  let pair: FeaturedPair
+  private var discovery: DiscoverySections { pair.discovery }
+
+  private var open: (() -> Void)? {
+    guard let show = discovery.show else { return nil }
+    return {
+      guard pair.isCurrent else { return }
+      discovery.picks.topic = pair.topic
+      show(.top)
+    }
+  }
+
+  var body: some View {
+    let albums = pair.feature.albums
+    let playback = pair.playback
+    FeatureHeading(feature: pair.feature, notice: playback.notice, open: open) {
+      if albums.count == 2 {
+        PairButton(state: playback) { pair.toggle(playback) }
+          .disabled(discovery.origin == nil || playback == .loading || discovery.store.outputBusy)
+          .accessibilityValue(albums.map(\.title).joined(separator: ", then "))
+          .modifier(PairMenu(pair: pair))
       }
       if discovery.show == nil { options }
     }
   }
 
   @ViewBuilder private var options: some View {
-    if discovery.recommendations.canShuffle(topic) {
+    if discovery.recommendations.canShuffle(pair.topic) {
       Menu {
-        DiscoveryActions(discovery: discovery, topic: topic)
+        DiscoveryActions(pair: pair)
       } label: {
         PageActionLabel(title: "Recommendation options", symbol: AppSymbol.more)
       }
       .buttonStyle(.plain).accessibilityIdentifier("discovery-options")
     }
-    if let artist = feature.artist {
+    if let artist = pair.feature.artist {
       Button {
-        if discovery.isCurrent() { discovery.open(artist, nil) }
+        if pair.isCurrent { discovery.open(artist, nil) }
       } label: {
         Image(systemName: "person").font(AppType.primary)
           .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
@@ -249,76 +381,57 @@ private struct DiscoveryFeatureHeading: View {
   }
 }
 
-private struct PairArtwork<Content: View>: View {
-  @ViewBuilder let content: () -> Content
+private struct PairMenu: ViewModifier {
+  let pair: FeaturedPair
+  var index: Int?
+  @Environment(\.playlistPicker) private var playlistPicker
 
-  var body: some View {
-    HStack(spacing: AppSpacing.section, content: content)
-      .overlay {
-        Image(systemName: "arrow.forward").font(AppSymbol.disclosure)
-          .foregroundStyle(AppColor.supporting)
-          .allowsHitTesting(false).accessibilityHidden(true)
-      }
-      .padding(AppSpacing.compact)
-      .themePanel(radius: AppRadius.album + AppSpacing.compact)
+  func body(content: Content) -> some View {
+    content
+      .contextMenu { actions }
+      .accessibilityActions { actions }
   }
-}
 
-private struct DiscoveryFeatureArtwork: View {
-  let discovery: DiscoverySections
-  let topic: DiscoveryTopic
-  let feature: AlbumFeature
-  @Namespace private var artwork
-
-  var body: some View {
-    let albums = feature.albums
-    let origin = discovery.origin
-    PairArtwork {
-      ForEach(albums.enumerated(), id: \.element.id) { index, album in
-        Button {
-          if discovery.isCurrent() { discovery.open(album, artwork) }
-        } label: {
-          CatalogCover(
-            store: discovery.store, item: album, origin: origin, cornerRadius: AppRadius.album,
-            showsBorder: false
-          ) {
-            if discovery.isCurrent() {
-              discovery.picks.failedCovers.insert(album)
-            }
-          }
-          .matchedTransitionSource(id: album.id, in: artwork) {
-            $0.clipShape(.rect(cornerRadius: AppRadius.album))
+  @ViewBuilder private var actions: some View {
+    let store = pair.discovery.store
+    if pair.discovery.origin != nil {
+      let playback = pair.playback
+      Group {
+        Button(playback.actionTitle, systemImage: playback == .playing ? "pause.fill" : "play.fill") {
+          pair.toggle(playback)
+        }
+        .accessibilityIdentifier("discovery-pair-toggle")
+        Button("Add both to queue", systemImage: "text.badge.plus") {
+          pair.withTracks { store.enqueueSelection($0, next: false) }
+        }
+        Button("Play both next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+          pair.withTracks { store.enqueueSelection($0, next: true) }
+        }
+        if let playlistPicker {
+          Button("Add both to playlist", systemImage: "music.note.list") {
+            pair.withTracks { playlistPicker.present($0.items, from: $0.origin, store: store) }
           }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Explore album " + album.title)
-        .accessibilityValue(discoveryCaption(album))
-        .accessibilityIdentifier("featured-album-" + album.id)
-        .albumMenu(
-          album, store: discovery.store, browser: discovery.browser, origin: origin,
-          action: .init(isCurrent: discovery.isCurrent)
-        ) {
-          DiscoveryActions(discovery: discovery, topic: topic, index: index)
-        }
-      }
+      }.disabled(playback == .loading || store.outputBusy)
     }
+    if let index { DiscoveryActions(pair: pair, index: index) }
   }
 }
 
 private struct DiscoveryActions: View {
-  let discovery: DiscoverySections
-  let topic: DiscoveryTopic
+  let pair: FeaturedPair
   var index: Int?
   @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
-    if discovery.recommendations.canShuffle(topic) {
+    let topic = pair.topic
+    if pair.discovery.recommendations.canShuffle(topic) {
       if topic != .artist {
         if let index {
           Button("Replace album", systemImage: "arrow.left.arrow.right") { replace(index) }
             .accessibilityIdentifier("discovery-replace-album")
-        } else if let feature = discovery.picks.feature(in: discovery.recommendations, for: topic) {
-          ForEach(feature.albums.prefix(2).enumerated(), id: \.element.id) { index, album in
+        } else {
+          ForEach(pair.feature.albums.prefix(2).enumerated(), id: \.element.id) { index, album in
             Button("Replace “\(album.title)”", systemImage: "arrow.left.arrow.right") { replace(index) }
           }
         }
@@ -329,8 +442,9 @@ private struct DiscoveryActions: View {
   }
 
   private func replace(_ index: Int?) {
-    guard discovery.isCurrent() else { return }
-    withAnimation(reduced ? nil : AppMotion.feedback) { discovery.picks.shuffle(topic, replacing: index) }
+    guard pair.isCurrent else { return }
+    pair.cancel()
+    withAnimation(reduced ? nil : AppMotion.feedback) { pair.discovery.picks.shuffle(pair.topic, replacing: index) }
   }
 }
 
@@ -385,9 +499,9 @@ struct DiscoveryHeroSkeleton: View {
         Skeleton(radius: AppRadius.pill).frame(width: AppSize.control, height: AppSize.control)
           .frame(width: AppSize.target, height: AppSize.target)
       }
-      PairArtwork {
-        ForEach(0..<2) { _ in
-          Skeleton(radius: AppRadius.album).aspectRatio(1, contentMode: .fit)
+      PairPanel {
+        ForEach(0..<2) { index in
+          PairRow(index: index, album: nil) { Skeleton(radius: AppRadius.tile) }
         }
       }
       LibraryCategoryTabs(
@@ -396,7 +510,6 @@ struct DiscoveryHeroSkeleton: View {
       )
       .redacted(reason: .placeholder)
     }
-    .pagePadding().allowsHitTesting(false)
-    .accessibilityElement(children: .ignore).accessibilityLabel("Loading recommendations")
+    .pagePadding().loadingPlaceholder("Loading recommendations")
   }
 }

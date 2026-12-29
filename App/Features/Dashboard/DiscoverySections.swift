@@ -109,7 +109,6 @@ enum DiscoveryAnchor: String, Hashable {
   let show: ((DiscoveryAnchor) -> Void)?
   let origin: PlaybackOrigin?
   let topics: [DiscoveryTopic]
-  let linkShelf: DiscoveryAnchor?
   var activeTopic: DiscoveryTopic? { topics.contains(picks.topic) ? picks.topic : topics.first }
 
   init(
@@ -128,18 +127,7 @@ enum DiscoveryAnchor: String, Hashable {
     self.open = open
     self.show = show
     self.origin = origin
-    let topics = DiscoveryTopic.allCases.filter { recommendations.feature($0) != nil }
-    self.topics = topics
-    let belowPair = browser.homeLayout.visible.drop(while: { $0 != .forYou }).dropFirst()
-    linkShelf = show == nil || topics.isEmpty ? nil
-      : belowPair.prefix(while: { $0.discoveryAnchor != nil }).compactMap(\.discoveryAnchor).first { anchor in
-        switch anchor {
-        case .top: false
-        case .gems: !recommendations.shelfGems.isEmpty
-        case .rediscover: !recommendations.shelfRediscover.isEmpty
-        case .standalone: !recommendations.standalone.isEmpty
-        }
-      }
+    self.topics = DiscoveryTopic.allCases.filter { recommendations.feature($0) != nil }
   }
 
   @ViewBuilder var hero: some View {
@@ -192,16 +180,13 @@ enum DiscoveryAnchor: String, Hashable {
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       VStack(alignment: .leading, spacing: 0) {
         if let show {
-          DiscoveryHeading {
-            Button {
-              if isCurrent() { show(anchor) }
-            } label: {
-              anchor.heading(home: anchor != linkShelf)
-            }
-            .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
-            .accessibilityIdentifier("home-" + anchor.rawValue)
-            if anchor == linkShelf { DiscoveryLink(discovery: self) }
+          Button {
+            if isCurrent() { show(anchor) }
+          } label: {
+            anchor.heading(home: true)
           }
+          .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
+          .accessibilityIdentifier("home-" + anchor.rawValue)
         } else {
           anchor.heading(home: false)
         }
@@ -210,18 +195,6 @@ enum DiscoveryAnchor: String, Hashable {
       content()
     }
     .pagePadding().id(anchor)
-  }
-}
-
-private struct DiscoveryHeading<Content: View>: View {
-  @Environment(\.dynamicTypeSize) private var type
-  @ViewBuilder let content: () -> Content
-
-  var body: some View {
-    let layout = type.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
-    layout { content() }
   }
 }
 

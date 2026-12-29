@@ -320,6 +320,72 @@ import XCTest
     XCTAssertFalse(AlbumRecommendations.canPlayAlbum(unknown, tracks: [tracks[0], tracks[2], tracks[3]]))
   }
 
+  func testShelfOrderIsIndependentOfPairReplacementAndCoverFailures() throws {
+    let date = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    let albums = (0..<26).map { illustratedRecord($0) }
+    let entries = albums.enumerated().map { DiscoveryAlbum(item: $1, plays: $0 < 5 ? 1 : 0) }
+    let dates = [
+      albums[0].id: date,
+      albums[1].id: date.addingTimeInterval(-30 * 86400),
+      albums[2].id: date.addingTimeInterval(-60 * 86400),
+      albums[3].id: date.addingTimeInterval(-80 * 86400),
+    ]
+    let result = AlbumRecommendations(
+      entries: entries, songs: [], recent: [albums[3].id], lastPlayed: dates, now: date, calendar: calendar)
+    XCTAssertEqual(Set(result.shelfRediscover), Set([albums[1], albums[2]]))
+    XCTAssertTrue(Set(result.gems.map(\.id)).isDisjoint(with: dates.keys))
+    XCTAssertTrue(result.gems.contains(albums[4]))
+    let paired = Set(DiscoveryTopic.allCases.flatMap { result.feature($0)?.albums ?? [] })
+    XCTAssertEqual(result.shelfGems.count, 6)
+    XCTAssertTrue(paired.isDisjoint(with: result.shelfGems))
+    let replacement = result.excludingFailedCovers(Set(paired.map(\.id)))
+    XCTAssertEqual(replacement.shelfGems, result.shelfGems)
+    XCTAssertEqual(replacement.shelfRediscover, result.shelfRediscover)
+    let small = picks([0, 1], at: date)
+    XCTAssertEqual(Set(small.shelfGems), Set(small.gems))
+  }
+
+  func testRelatedPicksUseFamiliarSeedsAndRotateAcrossArtists() throws {
+    let date = try XCTUnwrap(mediaDate("2026-12-20T12:00:00Z"))
+    let entries = (0..<24).map { index in
+      var record = illustratedRecord(index)
+      record.details = MusicDetails(genres: ["Instrumental"])
+      return DiscoveryAlbum(item: record, plays: index < 3 ? 6 - index : 0)
+    }
+    let result = AlbumRecommendations(
+      entries: entries, songs: [], recent: [], lastPlayed: [:], now: date, calendar: calendar)
+    XCTAssertEqual(result.moreLike.map(\.seed), entries.prefix(3).map(\.item))
+    let seed = try XCTUnwrap(result.moreLike.first)
+    XCTAssertTrue(seed.canRotate)
+    XCTAssertTrue(seed.albums.allSatisfy { $0.artist != seed.seed.artist })
+    XCTAssertEqual(Set(seed.page(0).map(\.artist)).count, 3)
+    XCTAssertTrue(Set(seed.page(0)).isDisjoint(with: seed.page(1)))
+    let reordered = AlbumRecommendations(
+      entries: entries.reversed(), songs: [], recent: [], lastPlayed: [:], now: date, calendar: calendar)
+    XCTAssertEqual(seed.page(0), reordered.moreLike.first?.page(0))
+    XCTAssertTrue(picks(Array(0..<10), at: date).moreLike.isEmpty)
+  }
+
+  func testAlbumTransportRecognizesAFullRecordWithinTheQueueButNotAHighlight() {
+    let first = CatalogFixtures.album(0)
+    let second = CatalogFixtures.album(1)
+    func entries(_ album: MusicItem) -> [QueueEntry] {
+      CatalogFixtures.tracks(album).map { QueueEntry($0, libraryID: "music") }
+    }
+    let queue = entries(first) + entries(second)
+    for index in queue.indices {
+      XCTAssertEqual(first.isCurrentRecord(in: queue, at: index, library: "music"), index < 4)
+      XCTAssertEqual(second.isCurrentRecord(in: queue, at: index, library: "music"), index >= 4)
+    }
+    var interrupted = entries(first)
+    interrupted.insert(contentsOf: entries(second), at: 1)
+    XCTAssertTrue(first.isCurrentRecord(in: interrupted, at: 0, library: "music"))
+    XCTAssertTrue(first.isCurrentRecord(in: interrupted, at: 5, library: "music"))
+    XCTAssertFalse(first.isCurrentRecord(in: queue, at: 1, library: "another-library"))
+    XCTAssertFalse(first.isCurrentRecord(in: [queue[1], queue[5], queue[2], queue[4]], at: 0, library: "music"))
+    XCTAssertFalse(first.isCurrentRecord(in: [], at: 0, library: "music"))
+  }
+
   func testHistoryShapesFavoritesGemsAndRelatedWithoutMixingArtists() throws {
     let old = Date.now.addingTimeInterval(-60 * 86400)
     let albums = (0..<8).map { CatalogFixtures.album($0) }
@@ -334,7 +400,8 @@ import XCTest
     let next = recs.next(after: track)
     XCTAssertEqual(next.sameArtist, [albums[6]])
     XCTAssertEqual(next.related.first, albums[2])
-    XCTAssertEqual(recs.similar, next.related)
+    XCTAssertEqual(recs.moreLike.first?.seed, albums[0])
+    XCTAssertEqual(recs.moreLike.first?.albums, next.related)
     XCTAssertTrue(next.related.allSatisfy { $0.artist != albums[0].artist })
   }
 

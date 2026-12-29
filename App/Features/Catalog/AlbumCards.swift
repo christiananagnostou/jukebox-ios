@@ -10,6 +10,51 @@ extension View {
   }
 }
 
+private enum AlbumCommand: Equatable {
+  case play
+  case pause(UUID)
+  case resume(UUID)
+
+  var title: String {
+    switch self {
+    case .play: "Play"
+    case .pause: "Pause"
+    case .resume: "Resume"
+    }
+  }
+
+  var playing: Bool {
+    if case .pause = self { return true }
+    return false
+  }
+
+  @MainActor init(_ album: MusicItem, store: PlayerStore, origin: PlaybackOrigin?) {
+    guard let origin, let entry = store.outputEntry, entry.libraryID == origin.library,
+      entry.track.albumID == album.id else {
+      self = .play
+      return
+    }
+    if !store.macSelected && !store.hasRemainingQueue {
+      let contents = store.queueContents
+      guard contents.playlistID == nil,
+        album.isCurrentRecord(in: contents.entries, at: store.queueIndex, library: origin.library)
+      else {
+        self = .play
+        return
+      }
+    }
+    self = store.outputRequested ? .pause(entry.id) : .resume(entry.id)
+  }
+
+  @MainActor func perform(_ album: MusicItem, store: PlayerStore, origin: PlaybackOrigin?) {
+    guard let origin, store.playbackOrigin(library: origin.library) == origin,
+      !store.outputBusy, !store.isPreparingAlbum(album.id, origin: origin),
+      self == Self(album, store: store, origin: origin) else { return }
+    if self == .play { store.playAlbum(album, origin: origin) }
+    else { store.toggleOutput() }
+  }
+}
+
 private struct AlbumMenu<Extra: View>: ViewModifier {
   let album: MusicItem?
   let store: PlayerStore
@@ -32,9 +77,11 @@ private struct AlbumMenu<Extra: View>: ViewModifier {
 
   @ViewBuilder private var actions: some View {
     if let album, let origin {
-      Button("Play album", systemImage: "play.fill") {
-        action.perform { store.playAlbum(album, origin: origin) }
+      let command = AlbumCommand(album, store: store, origin: origin)
+      Button(command.title + " album", systemImage: command.playing ? "pause.fill" : "play.fill") {
+        action.perform { command.perform(album, store: store, origin: origin) }
       }
+      .disabled(store.isPreparingAlbum(album.id, origin: origin) || store.outputBusy)
       Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
         enqueue(album, origin: origin, next: true)
       }
@@ -90,12 +137,14 @@ struct AlbumPlaybackControl: View {
 
   var body: some View {
     let preparing = store.isPreparingAlbum(album.id, origin: origin)
+    let command = AlbumCommand(album, store: store, origin: origin)
     Button {
-      action.perform { store.playAlbum(album, origin: origin) }
+      action.perform { command.perform(album, store: store, origin: origin) }
     } label: {
-      ArtworkPlayGlyph(preparing: preparing, onArtwork: onArtwork)
+      ArtworkPlayGlyph(preparing: preparing, playing: command.playing, onArtwork: onArtwork)
     }.buttonStyle(.plain)
-      .disabled(preparing).accessibilityLabel("Play " + album.title)
+      .disabled(preparing || origin == nil || store.outputBusy)
+      .accessibilityLabel(command.title + " " + album.title)
       .accessibilityValue(preparing ? "Preparing" : "")
   }
 }
@@ -108,6 +157,9 @@ struct AlbumCard: View {
   let open: (MusicItem, Namespace.ID?) -> Void
   let isCurrent: () -> Bool
   var subtitle: String? = nil
+  enum Source { case shelf, recommendation }
+  var source = Source.shelf
+
   private func showAlbum() {
     if isCurrent() { open(album, artwork) }
   }
@@ -126,9 +178,12 @@ struct AlbumCard: View {
             }
             .appShadow(.subtle)
         }
-        .buttonStyle(MusicButtonStyle()).accessibilityLabel("Open \(album.title)")
+        .buttonStyle(MusicButtonStyle())
+        .accessibilityLabel((source == .recommendation ? "Explore album " : "Open ") + album.title)
+        .accessibilityIdentifier((source == .recommendation ? "recommended-album-" : "album-artwork-") + album.id)
         AlbumPlaybackControl(
           store: store, album: album, origin: origin, action: .init(isCurrent: isCurrent), onArtwork: true)
+          .accessibilityIdentifier("album-transport-" + album.id)
       }
       .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: isCurrent))
       Button(action: showAlbum) {
@@ -140,6 +195,9 @@ struct AlbumCard: View {
 }
 
 #if DEBUG
+  #Preview("Library — resume an album from its cover or menu") {
+    QueuePreview(.library).preferredColorScheme(.light)
+  }
   #Preview("Album shelves and genre cards — loading") {
     VStack(spacing: AppSpacing.group) {
       AlbumShelfSkeleton()

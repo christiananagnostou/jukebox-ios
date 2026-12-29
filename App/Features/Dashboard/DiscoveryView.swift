@@ -228,6 +228,7 @@ struct DiscoveryView: View {
           .padding(.bottom, AppSpacing.section)
         }
         .pageMargins(insets)
+        .modifier(DiscoveryRefresh(feed: feed, page: page, isCurrent: isCurrent))
         .onScrollGeometryChange(for: Bool.self) { geometry in
           loaded && geometry.contentSize.height > 0 && (!expectsHeader || geometry.contentInsets.top > 0)
         } action: { _, ready in
@@ -279,20 +280,27 @@ struct DiscoveryView: View {
   private func dailyMix(_ tracks: [MusicItem]) -> some View {
     let selection = store.playbackSelection(tracks, library: browser.authorizedLibrary)
     var seen = Set<String>()
-    let artists = Array(tracks.map(\.artist).filter { seen.insert($0).inserted }.prefix(3)).formatted(.list(type: .and))
+    let artists = Array(tracks.map(\.artist).filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(3))
+      .formatted(.list(type: .and))
+    let songs = tracks.count == 1 ? "1 song" : "\(tracks.count) songs"
+    let seconds = tracks.reduce(0) { $0 + $1.duration }
+    let length = tracks.allSatisfy { $0.duration > 0 } ? Int(exactly: (seconds / 60).rounded()) : nil
     let layout = typeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.group))
       : AnyLayout(HStackLayout(spacing: AppSpacing.block))
     return layout {
       MixArtwork().frame(width: AppSize.sheetTarget * 2)
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text("Daily mix").font(AppType.identity)
-        Text(artists).font(AppType.notice).foregroundStyle(AppColor.supporting).lineLimit(2)
+        Text("Daily mix").font(AppType.identity).accessibilityAddTraits(.isHeader)
+        if !artists.isEmpty {
+          Text(artists).font(AppType.notice).foregroundStyle(AppColor.supporting)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+        }
         Button {
           withAnimation(reduceMotion ? nil : AppMotion.feedback) { expanded.toggle() }
         } label: {
           HStack(spacing: AppSpacing.detail) {
-            Text(tracks.count == 1 ? "1 song" : "\(tracks.count) songs")
+            Text(length.map { songs + " · " + String(max(1, $0)) + " min" } ?? songs)
             Image(systemName: expanded ? "chevron.up" : "chevron.down")
               .font(AppType.secondary.weight(.semibold))
           }.font(AppType.control).frame(minHeight: AppSize.target).contentShape(.rect)
@@ -301,14 +309,8 @@ struct DiscoveryView: View {
         .accessibilityLabel(expanded ? "Hide mix songs" : "Show mix songs")
         .accessibilityIdentifier("daily-tracks")
       }.frame(maxWidth: .infinity, alignment: .leading)
-      Button {
-        if isCurrent(), let selection { store.playSelection(selection) }
-      } label: {
-        Image(systemName: "play.fill").font(.body.weight(.semibold))
-          .frame(width: AppSize.target, height: AppSize.target)
-          .foregroundStyle(AppColor.onTint).background(AppColor.tint, in: .circle)
-      }.buttonStyle(.plain).disabled(selection == nil)
-        .accessibilityLabel("Play daily mix").accessibilityIdentifier("daily-play")
+      DiscoveryPlayControl(store: store, selection: selection, title: "daily mix", isCurrent: isCurrent, prominent: true)
+        .accessibilityIdentifier("daily-play")
     }
     .padding(AppSpacing.block)
     .themePanel(radius: AppRadius.feature)
@@ -524,6 +526,22 @@ struct DiscoveryView: View {
         let portraits = try? await browser.rankingMetadata(ids, category: .artists, scope: scope),
         current(request, library: library) else { return }
       metadata.merge(portraits) { _, fresh in fresh }
+    }
+  }
+}
+
+private struct DiscoveryRefresh: ViewModifier {
+  let feed: DiscoveryFeed
+  let page: DiscoveryView.Page
+  let isCurrent: () -> Bool
+
+  func body(content: Content) -> some View {
+    if case .music = page {
+      content.refreshable {
+        if isCurrent() { feed.reload() }
+      }
+    } else {
+      content
     }
   }
 }

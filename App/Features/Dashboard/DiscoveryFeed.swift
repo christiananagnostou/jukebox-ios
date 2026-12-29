@@ -33,6 +33,7 @@ import SwiftUI
     if let loaded, loaded.scope != request.scope || loaded.library != request.library
       || !loaded.peers.isSubset(of: request.peers) {
       self.loaded = nil
+      picks.chooseSeed(nil)
       picks.failedCovers.removeAll()
       content = .loading
     }
@@ -43,6 +44,9 @@ import SwiftUI
         scope: request.scope, history: history, shared: store.desktop?.rankingSync.state.results)
       guard !Task.isCancelled, refresh == request.refresh,
         browser.metadataIsCurrent(scope: request.scope, library: request.library) else { return }
+      if let loaded, loaded.refresh != request.refresh {
+        picks.refreshRelated(in: result.recommendations.moreLike)
+      }
       loaded = request
       picks.failedCovers.removeAll()
       content = .ready(result)

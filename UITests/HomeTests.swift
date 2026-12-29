@@ -16,6 +16,7 @@ extension JukeboxUITests {
     XCTAssertTrue(play.appears(within: 6))
     XCTAssertTrue(play.isEnabled)
     XCTAssertTrue(app.staticTexts["On repeat"].exists)
+    XCTAssertTrue(app.staticTexts["Albums on repeat"].exists)
     capture("page-discovery", app: app)
     XCTAssertFalse(app.segmentedControls.buttons["Listening"].exists)
     revealInBrowse(app.buttons["daily-tracks"], app: app)
@@ -30,10 +31,19 @@ extension JukeboxUITests {
     let current = app.staticTexts["mini-title"]
     XCTAssertTrue(current.appears(within: 6))
     XCTAssertEqual(current.label, title)
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause daily mix", timeout: 5))
     capture("page-daily-playing", app: app)
     let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     tapControl(toggle)
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+    XCTAssertEqual(current.label, title)
+    XCTAssertTrue(play.wait(for: \.label, toEqual: "Resume daily mix", timeout: 5))
+    revealInBrowse(play, app: app, up: false)
+    tapControl(play)
+    XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    XCTAssertEqual(current.label, title)
+    tapControl(play)
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
     XCTAssertEqual(current.label, title)
     revealInBrowse(app.buttons["daily-tracks"], app: app, up: false)
@@ -119,12 +129,16 @@ extension JukeboxUITests {
     XCTAssertEqual(daypart.frame.midY, artist.frame.midY, accuracy: 1)
     XCTAssertGreaterThanOrEqual(daypart.frame.width, 44)
     XCTAssertGreaterThanOrEqual(daypart.frame.height, 44)
-    XCTAssertGreaterThan(daypart.frame.minX, left.minX)
+    XCTAssertGreaterThanOrEqual(daypart.frame.minX, left.minX - 8)
+    XCTAssertEqual(left.minX - home.staticTexts["discovery-heading"].frame.minX, 8, accuracy: 1)
+    XCTAssertEqual(right.minX - left.maxX, 24, accuracy: 1)
     let playFrame = home.buttons["discovery-play-both"].frame
     XCTAssertGreaterThanOrEqual(playFrame.width + 0.01, 44)
     XCTAssertGreaterThanOrEqual(playFrame.height + 0.01, 44)
     XCTAssertLessThanOrEqual(playFrame.maxY, left.minY)
-    XCTAssertLessThanOrEqual(entry.frame.maxY, left.minY)
+    XCTAssertGreaterThanOrEqual(entry.frame.minY, artist.frame.maxY)
+    XCTAssertGreaterThanOrEqual(entry.frame.height + 0.01, 44)
+    XCTAssertEqual(home.buttons.matching(identifier: "music-discovery").count, 1)
     XCTAssertTrue(artist.isHittable)
     capture("home-mix-pair", app: app)
     let albumTitle = String(second.label.dropFirst("Explore album ".count))
@@ -269,12 +283,51 @@ extension JukeboxUITests {
     capture("home-standalone-song-menu", app: app, screen: true)
   }
 
+  @MainActor func testHomeKeepsThePlayingGemInPlaceAndResumesTheCurrentSong() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let home = app.scrollViews["home-scroll"]
+    let covers = home.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recommended-album-'"))
+    XCTAssertTrue(covers.firstMatch.appears(within: 8))
+    let initial = covers.allElementsBoundByIndex.map(\.identifier)
+    let chosen = try XCTUnwrap(initial.first)
+    let cover = home.buttons[chosen].firstMatch
+    let title = String(cover.label.dropFirst("Explore album ".count))
+    let id = String(chosen.dropFirst("recommended-album-".count))
+    let transport = home.buttons["album-transport-" + id].firstMatch
+    revealInBrowse(transport, app: app)
+    XCTAssertEqual(transport.label, "Play " + title)
+    XCTAssertGreaterThanOrEqual(transport.frame.width + 0.01, 44)
+    XCTAssertGreaterThanOrEqual(transport.frame.height + 0.01, 44)
+    tapControl(transport)
+    XCTAssertTrue(transport.wait(for: \.label, toEqual: "Pause " + title, timeout: 8))
+    XCTAssertEqual(covers.allElementsBoundByIndex.map(\.identifier), initial)
+    tapControl(app.buttons["Next track"])
+    let current = app.staticTexts["mini-title"]
+    XCTAssertTrue(current.wait(for: \.label, toEqual: "A place to return", timeout: 6))
+    revealInBrowse(transport, app: app)
+    tapControl(transport)
+    XCTAssertTrue(transport.wait(for: \.label, toEqual: "Resume " + title, timeout: 5))
+    XCTAssertEqual(current.label, "A place to return")
+    XCTAssertEqual(covers.allElementsBoundByIndex.map(\.identifier), initial)
+    let position = cover.frame
+    capture("home-gem-paused", app: app)
+    tapControl(transport)
+    XCTAssertTrue(transport.wait(for: \.label, toEqual: "Pause " + title, timeout: 5))
+    XCTAssertEqual(current.label, "A place to return")
+    XCTAssertEqual(cover.frame, position)
+    tapControl(transport)
+    XCTAssertTrue(app.buttons["mini-toggle"].wait(for: \.label, toEqual: "Play", timeout: 5))
+    tapControl(cover)
+    XCTAssertTrue(app.staticTexts["album-heading"].wait(for: \.label, toEqual: title, timeout: 5))
+    XCTAssertEqual(current.label, "A place to return")
+  }
+
   @MainActor func testAlbumMenusOnHomeAndInLibrary() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
-    func menu(_ cover: XCUIElement, captureName: String) {
+    func menu(_ cover: XCUIElement, captureName: String, command: String = "Play album") {
       XCTAssertTrue(cover.wait(for: \.isHittable, toEqual: true, timeout: 6))
       cover.press(forDuration: 0.85)
-      for action in ["Play album", "Play next", "Add to queue", "Add to playlist"] {
+      for action in [command, "Play next", "Add to queue", "Add to playlist"] {
         XCTAssertTrue(app.buttons[action].wait(for: \.isHittable, toEqual: true, timeout: 4), action)
       }
       XCTAssertFalse(app.staticTexts["album-heading"].exists)
@@ -294,7 +347,7 @@ extension JukeboxUITests {
     tapControl(app.browseTabButtons["Home"])
 
     let recent = app.buttons["Open recent album The quiet hours"]
-    menu(recent, captureName: "home-recent-album-menu")
+    menu(recent, captureName: "home-recent-album-menu", command: "Resume album")
     let next = app.buttons["Play next"].frame
     app.buttons["Add to playlist"].tap()
     let destination = app.buttons["playlist-destination-fixture-playlist-morning"]

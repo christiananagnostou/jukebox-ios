@@ -283,6 +283,37 @@ extension JukeboxUITests {
     capture("home-standalone-song-menu", app: app, screen: true)
   }
 
+  @MainActor func testForYouChangesRelatedAlbumsWithoutStartingPlayback() throws {
+    continueAfterFailure = false
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let entry = app.scrollViews["home-scroll"].buttons["music-discovery"].firstMatch
+    XCTAssertTrue(entry.appears(within: 8))
+    tapControl(entry)
+    let options = app.buttons["related-options"]
+    XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    let before = options.label
+    let position = options.frame.midY
+    let recommendations = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recommended-album-'"))
+    let first = try XCTUnwrap(recommendations.allElementsBoundByIndex.first?.identifier)
+    let heading = app.staticTexts["discovery-heading"]
+    let origin = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    origin.press(forDuration: 0.08, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.4)),
+      withVelocity: XCUIGestureVelocity(rawValue: 350), thenHoldForDuration: 0.2)
+    let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+      MainActor.assumeIsolated {
+        options.isHittable && abs(options.frame.midY - position) <= 2
+          && (options.label != before || recommendations.firstMatch.identifier != first)
+      }
+    }, object: options)
+    XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 8), .completed)
+    capture("related-refreshed", app: app)
+    tapControl(options)
+    XCTAssertTrue(app.buttons["Refresh suggestions"].exists || app.buttons.matching(
+      NSPredicate(format: "label CONTAINS ' · '")).allElementsBoundByIndex.contains { $0.isHittable })
+    capture("related-sources", app: app, screen: true)
+    XCTAssertFalse(app.buttons["mini-toggle"].exists)
+  }
+
   @MainActor func testAlbumDetailResumesTheSecondTrackWithoutReplacingThePair() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let home = app.scrollViews["home-scroll"]
@@ -337,7 +368,8 @@ extension JukeboxUITests {
     tapControl(app.buttons["Next track"])
     let current = app.staticTexts["mini-title"]
     XCTAssertTrue(current.wait(for: \.label, toEqual: "A place to return", timeout: 6))
-    revealInBrowse(transport, app: app)
+    XCTAssertTrue(transport.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertLessThanOrEqual(transport.frame.maxY, app.buttons["mini-toggle"].frame.minY + 1)
     tapControl(transport)
     XCTAssertTrue(transport.wait(for: \.label, toEqual: "Resume " + title, timeout: 5))
     XCTAssertEqual(current.label, "A place to return")

@@ -202,7 +202,7 @@ struct DiscoveryView: View {
 
   var body: some View {
     BrowseScrollViewport(canvas: canvas) { insets, _ in
-      ScrollViewReader { proxy in
+      AlbumScrollReader { proxy in
         let loaded = feed.content.loaded
         let expectsHeader = canvas != nil
         ScrollView {

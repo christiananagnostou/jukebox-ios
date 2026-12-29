@@ -134,21 +134,59 @@ private struct AlbumMenu<Extra: View>: ViewModifier {
   }
 }
 
+private extension EnvironmentValues {
+  @Entry var albumScroll: AlbumScroll?
+}
+
+private struct AlbumScroll {
+  let proxy: ScrollViewProxy
+  @Binding var requested: Namespace.ID?
+}
+
+struct AlbumScrollReader<Content: View>: View {
+  @ViewBuilder let content: (ScrollViewProxy) -> Content
+  @State private var requested: Namespace.ID?
+
+  var body: some View {
+    ScrollViewReader { proxy in
+      content(proxy)
+        .environment(\.albumScroll, AlbumScroll(proxy: proxy, requested: $requested))
+        .onScrollPhaseChange { _, phase in
+          if phase == .interacting { requested = nil }
+        }
+        .onDisappear { requested = nil }
+    }
+  }
+}
+
 struct AlbumPlaybackControl: View {
   let store: PlayerStore
   let album: MusicItem
   let origin: PlaybackOrigin?
   let action: CatalogAction
   var onArtwork = false
+  @Environment(\.albumScroll) private var scroll
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @Namespace private var control
 
   var body: some View {
     let preparing = store.isPreparingAlbum(album.id, origin: origin)
     let command = AlbumCommand(album, store: store, origin: origin)
     Button {
-      action.perform { command.perform(album, store: store, origin: origin) }
+      action.perform {
+        scroll?.requested = command == .play ? control : nil
+        command.perform(album, store: store, origin: origin)
+      }
     } label: {
       ArtworkPlayGlyph(preparing: preparing, playing: command.playing, onArtwork: onArtwork)
     }.buttonStyle(.plain)
+      .id(control)
+      .onChange(of: preparing ? nil : command) {
+        guard !preparing, let scroll, scroll.requested == control else { return }
+        scroll.requested = nil
+        guard command != .play, action.isCurrent() else { return }
+        withAnimation(reduced ? nil : AppMotion.feedback) { scroll.proxy.scrollTo(control) }
+      }
       .disabled(preparing || origin == nil || store.outputBusy)
       .accessibilityLabel(command.title + " " + album.title)
       .accessibilityValue(preparing ? "Preparing" : "")

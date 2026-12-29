@@ -1,14 +1,15 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Music Home — preview both albums before playback") {
+  #Preview("Next album — play or queue both in a compact action row") {
     NextAlbumSheet(
       choices: NextAlbumChoices(
         current: CatalogFixtures.album(0), same: nil, related: [],
         proposal: CatalogFixtures.album(1)),
       cover: { album in
         CoverArt(data: nil, demo: true, fallbackTitle: album.title, cornerRadius: AppRadius.tile)
-      }, open: { _ in }, viewQueue: nil, playback: .ready, apply: { _ in }
+      }, open: { _ in }, viewQueue: nil,
+      pair: PairActions(playback: .ready, play: {}, enqueue: {}), apply: { _ in }
     )
     .frame(width: 375)
   }
@@ -77,7 +78,6 @@ struct NextAlbumCard: View {
   let open: (MusicItem, Namespace.ID?) -> Void
 
   private var expanded: Binding<Bool>?
-  private var heading = false
   @State private var presented = false
 
   init?(
@@ -97,8 +97,6 @@ struct NextAlbumCard: View {
     Group {
       if let expanded, let album = boundary.queued {
         queueCard(album, expanded: expanded)
-      } else if heading {
-        action(album) { PageActionLabel(title: "Next album", symbol: "music.note.list") }
       } else {
         action(album) { shelf(album) }.pagePadding()
       }
@@ -106,12 +104,6 @@ struct NextAlbumCard: View {
     .modifier(NextAlbumDrawer(
       presented: $presented, store: store, origin: boundary.origin, boundary: boundary,
       choices: choices, isCurrent: isCurrent, open: open, showsQueue: expanded == nil))
-  }
-
-  func inHeading() -> Self {
-    var card = self
-    card.heading = true
-    return card
   }
 
   func inQueue(_ binding: Binding<Bool>) -> Self {
@@ -196,18 +188,30 @@ struct NextAlbumCard: View {
   }
 }
 
+private struct PairActions {
+  let playback: AlbumPairState
+  let play: () -> Void
+  let enqueue: () -> Void
+}
+
 extension View {
-  @MainActor func nextAlbumDrawer(
-    isPresented: Binding<Bool>, discovery: DiscoverySections, boundary: AlbumBoundary?,
-    albums: [MusicItem], play: @escaping () -> Void
-  ) -> some View {
-    let live = boundary.flatMap {
-      NextAlbumChoices($0, recommendations: discovery.recommendations, store: discovery.store)
-    }
+  @MainActor func nextAlbumDrawer(isPresented: Binding<Bool>, pair: FeaturedPair) -> some View {
+    let discovery = pair.discovery
+    let albums = pair.feature.albums
+    let store = discovery.store
+    let state = pair.playback
+    let boundary = store.albumBoundary(origin: discovery.origin, recommendations: discovery.recommendations)
+    let matches = boundary?.album.id == albums.first?.id && boundary?.queued?.id == albums.last?.id
+    let live = matches ? boundary : nil
+    let choices = live.flatMap {
+      NextAlbumChoices($0, recommendations: discovery.recommendations, store: store)
+    } ?? NextAlbumChoices(proposing: albums)
     return modifier(NextAlbumDrawer(
-      presented: isPresented, store: discovery.store, origin: discovery.origin, boundary: live == nil ? nil : boundary,
-      choices: live ?? NextAlbumChoices(proposing: albums),
-      isCurrent: discovery.isCurrent, open: discovery.open, play: play))
+      presented: isPresented, store: store, origin: discovery.origin, boundary: live,
+      choices: choices, isCurrent: discovery.isCurrent, open: discovery.open,
+      pair: PairActions(
+        playback: store.outputBusy ? .loading : state,
+        play: { pair.toggle(state) }, enqueue: { pair.enqueue(next: false) })))
   }
 }
 
@@ -220,7 +224,7 @@ private struct NextAlbumDrawer: ViewModifier {
   let isCurrent: () -> Bool
   let open: (MusicItem, Namespace.ID?) -> Void
   var showsQueue = true
-  var play: (() -> Void)?
+  var pair: PairActions?
 
   private enum Destination {
     case album(MusicItem)
@@ -241,9 +245,6 @@ private struct NextAlbumDrawer: ViewModifier {
     content
       .sheet(isPresented: visible, onDismiss: navigate) {
         if let choices, let origin {
-          let playback = choices.proposal.map {
-            store.outputBusy ? AlbumPairState.loading : store.albumPairState([choices.current, $0], origin: origin)
-          }
           NextAlbumSheet(
             choices: choices,
             cover: { CatalogCover(store: store, item: $0, origin: origin, cornerRadius: AppRadius.tile) },
@@ -255,14 +256,10 @@ private struct NextAlbumDrawer: ViewModifier {
               destination = .queue
               presented = false
             } : nil,
-            playback: playback,
+            pair: pair,
             apply: { album in
-              guard !Task.isCancelled, current else { throw AlbumContinuationError.queueChanged }
-              if let boundary {
-                try await store.setNextAlbum(album, at: boundary)
-              } else {
-                play?()
-              }
+              guard let boundary, !Task.isCancelled, current else { throw AlbumContinuationError.queueChanged }
+              try await store.setNextAlbum(album, at: boundary)
             })
         }
       }
@@ -347,7 +344,7 @@ private struct NextAlbumSheet<Record: View>: View {
   let cover: (MusicItem) -> Record
   let open: (MusicItem) -> Void
   let viewQueue: (() -> Void)?
-  let playback: AlbumPairState?
+  let pair: PairActions?
   let apply: (MusicItem?) async throws -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -360,7 +357,7 @@ private struct NextAlbumSheet<Record: View>: View {
   init(
     choices: NextAlbumChoices, @ViewBuilder cover: @escaping (MusicItem) -> Record,
     open: @escaping (MusicItem) -> Void, viewQueue: (() -> Void)?,
-    playback: AlbumPairState? = nil, apply: @escaping (MusicItem?) async throws -> Void
+    pair: PairActions? = nil, apply: @escaping (MusicItem?) async throws -> Void
   ) {
     self.choices = choices
     if choices.fixed, let queued = choices.queued {
@@ -371,7 +368,7 @@ private struct NextAlbumSheet<Record: View>: View {
     self.cover = cover
     self.open = open
     self.viewQueue = viewQueue
-    self.playback = playback
+    self.pair = pair
     self.apply = apply
     _focused = State(initialValue: choices.initial)
     _stopped = State(initialValue: choices.stopped)
@@ -384,7 +381,6 @@ private struct NextAlbumSheet<Record: View>: View {
   }
 
   private var action: String {
-    if let playback { return playback.actionTitle }
     if unchanged { return viewQueue == nil ? "Open album" : "View queue" }
     if stopped { return "Stop after this album" }
     return choices.queued == nil ? "Queue album" : "Replace queued album"
@@ -395,8 +391,8 @@ private struct NextAlbumSheet<Record: View>: View {
       VStack(spacing: AppSpacing.group) {
         header.pagePadding()
         if let focused {
-          if choices.fixed || playback != nil {
-            pair(focused).pagePadding().disabled(saving)
+          if choices.fixed || choices.proposal != nil {
+            recordsInOrder(focused).pagePadding().disabled(saving)
           } else {
             covers.disabled(saving)
             VStack(spacing: 0) {
@@ -408,7 +404,11 @@ private struct NextAlbumSheet<Record: View>: View {
           if let errorText {
             Text(errorText).font(AppType.notice).foregroundStyle(AppColor.supporting).pagePadding()
           }
-          primaryAction(focused).pagePadding()
+          Group {
+            if let pair { pairButtons(pair) } else { primaryAction(focused) }
+          }
+          .padding(.top, AppSpacing.compact)
+          .pagePadding()
         }
       }
       .padding(.vertical, AppSpacing.block)
@@ -439,14 +439,14 @@ private struct NextAlbumSheet<Record: View>: View {
     }
   }
 
-  private func pair(_ next: MusicItem) -> some View {
+  private func recordsInOrder(_ next: MusicItem) -> some View {
     let layout = typeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(spacing: AppSpacing.group))
       : AnyLayout(HStackLayout(alignment: .top, spacing: AppSpacing.block))
     return VStack(spacing: AppSpacing.block) {
       layout {
-        record(choices.current, label: playback == nil ? "Current album" : "First")
-        record(next, label: playback == nil ? "Queued next" : "Then")
+        record(choices.current, label: choices.proposal == nil ? "Current album" : "First")
+        record(next, label: choices.proposal == nil ? "Queued next" : "Then")
       }
       if let timer = choices.timer {
         Text(timer)
@@ -484,9 +484,61 @@ private struct NextAlbumSheet<Record: View>: View {
     .accessibilityIdentifier("next-album-cover-" + album.id)
   }
 
+  private func pairButtons(_ pair: PairActions) -> some View {
+    let busy = pair.playback == .loading
+    let stacked = typeSize.isAccessibilitySize
+    let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+    return layout {
+      Button {
+        pair.play()
+        dismiss()
+      } label: {
+        actionLabel(pair.playback.actionTitle, symbol: pair.playback == .playing ? "pause.fill" : "play.fill")
+          .opacity(busy ? 0 : 1)
+          .overlay { if busy { ProgressView() } }
+      }
+      .disabled(busy)
+      .accessibilityLabel(busy ? "Loading albums" : pair.playback.actionTitle)
+      .accessibilityIdentifier("next-album-play")
+      if stacked {
+        Divider().padding(.horizontal, AppSpacing.group)
+      } else {
+        Divider().frame(height: AppSpacing.roomy)
+      }
+      Button {
+        if let viewQueue {
+          viewQueue()
+        } else {
+          pair.enqueue()
+          dismiss()
+        }
+      } label: {
+        if viewQueue != nil {
+          actionLabel("View queue", symbol: "music.note.list")
+        } else {
+          actionLabel("Queue both", symbol: "text.badge.plus")
+        }
+      }
+      .disabled(busy && viewQueue == nil)
+      .accessibilityIdentifier(viewQueue != nil ? "next-album-view" : "next-album-queue")
+    }
+    .buttonStyle(.plain)
+    .background(AppColor.subdued, in: .rect(cornerRadius: stacked ? AppRadius.panel : AppRadius.pill))
+  }
+
+  private func actionLabel(_ title: String, symbol: String) -> some View {
+    ViewThatFits(in: .horizontal) {
+      Label(title, systemImage: symbol).fixedSize()
+      Text(title).multilineTextAlignment(.center)
+    }
+    .font(AppType.control)
+    .padding(AppSpacing.compact)
+    .frame(maxWidth: .infinity, minHeight: AppSize.target)
+    .contentShape(.rect)
+  }
+
   private func primaryAction(_ album: MusicItem) -> some View {
-    let busy = saving || playback == .loading
-    return Button {
+    Button {
       if unchanged {
         if let viewQueue { viewQueue() } else { open(album) }
       } else {
@@ -495,15 +547,15 @@ private struct NextAlbumSheet<Record: View>: View {
     } label: {
       HStack(spacing: AppSpacing.compact) {
         if unchanged && viewQueue != nil { Image(systemName: "music.note.list") }
-        Text(action).font(AppType.section)
+        Text(action).font(AppType.control)
       }
-      .frame(maxWidth: .infinity, minHeight: AppSize.target)
-      .opacity(busy ? 0 : 1)
-      .overlay { if busy { ProgressView().tint(AppColor.onTint) } }
+      .frame(maxWidth: .infinity)
+      .opacity(saving ? 0 : 1)
+      .overlay { if saving { ProgressView().tint(AppColor.onTint) } }
     }
-    .buttonStyle(.borderedProminent).foregroundStyle(AppColor.onTint).disabled(busy)
-    .accessibilityLabel(playback == .loading ? "Loading albums" : action)
-    .accessibilityIdentifier(playback != nil ? "next-album-play" : unchanged ? "next-album-view" : "next-album-apply")
+    .buttonStyle(.borderedProminent).controlSize(.large).foregroundStyle(AppColor.onTint).disabled(saving)
+    .accessibilityLabel(action)
+    .accessibilityIdentifier(unchanged ? "next-album-view" : "next-album-apply")
   }
 
   private func select(_ album: MusicItem) {

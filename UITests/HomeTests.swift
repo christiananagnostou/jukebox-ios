@@ -176,7 +176,18 @@ extension JukeboxUITests {
     capture("home-mix-pair", app: app)
     let initial = try openPair(app)
     XCTAssertNotEqual(initial[0], initial[1])
-    XCTAssertEqual(app.buttons["next-album-play"].label, "Play both")
+    let playBoth = app.buttons["next-album-play"]
+    let queueBoth = app.buttons["next-album-queue"]
+    XCTAssertEqual(playBoth.label, "Play both")
+    XCTAssertEqual(queueBoth.label, "Queue both")
+    XCTAssertTrue(playBoth.isHittable && queueBoth.isHittable)
+    let left = playBoth.frame
+    let right = queueBoth.frame
+    XCTAssertEqual(left.midY, right.midY, accuracy: 1)
+    XCTAssertEqual(left.width, right.width, accuracy: 1)
+    XCTAssertGreaterThanOrEqual(left.height, 44)
+    XCTAssertGreaterThanOrEqual(right.height, 44)
+    XCTAssertLessThanOrEqual(left.maxX, right.minX)
     capture("home-pair-preview", app: app)
     closePair(app)
     XCTAssertFalse(app.buttons["mini-toggle"].exists)
@@ -382,6 +393,10 @@ extension JukeboxUITests {
     capture("home-pair-accessibility", app: app)
     pair.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.50)).tap()
     XCTAssertTrue(app.buttons["next-album-close"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let first = app.buttons["next-album-play"]
+    let second = app.buttons["next-album-queue"]
+    XCTAssertTrue(second.appears(within: 5))
+    XCTAssertLessThanOrEqual(first.frame.maxY, second.frame.minY)
     capture("home-pair-drawer-accessibility", app: app)
     closePair(app)
     XCTAssertFalse(app.buttons["mini-toggle"].exists)
@@ -596,12 +611,42 @@ extension JukeboxUITests {
     XCTAssertTrue(queue.buttons["queue-song-fixture-album-1-track-0"].appears(within: 5))
   }
 
+  @MainActor func testNextAlbumQueuesBothAfterThePausedRecord() throws {
+    continueAfterFailure = false
+    let app = launchPlaybackFixture(longAlbum: true, dark: false)
+    loadPausedFixtureAlbum(app)
+    let current = app.staticTexts["mini-title"].label
+    let home = app.scrollViews["home-scroll"]
+    revealInBrowse(home.buttons["discovery-pair"], app: app, up: false)
+    XCTAssertFalse(home.buttons["next-album"].exists)
+    let pair = try openPair(app)
+    let append = app.buttons["next-album-queue"]
+    capture("pair-add-to-queue", app: app)
+    tapControl(append)
+    XCTAssertTrue(append.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts["mini-title"].label, current)
+    XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+    let queue = openPlayerQueue(app)
+    let summary = queue.descendants(matching: .any)["queue-summary"].firstMatch
+    let count = 4 + pairQueueSongs(pair).count
+    XCTAssertTrue(summary.appears(within: 5))
+    XCTAssertTrue(summary.label.contains("Song 1 of \(count)"), summary.label)
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+    capture("pair-appended", app: app)
+  }
+
   @MainActor func testNextAlbumCoverFlowSelectsAndStops() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: false)
     loadPausedFixtureAlbum(app)
     let title = app.staticTexts["mini-title"].label
+    let home = app.scrollViews["home-scroll"]
+    let heading = home.buttons["music-discovery"]
+    revealInBrowse(heading, app: app, up: false)
+    XCTAssertFalse(home.buttons["next-album"].exists)
+    tapControl(heading)
+    XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
     let next = app.buttons["next-album"]
-    revealInBrowse(next, app: app, up: false)
+    revealInBrowse(next, app: app)
     tapControl(next)
     let covers = app.scrollViews["next-album-covers"]
     XCTAssertTrue(covers.waitForExistence(timeout: 5))

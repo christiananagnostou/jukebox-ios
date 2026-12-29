@@ -29,7 +29,7 @@ Check **Album artwork — open and return with a paused song** and **Library Tim
 
 ## Music actions
 
-On Music Home, the greeting opens For You. The pair opens Next Album. Preview both covers before playing and show the live queue only when the two album IDs match in order. A separate queue shortcut keeps another session reachable when the listener switches topics.
+On Music Home, the greeting opens For You. The pair opens Next Album. Preview both covers before playing and show the live queue only when the two album IDs match in order. Keep only the playback control beside the greeting. Next Album pairs Play both with Queue both, then shows View queue for a matching live pair. Use one equally divided action row for two related commands. Keep both targets at least 44 points high and stack them at accessibility sizes. Other album suggestions live in For You.
 
 Apply [musicMenu](../App/DesignSystem/MusicComponents.swift) once to the music button. Supply commands through [albumMenu](../App/Features/Catalog/AlbumCards.swift) or [CatalogSongActions](../App/Features/Catalog/CatalogSong.swift). The ellipsis, hold menu and accessibility actions share the same commands. Recheck the account, item and queue when a command runs.
 

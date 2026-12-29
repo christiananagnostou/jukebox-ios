@@ -298,7 +298,7 @@ private struct PairRow<Cover: View>: View {
   }
 }
 
-@MainActor private struct FeaturedPair {
+@MainActor struct FeaturedPair {
   let discovery: DiscoverySections
   let topic: DiscoveryTopic
   let feature: AlbumFeature
@@ -372,14 +372,9 @@ private struct DiscoveryFeature: View {
   var body: some View {
     let pair = FeaturedPair(discovery: discovery, topic: topic, feature: feature, pending: $pending)
     let albums = feature.albums
-    let home = discovery.show != nil
-    let boundary = home ? discovery.store.albumBoundary(
-      origin: discovery.origin, recommendations: discovery.recommendations) : nil
-    let queued = albums.count == 2 && boundary?.album.id == albums.first?.id && boundary?.queued?.id == albums.last?.id
     VStack(spacing: AppSpacing.compact) {
-      DiscoveryFeatureHeading(pair: pair, otherQueue: queued ? nil : boundary)
-      if home && albums.count == 2 {
-        let playback = pair.playback
+      DiscoveryFeatureHeading(pair: pair)
+      if discovery.show != nil && albums.count == 2 {
         Button {
           if pair.isCurrent { showAlbums = true }
         } label: {
@@ -391,9 +386,7 @@ private struct DiscoveryFeature: View {
         .accessibilityLabel(albums.map { $0.title + ", " + discoveryCaption($0) }.joined(separator: ", then "))
         .accessibilityHint("Opens Next Album")
         .accessibilityIdentifier("discovery-pair")
-        .nextAlbumDrawer(
-          isPresented: $showAlbums, discovery: discovery, boundary: queued ? boundary : nil, albums: albums,
-          play: { pair.toggle(playback) })
+        .nextAlbumDrawer(isPresented: $showAlbums, pair: pair)
       } else {
         VStack(spacing: AppSpacing.compact) {
           ForEach(albums.enumerated(), id: \.element.id) { index, album in
@@ -432,7 +425,6 @@ private struct DiscoveryFeature: View {
 
 private struct DiscoveryFeatureHeading: View {
   let pair: FeaturedPair
-  let otherQueue: AlbumBoundary?
   @Environment(\.accessibilityReduceMotion) private var reduced
   private var discovery: DiscoverySections { pair.discovery }
 
@@ -449,11 +441,6 @@ private struct DiscoveryFeatureHeading: View {
     let albums = pair.feature.albums
     let playback = pair.playback
     FeatureHeading(feature: pair.feature, notice: playback.notice, open: open) {
-      if let otherQueue {
-        NextAlbumCard(
-          store: discovery.store, boundary: otherQueue, recommendations: discovery.recommendations,
-          isCurrent: discovery.isCurrent, open: discovery.open)?.inHeading()
-      }
       if albums.count == 2 {
         PairButton(state: playback) { pair.toggle(playback) }
           .disabled(discovery.origin == nil || playback == .loading || discovery.store.outputBusy)

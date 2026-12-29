@@ -163,9 +163,9 @@ private struct MusicHoldStyle: PrimitiveButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .opacity(enabled ? 1 : 0.5)
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
-      .overlay { MusicPress(tap: configuration.trigger, items: items) }
+      .contentShape(.rect)
+      .overlay { MusicPress(tap: configuration.trigger, items: items).accessibilityHidden(true) }
+      .accessibilityAction(.default, configuration.trigger)
   }
 }
 
@@ -173,27 +173,39 @@ private struct MusicPress: UIViewRepresentable {
   let tap: () -> Void
   let items: [MusicCommand]
 
-  final class Target: UIButton {
+  final class Target: UIView, UIContextMenuInteractionDelegate {
     var tap: (() -> Void)?
     var items: [MusicCommand] = []
+
+    @objc func activate() { tap?() }
+
+    func contextMenuInteraction(
+      _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+      guard !items.isEmpty, isUserInteractionEnabled else { return nil }
+      let choices = items
+      let menu = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+        UIMenu(children: choices.map(\.menuElement))
+      }
+      menu.preferredMenuElementOrder = .priority
+      return menu
+    }
   }
 
   func makeUIView(context: Context) -> Target {
-    let button = Target(type: .custom)
-    button.isAccessibilityElement = true
-    button.addAction(UIAction { [weak button] _ in button?.tap?() }, for: .primaryActionTriggered)
-    button.preferredMenuElementOrder = .priority
-    let choices = UIDeferredMenuElement.uncached { [weak button] complete in
-      complete(button?.items.map(\.menuElement) ?? [])
-    }
-    button.menu = UIMenu(children: [choices])
-    return button
+    let view = Target()
+    view.isAccessibilityElement = false
+    view.addGestureRecognizer(UITapGestureRecognizer(target: view, action: #selector(Target.activate)))
+    view.addInteraction(UIContextMenuInteraction(delegate: view))
+    return view
   }
 
-  func updateUIView(_ button: Target, context: Context) {
-    button.tap = tap
-    button.items = items
-    if button.isEnabled != context.environment.isEnabled { button.isEnabled = context.environment.isEnabled }
+  func updateUIView(_ view: Target, context: Context) {
+    view.tap = tap
+    view.items = items
+    if view.isUserInteractionEnabled != context.environment.isEnabled {
+      view.isUserInteractionEnabled = context.environment.isEnabled
+    }
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: Target, context: Context) -> CGSize? {

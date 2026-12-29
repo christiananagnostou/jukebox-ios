@@ -15,6 +15,10 @@ Use **For You — two square covers on Music Home** in [DiscoveryHero](../../App
 
 Compare **Next album — Cover Flow, related** and **Next album — pair, large text and RTL** in [NextAlbumCard](../../App/Features/Dashboard/NextAlbumCard.swift). Browsing changes the centered cover. Only confirmation changes the queue. Keep a fixed second album distinct from browsing recommendations.
 
+Use the same native [album menu](../../App/Features/Catalog/AlbumCards.swift) on Home and in Library. Keep Play, Play next, queue and playlist actions together. A featured cover can also offer replacement. A row naming a single song must use the [song menu](../../App/Features/Catalog/CatalogSong.swift), even if tapping it opens an album. Check a continuous press and slide, cancellation and the accessible actions. Allow iOS to position the menu around the selection.
+
+Only feature illustrated pairs. A missing cover must leave the album browsable on ordinary shelves. Use **Settings → Music → Refresh recent covers** to recheck the active library’s recent cover tags. Reuse the artwork owner and retain the last good image during replacement. Avoid server library scans. Test a successful repair, an unreachable server and switching libraries during the request.
+
 ## Reuse and verification
 
 Follow the existing [music cards](../../App/Features/Catalog/AlbumCards.swift) and [media tiles](../../App/Features/Media/MediaTiles.swift) into their artwork owners before adding work to a cell. Reuse the owner’s bounded thumbnail request. Keep original files, offline copies and durable positions independent of cover lifetimes.

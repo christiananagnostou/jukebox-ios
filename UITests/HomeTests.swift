@@ -255,6 +255,14 @@ extension JukeboxUITests {
     XCTAssertTrue(track.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(app.staticTexts["mini-title"].label, title)
     capture("discovery-standalone", app: app)
+    let song = app.descendants(matching: .any)
+      .matching(identifier: track.identifier.replacingOccurrences(of: "standalone-play-", with: "standalone-song-"))
+      .firstMatch
+    XCTAssertTrue(song.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    song.press(forDuration: 0.85)
+    XCTAssertTrue(app.buttons["Play next"].wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertFalse(app.buttons["Play album"].exists)
+    capture("home-standalone-song-menu", app: app, screen: true)
   }
 
   @MainActor func testAlbumMenusOnHomeAndInLibrary() throws {

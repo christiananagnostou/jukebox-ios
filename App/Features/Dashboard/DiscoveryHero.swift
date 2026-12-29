@@ -182,7 +182,7 @@ private struct DiscoveryFeatureCard: View {
               showsBorder: false
             ) {
               if discovery.isCurrent() {
-                discovery.picks.failedCovers.insert(album.id)
+                discovery.picks.failedCovers.insert(album)
               }
             }
             .matchedTransitionSource(id: album.id, in: artwork) {

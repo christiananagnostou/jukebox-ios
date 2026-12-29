@@ -36,10 +36,10 @@ private struct AlbumMenu<Extra: View>: ViewModifier {
         action.perform { store.playAlbum(album, origin: origin) }
       }
       Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-        withTracks(album, origin: origin) { store.enqueueSelection($0, next: true) }
+        enqueue(album, origin: origin, next: true)
       }
       Button("Add to queue", systemImage: "text.badge.plus") {
-        withTracks(album, origin: origin) { store.enqueueSelection($0, next: false) }
+        enqueue(album, origin: origin, next: false)
       }
       if let playlistPicker {
         Button("Add to playlist", systemImage: "music.note.list") {
@@ -50,19 +50,26 @@ private struct AlbumMenu<Extra: View>: ViewModifier {
     extra
   }
 
+  private func enqueue(_ album: MusicItem, origin: PlaybackOrigin, next: Bool) {
+    let command = store.playbackCommandIsCurrent()
+    let output = store.macSelected
+    withTracks(album, origin: origin) { selection in
+      guard command(), store.macSelected == output else { return }
+      store.enqueueSelection(selection, next: next)
+    }
+  }
+
   private func withTracks(
     _ album: MusicItem, origin: PlaybackOrigin, perform: @escaping (PlaybackSelection) -> Void
   ) {
     guard action.isCurrent(), let browser, browser.authorizedLibrary == origin.library,
       store.playbackOrigin(library: origin.library) == origin,
       let detail = browser.detail(album) else { return }
-    let command = store.playbackCommandIsCurrent()
-    let output = store.macSelected
     pending?.cancel()
     pending = Task {
       defer { if !Task.isCancelled { pending = nil } }
       await detail.load()
-      guard !Task.isCancelled, action.isCurrent(), command(), store.macSelected == output,
+      guard !Task.isCancelled, action.isCurrent(),
         detail.authorizedLibrary == origin.library,
         store.playbackOrigin(library: origin.library) == origin else { return }
       guard detail.error == nil, let selection = store.playbackSelection(detail.tracks, library: origin.library) else {

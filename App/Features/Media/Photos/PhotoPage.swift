@@ -8,11 +8,13 @@ struct PhotoPage: View {
   let retry: () -> Void
   let toggle: () -> Void
   let pull: (CGSize, CGFloat?) -> Void
-  @State private var preview: UIImage?
+  @State private var preview: (slot: MediaArtwork.Slot, image: UIImage)?
 
   var body: some View {
+    let slot = artwork.slot(for: item)
+    let cached = preview?.slot == slot ? preview?.image : artwork.thumbnail(for: item)
     ZStack {
-      if let photo = full ?? preview ?? artwork.thumbnail(for: item) {
+      if let photo = full ?? cached {
         ZoomableImage(image: photo, toggle: toggle, pull: pull)
           .accessibilityLabel(item.title)
           .accessibilityIdentifier("photo-image-" + item.id)
@@ -25,10 +27,10 @@ struct PhotoPage: View {
       }
     }
     .onDisappear { preview = nil }
-    .task(id: item.id) {
-      guard preview == nil else { return }
-      let image = try? await artwork.image(for: item)
-      if !Task.isCancelled { preview = image }
+    .task(id: slot) {
+      guard preview?.slot != slot else { return }
+      preview = nil
+      if let image = try? await artwork.image(for: item), !Task.isCancelled { preview = (slot, image) }
     }
   }
 }

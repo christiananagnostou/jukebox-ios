@@ -9,11 +9,13 @@ private extension ArtworkCache.Key {
 @MainActor final class MediaArtwork {
   private let cache = NSCache<NSString, UIImage>()
   private let retryAfter = NSCache<NSString, NSDate>()
-  private struct Request {
-    let task: Task<UIImage, Error>
-    var consumers = Set<UUID>()
+  private var edition = UUID()
+  struct Slot: Equatable {
+    let owner: ObjectIdentifier
+    let key: ArtworkCache.Key
   }
-  private var pending: [ArtworkCache.Key: Request] = [:]
+  private let thumbnails = QueryCache<ArtworkCache.Key, UIImage>(capacity: 0)
+  private let originals = QueryCache<ArtworkCache.Key, UIImage>(capacity: 0)
   let service: any MediaCatalogServing
   private let access: CatalogSnapshotAccess?
 
@@ -26,16 +28,21 @@ private extension ArtworkCache.Key {
   }
 
   func retire(_ libraries: Set<String>, in section: MediaSection) {
-    for key in pending.keys where key.section == section && libraries.contains(key.library ?? "") {
-      pending.removeValue(forKey: key)?.task.cancel()
+    func removed(_ key: ArtworkCache.Key) -> Bool {
+      key.section == section && libraries.contains(key.library ?? "")
     }
+    thumbnails.clear(where: removed)
+    originals.clear(where: removed)
+    edition = UUID()
     cache.removeAllObjects()
     retryAfter.removeAllObjects()
   }
 
   func rememberFirstPage(_ comic: ComicBook, for item: LibraryMedia) async {
+    let owner = edition
     guard item.needsComicCover, thumbnail(for: item) == nil,
       let page = await comic.thumbnail(at: 0), !Task.isCancelled else { return }
+    guard owner == edition else { return }
     await remember(page, for: item)
   }
 
@@ -44,13 +51,15 @@ private extension ArtworkCache.Key {
   }
 
   func cachedDocumentCover(for item: LibraryMedia) async -> UIImage? {
+    let owner = edition
     let key = item.thumbnailKey
     guard let access, key.tag != nil, await access.storage.allowsArtwork(key, access: access),
-      !Task.isCancelled else { return nil }
+      owner == edition, !Task.isCancelled else { return nil }
     if let image = thumbnail(for: item) { return image }
     guard let data = try? await access.storage.cachedArtwork(key, access: access),
       let bitmap = try? await MediaThumbnail.decode(data), !Task.isCancelled,
-      await access.storage.allowsArtwork(key, access: access) else { return nil }
+      await access.storage.allowsArtwork(key, access: access), owner == edition, !Task.isCancelled
+    else { return nil }
     return store(item.needsComicCover ? bitmap : BookCoverFrame.display(bitmap), for: key.memoryKey)
   }
 
@@ -62,47 +71,44 @@ private extension ArtworkCache.Key {
   }
 
   func rememberFirstPage(_ url: URL, for item: LibraryMedia) async {
+    let owner = edition
     guard item.needsPDFCover, thumbnail(for: item) == nil,
       let page = try? await PDFCover.file(url).image(), !Task.isCancelled
     else { return }
+    guard owner == edition else { return }
     await remember(page, for: item)
   }
 
   private func remember(_ page: CGImage, for item: LibraryMedia) async {
+    let owner = edition
     do {
       let thumbnail = try await MediaThumbnail(item: item, access: access).rememberFirstPage(page)
-      if !Task.isCancelled { _ = store(thumbnail, for: item.thumbnailKey.memoryKey) }
+      if !Task.isCancelled, owner == edition { _ = store(thumbnail, for: item.thumbnailKey.memoryKey) }
     } catch { return }
+  }
+
+  func slot(for item: LibraryMedia) -> Slot {
+    Slot(owner: ObjectIdentifier(self), key: item.thumbnailKey)
   }
 
   func image(for item: LibraryMedia, fullSize: Bool = false) async throws -> UIImage {
     try Task.checkCancellation()
-    if fullSize {
-      let bitmap = try await MediaThumbnail(item: item, access: access).fullSize(from: service)
-      return UIImage(cgImage: bitmap)
-    }
     let key = item.thumbnailKey
+    if fullSize {
+      return try await originals.read(key, policy: .concurrent) { [access, service] in
+        let bitmap = try await MediaThumbnail(item: item, access: access).fullSize(from: service)
+        try Task.checkCancellation()
+        return UIImage(cgImage: bitmap)
+      }
+    }
     if let image = cache.object(forKey: key.memoryKey) { return image }
-    let consumer = UUID()
-    let task = pending[key]?.task ?? Task { try await loadThumbnail(item, key: key.memoryKey) }
-    pending[key, default: Request(task: task)].consumers.insert(consumer)
-    defer { release(consumer, key: key) }
-    return try await withTaskCancellationHandler {
-      let result = try await task.value
-      try Task.checkCancellation()
-      return result
-    } onCancel: {
-      Task { @MainActor [weak self] in self?.release(consumer, key: key) }
+    return try await thumbnails.read(key, policy: .concurrent) { [self] in
+      try await loadThumbnail(item)
     }
   }
 
-  private func release(_ consumer: UUID, key: ArtworkCache.Key) {
-    guard pending[key]?.consumers.remove(consumer) != nil,
-      pending[key]?.consumers.isEmpty == true else { return }
-    pending.removeValue(forKey: key)?.task.cancel()
-  }
-
-  private func loadThumbnail(_ item: LibraryMedia, key: NSString) async throws -> UIImage {
+  private func loadThumbnail(_ item: LibraryMedia) async throws -> UIImage {
+    let key = item.thumbnailKey.memoryKey
     let remote = (retryAfter.object(forKey: key)?.timeIntervalSinceNow ?? 0) <= 0
     do {
       let request = MediaThumbnail(item: item, access: access)
@@ -131,17 +137,13 @@ extension LibraryMedia.Kind {
 }
 
 struct MediaCover: View {
-  private struct Slot: Equatable {
-    let owner: ObjectIdentifier
-    let key: ArtworkCache.Key
-  }
   let item: LibraryMedia
   let artwork: MediaArtwork
   let aspect: CGFloat
   var radius: CGFloat = AppRadius.artwork
   var allowsDocumentFallback = true
   var onTone: ((ArtworkTone?) -> Void)?
-  @State private var displayed: (slot: Slot, image: UIImage)?
+  @State private var displayed: (slot: MediaArtwork.Slot, image: UIImage)?
   @Environment(\.photoViewer) private var viewer
   @Environment(\.photoFeed) private var feed
   @Environment(\.accessibilityReduceMotion) private var reduced
@@ -155,7 +157,7 @@ struct MediaCover: View {
   }
 
   private var cover: some View {
-    let slot = Slot(owner: ObjectIdentifier(artwork), key: item.thumbnailKey)
+    let slot = artwork.slot(for: item)
     return Rectangle().fill(AppColor.quiet)
       .aspectRatio(aspect, contentMode: .fit)
       .overlay {

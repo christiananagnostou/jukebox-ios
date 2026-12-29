@@ -572,6 +572,42 @@ import XCTest
     } catch is CancellationError {}
   }
 
+  func testBookmarkRechecksTheSavedPageAndRootWithoutChangingTheSourceLibrary() async throws {
+    let storage = LibraryStorage()
+    let owner = await access(storage)
+    let local = book("coast")
+    let other = book("reference")
+    let downloads = BookDownloads(saved: [local, other].map {
+      DownloadedBook(item: $0, bytes: 1, saved: .now)
+    }, access: owner, service: nil)
+    let space = MediaSpace(section: .books, service: OfflineBooksCatalog(downloads: downloads),
+      access: owner, bookDownloads: downloads)
+    await space.open()
+    XCTAssertEqual(space.selected?.id, "coast")
+    var guide = BookGuide()
+    guide.update(count: 10, chapters: [])
+    guide.toggle(3)
+    for item in [local, other] { try await storage.saveBookGuide(guide, for: item, access: owner) }
+    let here = try await space.resolveBookmark(.init(item: local, page: 3))
+    XCTAssertTrue(here.space === space)
+    let selection = LibraryBookmarkSelection(item: other, page: 3)
+    let there = try await space.resolveBookmark(selection)
+    XCTAssertEqual(there.book.libraryID, "reference")
+    XCTAssertEqual(there.space.selected?.id, "reference")
+    XCTAssertEqual(space.selected?.id, "coast")
+    guide.toggle(3)
+    try await storage.saveBookGuide(guide, for: other, access: owner)
+    do {
+      _ = try await space.resolveBookmark(selection)
+      XCTFail("A removed bookmark remained openable")
+    } catch ClientError.forbidden {}
+    try await storage.retainCatalogLibraries(["coast"], access: owner, section: .books)
+    do {
+      _ = try await space.resolveBookmark(selection)
+      XCTFail("A removed library remained openable")
+    } catch is CancellationError {}
+  }
+
   func testLibraryBookmarksRejectRevocationWhileCatalogPageIsPending() async throws {
     let storage = try LibraryStorage(directory: temporaryFixtureURL())
     let owner = await access(storage)

@@ -3,6 +3,7 @@ import Observation
 
 @MainActor @Observable final class ArtistSongs {
   private let service: any MusicCatalogServing
+  private let queries: MusicQueries
   private let library: String
   private let artist: String
   private let isCurrent: @MainActor () -> Bool
@@ -14,9 +15,10 @@ import Observation
   private(set) var failed = false
 
   init(
-    service: any MusicCatalogServing, library: String, artist: String,
+    service: any MusicCatalogServing, library: String, artist: String, queries: MusicQueries = MusicQueries(),
     isCurrent: @escaping @MainActor () -> Bool, rejected: @escaping @MainActor (Error) -> Void
   ) {
+    self.queries = queries
     self.service = service
     self.library = library
     self.artist = artist
@@ -80,9 +82,10 @@ import Observation
 
   private func page(at offset: Int) async throws -> CatalogPage {
     guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
-    let page = try await service.catalogPage(
+    let page = try await queries.page(
       CatalogQuery(
-        library: library, category: .songs, offset: offset, artist: artist, rankArtistSongs: true))
+        library: library, category: .songs, offset: offset, artist: artist, rankArtistSongs: true),
+      from: service, policy: offset == 0 ? .concurrent : .direct)
     guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
     guard (0...40).contains(page.rawCount), page.items.count <= page.rawCount,
       page.items.allSatisfy({ $0.kind == "Audio" && !$0.id.isEmpty })

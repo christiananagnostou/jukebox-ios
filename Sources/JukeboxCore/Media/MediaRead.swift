@@ -36,34 +36,19 @@ final class SharedMediaRead<Value: Sendable, Failure: Error>: Sendable {
 }
 
 @MainActor final class MediaRead {
-  private typealias Request = SharedMediaRead<Void, Never>
-  private var pending: Request?
-  var isPending: Bool { pending != nil }
+  private enum Operation { case current }
+  private let reads = QueryCache<Operation, Void>(capacity: 0)
 
-  func cancel() {
-    pending?.cancel()
-    pending = nil
-  }
-
-  func join() async -> Bool {
-    guard !Task.isCancelled, let request = pending, request.join() else { return false }
-    await wait(for: request)
-    return true
-  }
+  var isPending: Bool { reads.isPending(.current) }
+  func cancel() { reads.clear() }
+  func join() async -> Bool { await reads.join(.current) }
 
   func run(replacing: Bool = false, _ load: @MainActor @escaping () async -> Void) async {
     guard !Task.isCancelled else { return }
-    if !replacing, await join() { return }
-    cancel()
-    let request = Request(Task { @MainActor in
-      if !Task.isCancelled { await load() }
-    })
-    pending = request
-    await wait(for: request)
-  }
-
-  private func wait(for request: Request) async {
-    _ = await request.result()
-    if pending === request { pending = nil }
+    if replacing { cancel() }
+    try? await reads.read(.current, policy: .concurrent) {
+      try Task.checkCancellation()
+      await load()
+    }
   }
 }

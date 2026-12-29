@@ -55,6 +55,7 @@ extension JukeboxUITests {
     tapControl(app.navigationBars.buttons["BackButton"].firstMatch)
     XCTAssertTrue(app.staticTexts["No bookmarks yet"].appears(within: 7))
     XCTAssertFalse(bookmark.exists)
+    capture("downloaded-bookmarks-empty", app: app)
     tapControl(app.navigationBars.buttons["BackButton"].firstMatch)
     XCTAssertTrue(saved.wait(for: \.isHittable, toEqual: true, timeout: 5))
     saved.tap()

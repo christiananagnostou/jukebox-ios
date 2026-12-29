@@ -13,6 +13,7 @@ import Observation
   @ObservationIgnored private var loadID: UUID?
   var fetching: Bool { loadID != nil }
   private let query: AlbumQuery?
+  private let queries: MusicQueries?
   private(set) var error: String?
   private let library: String
   var authorizedLibrary: String? { isCurrent() ? library : nil }
@@ -78,8 +79,8 @@ import Observation
     let token = UUID()
     relatedRequest = token
     do {
-      let items = try await service.catalog(
-        CatalogQuery(library: library, category: .albums, artist: artist.id))
+      let request = CatalogQuery(library: library, category: .albums, artist: artist.id)
+      let items = try await service.catalog(request, sharing: queries)
       guard isCurrent(), relatedRequest == token, !Task.isCancelled else { return }
       var seen = Set<String>()
       let currentAlbum = album.kind == "MusicAlbum" ? album.id : album.albumID
@@ -169,10 +170,11 @@ import Observation
     album: MusicItem, library: String, service: any MusicCatalogServing,
     isCurrent: @escaping @MainActor () -> Bool,
     rejected: @escaping @MainActor (ClientError) -> Void = { _ in },
-    favorite: MusicFavorite? = nil, query: AlbumQuery? = nil
+    favorite: MusicFavorite? = nil, query: AlbumQuery? = nil, queries: MusicQueries? = nil
   ) {
     self.favorite = favorite ?? MusicFavorite(album.favorite, isCurrent: isCurrent, rejected: rejected)
     self.query = query
+    self.queries = queries
     self.item = album
     self.library = library
     self.service = service
@@ -235,8 +237,8 @@ import Observation
     do {
       let page: MusicAlbumPage
       if album.kind == "Audio" {
-        let items = try await service.catalog(
-          CatalogQuery(library: library, category: .songs, ids: [album.id], includeDetails: true))
+        let request = CatalogQuery(library: library, category: .songs, ids: [album.id], includeDetails: true)
+        let items = try await service.catalog(request, sharing: queries)
         guard isCurrent(), !Task.isCancelled else { return }
         guard let track = items.first(where: { $0.id == album.id && $0.kind == "Audio" }) else {
           throw ClientError.forbidden

@@ -44,8 +44,9 @@ struct FavoriteOrder: Codable, Sendable {
 
   func musicPage(
     _ query: CatalogQuery, from service: any MusicCatalogServing, previous: [MusicItem],
-    nextOffset: Int?
+    nextOffset: Int?, queries: MusicQueries = MusicQueries(), refresh force: Bool = false
   ) async throws -> (items: [MusicItem], next: Int?) {
+    let policy = QueryPolicy.display(retain: false, refresh: force)
     let refresh = query.offset == 0
     let end = refresh ? max(Self.limit, nextOffset ?? previous.count + 1) : query.offset
     var request = query
@@ -55,7 +56,7 @@ struct FavoriteOrder: Codable, Sendable {
     repeat {
       try Task.checkCancellation()
       if refresh { request.favoriteRefreshCount = end - request.offset }
-      let page = try await service.catalogPage(request)
+      let page = try await queries.page(request, from: service, policy: policy)
       items += page.items.filter { seen.insert($0.id).inserted }
       more = page.rawCount == request.pageLimit && items.count > request.offset
       request.offset += page.rawCount
@@ -64,7 +65,7 @@ struct FavoriteOrder: Codable, Sendable {
       items = try await ordered(items, libraries: [query.library], hasMore: more) { _, ids in
         var lookup = query
         lookup.ids = ids
-        return try await service.catalog(lookup)
+        return try await queries.page(lookup, from: service, policy: policy).items
       }
     }
     return (items, more ? request.offset : nil)

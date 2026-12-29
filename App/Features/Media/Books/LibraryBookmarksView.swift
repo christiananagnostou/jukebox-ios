@@ -26,11 +26,6 @@ import SwiftUI
   }
 #endif
 
-struct LibraryBookmarkSelection: Hashable {
-  let item: LibraryMedia
-  let page: Int
-}
-
 struct BookLibraryBookmarks: View {
   let space: MediaSpace
   let artwork: MediaArtwork
@@ -94,10 +89,8 @@ struct BookLibraryBookmarks: View {
   private func load(_ target: Scope) async {
     loaded = target
     state = .loading
-    guard let access = space.access else { state = .failed; return }
     do {
-      let groups = try await LibraryBookBookmarks.load(libraries: target.libraries, from: space.service,
-        access: access)
+      let groups = try await space.bookmarks(in: target.libraries)
       guard !Task.isCancelled, target == scope else { return }
       state = .ready(groups)
     } catch {
@@ -143,71 +136,45 @@ struct LibraryBookmarkReader: View {
   let selection: LibraryBookmarkSelection
   let source: MediaSpace
   let artwork: MediaArtwork
-  @State private var destination: MediaSpace?
-  @State private var resolved: LibraryMedia?
-  @State private var failed = false
-
-  private var library: MediaLibrary? {
-    if source.offlineBooks && source.bookDownloads?.contains(selection.item) != true { return nil }
-    return source.libraries.first { $0.id == selection.item.libraryID && $0.section == .books }
+  private enum Destination {
+    case loading, unavailable
+    case ready(LibraryBookmarkSelection, MediaSpace, LibraryMedia)
   }
+  @State private var destination = Destination.loading
 
   var body: some View {
     Group {
-      if failed || library == nil {
-        ContentUnavailableView("Book unavailable", systemImage: "book.closed",
-          description: Text("Check your library access and try again."))
-      } else if let destination, let resolved {
-        if destination === source {
-          BookReader(item: resolved, artwork: artwork, space: source, initialPage: selection.page)
-        } else {
-          BookReader(item: resolved, artwork: artwork, space: destination, initialPage: selection.page)
-            .modifier(MediaNotice(space: destination))
+      if source.bookmarkLibrary(for: selection) == nil {
+        unavailable
+      } else {
+        switch destination {
+        case .unavailable: unavailable
+        case .ready(let saved, let space, let book) where saved == selection:
+          if space === source {
+            BookReader(item: book, artwork: artwork, space: space, initialPage: saved.page)
+          } else {
+            BookReader(item: book, artwork: artwork, space: space, initialPage: saved.page)
+              .modifier(MediaNotice(space: space))
+          }
+        default: ProgressView()
         }
-      } else {
-        ProgressView()
       }
     }
-    .task { await open() }
-  }
-
-  private func current(_ library: MediaLibrary, access: CatalogSnapshotAccess) async -> Bool {
-    guard await access.storage.allowsReading(access, in: library.id), !Task.isCancelled else { return false }
-    return self.library?.id == library.id && source.access?.lease == access.lease
-      && source.access?.account == access.account
-  }
-
-  private func open() async {
-    guard destination == nil, let library, let access = source.access else { return }
-    do {
-      guard await current(library, access: access) else { throw CancellationError() }
-      let request = MediaQuery(library: library, kind: .book, ids: [selection.item.id], limit: 1)
-      let match = try await source.service.mediaPage(request, offset: 0)
-      guard await current(library, access: access), let book = match.items.first,
-        match.items.count == 1, book.id == selection.item.id,
-        book.libraryID == library.id, book.kind == .book else { throw ClientError.forbidden }
-      let guide = try await access.storage.bookGuide(book, access: access)
-      guard guide.marks.contains(selection.page), await current(library, access: access) else {
-        throw ClientError.forbidden
+    .task(id: selection) {
+      if case .ready(let saved, _, _) = destination, saved == selection { return }
+      destination = .loading
+      do {
+        let target = try await source.resolveBookmark(selection)
+        destination = .ready(selection, target.space, target.book)
+      } catch {
+        if !Task.isCancelled { destination = .unavailable }
       }
-      let space: MediaSpace
-      if source.selected == library {
-        space = source
-      } else {
-        space = MediaSpace(section: .books, service: source.service, access: access,
-          bookDownloads: source.bookDownloads)
-        await space.open()
-        guard await current(library, access: access),
-          let target = space.libraries.first(where: { $0.id == library.id }) else { throw ClientError.forbidden }
-        space.select(target)
-        await space.loadPlaces(access)
-      }
-      guard await current(library, access: access), space.selected?.id == library.id else { throw CancellationError() }
-      resolved = book
-      destination = space
-    } catch {
-      if !Task.isCancelled { failed = true }
     }
+  }
+
+  private var unavailable: some View {
+    ContentUnavailableView("Book unavailable", systemImage: "book.closed",
+      description: Text("Check your library access and try again."))
   }
 }
 
@@ -227,6 +194,7 @@ struct DownloadedBookBookmarks: View {
   }
 
   var body: some View {
+    let libraryIDs = Set(downloads.saved.map(\.id.library))
     ScrollView {
       switch space.phase {
       case .idle, .opening: ProgressView().frame(maxWidth: .infinity)
@@ -237,7 +205,9 @@ struct DownloadedBookBookmarks: View {
     }
     .pageScrollEdges()
     .navigationTitle("Bookmarks").navigationBarTitleDisplayMode(.inline)
-    .task(id: Set(downloads.saved.map(\.id))) { await space.open(refresh: true) }
+    .task(id: libraryIDs) {
+      await space.open(refresh: libraryIDs != Set(space.libraries.map(\.id)))
+    }
     .navigationDestination(item: $selection) { LibraryBookmarkReader(selection: $0, source: space, artwork: artwork) }
     .onChange(of: selection) { if selection == nil { refresh = UUID() } }
   }

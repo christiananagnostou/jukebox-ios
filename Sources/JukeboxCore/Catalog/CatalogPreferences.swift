@@ -32,7 +32,7 @@ struct CatalogYearDraft: Equatable, Sendable {
   }
 }
 
-struct CatalogYearRange: Equatable, Codable, Sendable {
+struct CatalogYearRange: Hashable, Codable, Sendable {
   let lower: Int?
   let upper: Int?
   static let all = CatalogYearRange(lower: nil, upper: nil)!

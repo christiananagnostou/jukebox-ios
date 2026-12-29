@@ -129,8 +129,9 @@ struct RelatedBooks: View {
     if let root = space.selected, let directory = space.bookDirectory {
       let groups = sections(directory)
       let ids = Array(groups.flatMap(\.ids).prefix(MediaPage.size))
+      let request = MediaQuery(library: root, ids: ids, limit: ids.count)
       VStack(spacing: AppSpacing.section) {
-        if let feed {
+        if let feed, feed.query == request {
           ForEach(groups) { group in
             let rows = group.ids.compactMap { id in feed.items.first { $0.id == id } }
             if !rows.isEmpty {
@@ -149,11 +150,15 @@ struct RelatedBooks: View {
             }
           }
         }
-      }.task(id: ids) {
-        guard !ids.isEmpty else { return }
-        let source = space.groupBrowser(for: root)
-        feed = source
-        await source.prepare(MediaQuery(library: root, ids: ids, limit: ids.count))
+      }.task(id: MediaLoad(request: request, refresh: feed?.refreshToken ?? 0)) {
+        guard !ids.isEmpty else { feed = nil; return }
+        if let feed, feed.query?.library == root {
+          await feed.prepare(request)
+        } else {
+          let source = space.groupBrowser(for: root)
+          feed = source
+          await source.prepare(request)
+        }
       }
     }
   }

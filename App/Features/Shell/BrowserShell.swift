@@ -137,6 +137,11 @@ struct BrowserShell: View {
       _barMenu = State(initialValue: menu)
     }
 
+    init(store: PlayerStore, browser: MusicBrowser, previewAlbum: MusicItem) {
+      self.init(store: store, browser: browser)
+      _dashboardPath = State(initialValue: [BrowseStep(route: .item(previewAlbum), artwork: nil)])
+    }
+
     init(store: PlayerStore, browser: MusicBrowser, previewSearch: MusicBrowser) {
       self.init(store: store, browser: browser)
       _tab = State(initialValue: .search)
@@ -194,14 +199,32 @@ struct BrowserShell: View {
       await browser.start()
     }
   }
-  private var noticeInHeader: Bool {
-    guard tab == .home, !store.isOffline, !store.showPlayer, !reading,
-      dashboardPath.isEmpty, mediaRoutes[.home] == nil else { return false }
-    return ToastMessage.current(in: store, pending: confirmation)?.fitsHeader(typeSize) == true
+
+  private enum NoticeSlot { case home, album }
+
+  private var noticeSlot: NoticeSlot? {
+    guard !store.isOffline, !store.showPlayer, !reading,
+      ToastMessage.current(in: store, pending: confirmation)?.fitsHeader(typeSize) == true
+    else { return nil }
+    if mode == .music, let step = activePath.wrappedValue.last {
+      switch step.route {
+      case .item(let item) where item.kind == "MusicAlbum": return .album
+      case .scopedItem(let source) where source.isCurrent && source.item.kind == "MusicAlbum": return .album
+      default: return nil
+      }
+    }
+    return tab == .home && mediaRoutes[.home] == nil ? .home : nil
+  }
+
+  private var headerNotice: some ToolbarContent {
+    ToolbarItem(placement: .principal) {
+      ToastOverlay(store: store, pending: $confirmation, inHeader: true)
+    }
+    .sharedBackgroundVisibility(.hidden)
   }
 
   @ViewBuilder private var browseToast: some View {
-    if !store.showPlayer && !noticeInHeader { ToastOverlay(store: store, pending: $confirmation) }
+    if !store.showPlayer && noticeSlot == nil { ToastOverlay(store: store, pending: $confirmation) }
   }
 
   @ViewBuilder private var menuDismissal: some View {
@@ -552,11 +575,7 @@ struct BrowserShell: View {
   }
   @ToolbarContentBuilder private func controls(_ actions: BrowseActions, on page: MediaTab) -> some ToolbarContent {
     actions.settings
-    if page == .home && noticeInHeader {
-      ToolbarItem(placement: .principal) {
-        ToastOverlay(store: store, pending: $confirmation, inHeader: true)
-      }.sharedBackgroundVisibility(.hidden)
-    }
+    if page == .home && noticeSlot == .home { headerNotice }
     if let trailing = actions.trailing {
       PageIconItem(placement: .topBarTrailing) { trailing }
     }
@@ -656,7 +675,11 @@ struct BrowserShell: View {
         }
 
       }
-    }.modifier(PageNavigation.scrolling)
+    }
+    .modifier(PageNavigation.scrolling)
+    .toolbar {
+      if noticeSlot == .album && isFrontmost() { headerNotice }
+    }
   }
   @ViewBuilder private func itemDestination(
     _ item: MusicItem, source: MusicBrowser, canvas: CGRect, artwork: Namespace.ID?,

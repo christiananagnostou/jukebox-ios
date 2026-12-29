@@ -365,7 +365,7 @@
     @State private var search: MusicBrowser?
     private let storage: LibraryStorage
     enum Screen {
-      case queue, lyrics, player, playerSheet, buffering, modes, photos, home, confirmation, halfway, transports, crossing, overpull, artist, devices, connectedPlayer, connectedQueue
+      case queue, lyrics, player, playerSheet, buffering, modes, photos, home, confirmation, albumNotice, halfway, transports, crossing, overpull, artist, devices, connectedPlayer, connectedQueue
       case pairMac, reviewMac, pairingEnded, library, discovery, genre, settings, playbackReport, liveSearch, remotePhotos, noMusic, collections
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
@@ -422,6 +422,8 @@
               SplitBar(preview: store, layout: layout, collapse: collapse)
             }
           }
+        } else if screen == .albumNotice, let browser = store.browser, browser.authorizedLibrary != nil {
+          BrowserShell(store: store, browser: browser, previewAlbum: CatalogFixtures.album(0)).tint(AppColor.tint)
         } else if screen == .collections, let browser = store.browser {
           BrowserShell(store: store, browser: browser, previewCollectionsFrom: .library).tint(AppColor.tint)
         } else if [.liveSearch, .noMusic].contains(screen), let browser = store.browser, let search {
@@ -509,7 +511,7 @@
         }
         if screen == .photos || screen == .remotePhotos { store.browser?.mediaMode = .collection(.photos) }
         if screen == .playerSheet { store.showPlayer = true }
-        if [.artist, .library, .discovery, .genre, .queue, .player, .buffering, .modes].contains(screen) {
+        if [.artist, .library, .discovery, .genre, .albumNotice, .queue, .player, .buffering, .modes].contains(screen) {
           await store.browser?.loadLibraries()
         }
         if screen == .buffering { store.previewBuffering() }
@@ -527,7 +529,10 @@
       .preferredColorScheme(.light)
   }
 
-  #Preview("Queue — tap to check Undo above the player (study)") {
+  #Preview("Album — choose Play next for Undo beside Back") {
+    QueuePreview(.albumNotice).preferredColorScheme(.light)
+  }
+  #Preview("Queue — tap to check Undo in the Home header (study)") {
     QueuePreview(.confirmation)
   }
   #Preview("Instrumental — album paging above the mini player") {

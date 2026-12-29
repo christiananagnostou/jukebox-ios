@@ -352,6 +352,8 @@ extension JukeboxUITests {
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
     toggle.tap()
     let playerTop = toggle.frame.minY
+    let back = app.navigationBars.buttons.firstMatch
+    let backFrame = try visibleFrame(back, timeout: 3)
     let actions = app.buttons["album-actions"]
     let window = app.frame
     let corner = app.coordinate(withNormalizedOffset: .zero)
@@ -363,6 +365,8 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(undoFrame.height, 44)
     XCTAssertGreaterThanOrEqual(undoFrame.width, 44)
     XCTAssertTrue(window.contains(undoFrame))
+    XCTAssertEqual(undoFrame.midY, backFrame.midY, accuracy: 2)
+    XCTAssertLessThanOrEqual(backFrame.maxX, undoFrame.minX)
     capture("toast-queue-undo", app: app, screen: true)
     corner.withOffset(CGVector(dx: undoFrame.midX - window.minX, dy: undoFrame.midY - window.minY)).tap()
     XCTAssertTrue(undo.waitForNonExistence(timeout: 2))
@@ -380,6 +384,7 @@ extension JukeboxUITests {
         let notice = try visibleFrame(confirmed, timeout: 2)
         XCTAssertLessThanOrEqual(notice.maxY, toggle.frame.minY)
         XCTAssertTrue(window.contains(notice))
+        XCTAssertEqual(notice.midY, backFrame.midY, accuracy: 2)
         capture("toast-playlist-confirmation", app: app, screen: true)
       }
       XCTAssertTrue(destination.waitForNonExistence(timeout: 5))

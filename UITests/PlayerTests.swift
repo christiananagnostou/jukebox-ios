@@ -16,9 +16,13 @@ extension JukeboxUITests {
   @MainActor private func showMotionPanel(in settings: XCUIApplication) -> Bool {
     let reduce = settings.switches["Reduce Motion"]
     if reduce.waitForExistence(timeout: 2) { return true }
-    let motion = settings.staticTexts["Motion"].firstMatch
+    func row(_ title: String) -> XCUIElement {
+      settings.descendants(matching: .any)
+        .matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+    let motion = row("Motion")
     if !motion.exists || !motion.isHittable {
-      let accessibility = settings.staticTexts["Accessibility"].firstMatch
+      let accessibility = row("Accessibility")
       for _ in 0..<6 {
         if accessibility.exists && accessibility.isHittable { break }
         settings.swipeUp()
@@ -26,7 +30,7 @@ extension JukeboxUITests {
       guard accessibility.exists, accessibility.isHittable else { return false }
       accessibility.tap()
     }
-    guard motion.waitForExistence(timeout: 3), motion.isHittable else { return false }
+    guard motion.wait(for: \.isHittable, toEqual: true, timeout: 5) else { return false }
     motion.tap()
     return reduce.waitForExistence(timeout: 3)
   }

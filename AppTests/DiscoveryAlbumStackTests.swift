@@ -4,12 +4,12 @@ import XCTest
 
 final class DiscoveryAlbumStackTests: XCTestCase {
   @MainActor private func render(
-    artist: String, title: String = "Tide", queued: Bool = false, type: DynamicTypeSize = .large, rtl: Bool = false
+    artist: String, title: String = "Tide", type: DynamicTypeSize = .large, rtl: Bool = false
   ) throws -> UIImage {
     let album = MusicItem(
       id: "tide", title: title, artist: artist, album: title, duration: 200,
       number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
-    let stack = DiscoveryAlbumStack(feature: .pair(album, .fixtureAlbum, title: "Focus"), queued: queued) { item in
+    let stack = DiscoveryAlbumStack(feature: .pair(album, .fixtureAlbum, title: "Focus")) { item in
       CoverArt(data: nil, demo: true, fallbackTitle: item?.title, cornerRadius: AppRadius.tile)
     }
     .frame(width: 320)
@@ -28,16 +28,11 @@ final class DiscoveryAlbumStackTests: XCTestCase {
     XCTAssertEqual(credited.size, titleOnly.size)
     XCTAssertEqual(credited.size.height, 88)
     XCTAssertNotEqual(credited.pngData(), titleOnly.pngData())
-    let queued = try render(artist: "Mira Sol", queued: true)
-    XCTAssertEqual(queued.size, titleOnly.size)
-    XCTAssertNotEqual(queued.pngData(), credited.pngData())
     #if !JUKEBOX_CI
-      for (name, image) in [("pair-order", credited), ("pair-queued", queued)] {
-        let attachment = XCTAttachment(image: image)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-      }
+      let attachment = XCTAttachment(image: credited)
+      attachment.name = "pair-order"
+      attachment.lifetime = .keepAlways
+      add(attachment)
     #endif
     let longTitle = "A field guide to distant weather"
     for type in [DynamicTypeSize.large, .accessibility2] {

@@ -18,6 +18,7 @@ extension JukeboxUITests {
     let bar = home.buttons["discovery-pair"]
     let subtitle = home.staticTexts["Albums you’ve played at most once"]
     XCTAssertTrue(subtitle.appears(within: 5))
+    XCTAssertTrue(bar.label.contains("Up next: "), bar.label)
     capture("music-home-titles", app: app)
     let root = app.coordinate(withNormalizedOffset: .zero)
     func checkGap(_ point: CGPoint) {
@@ -223,6 +224,7 @@ extension JukeboxUITests {
   ) throws -> [String] {
     let bar = (page ?? app.scrollViews["home-scroll"]).buttons["discovery-pair"]
     XCTAssertTrue(bar.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    let order = bar.label
     tapControl(bar)
     let action = app.buttons[preview ? "next-album-play" : "next-album-view"]
     XCTAssertTrue(waitForButton(action, in: app, timeout: 5), "Next Album action: \(action.debugDescription)")
@@ -230,7 +232,10 @@ extension JukeboxUITests {
       .allElementsBoundByIndex.filter(\.isHittable)
     XCTAssertEqual(covers.count, 2)
     XCTAssertTrue(try XCTUnwrap(covers.first).label.hasPrefix(preview ? "First, " : "Current album, "))
-    XCTAssertTrue(try XCTUnwrap(covers.last).label.hasPrefix(preview ? "Next, " : "Queued next, "))
+    let second = try XCTUnwrap(covers.last).label
+    let prefix = preview ? "Next, " : "Queued next, "
+    XCTAssertTrue(second.hasPrefix(prefix))
+    XCTAssertTrue(order.contains("Up next: \(second.dropFirst(prefix.count))"), order)
     return covers.map { String($0.identifier.dropFirst("next-album-cover-".count)) }
   }
 
@@ -392,6 +397,8 @@ extension JukeboxUITests {
     XCTAssertNotEqual(nextPair[0], shuffled[0])
     XCTAssertEqual(nextPair[1], shuffled[1])
     XCTAssertFalse(app.buttons["Open now playing"].exists)
+    let beforePlayback = pair.label
+    XCTAssertTrue(beforePlayback.contains("Up next: "), beforePlayback)
     capture("discovery-fresh-pair", app: app)
     let play = page.buttons["discovery-play-both"]
     tapControl(play)
@@ -407,6 +414,7 @@ extension JukeboxUITests {
     revealInBrowse(bar, app: app)
     XCTAssertTrue(focus.isSelected)
     XCTAssertFalse(home.buttons["next-album"].exists)
+    XCTAssertEqual(bar.label, beforePlayback)
     capture("home-pair-playing", app: app)
     XCTAssertEqual(try openPair(app, preview: false), nextPair)
     let viewQueue = app.buttons["next-album-view"]

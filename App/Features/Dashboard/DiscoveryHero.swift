@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Music Home — connected albums and first artist") {
+  #Preview("Music Home — first artist and Up next before playback") {
     DiscoveryPreview(home: true).preferredColorScheme(.dark)
   }
   #Preview("Music Home — short titles and long titles at the same height") {
@@ -225,7 +225,6 @@ private struct FeatureHeading<Actions: View>: View {
 
 struct DiscoveryAlbumStack<Cover: View>: View {
   let feature: AlbumFeature?
-  var queued = false
   @ViewBuilder let cover: (MusicItem?) -> Cover
 
   private let front = AppSize.sheetTarget
@@ -242,7 +241,7 @@ struct DiscoveryAlbumStack<Cover: View>: View {
         MusicIdentityLabel(title: first?.title ?? "The quiet hours", subtitle: first?.artist ?? "Mira Sol")
           .frame(minHeight: front)
         let second = feature?.albums.last?.title ?? "Slow tide"
-        MusicOverflowText(text: queued ? "Queued next · \(second)" : second)
+        MusicOverflowText(text: "Up next: \(second)")
           .font(AppType.notice)
           .foregroundStyle(AppColor.supporting)
           .frame(minHeight: exposed)
@@ -366,20 +365,19 @@ private struct DiscoveryFeature: View {
     VStack(spacing: AppSpacing.group) {
       DiscoveryFeatureHeading(pair: pair)
       if albums.count == 2 {
-        let live = pair.queuedBoundary
         Button {
           if pair.isCurrent { showAlbums = true }
         } label: {
-          DiscoveryAlbumStack(feature: feature, queued: live != nil) { item in
+          DiscoveryAlbumStack(feature: feature) { item in
             if let item { cover(item) }
           }
           .id(topic).transition(.opacity)
         }
         .modifier(PairMenu(pair: pair, suggestions: true))
-        .accessibilityLabel(albums.map { $0.title + ", " + discoveryCaption($0) }.joined(separator: ", then "))
+        .accessibilityLabel(albums.map { $0.title + ", " + discoveryCaption($0) }.joined(separator: ". Up next: "))
         .accessibilityHint("Opens Next Album")
         .accessibilityIdentifier("discovery-pair")
-        .nextAlbumDrawer(isPresented: $showAlbums, pair: pair, live: live)
+        .nextAlbumDrawer(isPresented: $showAlbums, pair: pair, live: pair.queuedBoundary)
       } else if let album = albums.first {
         Button {
           if pair.isCurrent { discovery.open(album, artwork) }

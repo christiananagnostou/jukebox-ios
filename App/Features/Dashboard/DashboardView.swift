@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Music Home — Recently played and Hidden gems as title buttons") {
+  #Preview("Music Home — title targets, subtitle spacing and album order") {
     DiscoveryPreview(home: true)
       .preferredColorScheme(.dark)
   }
@@ -100,7 +100,7 @@ struct DashboardView: View {
         }
       }
       .pageMargins(insets)
-      .modifier(HomeScrollRestoration(positions: positions, section: nil, isCurrent: current))
+      .modifier(HomeScroll(positions: positions, isCurrent: current))
       .accessibilityIdentifier("home-scroll")
       .refreshable {
         guard current() else { return }
@@ -381,7 +381,7 @@ struct DashboardView: View {
       }
       .frame(maxWidth: .infinity)
       .scrollBounceBehavior(.always, axes: .horizontal)
-      .modifier(HomeScrollRestoration(
+      .modifier(HomeShelfScroll(
         positions: positions, section: section, isCurrent: current,
         favoriteAddition: section == .favorites ? browser.favoriteAddition : nil,
         refresh: {

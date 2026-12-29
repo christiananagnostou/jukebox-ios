@@ -451,7 +451,7 @@ private struct NextAlbumSheet<Record: View>: View {
     return VStack(spacing: AppSpacing.block) {
       layout {
         record(choices.current, label: choices.proposal == nil ? "Current album" : "First")
-        record(next, label: choices.proposal == nil ? "Queued next" : "Then")
+        record(next, label: choices.proposal == nil ? "Queued next" : "Next")
       }
       if let timer = choices.timer {
         Text(timer)

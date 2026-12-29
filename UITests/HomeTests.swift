@@ -11,9 +11,32 @@ extension JukeboxUITests {
       let frame = try visibleFrame(button, timeout: 8)
       XCTAssertEqual(button.label, title)
       XCTAssertGreaterThanOrEqual(frame.height, 44)
-      XCTAssertGreaterThan(frame.width, app.frame.width * 0.8)
+      XCTAssertGreaterThanOrEqual(frame.width, 44)
+      XCTAssertLessThan(frame.width, app.frame.width * 0.6)
     }
+    let greeting = home.buttons["music-discovery"]
+    let bar = home.buttons["discovery-pair"]
+    let subtitle = home.staticTexts["Albums you’ve played at most once"]
+    XCTAssertTrue(subtitle.appears(within: 5))
     capture("music-home-titles", app: app)
+    let root = app.coordinate(withNormalizedOffset: .zero)
+    func checkGap(_ point: CGPoint) {
+      root.withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+      XCTAssertTrue(greeting.isHittable)
+      XCTAssertTrue(app.browseTabButtons["Home"].isSelected)
+      XCTAssertFalse(app.navigationBars["For You"].exists)
+    }
+    for button in [recent, greeting, gems] {
+      checkGap(CGPoint(x: app.frame.width * 0.72, y: button.frame.midY))
+    }
+    let titleGap = subtitle.frame.minY - gems.frame.maxY
+    checkGap(CGPoint(x: greeting.frame.midX, y: greeting.frame.maxY + 8))
+    checkGap(CGPoint(x: greeting.frame.midX, y: greeting.frame.maxY + titleGap + 8))
+    checkGap(CGPoint(x: subtitle.frame.midX, y: subtitle.frame.midY))
+    XCTAssertEqual(titleGap, 4, accuracy: 1)
+    let first = home.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recommended-album-'")).firstMatch
+    XCTAssertEqual(first.frame.minY - subtitle.frame.maxY, 12, accuracy: 1)
+    XCTAssertTrue(bar.isHittable)
     gems.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
     XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
     XCTAssertTrue(app.staticTexts["Hidden gems"].wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -25,6 +48,47 @@ extension JukeboxUITests {
     XCTAssertTrue(app.browseTabButtons["Library"].isSelected)
     capture("music-home-recent", app: app)
     XCTAssertFalse(app.buttons["mini-toggle"].exists)
+  }
+
+  @MainActor func testHomeReselectionScrollsToTop() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let home = app.scrollViews["home-scroll"]
+    let overview = app.browseTabButtons["Home"]
+    let recent = home.buttons["home-heading-recent"]
+    let gems = home.buttons["home-gems"]
+    XCTAssertTrue(gems.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    let top = try visibleFrame(recent, timeout: 5).minY
+    let initial = gems.frame.minY
+    dragBrowsePage(app, points: -230)
+    let scrolled = gems.frame.minY
+    XCTAssertLessThan(scrolled, initial - 150)
+    tapControl(app.browseTabButtons["Library"])
+    tapControl(overview)
+    XCTAssertTrue(gems.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(gems.frame.minY, scrolled, accuracy: 2)
+    capture("home-before-reselect", app: app)
+    tapControl(overview)
+    XCTAssertTrue(recent.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(recent.frame.minY, top, accuracy: 2)
+    XCTAssertEqual(gems.frame.minY, initial, accuracy: 2)
+    XCTAssertTrue(overview.isSelected)
+    capture("home-after-reselect", app: app)
+    tapControl(overview)
+    XCTAssertEqual(recent.frame.minY, top, accuracy: 2)
+    XCTAssertFalse(app.buttons["mini-toggle"].exists)
+  }
+
+  @MainActor func testBooksHomeReselectionScrollsToTop() throws {
+    let app = launchFixture("--large-text", "--appearance-dark", transportArgument)
+    openCollection("Books", app: app)
+    let read = app.buttons["book-continue"]
+    let top = try visibleFrame(read, timeout: 8).midY
+    XCTAssertTrue(app.buttons["book-continue-audio"].appears(within: 6))
+    dragBrowsePage(app, points: -190)
+    XCTAssertLessThan(read.frame.midY, top - 100)
+    tapControl(app.browseTabButtons["Home"])
+    XCTAssertTrue(read.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(read.frame.midY, top, accuracy: 2)
   }
 
   @MainActor func testCompactPairDragHandoff() throws {
@@ -155,7 +219,7 @@ extension JukeboxUITests {
       .allElementsBoundByIndex.filter(\.isHittable)
     XCTAssertEqual(covers.count, 2)
     XCTAssertTrue(try XCTUnwrap(covers.first).label.hasPrefix(preview ? "First, " : "Current album, "))
-    XCTAssertTrue(try XCTUnwrap(covers.last).label.hasPrefix(preview ? "Then, " : "Queued next, "))
+    XCTAssertTrue(try XCTUnwrap(covers.last).label.hasPrefix(preview ? "Next, " : "Queued next, "))
     return covers.map { String($0.identifier.dropFirst("next-album-cover-".count)) }
   }
 
@@ -219,9 +283,9 @@ extension JukeboxUITests {
     XCTAssertGreaterThanOrEqual(playFrame.height + 0.01, 44)
     XCTAssertLessThanOrEqual(playFrame.maxY, frame.minY)
     XCTAssertGreaterThanOrEqual(entry.frame.height + 0.01, 44)
-    XCTAssertGreaterThan(entry.frame.width, home.frame.width / 2)
+    XCTAssertLessThan(entry.frame.width, home.frame.width * 0.65)
     XCTAssertLessThanOrEqual(entry.frame.maxX, playFrame.minX)
-    XCTAssertEqual(entry.frame.midY, playFrame.midY, accuracy: 1)
+    XCTAssertLessThanOrEqual(entry.frame.maxY, playFrame.maxY)
     XCTAssertEqual(home.buttons.matching(identifier: "music-discovery").count, 1)
     XCTAssertTrue(artist.isHittable)
     let oldLabel = bar.label
@@ -241,7 +305,7 @@ extension JukeboxUITests {
     tapControl(second)
     let albumTitle = app.staticTexts["album-heading"]
     XCTAssertTrue(albumTitle.appears(within: 5))
-    XCTAssertTrue(choice.hasPrefix("Then, \(albumTitle.label), "))
+    XCTAssertTrue(choice.hasPrefix("Next, \(albumTitle.label), "))
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(bar.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertNotEqual(bar.label, oldLabel)
@@ -907,8 +971,11 @@ extension JukeboxUITests {
     revealInBrowse(shortcut, app: app)
     let before = shortcut.frame
     XCTAssertGreaterThanOrEqual(before.height + 0.01, 44)
-    XCTAssertGreaterThan(before.width, app.frame.width * 0.8)
-    shortcut.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+    XCTAssertLessThan(before.width, app.frame.width * 0.5)
+    app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: app.frame.width * 0.86, dy: before.midY)).tap()
+    XCTAssertTrue(app.browseTabButtons["Home"].isSelected)
+    tapControl(shortcut)
 
     let collection = app.collectionViews["music-collection"]
     let album = collection.buttons["Open A field guide to distant weather"]

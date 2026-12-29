@@ -5,6 +5,7 @@ A **collection** is Music, Movies, Photos or Books. The three browsing tabs are 
 | Event | Keep | Change |
 | --- | --- | --- |
 | Select a different tab | That tab’s path and relevant scroll anchor, plus ongoing playback | Clear keyboard focus as the search field leaves the screen. |
+| Reselect Home | Playback and horizontal shelf positions | From a detail, return to the dashboard. At the dashboard root, scroll to the top. |
 | Reselect Search from a Photos folder | The query and results | Return from the folder with the keyboard dismissed. Tap Search again to focus the field. |
 | Tap the media button | The last browsing tab, detail path and mini player | Dismiss the keyboard. Highlight the current collection in the corner. |
 | Tap the corner again or tap outside | The exact screen and playing or paused state | Return to the browsing tab without resetting its path. |
@@ -29,7 +30,7 @@ Check **Album artwork — open and return with a paused song** and **Library Tim
 
 ## Music actions
 
-On Music Home, the entire shelf title row opens its Library or For You destination. Keep its 44-point target and name the destination in the accessibility hint. Omit the trailing link and chevron in both loaded and loading states.
+On Music Home, only the title opens its Library or For You destination. Use a title-width button at least 44 points high. Keep the subtitle and trailing space outside the button. The caption handles taps without navigating so nearby button targeting can’t redirect a subtitle tap. Allow 4 points between title and caption and 12 points between caption and artwork. Name the destination in the accessibility hint. Omit the trailing link and chevron in both loaded and loading states.
 
 The greeting opens For You. Both pages use the same album bar and loading layout. The pair opens Next Album. The first album sits in front. The second sits lower on the leading side. Keep the count and total time under the heading. An active pair names the queued album in the same row. Other continuations belong in Now Playing. Keep recommendation tools in the For You toolbar. Preview both covers before playing and show the live queue only when the two album IDs match in order. Keep only the playback control beside the greeting. Next Album pairs Play both with Queue both, then shows View queue for a matching live pair. Use one equally divided action row for two related commands. Keep both targets at least 44 points high and stack them at accessibility sizes. Open suggestions from Now Playing.
 

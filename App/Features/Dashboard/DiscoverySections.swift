@@ -52,12 +52,12 @@ enum DiscoveryAnchor: String, Hashable {
 
   @MainActor @ViewBuilder fileprivate var subtitle: some View {
     if let detail {
-      Text(detail).font(AppType.notice).foregroundStyle(AppColor.supporting)
+      HomeSectionSubtitle(text: detail).padding(.bottom, AppSpacing.group)
     }
   }
 
   @MainActor fileprivate var heading: some View {
-    ShelfTitle(title: title, showsChevron: false)
+    HomeSectionTitle(title: title, hasSubtitle: detail != nil)
   }
 }
 
@@ -176,22 +176,20 @@ enum DiscoveryAnchor: String, Hashable {
   }
 
   private func shelf(_ anchor: DiscoveryAnchor, @ViewBuilder content: () -> some View) -> some View {
-    VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      VStack(alignment: .leading, spacing: 0) {
-        if let show {
-          Button {
-            if isCurrent() { show(anchor) }
-          } label: {
-            anchor.heading
-          }
-          .buttonStyle(.plain)
-          .accessibilityHint("Opens For You")
-          .accessibilityIdentifier("home-" + anchor.rawValue)
-        } else {
+    VStack(alignment: .leading, spacing: 0) {
+      if let show {
+        Button {
+          if isCurrent() { show(anchor) }
+        } label: {
           anchor.heading
         }
-        anchor.subtitle
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens For You")
+        .accessibilityIdentifier("home-" + anchor.rawValue)
+      } else {
+        anchor.heading
       }
+      anchor.subtitle
       content()
     }
     .pagePadding().id(anchor)
@@ -251,11 +249,9 @@ struct DiscoveryShelfSkeleton: View {
     if anchor == .top {
       DiscoveryHeroSkeleton()
     } else {
-      VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        VStack(alignment: .leading, spacing: 0) {
-          anchor.heading
-          anchor.subtitle
-        }
+      VStack(alignment: .leading, spacing: 0) {
+        anchor.heading
+        anchor.subtitle
         switch anchor {
         case .gems:
           DiscoveryGrid(total: 3) {

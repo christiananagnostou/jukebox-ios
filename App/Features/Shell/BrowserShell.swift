@@ -116,6 +116,7 @@ struct BrowserShell: View {
   @State private var searchModel: MusicBrowser?
   @State private var discovery = DiscoveryFeed()
   @State private var homePositions = HomeScrollPositions()
+  @State private var homeReselection = 0
   @State private var searchPositions = SearchResultPositions()
   @FocusState private var headerSearchFocused: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -270,6 +271,7 @@ struct BrowserShell: View {
             )
             .id(owner)
           }
+          .environment(\.homeReselection, homeReselection)
           .modifier(DiscoverySource(feed: discovery, store: store, browser: browser))
         }
         Tab(value: MediaTab.search) {
@@ -416,6 +418,8 @@ struct BrowserShell: View {
     if value != tab {
       headerSearchFocused = false
       tab = value
+    } else if value == .home, dashboardPath.isEmpty, mediaRoutes[.home] == nil {
+      homeReselection &+= 1
     } else if value == .search, searchRootIsVisible, mode != .music || searchModel != nil {
       headerSearchFocused = true
     } else {

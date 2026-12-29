@@ -188,36 +188,36 @@ private struct FeatureHeading<Actions: View>: View {
     return AlbumFeature.pair(feature.albums[0], feature.albums[1], title: feature.title).caption
   }
 
-  private var identity: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.hair) {
-      Text(feature?.title ?? "Good evening").font(AppType.identity)
-        .lineLimit(type.isAccessibilitySize ? nil : 1)
-        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("discovery-heading")
-      Text(caption).font(AppType.notice).foregroundStyle(AppColor.supporting)
-      if let notice { Text(notice).font(AppType.notice).foregroundStyle(AppColor.supporting) }
-    }
-    .fixedSize(horizontal: false, vertical: true)
-    .frame(maxWidth: .infinity, minHeight: AppSize.target, alignment: .leading)
-    .contentShape(.rect)
-    .redacted(reason: feature == nil ? .placeholder : [])
+  private var title: some View {
+    HomeSectionTitle(title: feature?.title ?? "Good evening", hasSubtitle: true)
+      .foregroundStyle(AppColor.foreground)
+      .lineLimit(type.isAccessibilitySize ? nil : 1)
   }
 
   var body: some View {
     let layout = type.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.detail))
-      : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
+      : AnyLayout(HStackLayout(alignment: .bottom, spacing: AppSpacing.compact))
     layout {
-      if let open, let feature {
-        Button(action: open) { identity }
-          .buttonStyle(.plain)
-          .accessibilityLabel(feature.title)
-          .accessibilityValue(caption)
-          .accessibilityHint("Opens For You")
-          .accessibilityAddTraits(.isHeader)
-          .accessibilityIdentifier("music-discovery")
-      } else {
-        identity
+      VStack(alignment: .leading, spacing: 0) {
+        if let open, let feature {
+          Button(action: open) { title }
+            .buttonStyle(.plain)
+            .accessibilityLabel(feature.title)
+            .accessibilityValue(caption)
+            .accessibilityHint("Opens For You")
+            .accessibilityIdentifier("music-discovery")
+        } else {
+          title.accessibilityIdentifier("discovery-heading")
+        }
+        HomeSectionSubtitle(text: caption).accessibilityHidden(open != nil)
+        if let notice { Text(notice).padding(.top, AppSpacing.detail) }
       }
+      .font(AppType.notice)
+      .foregroundStyle(AppColor.supporting)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .redacted(reason: feature == nil ? .placeholder : [])
       HStack(spacing: 0, content: actions).fixedSize(horizontal: true, vertical: false)
     }
   }
@@ -245,9 +245,18 @@ struct DiscoveryAlbumStack<Cover: View>: View {
         Text(feature?.albums.first?.title ?? "The quiet hours")
           .font(AppType.primary).foregroundStyle(AppColor.foreground)
         let next = feature?.albums.last?.title ?? "Slow tide"
-        Text(queued ? "Queued next · \(next)" : "Then · \(next)")
-          .font(AppType.secondary).foregroundStyle(AppColor.supporting)
-          .padding(.leading, -AppSpacing.detail)
+        HStack(spacing: AppSpacing.detail) {
+          if queued {
+            Text("Queued next · \(next)")
+          } else {
+            Image(systemName: "arrow.turn.down.right")
+              .flipsForRightToLeftLayoutDirection(true)
+              .accessibilityHidden(true)
+            Text(next)
+          }
+        }
+        .font(AppType.secondary).foregroundStyle(AppColor.supporting)
+        .padding(.leading, -AppSpacing.detail)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .multilineTextAlignment(.leading)
@@ -339,7 +348,7 @@ private struct DiscoveryFeature: View {
   var body: some View {
     let pair = FeaturedPair(discovery: discovery, topic: topic, feature: feature, pending: $pending)
     let albums = feature.albums
-    VStack(spacing: AppSpacing.compact) {
+    VStack(spacing: AppSpacing.group) {
       DiscoveryFeatureHeading(pair: pair)
       if albums.count == 2 {
         let live = pair.queuedBoundary
@@ -570,6 +579,7 @@ struct DiscoveryHeroSkeleton: View {
         Skeleton(radius: AppRadius.pill).frame(width: AppSize.control, height: AppSize.control)
           .frame(width: AppSize.target, height: AppSize.target)
       }
+      .padding(.bottom, AppSpacing.detail)
       DiscoveryAlbumStack(feature: nil) { _ in Skeleton(radius: AppRadius.tile) }
       LibraryCategoryTabs(
         choices: DiscoveryTopic.allCases, selection: .time, idPrefix: "loading-topic-",

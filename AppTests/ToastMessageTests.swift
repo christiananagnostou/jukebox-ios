@@ -124,10 +124,41 @@ final class ToastMessageTests: XCTestCase {
     await store.logout()
   }
 
+  @MainActor func testHeaderUsesOnlyShortNoticesAndLeavesBothActionsFree() async throws {
+    let store = try await failedPlayer()
+    let message = try XCTUnwrap(ToastMessage.current(in: store))
+    XCTAssertTrue(message.fitsHeader(.xLarge))
+    XCTAssertTrue(ToastMessage.confirmation(.playlist(UUID())).fitsHeader(.large))
+    XCTAssertFalse(message.fitsHeader(.accessibility1))
+    XCTAssertFalse(ToastMessage.download("Please try it again", id: UUID()).fitsHeader(.large))
+    XCTAssertFalse(ToastMessage.error("Failed", id: UUID()).fitsHeader(.large))
+    let slot = ToastOverlay(store: store, pending: .constant(nil), inHeader: true)
+      .environment(\.dynamicTypeSize, .xLarge)
+    let host = UIHostingController(rootView: slot)
+    host.safeAreaRegions = []
+    let size = host.sizeThatFits(in: CGSize(width: 220, height: 100))
+    XCTAssertEqual(size.height, AppSize.target, accuracy: 1)
+    XCTAssertLessThanOrEqual(size.width, 220)
+    store.dismissError()
+    let song = try XCTUnwrap(store.current).track
+    store.enqueue(song, next: false)
+    let addition = try XCTUnwrap(store.lastAddition)
+    let pending = ToastMessage.Pending(.queue(addition), voiceOver: false)
+    let queue = ToastOverlay(store: store, pending: .constant(pending), inHeader: true)
+      .environment(\.dynamicTypeSize, .xLarge)
+      .environment(\.layoutDirection, .rightToLeft)
+    let narrow = UIHostingController(rootView: queue)
+    narrow.safeAreaRegions = []
+    let compact = narrow.sizeThatFits(in: CGSize(width: 155, height: 100))
+    XCTAssertEqual(compact.height, AppSize.target, accuracy: 1)
+    XCTAssertLessThanOrEqual(compact.width, 155)
+    await store.logout()
+  }
+
   @MainActor func testPlayerToastFitsNarrowWidthsAndCollapsesOnDismiss() async throws {
     let store = try await failedPlayer()
     func measure(_ size: DynamicTypeSize, width: CGFloat) -> CGSize {
-      let overlay = ToastOverlay(store: store, pending: .constant(nil), edge: .top)
+      let overlay = ToastOverlay(store: store, pending: .constant(nil))
         .environment(\.dynamicTypeSize, size)
         .environment(\.layoutDirection, .rightToLeft)
       let host = UIHostingController(rootView: overlay)

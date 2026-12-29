@@ -113,6 +113,7 @@ struct PlayerScreen: View {
   }
 
   var body: some View {
+    let inHeader = ToastMessage.current(in: store, pending: confirmation.wrappedValue)?.fitsHeader(typeSize) == true
     NavigationStack {
       Group {
         if let entry = store.outputEntry {
@@ -129,7 +130,7 @@ struct PlayerScreen: View {
       }
       .foregroundStyle(AppColor.foreground)
       .overlay(alignment: .top) {
-        ToastOverlay(store: store, pending: confirmation, edge: .top)
+        if !inHeader { ToastOverlay(store: store, pending: confirmation) }
       }
       .navigationTitle("Now playing").pageHeader(.immersive)
       .toolbar {
@@ -138,25 +139,13 @@ struct PlayerScreen: View {
             title: "Close now playing", symbol: "chevron.down", identifier: "close-player")
         }
         ToolbarItem(placement: .principal) {
-          if store.desktop != nil {
-            Button {
-              devices = true
-            } label: {
-              HStack(spacing: AppSpacing.compact) {
-                Image(systemName: store.macSelected ? "laptopcomputer" : LocalPlaybackDevice.symbol)
-                Text(store.macSelected ? store.outputName : LocalPlaybackDevice.name).lineLimit(1)
-                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(AppColor.supporting)
-              }
-              .font(AppType.control)
-              .frame(minHeight: AppSize.target).contentShape(.rect)
+          HStack(spacing: AppSpacing.compact) {
+            if inHeader {
+              ToastOverlay(store: store, pending: confirmation, inHeader: true)
             }
-            .buttonStyle(.plain).accessibilityLabel("Playback devices")
-            .accessibilityValue(store.macSelected ? store.outputName : LocalPlaybackDevice.name)
-            .accessibilityIdentifier("player-devices")
-          } else {
-            PlayerRoute()
+            outputDestination(compact: inHeader)
           }
-        }
+        }.sharedBackgroundVisibility(.hidden)
         PageIconItem(placement: .topBarTrailing) {
           if let entry = store.outputEntry {
             PlayerMore(store: store, entry: entry, presentation: details, recommendations: recommendations, related: related,
@@ -199,10 +188,35 @@ struct PlayerScreen: View {
       }
     }
   }
+
+  @ViewBuilder private func outputDestination(compact: Bool) -> some View {
+    if store.desktop != nil {
+      Button {
+        devices = true
+      } label: {
+        HStack(spacing: AppSpacing.compact) {
+          Image(systemName: store.macSelected ? "laptopcomputer" : LocalPlaybackDevice.symbol)
+          if !compact {
+            Text(store.macSelected ? store.outputName : LocalPlaybackDevice.name).lineLimit(1)
+            Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(AppColor.supporting)
+          }
+        }
+        .font(AppType.control)
+        .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
+      }
+      .buttonStyle(.plain).accessibilityLabel("Playback devices")
+      .accessibilityValue(store.macSelected ? store.outputName : LocalPlaybackDevice.name)
+      .accessibilityIdentifier("player-devices")
+    } else {
+      PlayerRoute(style: compact ? .icon : .header)
+    }
+  }
 }
 
 struct PlayerRoute: View {
-  var fullWidth = false
+  enum Style { case header, icon, row }
+  var style = Style.header
+  private var fullWidth: Bool { style == .row }
   @State private var destination = airPlayName()
 
   private static func airPlayName() -> String? {
@@ -217,11 +231,13 @@ struct PlayerRoute: View {
         Image(systemName: "airplayaudio")
       } else {
         Image(systemName: "airplayaudio")
-        Text(destination ?? LocalPlaybackDevice.name).font(AppType.control).lineLimit(1)
+        if style != .icon {
+          Text(destination ?? LocalPlaybackDevice.name).font(AppType.control).lineLimit(1)
+        }
       }
     }
     .padding(.horizontal, fullWidth ? AppSpacing.block : AppSpacing.compact)
-    .frame(minHeight: fullWidth ? AppSize.sheetTarget : AppSize.target)
+    .frame(minWidth: AppSize.target, minHeight: fullWidth ? AppSize.sheetTarget : AppSize.target)
     .background(fullWidth ? AppColor.panel : .clear, in: .rect(cornerRadius: AppRadius.panel))
     .accessibilityHidden(true)
     .overlay {

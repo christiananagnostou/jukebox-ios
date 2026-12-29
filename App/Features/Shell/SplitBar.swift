@@ -167,10 +167,19 @@ struct MediaPicker: View {
 struct PlayerLift {
   static let travel = AppBar.height + AppBar.spacing
   let collapse: CGFloat
+  private let position: CGFloat
 
   init(compact: Bool, drag: CGFloat) {
-    let position = (compact ? Self.travel : 0) + drag
+    position = (compact ? Self.travel : 0) + drag
     collapse = min(1, max(0, position / Self.travel))
+  }
+
+  var resistance: CGFloat {
+    let excess = position - min(Self.travel, max(0, position))
+    guard excess != 0 else { return 0 }
+    let limit = excess < 0 ? AppBar.spacing : AppBar.bottomInset
+    let pull = excess * 0.55
+    return limit * pull / (limit + abs(pull))
   }
 
   var span: CGFloat { 1 - collapse }
@@ -283,7 +292,7 @@ struct SplitBar: View {
             .frame(width: playerWidth)
             .frame(height: docked ? AppBar.height : 2 * AppBar.inset + max(AppSize.target, textHeight), alignment: .bottom)
             .padding(.bottom, docked ? 0 : PlayerLift.travel)
-            .offset(y: (docked ? 0 : PlayerLift.travel) - lift.bottom)
+            .offset(y: (docked ? 0 : PlayerLift.travel) - lift.bottom + lift.resistance)
             .transition(.opacity)
         } else if let player, !reduced {
           MiniCover(store: player.store).equatable().clipShape(.circle)

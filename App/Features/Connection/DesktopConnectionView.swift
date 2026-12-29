@@ -104,7 +104,7 @@ struct DesktopConnectionView: View {
           }
         }
         if case .player = context, !store.macSelected, invitation == nil {
-          PlayerRoute(fullWidth: true)
+          PlayerRoute(style: .row)
         }
       }
       .pagePadding().padding(.vertical, AppSpacing.block)

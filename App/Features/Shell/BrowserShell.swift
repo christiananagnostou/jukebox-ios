@@ -163,7 +163,7 @@ struct BrowserShell: View {
                 isCurrent: { store.isOffline && store.browser === browser }, shellSheet: $shellSheet)
             }
         }
-        .overlay(alignment: .bottom) { browseToast }
+        .overlay(alignment: .top) { browseToast.padding(.top, AppBar.height) }
         .overlay { menuDismissal }
         .modifier(PlaybackInset(player: playerHidden ? nil : player?.standalone))
         .overlay(alignment: .bottomTrailing) {
@@ -194,8 +194,14 @@ struct BrowserShell: View {
       await browser.start()
     }
   }
+  private var noticeInHeader: Bool {
+    guard tab == .home, !store.isOffline, !store.showPlayer, !reading,
+      dashboardPath.isEmpty, mediaRoutes[.home] == nil else { return false }
+    return ToastMessage.current(in: store, pending: confirmation)?.fitsHeader(typeSize) == true
+  }
+
   @ViewBuilder private var browseToast: some View {
-    if !store.showPlayer { ToastOverlay(store: store, pending: $confirmation) }
+    if !store.showPlayer && !noticeInHeader { ToastOverlay(store: store, pending: $confirmation) }
   }
 
   @ViewBuilder private var menuDismissal: some View {
@@ -280,7 +286,12 @@ struct BrowserShell: View {
         }
       }
       .tabViewStyle(.tabBarOnly)
-      .overlay(alignment: .bottom) { browseToast }
+      .overlayPreferenceValue(PageBarBottom.self) { bottom in
+        GeometryReader { area in
+          let edge = bottom.map { area[$0].y } ?? AppBar.height
+          browseToast.padding(.top, max(0, edge)).frame(maxWidth: .infinity)
+        }
+      }
       .onPreferenceChange(ReadingInShell.self) { reading = $0 }
       .overlay { menuDismissal }
       .modifier(PlaybackInset(player: reading ? nil : SplitBar(
@@ -467,7 +478,7 @@ struct BrowserShell: View {
     return Group {
       if sizeClass == .regular, mode == .music {
         NavigationSplitView {
-          content().environment(\.browseActions, actions).toolbar { controls(actions) }
+          content().environment(\.browseActions, actions).toolbar { controls(actions, on: page) }
             .modifier(PageNavigation.scrolling)
             .navigationSplitViewColumnWidth(
               min: 360, ideal: 460, max: 600)
@@ -496,7 +507,7 @@ struct BrowserShell: View {
             }
           }
           .environment(\.browseActions, actions)
-          .toolbar { controls(actions) }
+          .toolbar { controls(actions, on: page) }
           .modifier(PageNavigation.scrolling)
         }
       }
@@ -539,8 +550,13 @@ struct BrowserShell: View {
   private var menuIdentity: ShellMenuIdentity {
     ShellMenuIdentity(account: store.active?.id, scope: representedBrowser?.scope, tab: tab, mode: mode)
   }
-  @ToolbarContentBuilder private func controls(_ actions: BrowseActions) -> some ToolbarContent {
+  @ToolbarContentBuilder private func controls(_ actions: BrowseActions, on page: MediaTab) -> some ToolbarContent {
     actions.settings
+    if page == .home && noticeInHeader {
+      ToolbarItem(placement: .principal) {
+        ToastOverlay(store: store, pending: $confirmation, inHeader: true)
+      }.sharedBackgroundVisibility(.hidden)
+    }
     if let trailing = actions.trailing {
       PageIconItem(placement: .topBarTrailing) { trailing }
     }

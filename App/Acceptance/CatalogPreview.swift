@@ -365,7 +365,7 @@
     @State private var search: MusicBrowser?
     private let storage: LibraryStorage
     enum Screen {
-      case queue, lyrics, player, playerSheet, buffering, modes, photos, home, confirmation, halfway, transports, crossing, artist, devices, connectedPlayer, connectedQueue
+      case queue, lyrics, player, playerSheet, buffering, modes, photos, home, confirmation, halfway, transports, crossing, overpull, artist, devices, connectedPlayer, connectedQueue
       case pairMac, reviewMac, pairingEnded, library, discovery, genre, settings, playbackReport, liveSearch, remotePhotos, noMusic, collections
 
       var showsDevices: Bool { [.devices, .pairMac, .reviewMac, .pairingEnded].contains(self) }
@@ -408,12 +408,18 @@
             PlayerScreen(store: store)
             MiniPlayer(store: store, compact: .constant(false), hide: {}).standalone
           }.themeCanvas()
-        } else if [.halfway, .transports, .crossing].contains(screen) {
+        } else if [.halfway, .transports, .crossing, .overpull].contains(screen) {
           GeometryReader { canvas in
             let layout = SplitBarLayout(width: canvas.size.width)
             ZStack(alignment: .bottom) {
               AppColor.canvas.ignoresSafeArea()
-              SplitBar(preview: store, layout: layout, collapse: screen == .crossing ? 0.78 : screen == .transports ? 0.25 : 0.5)
+              let collapse: CGFloat = switch screen {
+              case .crossing: 0.78
+              case .transports: 0.25
+              case .overpull: -0.5
+              default: 0.5
+              }
+              SplitBar(preview: store, layout: layout, collapse: collapse)
             }
           }
         } else if screen == .collections, let browser = store.browser {
@@ -642,6 +648,9 @@
   }
   #Preview("Player collapse — level tabs as Play crosses Home at 78 percent") {
     QueuePreview(.crossing).preferredColorScheme(.dark)
+  }
+  #Preview("Player — pulling past full width with level tabs") {
+    QueuePreview(.overpull).preferredColorScheme(.dark)
   }
   #Preview("Player collapse — halfway, tabs level with the picker") {
     QueuePreview(.halfway).preferredColorScheme(.dark)

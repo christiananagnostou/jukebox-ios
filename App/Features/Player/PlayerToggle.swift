@@ -44,6 +44,19 @@ struct PlayerToggleIcon: View {
   }
 }
 
+private struct PlaybackOrbit: Shape {
+  func path(in rect: CGRect) -> Path {
+    let radius = min(rect.width, rect.height) / 2
+    let ring = CGRect(x: -radius, y: -radius * 0.38, width: radius * 2, height: radius * 0.76)
+    let center = CGAffineTransform(translationX: rect.midX, y: rect.midY)
+    var path = Path()
+    for index in 0..<3 {
+      path.addEllipse(in: ring, transform: center.rotated(by: CGFloat(index) * .pi / 3))
+    }
+    return path
+  }
+}
+
 private struct PlaybackWait: View {
   let size: CGFloat
   let animated: Bool
@@ -51,27 +64,15 @@ private struct PlaybackWait: View {
   @State private var turning = false
 
   var body: some View {
-    let diameter = size * 0.75
+    let diameter = min(AppSymbol.skipSize, size * 0.75)
     if animated {
-      let light = AppColor.onArtwork.opacity(contrast == .increased ? 0.42 : 0.70)
-      let shade = AppColor.scrim.opacity(contrast == .increased ? 0.34 : 0.56)
-      Circle()
-        .overlay {
-          Circle().fill(.linearGradient(
-            colors: [light.opacity(0.35), .clear, shade.opacity(0.35)],
-            startPoint: .topLeading, endPoint: .bottomTrailing))
-          Circle().fill(.radialGradient(
-            stops: [
-              .init(color: light, location: 0),
-              .init(color: .clear, location: 0.34),
-              .init(color: shade, location: 0.68),
-              .init(color: light, location: 0.82),
-              .init(color: .clear, location: 1),
-            ], center: UnitPoint(x: 0.32, y: 0.27), startRadius: 0, endRadius: diameter * 0.8))
-            .rotationEffect(.degrees(turning ? 360 : 0))
-            .animation(turning ? .linear(duration: 1.6).repeatForever(autoreverses: false) : nil, value: turning)
-        }
+      let stroke = diameter * (contrast == .increased ? 0.095 : 0.075)
+      PlaybackOrbit()
+        .stroke(lineWidth: stroke)
+        .padding(stroke / 2)
         .frame(width: diameter, height: diameter)
+        .rotationEffect(.degrees(turning ? 360 : 0))
+        .animation(turning ? .linear(duration: 9).repeatForever(autoreverses: false) : nil, value: turning)
         .onAppear { turning = true }
         .onDisappear { turning = false }
     } else {
@@ -81,7 +82,7 @@ private struct PlaybackWait: View {
 }
 
 #if DEBUG
-  #Preview("Playback wait — Next track and Reduce Motion") {
+  #Preview("Playback wait — orbit, Next track and Reduce Motion") {
     VStack(spacing: 0) {
       ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
         VStack(spacing: AppSpacing.section) {

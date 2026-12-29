@@ -43,6 +43,10 @@ enum ToastMessage: Equatable, Identifiable {
     return .confirmation(pending.confirmation)
   }
 
+  func fitsHeader(_ type: DynamicTypeSize) -> Bool {
+    type <= .xLarge && style != .error
+  }
+
   var title: String {
     switch self {
     case .confirmation(.playlist): "Added to playlist"
@@ -110,9 +114,8 @@ struct ConfirmationLifetime: ViewModifier {
 struct ToastOverlay: View {
   let store: PlayerStore
   @Binding var pending: ToastMessage.Pending?
-  var edge: VerticalEdge = .bottom
+  var inHeader = false
   @Environment(\.playlistPicker) private var picker
-  @Environment(\.pageFooterTop) private var footerTop
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.scenePhase) private var scene
@@ -123,26 +126,16 @@ struct ToastOverlay: View {
 
   var body: some View {
     let message = current
-    let atTop = edge == .top || message?.style == .recovery
-    let offset = atTop ? -AppSpacing.compact : AppSpacing.compact
     ZStack {
       if let message {
         Group {
-          if edge == .bottom, message.style == .recovery {
+          if inHeader {
             toast(message)
-              .padding(.top, AppBar.height + AppSpacing.compact)
-              .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-          } else if edge == .bottom, let footerTop {
-            GeometryReader { area in
-              let inset = max(0, area.frame(in: .global).maxY - footerTop)
-              toast(message).padding(.bottom, inset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            }
           } else {
-            toast(message)
+            toast(message).pagePadding().padding(.top, AppSpacing.compact)
           }
         }
-        .transition(reduced ? .identity : .opacity.combined(with: .offset(y: offset)))
+        .transition(reduced ? .identity : .opacity.combined(with: .offset(y: -AppSpacing.compact)))
       }
     }
     .animation(reduced ? nil : AppMotion.reveal, value: message != nil)
@@ -160,20 +153,20 @@ struct ToastOverlay: View {
   }
 
   private func toast(_ message: ToastMessage) -> some View {
-    AppToast(title: message.title, style: message.style, dismiss: { dismiss(message) }) {
+    AppToast(title: message.title, style: message.style, inHeader: inHeader, dismiss: { dismiss(message) }) {
       switch message {
       case .confirmation(.queue(let addition)) where addition.canUndo:
         Button {
           guard current == message else { return }
           store.undoAddition(addition)
         } label: {
-          ToastActionLabel(title: "Undo")
+          ToastActionLabel(title: "Undo", inHeader: inHeader)
         }
         .disabled(store.outputBusy)
         .accessibilityIdentifier("queue-undo")
       case .playback:
         Button { message.retry(in: store) } label: {
-          ToastActionLabel(title: "Retry")
+          ToastActionLabel(title: "Retry", inHeader: inHeader)
         }
         .disabled(store.outputBusy)
         .accessibilityIdentifier("player-playback-retry")
@@ -181,9 +174,6 @@ struct ToastOverlay: View {
       }
     }
     .id(message.id)
-    .pagePadding()
-    .padding(.top, edge == .top ? AppSpacing.compact : 0)
-    .padding(.bottom, AppBar.spacing)
     .allowsHitTesting(message.interactive)
   }
 }
@@ -217,15 +207,15 @@ struct ToastOverlay: View {
     }
   }
 
-  #Preview("Playback failure — Now Playing over the artwork") {
+  #Preview("Playback failure — Now Playing between Close and More") {
     PlaybackFailurePreview(player: true).preferredColorScheme(.dark)
   }
 
-  #Preview("Playback failure — Home with the player closed") {
+  #Preview("Playback failure — Home between Settings and Customize") {
     PlaybackFailurePreview().preferredColorScheme(.light)
   }
 
-  #Preview("Queue — tap to try Undo above a docked player (study)") {
+  #Preview("Queue — try Undo in the Home header (study)") {
     QueuePreview(.confirmation, docked: true)
       .environment(\.appTheme, ThemeChoice(preset: .matcha)).preferredColorScheme(.dark)
   }

@@ -225,6 +225,21 @@ extension JukeboxUITests {
     return retry
   }
 
+  @MainActor private func checkRecoveryHeader(
+    _ app: XCUIApplication, retry: XCUIElement, leading: String, trailing: String
+  ) {
+    let left = app.buttons[leading]
+    let right = app.buttons[trailing]
+    let title = app.staticTexts["Couldn’t play this track"]
+    XCTAssertTrue(left.isHittable)
+    XCTAssertTrue(right.isHittable)
+    XCTAssertGreaterThanOrEqual(title.frame.minX, left.frame.maxX)
+    XCTAssertGreaterThanOrEqual(retry.frame.minX, title.frame.maxX)
+    XCTAssertLessThanOrEqual(retry.frame.maxX, right.frame.minX)
+    XCTAssertEqual(retry.frame.midY, left.frame.midY, accuracy: 2)
+    XCTAssertEqual(title.frame.midY, right.frame.midY, accuracy: 2)
+  }
+
   @MainActor func testDesignPlaybackRecovery() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--hold-transport", "--appearance-dark")
@@ -248,7 +263,10 @@ extension JukeboxUITests {
     XCTAssertEqual(jacket.frame, artwork)
     XCTAssertEqual(main.frame, transport)
     XCTAssertTrue(main.isHittable)
-    XCTAssertTrue(app.buttons["close-player"].isHittable)
+    checkRecoveryHeader(app, retry: retry, leading: "close-player", trailing: "player-more")
+    let output = app.descendants(matching: .any).matching(identifier: "player-route").firstMatch
+    XCTAssertTrue(output.isHittable)
+    XCTAssertLessThanOrEqual(retry.frame.maxX, output.frame.minX)
     capture("recovery-full", app: app)
     retry.tap()
     XCTAssertTrue(retry.waitForNonExistence(timeout: 4))
@@ -278,14 +296,13 @@ extension JukeboxUITests {
   @MainActor func testPlaybackRecoveryFollowsTheDrawer() {
     let app = failPlaybackOnHome()
     let notice = playbackRetry(in: app)
-    let customize = app.buttons["home-customize"]
-    XCTAssertTrue(customize.isHittable)
-    XCTAssertGreaterThanOrEqual(notice.frame.minY, customize.frame.maxY)
+    checkRecoveryHeader(app, retry: notice, leading: "Accounts", trailing: "home-customize")
     capture("recovery-home", app: app)
     let library = app.browseTabButtons["Library"]
     tapControl(library)
     XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 4))
-    XCTAssertTrue(notice.isHittable)
+    XCTAssertTrue(waitForButton(notice, in: app, timeout: 4))
+    capture("recovery-library", app: app)
     tapControl(app.buttons["Open now playing"])
     XCTAssertTrue(app.buttons["close-player"].wait(for: \.isHittable, toEqual: true, timeout: 5))
     _ = playbackRetry(in: app)

@@ -1,6 +1,14 @@
 import SwiftUI
 import UIKit
 
+struct PageBarBottom: PreferenceKey {
+  static var defaultValue: Anchor<CGPoint>? { nil }
+
+  static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) {
+    value = nextValue() ?? value
+  }
+}
+
 extension View {
   func pageHeader(_ style: PageNavigation = .scrolling) -> some View {
     navigationBarTitleDisplayMode(.inline).modifier(style)
@@ -19,6 +27,7 @@ extension View {
           .frame(maxWidth: .infinity)
           .padding(.bottom, AppSpacing.compact)
           .contentShape(.rect)
+          .anchorPreference(key: PageBarBottom.self, value: .bottom) { $0 }
       }
       .scrollEdgeEffectHidden(true, for: .top)
     } else {

@@ -40,13 +40,15 @@ enum ToastSwipe {
 
 struct ToastActionLabel: View {
   let title: LocalizedStringKey
+  let inHeader: Bool
 
   var body: some View {
     Text(title).font(AppType.primary.weight(.semibold))
       .foregroundStyle(AppColor.tint)
-      .padding(.horizontal, AppSpacing.group)
-      .frame(minWidth: AppSize.target, minHeight: AppSize.target)
+      .padding(.horizontal, inHeader ? AppSpacing.compact : AppSpacing.group)
+      .frame(minWidth: AppSize.target, minHeight: inHeader ? AppSize.accessory : AppSize.target)
       .background(AppColor.selected, in: .capsule)
+      .frame(minHeight: AppSize.target)
       .contentShape(.rect)
   }
 }
@@ -54,6 +56,7 @@ struct ToastActionLabel: View {
 struct AppToast<Actions: View>: View {
   let title: String
   let style: ToastStyle
+  let inHeader: Bool
   let dismiss: () -> Void
   @ViewBuilder let actions: () -> Actions
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -64,14 +67,25 @@ struct AppToast<Actions: View>: View {
   @GestureState private var drag: CGFloat = 0
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: AppRadius.menu, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: inHeader ? AppRadius.pill : AppRadius.menu, style: .continuous)
     let layout = typeSize.isAccessibilitySize || (style == .error && typeSize >= .xLarge)
       ? AnyLayout(VStackLayout(alignment: .trailing, spacing: AppSpacing.detail))
       : AnyLayout(HStackLayout(spacing: 0))
     layout {
-      ViewThatFits(in: .vertical) {
-        summary.fixedSize(horizontal: false, vertical: true)
-        ScrollView { summary }.scrollBounceBehavior(.basedOnSize)
+      if inHeader {
+        ViewThatFits(in: .horizontal) {
+          summary.fixedSize()
+          symbol.padding(.horizontal, AppSpacing.compact)
+            .frame(minHeight: AppSize.target)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: title))
+            .accessibilityAction(named: "Dismiss", dismiss)
+        }
+      } else {
+        ViewThatFits(in: .vertical) {
+          summary.fixedSize(horizontal: false, vertical: true)
+          ScrollView { summary }.scrollBounceBehavior(.basedOnSize)
+        }
       }
       HStack(spacing: 0) {
         actions()
@@ -87,7 +101,8 @@ struct AppToast<Actions: View>: View {
       }
       .layoutPriority(1)
     }
-    .padding(AppSpacing.detail)
+    .padding(.vertical, inHeader ? 0 : AppSpacing.detail)
+    .padding(.horizontal, AppSpacing.detail)
     .foregroundStyle(AppColor.foreground)
     .buttonStyle(.plain)
     .controlGlass(in: shape)
@@ -101,12 +116,18 @@ struct AppToast<Actions: View>: View {
     .accessibilityAction(.escape) { dismiss() }
   }
 
+  private var symbol: some View {
+    Image(systemName: style == .confirmation ? "checkmark.circle.fill" : "exclamationmark.circle")
+      .font(inHeader ? AppType.body : (style == .recovery ? AppSymbol.primaryAction : AppSymbol.navigationBold))
+      .foregroundStyle(AppColor.tint)
+  }
+
   private var summary: some View {
-    HStack(spacing: AppSpacing.compact) {
-      Image(systemName: style == .confirmation ? "checkmark.circle.fill" : "exclamationmark.circle")
-        .font(style == .recovery ? AppSymbol.primaryAction : AppSymbol.navigationBold)
-        .foregroundStyle(AppColor.tint).accessibilityHidden(true)
-      Text(verbatim: title).font(AppType.control)
+    HStack(spacing: inHeader ? AppSpacing.inset : AppSpacing.compact) {
+      symbol.accessibilityHidden(true)
+      Text(verbatim: inHeader && style == .recovery ? "Can’t play" : title)
+        .font(inHeader ? AppType.notice.weight(.medium) : AppType.control)
+        .accessibilityLabel(Text(verbatim: title))
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true).textSwap(title)
         .frame(minHeight: AppSize.target).contentShape(.rect)
@@ -115,7 +136,7 @@ struct AppToast<Actions: View>: View {
           if style == .recovery { Button("Dismiss", action: dismiss) }
         }
     }
-    .padding(.horizontal, AppSpacing.group)
+    .padding(.horizontal, inHeader ? AppSpacing.compact : AppSpacing.group)
     .padding(.vertical, style == .error ? AppSpacing.detail : 0)
   }
 

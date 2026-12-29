@@ -90,7 +90,7 @@ enum AppRadius {
 }
 
 enum AppSymbol {
-  static let overview = "rectangle.3.group"
+  static let overview = "rectangle.grid.1x2"
   static let search = "magnifyingglass"
   static let library = "rectangle.stack"
   static let settings = "gearshape"

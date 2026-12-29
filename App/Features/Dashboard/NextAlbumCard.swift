@@ -127,6 +127,7 @@ struct NextAlbumCard: View {
     .accessibilityLabel("Next album, " + (album?.title ?? "Stop after this album"))
     .accessibilityValue(choices.action)
     .accessibilityIdentifier("next-album")
+    .albumMenu(album, store: store, browser: store.browser, origin: boundary.origin, action: .init(isCurrent: isCurrent))
     .pagePadding()
   }
 

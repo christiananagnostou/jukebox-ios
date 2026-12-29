@@ -49,6 +49,7 @@ enum DiscoveryAnchor: String, Hashable {
 
 @MainActor @Observable final class DiscoveryPicks {
   var topic = DiscoveryTopic.time
+  var failedCovers = Set<String>()
   private var turns: [DiscoveryTopic: (first: Int, second: Int)] = [:]
 
   func shuffle(_ topic: DiscoveryTopic, replacing index: Int? = nil) {
@@ -86,6 +87,7 @@ enum DiscoveryAnchor: String, Hashable {
     self.store = store
     self.browser = browser
     self.picks = picks
+    let recommendations = recommendations.excludingFailedCovers(picks.failedCovers)
     self.recommendations = recommendations
     self.isCurrent = isCurrent
     self.open = open
@@ -248,6 +250,8 @@ struct DiscoveryCovers: View {
             }
         }
         .accessibilityIdentifier("recommended-album-" + album.id)
+        .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
+          action: .init(isCurrent: discovery.isCurrent))
       }
     }
   }
@@ -290,6 +294,8 @@ private struct DiscoveryRecord: View {
     }
     .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
     .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
+    .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
+      action: .init(isCurrent: discovery.isCurrent))
   }
 }
 
@@ -313,8 +319,13 @@ private struct DiscoveryTrack: View {
           .buttonStyle(MusicButtonStyle())
           .accessibilityLabel(track.title + " by " + track.artist)
           .accessibilityHint("Open " + album.title)
+          .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
+            action: .init(isCurrent: discovery.isCurrent))
       } else {
-        identity
+        let song = CatalogSong(
+          store: discovery.store, track: track, selection: selection, action: .init(isCurrent: discovery.isCurrent),
+          open: { discovery.open($0, nil) }, find: nil)
+        identity.contextMenu { CatalogSongMenu(song: song) }
       }
       Button {
         if discovery.isCurrent(), let selection { discovery.store.playSelection(selection) }

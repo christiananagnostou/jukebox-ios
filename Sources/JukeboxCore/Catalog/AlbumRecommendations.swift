@@ -35,7 +35,7 @@ struct AlbumRecommendations: Sendable {
   private let dates: [String: Date]
   private let candidates: [MusicItem]
   private let fullByArtist: [String: MusicItem]
-  private let features: [DiscoveryTopic: [AlbumFeature]]
+  private var features: [DiscoveryTopic: [AlbumFeature]]
   private let period: Daypart
 
   init(
@@ -81,7 +81,7 @@ struct AlbumRecommendations: Sendable {
     self.albums = albums
     self.candidates = records
     self.dates = albums.compactMapValues { lastPlayed[$0.id] }
-    let byExposure = Dictionary(grouping: complete) { album -> Exposure in
+    let byExposure = Dictionary(grouping: complete.filter(Self.hasCover)) { album -> Exposure in
       let count = plays[album.id, default: 0]
       if recent.contains(album.id) || (lastPlayed[album.id] ?? .distantPast) > cutoff {
         return count > 1 ? .onRepeat : .recent
@@ -100,7 +100,7 @@ struct AlbumRecommendations: Sendable {
   static func spotlightCandidates(in entries: [DiscoveryAlbum], songs: [DiscoverySong], day: Int) -> [String] {
     let samples = Dictionary(grouping: songs, by: \.item.albumID)
     var releases: [String: Set<String>] = [:]
-    for album in entries.map(\.item) where isRecord(album, sample: samples[album.id] ?? []) {
+    for album in entries.map(\.item) where hasCover(album) && isRecord(album, sample: samples[album.id] ?? []) {
       for credit in credits(album) where !credit.name.isEmpty && JellyfinID.valid(credit.id) {
         releases[credit.id, default: []].insert(album.id)
       }
@@ -112,6 +112,19 @@ struct AlbumRecommendations: Sendable {
 
   func label(for topic: DiscoveryTopic) -> String {
     topic == .time ? period.label : topic.rawValue.capitalized
+  }
+
+  func excludingFailedCovers(_ failed: Set<String>) -> Self {
+    guard !failed.isEmpty else { return self }
+    var result = self
+    guard failed.count < 3 else {
+      result.features = [:]
+      return result
+    }
+    result.features = features.mapValues { choices in
+      choices.filter { pair in !pair.albums.contains { failed.contains($0.id) } }
+    }
+    return result
   }
 
   static func rotated<T>(_ values: [T], by seed: Int) -> [T] {
@@ -183,6 +196,12 @@ struct AlbumRecommendations: Sendable {
 }
 
 private extension AlbumRecommendations {
+  static func hasCover(_ album: MusicItem) -> Bool {
+    guard let id = album.imageID, JellyfinID.valid(id),
+      let tag = album.imageTag, tag.utf8.count <= 128 else { return false }
+    return !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
   enum Exposure: CaseIterable {
     case unheard, occasional, familiar, recent, onRepeat
   }
@@ -217,10 +236,10 @@ private extension AlbumRecommendations {
     }
     var title: String {
       switch self {
-      case .morning: "First light"
-      case .afternoon: "Open air"
-      case .evening: "After sunset"
-      case .night: "Moonlit"
+      case .morning: "Good morning"
+      case .afternoon: "Good afternoon"
+      case .evening: "Good evening"
+      case .night: "Good night"
       }
     }
     var genres: Set<String> {

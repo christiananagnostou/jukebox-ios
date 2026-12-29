@@ -1,5 +1,79 @@
 import SwiftUI
 
+extension View {
+  @MainActor func albumMenu<Extra: View>(
+    _ album: MusicItem?, store: PlayerStore, browser: MusicBrowser?, origin: PlaybackOrigin?,
+    action: CatalogAction, @ViewBuilder extra: () -> Extra = { EmptyView() }
+  ) -> some View {
+    modifier(AlbumMenu(
+      album: album, store: store, browser: browser, origin: origin, action: action, extra: extra()))
+  }
+}
+
+private struct AlbumMenu<Extra: View>: ViewModifier {
+  let album: MusicItem?
+  let store: PlayerStore
+  let browser: MusicBrowser?
+  let origin: PlaybackOrigin?
+  let action: CatalogAction
+  let extra: Extra
+  @Environment(\.playlistPicker) private var playlistPicker
+  @State private var pending: Task<Void, Never>?
+
+  func body(content: Content) -> some View {
+    content
+      .contextMenu { actions }
+      .accessibilityActions { actions }
+      .onDisappear {
+        pending?.cancel()
+        pending = nil
+      }
+  }
+
+  @ViewBuilder private var actions: some View {
+    if let album, let origin {
+      Button("Play album", systemImage: "play.fill") {
+        action.perform { store.playAlbum(album, origin: origin) }
+      }
+      Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+        withTracks(album, origin: origin) { store.enqueueSelection($0, next: true) }
+      }
+      Button("Add to queue", systemImage: "text.badge.plus") {
+        withTracks(album, origin: origin) { store.enqueueSelection($0, next: false) }
+      }
+      if let playlistPicker {
+        Button("Add to playlist", systemImage: "music.note.list") {
+          withTracks(album, origin: origin) { playlistPicker.present($0.items, from: origin, store: store) }
+        }
+      }
+    }
+    extra
+  }
+
+  private func withTracks(
+    _ album: MusicItem, origin: PlaybackOrigin, perform: @escaping (PlaybackSelection) -> Void
+  ) {
+    guard action.isCurrent(), let browser, browser.authorizedLibrary == origin.library,
+      store.playbackOrigin(library: origin.library) == origin,
+      let detail = browser.detail(album) else { return }
+    let command = store.playbackCommandIsCurrent()
+    let output = store.macSelected
+    pending?.cancel()
+    pending = Task {
+      defer { if !Task.isCancelled { pending = nil } }
+      await detail.load()
+      guard !Task.isCancelled, action.isCurrent(), command(), store.macSelected == output,
+        detail.authorizedLibrary == origin.library,
+        store.playbackOrigin(library: origin.library) == origin else { return }
+      guard detail.error == nil, let selection = store.playbackSelection(detail.tracks, library: origin.library) else {
+        store.showError(detail.error ?? "No tracks are available for this album.")
+        return
+      }
+      action.perform { perform(selection) }
+    }
+  }
+}
+
 struct AlbumPlaybackControl: View {
   let store: PlayerStore
   let album: MusicItem
@@ -49,6 +123,7 @@ struct AlbumCard: View {
         AlbumPlaybackControl(
           store: store, album: album, origin: origin, action: .init(isCurrent: isCurrent), onArtwork: true)
       }
+      .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: isCurrent))
       Button(action: showAlbum) {
         AlbumCardLabels(
           title: album.title, artist: subtitle ?? album.artist, context: .album(album.id))
@@ -114,6 +189,7 @@ struct CatalogAlbumRow: View {
           Spacer(minLength: 4)
         }.frame(minHeight: MusicCategory.albums.listRowHeight).contentShape(.rect)
       }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open \(album.title)")
+        .albumMenu(album, store: store, browser: browser, origin: origin, action: action)
       AlbumPlaybackControl(store: store, album: album, origin: origin, action: action)
     }
   }

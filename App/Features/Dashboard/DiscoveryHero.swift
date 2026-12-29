@@ -1,6 +1,32 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Music Home — long press a recent or featured album") {
+    DiscoveryPreview(paired: false, home: true, recent: [0, 1]).preferredColorScheme(.light)
+  }
+  #Preview("For You — evening with one illustrated album") {
+    @Previewable @State var store = PlayerStore.preview()
+    @Previewable @State var picks = DiscoveryPicks()
+    if let browser = store.browser, browser.authorizedLibrary != nil {
+      let entries = [0, 4, 9].map { DiscoveryAlbum(item: CatalogFixtures.album($0)) }
+      let recommendations = AlbumRecommendations(
+        entries: entries, songs: [], recent: [], lastPlayed: [:],
+        now: ListeningDay.calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 18))!,
+        calendar: ListeningDay.calendar)
+      let sections = DiscoverySections(
+        store: store, browser: browser, picks: picks, recommendations: recommendations,
+        isCurrent: { true }, open: { _, _ in }, show: { _ in })
+      VStack(spacing: AppSpacing.section) {
+        sections.hero
+        sections.gems
+      }
+    } else {
+      DiscoveryHeroSkeleton().task {
+        await store.enterFixture(service: FixtureCatalog.preview(singleLibrary: true))
+        await store.browser?.loadLibraries()
+      }
+    }
+  }
   #Preview("For You — Gruvbox topic rail on Music Home") {
     DiscoveryPreview(home: true)
       .environment(\.appTheme, ThemeChoice(preset: .gruvbox))
@@ -94,7 +120,7 @@ private struct FeatureHeading<Actions: View>: View {
       : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
     layout {
       VStack(alignment: .leading, spacing: AppSpacing.hair) {
-        Text(feature?.title ?? "After sunset").font(AppType.identity)
+        Text(feature?.title ?? "Good evening").font(AppType.identity)
           .accessibilityAddTraits(.isHeader).accessibilityIdentifier("discovery-heading")
         Text(notice ?? feature?.caption ?? "2 albums").font(AppType.notice).foregroundStyle(AppColor.supporting)
       }
@@ -151,18 +177,28 @@ private struct DiscoveryFeatureCard: View {
           Button {
             if discovery.isCurrent() { discovery.open(album, artwork) }
           } label: {
-            CatalogCover(store: discovery.store, item: album, origin: origin, cornerRadius: AppRadius.album,
-              showsBorder: false)
-              .matchedTransitionSource(id: album.id, in: artwork) {
-                $0.clipShape(.rect(cornerRadius: AppRadius.album))
+            CatalogCover(
+              store: discovery.store, item: album, origin: origin, cornerRadius: AppRadius.album,
+              showsBorder: false
+            ) {
+              if discovery.isCurrent() {
+                discovery.picks.failedCovers.insert(album.id)
               }
+            }
+            .matchedTransitionSource(id: album.id, in: artwork) {
+              $0.clipShape(.rect(cornerRadius: AppRadius.album))
+            }
           }
           .buttonStyle(.plain)
           .accessibilityLabel("Explore album " + album.title)
           .accessibilityValue(discoveryCaption(album))
           .accessibilityIdentifier("featured-album-" + album.id)
-          .contextMenu { DiscoveryActions(discovery: discovery, topic: topic, index: index) }
-          .accessibilityActions { DiscoveryActions(discovery: discovery, topic: topic, index: index) }
+          .albumMenu(
+            album, store: discovery.store, browser: discovery.browser, origin: origin,
+            action: .init(isCurrent: discovery.isCurrent)
+          ) {
+            DiscoveryActions(discovery: discovery, topic: topic, index: index)
+          }
         }
       }
     }

@@ -24,7 +24,7 @@ import SwiftUI
   let selection: PlaybackSelection?
   let action: CatalogAction
   let open: (MusicItem) -> Void
-  let find: (String, MusicCategory) -> Void
+  let find: ((String, MusicCategory) -> Void)?
 
   var cover: CatalogCover { CatalogCover(store: store, item: track, origin: selection?.origin) }
 
@@ -192,15 +192,15 @@ struct CatalogSongMenu: View {
                 imageTag: track.imageTag, artistCredits: track.artistCredits))
           }
         }
-      } else {
+      } else if let find = song.find {
         Button("Find album", systemImage: AppSymbol.search) {
-          perform { song.find(track.album, .albums) }
+          perform { find(track.album, .albums) }
         }
       }
       if let artists = track.artistCredits, !artists.isEmpty {
         SongArtistMenu(artists: artists) { artist in perform { song.open(artist) } }
-      } else {
-        Button("Find artist", systemImage: "person") { perform { song.find(track.artist, .artists) } }
+      } else if let find = song.find {
+        Button("Find artist", systemImage: "person") { perform { find(track.artist, .artists) } }
       }
     }
   }

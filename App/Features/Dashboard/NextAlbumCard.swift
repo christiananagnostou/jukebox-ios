@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Next album — two records already queued") {
+  #Preview("Next album — current and queued on a compact phone") {
     NextAlbumSheet(
       choices: NextAlbumChoices(
         current: CatalogFixtures.album(0), same: nil, related: [],
@@ -40,11 +40,12 @@ import SwiftUI
     .frame(width: 320)
   }
 
-  #Preview("Next album — pair, large text and RTL") {
+  #Preview("Next album — pair with sleep timer, large text and RTL") {
     NextAlbumSheet(
       choices: NextAlbumChoices(
         current: CatalogFixtures.album(0), same: nil, related: [],
-        queued: CatalogFixtures.album(2), fixed: true, following: 4),
+        queued: CatalogFixtures.album(2), fixed: true,
+        timer: "The sleep timer stops playback after the current album."),
       cover: { album in
         CoverArt(data: nil, demo: true, fallbackTitle: album.title, cornerRadius: AppRadius.tile)
           .hueRotation(.degrees(Double(album.title.utf8.count * 19)))
@@ -209,8 +210,7 @@ struct NextAlbumCard: View {
 private extension NextAlbumChoices {
   init(_ boundary: AlbumBoundary, recommendations: AlbumRecommendations) {
     if boundary.fixed {
-      self.init(current: boundary.album, same: nil, related: [], queued: boundary.queued,
-        fixed: true, following: boundary.tracksAfterQueuedAlbum)
+      self.init(current: boundary.album, same: nil, related: [], queued: boundary.queued, fixed: true)
       return
     }
     let options = recommendations.next(after: boundary.album)
@@ -236,15 +236,7 @@ private struct NextAlbumChoices {
   var queued: MusicItem?
   var fixed = false
   var stopped = false
-  var following = 0
   var timer: String?
-
-  var outcome: String {
-    if let timer { return timer }
-    if following == 0 { return "Playback stops after the second album." }
-    if following == 1 { return "One more track follows the second album." }
-    return "\(following) more tracks follow the second album."
-  }
 
   var initial: MusicItem? { queued ?? related.first ?? same }
   var hasOptions: Bool { queued != nil || same != nil || !related.isEmpty }
@@ -355,10 +347,12 @@ private struct NextAlbumSheet<Record: View>: View {
         record(choices.current, label: "Current album")
         record(next, label: "Queued next")
       }
-      Text(choices.outcome)
-        .font(AppType.primary).foregroundStyle(AppColor.supporting)
-        .multilineTextAlignment(.center)
-        .accessibilityIdentifier("next-album-outcome")
+      if let timer = choices.timer {
+        Text(timer)
+          .font(AppType.primary).foregroundStyle(AppColor.supporting)
+          .multilineTextAlignment(.center)
+          .accessibilityIdentifier("next-album-outcome")
+      }
     }
   }
 
@@ -473,7 +467,8 @@ private struct NextAlbumSheet<Record: View>: View {
       Text(caption).font(AppType.primary).foregroundStyle(AppColor.supporting)
       Text("After " + choices.current.title).font(AppType.notice).foregroundStyle(AppColor.supporting)
       if album.id == choices.queued?.id && !stopped {
-        Text(choices.outcome).font(AppType.notice).foregroundStyle(AppColor.supporting)
+        Text(choices.timer ?? "Playback stops after the second album.")
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
           .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
       }
     }

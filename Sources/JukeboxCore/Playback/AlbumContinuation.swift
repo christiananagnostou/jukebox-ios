@@ -70,7 +70,6 @@ struct AlbumBoundary: Identifiable {
   let id: UUID
   let queued: MusicItem?
   let decision: AlbumContinuation?
-  let tracksAfterQueuedAlbum: Int
   var fixed: Bool { queued != nil && decision == nil }
 
   init?(
@@ -93,18 +92,15 @@ struct AlbumBoundary: Identifiable {
     self.decision = decision
     guard end < entries.count else {
       queued = nil
-      tracksAfterQueuedAlbum = 0
       return
     }
     if let chosen = decision?.album {
       queued = chosen
-      tracksAfterQueuedAlbum = 0
     } else {
       guard let nextID = entries[end].track.albumID, !nextID.isEmpty else { return nil }
       let nextTracks = entries[end...].prefix { $0.track.albumID == nextID }
       guard let next = Self.record(nextTracks, recommendations) else { return nil }
       queued = next
-      tracksAfterQueuedAlbum = entries.endIndex - nextTracks.endIndex
     }
   }
 

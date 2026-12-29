@@ -488,7 +488,8 @@ import XCTest
     }
     try await wait { driver.prepared.count == 2 }
     XCTAssertEqual(store.current?.id, fixed.id)
-    XCTAssertEqual(fixed.tracksAfterQueuedAlbum, 0)
+    let pair = CatalogFixtures.tracks(first) + CatalogFixtures.tracks(second)
+    XCTAssertEqual(occurrences.map(\.track.id), pair.map(\.id))
     XCTAssertEqual(driver.prepared, [fixed.id, occurrences[4].id])
     for entry in occurrences.dropFirst(4) {
       try await wait { driver.prepared.count == 2 }
@@ -517,7 +518,8 @@ import XCTest
     store.toggleAlbumPair([first, second], origin: origin)
     let boundary = try XCTUnwrap(store.albumBoundary(origin: origin))
     XCTAssertTrue(boundary.fixed)
-    XCTAssertEqual(boundary.tracksAfterQueuedAlbum, third.count)
+    XCTAssertEqual(boundary.queued?.id, second.id)
+    XCTAssertEqual(store.queue.entries.map(\.track.id), (pair + third).map(\.id))
     for _ in pair {
       try await wait { driver.prepared.count == 2 }
       driver.advance()

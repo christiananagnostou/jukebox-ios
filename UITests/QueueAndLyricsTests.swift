@@ -234,6 +234,33 @@ extension JukeboxUITests {
     app.buttons["player-more"].tap()
     XCTAssertTrue(app.buttons["Sleep timer · End of album"].waitForExistence(timeout: 4))
   }
+
+  @MainActor func testQueuedPairShowsAnActiveSleepTimer() {
+    let app = launchPlaybackFixture(longAlbum: true, dark: false)
+    let home = app.scrollViews["home-scroll"]
+    let pair = home.buttons["discovery-play-both"]
+    tapControl(pair)
+    XCTAssertTrue(pair.wait(for: \.label, toEqual: "Pause", timeout: 8))
+    tapControl(pair)
+    XCTAssertTrue(pair.wait(for: \.label, toEqual: "Resume", timeout: 5))
+    tapControl(app.buttons["Open now playing"])
+    tapControl(app.buttons["player-more"])
+    tapControl(app.buttons["Sleep timer"])
+    tapControl(app.buttons["End of this album"])
+    closePlayerQueue(app)
+    let next = home.buttons["next-album"]
+    XCTAssertTrue(next.appears(within: 5))
+    revealInBrowse(next, app: app)
+    tapControl(next)
+    let notice = app.staticTexts["next-album-outcome"]
+    XCTAssertTrue(notice.appears(within: 5))
+    XCTAssertEqual(notice.label, "The sleep timer stops playback after the current album.")
+    let viewQueue = app.buttons["next-album-view"]
+    XCTAssertTrue(waitForButton(viewQueue, in: app, timeout: 5))
+    XCTAssertEqual(viewQueue.label, "View queue")
+    capture("album-pair-sleep-timer", app: app)
+  }
+
   @MainActor func testQueueSearchShowsOneMatchAndReturnsToCurrentSong() async throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     XCTAssertTrue(app.scrollViews["home-scroll"].waitForExistence(timeout: 8))

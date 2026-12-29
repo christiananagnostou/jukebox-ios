@@ -362,6 +362,7 @@ private struct DiscoveryRecord: View {
 private struct DiscoveryTrack: View {
   let discovery: DiscoverySections
   let track: MusicItem
+  @Environment(\.playlistPicker) private var playlistPicker
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -377,14 +378,14 @@ private struct DiscoveryTrack: View {
       let song = CatalogSong(
         store: discovery.store, track: track, selection: selection, action: .init(isCurrent: discovery.isCurrent),
         open: { discovery.open($0, nil) }, find: nil)
-      let actions = CatalogSongMenu(song: song)
+      let actions = CatalogSongActions(song: song, playlistPicker: playlistPicker)
       Group {
         if let album {
           Button { if discovery.isCurrent() { discovery.open(album, nil) } } label: { identity }
-            .musicMenu { actions }
+            .musicMenu { actions.commands }
             .accessibilityHint("Open " + album.title)
         } else {
-          Menu { actions } label: { identity }
+          Menu { MusicCommands(items: actions.commands) } label: { identity }
             .musicMenuStyle()
         }
       }

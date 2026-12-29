@@ -36,6 +36,7 @@ struct DashboardView: View {
   let openShelf: (HomeSection) -> Void
   let openDiscovery: (DiscoveryView.Page) -> Void
   let customize: () -> Void
+  @Environment(\.playlistPicker) private var playlistPicker
   @State private var confirmDiscard = false
   #if DEBUG
     @State private var completedPull = 0
@@ -281,6 +282,7 @@ struct DashboardView: View {
 
   private func media(_ shelf: CatalogShelf, current: @escaping () -> Bool) -> some View {
     let state = browser.shelves[shelf] ?? HomeShelfState()
+    let picker = playlistPicker
     let items = shelf == .favorites ? FavoriteShelf.featured(state.items, day: feed.day) : state.items
     return rail(
       section: shelf.section, items: items, error: state.error,
@@ -313,7 +315,7 @@ struct DashboardView: View {
             }
           }
         }
-        .musicMenu { CatalogSongMenu(song: song) }
+        .musicMenu { CatalogSongActions(song: song, playlistPicker: picker).commands }
         .accessibilityLabel("Play " + item.title)
         .accessibilityValue(item.artist)
         .accessibilityIdentifier("home-song-" + item.id)

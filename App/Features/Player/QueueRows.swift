@@ -262,22 +262,25 @@ private struct QueueSong: View {
       }
     }
     .musicMenu {
+      var commands: [MusicCommand] = []
       if let origin = store.playbackOrigin(library: entry.libraryID) {
-        DownloadAction(store: store, song: entry.track, origin: origin) {
-          action.isCurrent() && store.playbackOrigin(library: entry.libraryID) == origin
-            && store.queueContents.entries.contains { $0.id == entry.id }
-        }
+        commands = DownloadAction(store: store, song: entry.track, origin: origin) {
+          action.isCurrent() && store.queueContents.entries.contains { $0.id == entry.id }
+        }.commands
       }
       if editable {
         let next = store.queueIndex + 1
         let entries = store.queueContents.entries
         if !current, !entries.indices.contains(next) || entries[next].id != entry.id {
-          Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+          commands.append(MusicCommand("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
             edit(.move(before: next))
-          }
+          })
         }
-        Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
+        commands.append(MusicCommand("Remove from queue", systemImage: "trash", destructive: true) {
+          edit(.remove)
+        })
       }
+      return commands
     }
     .accessibilityValue(current ? store.phase.accessibilityDescription : "Queued")
     .accessibilityIdentifier("queue-song-" + entry.track.id)

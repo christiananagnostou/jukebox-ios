@@ -345,7 +345,8 @@ struct PlaylistDetailView: View {
   private func trackRow(
     _ track: MusicItem, row: PlaylistContents.Row, count: Int, selection: PlaybackSelection
   ) -> some View {
-    Button {
+    let picker = playlistPicker
+    return Button {
       store.playSelection(selection, startAt: row.index)
     } label: {
       PlaylistSongLayout {
@@ -361,15 +362,15 @@ struct PlaylistDetailView: View {
         guard let source = selection.playlist else { return false }
         return browser.acceptsPlaylist(source)
       }
-      Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+      var commands = [MusicCommand("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
         if current() { store.enqueue(track, next: true, origin: selection.origin) }
+      }]
+      if let picker {
+        commands.append(MusicCommand("Add to playlist", systemImage: "music.note.list") {
+          if current() { picker.present([track], from: selection.origin, store: store) }
+        })
       }
-      if let playlistPicker {
-        Button("Add to playlist", systemImage: "music.note.list") {
-          if current() { playlistPicker.present([track], from: selection.origin, store: store) }
-        }
-      }
-      DownloadAction(store: store, song: track, origin: selection.origin, isCurrent: current)
+      return commands + DownloadAction(store: store, song: track, origin: selection.origin, isCurrent: current).commands
     }
     .accessibilityLabel("Play " + track.title)
     .accessibilityValue("Track \(row.index + 1) of \(count), \(track.artist)")

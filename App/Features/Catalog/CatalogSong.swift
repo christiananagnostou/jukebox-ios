@@ -1,6 +1,10 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Songs — hold an artist highlight or tap More") {
+    QueuePreview(.artist).preferredColorScheme(.dark)
+  }
+
   #Preview("Album tracks — large type and RTL") {
     @Previewable @State var store = PlayerStore.preview()
     VStack(spacing: 0) {
@@ -45,9 +49,12 @@ struct CatalogSongRow: View {
   var albumIndex: Int? = nil
   var subtitle: String? = nil
   var information: (() -> Void)? = nil
+  @Environment(\.playlistPicker) private var playlistPicker
 
   var body: some View {
     let track = song.track
+    let actions = CatalogSongActions(
+      song: song, playlistPicker: playlistPicker, index: albumIndex ?? queueIndex, information: information)
     HStack(spacing: AppSpacing.group) {
       Button {
         song.play(at: albumIndex ?? queueIndex)
@@ -64,11 +71,11 @@ struct CatalogSongRow: View {
           }.frame(minHeight: MusicCategory.songs.listRowHeight).contentShape(.rect)
         }
       }
-      .musicMenu { CatalogSongMenu(song: song, index: albumIndex ?? queueIndex, information: information) }
+      .musicMenu { actions.commands }
       .accessibilityLabel("Play \(track.title)")
       .accessibilityValue([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: ", "))
       .accessibilityIdentifier("song-" + track.id)
-      CatalogSongActions(song: song, index: albumIndex ?? queueIndex, information: information)
+      actions
     }
   }
 }
@@ -111,106 +118,107 @@ struct SongArtistMenu: View {
   let artists: [MusicCredit]
   let visit: (MusicItem) -> Void
 
-  var body: some View {
-    if artists.count > 1 {
-      Menu("Artists", systemImage: "person.2") { actions }
-    } else {
-      actions
+  private var artistsOnly: [MusicCommand] {
+    artists.map { credit in
+      MusicCommand(credit.name, systemImage: "person") { visit(credit.item) }
     }
   }
 
-  var actions: some View {
-    ForEach(artists) { credit in
-      Button {
-        visit(credit.item)
-      } label: {
-        Label { Text(credit.name).lineLimit(1) } icon: { Image(systemName: "person") }
-      }
-    }
+  var commands: [MusicCommand] {
+    artists.count > 1 ? [MusicCommand("Artists", systemImage: "person.2", children: artistsOnly)] : artistsOnly
   }
+
+  var actions: some View { MusicCommands(items: artistsOnly) }
+
+  var body: some View { MusicCommands(items: commands) }
 }
 
 struct CatalogSongActions: View {
   let song: CatalogSong
+  let playlistPicker: PlaylistPicker?
   var index = 0
   var information: (() -> Void)? = nil
 
   var body: some View {
     Menu {
-      CatalogSongMenu(song: song, index: index, information: information)
+      MusicCommands(items: commands)
     } label: {
       Image(systemName: AppSymbol.more).frame(width: AppSize.target, height: AppSize.target)
     }.accessibilityLabel("Actions for \(song.track.title)")
       .accessibilityIdentifier("song-actions-" + song.track.id).musicMenuStyle()
   }
-}
 
-struct CatalogSongMenu: View {
-  @Environment(\.playlistPicker) private var playlistPicker
-  let song: CatalogSong
-  var index = 0
-  var information: (() -> Void)? = nil
-
-  var body: some View {
+  var commands: [MusicCommand] {
     let track = song.track
-    let origin = song.selection?.origin
     let perform = song.action.perform
-    Section {
-      if origin != nil {
-        Button("Play", systemImage: "play.fill") { song.play(at: index) }
-        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+    var groups: [MusicCommand] = []
+    var options: [MusicCommand] = []
+    if let origin = song.selection?.origin {
+      groups.append(MusicCommand(section: [
+        MusicCommand("Play", systemImage: "play.fill") { song.play(at: index) },
+        MusicCommand("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
           song.enqueue(next: true)
-        }
-        Button("Add to queue", systemImage: "text.badge.plus") {
-          song.enqueue(next: false)
-        }
+        },
+        MusicCommand("Add to queue", systemImage: "text.badge.plus") { song.enqueue(next: false) },
+      ]))
+      options = DownloadAction(
+        store: song.store, song: track, origin: origin, isCurrent: song.action.isCurrent
+      ).commands
+      if let playlistPicker {
+        options.append(MusicCommand("Add to playlist", systemImage: "music.note.list") {
+          perform { playlistPicker.present([track], from: origin, store: song.store) }
+        })
       }
     }
-    Section {
-      if let origin {
-        DownloadAction(store: song.store, song: track, origin: origin, isCurrent: song.action.isCurrent)
-        if let playlistPicker {
-          Button("Add to playlist", systemImage: "music.note.list") {
-            perform { playlistPicker.present([track], from: origin, store: song.store) }
-          }
-        }
-      }
-      if let information {
-        Button("Track information", systemImage: AppSymbol.information) {
-          perform(information)
-        }
-      }
+    if let information {
+      options.append(MusicCommand("Track information", systemImage: AppSymbol.information) {
+        perform(information)
+      })
     }
-    Section {
-      if let albumID = track.albumID {
-        Button("Go to album", systemImage: "opticaldisc") {
-          perform {
-            song.open(
-              MusicItem(
-                id: albumID, title: track.album, artist: track.artist, album: track.album,
-                duration: 0, number: 0, kind: "MusicAlbum", imageID: track.imageID,
-                imageTag: track.imageTag, artistCredits: track.artistCredits))
-          }
+    if !options.isEmpty { groups.append(MusicCommand(section: options)) }
+    let links = destinations
+    if !links.isEmpty { groups.append(MusicCommand(section: links)) }
+    return groups
+  }
+
+  private var destinations: [MusicCommand] {
+    let track = song.track
+    let perform = song.action.perform
+    var links: [MusicCommand] = []
+    if let albumID = track.albumID {
+      links.append(MusicCommand("Go to album", systemImage: "opticaldisc") {
+        perform {
+          song.open(
+            MusicItem(
+              id: albumID, title: track.album, artist: track.artist, album: track.album,
+              duration: 0, number: 0, kind: "MusicAlbum", imageID: track.imageID,
+              imageTag: track.imageTag, artistCredits: track.artistCredits))
         }
-      } else if let find = song.find {
-        Button("Find album", systemImage: AppSymbol.search) {
-          perform { find(track.album, .albums) }
-        }
-      }
-      if let artists = track.artistCredits, !artists.isEmpty {
-        SongArtistMenu(artists: artists) { artist in perform { song.open(artist) } }
-      } else if let find = song.find {
-        Button("Find artist", systemImage: "person") { perform { find(track.artist, .artists) } }
-      }
+      })
+    } else if let find = song.find {
+      links.append(MusicCommand("Find album", systemImage: AppSymbol.search) {
+        perform { find(track.album, .albums) }
+      })
     }
+    if let artists = track.artistCredits, !artists.isEmpty {
+      let menu = SongArtistMenu(artists: artists) { artist in perform { song.open(artist) } }
+      links += menu.commands
+    } else if let find = song.find {
+      links.append(MusicCommand("Find artist", systemImage: "person") {
+        perform { find(track.artist, .artists) }
+      })
+    }
+    return links
   }
 }
 
 struct CatalogSongCard: View {
   let song: CatalogSong
+  @Environment(\.playlistPicker) private var playlistPicker
 
   var body: some View {
     let track = song.track
+    let actions = CatalogSongActions(song: song, playlistPicker: playlistPicker)
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       Button {
         song.play()
@@ -220,14 +228,14 @@ struct CatalogSongCard: View {
           MusicIdentityLabel(title: track.title, subtitle: track.artist, context: .track(track.id))
         }.contentShape(.rect)
       }
-      .musicMenu { CatalogSongMenu(song: song) }
+      .musicMenu { actions.commands }
       .accessibilityLabel("Play " + track.title)
       .accessibilityValue(track.artist + ", " + track.album)
       .accessibilityIdentifier("song-" + track.id)
       HStack {
         MusicDurationLabel(seconds: track.duration)
         Spacer(minLength: 0)
-        CatalogSongActions(song: song)
+        actions
       }
     }
   }

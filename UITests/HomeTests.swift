@@ -875,8 +875,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testRecentlyPlayedShowsSixAlbumsAsSingleNavigationTargets() throws {
-    continueAfterFailure = false
-    let app = launchFixture("--appearance-dark")
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
     let library = app.browseTabButtons["Library"]
     XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 5))

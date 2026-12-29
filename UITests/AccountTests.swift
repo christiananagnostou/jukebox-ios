@@ -989,8 +989,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["sign-in-continue"].isEnabled)
   }
   @MainActor func testPlaybackReportWithAPausedQueue() throws {
-    continueAfterFailure = false
-    let app = launchFixture("--appearance-dark")
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
     loadPausedFixtureAlbum(app)
     openAccountAction("Connection details", in: app)
     XCTAssertTrue(app.staticTexts["connection-server-address"].waitForExistence(timeout: 6))

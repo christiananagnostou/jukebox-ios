@@ -878,7 +878,10 @@ extension JukeboxUITests {
     continueAfterFailure = false
     let app = launchFixture("--appearance-dark")
     XCTAssertTrue(app.buttons["Open The quiet hours"].appears(within: 8))
-    app.browseTabButtons["Library"].tap()
+    let library = app.browseTabButtons["Library"]
+    XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    library.tap()
+    XCTAssertTrue(library.wait(for: \.isSelected, toEqual: true, timeout: 5))
     let albums = [
       ("The quiet hours", "North Window"),
       ("A field guide to distant weather", "Mira Sol"),
@@ -894,6 +897,7 @@ extension JukeboxUITests {
     let toggle = app.buttons["mini-toggle"]
     let currentArtist = app.staticTexts["mini-artist"]
     let collection = app.collectionViews["music-collection"]
+    XCTAssertTrue(collection.waitForExistence(timeout: 5))
     XCTAssertTrue(collection.buttons["Play The quiet hours"].appears(within: 5))
     for (title, artist) in albums {
       let play = collection.buttons["Play " + title]

@@ -1,13 +1,6 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Theme — Home Screen icon with the Jukebox collection") {
-    @Previewable @State var theme = ThemeChoice()
-    NavigationStack { ThemeCollection(choice: $theme) }
-      .environment(\.appTheme, theme)
-      .preferredColorScheme(.light)
-  }
-
   #Preview("Theme — compact Collection with the first corner selected") {
     @Previewable @State var theme = ThemeChoice()
     NavigationStack { ThemeCollection(choice: $theme) }

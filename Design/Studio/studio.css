@@ -309,6 +309,7 @@ h3 + p {
   gap: 26px 16px;
 }
 .artgrid button {
+  text-wrap: balance;
   text-align: left;
   align-self: start;
 }
@@ -329,7 +330,6 @@ h3 + p {
 }
 #artists button {
   text-align: center;
-  text-wrap: balance;
 }
 #artists img {
   width: 76%;
@@ -502,12 +502,14 @@ body:has(dialog[open]) {
   overflow: hidden;
 }
 .modal {
+  max-height: 96dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
 }
 .modal img {
+  min-height: 0;
   max-width: 90vw;
   max-height: 75dvh;
   object-fit: contain;

@@ -66,8 +66,8 @@ if (channel)
     }
   }
 function readHash() {
-  if (['#icons', '#covers', '#leaf-canopy'].includes(location.hash)) {
-    section = location.hash === '#icons' ? 2 : location.hash === '#covers' ? 1 : 0
+  if (location.hash === '#icons' || location.hash === '#covers') {
+    section = location.hash === '#icons' ? 2 : 1
     return
   }
   let m = location.hash.match(/^#look=([0-9]+)\-([a-z0-9_]+)/)
@@ -165,10 +165,10 @@ viewer.onkeydown = (e) => {
     e.preventDefault()
   }
 }
-const recordArt = data.records.map(({ title, artist }, i) => [
+const recordArt = data.records.map(({ title, artist, featuredArtist }, i) => [
   data.sleeves[i],
   title,
-  artist,
+  featuredArtist ? artist + ' feat. ' + featuredArtist : artist,
   title.replaceAll('/', '-') + '.webp',
 ])
 download('epub', data.epub, data.book.title + '.epub')

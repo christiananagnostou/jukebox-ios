@@ -46,7 +46,7 @@ Each palette keeps the same outline, window and fold. To check a themed export, 
 From the repository root, run `python3 -B Design/Studio/build.py` and open the file URL it prints. The studio builds offline with Python’s standard library. It writes to `.build/studio.html`. Commit the sources and selected exports, and keep the generated page local.
 
 - **Showcase** pairs music and listening captures from the same theme. Change the scene and choose Paper or Slate for Reader. Use **Save banner** for a 1,600 × 800 JPEG.
-- **Cover art** has the full sleeves, artist portraits, book jacket and story. Edit [catalog.json](Studio/catalog.json) for album titles, artist credits and the book. Each credited name has one image in `portraits`, even when an artist has several albums. The EPUB download uses the same chapters and illustrations as the gallery. Update the book’s modification date and the matching WebP files in [art](Studio/art), then check the export with `python3 -B -m unittest discover -s Design/Studio`. The story, artwork and listening history are fictional.
+- **Cover art** has the full sleeves, artist portraits, book jacket and story. Edit [catalog.json](Studio/catalog.json) for album titles, artist credits and the book. Add `featuredArtist` to credit a guest on one album. Each artist needs one image in `portraits`, including guests. The EPUB download uses the same chapters and illustrations as the gallery. Update the book’s modification date and the matching WebP files in [art](Studio/art), then check the export with `python3 -B -m unittest discover -s Design/Studio`. The story, artwork and listening history are fictional.
 - **Icon guide** exports the plates and all 24 icons. PNGs come directly from the [app asset catalog](../App/Assets.xcassets). Keep the [default SVG](Iconography/Jukebox.svg), [alternate vectors](Studio/vectors), app icons and their preview images in sync.
 
 ### Refresh the screenshots
@@ -61,6 +61,6 @@ For the README, select Jukebox and Paper. Under **Inside Jukebox**, open **View 
 
 Choose an action from [AppSymbol](../App/DesignSystem/AppTheme.swift) before introducing a new symbol. Use directional chevrons for navigation so Back and Forward follow the reading direction. A 19-point navigation glyph sits inside a touch target of at least 44 by 44 points. Give an icon-only control an accessibility label that names the action.
 
-Check the result in [Navigation — glass toolbar, dark artwork and docked player](../App/Acceptance/CatalogPreview.swift) and the Bold Text preview beside it. Look at the symbol over the lightest and darkest parts of the cover. Check its contrast, then tap near the edge of the control.
+Check the result in [Navigation with the glass toolbar and docked player](../App/Acceptance/CatalogPreview.swift) and the Bold Text preview beside it. Look at the symbol over the lightest and darkest parts of the cover. Check its contrast, then tap near the edge of the control.
 
 [Design guides](README.md) · [Visual language](VisualLanguage.md) · [Accessibility](Accessibility.md)

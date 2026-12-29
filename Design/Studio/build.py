@@ -92,6 +92,7 @@ def icon_files(name):
 
 def artist_photos(records, portraits):
     artists = {album["artist"] for album in records}
+    artists.update(album["featuredArtist"] for album in records if "featuredArtist" in album)
     if not artists or not all(name.strip() for name in artists) or artists != portraits.keys():
         raise ValueError("Give each credited artist a matching portrait")
     photos = {name: picture(HERE / "art" / filename) for name, filename in portraits.items()}

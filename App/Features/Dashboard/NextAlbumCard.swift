@@ -82,21 +82,9 @@ struct AlbumBar<Artwork: View, Identity: View>: View {
         .foregroundStyle(AppColor.supporting)
         .accessibilityHidden(true)
     }
-    .padding(AppSpacing.group)
+    .padding(.horizontal, AppSpacing.group)
+    .padding(.vertical, AppSpacing.compact + AppSpacing.hair)
     .themePanel().contentShape(.rect)
-  }
-}
-
-struct AlbumBarCovers<First: View, Next: View>: View {
-  @ViewBuilder let first: () -> First
-  @ViewBuilder let next: () -> Next
-
-  var body: some View {
-    HStack(spacing: -AppSpacing.block) {
-      first().frame(width: AppSize.trackCover, height: AppSize.trackCover)
-      next().frame(width: AppSize.largeControl, height: AppSize.largeControl).appShadow(.subtle)
-    }
-    .accessibilityHidden(true)
   }
 }
 
@@ -157,21 +145,13 @@ struct NextAlbumCard: View {
   private func shelf(_ album: MusicItem?) -> some View {
     AlbumBar {
       if let album {
-        if choices.queued != nil {
-          AlbumBarCovers {
-            artwork(boundary.album, origin: boundary.origin)
-          } next: {
-            artwork(album, origin: boundary.origin)
-          }
-        } else {
-          artwork(album, origin: boundary.origin).frame(width: AppSize.mediaRow)
-        }
+        artwork(album, origin: boundary.origin).frame(width: AppSize.mediaRow)
       } else {
         Image(systemName: "stop").font(AppType.identity).frame(width: AppSize.sheetTarget)
       }
     } identity: {
       VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text(choices.queued == nil ? "Next album" : "Queued next")
+        Text("Next album")
           .font(AppType.secondary.weight(.semibold)).foregroundStyle(AppColor.supporting)
         if let album {
           MusicIdentityLabel(title: album.title, subtitle: discoveryCaption(album), context: .album(album.id))
@@ -214,12 +194,6 @@ struct NextAlbumCard: View {
   }
 }
 
-extension AlbumBoundary {
-  func matches(_ albums: [MusicItem]) -> Bool {
-    albums.count == 2 && album.id == albums.first?.id && queued?.id == albums.last?.id
-  }
-}
-
 private struct PairActions {
   let playback: AlbumPairState
   let play: () -> Void
@@ -227,13 +201,11 @@ private struct PairActions {
 }
 
 extension View {
-  @MainActor func nextAlbumDrawer(isPresented: Binding<Bool>, pair: FeaturedPair) -> some View {
+  @MainActor func nextAlbumDrawer(isPresented: Binding<Bool>, pair: FeaturedPair, live: AlbumBoundary?) -> some View {
     let discovery = pair.discovery
     let albums = pair.feature.albums
     let store = discovery.store
     let state = pair.playback
-    let boundary = store.albumBoundary(origin: discovery.origin, recommendations: discovery.recommendations)
-    let live = boundary.flatMap { $0.matches(albums) ? $0 : nil }
     let choices = live.flatMap {
       NextAlbumChoices($0, recommendations: discovery.recommendations, store: store)
     } ?? NextAlbumChoices(proposing: albums)

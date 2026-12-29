@@ -1,6 +1,9 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Album order — first in front, second tucked behind") {
+    DiscoveryPreview(home: true)
+  }
   #Preview("Music Home — short titles and long titles at the same height") {
     VStack(spacing: AppSpacing.compact) {
       ForEach([0, 2], id: \.self) { index in
@@ -146,7 +149,6 @@ struct DiscoveryHero: View {
       VStack(spacing: AppSpacing.compact) {
         if let feature = discovery.picks.feature(in: recommendations, for: active) {
           DiscoveryFeature(discovery: discovery, topic: active, feature: feature)
-            .id(active).transition(.opacity)
         }
         if topics.count > 1 {
           LibraryCategoryTabs(
@@ -224,44 +226,34 @@ private struct FeatureHeading<Actions: View>: View {
 
 struct DiscoveryAlbumStack<Cover: View>: View {
   let feature: AlbumFeature?
+  var queued = false
   @ViewBuilder let cover: (MusicItem?) -> Cover
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     AlbumBar {
-      AlbumBarCovers {
-        cover(feature?.albums.first)
-      } next: {
+      HStack(alignment: .bottom, spacing: -AppSpacing.roomy) {
         cover(feature?.albums.last)
+          .frame(width: AppSize.sheetTarget, height: AppSize.sheetTarget)
+          .offset(y: AppSpacing.hair)
+        cover(feature?.albums.first)
+          .frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
+          .appShadow(.subtle)
       }
+      .accessibilityHidden(true)
     } identity: {
-      VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        line(feature?.albums.first, placeholder: "The quiet hours")
+      VStack(alignment: .leading, spacing: AppSpacing.inset) {
+        Text(feature?.albums.first?.title ?? "The quiet hours")
           .font(AppType.primary).foregroundStyle(AppColor.foreground)
-        line(feature?.albums.last, placeholder: "Slow tide")
+        let next = feature?.albums.last?.title ?? "Slow tide"
+        Text(queued ? "Queued next · \(next)" : "Then · \(next)")
           .font(AppType.secondary).foregroundStyle(AppColor.supporting)
+          .padding(.leading, -AppSpacing.detail)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .multilineTextAlignment(.leading)
       .lineLimit(type.isAccessibilitySize ? 2 : 1)
       .redacted(reason: feature == nil ? .placeholder : [])
-    }
-  }
-
-  @ViewBuilder private func line(_ album: MusicItem?, placeholder: String) -> some View {
-    let title = Text(album?.title ?? placeholder)
-    if let artist = album?.artist, !artist.isEmpty, artist != "Unknown artist",
-      artist != feature?.artist?.title
-    {
-      ViewThatFits(in: .horizontal) {
-        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.group) {
-          title.frame(maxWidth: .infinity, alignment: .leading)
-          Text(artist).font(AppType.secondary).foregroundStyle(AppColor.supporting)
-        }
-        title
-      }
-    } else {
-      title
     }
   }
 }
@@ -271,6 +263,14 @@ struct DiscoveryAlbumStack<Cover: View>: View {
   let topic: DiscoveryTopic
   let feature: AlbumFeature
   @Binding var pending: Task<Void, Never>?
+
+  var queuedBoundary: AlbumBoundary? {
+    guard let boundary = discovery.store.albumBoundary(
+      origin: discovery.origin, recommendations: discovery.recommendations),
+      boundary.album.id == feature.albums.first?.id, boundary.queued?.id == feature.albums.last?.id
+    else { return nil }
+    return boundary
+  }
 
   var playback: AlbumPairState {
     discovery.store.albumPairState(feature.albums, origin: discovery.origin)
@@ -343,18 +343,20 @@ private struct DiscoveryFeature: View {
     VStack(spacing: AppSpacing.compact) {
       DiscoveryFeatureHeading(pair: pair)
       if albums.count == 2 {
+        let live = pair.queuedBoundary
         Button {
           if pair.isCurrent { showAlbums = true }
         } label: {
-          DiscoveryAlbumStack(feature: feature) { item in
+          DiscoveryAlbumStack(feature: feature, queued: live != nil) { item in
             if let item { cover(item) }
           }
+          .id(topic).transition(.opacity)
         }
         .modifier(PairMenu(pair: pair, suggestions: true))
         .accessibilityLabel(albums.map { $0.title + ", " + discoveryCaption($0) }.joined(separator: ", then "))
         .accessibilityHint("Opens Next Album")
         .accessibilityIdentifier("discovery-pair")
-        .nextAlbumDrawer(isPresented: $showAlbums, pair: pair)
+        .nextAlbumDrawer(isPresented: $showAlbums, pair: pair, live: live)
       } else if let album = albums.first {
         Button {
           if pair.isCurrent { discovery.open(album, artwork) }
@@ -376,6 +378,10 @@ private struct DiscoveryFeature: View {
         .accessibilityValue(discoveryCaption(album))
         .accessibilityIdentifier("featured-album-" + album.id)
       }
+    }
+    .onChange(of: topic) {
+      pair.cancel()
+      showAlbums = false
     }
     .onChange(of: feature.albums) { pair.cancel() }
     .onDisappear { pair.cancel() }

@@ -4,12 +4,12 @@ import XCTest
 
 final class DiscoveryAlbumStackTests: XCTestCase {
   @MainActor private func render(
-    artist: String, title: String = "Tide", type: DynamicTypeSize = .large, rtl: Bool = false
+    artist: String, title: String = "Tide", queued: Bool = false, type: DynamicTypeSize = .large, rtl: Bool = false
   ) throws -> UIImage {
     let album = MusicItem(
       id: "tide", title: title, artist: artist, album: title, duration: 200,
       number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
-    let stack = DiscoveryAlbumStack(feature: .pair(album, .fixtureAlbum, title: "Focus")) { item in
+    let stack = DiscoveryAlbumStack(feature: .pair(album, .fixtureAlbum, title: "Focus"), queued: queued) { item in
       CoverArt(data: nil, demo: true, fallbackTitle: item?.title, cornerRadius: AppRadius.tile)
     }
     .frame(width: 320)
@@ -22,27 +22,50 @@ final class DiscoveryAlbumStackTests: XCTestCase {
     return try XCTUnwrap(renderer.uiImage)
   }
 
-  @MainActor func testArtistsUseOnlySpareWidth() throws {
+  @MainActor func testCompactOrderKeepsTitlesIndependentOfCredits() throws {
     let titleOnly = try render(artist: "")
     let credited = try render(artist: "Mira Sol")
     XCTAssertEqual(credited.size, titleOnly.size)
     XCTAssertEqual(credited.size.height, 76)
-    XCTAssertNotEqual(credited.pngData(), titleOnly.pngData())
+    XCTAssertEqual(credited.pngData(), titleOnly.pngData())
+    let queued = try render(artist: "", queued: true)
+    XCTAssertEqual(queued.size, titleOnly.size)
+    XCTAssertNotEqual(queued.pngData(), titleOnly.pngData())
     #if !JUKEBOX_CI
-      for (name, image) in [("pair-title-only", titleOnly), ("pair-artist", credited)] {
+      for (name, image) in [("pair-order", titleOnly), ("pair-queued", queued)] {
         let attachment = XCTAttachment(image: image)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
       }
     #endif
-    let longArtist = try render(artist: String(repeating: "Mira Sol ", count: 10))
-    XCTAssertEqual(longArtist.pngData(), titleOnly.pngData())
     let longTitle = "A field guide to distant weather"
     for type in [DynamicTypeSize.large, .accessibility2] {
       let baseline = try render(artist: "", title: longTitle, type: type, rtl: true)
       let fallback = try render(artist: "Mira Sol", title: longTitle, type: type, rtl: true)
       XCTAssertEqual(fallback.pngData(), baseline.pngData())
     }
+  }
+
+  @MainActor func testFirstCoverOwnsTheOverlap() throws {
+    let pair = AlbumFeature.pair(CatalogFixtures.album(0), CatalogFixtures.album(1), title: "Focus")
+    let stack = DiscoveryAlbumStack(feature: pair) { album in
+      album?.id == pair.albums.first?.id ? Color.red : Color.blue
+    }.frame(width: 320).environment(\.layoutDirection, .leftToRight)
+    let image = try XCTUnwrap(ImageRenderer(content: stack).cgImage)
+    let context = try XCTUnwrap(CGContext(
+      data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+      bytesPerRow: 4 * image.width, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+    func redMinusBlue(_ x: Int) -> Int {
+      let i = (image.height / 2 * image.width + x) * 4
+      return Int(bytes[i]) - Int(bytes[i + 2])
+    }
+    let overlap = Int(AppSpacing.group + AppSize.sheetTarget - AppSpacing.roomy / 2)
+    XCTAssertGreaterThan(redMinusBlue(overlap), 0)
+    XCTAssertGreaterThan(redMinusBlue(overlap + 30), 0)
+    XCTAssertLessThan(redMinusBlue(overlap - 25), 0)
   }
 }

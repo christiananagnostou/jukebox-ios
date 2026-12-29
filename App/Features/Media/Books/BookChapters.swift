@@ -187,6 +187,7 @@ struct BookBookmarkRibbon: View {
 struct BookGuideRows: View {
   let chapters: [BookGuide.Chapter]
   var current: Int?
+  var identifierPrefix = "book-jump-"
   let choose: (Int) -> Void
 
   var body: some View {
@@ -198,7 +199,7 @@ struct BookGuideRows: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(chapter.page == current ? .isSelected : [])
-        .accessibilityIdentifier("book-jump-\(chapter.page + 1)")
+        .accessibilityIdentifier(identifierPrefix + String(chapter.page + 1))
         Divider()
       }
     }

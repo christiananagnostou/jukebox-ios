@@ -165,6 +165,13 @@ struct BookDownloadsView: View {
     .themeListCanvas()
     .navigationTitle("Downloads")
     .pageHeader()
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        NavigationLink { DownloadedBookBookmarks(downloads: downloads) } label: {
+          Label("Bookmarks", systemImage: "bookmark")
+        }.accessibilityIdentifier("downloaded-book-bookmarks")
+      }
+    }
     .searchable(text: $search, prompt: "Find a book or author")
     .modifier(BookRemoval(downloads: downloads, selection: $removing))
     .navigationDestination(item: $selection) { item in

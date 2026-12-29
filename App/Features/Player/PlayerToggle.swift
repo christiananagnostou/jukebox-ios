@@ -47,15 +47,15 @@ struct PlayerToggleIcon: View {
 private struct PlaybackRibbon: Shape {
   func path(in rect: CGRect) -> Path {
     var fold = Path()
-    fold.move(to: CGPoint(x: -0.84, y: -0.54))
-    fold.addCurve(to: CGPoint(x: 0.86, y: -0.51),
-      control1: CGPoint(x: -0.46, y: -1.17), control2: CGPoint(x: 0.49, y: -1.15))
-    fold.addCurve(to: CGPoint(x: 0.38, y: 0.38),
-      control1: CGPoint(x: 0.89, y: -0.13), control2: CGPoint(x: 0.67, y: 0.21))
-    fold.addCurve(to: CGPoint(x: 0.18, y: -0.43),
-      control1: CGPoint(x: 0.52, y: 0.01), control2: CGPoint(x: 0.43, y: -0.24))
-    fold.addCurve(to: CGPoint(x: -0.84, y: -0.54),
-      control1: CGPoint(x: -0.1, y: -0.66), control2: CGPoint(x: -0.52, y: -0.68))
+    fold.move(to: CGPoint(x: -0.07, y: -0.998))
+    fold.addCurve(to: CGPoint(x: 1, y: 0),
+      control1: CGPoint(x: 0.509, y: -1.038), control2: CGPoint(x: 1, y: -0.58))
+    fold.addCurve(to: CGPoint(x: -0.043, y: 0.347),
+      control1: CGPoint(x: 0.87, y: 0.47), control2: CGPoint(x: 0.30, y: 0.484))
+    fold.addCurve(to: CGPoint(x: 0.35, y: 0.018),
+      control1: CGPoint(x: 0.159, y: 0.372), control2: CGPoint(x: 0.339, y: 0.221))
+    fold.addCurve(to: CGPoint(x: -0.07, y: -0.998),
+      control1: CGPoint(x: 0.462, y: -0.333), control2: CGPoint(x: 0.408, y: -0.901))
     fold.closeSubpath()
     let radius = min(rect.width, rect.height) / 2
     let base = CGAffineTransform(translationX: rect.midX, y: rect.midY).scaledBy(x: radius, y: radius)

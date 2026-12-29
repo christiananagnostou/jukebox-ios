@@ -40,6 +40,12 @@ extension JukeboxUITests {
     gems.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
     XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
     XCTAssertTrue(app.staticTexts["Hidden gems"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let rediscovered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Explore album '"))
+    let firstRecord = rediscovered["Explore album Soft geometry"]
+    let secondRecord = rediscovered["Explore album Small hours, wide skies"]
+    let firstFrame = try visibleFrame(firstRecord, timeout: 5)
+    let secondFrame = try visibleFrame(secondRecord, timeout: 5)
+    XCTAssertEqual(secondFrame.minY - firstFrame.maxY, 32, accuracy: 1)
     capture("music-home-gems", app: app)
     tapControl(app.navigationBars.buttons["Back"].firstMatch)
     XCTAssertTrue(recent.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -249,8 +255,7 @@ extension JukeboxUITests {
     let bar = home.buttons["discovery-pair"]
     let frame = try visibleFrame(bar, timeout: 5)
     XCTAssertGreaterThan(frame.width, home.frame.width * 0.8)
-    XCTAssertGreaterThanOrEqual(frame.height, 60)
-    XCTAssertLessThanOrEqual(frame.height, 80)
+    XCTAssertEqual(frame.height, 88, accuracy: 1)
     XCTAssertTrue(home.frame.contains(frame))
     XCTAssertLessThanOrEqual(frame.maxY, artist.frame.minY)
     XCTAssertEqual(frame.minX, entry.frame.minX, accuracy: 1)
@@ -486,7 +491,7 @@ extension JukeboxUITests {
     XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 8))
     let frame = try visibleFrame(pair, timeout: 6)
     XCTAssertTrue(home.frame.contains(frame))
-    XCTAssertGreaterThanOrEqual(frame.height, 76)
+    XCTAssertGreaterThan(frame.height, 88)
     XCTAssertLessThanOrEqual(play.frame.maxY, frame.minY)
     XCTAssertLessThanOrEqual(heading.frame.maxY, frame.minY)
     XCTAssertLessThanOrEqual(frame.maxY, home.buttons["discovery-topic-time"].frame.minY)

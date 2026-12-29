@@ -1,8 +1,8 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Album order — first in front, second tucked behind") {
-    DiscoveryPreview(home: true)
+  #Preview("Music Home — connected albums and first artist") {
+    DiscoveryPreview(home: true).preferredColorScheme(.dark)
   }
   #Preview("Music Home — short titles and long titles at the same height") {
     VStack(spacing: AppSpacing.compact) {
@@ -227,41 +227,56 @@ struct DiscoveryAlbumStack<Cover: View>: View {
   let feature: AlbumFeature?
   var queued = false
   @ViewBuilder let cover: (MusicItem?) -> Cover
-  @Environment(\.dynamicTypeSize) private var type
+
+  private let front = AppSize.sheetTarget
+  private let back = AppSize.control
+  private let inset = AppSpacing.block
+  private let overlap = AppSpacing.group
+  private var exposed: CGFloat { back - overlap }
 
   var body: some View {
-    AlbumBar {
-      HStack(alignment: .bottom, spacing: -AppSpacing.roomy) {
-        cover(feature?.albums.last)
-          .frame(width: AppSize.sheetTarget, height: AppSize.sheetTarget)
-          .offset(y: AppSpacing.hair)
-        cover(feature?.albums.first)
-          .frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
-          .appShadow(.subtle)
+    HStack(spacing: AppSpacing.group) {
+      artwork.accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 0) {
+        let first = feature?.albums.first
+        MusicIdentityLabel(title: first?.title ?? "The quiet hours", subtitle: first?.artist ?? "Mira Sol")
+          .frame(minHeight: front)
+        let second = feature?.albums.last?.title ?? "Slow tide"
+        MusicOverflowText(text: queued ? "Queued next · \(second)" : second)
+          .font(AppType.notice)
+          .foregroundStyle(AppColor.supporting)
+          .frame(minHeight: exposed)
+          .padding(.leading, AppSpacing.compact)
       }
-      .accessibilityHidden(true)
-    } identity: {
-      VStack(alignment: .leading, spacing: AppSpacing.inset) {
-        Text(feature?.albums.first?.title ?? "The quiet hours")
-          .font(AppType.primary).foregroundStyle(AppColor.foreground)
-        let next = feature?.albums.last?.title ?? "Slow tide"
-        HStack(spacing: AppSpacing.detail) {
-          if queued {
-            Text("Queued next · \(next)")
-          } else {
-            Image(systemName: "arrow.turn.down.right")
-              .flipsForRightToLeftLayoutDirection(true)
-              .accessibilityHidden(true)
-            Text(next)
-          }
-        }
-        .font(AppType.secondary).foregroundStyle(AppColor.supporting)
-        .padding(.leading, -AppSpacing.detail)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
       .multilineTextAlignment(.leading)
-      .lineLimit(type.isAccessibilitySize ? 2 : 1)
       .redacted(reason: feature == nil ? .placeholder : [])
+    }
+    .padding(.horizontal, AppSpacing.group)
+    .padding(.vertical, AppSpacing.compact)
+    .themePanel().contentShape(.rect)
+  }
+
+  private var artwork: some View {
+    ZStack(alignment: .topLeading) {
+      cover(feature?.albums.last)
+        .frame(width: back, height: back)
+        .padding(.leading, inset)
+        .padding(.top, front - overlap)
+      cover(feature?.albums.first)
+        .frame(width: front, height: front)
+        .appShadow(.subtle)
+      Path { path in
+        let gap = AppSpacing.detail
+        let x = inset / 3
+        let y = exposed / 2
+        path.move(to: CGPoint(x: x, y: gap))
+        path.addLine(to: CGPoint(x: x, y: y - gap))
+        path.addQuadCurve(to: CGPoint(x: x + gap, y: y), control: CGPoint(x: x, y: y))
+        path.addLine(to: CGPoint(x: inset - gap, y: y))
+      }
+      .stroke(AppColor.supporting, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+      .frame(width: inset, height: exposed)
+      .padding(.top, front)
     }
   }
 }

@@ -1004,9 +1004,9 @@ extension JukeboxUITests {
     XCTAssertFalse(album.exists)
     let retained = try visibleFrame(later, timeout: 5)
     later.tap()
-    let title = app.staticTexts["album-heading"]
-    XCTAssertTrue(title.appears(within: 5))
-    edgeBack(app, leaving: title, returningTo: later)
+    let albumTitle = app.staticTexts["album-heading"]
+    XCTAssertTrue(albumTitle.appears(within: 5))
+    edgeBack(app, leaving: albumTitle, returningTo: later)
     XCTAssertEqual(try visibleFrame(later, timeout: 5).midY, retained.midY, accuracy: 2)
     XCTAssertFalse(album.exists)
     page("Previous albums")

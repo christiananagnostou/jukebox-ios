@@ -56,8 +56,8 @@ enum DiscoveryAnchor: String, Hashable {
     }
   }
 
-  @MainActor fileprivate func heading(home: Bool) -> some View {
-    ShelfTitle(title: title, showsChevron: home, destination: "For You")
+  @MainActor fileprivate var heading: some View {
+    ShelfTitle(title: title, showsChevron: false)
   }
 }
 
@@ -182,12 +182,13 @@ enum DiscoveryAnchor: String, Hashable {
           Button {
             if isCurrent() { show(anchor) }
           } label: {
-            anchor.heading(home: true)
+            anchor.heading
           }
-          .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
+          .buttonStyle(.plain)
+          .accessibilityHint("Opens For You")
           .accessibilityIdentifier("home-" + anchor.rawValue)
         } else {
-          anchor.heading(home: false)
+          anchor.heading
         }
         anchor.subtitle
       }
@@ -245,14 +246,14 @@ private struct RelatedShelf: View {
 
 struct DiscoveryShelfSkeleton: View {
   let anchor: DiscoveryAnchor
-  var home = true
+
   var body: some View {
     if anchor == .top {
       DiscoveryHeroSkeleton()
     } else {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         VStack(alignment: .leading, spacing: 0) {
-          anchor.heading(home: home)
+          anchor.heading
           anchor.subtitle
         }
         switch anchor {

@@ -51,8 +51,6 @@ struct CardShelf<Cards: View>: View {
 struct ShelfTitle: View {
   let title: String
   var showsChevron = true
-  var destination: String?
-  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     HStack(spacing: AppSpacing.compact) {
@@ -60,9 +58,6 @@ struct ShelfTitle: View {
         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
       if showsChevron {
-        if let destination, !typeSize.isAccessibilitySize {
-          Text(destination).font(AppType.notice).foregroundStyle(AppColor.supporting).lineLimit(1)
-        }
         Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
           .foregroundStyle(AppColor.supporting).accessibilityHidden(true)
       }

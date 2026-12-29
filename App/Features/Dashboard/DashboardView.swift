@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Home — play Hidden gems with the player closed") {
+  #Preview("Music Home — Recently played and Hidden gems as title buttons") {
     DiscoveryPreview(home: true)
       .preferredColorScheme(.dark)
   }

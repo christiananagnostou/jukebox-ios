@@ -235,7 +235,7 @@ struct HomeShelfHeading: View {
   var body: some View {
     HStack(spacing: AppSpacing.compact) {
       Button(action: action) {
-        ShelfTitle(title: section.title, destination: "Library")
+        ShelfTitle(title: section.title, showsChevron: false)
       }
       .buttonStyle(.plain).disabled(!enabled)
       .contextMenu { refreshButton }

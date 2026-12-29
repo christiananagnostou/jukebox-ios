@@ -2,6 +2,31 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor func testMusicHomeTitlesOpenTheirShelfDestinations() throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let home = app.scrollViews["home-scroll"]
+    let recent = home.buttons["home-heading-recent"]
+    let gems = home.buttons["home-gems"]
+    for (button, title) in [(recent, "Recently played"), (gems, "Hidden gems")] {
+      let frame = try visibleFrame(button, timeout: 8)
+      XCTAssertEqual(button.label, title)
+      XCTAssertGreaterThanOrEqual(frame.height, 44)
+      XCTAssertGreaterThan(frame.width, app.frame.width * 0.8)
+    }
+    capture("music-home-titles", app: app)
+    gems.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+    XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
+    XCTAssertTrue(app.staticTexts["Hidden gems"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    capture("music-home-gems", app: app)
+    tapControl(app.navigationBars.buttons["Back"].firstMatch)
+    XCTAssertTrue(recent.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    recent.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+    XCTAssertTrue(app.buttons["music-category-Recent"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertTrue(app.browseTabButtons["Library"].isSelected)
+    capture("music-home-recent", app: app)
+    XCTAssertFalse(app.buttons["mini-toggle"].exists)
+  }
+
   @MainActor func testCompactPairDragHandoff() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let home = app.scrollViews["home-scroll"]

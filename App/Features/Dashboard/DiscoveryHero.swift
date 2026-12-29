@@ -167,7 +167,6 @@ struct DiscoveryHero: View {
         HStack(spacing: AppSpacing.group) {
           MixArtwork().frame(width: AppSize.sheetTarget)
           MusicIdentityLabel(title: "For You", subtitle: "Daily mix and discovery")
-          Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
         }
         .padding(AppSpacing.group).themePanel(radius: AppRadius.feature).contentShape(.rect)
       }

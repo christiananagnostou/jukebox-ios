@@ -144,7 +144,7 @@ struct DiscoveryLoading: View {
         DiscoveryShelfSkeleton(anchor: home)
       } else {
         DiscoveryHeroSkeleton()
-        DiscoveryShelfSkeleton(anchor: .gems, home: false)
+        DiscoveryShelfSkeleton(anchor: .gems)
       }
     }.accessibilityElement(children: .ignore).accessibilityLabel("Loading recommendations")
   }

@@ -653,11 +653,28 @@ extension JukeboxUITests {
     XCTAssertFalse(home.buttons["next-album"].exists)
     tapControl(heading)
     XCTAssertTrue(app.navigationBars["For You"].appears(within: 5))
-    let next = app.buttons["next-album"]
-    revealInBrowse(next, app: app)
+    let page = app.scrollViews.containing(.staticText, identifier: "discovery-heading").firstMatch
+    let pair = page.buttons["discovery-pair"]
+    XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(page.buttons["next-album"].exists)
+    _ = try openPair(app, from: page)
+    closePair(app)
+    let mini = app.buttons["Open now playing"]
+    let player = app.scrollViews["player-scroll"]
+    let next = player.buttons["next-album"]
+    func revealSuggestion() {
+      XCTAssertTrue(app.buttons["player-cover"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+      XCTAssertTrue(next.appears(within: 5))
+      app.otherElements["player-stage"].swipeUp()
+      if !next.isHittable { player.swipeUp() }
+      XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+    tapControl(mini)
+    revealSuggestion()
+    XCTAssertEqual(next.value as? String, "Choose")
     tapControl(next)
     let covers = app.scrollViews["next-album-covers"]
-    XCTAssertTrue(covers.waitForExistence(timeout: 5))
+    XCTAssertTrue(covers.appears(within: 5))
     let dots = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'next-album-dot-'"))
     XCTAssertGreaterThanOrEqual(dots.count, 2)
     let first = dots.element(boundBy: 0)
@@ -684,11 +701,21 @@ extension JukeboxUITests {
     XCTAssertEqual(apply.label, "Queue album")
     tapControl(apply)
     XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
-    XCTAssertEqual(next.value as? String, "Queued")
-    tapControl(next)
+    XCTAssertTrue(app.buttons["next-album-close"].waitForNonExistence(timeout: 5))
+    closePlayerQueue(app)
+    XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(page.buttons["next-album"].exists)
+    tapControl(mini)
+    tapControl(app.buttons["player-queue"])
+    let upcoming = app.descendants(matching: .any).matching(identifier: "queue-upcoming").firstMatch
+    XCTAssertTrue(upcoming.appears(within: 5))
+    let queued = upcoming.buttons["next-album"]
+    if !queued.isHittable { upcoming.swipeUp(velocity: .slow) }
+    XCTAssertTrue(upcoming.buttons["queue-expand-album"].appears(within: 5))
+    tapControl(queued)
     XCTAssertTrue(cover.wait(for: \.isSelected, toEqual: true, timeout: 5))
     XCTAssertFalse(apply.exists)
-    XCTAssertEqual(app.buttons["next-album-view"].label, "View queue")
+    XCTAssertEqual(app.buttons["next-album-view"].label, "Open album")
     let caption = app.descendants(matching: .any).matching(identifier: "next-album-caption").firstMatch
     XCTAssertTrue(caption.appears(within: 5))
     XCTAssertTrue(caption.label.contains("Queued next"), caption.label)
@@ -696,7 +723,17 @@ extension JukeboxUITests {
     tapControl(stop)
     tapControl(apply)
     XCTAssertTrue(apply.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["next-album-close"].waitForNonExistence(timeout: 5))
+    XCTAssertFalse(upcoming.buttons["queue-expand-album"].exists)
+    tapControl(app.buttons["player-cover"])
+    revealSuggestion()
     XCTAssertEqual(next.value as? String, "Change")
+    closePlayerQueue(app)
+    XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(page.buttons["next-album"].exists)
+    tapControl(app.navigationBars.buttons["Back"].firstMatch)
+    XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(home.buttons["next-album"].exists)
     XCTAssertEqual(app.staticTexts["mini-title"].label, title)
     XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
   }

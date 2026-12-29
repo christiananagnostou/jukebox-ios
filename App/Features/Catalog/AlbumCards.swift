@@ -165,6 +165,7 @@ struct AlbumPlaybackControl: View {
   let origin: PlaybackOrigin?
   let action: CatalogAction
   var onArtwork = false
+  var caption: Namespace.ID?
   @Environment(\.albumScroll) private var scroll
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Namespace private var control
@@ -185,7 +186,7 @@ struct AlbumPlaybackControl: View {
         guard !preparing, let scroll, scroll.requested == control else { return }
         scroll.requested = nil
         guard command != .play, action.isCurrent() else { return }
-        withAnimation(reduced ? nil : AppMotion.feedback) { scroll.proxy.scrollTo(control) }
+        withAnimation(reduced ? nil : AppMotion.feedback) { scroll.proxy.scrollTo(caption ?? control) }
       }
       .disabled(preparing || origin == nil || store.outputBusy)
       .accessibilityLabel(command.title + " " + album.title)
@@ -203,6 +204,7 @@ struct AlbumCard: View {
   var subtitle: String? = nil
   enum Source { case shelf, recommendation }
   var source = Source.shelf
+  @Namespace private var caption
 
   private func showAlbum() {
     if isCurrent() { open(album, artwork) }
@@ -226,7 +228,7 @@ struct AlbumCard: View {
         .accessibilityLabel((source == .recommendation ? "Explore album " : "Open ") + album.title)
         .accessibilityIdentifier((source == .recommendation ? "recommended-album-" : "album-artwork-") + album.id)
         AlbumPlaybackControl(
-          store: store, album: album, origin: origin, action: .init(isCurrent: isCurrent), onArtwork: true)
+          store: store, album: album, origin: origin, action: .init(isCurrent: isCurrent), onArtwork: true, caption: caption)
           .accessibilityIdentifier((source == .recommendation ? "recommended-transport-" : "album-transport-") + album.id)
       }
       .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: isCurrent))
@@ -234,6 +236,7 @@ struct AlbumCard: View {
         AlbumCardLabels(
           title: album.title, artist: subtitle ?? album.artist, context: .album(album.id))
       }.buttonStyle(MusicButtonStyle()).accessibilityIdentifier((source == .recommendation ? "recommended-caption-" : "album-caption-") + album.id)
+        .id(caption)
     }
   }
 }

@@ -291,22 +291,25 @@ extension JukeboxUITests {
     tapControl(entry)
     let options = app.buttons["related-options"]
     XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    capture("related-before", app: app)
     let before = options.label
-    let position = options.frame.midY
+    let position = options.frame.minY
     let recommendations = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recommended-album-'"))
     let first = try XCTUnwrap(recommendations.allElementsBoundByIndex.first?.identifier)
-    let heading = app.staticTexts["discovery-heading"]
-    let origin = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let heading = try visibleFrame(app.staticTexts["discovery-heading"], timeout: 5)
+    let origin = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: heading.midX, dy: heading.midY))
     origin.press(forDuration: 0.08, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.4)),
       withVelocity: XCUIGestureVelocity(rawValue: 350), thenHoldForDuration: 0.2)
     let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
       MainActor.assumeIsolated {
-        options.isHittable && abs(options.frame.midY - position) <= 2
+        options.isHittable && abs(options.frame.minY - position) <= 2
           && (options.label != before || recommendations.firstMatch.identifier != first)
       }
     }, object: options)
-    XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 8), .completed)
+    let result = XCTWaiter.wait(for: [updated], timeout: 8)
     capture("related-refreshed", app: app)
+    XCTAssertEqual(result, .completed,
+      "Before \(before) \(position) \(first). After \(options.label) \(options.frame.minY) \(recommendations.firstMatch.identifier)")
     tapControl(options)
     XCTAssertTrue(app.buttons["Refresh suggestions"].exists || app.buttons.matching(
       NSPredicate(format: "label CONTAINS ' · '")).allElementsBoundByIndex.contains { $0.isHittable })
@@ -369,7 +372,8 @@ extension JukeboxUITests {
     let current = app.staticTexts["mini-title"]
     XCTAssertTrue(current.wait(for: \.label, toEqual: "A place to return", timeout: 6))
     XCTAssertTrue(transport.wait(for: \.isHittable, toEqual: true, timeout: 4))
-    XCTAssertLessThanOrEqual(transport.frame.maxY, app.buttons["mini-toggle"].frame.minY + 1)
+    let caption = home.buttons["recommended-caption-" + id].firstMatch
+    XCTAssertLessThanOrEqual(caption.frame.maxY, app.buttons["mini-toggle"].frame.minY + 1)
     tapControl(transport)
     XCTAssertTrue(transport.wait(for: \.label, toEqual: "Resume " + title, timeout: 5))
     XCTAssertEqual(current.label, "A place to return")

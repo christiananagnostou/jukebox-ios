@@ -52,7 +52,7 @@ struct DashboardView: View {
     let owner = browser.scope
     let current = { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
     let sections = browser.homeLayout.visible
-    BrowseScrollViewport(canvas: canvas) { insets, _ in
+    return BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         HomeShelfStack {
           if browser.libraryError != nil || (browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary) {

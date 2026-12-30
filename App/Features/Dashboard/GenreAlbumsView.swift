@@ -66,7 +66,7 @@ struct GenreAlbumsView: View {
             let step = CatalogQuery.batchSize
             if offset > 0 { pageButton("Previous albums", move: -step) }
             Spacer()
-            if case .ready(let page, _) = content, page.rawCount == step { pageButton("More albums", move: step) }
+            if case .ready(let page, _) = content, page.hasMoreGenreAlbums { pageButton("More albums", move: step) }
           }
         }.pagePadding().padding(.vertical)
       }

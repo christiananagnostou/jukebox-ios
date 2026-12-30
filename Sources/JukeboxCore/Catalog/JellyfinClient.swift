@@ -952,7 +952,7 @@ extension JellyfinClient: MusicCatalogServing {
   }
   func catalogPage(_ input: CatalogQuery) async throws -> CatalogPage {
     guard input.ids.count <= CatalogQuery.batchSize else { throw ClientError.forbidden }
-    return try await readCatalogPage(input, limit: input.pageLimit)
+    return try await readCatalogPage(input, limit: input.requestLimit)
   }
   private func readCatalogPage(_ input: CatalogQuery, limit: Int) async throws -> CatalogPage {
     guard input.offset >= 0, input.search.count <= 128,
@@ -1067,8 +1067,9 @@ extension JellyfinClient: MusicCatalogServing {
     let decoder = JSONDecoder()
     decoder.userInfo[musicDetailKey] = input.includeDetails
     decoder.userInfo[artistPlaysKey] = input.rankArtistSongs
-    let rows = try decoder.decode(ItemPage.self, from: data).items
-    guard rows.count <= limit else { throw ClientError.invalidResponse }
+    let response = try decoder.decode(ItemPage.self, from: data).items
+    guard response.count <= limit else { throw ClientError.invalidResponse }
+    let rows = response.prefix(input.pageLimit)
     var seen = Set<String>()
     let items = rows.filter {
       (input.shelf?.accepts($0.kind) ?? ($0.kind == input.category.itemType)) && !$0.id.isEmpty
@@ -1077,7 +1078,8 @@ extension JellyfinClient: MusicCatalogServing {
     }
     return CatalogPage(
       items: items.map(\.item), rawCount: rows.count,
-      playedIDs: input.rankArtistSongs ? Set(items.lazy.filter(\.hasPlayHistory).map(\.id)) : [])
+      playedIDs: input.rankArtistSongs ? Set(items.lazy.filter(\.hasPlayHistory).map(\.id)) : [],
+      hasMoreGenreAlbums: response.count > rows.count)
   }
   private func directoryPage(_ input: CatalogQuery, query: [URLQueryItem], limit: Int) async throws
     -> CatalogPage

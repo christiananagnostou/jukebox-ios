@@ -558,8 +558,40 @@ final class CatalogTests: XCTestCase {
       XCTAssertTrue(fields[index].contains(.init(name: "GenreIds", value: "jazz")))
     }
     XCTAssertTrue(fields[3].contains(.init(name: "Limit", value: "4")))
-    XCTAssertTrue(fields[4].contains(.init(name: "Limit", value: "40")))
+    XCTAssertTrue(fields[4].contains(.init(name: "Limit", value: "41")))
     XCTAssertTrue(fields[4].contains(.init(name: "StartIndex", value: "40")))
+  }
+
+  func testGenreAlbumsProbeWithoutDroppingOrRepeatingBoundaryRows() async throws {
+    for count in [39, 40, 41, 79, 80, 81] {
+      for filtered in [false, true] {
+        let rows = (0..<count).map { index in
+          ["Id": "a\(index)", "Type": filtered && index % 40 == 1 ? "Audio" : "MusicAlbum"]
+        }
+        let offsets = Array(stride(from: 0, to: count, by: 40))
+        let http = ScriptedHTTP(offsets.map { offset in
+          (200, ["Items": Array(rows.dropFirst(offset).prefix(41))])
+        }, musicRoot: true)
+        let api = try client(http)
+        var ids = [String]()
+        for offset in offsets {
+          let page = try await api.catalogPage(CatalogQuery(library: "music", offset: offset, genreID: "jazz"))
+          XCTAssertEqual(page.rawCount, min(40, count - offset))
+          XCTAssertEqual(page.hasMoreGenreAlbums, offset + 40 < count)
+          ids += page.items.map(\.id)
+        }
+        XCTAssertEqual(ids, rows.filter { $0["Type"] == "MusicAlbum" }.compactMap { $0["Id"] })
+        let requests = await http.requests.dropFirst()
+        XCTAssertEqual(requests.count, offsets.count)
+        for (request, offset) in zip(requests, offsets) {
+          let fields = try XCTUnwrap(
+            URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems)
+          XCTAssertTrue(fields.contains(.init(name: "Limit", value: "41")))
+          XCTAssertTrue(fields.contains(.init(name: "StartIndex", value: String(offset))))
+          XCTAssertTrue(fields.contains(.init(name: "EnableTotalRecordCount", value: "false")))
+        }
+      }
+    }
   }
 
   func testGenreLibraryPagesByRawRowsWithoutFetchingCovers() async throws {

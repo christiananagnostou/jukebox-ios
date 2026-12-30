@@ -1,61 +1,48 @@
-from collections import Counter
 import json
 import re
 import unittest
 
-from tools.project import ROOT
-
-
-DOCS = ROOT / "docs"
-STATES = ("implemented", "partial", "proposed", "out_of_scope")
+from tools.features import GUIDE, INVENTORY, render
+from tools.project import ROOT, safe_path
 
 
 class FeatureGuideTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data = json.loads((DOCS / "features.json").read_text())
-        cls.features = cls.data["features"]
-        cls.guide = (DOCS / "features.md").read_text()
+        cls.data = json.loads(INVENTORY.read_text())
 
-    def test_roadmap_ids_status_index_and_totals(self):
-        ids = [f["id"] for f in self.features]
+    def test_generated_tables_are_current(self):
+        guide = GUIDE.read_text()
+        self.assertEqual(guide, render(guide, self.data), "Run python3 -B -m tools.features")
+        self.assertIn("](docs/features.md)", (ROOT / "README.md").read_text())
+
+    def test_rebuild_preserves_prose_and_replaces_stale_rows(self):
+        marker = "<!-- /features:index -->"
+        guide = GUIDE.read_text().replace(marker, marker + "\n\nNew contributor notes.")
+        stale = guide.replace(self.data["features"][0]["current"], "Stale description")
+        self.assertNotEqual(guide, stale)
+        self.assertEqual(guide, render(stale, self.data))
+        with self.assertRaises(ValueError):
+            render(guide.replace(marker, ""), self.data)
+
+    def test_inventory_and_evidence(self):
+        features = self.data["features"]
+        ids = [f["id"] for f in features]
         self.assertTrue(set(range(1, 52)).issubset(ids))
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertCountEqual(ids, map(int, re.findall(r'<a name="item(\d+)">', self.guide)))
-        counts = Counter(f["status"] for f in self.features)
-        self.assertEqual(set(self.data["statuses"]), set(STATES))
-        self.assertLessEqual(counts.keys(), set(STATES))
-        numbers = " | ".join(f"**{counts[state]}**" for state in STATES)
-        self.assertIn(f"| **All {len(ids)}** | {numbers} |", self.guide)
-        for area in {f["area"] for f in self.features}:
-            row = next(line for line in self.guide.splitlines() if line.startswith(f"| [{area}](#"))
-            cells = row.split("|")[2:-1]
-            self.assertEqual(len(cells), len(STATES))
-            for state, cell in zip(STATES, cells):
-                expected = [f["id"] for f in self.features if f["area"] == area and f["status"] == state]
-                self.assertCountEqual(expected, map(int, re.findall(r"\[(\d+)\]\(#item\1\)", cell)))
-
-    def test_feature_rows_and_evidence(self):
-        self.assertIn(self.data["reviewed_commit"], self.guide)
-        self.assertIn("](docs/features.md)", (ROOT / "README.md").read_text())
+        self.assertCountEqual(self.data["area_order"], {f["area"] for f in features})
+        self.assertEqual(set(self.data["statuses"]), {"implemented", "partial", "proposed", "out_of_scope"})
         operations = set()
-        for f in self.features:
+        for f in features:
             with self.subTest(item=f["id"]):
-                row = next(line for line in self.guide.splitlines() if f'name="item{f["id"]}"' in line)
-                status = f["status"].replace("_", " ").capitalize()
-                self.assertIn(f'[{f["id"]} · {f["title"]}](../{f["sources"][0]})', row)
-                self.assertIn(f"**{status}**", row)
-                for key in ("capability", "current", "gap", "next_step"):
+                for key in ("title", "capability", "current", "gap", "next_step"):
                     self.assertTrue(f[key].strip())
-                    self.assertIn(f[key], row)
+                paths = [safe_path(ROOT, path) for path in f["sources"]]
+                self.assertTrue(all(path.is_file() for path in paths))
+                symbol = re.escape(f["entry_point"])
+                self.assertRegex(paths[0].read_text(), rf"\b(?:class|actor|struct|enum|func|protocol) {symbol}\b")
                 test = f["related_test"]
-                self.assertIn(f'[Test](../{test["file"]})', row)
-                for path in [*f["sources"], test["file"]]:
-                    self.assertTrue((ROOT / path).resolve().is_relative_to(ROOT))
-                    self.assertTrue((ROOT / path).is_file(), path)
-                source = (ROOT / f["sources"][0]).read_text()
-                self.assertRegex(source, rf'\b{re.escape(f["entry_point"])}\b')
-                self.assertIn(f'func {test["name"]}(', (ROOT / test["file"]).read_text())
+                self.assertIn(f'func {test["name"]}(', safe_path(ROOT, test["file"]).read_text())
                 operations.update(f["roadmap_operations"])
                 operations.update(f["used_operations"])
         self.assertEqual(operations, self.data["operations"].keys())

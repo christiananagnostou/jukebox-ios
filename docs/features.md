@@ -1,8 +1,10 @@
 # Jellyfin features and gaps
 
-Jukebox streams music and movies, edits playlists, displays photos and opens books. See the [user guide](../README.md#user-guide) for everyday tasks. This index tracks 51 specific enhancements in their original categories. For example, [album recommendations on Music Home](#item48) appear under Discovery.
+Jukebox streams music and movies, edits playlists, displays photos and opens books. See the [user guide](../README.md#user-guide) for everyday tasks. Numbers refer to specific enhancements in their original categories. For example, [album recommendations on Music Home](#item48) appear under Discovery.
 
 Select a roadmap number to jump to an idea. Its title opens the relevant Swift file. **Test** links to related coverage of existing behavior. The [JSON inventory](features.json) names the exact Swift symbols, test methods and Jellyfin operations.
+
+<!-- features:index -->
 
 | Area | Implemented | Partial | Proposed | Out of scope |
 | --- | --- | --- | --- | --- |
@@ -18,7 +20,9 @@ Select a roadmap number to jump to an idea. Its title opens the relevant Swift f
 | [Games](#games) | — | — | — | [47](#item47) |
 | **All 51** | **8** | **12** | **29** | **2** |
 
-**Implemented** covers the action within the limits listed below. **Partial** means a useful part works. **Proposed** ideas need evaluation and carry no release commitment. **Out of scope** preserves decisions to set an idea aside or retire it.
+**Implemented** · Works within the listed limits. **Partial** · Part of the requested behavior works. **Proposed** · An idea for evaluation without a release commitment. **Out of scope** · Set aside or retired.
+
+<!-- /features:index -->
 
 ## Pick a first change
 
@@ -28,6 +32,8 @@ Select a roadmap number to jump to an idea. Its title opens the relevant Swift f
 
 Follow the [data-loading guide](data-loading.md) and [local validation workflow](../tools/local-validation.md). Share examples with invented accounts and media. Keep personal libraries, addresses and credentials out of reports.
 
+<!-- features:tables -->
+
 ## Music
 
 | Idea and status | Jellyfin or other dependency | Jukebox today | Limit and next check |
@@ -36,7 +42,7 @@ Follow the [data-loading guide](data-loading.md) and [local validation workflow]
 | <a name="item17"></a>[17 · Listening history across devices](../Sources/JukeboxCore/Connection/DesktopListening.swift)<br>**Partial** | Jellyfin provides play counts and last-played dates. Daily sharing uses Jukebox Desktop. | Paired devices exchange daily totals. Optional song sharing adds combined rankings. | Daily records cannot reconstruct an ordered list of every play. Define whether recents need exact events. Test repeated plays on two devices with song sharing off and on. [Test](../UITests/AccountTests.swift) |
 | <a name="item18"></a>[18 · Song and album credits you can follow](../App/Features/Album/AlbumDetailView.swift)<br>**Partial** | Music items may include artist IDs and people with roles. | Album and track artist links open artist pages. Jukebox also reads names and roles from credits. | Composers, conductors and producers have no dedicated recording lists. Keep each person’s ID and role, then check two namesakes with different recordings. [Test](../UITests/ArtistAndAlbumTests.swift) |
 | <a name="item15"></a>[15 · Album-aware volume leveling](../Sources/JukeboxCore/Playback/AlbumContinuation.swift)<br>**Proposed** | An audio item may carry track and album gain values. | Music supports ordered album playback and shuffled queues. | No gain policy distinguishes album listening from a mixed queue. Check gain units, clipped peaks and missing values on consecutive album tracks, then repeat on shuffle and AirPlay. [Test](../Tests/JukeboxCoreTests/Playback/QueueShuffleTests.swift) |
-| <a name="item16"></a>[16 · Playlist update check for downloads](../Sources/JukeboxCore/Playback/MusicDownloads.swift)<br>**Proposed** | Playlist entries expose order and repeats. Original files require download permission. | An offline playlist is a snapshot. Interrupted transfers can resume and shared songs survive removal. | Comparing a download with a changed server playlist is on hold. If reopened, compare order and repeats. Interrupt a refresh and verify the old copy still plays. [Test](../Tests/JukeboxCoreTests/Playback/OfflinePlaybackTests.swift) |
+| <a name="item16"></a>[16 · Playlist update check for downloads](../Sources/JukeboxCore/Playback/MusicDownloads.swift)<br>**Proposed** | Playlist entries expose order and repeats. Original files require download permission. | Music saves songs, albums and playlists offline. A playlist keeps its order and repeats. Interrupted downloads can resume. | Comparing a download with a changed server playlist is on hold. If reopened, compare repeated entries and shared songs. Interrupt a refresh and verify the old copy still plays. [Test](../Tests/JukeboxCoreTests/Playback/OfflinePlaybackTests.swift) |
 | <a name="item32"></a>[32 · Music videos in Music](../Sources/JukeboxCore/Catalog/JellyfinClient.swift)<br>**Proposed** | Music video libraries can expose video items with artist metadata. | Music recognizes audio, albums and artists. Movies and Photos handle video playback. | Music videos have no library or links from tracks. Test an artist match by ID. Keep unmatched videos browsable without guessing by title. [Test](../Tests/JukeboxCoreTests/Catalog/CatalogTests.swift) |
 | <a name="item41"></a>[41 · Find missing lyrics](../App/Features/Player/PlayerLyrics.swift)<br>**Proposed** | Finding lyrics may require a provider. Attaching them changes the server item. | Now Playing displays available lyrics and seeks to timed lines. | It cannot find or attach missing lyrics. Try a read-only preview for two versions of a song. Require permission and explicit confirmation before saving. [Test](../UITests/QueueAndLyricsTests.swift) |
 | <a name="item51"></a>[51 · Find CDs by an artist](../App/Features/Artist/ArtistDetailView.swift)<br>**Proposed** | This would use an external storefront. | Artist and album pages browse music already in the library. | There is no Find on CD action. On request, preview a store search using only artist and album. Keep shopping off Home and listening history private. [Test](../UITests/ArtistAndAlbumTests.swift) |
@@ -46,7 +52,7 @@ Follow the [data-loading guide](data-loading.md) and [local validation workflow]
 
 | Idea and status | Jellyfin or other dependency | Jukebox today | Limit and next check |
 | --- | --- | --- | --- |
-| <a name="item1"></a>[1 · Continue on another device](../Sources/JukeboxCore/Playback/JellyfinPlayback.swift)<br>**Implemented** | Jellyfin accepts playback reports and returns per-user progress. | Jukebox reports online music, video and audiobook playback. Movies and audiobooks can resume from a newer server position. | Jellyfin decides which items qualify for resume. Seek, clear local progress and play on another device. Check that only newer server progress takes precedence. [Test](../Tests/JukeboxCoreTests/Playback/JellyfinPlaybackTests.swift) |
+| <a name="item1"></a>[1 · Continue on another device](../Sources/JukeboxCore/Playback/JellyfinPlayback.swift)<br>**Implemented** | Jellyfin accepts playback reports and returns per-user progress. | Jukebox reports music playback while connected and sends progress for streamed movies and audiobooks. Both can resume from newer server positions. | Jellyfin decides which titles qualify. Listening to a saved audiobook updates the local position only. Compare a streamed chapter with a downloaded copy. Check that only newer server progress overrides a local position. [Test](../Tests/JukeboxCoreTests/Playback/JellyfinPlaybackTests.swift) |
 | <a name="item49"></a>[49 · Choose what follows an album](../App/Features/Dashboard/NextAlbumCard.swift)<br>**Implemented** | Jukebox manages the queue using album tracks from the selected library. | Next album can stop after this record or add one by the same or a related artist. | Manual queue changes, shuffle and repeat take precedence. Edit the queue while the next record loads. Confirm the manual edit wins and no tracks disappear. [Test](../Tests/JukeboxCoreTests/Playback/AlbumContinuationTests.swift) |
 | <a name="item50"></a>[50 · Refine Now Playing](../App/Features/Player/PlayerViews.swift)<br>**Implemented** | Lyrics come from Jellyfin. Appearance and queue presentation belong to the app. | Now Playing offers Sleeve and Immersive, playback devices, lyrics and queue search with history. | Some actions depend on the active output and available metadata. Switch appearance with lyrics open, return from a queue result and check a compact screen with a paused track. [Test](../UITests/PlayerAppearanceTests.swift) |
 | <a name="item9"></a>[9 · Chapter picker for films and audiobooks](../App/Features/Media/Books/AudiobookPlayer.swift)<br>**Partial** | Item metadata can contain chapter names and start times. | Audiobooks offer chapter jumps and an end-of-chapter sleep timer when chapters exist. | Movies have no Jellyfin chapter picker. Request chapters for the open film, validate times and hide the control for an unchaptered file. [Test](../UITests/BookDownloadTests.swift) |
@@ -58,8 +64,8 @@ Follow the [data-loading guide](data-loading.md) and [local validation workflow]
 | Idea and status | Jellyfin or other dependency | Jukebox today | Limit and next check |
 | --- | --- | --- | --- |
 | <a name="item25"></a>[25 · Author, narrator and series shelves](../App/Features/Media/Books/BookDiscovery.swift)<br>**Implemented** | People, artists, series and tags can supply book credits. | Tap an author, narrator or series to filter Books. Search also lists matching credits. | Coverage depends on the metadata attached to each title. Test explicit roles and tag fallbacks, then combine a credit with a format filter across several pages. [Test](../Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift) |
-| <a name="item26"></a>[26 · Offline reading and listening](../Sources/JukeboxCore/Media/BookDownloads.swift)<br>**Implemented** | Original-file downloads depend on account access and format. | Save supported books and audiobooks offline. Removing a copy preserves the reading or listening position. | Keep the app open while saving. Each file is limited to 512 MiB. Open a download after a cold offline launch, remove it and check the position after reconnecting. [Test](../Tests/JukeboxCoreTests/Media/BookDownloadTests.swift) |
-| <a name="item27"></a>[27 · Finished and want-to-read shelves](../Sources/JukeboxCore/Media/MediaSpace.swift)<br>**Implemented** | Jellyfin stores a per-user played flag and activity date. | Finished syncs with Jellyfin, including queued offline edits. Want to read, page positions and bookmarks stay on this device for the current account. | A queued edit can replace a change made on another device. Finish offline, reconnect, undo and verify that the saved page and favorite are unchanged. [Test](../Tests/JukeboxCoreTests/Media/FinishedBooksTests.swift) |
+| <a name="item26"></a>[26 · Offline reading and listening](../Sources/JukeboxCore/Media/BookDownloads.swift)<br>**Implemented** | Original-file downloads depend on account access and format. | Save PDFs, text EPUBs, CBZ or ZIP comics and supported audiobooks offline. Removing a copy preserves your place. | Keep the app open while it saves one file at a time, up to 512 MiB each. Open a download after a cold offline launch, remove it and check the position after reconnecting. [Test](../Tests/JukeboxCoreTests/Media/BookDownloadTests.swift) |
+| <a name="item27"></a>[27 · Finished and want-to-read shelves](../Sources/JukeboxCore/Media/MediaSpace.swift)<br>**Implemented** | Jellyfin stores a per-user played flag and activity date. | Finished syncs for books and audiobooks. Want to read, page positions and bookmarks stay on this device for the current account. | Finished edits in Downloads sync when the same library reopens online. A pending edit can replace a change made elsewhere. Finish offline, reconnect and undo. Check the saved page, audiobook playback date and favorite. [Test](../Tests/JukeboxCoreTests/Media/FinishedBooksTests.swift) |
 | <a name="item35"></a>[35 · In-app EPUB and comic readers](../App/Features/Media/Books/BookPublication.swift)<br>**Implemented** | Jellyfin supplies the file. Jukebox renders it locally. | Reader opens PDF, text EPUB and CBZ or ZIP comics. Supported PDF pages also offer on-device text recognition. | Encrypted archives and complex EPUB layouts fall outside this reader’s coverage. Check illustrations, footnotes, page restoration and damaged archives with invented books. [Test](../UITests/BookFormatTests.swift) |
 
 ## Movies
@@ -129,12 +135,14 @@ Follow the [data-loading guide](data-loading.md) and [local validation workflow]
 | --- | --- | --- | --- |
 | <a name="item47"></a>[47 · Launch a stream from the games catalog](../Sources/JukeboxCore/Media/MediaCatalog.swift)<br>**Out of scope** | Streaming games would require a separate host and client. | The Games catalog was removed. The four collections are Music, Movies, Photos and Books. | Jukebox has no game launch or streaming path. Keep this ID for earlier discussions. Revisit only after a separate product decision. [Test](../UITests/MediaTests.swift) |
 
+<!-- /features:tables -->
+
 ## Trace or update a feature
 
-The inventory records a source review at `6abe2cad4401024e12553a338b6b53f220ce1a20`. Server capabilities come from the roadmap’s Jellyfin 12.4 API inventory. Availability depends on the server, metadata, permissions and installed providers. This review did not exercise a live server.
+The [inventory](features.json) identifies the source revision and the Jellyfin API version used for this review. Availability depends on the server, metadata, permissions and installed providers. This review did not exercise a live server.
 
 - `roadmap_operations` preserves the original API leads. `used_operations` lists selected calls behind the current behavior, including related functionality for proposals. Look up an operation ID in `operations` for its HTTP method and path. An empty list makes no claim about other calls.
 - For example, [Finished](#item27) updates book completion with `UpdateItemUserData`. The original proposal mentioned `MarkPlayedItem`, which the app uses for watched videos. [Photo import](#item45) uses Files or the [optional inbox](../tools/photo-inbox.md), outside the stock image API.
 - `sources` lists repository paths. `entry_point` names a symbol in the first file. `related_test` names the specific Swift file and test method. `original_effort` and `original_labels` preserve historical estimates and decisions. Check the current scope before picking up a task.
 
-Keep IDs stable. For a change in support, update the JSON, this guide and any affected [README](../README.md) examples in the same commit. Check the links, totals and references with `python3 -B -m unittest tools.tests.test_features`. Validate the feature itself with its focused tests.
+Keep IDs stable. Edit [features.json](features.json), then run `python3 -B -m tools.features` to rebuild the index and area tables. Edit the introduction and starter tasks directly in this guide. Commit both files and any affected [README](../README.md) examples together. Check the generated tables and source references with `python3 -B -m unittest tools.tests.test_features`. Validate the feature itself with its focused tests.

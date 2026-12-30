@@ -2,11 +2,23 @@
   "schema_version": 1,
   "reviewed_commit": "6abe2cad4401024e12553a338b6b53f220ce1a20",
   "statuses": {
-    "implemented": "The requested action works within the stated limits.",
-    "partial": "A useful part works. The remaining gap is identified.",
-    "proposed": "A candidate for investigation. No delivery date or active work is implied.",
-    "out_of_scope": "Set aside or retired. Keep the ID for earlier discussions."
+    "implemented": "Works within the listed limits.",
+    "partial": "Part of the requested behavior works.",
+    "proposed": "An idea for evaluation without a release commitment.",
+    "out_of_scope": "Set aside or retired."
   },
+  "area_order": [
+    "Music",
+    "Playback",
+    "Books",
+    "Movies",
+    "Photos",
+    "Discovery",
+    "Search",
+    "Accounts",
+    "TV",
+    "Games"
+  ],
   "features": [
     {
       "id": 1,
@@ -16,9 +28,9 @@
       "original_effort": "Large",
       "original_labels": [],
       "capability": "Jellyfin accepts playback reports and returns per-user progress.",
-      "current": "Jukebox reports online music, video and audiobook playback. Movies and audiobooks can resume from a newer server position.",
-      "gap": "Jellyfin decides which items qualify for resume.",
-      "next_step": "Seek, clear local progress and play on another device. Check that only newer server progress takes precedence.",
+      "current": "Jukebox reports music playback while connected and sends progress for streamed movies and audiobooks. Both can resume from newer server positions.",
+      "gap": "Jellyfin decides which titles qualify. Listening to a saved audiobook updates the local position only.",
+      "next_step": "Compare a streamed chapter with a downloaded copy. Check that only newer server progress overrides a local position.",
       "roadmap_operations": [
         "ReportPlaybackStart",
         "ReportPlaybackProgress",
@@ -480,9 +492,9 @@
         "On hold"
       ],
       "capability": "Playlist entries expose order and repeats. Original files require download permission.",
-      "current": "An offline playlist is a snapshot. Interrupted transfers can resume and shared songs survive removal.",
+      "current": "Music saves songs, albums and playlists offline. A playlist keeps its order and repeats. Interrupted downloads can resume.",
       "gap": "Comparing a download with a changed server playlist is on hold.",
-      "next_step": "If reopened, compare order and repeats. Interrupt a refresh and verify the old copy still plays.",
+      "next_step": "If reopened, compare repeated entries and shared songs. Interrupt a refresh and verify the old copy still plays.",
       "roadmap_operations": [
         "GetPlaylist",
         "GetPlaylistItems",
@@ -792,8 +804,8 @@
         "Build 149"
       ],
       "capability": "Original-file downloads depend on account access and format.",
-      "current": "Save supported books and audiobooks offline. Removing a copy preserves the reading or listening position.",
-      "gap": "Keep the app open while saving. Each file is limited to 512 MiB.",
+      "current": "Save PDFs, text EPUBs, CBZ or ZIP comics and supported audiobooks offline. Removing a copy preserves your place.",
+      "gap": "Keep the app open while it saves one file at a time, up to 512 MiB each.",
       "next_step": "Open a download after a cold offline launch, remove it and check the position after reconnecting.",
       "roadmap_operations": [
         "GetDownload",
@@ -825,9 +837,9 @@
         "Build 149"
       ],
       "capability": "Jellyfin stores a per-user played flag and activity date.",
-      "current": "Finished syncs with Jellyfin, including queued offline edits. Want to read, page positions and bookmarks stay on this device for the current account.",
-      "gap": "A queued edit can replace a change made on another device.",
-      "next_step": "Finish offline, reconnect, undo and verify that the saved page and favorite are unchanged.",
+      "current": "Finished syncs for books and audiobooks. Want to read, page positions and bookmarks stay on this device for the current account.",
+      "gap": "Finished edits in Downloads sync when the same library reopens online. A pending edit can replace a change made elsewhere.",
+      "next_step": "Finish offline, reconnect and undo. Check the saved page, audiobook playback date and favorite.",
       "roadmap_operations": [
         "MarkPlayedItem",
         "MarkUnplayedItem",

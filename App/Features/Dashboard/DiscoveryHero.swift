@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Music Home — first artist and Up next before playback") {
+  #Preview("Music Home — both album credits before playback") {
     DiscoveryPreview(home: true).preferredColorScheme(.dark)
   }
   #Preview("Music Home — short titles and long titles at the same height") {
@@ -9,7 +9,7 @@ import SwiftUI
       ForEach([0, 2], id: \.self) { index in
         let pair = AlbumFeature.pair(CatalogFixtures.album(index), CatalogFixtures.album(index + 1), title: "Focus")
         DiscoveryAlbumStack(feature: pair) { album in
-          CoverArt(data: nil, demo: true, fallbackTitle: album?.title, cornerRadius: AppRadius.tile)
+          CoverArt(data: nil, demo: true, fallbackTitle: album?.title, cornerRadius: AppRadius.artwork)
         }
       }
     }
@@ -25,7 +25,7 @@ import SwiftUI
     }
     .tabViewStyle(.page)
   }
-  #Preview("Music Home — compact staggered pair above Hidden gems") {
+  #Preview("Music Home — numbered pair above Hidden gems") {
     DiscoveryShelfPreview(home: true).preferredColorScheme(.dark)
   }
   #Preview("For You — ordered albums and recommendations") {
@@ -226,56 +226,55 @@ private struct FeatureHeading<Actions: View>: View {
 struct DiscoveryAlbumStack<Cover: View>: View {
   let feature: AlbumFeature?
   @ViewBuilder let cover: (MusicItem?) -> Cover
-
-  private let front = AppSize.sheetTarget
-  private let back = AppSize.control
-  private let inset = AppSpacing.block
-  private let overlap = AppSpacing.group
-  private var exposed: CGFloat { back - overlap }
+  @Environment(\.dynamicTypeSize) private var type
+  @ScaledMetric(relativeTo: .footnote) private var numberWidth = AppSpacing.block
+  private let columnGap: CGFloat = 10
+  private var wrapsCredit: Bool { type >= .xxLarge }
+  private var side: CGFloat { wrapsCredit ? 68 : AppSize.target }
 
   var body: some View {
-    HStack(spacing: AppSpacing.group) {
-      artwork.accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 0) {
-        let first = feature?.albums.first
-        MusicIdentityLabel(title: first?.title ?? "The quiet hours", subtitle: first?.artist ?? "Mira Sol")
-          .frame(minHeight: front)
-        let second = feature?.albums.last?.title ?? "Slow tide"
-        MusicOverflowText(text: "Up next: \(second)")
-          .font(AppType.notice)
-          .foregroundStyle(AppColor.supporting)
-          .frame(minHeight: exposed)
-          .padding(.leading, AppSpacing.compact)
+    VStack(spacing: AppSpacing.compact) {
+      row(1, album: feature?.albums.first)
+      row(2, album: feature?.albums.last)
+    }
+    .background {
+      HStack(spacing: columnGap) {
+        Rectangle().fill(AppColor.border)
+          .frame(width: 1, height: side - AppSpacing.block)
+          .frame(width: numberWidth)
+          .opacity(feature == nil ? 0 : 1)
+        Rectangle().fill(AppColor.border.opacity(0.68))
+          .frame(height: 1)
+          .padding(.leading, side + columnGap)
       }
-      .multilineTextAlignment(.leading)
-      .redacted(reason: feature == nil ? .placeholder : [])
     }
     .padding(.horizontal, AppSpacing.group)
     .padding(.vertical, AppSpacing.compact)
     .themePanel().contentShape(.rect)
   }
 
-  private var artwork: some View {
-    ZStack(alignment: .topLeading) {
-      cover(feature?.albums.last)
-        .frame(width: back, height: back)
-        .padding(.leading, inset)
-        .padding(.top, front - overlap)
-      cover(feature?.albums.first)
-        .frame(width: front, height: front)
-        .appShadow(.subtle)
-      Path { path in
-        let gap = AppSpacing.detail
-        let x = inset / 3
-        let y = exposed / 2
-        path.move(to: CGPoint(x: x, y: gap))
-        path.addLine(to: CGPoint(x: x, y: y - gap))
-        path.addQuadCurve(to: CGPoint(x: x + gap, y: y), control: CGPoint(x: x, y: y))
-        path.addLine(to: CGPoint(x: inset - gap, y: y))
+  private func row(_ number: Int, album: MusicItem?) -> some View {
+    HStack(spacing: columnGap) {
+      Text(number, format: .number)
+        .font(AppType.notice.weight(.semibold)).monospacedDigit()
+        .foregroundStyle(AppColor.supporting).frame(width: numberWidth)
+        .opacity(album == nil ? 0 : 1).accessibilityHidden(true)
+      cover(album).frame(width: side, height: side)
+        .appShadow(.subtle, enabled: album != nil).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: AppSpacing.hair) {
+        MusicOverflowText(text: album?.title ?? "The quiet hours")
+          .font(.callout.weight(.semibold)).foregroundStyle(AppColor.foreground)
+        let artist = album?.artist ?? "North Window"
+        Group {
+          if wrapsCredit {
+            Text(artist.isEmpty ? " " : artist).lineLimit(2, reservesSpace: true)
+          } else {
+            MusicOverflowText(text: artist)
+          }
+        }.font(AppType.notice).foregroundStyle(AppColor.supporting)
       }
-      .stroke(AppColor.supporting, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-      .frame(width: inset, height: exposed)
-      .padding(.top, front)
+      .multilineTextAlignment(.leading)
+      .redacted(reason: album == nil ? .placeholder : [])
     }
   }
 }
@@ -369,7 +368,7 @@ private struct DiscoveryFeature: View {
           if pair.isCurrent { showAlbums = true }
         } label: {
           DiscoveryAlbumStack(feature: feature) { item in
-            if let item { cover(item) }
+            if let item { cover(item, radius: AppRadius.artwork) }
           }
           .id(topic).transition(.opacity)
         }
@@ -408,10 +407,10 @@ private struct DiscoveryFeature: View {
     .onDisappear { pair.cancel() }
   }
 
-  private func cover(_ album: MusicItem) -> some View {
+  private func cover(_ album: MusicItem, radius: CGFloat = AppRadius.tile) -> some View {
     CatalogCover(
       store: discovery.store, item: album, origin: discovery.origin,
-      cornerRadius: AppRadius.tile, showsBorder: false
+      cornerRadius: radius, showsBorder: false
     ) {
       if discovery.isCurrent() { discovery.picks.failedCovers.insert(album) }
     }
@@ -593,7 +592,7 @@ struct DiscoveryHeroSkeleton: View {
           .frame(width: AppSize.target, height: AppSize.target)
       }
       .padding(.bottom, AppSpacing.detail)
-      DiscoveryAlbumStack(feature: nil) { _ in Skeleton(radius: AppRadius.tile) }
+      DiscoveryAlbumStack(feature: nil) { _ in Skeleton(radius: AppRadius.artwork) }
       LibraryCategoryTabs(
         choices: DiscoveryTopic.allCases, selection: .time, idPrefix: "loading-topic-",
         title: { $0.rawValue.capitalized }, select: { _ in }

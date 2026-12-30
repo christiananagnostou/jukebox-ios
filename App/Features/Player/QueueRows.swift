@@ -242,6 +242,7 @@ private struct QueueSong: View {
   var body: some View {
     let current = entry.id == store.current?.id
     let editable = !store.hasRemainingQueue && !store.outputBusy
+    let removable = editable && store.canRemoveQueueSong(entry)
     Button {
       action.perform {
         store.select(entry.id)
@@ -272,16 +273,18 @@ private struct QueueSong: View {
             edit(.move(before: next))
           })
         }
-        commands.append(MusicCommand("Remove from queue", systemImage: "trash", destructive: true) {
-          edit(.remove)
-        })
+        if removable {
+          commands.append(MusicCommand("Remove from queue", systemImage: "trash", destructive: true) {
+            edit(.remove)
+          })
+        }
       }
       return commands
     }
     .accessibilityValue(current ? store.phase.accessibilityDescription : "Queued")
     .accessibilityIdentifier("queue-song-" + entry.track.id)
     .swipeActions(allowsFullSwipe: false) {
-      if editable { QueueTrash { edit(.remove) } }
+      if removable { QueueTrash { edit(.remove) } }
     }
     .disabled(store.outputBusy)
   }

@@ -331,6 +331,9 @@ private struct UpcomingTrack: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
+    let removable = editable && store.canRemoveQueueSong(entry)
+    let canPlayNext = index > firstUpcoming
+    let canMoveDown = index < run.range.upperBound - 1
     HStack(spacing: AppSpacing.detail) {
       Button(action: play) {
         HStack(spacing: AppSpacing.group) {
@@ -359,9 +362,9 @@ private struct UpcomingTrack: View {
       }
       .accessibilityValue("Queued")
       .accessibilityIdentifier("queue-upcoming-\(index)")
-      if editable {
+      if editable, removable || canPlayNext || canMoveDown {
         Menu {
-          if index > firstUpcoming {
+          if canPlayNext {
             Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
               edit(.move(before: firstUpcoming))
             }
@@ -369,10 +372,12 @@ private struct UpcomingTrack: View {
           if index > max(firstUpcoming, run.range.lowerBound) {
             Button("Move up", systemImage: "arrow.up") { edit(.move(before: index - 1)) }
           }
-          if index < run.range.upperBound - 1 {
+          if canMoveDown {
             Button("Move down", systemImage: "arrow.down") { edit(.move(before: index + 2)) }
           }
-          Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
+          if removable {
+            Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
+          }
         } label: {
           Image(systemName: AppSymbol.more).font(AppType.control).foregroundStyle(AppColor.supporting)
             .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
@@ -383,7 +388,7 @@ private struct UpcomingTrack: View {
     }
     .buttonStyle(.plain)
     .swipeActions {
-      if editable { QueueTrash { edit(.remove) } }
+      if removable { QueueTrash { edit(.remove) } }
     }
     .overlay(alignment: .bottom) {
       if index < run.range.upperBound - 1 { Divider().padding(.leading, AppSpacing.wide) }

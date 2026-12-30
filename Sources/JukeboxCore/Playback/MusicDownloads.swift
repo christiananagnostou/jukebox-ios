@@ -635,6 +635,12 @@ struct OfflineQueue {
     playable = value
   }
 
+  init(restoring previous: Self, membershipRevision: UUID) {
+    saved = previous.saved
+    indices = previous.indices
+    playable = QueueState(restoring: previous.playable, membershipRevision: membershipRevision)
+  }
+
   func checkpoint(_ current: QueueState, playing: Bool = false) -> QueueState {
     guard current.membershipRevision == playable.membershipRevision else { return current }
     var result = saved

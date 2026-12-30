@@ -800,6 +800,71 @@ private actor DownloadServer: SongDownloadRequests {
     return (store, driver, storage, vault)
   }
 
+  func testUndoOfflineRemovalPreservesStreamingEntriesOnReconnect() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let listener = try account
+    let first = try await signedIn(storage, vault, DriverSpy())
+    let group = mix([tracks[0]])
+    first.downloads?.add(group)
+    try await settle { first.downloads?.activity[group.id] == .ready }
+    let saved = QueueState(entries: [
+      QueueEntry(tracks[0], libraryID: library), QueueEntry(tracks[1], libraryID: library),
+    ])
+    try await storage.save(saved, account: listener.id)
+    await server.disconnect(URLError(.notConnectedToInternet))
+    let store = makeStore(storage, vault, driver)
+    await store.bootstrap()
+    XCTAssertTrue(store.isOffline)
+    XCTAssertEqual(store.queue.entries, [saved.entries[0]])
+    let original = store.queueContents.id
+    let undo = try XCTUnwrap(store.editQueueSong(
+      .remove, at: 0, membership: original, revision: store.outputRevision))
+    try await store.saveNow()
+    let removed = try await storage.restore(account: listener.id)
+    XCTAssertEqual(removed?.entries, [])
+    store.undoUpcoming(undo)
+    XCTAssertNotEqual(store.queueContents.id, original)
+    XCTAssertEqual(store.queue.entries, [saved.entries[0]])
+    XCTAssertFalse(store.canUndoUpcoming(undo))
+    try await store.saveNow()
+    let restored = try await storage.restore(account: listener.id)
+    XCTAssertEqual(restored, saved)
+    await server.disconnect(nil)
+    await store.activate(listener)
+    XCTAssertFalse(store.isOffline)
+    XCTAssertEqual(store.queue, saved)
+    XCTAssertEqual(driver.starts, 0)
+  }
+
+  func testReconnectPersistsFavoriteLibrariesAfterAdmission() async throws {
+    let (store, driver, storage, _) = try await playingOffline()
+    let access = try XCTUnwrap(store.mediaStorage)
+    var choices = FavoriteCategories()
+    choices.select(.songs, in: library)
+    choices.select(.songs, in: "other")
+    var preferences = CatalogBrowsePreferences(sorts: [.albums: .year], favoriteCategories: choices)
+    try await storage.saveCatalogPreferencesIfCurrent(
+      preferences, account: access.account, lease: access.lease, revision: 0)
+    await server.failLibraryLoad(URLError(.notConnectedToInternet))
+    await store.activate(try account)
+    XCTAssertTrue(store.isOffline)
+    let unchanged = try await storage.catalogPreferences(account: access.account)
+    XCTAssertEqual(unchanged, preferences)
+    await server.failLibraryLoad(nil)
+    try await duringValidation(store) {
+      let pending = try? await storage.catalogPreferences(account: access.account)
+      XCTAssertEqual(pending, preferences)
+    }
+    XCTAssertFalse(store.isOffline)
+    preferences.favoriteCategories?.retain([library])
+    XCTAssertEqual(store.browser?.browsePreferences, preferences)
+    try await wait {
+      let saved = try? await storage.catalogPreferences(account: access.account)
+      return saved == preferences
+    }
+    XCTAssertEqual(driver.starts, 1)
+  }
+
   func testReconnectKeepsPlayingTheSameDownloadAndItsPreparedSuccessor() async throws {
     let (store, driver, _, _) = try await playingOffline()
     let current = try XCTUnwrap(store.current)

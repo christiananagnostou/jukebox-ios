@@ -748,6 +748,7 @@ struct PlaybackClock: Sendable {
       guard ownsCommand(generation, stopped, entry.id) else { return }
     }
 
+    let latest = browseRevision == 0 ? preferences : (browser?.browsePreferences ?? preferences)
     browser?.retire()
     retireCovers(except: nil)
     covers.removeAll { key in key.library.map(libraries.contains) != true }
@@ -755,6 +756,7 @@ struct PlaybackClock: Sendable {
     offlineQueue = nil
     error = nil
     installSession(api, connection: connection, model: model)
+    model.restorePreferencesAfterReconnect(latest, libraries: libraries)
     downloads.reconnect(api, libraries: libraries)
     installRestoredQueue(restored)
     if retaining {
@@ -2579,6 +2581,7 @@ struct PlaybackClock: Sendable {
     fileprivate let revision: UUID
     fileprivate let removedOrigin: PlaybackOrigin?
     fileprivate let entries: [QueueEntry]
+    fileprivate let offline: OfflineQueue?
     fileprivate let currentIndex: Int
     fileprivate let order: [UUID]
     fileprivate let shuffled: Bool
@@ -2594,6 +2597,10 @@ struct PlaybackClock: Sendable {
     return editQueueSong(edit, at: index, membership: membership, revision: revision)
   }
 
+  func canRemoveQueueSong(_ entry: QueueEntry) -> Bool {
+    entry.libraryID == nil || playbackOrigin(library: entry.libraryID) != nil
+  }
+
   func editQueueSong(_ edit: UpcomingEdit, at index: Int, membership: UUID, revision: UUID) -> UpcomingUndo? {
     func valid() -> Bool {
       !macSelected && !outputBusy && !hasRemainingQueue && outputRevision == revision
@@ -2602,6 +2609,7 @@ struct PlaybackClock: Sendable {
     guard valid(), current != nil, queueContents.entries.indices.contains(index) else { return nil }
     var restoredIndex = queueIndex
     let entries = queueContents.entries
+    let offline = offlineQueue
     let order = canonicalQueueOrder
     let shuffled = shuffleEnabled
     let record = localRecord
@@ -2611,6 +2619,7 @@ struct PlaybackClock: Sendable {
     switch edit {
     case .remove:
       let entry = entries[index]
+      guard canRemoveQueueSong(entry) else { return nil }
       let removingCurrent = index == queueIndex
       let pauseAtEnd = removingCurrent && queue.successor == nil
       if removingCurrent {
@@ -2618,8 +2627,9 @@ struct PlaybackClock: Sendable {
         if entries[restoredIndex].track.albumID != entry.track.albumID { decision = nil }
       }
       removedOrigin = playbackOrigin(library: entry.libraryID)
-      changed = removeOccurrences([entry.id], pauseAtEnd: pauseAtEnd, valid: valid)
-      guard entry.libraryID == nil || removedOrigin != nil else { return nil }
+      changed = removeOccurrences([entry.id], pauseAtEnd: pauseAtEnd) {
+        valid() && (removedOrigin.map { accepts($0) } ?? true)
+      }
     case .move(let destination):
       removedOrigin = nil
       guard destination >= 0, destination <= entries.count,
@@ -2631,7 +2641,7 @@ struct PlaybackClock: Sendable {
     else { return nil }
     return UpcomingUndo(
       membership: changed, revision: outputRevision, removedOrigin: removedOrigin,
-      entries: entries, currentIndex: restoredIndex, order: order, shuffled: shuffled,
+      entries: entries, offline: offline, currentIndex: restoredIndex, order: order, shuffled: shuffled,
       record: record, continuation: decision, mode: repeatMode, afterShuffle: shuffleEnabled)
   }
 
@@ -2639,6 +2649,7 @@ struct PlaybackClock: Sendable {
     !macSelected && !hasRemainingQueue && queueContents.id == undo.membership
       && outputRevision == undo.revision && continuation == nil
       && repeatMode == undo.mode && shuffleEnabled == undo.afterShuffle
+      && (undo.offline == nil || isOffline)
       && (undo.removedOrigin.map { accepts($0) } ?? true)
   }
 
@@ -2648,6 +2659,9 @@ struct PlaybackClock: Sendable {
       $0.entries = undo.entries
       $0.index = undo.currentIndex
     }, commitOrder: {
+      if let offline = undo.offline {
+        offlineQueue = OfflineQueue(restoring: offline, membershipRevision: queue.membershipRevision)
+      }
       canonicalQueueOrder = undo.order
       shuffleEnabled = undo.shuffled
       localRecord = undo.record

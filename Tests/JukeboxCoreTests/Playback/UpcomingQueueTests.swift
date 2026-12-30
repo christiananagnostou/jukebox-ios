@@ -55,6 +55,53 @@ import XCTest
     await store.logout()
   }
 
+  func testRestoredQueueRemovalWaitsForMusicLibraryAccess() async throws {
+    let (storage, vault, driver) = memoryStoreContext()
+    let server = try ServerAddress("https://fixture.invalid")
+    let first = Connection(server: server, userID: "one", username: "One")
+    let next = Connection(server: server, userID: "two", username: "Two")
+    try await storage.saveConnections([first, next])
+    for account in [first, next] { await vault.write("fixture-token", account: account.id) }
+    let entry = QueueEntry(MusicItem.fixtureTracks[0], libraryID: "fixture-music")
+    let saved = QueueState(entries: [entry], position: 2.5)
+    try await storage.save(saved, account: next.id)
+    let lease = await storage.lease(account: next.id)
+    try await storage.saveCatalogPreferencesIfCurrent(
+      CatalogBrowsePreferences(lastSection: MediaSection.books.rawValue),
+      account: next.id, lease: lease, revision: 1)
+    let store = PlayerStore(
+      storage: storage, vault: vault, driver: driver, deviceID: "test",
+      factory: { _, _ in ControlledCatalog() })
+    await store.bootstrap()
+    await store.activate(next)
+    let browser = try XCTUnwrap(store.browser)
+    await browser.start()
+    XCTAssertEqual(browser.mediaMode, .collection(.books))
+    XCTAssertTrue(browser.libraries.isEmpty)
+    XCTAssertEqual(store.queue, saved)
+    let membership = store.queueContents.id
+    let revision = store.outputRevision
+    XCTAssertFalse(store.canRemoveQueueSong(entry))
+    XCTAssertNil(store.editQueueSong(.remove, at: 0, membership: membership, revision: revision))
+    XCTAssertEqual(store.queueContents.id, membership)
+    XCTAssertEqual(store.outputRevision, revision)
+    XCTAssertEqual(store.queue, saved)
+    try await store.saveNow()
+    let checkpoint = try await storage.restore(account: next.id)
+    XCTAssertEqual(checkpoint, saved)
+
+    browser.mediaMode = .music
+    await browser.start()
+    XCTAssertTrue(store.canRemoveQueueSong(entry))
+    let undo = try XCTUnwrap(store.editQueueSong(
+      .remove, at: 0, membership: membership, revision: revision))
+    XCTAssertNil(store.current)
+    store.undoUpcoming(undo)
+    XCTAssertEqual(store.current, entry)
+    XCTAssertFalse(store.playbackRequested)
+    XCTAssertEqual(driver.starts, 0)
+  }
+
   func testUndoCurrentRemovalRestoresExactCopyWithoutTouchingPlayingSuccessor() async throws {
     let (store, driver) = try await playing()
     driver.advance()

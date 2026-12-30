@@ -6,7 +6,7 @@ import Observation
   private(set) var libraryID: String?
   private(set) var category: MusicCategory = .albums
   private(set) var windows: [MusicCategory: CatalogWindow] = [:]
-  private var browsePreferences = CatalogBrowsePreferences()
+  private(set) var browsePreferences = CatalogBrowsePreferences()
   @ObservationIgnored private weak var preferenceOwner: MusicBrowser?
   private final class Child {
     weak var browser: MusicBrowser?
@@ -75,6 +75,13 @@ import Observation
     guard choices != before else { return }
     browsePreferences.favoriteCategories = choices
     preferencesChanged?(browsePreferences)
+  }
+  func restorePreferencesAfterReconnect(_ latest: CatalogBrowsePreferences, libraries: Set<String>) {
+    guard self === preferenceRoot, ownerIsCurrent() else { return }
+    var restored = latest
+    restored.favoriteCategories?.retain(libraries)
+    browsePreferences = restored
+    if restored != latest { preferencesChanged?(restored) }
   }
   private func applyPreferences(_ value: CatalogBrowsePreferences) {
     guard browsePreferences != value else { return }

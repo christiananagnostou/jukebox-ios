@@ -169,10 +169,11 @@ private struct ReleaseYearEditor: View {
     .navigationBarBackButtonHidden()
     .navigationTitle("Custom range").pageHeader()
     .toolbar {
-      ToolbarItemGroup(placement: .keyboard) {
-        Spacer()
+      ToolbarItem(placement: .keyboard) {
         Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = nil }
-          .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-keyboard")
+          .labelStyle(.iconOnly)
+          .frame(maxWidth: .infinity, alignment: .trailing)
+          .accessibilityIdentifier("year-editor-keyboard")
       }
       ToolbarItem(placement: .cancellationAction) {
         Button("Cancel", systemImage: AppSymbol.close) { dismiss() }
@@ -186,7 +187,7 @@ private struct ReleaseYearEditor: View {
         }.labelStyle(.iconOnly).disabled(draft.accepted == nil).accessibilityIdentifier("year-editor-done")
       }
     }
-    .defaultFocus($focused, .from)
+    .onAppear { focused = .from }
     .onChange(of: isCurrent()) { _, current in if !current { dismiss() } }
   }
 }

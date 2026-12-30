@@ -85,7 +85,7 @@ struct PhotoGallery: View {
             .accessibilityHidden(true)
         }
         if information > 0, let selected {
-          PhotoDetails(item: selected, space: session.space, hide: { showDetails(false) })
+          PhotoDetails(item: selected, session: session, hide: { showDetails(false) })
             .frame(height: size.height * 0.54)
             .offset(y: reduceMotion ? size.height * 0.46 : height)
             .opacity(information)

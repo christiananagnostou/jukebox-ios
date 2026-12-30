@@ -334,9 +334,20 @@ struct BrowserShell: View {
           .padding(.bottom, AppBar.bottomInset)
         }
       }
-      .modifier(PhotoViewer(artwork: artwork, focus: $headerSearchFocused))
+      .modifier(PhotoViewer(artwork: artwork, focus: $headerSearchFocused, searchPath: photoSearchPath))
     }
   }
+
+  private var photoSearchPath: Binding<[BrowseStep]>? {
+    guard tab == .search, mode == .collection(.photos) else { return nil }
+    let owner = browser.scope
+    return Binding(get: { searchPath }, set: { path in
+      guard tab == .search, mode == .collection(.photos), searchRootIsVisible,
+        store.browser === browser, browser.scope == owner, !store.isOffline else { return }
+      searchPath = path
+    })
+  }
+
   var body: some View {
     shellContent
     .onReceive(NotificationCenter.default.publisher(for: ProfilingRun.browseNotification)) { _ in

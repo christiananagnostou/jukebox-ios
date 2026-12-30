@@ -343,6 +343,15 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     folders?.pinned(pinnedFolderIDs, in: libraries) ?? []
   }
 
+  func folder(containingSearchResult item: LibraryMedia) -> MediaFolder? {
+    guard section == .photos, phase == .ready, let request = search.query, !request.text.isEmpty,
+      request == self.request(for: .search), search.photos.image(item.id) == item,
+      let parent = item.photoInfo?.parentID, parent != item.id,
+      let library = libraries.first(where: { $0.id == item.libraryID })
+    else { return nil }
+    return folders?.folder(id: parent, in: library)
+  }
+
   func togglePin(_ folder: MediaFolder) async {
     guard !savingPin, section == .photos, libraries.contains(folder.library),
       folder.id == folder.library.id || folders?.entries.contains(folder) == true

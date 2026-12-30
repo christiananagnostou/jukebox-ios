@@ -15,7 +15,12 @@ extension FixtureCatalog: MediaCatalogServing {
   func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder] {
     guard library.section == .photos else { return [] }
     if library.id == "scans" {
-      return [MediaFolder(id: "paper", name: "Paper prints", parentID: library.id, library: library)]
+      return [
+        MediaFolder(id: "paper", name: "Paper prints", parentID: library.id, library: library),
+        MediaFolder(id: "scan-coast", name: "Coast", parentID: "paper", library: library),
+      ] + (1...12).map {
+        MediaFolder(id: "roll-\($0)", name: "Roll \($0)", parentID: "paper", library: library)
+      }
     }
     return [
       MediaFolder(id: "trips", name: "Trips", parentID: library.id, library: library, imageTag: "wide"),
@@ -64,8 +69,16 @@ extension FixtureCatalog: MediaCatalogServing {
     let watched = await played.snapshot()
     let dates = await played.dates
     let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let folders: [MediaFolder] = query.folder == nil ? [] : try await mediaFolders(query.library)
     var items = samples(query.library).compactMap { sample -> LibraryMedia? in
       var item = sample
+      if let folder = query.folder {
+        var parent = item.photoInfo?.parentID
+        while let id = parent, id != folder.id {
+          parent = folders.first(where: { $0.id == id })?.parentID
+        }
+        guard parent == folder.id else { return nil }
+      }
       item.libraryID = query.library.id
       item.favorite = marked[item.id] ?? item.favorite
       item.played = watched[item.id] ?? item.played
@@ -151,22 +164,25 @@ extension FixtureCatalog: MediaCatalogServing {
         LibraryMedia(
           id: "sea", title: "Breakwater", kind: .photo, year: 2025, imageTag: "wide", format: "png",
           photoInfo: PhotoInfo(
-            date: Date(timeIntervalSince1970: 1_750_707_000), width: 800, height: 120,
+            parentID: "shore", date: Date(timeIntervalSince1970: 1_750_707_000), width: 800, height: 120,
             byteCount: 84_100, camera: "Meridian X2", iso: 100, aperture: 2.8,
             exposureTime: 1.0 / 250, focalLength: 24)),
         LibraryMedia(
           id: "light", title: "Last light", kind: .photo, year: 2024, imageTag: "square",
           format: "png", favorite: true,
           photoInfo: PhotoInfo(
-            date: Date(timeIntervalSince1970: 1_726_173_000), width: 400, height: 400,
+            parentID: "shore", date: Date(timeIntervalSince1970: 1_726_173_000), width: 400, height: 400,
             byteCount: 125_900, camera: "Northstar 5", iso: 400, aperture: 1.8,
             exposureTime: 1.0 / 60, focalLength: 50)),
         LibraryMedia(
-          id: "sunrise", title: "Morning", kind: .photo, year: 2023, imageTag: "portrait"),
+          id: "sunrise", title: "Morning", kind: .photo, year: 2023, imageTag: "portrait",
+          photoInfo: PhotoInfo(parentID: "trips")),
       ]
       if library.id == "scans" {
         items = [
-          LibraryMedia(id: "print", title: "Print study", kind: .photo, year: 1998, imageTag: "print")
+          LibraryMedia(
+            id: "print", title: "Print study", kind: .photo, year: 1998, imageTag: "print",
+            photoInfo: PhotoInfo(parentID: "scan-coast"))
         ]
       }
     }

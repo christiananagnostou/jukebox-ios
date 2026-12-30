@@ -1379,7 +1379,8 @@ import XCTest
     let roots = try await tree.matching("scans", in: space.libraries)
     XCTAssertEqual(roots.map(\.id), ["scans"])
     let matches = try await tree.matching("coast", in: space.libraries)
-    let coast = try XCTUnwrap(matches.first)
+    XCTAssertEqual(Set(matches.map(\.id)), ["shore", "scan-coast"])
+    let coast = try XCTUnwrap(matches.first { $0.id == "shore" })
     XCTAssertEqual(tree.path(to: coast), "Camera roll › Trips")
     await space.togglePin(try XCTUnwrap(roots.first))
     await space.togglePin(coast)
@@ -1390,6 +1391,108 @@ import XCTest
     await restored.togglePin(coast)
     XCTAssertEqual(restored.pinnedFolders.map(\.id), ["scans"])
     XCTAssertTrue(tree.pinned(["gone"], in: restored.libraries).isEmpty)
+  }
+
+  func testPhotoSearchResolvesSameNamedFoldersAndKeepsTheResults() async throws {
+    let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
+    let space = MediaSpace(section: .photos, service: fixture)
+    await space.open()
+    await space.loadFolders()
+    space.searchText = "r"
+    let request = try XCTUnwrap(space.request(for: .search))
+    await space.search.prepare(request)
+    let results = space.search.items
+    let scan = try XCTUnwrap(space.search.photos.image("print"))
+    let photo = try XCTUnwrap(space.search.photos.image("sea"))
+    space.searchAnchor = scan.id
+    let folder = try XCTUnwrap(space.folder(containingSearchResult: scan))
+    let coast = try XCTUnwrap(space.folder(containingSearchResult: photo))
+    XCTAssertEqual(folder.name, coast.name)
+    XCTAssertEqual(folder.id, "scan-coast")
+    XCTAssertEqual(coast.id, "shore")
+    XCTAssertEqual(folder.library.id, "scans")
+    XCTAssertNil(space.folders?.folder(id: coast.id, in: folder.library))
+    let feed = space.groupBrowser(for: folder.library)
+    await feed.prepare(MediaQuery(library: folder.library, folder: folder, sort: .newest))
+    XCTAssertEqual(feed.items.map(\.id), [scan.id])
+    XCTAssertEqual(space.selected, coast.library)
+    XCTAssertEqual(space.search.items, results)
+    XCTAssertEqual(space.searchAnchor, scan.id)
+    XCTAssertEqual(space.request(for: .search), request)
+    space.searchText = "Morning"
+    XCTAssertNil(space.folder(containingSearchResult: scan))
+    space.select(folder.library)
+    XCTAssertTrue(feed.items.isEmpty)
+    XCTAssertNil(space.folder(containingSearchResult: scan))
+  }
+
+  func testPhotoSearchUsesExistingReadsForParentsAndRejectsUnknownOrRevokedFolders() async throws {
+    let rows = [
+      ["Id": "sea", "Type": "Photo", "ParentId": "coast"],
+      ["Id": "sky", "Type": "Photo", "ParentId": "pics"],
+      ["Id": "missing", "Type": "Photo"],
+      ["Id": "orphan", "Type": "Photo", "ParentId": "gone"],
+      ["Id": "invalid", "Type": "Photo", "ParentId": "/path/coast"],
+      ["Id": "video", "Type": "Video", "ParentId": "coast"],
+    ]
+    let http = ScriptedHTTP([
+      (200, views), (200, ["Items": rows]), (503, [:]),
+      (200, ["Items": [["Id": "coast", "Type": "PhotoAlbum", "ParentId": "pics", "Name": "Coast"]]]),
+      (200, ["Items": [rows[0]]]), (403, [:]),
+    ])
+    let space = MediaSpace(section: .photos, service: try client(http))
+    await space.open()
+    space.searchText = "water"
+    let request = try XCTUnwrap(space.request(for: .search))
+    await space.search.prepare(request)
+    let photo = try XCTUnwrap(space.search.photos.image("sea"))
+    await space.loadFolders()
+    XCTAssertTrue(space.folderError)
+    XCTAssertNil(space.folder(containingSearchResult: photo))
+    await space.loadFolders()
+    let folder = try XCTUnwrap(space.folder(containingSearchResult: photo))
+    XCTAssertEqual(folder.id, "coast")
+    XCTAssertEqual(space.search.items.compactMap { space.folder(containingSearchResult: $0)?.id },
+      ["coast", "pics"])
+    XCTAssertNil(space.search.photos.image("invalid")?.photoInfo?.parentID)
+    let detail = MediaQuery(library: folder.library, folder: folder, sort: .newest)
+    let first = space.groupBrowser(for: folder.library)
+    await first.prepare(detail)
+    await space.search.prepare(request)
+    await space.loadFolders()
+    let second = space.groupBrowser(for: folder.library)
+    await second.prepare(detail)
+    XCTAssertEqual(second.items.map(\.id), [photo.id])
+    let calls = await http.requests.map(query)
+    XCTAssertEqual(calls.compactMap { $0["ParentId"] }, ["pics", "pics", "pics", "coast"])
+    XCTAssertEqual(calls.compactMap { $0["SearchTerm"] }, ["water"])
+    XCTAssertTrue(try XCTUnwrap(calls[1]["Fields"]).split(separator: ",").contains("ParentId"))
+    XCTAssertFalse(try XCTUnwrap(calls.last?["Fields"]).contains("ParentId"))
+    await second.reload(detail)
+    XCTAssertNil(space.folder(containingSearchResult: photo))
+    XCTAssertTrue(space.search.items.isEmpty)
+    XCTAssertTrue(first.items.isEmpty)
+    XCTAssertNil(space.folders)
+  }
+
+  func testPhotoSearchCannotUseALateFolderTreeAfterAccessEnds() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, ["Items": [["Id": "sea", "Type": "Photo", "ParentId": "coast"]]]),
+      (200, ["Items": [["Id": "coast", "Type": "Folder", "Name": "Coast", "ParentId": "pics"]]]),
+      (403, [:]),
+    ])
+    let space = MediaSpace(section: .photos, service: try client(http))
+    await space.open()
+    space.searchText = "sea"
+    await space.search.prepare(try XCTUnwrap(space.request(for: .search)))
+    let photo = try XCTUnwrap(space.search.photos.image("sea"))
+    let pending = await hold("Items", on: http) { await space.loadFolders() }
+    await space.open(refresh: true)
+    await http.release()
+    await pending.value
+    XCTAssertNil(space.folders)
+    XCTAssertTrue(space.libraries.isEmpty)
+    XCTAssertNil(space.folder(containingSearchResult: photo))
   }
 
   func testPhotoImportKeepsOriginalsAndSkipsIdenticalRetries() async throws {

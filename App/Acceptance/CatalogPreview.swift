@@ -639,16 +639,16 @@
       NavigationStack(path: $path) {
         MediaLibraryScreen(space: space, page: page, store: store, artwork: artwork,
           focused: $focused, showLibrary: {}, route: $route)
-      }.modifier(PhotoViewer(artwork: artwork, focus: $focused)).tint(AppColor.tint)
+      }.modifier(PhotoViewer(
+        artwork: artwork, focus: $focused, searchPath: section == .photos && page == .search ? $path : nil)
+      ).tint(AppColor.tint)
         .task {
           guard !initialQuery.isEmpty || !folders.isEmpty else { return }
           await space.open()
           if !initialQuery.isEmpty { space.searchText = initialQuery }
           if !folders.isEmpty {
             space.photoTab = .folders
-            path = folders.map { folder in
-              .group(title: folder.name, request: MediaQuery(library: folder.library, folder: folder, sort: .newest))
-            }
+            path = folders.map(\.browseStep)
           }
         }
     }
@@ -711,6 +711,9 @@
   }
   #Preview("Photos — no matching pictures") {
     CollectionPreview(section: .photos, page: .search, query: "Orchard lights")
+  }
+  #Preview("Photos — Show Breakwater in its folder from Search") {
+    CollectionPreview(section: .photos, page: .search, query: "Breakwater")
   }
   #Preview("Music Search — Live recordings with a paused song") {
     QueuePreview(.liveSearch)

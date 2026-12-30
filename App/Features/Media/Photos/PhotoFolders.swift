@@ -1,5 +1,27 @@
 import SwiftUI
 
+extension MediaFolder {
+  var browseStep: BrowseStep {
+    .group(title: name, request: MediaQuery(library: library, folder: self, sort: .newest))
+  }
+}
+
+struct PhotoFolderButton: View {
+  let item: LibraryMedia
+  let space: MediaSpace
+  let source: MediaBrowser
+  @Environment(\.photoSearchPath) private var path
+
+  var body: some View {
+    if source === space.search, let path, let folder = space.folder(containingSearchResult: item) {
+      Button("Show in folder", systemImage: "folder") {
+        guard path.wrappedValue.isEmpty, space.folder(containingSearchResult: item) == folder else { return }
+        path.wrappedValue.append(folder.browseStep)
+      }
+    }
+  }
+}
+
 struct PhotoFolderCover: View {
   let folder: MediaFolder
   let artwork: MediaArtwork
@@ -50,8 +72,7 @@ struct PhotoFolderLink<Content: View>: View {
   @ViewBuilder var content: () -> Content
 
   var body: some View {
-    let query = MediaQuery(library: folder.library, folder: folder, sort: .newest)
-    NavigationLink(value: BrowseStep.group(title: folder.name, request: query)) {
+    NavigationLink(value: folder.browseStep) {
       content().multilineTextAlignment(.leading).contentShape(.rect)
     }.buttonStyle(.plain)
       .accessibilityIdentifier("media-folder-" + folder.id)

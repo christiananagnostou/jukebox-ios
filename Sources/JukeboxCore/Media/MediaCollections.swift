@@ -70,6 +70,12 @@ struct PhotoFolders: Sendable {
 
   func children(of id: String) -> [MediaFolder] { children[id] ?? [] }
 
+  func folder(id: String, in library: MediaLibrary) -> MediaFolder? {
+    if id == library.id { return .root(library) }
+    guard let folder = parents[id], folder.library == library else { return nil }
+    return folder
+  }
+
   func path(to folder: MediaFolder) -> String {
     if folder.id == folder.library.id { return "" }
     var names = [String]()

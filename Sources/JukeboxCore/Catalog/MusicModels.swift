@@ -251,6 +251,9 @@ struct MusicItem: Identifiable, Codable, Hashable, Sendable {
   var favorite: Bool? = nil
   var hasLyrics: Bool? = nil
   var trackCount: Int? = nil
+
+  var catalogCategory: MusicCategory? { MusicCategory.byItemType[kind] }
+
   func inheritingArtwork(from album: MusicItem) -> MusicItem {
     return MusicItem(
       id: id, title: title, artist: artist, album: self.album, duration: duration,
@@ -278,6 +281,9 @@ enum MusicCategory: String, CaseIterable, Identifiable, Codable, Sendable {
   case albums = "Albums"
   case artists = "Artists"
   case songs = "Songs"
+
+  fileprivate static let byItemType = Dictionary(uniqueKeysWithValues: allCases.map { ($0.itemType, $0) })
+
   var id: Self { self }
   var itemType: String {
     switch self {
@@ -304,7 +310,7 @@ enum CatalogShelf: CaseIterable, Sendable {
   }
   var category: MusicCategory { self == .artists ? .artists : .albums }
   func accepts(_ kind: String?) -> Bool {
-    kind == category.itemType || (self == .favorites && kind == "Audio")
+    kind == category.itemType || (self == .favorites && kind == MusicCategory.songs.itemType)
   }
 }
 enum CatalogSort: String, CaseIterable, Identifiable, Codable, Sendable {

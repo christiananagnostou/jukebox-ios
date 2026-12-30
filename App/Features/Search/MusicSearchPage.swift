@@ -211,8 +211,8 @@ struct MusicSearchPage: View {
     _ item: MusicItem, recent: Bool = false, current: @escaping () -> Bool
   ) -> some View {
     let action = CatalogAction(isCurrent: current, select: { select(item, action: $0) })
-    switch item.kind {
-    case "Audio":
+    switch item.catalogCategory {
+    case .songs:
       CatalogSongRow(
         song: CatalogSong(
           store: store, track: item, selection: store.playbackSelection([item], library: model.authorizedLibrary),
@@ -222,16 +222,16 @@ struct MusicSearchPage: View {
             _ = model.seedSearch(value, category: category, from: model, scope: model.scope)
           }),
         subtitle: recent ? "Song · " + item.artist : nil)
-    case "MusicAlbum":
+    case .albums:
       CatalogAlbumRow(
         store: store, album: item, browser: model, artwork: artwork, action: action,
         open: { open($0, model, $1) }, subtitle: recent ? "Album · " + item.artist : nil)
-    case "MusicArtist":
+    case .artists:
       CatalogArtistRow(
         store: store, artist: item,
         origin: store.playbackOrigin(library: model.authorizedLibrary),
         open: { action.perform { open(item, model, nil) } }, subtitle: recent ? "Artist" : nil)
-    default: EmptyView()
+    case nil: EmptyView()
     }
   }
   private func select(_ item: MusicItem, action: () -> Void) {

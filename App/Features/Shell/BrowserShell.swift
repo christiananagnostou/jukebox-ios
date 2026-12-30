@@ -209,8 +209,8 @@ struct BrowserShell: View {
     else { return nil }
     if mode == .music, let step = activePath.wrappedValue.last {
       switch step.route {
-      case .item(let item) where item.kind == "MusicAlbum": return .album
-      case .scopedItem(let source) where source.isCurrent && source.item.kind == "MusicAlbum": return .album
+      case .item(let item) where item.catalogCategory == .albums: return .album
+      case .scopedItem(let source) where source.isCurrent && source.item.catalogCategory == .albums: return .album
       default: return nil
       }
     }
@@ -705,7 +705,7 @@ struct BrowserShell: View {
     openItem: @escaping (MusicItem) -> Void,
     isCurrent: @escaping () -> Bool
   ) -> some View {
-    if item.kind == "MusicArtist" {
+    if item.catalogCategory == .artists {
       ArtistDetailView(
         store: store, parent: source, artist: item, canvas: canvas, open: openScopedItem,
         page: .profile { category, child in
@@ -823,15 +823,15 @@ struct BrowserShell: View {
   }
   private func openRelated(_ item: MusicItem) {
     let target: MusicItem
-    if item.kind == "Audio" {
+    if item.catalogCategory == .songs {
       guard let id = item.albumID else {
         find(item.album, .albums)
         return
       }
       target = MusicItem(
         id: id, title: item.album, artist: item.artist, album: item.album,
-        duration: 0, number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
-    } else if item.kind == "MusicArtist", item.id.isEmpty {
+        duration: 0, number: 0, kind: MusicCategory.albums.itemType, imageID: nil, imageTag: nil)
+    } else if item.catalogCategory == .artists, item.id.isEmpty {
       find(item.artist, .artists)
       return
     } else {

@@ -24,7 +24,7 @@ struct PhotoDetails: View {
               .labelStyle(.iconOnly).frame(width: AppSize.target, height: AppSize.target).contentShape(.circle)
           }.buttonStyle(.plain).controlGlass(in: .circle, interactive: true)
         }
-        PhotoFolderButton(item: item, space: session.space, source: session.browser)
+        PhotoFolderButton(item: item, source: session.browser)
           .buttonStyle(.bordered).controlSize(.large)
         let info = item.photoInfo
         VStack(alignment: .leading, spacing: AppSpacing.group) {

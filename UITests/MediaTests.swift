@@ -633,6 +633,45 @@ extension JukeboxUITests {
     assertSearchKeyboardDismissed(app)
   }
 
+  @MainActor func testPhotoFolderReturnsToFavoritesAndLibraryOnTheirOwnTabs() {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    openCollection("Photos", app: app)
+    let home = app.browseTabButtons["Home"]
+    let library = app.browseTabButtons["Library"]
+    tapControl(app.buttons["photo-favorites"])
+    let favorites = app.navigationBars["Favorites"]
+    let light = app.buttons["media-item-light"]
+    let sea = app.buttons["media-item-sea"]
+    let show = app.buttons["Show in folder"]
+    let coast = app.navigationBars["Coast"]
+    XCTAssertTrue(favorites.waitForExistence(timeout: 5))
+    tapControl(light)
+    tapControl(app.buttons["photo-info"])
+    tapControl(show)
+    XCTAssertTrue(app.buttons["photo-pin-shore"].appears(within: 5))
+    XCTAssertTrue(home.isSelected)
+    XCTAssertTrue(sea.appears(within: 5))
+    XCTAssertFalse(app.buttons["photo-close"].exists)
+    capture("photo-favorites-coast", app: app)
+    edgeBack(app, leaving: coast, returningTo: light)
+    XCTAssertTrue(favorites.exists)
+    XCTAssertFalse(sea.exists)
+
+    tapControl(library)
+    let all = app.buttons["photo-tab-All"]
+    XCTAssertTrue(waitForButton(sea, in: app, timeout: 5))
+    sea.press(forDuration: 0.85)
+    tapControl(show)
+    XCTAssertTrue(app.buttons["photo-pin-shore"].appears(within: 5))
+    XCTAssertTrue(library.isSelected)
+    edgeBack(app, leaving: coast, returningTo: all)
+    XCTAssertTrue(app.buttons["media-item-print"].appears(within: 5))
+    tapControl(home)
+    XCTAssertTrue(favorites.waitForExistence(timeout: 5))
+    XCTAssertTrue(light.appears(within: 5))
+    XCTAssertFalse(sea.exists)
+  }
+
   @MainActor private func returnToPhotoFolders(
     in app: XCUIApplication, coast: XCUIElement, trips: XCUIElement
   ) {

@@ -92,6 +92,12 @@ struct MediaLibraryScreen: View {
         group.request.sources.isEmpty || group.request.sources == space.libraries
       {
         MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
+      } else if space.section == .photos, step.group != nil {
+        ContentUnavailableView("Photos unavailable", systemImage: space.section.symbol,
+          description: Text("Go back and check your library access."))
+          .themeCanvas()
+          .navigationTitle("Photos").pageHeader()
+          .toolbarVisibility(.visible, for: .navigationBar)
       }
     }
     .modifier(MediaNotice(space: space))

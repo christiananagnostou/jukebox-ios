@@ -640,9 +640,14 @@
         MediaLibraryScreen(space: space, page: page, store: store, artwork: artwork,
           focused: $focused, showLibrary: {}, route: $route)
       }.modifier(PhotoViewer(
-        artwork: artwork, focus: $focused, searchPath: section == .photos && page == .search ? $path : nil)
+        artwork: artwork, focus: $focused,
+        navigation: section == .photos ? PhotoNavigation(space: space, page: page, path: $path) : nil)
       ).tint(AppColor.tint)
         .task {
+          if section == .photos, page == .library, folders.isEmpty {
+            await space.open()
+            await space.loadFolders()
+          }
           guard !initialQuery.isEmpty || !folders.isEmpty else { return }
           await space.open()
           if !initialQuery.isEmpty { space.searchText = initialQuery }
@@ -844,8 +849,8 @@
       }
     }
   }
-  #Preview("Photos — Home with two libraries") { CollectionPreview(section: .photos) }
-  #Preview("Photos — Library with two roots") {
+  #Preview("Photos — Show in folder from Home and Favorites") { CollectionPreview(section: .photos) }
+  #Preview("Photos — Show in folder from Library with two roots") {
     CollectionPreview(section: .photos, page: .library)
   }
   #Preview("Photos — Search across folders") {
@@ -982,6 +987,11 @@
         MusicDurationLabel(seconds: 184)
       }
     }.padding(.horizontal, 16).background(AppColor.canvas)
+  }
+
+  #Preview("Photos — an open folder loses library access") {
+    let removed = MediaLibrary(id: "removed", title: "Former library", section: .photos)
+    CollectionPreview(section: .photos, page: .library, folders: [.root(removed)])
   }
 
   #Preview("Photos — Coast toolbar after closing a picture") {

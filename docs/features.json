@@ -366,13 +366,13 @@
       "id": 12,
       "title": "Show in folder from any result",
       "area": "Photos",
-      "status": "partial",
+      "status": "implemented",
       "original_effort": "Small",
       "original_labels": [],
-      "capability": "GetItems can include ParentId on the photo search page.",
-      "current": "Show in folder opens the matching folder in the photo’s library from a Search result or its information panel. Back restores the search.",
-      "gap": "Home and Favorites do not offer this jump. Unknown parents stay hidden.",
-      "next_step": "Check duplicate folder names across libraries and a missing parent before extending the action to other screens.",
+      "capability": "GetItems can include ParentId on the existing photo results page.",
+      "current": "Show in folder opens a photo’s folder from Home, Library, Favorites or Search. Back restores the original results on the same tab.",
+      "gap": "The action stays hidden inside folders and until the current library’s folder list identifies the parent.",
+      "next_step": "Check same-named folders in two libraries and swipe back to a scrolled result.",
       "roadmap_operations": [
         "GetAncestors",
         "GetItems"

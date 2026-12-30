@@ -413,7 +413,8 @@ extension JellyfinClient: MediaCatalogServing {
     case (.credits, _): "People,Tags"
     case (.sortKeys, _): "SortName,DateCreated"
     case (.display, .photos):
-      "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height" + (text.isEmpty ? "" : ",ParentId")
+      "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height"
+        + (query.folder == nil && kinds.contains(.photo) ? ",ParentId" : "")
     case (.display, .books):
       "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated,Etag"
         + (query.sort == .released && !query.ids.isEmpty ? ",SortName" : "")

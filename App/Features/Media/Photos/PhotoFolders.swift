@@ -6,17 +6,29 @@ extension MediaFolder {
   }
 }
 
+struct PhotoNavigation {
+  let space: MediaSpace
+  let page: MediaTab
+  let path: Binding<[BrowseStep]>
+
+  @MainActor func folder(containing item: LibraryMedia, from source: MediaBrowser) -> MediaFolder? {
+    let steps = path.wrappedValue
+    let group = steps.last?.group?.request
+    guard steps.isEmpty || group != nil else { return nil }
+    return space.folder(containing: item, from: source, on: page, group: group)
+  }
+}
+
 struct PhotoFolderButton: View {
   let item: LibraryMedia
-  let space: MediaSpace
   let source: MediaBrowser
-  @Environment(\.photoSearchPath) private var path
+  @Environment(\.photoNavigation) private var navigation
 
   var body: some View {
-    if source === space.search, let path, let folder = space.folder(containingSearchResult: item) {
+    if let navigation, let folder = navigation.folder(containing: item, from: source) {
       Button("Show in folder", systemImage: "folder") {
-        guard path.wrappedValue.isEmpty, space.folder(containingSearchResult: item) == folder else { return }
-        path.wrappedValue.append(folder.browseStep)
+        guard navigation.folder(containing: item, from: source) == folder else { return }
+        navigation.path.wrappedValue.append(folder.browseStep)
       }
     }
   }

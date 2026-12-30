@@ -1405,8 +1405,8 @@ import XCTest
     let scan = try XCTUnwrap(space.search.photos.image("print"))
     let photo = try XCTUnwrap(space.search.photos.image("sea"))
     space.searchAnchor = scan.id
-    let folder = try XCTUnwrap(space.folder(containingSearchResult: scan))
-    let coast = try XCTUnwrap(space.folder(containingSearchResult: photo))
+    let folder = try XCTUnwrap(space.folder(containing: scan, from: space.search, on: .search))
+    let coast = try XCTUnwrap(space.folder(containing: photo, from: space.search, on: .search))
     XCTAssertEqual(folder.name, coast.name)
     XCTAssertEqual(folder.id, "scan-coast")
     XCTAssertEqual(coast.id, "shore")
@@ -1420,10 +1420,63 @@ import XCTest
     XCTAssertEqual(space.searchAnchor, scan.id)
     XCTAssertEqual(space.request(for: .search), request)
     space.searchText = "Morning"
-    XCTAssertNil(space.folder(containingSearchResult: scan))
+    XCTAssertNil(space.folder(containing: scan, from: space.search, on: .search))
     space.select(folder.library)
     XCTAssertTrue(feed.items.isEmpty)
-    XCTAssertNil(space.folder(containingSearchResult: scan))
+    XCTAssertNil(space.folder(containing: scan, from: space.search, on: .search))
+  }
+
+  func testPhotoFolderUsesLoadedHomeLibraryAndFavoriteResultsOnly() async throws {
+    let row: [String: Any] = ["Id": "sea", "Type": "Photo", "ParentId": "coast",
+      "UserData": ["IsFavorite": true]]
+    let page = ["Items": [row]]
+    let folders = ["Items": [["Id": "coast", "Name": "Coast", "Type": "Folder", "ParentId": "pics"]]]
+    let http = ScriptedHTTP([
+      (200, views), (200, page), (200, folders), (200, page), (200, page), (200, page), (200, page),
+      (200, views), (503, [:]),
+    ])
+    let space = MediaSpace(section: .photos, service: try client(http))
+    await space.open()
+    let request = try XCTUnwrap(space.request(for: .library))
+    await space.library.prepare(request)
+    let photo = try XCTUnwrap(space.library.photos.image("sea"))
+    XCTAssertNil(space.folder(containing: photo, from: space.library, on: .library))
+    await space.loadFolders()
+    let coast = try XCTUnwrap(space.folder(containing: photo, from: space.library, on: .library))
+    XCTAssertEqual(coast.name, "Coast")
+    XCTAssertNil(space.folder(containing: photo, from: space.library, on: .home))
+    space.editFilters(in: request.library, on: .library) { $0.favorites = true }
+    XCTAssertNil(space.folder(containing: photo, from: space.library, on: .library))
+
+    for shelf in [MediaShelf.rediscover, .favorites] {
+      let feed = try XCTUnwrap(space.shelves[shelf])
+      await feed.prepare(try XCTUnwrap(space.homeQuery(shelf)))
+      XCTAssertEqual(space.folder(containing: photo, from: feed, on: .home), coast)
+      XCTAssertNil(space.folder(containing: photo, from: feed, on: .search))
+    }
+    let favorites = MediaQuery(library: request.library, sort: .newest, favorites: true)
+    let group = space.groupBrowser(for: request.library)
+    await group.prepare(favorites)
+    XCTAssertEqual(space.folder(containing: photo, from: group, on: .home, group: favorites), coast)
+    XCTAssertNil(space.folder(containing: photo, from: group, on: .home, group: request))
+    XCTAssertNil(space.folder(containing: photo, from: group, on: .library, group: favorites))
+    let detail = MediaQuery(library: coast.library, folder: coast, sort: .newest)
+    let opened = space.groupBrowser(for: coast.library)
+    await opened.prepare(detail)
+    XCTAssertEqual(opened.photos.image("sea"), photo)
+    XCTAssertNil(space.folder(containing: photo, from: opened, on: .home, group: detail))
+    await space.open(refresh: true)
+    let refresh = await hold("Items", on: http) { await space.loadFolders() }
+    XCTAssertEqual(space.folders?.entries.first, coast)
+    XCTAssertNil(space.folder(containing: photo, from: group, on: .home, group: favorites))
+    await http.release()
+    await refresh.value
+    XCTAssertTrue(space.folderError)
+    XCTAssertNil(space.folder(containing: photo, from: group, on: .home, group: favorites))
+    let calls = await http.requests.map(query)
+    XCTAssertEqual(calls.count, 9)
+    let fields = calls.filter { $0["EnableUserData"] == "true" }.compactMap { $0["Fields"] }
+    XCTAssertEqual(fields.map { $0.split(separator: ",").contains("ParentId") }, [true, true, true, true, false])
   }
 
   func testPhotoSearchUsesExistingReadsForParentsAndRejectsUnknownOrRevokedFolders() async throws {
@@ -1448,11 +1501,11 @@ import XCTest
     let photo = try XCTUnwrap(space.search.photos.image("sea"))
     await space.loadFolders()
     XCTAssertTrue(space.folderError)
-    XCTAssertNil(space.folder(containingSearchResult: photo))
+    XCTAssertNil(space.folder(containing: photo, from: space.search, on: .search))
     await space.loadFolders()
-    let folder = try XCTUnwrap(space.folder(containingSearchResult: photo))
+    let folder = try XCTUnwrap(space.folder(containing: photo, from: space.search, on: .search))
     XCTAssertEqual(folder.id, "coast")
-    XCTAssertEqual(space.search.items.compactMap { space.folder(containingSearchResult: $0)?.id },
+    XCTAssertEqual(space.search.items.compactMap { space.folder(containing: $0, from: space.search, on: .search)?.id },
       ["coast", "pics"])
     XCTAssertNil(space.search.photos.image("invalid")?.photoInfo?.parentID)
     let detail = MediaQuery(library: folder.library, folder: folder, sort: .newest)
@@ -1469,7 +1522,8 @@ import XCTest
     XCTAssertTrue(try XCTUnwrap(calls[1]["Fields"]).split(separator: ",").contains("ParentId"))
     XCTAssertFalse(try XCTUnwrap(calls.last?["Fields"]).contains("ParentId"))
     await second.reload(detail)
-    XCTAssertNil(space.folder(containingSearchResult: photo))
+    XCTAssertNil(space.folder(containing: photo, from: space.search, on: .search))
+    XCTAssertFalse(space.libraries.contains(detail.library))
     XCTAssertTrue(space.search.items.isEmpty)
     XCTAssertTrue(first.items.isEmpty)
     XCTAssertNil(space.folders)
@@ -1492,7 +1546,7 @@ import XCTest
     await pending.value
     XCTAssertNil(space.folders)
     XCTAssertTrue(space.libraries.isEmpty)
-    XCTAssertNil(space.folder(containingSearchResult: photo))
+    XCTAssertNil(space.folder(containing: photo, from: space.search, on: .search))
   }
 
   func testPhotoImportKeepsOriginalsAndSkipsIdenticalRetries() async throws {

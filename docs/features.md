@@ -12,13 +12,13 @@ Select a roadmap number to jump to an idea. Its title opens the relevant Swift f
 | [Playback](#playback) | [1](#item1), [49](#item49), [50](#item50) | [9](#item9), [33](#item33) | [34](#item34) | — |
 | [Books](#books) | [25](#item25), [26](#item26), [27](#item27), [35](#item35) | — | — | — |
 | [Movies](#movies) | — | [3](#item3) | [4](#item4), [8](#item8), [21](#item21), [22](#item22), [23](#item23), [24](#item24), [36](#item36), [40](#item40), [42](#item42) | — |
-| [Photos](#photos) | — | [12](#item12), [45](#item45) | [5](#item5), [11](#item11), [13](#item13), [14](#item14), [46](#item46) | — |
+| [Photos](#photos) | [12](#item12) | [45](#item45) | [5](#item5), [11](#item11), [13](#item13), [14](#item14), [46](#item46) | — |
 | [Discovery](#discovery) | [48](#item48) | [7](#item7), [20](#item20) | [30](#item30), [37](#item37), [39](#item39), [44](#item44) | — |
 | [Search](#search) | — | [19](#item19) | — | — |
 | [Accounts](#accounts) | — | [10](#item10), [28](#item28) | [29](#item29), [38](#item38) | — |
 | [TV](#tv) | — | — | [31](#item31), [43](#item43) | — |
 | [Games](#games) | — | — | — | [47](#item47) |
-| **All 51** | **8** | **13** | **28** | **2** |
+| **All 51** | **9** | **12** | **28** | **2** |
 
 **Implemented** · Works within the listed limits. **Partial** · Part of the requested behavior works. **Proposed** · An idea for evaluation without a release commitment. **Out of scope** · Set aside or retired.
 
@@ -26,7 +26,7 @@ Select a roadmap number to jump to an idea. Its title opens the relevant Swift f
 
 ## Pick a first change
 
-- **Photos** · For [Show in folder](#item12), try a result from Search in a library with two identically named folders. Resolve the parent by ID and preserve the search when navigating back.
+- **Photos** · For [Show in folder](#item12), try two identically named folders in different libraries. Check that Back restores the same result in Search and Favorites.
 - **Movies** · For [recommendations](#item8), start with an invented response containing one reason and one title. Check an empty response before adding a shelf.
 - **Music** · For [artist directory compatibility](#item6), compare existing results with a Persons fixture. Require the same artist IDs across pages, including guests and namesakes.
 
@@ -87,7 +87,7 @@ Follow the [data-loading guide](data-loading.md) and [local validation workflow]
 
 | Idea and status | Jellyfin or other dependency | Jukebox today | Limit and next check |
 | --- | --- | --- | --- |
-| <a name="item12"></a>[12 · Show in folder from any result](../App/Features/Media/Photos/PhotoFolders.swift)<br>**Partial** | GetItems can include ParentId on the photo search page. | Show in folder opens the matching folder in the photo’s library from a Search result or its information panel. Back restores the search. | Home and Favorites do not offer this jump. Unknown parents stay hidden. Check duplicate folder names across libraries and a missing parent before extending the action to other screens. [Test](../UITests/MediaTests.swift) |
+| <a name="item12"></a>[12 · Show in folder from any result](../App/Features/Media/Photos/PhotoFolders.swift)<br>**Implemented** | GetItems can include ParentId on the existing photo results page. | Show in folder opens a photo’s folder from Home, Library, Favorites or Search. Back restores the original results on the same tab. | The action stays hidden inside folders and until the current library’s folder list identifies the parent. Check same-named folders in two libraries and swipe back to a scrolled result. [Test](../UITests/MediaTests.swift) |
 | <a name="item45"></a>[45 · Automatic backup or folder changes](../App/Features/Media/Photos/PhotoImportSheet.swift)<br>**Partial** | Direct uploads need the optional photo inbox. Jellyfin’s image upload changes existing artwork. | Manual import uses the inbox or Files. In Files, you can create a subfolder and skip duplicate copies. | There is no automatic backup or general server folder editor. Interrupt a duplicate upload to the inbox. Require explicit consent for backup and preserve originals. [Test](../Tests/JukeboxCoreTests/Media/PhotoInboxTests.swift) |
 | <a name="item5"></a>[5 · Save or share the original photo](../App/Features/Media/Photos/PhotoGallery.swift)<br>**Proposed** | Original downloads depend on file access and download permission. | Share photo sends the displayed image. The viewer requests a JPEG up to 3,072 pixels per side. | There is no original-file export for photos. Offer a separate action, warn about location metadata and compare exported bytes with an invented original. [Test](../UITests/MediaTests.swift) |
 | <a name="item11"></a>[11 · On this day and year recaps](../App/Features/Media/Photos/PhotoDashboard.swift)<br>**Proposed** | Photo metadata may contain a date distinct from the import date. | Photos has a random Rediscover shelf and a year browser. | Neither identifies anniversaries or builds a dated recap. Verify capture dates on imported photos. Exclude ambiguous dates and keep Rediscover for undated libraries. [Test](../Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift) |

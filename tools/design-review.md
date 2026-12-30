@@ -24,6 +24,14 @@ Updates take turns under a short lock. The tool reads each immediate owner folde
 
 Open a task to read the next step or the evidence. Filter by owner to narrow both columns. Long Done lists start collapsed. Clear completed and Show cleared apply to the current selection in this browser. They leave the release history and individual pages intact. The open board refreshes on focus and every 20 seconds while visible. On a phone, tap Release notes to skip the tasks. Share `index.html#notes` to open that section directly.
 
+## Keep one address per study
+
+Check the study links at the top of the shared board first. Reuse the same owner, folder and link for the topic across worktrees and builds. Update the study’s `index.html` and local assets in place. If someone else owns it, coordinate edits with them. Never create numbered, dated or versioned study copies.
+
+For a new topic, use `.reviews/<owner>/<topic>-study/index.html` with letters and single hyphens between words. Rerun your owner command and share the direct study link from the board. That address survives worktree removal. For example, the Home study stays at `~/Jukebox Reviews/lead/Home-study/index.html`.
+
+The board lists nonempty local pages automatically, skips symlinks and filters links by owner. No extra JSON entry is needed. Keep numbered `Build-N.html` reviews and their captures for release history.
+
 ## Record a release
 
 Keep the history in the owner's `releases` list. Add one entry per build with a positive integer `build`, a short `title` and a `note` describing the outcome. Add `source`, `changes`, `choices` and `checks` where useful. This example imports an older release with no media. An archive-only owner can omit `tasks` when using `--board` alone.

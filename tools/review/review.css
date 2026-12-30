@@ -104,6 +104,8 @@ dd { margin: 0; color: var(--muted) }
   dl { grid-template-columns: 1fr; gap: 4px }
   dd { margin-bottom: 10px }
 }
+#studies { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line) }
+#studies a { max-width: 100%; overflow-wrap: anywhere; font-size: .93rem; color: var(--done) }
 .board select {
   font: inherit;
   color: var(--ink);

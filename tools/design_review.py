@@ -200,8 +200,19 @@ def release_notes(folder, model):
     return [dict(build=number, **record) for number, record in records.items()]
 
 
+def existing_studies(home, owner):
+    for study in sorted(home.glob("*-study")):
+        topic = re.fullmatch(r"([A-Za-z]+(?:-[A-Za-z]+)*)-study", study.name)
+        if not topic or study.is_symlink() or not study.is_dir():
+            continue
+        page = study / "index.html"
+        if not page.is_symlink() and page.is_file() and page.stat().st_size:
+            yield dict(owner=owner, title=topic[1].replace("-", " "),
+                       path=page.relative_to(home.parent).as_posix())
+
+
 def board_data(folder):
-    tasks, releases = [], []
+    tasks, releases, studies = [], [], []
     for home in sorted(folder.iterdir()):
         if home.is_symlink() or not home.is_dir() or home.name.startswith("."):
             continue
@@ -219,6 +230,7 @@ def board_data(folder):
             if "tasks" not in model and "releases" not in model:
                 raise ValueError("Include a tasks or releases list")
             label = home.name.replace("-", " ").title()
+            studies.extend(existing_studies(home, label))
             for key, title, note, state in task_rows(model.get("tasks", [])):
                 tasks.append([f"{home.name}.{key}", title, note, state, label])
             for record in release_notes(home, model):
@@ -226,7 +238,7 @@ def board_data(folder):
         except (KeyError, OSError, ValueError, TypeError) as error:
             raise ValueError(f"{home.name}/review.json — {error}") from error
     releases.sort(key=lambda item: item["build"], reverse=True)
-    return dict(tasks=tasks, releases=releases)
+    return dict(tasks=tasks, releases=releases, studies=studies)
 
 
 def shared_folder():

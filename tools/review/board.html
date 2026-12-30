@@ -11,6 +11,7 @@
       <option value="">All owners</option>
     </select>
   </header>
+  <nav id="studies" aria-label="Design studies" hidden></nav>
   <div class="columns">
     <section class="tasks">
       <div class="bar">
@@ -75,16 +76,29 @@ function drawReleases(records, reset) {
 
 function filterBoard(reset) {
   const owner = picker.value;
+  const studies = byId("studies");
+  const focus = document.activeElement.closest("#studies a")?.href;
+  studies.replaceChildren();
+  for (const study of board.studies) {
+    if (owner && study.owner !== owner) continue;
+    const link = element("a", study.title + " study · " + study.owner);
+    link.href = study.path;
+    studies.append(link);
+    if (link.href === focus) link.focus({preventScroll:true});
+  }
+  studies.hidden = !studies.childElementCount;
   tasks = board.tasks.filter(row => !owner || row[4] === owner);
   draw();
   drawReleases(board.releases.filter(row => !owner || row.owner === owner), reset);
 }
 
 function renderBoard(next) {
+  next.studies ??= [];
   if (!changed(next)) return;
   const jumpToNotes = !board && location.hash === "#notes";
   const previous = picker.value;
-  const owners = new Set([...next.tasks.map(row => row[4]), ...next.releases.map(row => row.owner)]);
+  const owners = new Set([...next.tasks.map(row => row[4]), ...next.releases.map(row => row.owner),
+    ...next.studies.map(row => row.owner)]);
   picker.replaceChildren(picker.firstElementChild);
   for (const label of [...owners].sort()) picker.add(new Option(label, label));
   if (owners.has(previous)) picker.value = previous;

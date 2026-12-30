@@ -144,6 +144,7 @@ struct MediaCover: View {
   var allowsDocumentFallback = true
   var onTone: ((ArtworkTone?) -> Void)?
   @State private var displayed: (slot: MediaArtwork.Slot, image: UIImage)?
+  @Environment(\.bindHomeBooks) private var bindHomeBooks
   @Environment(\.photoViewer) private var viewer
   @Environment(\.photoFeed) private var feed
   @Environment(\.accessibilityReduceMotion) private var reduced
@@ -158,23 +159,8 @@ struct MediaCover: View {
 
   private var cover: some View {
     let slot = artwork.slot(for: item)
-    return Rectangle().fill(AppColor.quiet)
-      .aspectRatio(aspect, contentMode: .fit)
-      .overlay {
-        if let image = displayed?.slot == slot ? displayed?.image : artwork.thumbnail(for: item) {
-          GeometryReader { proxy in
-            Image(uiImage: image).resizable().scaledToFill()
-              .frame(width: proxy.size.width, height: proxy.size.height)
-          }
-          .transition(.opacity)
-        } else {
-          Skeleton(radius: 0).overlay {
-            Image(systemName: item.kind.symbol).font(.title).foregroundStyle(AppColor.supporting)
-          }
-        }
-      }
-      .clipShape(.rect(cornerRadius: radius))
-      .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(AppColor.subdued) }
+    let image = displayed?.slot == slot ? displayed?.image : artwork.thumbnail(for: item)
+    return surface(image)
       .accessibilityHidden(true)
       .onDisappear { displayed = nil }
       .task(id: slot) {
@@ -196,5 +182,29 @@ struct MediaCover: View {
           }
         }
       }
+  }
+
+  @ViewBuilder private func surface(_ image: UIImage?) -> some View {
+    if bindHomeBooks && item.kind == .book {
+      BookJacket(title: item.title, image: image)
+    } else {
+      Rectangle().fill(AppColor.quiet)
+        .aspectRatio(aspect, contentMode: .fit)
+        .overlay {
+          if let image {
+            GeometryReader { proxy in
+              Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .transition(.opacity)
+          } else {
+            Skeleton(radius: 0).overlay {
+              Image(systemName: item.kind.symbol).font(.title).foregroundStyle(AppColor.supporting)
+            }
+          }
+        }
+        .clipShape(.rect(cornerRadius: radius))
+        .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(AppColor.subdued) }
+    }
   }
 }

@@ -33,7 +33,9 @@ extension HomeLayout {
   var firstDiscovery: DiscoveryAnchor? { visible.lazy.compactMap(\.discoveryAnchor).first }
 }
 
-extension DiscoveryAnchor {
+enum DiscoveryAnchor: String, Hashable {
+  case top, gems, rediscover, standalone
+
   fileprivate var title: String {
     switch self {
     case .top: HomeSection.forYou.title

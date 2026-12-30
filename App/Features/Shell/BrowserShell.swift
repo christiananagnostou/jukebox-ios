@@ -266,7 +266,8 @@ struct BrowserShell: View {
                 musicPath = []
                 tab = .library
               },
-              openDiscovery: { append(.discovery(scope: owner, page: $0)) }
+              openDiscovery: { append(.discovery(scope: owner, page: $0)) },
+              customize: { shellSheet = .homeEditor(owner) }
             )
             .id(owner)
           }

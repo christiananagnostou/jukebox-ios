@@ -1,55 +1,6 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Music Home — empty library") {
-    EmptyMusicHome()
-  }
-  #Preview("Music Home — only Rediscover, no listening history") {
-    EmptyMusicHome(visible: [.rediscover])
-  }
-  #Preview("Music Home — all sections hidden") {
-    EmptyMusicHome(visible: [])
-  }
-
-  private struct EmptyMusicHome: View {
-    let visible: Set<HomeSection>
-    @State private var store = PlayerStore.preview()
-
-    init(visible: Set<HomeSection> = Set(HomeSection.allCases)) {
-      self.visible = visible
-    }
-
-    private struct EmptyLibrary: HTTPTransport {
-      func send(_ request: URLRequest) -> HTTPReply {
-        let body = request.url?.lastPathComponent == "UserViews"
-          ? #"{"Items":[{"Id":"music","Name":"Music","Type":"CollectionFolder","CollectionType":"music"}]}"#
-          : #"{"Items":[],"TotalRecordCount":0,"StartIndex":0}"#
-        return HTTPReply(data: Data(body.utf8), status: 200)
-      }
-    }
-
-    var body: some View {
-      Group {
-        if let browser = store.browser {
-          BrowserShell(store: store, browser: browser)
-        } else {
-          ThemeBackdrop()
-        }
-      }.task {
-        guard store.browser == nil else { return }
-        let connection = Connection(
-          server: try! ServerAddress("https://fixture.invalid"), userID: "invented-listener",
-          username: "Demo listener")
-        await store.enterFixture(service: try! JellyfinClient(
-          connection: connection, token: "preview", deviceID: "preview", transport: EmptyLibrary()))
-        guard let browser = store.browser else { return }
-        var layout = HomeLayout()
-        for section in layout.order { layout.setVisible(visible.contains(section), section: section) }
-        browser.setHomeLayout(layout, scope: browser.scope)
-      }
-    }
-  }
-
   #Preview("Music Home — title targets, subtitle spacing and album order") {
     DiscoveryPreview(home: true)
       .preferredColorScheme(.dark)
@@ -84,6 +35,7 @@ struct DashboardView: View {
   let openGenre: (HomeGenre) -> Void
   let openShelf: (HomeSection) -> Void
   let openDiscovery: (DiscoveryView.Page) -> Void
+  let customize: () -> Void
   @Environment(\.playlistPicker) private var playlistPicker
   @State private var confirmDiscard = false
   #if DEBUG
@@ -101,8 +53,6 @@ struct DashboardView: View {
     let owner = browser.scope
     let current = { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
     let sections = browser.homeLayout.visible
-    let recentLibrary = sections.contains(.recent) ? browser.authorizedLibrary : nil
-    let playlistLibrary = sections.contains(.playlists) ? browser.authorizedLibrary : nil
     return BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         HomeShelfStack {
@@ -128,26 +78,23 @@ struct DashboardView: View {
           }
           if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
             let parts = discoverySections(current: current)
-            let home = HomePresentation(browser.homeLayout) { presentation($0, parts: parts) }
-            if let empty = home.emptyReason, browser.authorizedLibrary != nil {
-              MusicEmptyState(
-                title: empty == .hidden ? "Your Home is empty" : "No music on these shelves yet",
-                systemImage: "rectangle.stack",
-                message: empty == .hidden
-                  ? "Use Customize Home in the toolbar to show sections."
-                  : "Browse your library or pull down to refresh."
-              ).padding(.top, AppSize.sheetTarget)
-            }
-            ForEach(home.rows) { row in
-              if row.id == .listening {
+            ForEach(sections) { section in
+              if let anchor = section.discoveryAnchor {
+                recommendations(anchor, parts: parts)
+              } else if section == .listening {
                 HomeListening(store: store, ready: browser.authorizedLibrary != nil) {
                   if current() { openDiscovery(.listening) }
                 }
-              } else if let anchor = row.id.discoveryAnchor {
-                if row.state != .empty { recommendations(anchor, parts: parts) }
               } else {
-                shelf(row.id, state: row.state, current: current)
+                shelf(section, current: current)
               }
+            }
+            if sections.isEmpty && browser.authorizedLibrary != nil {
+              ContentUnavailableView {
+                Label("Your Home is empty", systemImage: "rectangle.stack")
+              } actions: {
+                Button("Customize Home", action: customize)
+              }.padding(.top, AppSize.sheetTarget)
             }
           }
         }
@@ -155,14 +102,6 @@ struct DashboardView: View {
       .pageMargins(insets)
       .modifier(HomeScroll(positions: positions, isCurrent: current))
       .accessibilityIdentifier("home-scroll")
-      .task(id: recentLibrary) {
-        guard recentLibrary != nil, current(), browser.recentPhase != .ready else { return }
-        await store.loadRecentAlbums()
-      }
-      .task(id: playlistLibrary) {
-        guard playlistLibrary != nil, current() else { return }
-        await browser.loadPlaylistIndex(scope: owner)
-      }
       .refreshable {
         guard current() else { return }
         positions.permitsColdReveal = false
@@ -213,11 +152,10 @@ struct DashboardView: View {
 
   private var origin: PlaybackOrigin? { store.playbackOrigin(library: browser.authorizedLibrary) }
 
-  private func shelf(
-    _ section: HomeSection, state: HomeShelfContent, current: @escaping () -> Bool
-  ) -> some View {
+  private func shelf(_ section: HomeSection, current: @escaping () -> Bool) -> some View {
     let owner = browser.scope
     let library = browser.authorizedLibrary
+    let state = presentation(section)
     return VStack(alignment: .leading, spacing: 0) {
       HomeShelfHeading(
         section: section, loading: state == .loading, enabled: library != nil,
@@ -245,6 +183,14 @@ struct DashboardView: View {
         }
       }
     }
+    .task(id: library) {
+      guard library != nil, current() else { return }
+      switch section {
+      case .recent where browser.recentPhase != .ready: await store.loadRecentAlbums()
+      case .playlists: await browser.loadPlaylistIndex(scope: owner)
+      default: break
+      }
+    }
     .onScrollVisibilityChange(threshold: 0.01) { visible in
       if visible, current() {
         if section == .genres && browser.homeGenres.error == nil {
@@ -256,28 +202,40 @@ struct DashboardView: View {
     }
   }
 
-  private func presentation(_ section: HomeSection, parts: DiscoverySections?) -> HomeShelfContent {
+  private enum Presentation: Equatable {
+    case loading, ready(String?), message
+
+    var populated: Bool {
+      if case .ready = self { return true }
+      return false
+    }
+    var refreshError: String? {
+      if case .ready(let message) = self { return message }
+      return nil
+    }
+  }
+
+  private func presentation(_ section: HomeSection) -> Presentation {
     guard browser.authorizedLibrary != nil else { return .loading }
     switch section {
-    case .listening: return .ready(nil)
-    case .forYou, .gems, .rediscover, .standalone:
-      switch feed.content {
-      case .loading: return .loading
-      case .failed: return .failed
-      case .ready(let music):
-        guard let parts, let anchor = section.discoveryAnchor else { return .empty }
-        let available = anchor.hasContent(
-          in: parts.recommendations, hasMixOrFeature: !music.daily.isEmpty || !parts.topics.isEmpty)
-        return available ? .ready(nil) : .empty
-      }
+    case .listening, .forYou, .gems, .rediscover, .standalone: return .message
     case .recent:
-      return HomeShelfContent(recent: browser.recentPhase, hasAlbums: !browser.recentAlbums.isEmpty)
-    case .playlists: return HomeShelfContent(browser.playlistIndex)
-    case .genres: return HomeShelfContent(browser.homeGenres)
-    case .artists: return HomeShelfContent(browser.shelves[.artists] ?? HomeShelfState())
-    case .favorites: return HomeShelfContent(browser.shelves[.favorites] ?? HomeShelfState())
-    case .discover: return HomeShelfContent(browser.shelves[.discover] ?? HomeShelfState())
+      if !browser.recentAlbums.isEmpty { return .ready(nil) }
+      return browser.recentPhase.placeholderCount == nil ? .message : .loading
+    case .playlists:
+      let index = browser.playlistIndex
+      if let items = index.items { return items.isEmpty ? .message : .ready(index.error) }
+      return index.error == nil ? .loading : .message
+    case .genres: return presentation(browser.homeGenres)
+    case .artists: return presentation(browser.shelves[.artists] ?? HomeShelfState())
+    case .favorites: return presentation(browser.shelves[.favorites] ?? HomeShelfState())
+    case .discover: return presentation(browser.shelves[.discover] ?? HomeShelfState())
     }
+  }
+
+  private func presentation<Item>(_ state: HomeShelfState<Item>) -> Presentation {
+    if !state.items.isEmpty { return .ready(state.error) }
+    return state.loaded || state.error != nil ? .message : .loading
   }
 
   private func refresh(_ section: HomeSection, scope owner: UUID) {
@@ -326,13 +284,12 @@ struct DashboardView: View {
     let state = browser.shelves[shelf] ?? HomeShelfState()
     let picker = playlistPicker
     let items = shelf == .favorites ? FavoriteShelf.featured(state.items, day: feed.day) : state.items
-    let empty = switch shelf {
-    case .favorites: "Songs and albums you favorite in Jellyfin appear here."
-    case .artists: "Artists from this library appear here."
-    case .discover: "Albums from this library appear here."
-    }
     return rail(
-      section: shelf.section, items: items, error: state.error, empty: empty, current: current
+      section: shelf.section, items: items, error: state.error,
+      empty: shelf == .favorites
+        ? "Songs and albums you favorite in Jellyfin appear here."
+        : "There’s no music in this shelf yet.",
+      current: current
     ) { item in
       if item.kind == "MusicAlbum" {
         AlbumCard(

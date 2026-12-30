@@ -186,6 +186,16 @@ struct PlaybackClock: Sendable {
     showPlayer = true
   }
   private(set) var isFixture = false
+  private(set) var isSample = false
+
+  static func sample(driver: any PlaybackDriving) -> PlayerStore {
+    let sample = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(), driver: driver, deviceID: "sample",
+      factory: { _, _ in throw ClientError.forbidden })
+    sample.isSample = true
+    return sample
+  }
+
   @ObservationIgnored private let diagnostics: DiagnosticSession
   @ObservationIgnored private var playbackDiagnostic: DiagnosticContext?
   @ObservationIgnored private var seekDiagnostic: DiagnosticContext?
@@ -1056,7 +1066,7 @@ struct PlaybackClock: Sendable {
     } else if inventory?.blockedMusic != nil || inventory?.blockedBooks != nil {
       error = "Some downloads couldn’t open on this device. Refresh your libraries to try again."
     }
-    if let snapshot = catalogAccess(connection), let inventory,
+    if !isSample, let snapshot = catalogAccess(connection), let inventory,
       service is any OriginalSongDownloading || service is OfflineCatalog
     {
       let expired: @MainActor () -> Void = { [weak self] in

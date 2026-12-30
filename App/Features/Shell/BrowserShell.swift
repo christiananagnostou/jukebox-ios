@@ -57,39 +57,6 @@ private struct CatalogResultRoute: Hashable {
   }
 }
 
-extension EnvironmentValues {
-  @Entry var browseActions: BrowseActions? = nil
-}
-
-struct BrowseActions {
-  let settings: PageSettings
-  let trailing: Action?
-
-  enum Action: View {
-    case customize(() -> Void)
-    case downloads(() -> Void)
-    case books(PlayerStore, BookDownloads, MediaSpace?, MediaArtwork?)
-    case photos(MediaSpace)
-
-    var body: some View {
-      switch self {
-      case .customize(let show):
-        Button(action: show) { PageActionLabel.customize }.accessibilityIdentifier("home-customize")
-      case .downloads(let open):
-        Button(action: open) { PageActionLabel.downloads }.accessibilityIdentifier("music-downloads")
-      case .books(let store, let downloads, let space, let artwork):
-        NavigationLink {
-          BookDownloadsView(store: store, downloads: downloads, space: space, artwork: artwork)
-        } label: {
-          PageActionLabel.downloads
-        }.accessibilityIdentifier("book-downloads")
-      case .photos(let space):
-        PhotoImportButton(space: space)
-      }
-    }
-  }
-}
-
 struct BrowserShell: View {
   @Bindable var store: PlayerStore
   let browser: MusicBrowser
@@ -209,12 +176,12 @@ struct BrowserShell: View {
     else { return nil }
     if mode == .music, let step = activePath.wrappedValue.last {
       switch step.route {
-      case .item(let item) where item.kind == "MusicAlbum": return .album
-      case .scopedItem(let source) where source.isCurrent && source.item.kind == "MusicAlbum": return .album
+      case .item(let item) where item.catalogCategory == .albums: return .album
+      case .scopedItem(let source) where source.isCurrent && source.item.catalogCategory == .albums: return .album
       default: return nil
       }
     }
-    return tab == .home && mediaRoutes[.home] == nil ? .home : nil
+    return tab == .home && homeRootIsVisible ? .home : nil
   }
 
   private var headerNotice: some ToolbarContent {
@@ -417,6 +384,9 @@ struct BrowserShell: View {
       .modifier(NowPlayingTransition(source: playerSource))
     }
   }
+  private var homeRootIsVisible: Bool {
+    dashboardPath.isEmpty && mediaRoutes[.home] == nil
+  }
   private var searchRootIsVisible: Bool {
     if mode == .music { return sizeClass == .regular || searchPath.isEmpty }
     return searchPath.isEmpty && mediaRoutes[.search] == nil
@@ -433,7 +403,7 @@ struct BrowserShell: View {
     if value != tab {
       headerSearchFocused = false
       tab = value
-    } else if value == .home, dashboardPath.isEmpty, mediaRoutes[.home] == nil {
+    } else if value == .home, homeRootIsVisible {
       homeReselection &+= 1
     } else if value == .search, searchRootIsVisible, mode != .music || searchModel != nil {
       headerSearchFocused = true
@@ -513,17 +483,28 @@ struct BrowserShell: View {
       await settle()
     }
   }
+  private func browseRoot<Content: View>(
+    _ page: MediaTab, @ViewBuilder content: () -> Content
+  ) -> some View {
+    let header = browseHeader(for: page)
+    let hasNotice = page == .home && noticeSlot == .home
+    return content()
+      .environment(\.browseHeader, header)
+      .toolbar {
+        header.navigation(title: page == .home && !hasNotice ? mode.title : nil)
+        if hasNotice { headerNotice }
+      }
+      .modifier(PageNavigation.scrolling)
+  }
+
   private func navigation<Content: View>(
     _ page: MediaTab, path: Binding<[BrowseStep]>, canvas: CGRect, @ViewBuilder content: () -> Content
   ) -> some View {
-    let actions = browseActions(for: page)
-    return Group {
+    Group {
       if sizeClass == .regular, mode == .music {
         NavigationSplitView {
-          content().environment(\.browseActions, actions).toolbar { controls(actions, on: page) }
-            .modifier(PageNavigation.scrolling)
-            .navigationSplitViewColumnWidth(
-              min: 360, ideal: 460, max: 600)
+          browseRoot(page, content: content)
+            .navigationSplitViewColumnWidth(min: 360, ideal: 460, max: 600)
         } detail: {
           NavigationStack(path: path) {
             VStack(spacing: AppSpacing.block) {
@@ -540,7 +521,7 @@ struct BrowserShell: View {
         }
       } else {
         NavigationStack(path: path) {
-          Group {
+          browseRoot(page) {
             if case .collection(let section) = mode {
               collection(section, page: page)
                 .id(section)
@@ -548,9 +529,6 @@ struct BrowserShell: View {
               content().navigationDestination(for: BrowseStep.self) { destination($0, on: page, canvas: canvas) }
             }
           }
-          .environment(\.browseActions, actions)
-          .toolbar { controls(actions, on: page) }
-          .modifier(PageNavigation.scrolling)
         }
       }
     }
@@ -592,22 +570,15 @@ struct BrowserShell: View {
   private var menuIdentity: ShellMenuIdentity {
     ShellMenuIdentity(account: store.active?.id, scope: representedBrowser?.scope, tab: tab, mode: mode)
   }
-  @ToolbarContentBuilder private func controls(_ actions: BrowseActions, on page: MediaTab) -> some ToolbarContent {
-    actions.settings
-    if page == .home && noticeSlot == .home { headerNotice }
-    if let trailing = actions.trailing {
-      PageIconItem(placement: .topBarTrailing) { trailing }
-    }
-  }
 
-  private func browseActions(for page: MediaTab) -> BrowseActions {
+  private func browseHeader(for page: MediaTab) -> BrowseHeader {
     let context = menuIdentity
     let source = representedBrowser
     let settings = PageSettings(
       store: store, browser: source,
       isCurrent: { barMenu.active == nil && menuIdentity == context && representedBrowser === source },
       shellSheet: $shellSheet)
-    let trailing: BrowseActions.Action?
+    let trailing: BrowseHeader.Action?
     if let source, page == .home {
       trailing = .customize {
         guard menuIdentity == context, dashboardPath.isEmpty || sizeClass == .regular else { return }
@@ -628,7 +599,7 @@ struct BrowserShell: View {
     } else {
       trailing = nil
     }
-    return BrowseActions(settings: settings, trailing: trailing)
+    return BrowseHeader(settings: settings, trailing: trailing)
   }
 
   @ViewBuilder private func destination(_ step: BrowseStep, on ownerTab: MediaTab, canvas: CGRect) -> some View {
@@ -705,7 +676,7 @@ struct BrowserShell: View {
     openItem: @escaping (MusicItem) -> Void,
     isCurrent: @escaping () -> Bool
   ) -> some View {
-    if item.kind == "MusicArtist" {
+    if item.catalogCategory == .artists {
       ArtistDetailView(
         store: store, parent: source, artist: item, canvas: canvas, open: openScopedItem,
         page: .profile { category, child in
@@ -823,15 +794,15 @@ struct BrowserShell: View {
   }
   private func openRelated(_ item: MusicItem) {
     let target: MusicItem
-    if item.kind == "Audio" {
+    if item.catalogCategory == .songs {
       guard let id = item.albumID else {
         find(item.album, .albums)
         return
       }
       target = MusicItem(
         id: id, title: item.album, artist: item.artist, album: item.album,
-        duration: 0, number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
-    } else if item.kind == "MusicArtist", item.id.isEmpty {
+        duration: 0, number: 0, kind: MusicCategory.albums.itemType, imageID: nil, imageTag: nil)
+    } else if item.catalogCategory == .artists, item.id.isEmpty {
       find(item.artist, .artists)
       return
     } else {

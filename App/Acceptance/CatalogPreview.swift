@@ -201,7 +201,7 @@
       let origin = store.playbackOrigin(library: store.browser?.authorizedLibrary)
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          HomeShelfHeading(section: .recent, loading: false, enabled: false, action: {})
+          MusicShelfHeading(section: .recent, loading: false, enabled: false, action: {})
           HomeRecentGrid {
             ForEach([3, 7], id: \.self) { index in
               let album = CatalogFixtures.album(index)
@@ -210,7 +210,7 @@
               }
             }
           }
-          HomeShelfHeading(section: .playlists, loading: false, enabled: false, action: {})
+          MusicShelfHeading(section: .playlists, loading: false, enabled: false, action: {})
           ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 12) {
               ForEach(stacks, id: \.title) { stack in

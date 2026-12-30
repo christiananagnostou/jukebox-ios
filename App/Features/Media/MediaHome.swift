@@ -59,7 +59,7 @@ struct MediaShelfPlaceholder: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      ShelfTitle(title: title, showsChevron: false).redacted(reason: .placeholder).pagePadding()
+      HomeSectionTitle(title: title).redacted(reason: .placeholder).pagePadding()
       if featured && section == .photos {
         Skeleton(radius: AppRadius.feature).aspectRatio(PhotoHighlights.aspect, contentMode: .fit)
           .pagePadding()
@@ -122,12 +122,12 @@ private struct MediaHomeShelf: View {
   }
 
   @ViewBuilder private var heading: some View {
-    let label = ShelfTitle(title: title).accessibilityIdentifier("media-shelf-\(shelf)")
+    let label = HomeSectionTitle(title: title).accessibilityIdentifier("media-shelf-\(shelf)")
     let seeAll = "See all \(title.lowercased())"
     if shelf == .rediscover {
       HStack(spacing: AppSpacing.compact) {
-        ShelfTitle(title: title, showsChevron: false)
-          .accessibilityIdentifier("media-shelf-\(shelf)")
+        label
+        Spacer(minLength: 0)
         Button {
           Task { await feed.reload(request) }
         } label: {
@@ -144,7 +144,7 @@ private struct MediaHomeShelf: View {
       } label: { label }
       .accessibilityLabel(seeAll).accessibilityIdentifier("media-all-\(shelf)")
     } else {
-      ShelfTitle(title: title, showsChevron: false).accessibilityIdentifier("media-shelf-\(shelf)")
+      label
     }
   }
 

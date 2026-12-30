@@ -97,6 +97,7 @@ struct MusicListView: View {
         ActiveMusicFilters(browser: browser, timeline: showingTimeline, show: present)
       }
     }
+    .scrollEdgeEffectHidden(artist, for: .top)
     .themeCanvas()
     .navigationTitle(artistTitle ?? "").pageHeader()
     .task(id: artist && browser.category == .albums ? browser.scope : nil) {

@@ -337,19 +337,16 @@ struct MediaResultsView: View {
   }
 
   @ViewBuilder private var header: some View {
-    BrowseToolbar {
-      if page == .search {
-        MediaSearchField(
-          title: "Search \(section.rawValue.lowercased())", text: $space.searchText,
-          focused: focused
-        ).frame(maxWidth: 360)
-      } else if hasTools {
-        libraryTools
-      } else {
-        Spacer(minLength: 0)
+    if page == .search {
+      MediaSearchField(
+        title: "Search \(section.rawValue.lowercased())", text: $space.searchText,
+        focused: focused, isCurrent: { page == .search }
+      ).browseToolbar
+    } else {
+      BrowseToolbar {
+        if hasTools { libraryTools } else { Spacer(minLength: 0) }
       }
     }
-    .background { Color.clear.modifier(MusicFocusDismissal(focused: focused, isCurrent: { page == .search })) }
     if !discovering {
       if page == .library, section == .books, surface != .bookmarks, space.libraries.count > 1 {
         MediaLibraryName(space: space, title: request.library.title).pageControlLabel().pagePadding()
@@ -385,7 +382,7 @@ struct MediaResultsView: View {
       } else {
         HStack(spacing: AppSpacing.compact) {
           if page == .library {
-            MediaLibraryName(space: space, title: "Library")
+            MediaLibraryName(space: space, title: section.rawValue)
           } else {
             Text("Results").font(AppType.section)
           }

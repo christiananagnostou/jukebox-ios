@@ -27,25 +27,25 @@ struct QuickConnectSignIn: View {
   }
 
   var body: some View {
-    SignInPage("Use your other device") {
+    SignInPage("Quick Connect", server: server) {
       switch phase {
       case .starting, .waiting:
         Text(
-          "In a browser already signed in to this Jellyfin server, open **Settings → Quick Connect** and enter this code."
+          "On your signed-in device, open **Jellyfin Settings**, choose **Quick Connect** and enter this code."
         )
         .foregroundStyle(AppColor.supporting)
         VStack(spacing: AppSpacing.compact) {
           Text("Sign-in code").font(AppType.primary).foregroundStyle(AppColor.supporting)
           if case .waiting(let code) = phase {
             Text(verbatim: "\(code.digits.prefix(3)) \(code.digits.suffix(3))")
-              .font(.largeTitle.weight(.semibold).monospacedDigit())
+              .font(.largeTitle.weight(.semibold).monospacedDigit()).tracking(2).minimumScaleFactor(0.72)
               .accessibilityLabel("Sign-in code")
               .accessibilityValue(code.digits.map(String.init).joined(separator: " "))
               .accessibilityIdentifier("quick-connect-code").privacySensitive()
             Label("Waiting for approval", systemImage: "clock").font(AppType.notice)
               .foregroundStyle(AppColor.supporting)
           } else {
-            Text("000 000").font(.largeTitle.weight(.semibold).monospacedDigit())
+            Text("000 000").font(.largeTitle.weight(.semibold).monospacedDigit()).tracking(2).minimumScaleFactor(0.72)
               .hidden().overlay { Skeleton(radius: AppRadius.tile) }.accessibilityHidden(true)
             Text("Getting a sign-in code…").font(AppType.notice).foregroundStyle(AppColor.supporting)
           }

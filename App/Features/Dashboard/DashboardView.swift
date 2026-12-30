@@ -157,7 +157,7 @@ struct DashboardView: View {
     let library = browser.authorizedLibrary
     let state = presentation(section)
     return VStack(alignment: .leading, spacing: 0) {
-      HomeShelfHeading(
+      MusicShelfHeading(
         section: section, loading: state == .loading, enabled: library != nil,
         refreshError: state.refreshError,
         refresh: { if current() { refresh(section, scope: owner) } }
@@ -291,19 +291,20 @@ struct DashboardView: View {
         : "There’s no music in this shelf yet.",
       current: current
     ) { item in
-      if item.kind == "MusicAlbum" {
+      switch item.catalogCategory {
+      case .albums:
         AlbumCard(
           store: store, album: item, browser: browser,
           artwork: shelf == .favorites ? favoriteArtwork : discoveryArtwork,
           open: open, isCurrent: current)
-      } else if item.kind == "MusicArtist" {
+      case .artists:
         HomeTile(
           title: item.title, subtitle: nil, actionLabel: "Open " + item.title,
           action: { if current() { open(item, nil) } }
         ) {
           CatalogCover(store: store, item: item, origin: origin).clipShape(.circle)
         }
-      } else {
+      case .songs:
         let selection = store.playbackSelection([item], library: browser.authorizedLibrary)
         let song = CatalogSong(
           store: store, track: item, selection: selection, action: .init(isCurrent: current),
@@ -319,6 +320,7 @@ struct DashboardView: View {
         .accessibilityLabel("Play " + item.title)
         .accessibilityValue(item.artist)
         .accessibilityIdentifier("home-song-" + item.id)
+      case nil: EmptyView()
       }
     }
   }

@@ -158,7 +158,7 @@ struct OpeningLibrary: View {
                   HomeListeningLabel().redacted(reason: .placeholder).pagePadding()
                 } else {
                   VStack(alignment: .leading, spacing: 0) {
-                    HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
+                    MusicShelfHeading(section: section, loading: true, enabled: false, action: {})
                       .redacted(reason: .placeholder)
                     HomeShelfSkeleton(section: section, recentCount: recentCount)
                   }
@@ -173,9 +173,7 @@ struct OpeningLibrary: View {
       .themeCanvas()
       .pageHeader()
       .toolbar {
-        PageIconItem(placement: .topBarLeading) {
-          PageActionLabel.settings
-        }
+        BrowseIdentity(title: mode.title) { PageActionLabel.settings }
         PageIconItem(placement: .topBarTrailing) {
           switch mode {
           case .music: PageActionLabel.customize

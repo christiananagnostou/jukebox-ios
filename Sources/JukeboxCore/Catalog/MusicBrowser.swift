@@ -320,9 +320,7 @@ import Observation
     searchCategory == nil || searchCategory == category
   }
   private func searchIdentity(_ item: MusicItem, library: String) -> RecentSearchIdentity? {
-    guard let category = MusicCategory.allCases.first(where: { $0.itemType == item.kind }),
-      searchIncludes(category)
-    else { return nil }
+    guard let category = item.catalogCategory, searchIncludes(category) else { return nil }
     return RecentSearchIdentity(library: library, category: category, id: item.id)
   }
   private func cancelHistoryRead() {
@@ -1521,7 +1519,7 @@ import Observation
     let owner = scope
     let root = preferenceRoot
     let favorite = root.favorite(for: album, library: libraryID)
-    let query = album.kind == "MusicAlbum"
+    let query = album.catalogCategory == .albums
       ? queries.albums.query(library: libraryID, album: album, favorite: favorite) : nil
     return AlbumContent(
       album: album, library: libraryID, service: service,
@@ -1600,7 +1598,7 @@ import Observation
 
   func loadArtistMetadata(_ artist: MusicItem) async {
     guard !Task.isCancelled, ownerIsCurrent(), let service, let libraryID = authorizedLibrary,
-      artist.kind == "MusicArtist", artistID == artist.id
+      artist.catalogCategory == .artists, artistID == artist.id
     else { return }
     let owner = scope
     let key = MusicQueries.Artist(library: libraryID, item: artist)
@@ -1624,7 +1622,7 @@ import Observation
     }
   }
   func artistBrowser(_ artist: MusicItem, category: MusicCategory = .albums) -> MusicBrowser? {
-    guard artist.kind == "MusicArtist", category != .artists, ownerIsCurrent(),
+    guard artist.catalogCategory == .artists, category != .artists, ownerIsCurrent(),
       authorizedLibrary != nil
     else { return nil }
     return scopedBrowser(artist: artist.id, category: category)
@@ -1676,7 +1674,7 @@ import Observation
     }
   }
   func songsForArtist(_ artist: MusicItem) -> ArtistSongs? {
-    guard artist.kind == "MusicArtist", artistID == artist.id, let service,
+    guard artist.catalogCategory == .artists, artistID == artist.id, let service,
       let library = authorizedLibrary
     else { return nil }
     let owner = scope
@@ -1687,7 +1685,7 @@ import Observation
   }
   func similarArtists() async -> [MusicItem] {
     guard let service = service as? any SimilarArtistServing, let library = authorizedLibrary,
-      let artist = artistMetadata, artist.kind == "MusicArtist", artist.id == artistID,
+      let artist = artistMetadata, artist.catalogCategory == .artists, artist.id == artistID,
       !Task.isCancelled
     else { return [] }
     let owner = scope

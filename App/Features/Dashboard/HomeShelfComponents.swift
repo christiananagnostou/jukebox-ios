@@ -7,7 +7,7 @@ import SwiftUI
       ScrollView {
         HomeShelfStack {
           VStack(alignment: .leading, spacing: 0) {
-            HomeShelfHeading(section: .recent, loading: false, enabled: false, action: {})
+            MusicShelfHeading(section: .recent, loading: false, enabled: false, action: {})
             if played {
               HomeRecentGrid {
                 RecentAlbumTileLabel(title: "The quiet hours") { AppColor.tint }
@@ -16,7 +16,7 @@ import SwiftUI
               EmptyRecentAlbums()
             }
           }
-          HomeShelfHeading(section: .favorites, loading: false, enabled: false, action: {})
+          MusicShelfHeading(section: .favorites, loading: false, enabled: false, action: {})
         }
       }
       .safeAreaInset(edge: .bottom) {
@@ -215,17 +215,6 @@ struct HomeTileLabel<Artwork: View>: View {
   }
 }
 
-struct HomeShelfStack<Content: View>: View {
-  @ViewBuilder let content: () -> Content
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.compact, content: content)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.top, AppSpacing.detail)
-      .padding(.bottom, AppSpacing.block)
-  }
-}
-
 struct HomeRecentGrid<Tiles: View>: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @ViewBuilder let tiles: () -> Tiles
@@ -239,34 +228,7 @@ struct HomeRecentGrid<Tiles: View>: View {
   }
 }
 
-struct HomeSectionTitle: View {
-  let title: String
-  var hasSubtitle = false
-
-  var body: some View {
-    Text(title).font(AppType.identity)
-      .multilineTextAlignment(.leading)
-      .fixedSize(horizontal: false, vertical: true)
-      .padding(.top, hasSubtitle ? AppSpacing.group : AppSpacing.compact)
-      .padding(.bottom, hasSubtitle ? 0 : AppSpacing.compact)
-      .frame(minWidth: AppSize.target, minHeight: AppSize.target, alignment: .bottomLeading)
-      .contentShape(.rect)
-      .accessibilityAddTraits(.isHeader)
-  }
-}
-
-struct HomeSectionSubtitle: View {
-  let text: String
-
-  var body: some View {
-    Text(text).font(AppType.notice).foregroundStyle(AppColor.supporting)
-      .contentShape(.rect)
-      .gesture(TapGesture())
-      .padding(.top, AppSpacing.detail)
-  }
-}
-
-struct HomeShelfHeading: View {
+struct MusicShelfHeading: View {
   let section: HomeSection
   let loading: Bool
   let enabled: Bool
@@ -281,7 +243,7 @@ struct HomeShelfHeading: View {
   }
 
   var body: some View {
-    HStack(spacing: AppSpacing.compact) {
+    HomeHeadingRow {
       Button(action: action) {
         HomeSectionTitle(title: section.title)
       }
@@ -292,7 +254,7 @@ struct HomeShelfHeading: View {
       .accessibilityIdentifier("home-heading-" + section.rawValue)
       .accessibilityValue(loading ? "Loading" : "")
       .accessibilityActions { refreshButton }
-      Spacer(minLength: 0)
+    } trailing: {
       if let refreshError, let refresh, enabled {
         Button(action: refresh) {
           Label("Retry", systemImage: "arrow.clockwise")
@@ -301,7 +263,6 @@ struct HomeShelfHeading: View {
         .fixedSize().accessibilityHint(Text(refreshError))
       }
     }
-    .pagePadding()
   }
 }
 
@@ -457,54 +418,9 @@ struct HomeCollectionArt: View {
 struct HomeLayoutEditor: View {
   let browser: MusicBrowser
   let scope: UUID
-  var body: some View {
-    let layout = browser.homeLayout
-    List {
-      Section {
-        ForEach(layout.order) { section in
-          let visible = !layout.hidden.contains(section)
-          HStack(spacing: AppSpacing.detail) {
-            Button {
-              change { $0.setVisible(!visible, section: section) }
-            } label: {
-              Image(systemName: visible ? "eye" : "eye.slash")
-                .foregroundStyle(visible ? AppColor.tint : AppColor.supporting)
-                .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
-            }.buttonStyle(.borderless).accessibilityLabel(
-              (visible ? "Hide " : "Show ") + section.title)
-            ReorderMenu {
-              Button("Move earlier", systemImage: "arrow.up") { move(section, by: -1) }
-                .disabled(section == layout.order.first)
-              Button("Move later", systemImage: "arrow.down") { move(section, by: 1) }
-                .disabled(section == layout.order.last)
-            } label: {
-              Text(section.title).font(AppType.primary)
-                .foregroundStyle(visible ? AppColor.foreground : AppColor.supporting)
-            }.accessibilityLabel("Move " + section.title)
-          }
-          .listRowInsets(EdgeInsets(top: 0, leading: AppSpacing.detail, bottom: 0, trailing: AppSpacing.block))
-          .accessibilityIdentifier("edit-home-" + section.rawValue)
-        }
-        .onMove { source, destination in change { $0.move(from: source, to: destination) } }
-      }.themeRow()
-      Button("Restore default layout") { browser.setHomeLayout(HomeLayout(), scope: scope) }
-        .disabled(layout == HomeLayout()).themeRow()
-    }
-    .modifier(MusicFormSurface())
-    .environment(\.editMode, .constant(.active))
-    .navigationTitle("Customize Home").pageHeader()
-  }
 
-  private func move(_ section: HomeSection, by delta: Int) {
-    guard let index = browser.homeLayout.order.firstIndex(of: section),
-      browser.homeLayout.order.indices.contains(index + delta)
-    else { return }
-    change { $0.move(from: IndexSet(integer: index), to: delta < 0 ? index - 1 : index + 2) }
-  }
-  private func change(_ update: (inout HomeLayout) -> Void) {
-    var layout = browser.homeLayout
-    update(&layout)
-    browser.setHomeLayout(layout, scope: scope)
+  var body: some View {
+    ShelfEditor(layout: browser.homeLayout) { browser.setHomeLayout($0, scope: scope) }
   }
 }
 

@@ -59,6 +59,25 @@ class DesignReviewTests(unittest.TestCase):
         self.assertEqual(self.generate()[1], current)
         self.assertTrue((self.folder / "Tasks.js").read_text().rstrip().endswith(", 12);"))
 
+    def test_legacy_folder_keeps_its_task_owner(self):
+        self.model["owner"] = "book-team"
+        page, build = self.generate()
+        self.task["title"] = "New chapter list"
+        self.generate()
+        script = self.folder / "Tasks.js"
+        self.assertIn(self.task["title"], script.read_text())
+        before = [path.read_bytes() for path in (page, build, script)]
+        self.model["owner"] = "design"
+        self.task["title"] = "Album artwork"
+        with self.assertRaisesRegex(ValueError, "book-team"):
+            self.generate()
+        self.assertEqual(before, [path.read_bytes() for path in (page, build, script)])
+        self.assertFalse((self.folder / "Design-tasks.html").exists())
+        self.file.unlink()
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            review.main([str(self.folder), "--init", "design"])
+        self.assertFalse(self.file.exists())
+
     def test_rejects_invalid_capture_before_replacing_list_or_review(self):
         (self.folder / "empty.png").touch()
         (self.folder / "link.png").symlink_to(self.folder / "one.png")

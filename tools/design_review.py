@@ -27,6 +27,17 @@ def owner_name(value):
     return value
 
 
+def task_owner(folder, value):
+    owner = owner_name(value)
+    for page in folder.glob("*-tasks.html"):
+        if page.is_symlink() or not page.is_file():
+            continue
+        match = re.search(rb'const storageKey = "jukebox\.([a-z][a-z0-9-]*)\.done";', page.read_bytes())
+        if match and match[1].decode() != owner:
+            raise ValueError(f"Keep {match[1].decode()} as owner or start a separate folder for {owner}")
+    return owner
+
+
 def build_number(value):
     if type(value) is not int or value < 1:
         raise ValueError("Use the positive integer build number")
@@ -120,7 +131,7 @@ def notes(model):
 
 def build(folder):
     model = json.loads((folder / "review.json").read_text())
-    owner = owner_name(model["owner"])
+    owner = task_owner(folder, model["owner"])
     board = folder / f"{owner.capitalize()}-tasks.html"
     tasks = task_rows(model["tasks"])
     pages = list(named(model.get("pages", [])))
@@ -237,7 +248,7 @@ def main(arguments=None):
             return
         if args.init:
             folder.mkdir(parents=True, exist_ok=True)
-            initial = {"owner": owner_name(args.init), "tasks": [], "releases": [],
+            initial = {"owner": task_owner(folder, args.init), "tasks": [], "releases": [],
                        "pages": [], "checks": [], "choices": []}
             with (folder / "review.json").open("x") as stream:
                 json.dump(initial, stream, indent=2)

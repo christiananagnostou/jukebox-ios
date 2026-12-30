@@ -75,7 +75,12 @@ function draw() {
   if (!visible.length) list.append(element("p", "All caught up."));
   byId("status").textContent = remaining + (remaining === 1 ? " task left" : " tasks left");
   byId("restore").hidden = visible.length === tasks.length;
-  if (focus) byId(focus)?.querySelector("summary").focus({preventScroll:true});
+  if (focus) {
+    const task = byId(focus);
+    const folded = task?.parentElement.closest("details:not([open])");
+    if (folded) folded.open = true;
+    task?.querySelector("summary").focus({preventScroll: !folded});
+  }
   if (focusedClear) byId("clear")?.focus({preventScroll:true});
 }
 

@@ -263,6 +263,7 @@ struct Connection: Identifiable, Codable, Hashable, Sendable {
   let userID: String
   let username: String
   var serverInfo: JellyfinServerInfo? = nil
+  var requiresOnlineVerification: Bool? = nil
 
   func menuDetail(in connections: [Connection]) -> String? {
     let namesakes = connections.filter { $0.username == username }

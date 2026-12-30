@@ -528,6 +528,8 @@ struct PlaybackClock: Sendable {
       step = .secureStorage
       try await vault.write(token, account: connection.id)
       guard generation == epoch else { throw CancellationError() }
+      try await vault.erase(account: deniedSignInKey(connection.id))
+      guard generation == epoch else { throw CancellationError() }
       if active == nil, let prior = connections.first, prior.id != connection.id {
         try await forgetDesktop(for: prior.id)
         guard generation == epoch else { throw CancellationError() }
@@ -573,23 +575,46 @@ struct PlaybackClock: Sendable {
       }
       try connection.server.requireCredentialTransport()
       step = .secureStorage
-      guard let token = try await vault.read(account: connection.id) else {
-        throw ClientError.unauthorized
-      }
+      let credential = try await vault.read(account: connection.id)
       guard generation == epoch else { return }
+      let denied = try await vault.read(account: deniedSignInKey(connection.id)) == "denied"
+      guard generation == epoch else { return }
+      if denied {
+        if credential != nil {
+          try await vault.erase(account: connection.id)
+          guard generation == epoch else { return }
+        }
+        if active?.id == connection.id {
+          persist()
+          retire()
+          generation = epoch
+          try? await storage.retire(account: connection.id, erase: false)
+          guard generation == epoch else { return }
+        }
+        if active == nil {
+          session = .recovery(.expired(connection))
+        } else {
+          error = message(ClientError.unauthorized)
+        }
+        return
+      }
+      guard let token = credential else { throw ClientError.unauthorized }
       try Task.checkCancellation()
       var api = try factory(connection, token)
       step = .identity
-      let reconnecting = isOffline && active == connection && playing
+      let reconnecting = isOffline && active == connection
+      let reconnectingPlayback = reconnecting && playing
       async let inventoryRead: DownloadInventory? =
         reconnecting ? nil : (try? await storage.downloadInventory(account: connection.id))
-      let inventory: DownloadInventory?
+      var admitted = connection
+      var inventory: DownloadInventory?
       do {
         try await api.verifyIdentity()
+        admitted.requiresOnlineVerification = nil
         inventory = await inventoryRead
       } catch {
-        guard restoringAtLaunch, OfflineCatalog.allowsFallback(error),
-          let saved = await inventoryRead, !saved.isEmpty
+        guard restoringAtLaunch, connection.requiresOnlineVerification != true,
+          OfflineCatalog.allowsFallback(error), let saved = await inventoryRead
         else { throw error }
         inventory = saved
         api = OfflineCatalog(saved.collections)
@@ -598,7 +623,7 @@ struct PlaybackClock: Sendable {
       guard generation == epoch, playCommand == playCommandRevision, playID == intent,
         playbackRequested || saveRevision == revision
       else { return }
-      if reconnecting {
+      if reconnectingPlayback {
         guard playing, let current, let downloads, let online = api as? any OriginalSongDownloading
         else { return }
         step = .restoration
@@ -618,7 +643,7 @@ struct PlaybackClock: Sendable {
       else { return }
       step = .restoration
       let restored: (ready: QueueState, remainder: QueueState?)?
-      if restoringAtLaunch {
+      if restoringAtLaunch || (reconnecting && canDiscardUnreadableQueue) {
         restored = nil
       } else {
         let saved = try await storage.restore(account: connection.id) ?? QueueState()
@@ -627,11 +652,12 @@ struct PlaybackClock: Sendable {
       let home: HomeOpening
       if let opening { home = opening }
       else { home = await storage.homeOpening(account: connection.id) }
+      if reconnecting { inventory = try? await storage.downloadInventory(account: connection.id) }
       try Task.checkCancellation()
       guard generation == epoch, playCommand == playCommandRevision, !playbackRequested,
         playID == intent, saveRevision == revision
       else { return }
-      let saved = [connection] + connections.filter { $0.id != connection.id }
+      let saved = [admitted] + connections.filter { $0.id != connection.id }
       step = .savedConnection
       if saved != connections { try await storage.saveConnections(saved) }
       guard generation == epoch else { return }
@@ -647,7 +673,7 @@ struct PlaybackClock: Sendable {
       isFixture = false
       storageLease = lease
       installBrowser(
-        api, connection: connection, home: home, inventory: inventory,
+        api, connection: admitted, home: home, inventory: inventory,
         restoringAtLaunch: restoringAtLaunch)
       if let restored {
         installRestoredQueue(restored)
@@ -662,6 +688,43 @@ struct PlaybackClock: Sendable {
       #endif
     } catch {
       guard generation == epoch else { return }
+      if error as? ClientError == .forbidden, step == .identity,
+        let index = connections.firstIndex(where: { $0.id == connection.id })
+      {
+        let current = active?.id == connection.id
+        if current {
+          persist()
+          retire()
+          generation = epoch
+        }
+        connections[index].requiresOnlineVerification = true
+        let blocked = connections[index]
+        var detail = ConnectionStepError(step: step, error: error)
+        var recovery = AccountRecovery.reconnect(blocked, detail)
+        do {
+          try await storage.saveConnections(connections)
+        } catch {
+          guard generation == epoch else { return }
+          do {
+            try await recordDenialBeforeErasingToken(for: blocked.id)
+            recovery = .expired(blocked)
+          } catch {
+            detail = ConnectionStepError(step: .secureStorage, error: error)
+            recovery = .reconnect(blocked, detail)
+          }
+        }
+        guard generation == epoch else { return }
+        if current {
+          try? await storage.retire(account: connection.id, erase: false)
+          guard generation == epoch else { return }
+        }
+        if restoringAtLaunch || current {
+          session = .recovery(recovery)
+        } else {
+          self.error = message(detail)
+        }
+        return
+      }
       if !restoringAtLaunch && (Task.isCancelled || error is CancellationError) { return }
       if error as? ClientError == .forbidden, isOffline, active == connection {
         browser?.rejectAuthorization(error)
@@ -772,8 +835,23 @@ struct PlaybackClock: Sendable {
     if active?.id == account { desktop?.retire() }
     try await storage.clearDesktopListening(account: account)
   }
+  private func deniedSignInKey(_ account: String) -> String {
+    storageKey(["denied-sign-in", account])
+  }
+  private func recordDenialBeforeErasingToken(for account: String) async throws {
+    let generation = epoch
+    do {
+      try await vault.write("denied", account: deniedSignInKey(account))
+    } catch {
+      if generation == epoch { try? await vault.erase(account: account) }
+      throw error
+    }
+    guard generation == epoch else { throw CancellationError() }
+    try await vault.erase(account: account)
+  }
   private func eraseCredentials(for account: String) async throws {
     try await vault.erase(account: account)
+    try await vault.erase(account: deniedSignInKey(account))
     try await forgetDesktop(for: account)
   }
   func removeSavedConnection(_ connection: Connection) async throws {
@@ -997,10 +1075,10 @@ struct PlaybackClock: Sendable {
           self?.cover(item, library: library)
         }, expired: expired)
       downloads = library
-      if restoringAtLaunch, !(service is OfflineCatalog), !inventory.isEmpty {
+      if restoringAtLaunch, !(service is OfflineCatalog) {
         model.initialOfflineFallback = { [weak self, weak library] in
           guard let self, self.epoch == generation,
-            let offline = library?.offlineCatalog(hasBooks: self.bookDownloads?.saved.isEmpty == false)
+            let offline = library?.offlineCatalog()
           else { return nil }
           self.service = offline
           return offline

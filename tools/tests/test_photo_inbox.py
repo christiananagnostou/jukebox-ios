@@ -74,6 +74,59 @@ class PhotoInboxTests(TestCase):
             self.assertEqual(json.loads(result), dict(version=1, library=ROOT, folder=folder, maxBytes=inbox.MAX_BYTES))
         self.assertEqual(list(self.album.iterdir()), [])
 
+    def test_jellyfin_base_path_applies_to_target_write_and_indexing(self):
+        self.config["jellyfinBasePath"] = "/family/jellyfin/"
+        prefix = "/family/jellyfin"
+        user = {"Id": PERSON}
+        views = {"Items": [{"Id": ROOT, "CollectionType": "homevideos"}]}
+        items = {"Items": [self.item]}
+        with patch.object(inbox.http.client, "HTTPConnection") as connection:
+            def response(data):
+                reply = Mock(status=200)
+                reply.read.return_value = json.dumps(data).encode()
+                return reply
+
+            client = connection.return_value
+            client.getresponse.side_effect = [
+                *map(response, [user, views, items, user, views, items]), Mock(status=204)]
+            with patch.object(self, "get", inbox.jellyfin):
+                code, body = self.request(url=f"/v1/target/{ROOT}/{FOLDER}", REQUEST_METHOD="GET")
+                self.assertEqual(code, 200)
+                self.assertEqual(json.loads(body)["folder"], FOLDER)
+                self.assertEqual(self.request(), (201, b"stored"))
+            calls = client.request.call_args_list
+            paths = [(call.args[0], call.args[1].split("?")[0]) for call in calls]
+            reads = [("GET", prefix + name) for name in ("/Users/Me", "/UserViews", "/Items")]
+            self.assertEqual(paths, reads * 2 + [("POST", prefix + "/Library/Media/Updated")])
+            for call in calls:
+                self.assertEqual(call.kwargs["headers"]["Authorization"], AUTH)
+            connection.assert_called_with("127.0.0.1", 8096, timeout=8)
+        self.assertEqual((self.album / "Søndag.png").read_bytes(), SAMPLE)
+        self.assertFalse((self.root / "Søndag.png").exists())
+
+    def test_invalid_jellyfin_base_path_stops_before_contacting_server(self):
+        with patch.object(inbox.http.client, "HTTPConnection") as connection, patch.object(self, "get", inbox.jellyfin):
+            for value in ["https://fixture.invalid", "//host", "/../path", "/a//b", "/a?x", None]:
+                self.config["jellyfinBasePath"] = value
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    self.request()
+            connection.assert_not_called()
+        self.assertFalse(list(self.album.iterdir()))
+
+    def test_revoked_permission_after_target_prevents_writing_then_allows_retry(self):
+        code, _ = self.request(url=f"/v1/target/{ROOT}/{FOLDER}", REQUEST_METHOD="GET")
+        self.assertEqual(code, 200)
+        self.config["users"] = []
+        with self.assertRaises(inbox.Refused) as denied:
+            self.request()
+        self.assertEqual(denied.exception.status, 403)
+        self.assertFalse(list(self.album.iterdir()))
+        self.assertFalse(self.notifications)
+        self.config["users"] = [PERSON]
+        self.assertEqual(self.request(), (201, b"stored"))
+        self.assertEqual(self.request(), (200, b"duplicate"))
+        self.assertEqual(self.notifications, [self.album / "Søndag.png"])
+
     def test_preserves_original_and_skips_retries(self):
         existing = self.album / "Søndag.png"
         existing.write_bytes(b"original")

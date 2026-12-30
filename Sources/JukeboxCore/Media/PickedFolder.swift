@@ -13,6 +13,25 @@ final class PickedFolder: Sendable {
     if scoped { url.stopAccessingSecurityScopedResource() }
   }
 
+  struct Preference: Sendable {
+    private let access: CatalogSnapshotAccess
+
+    init?(access: CatalogSnapshotAccess?, folder: MediaFolder?, retrying: Bool) {
+      guard let access, folder == nil, !retrying else { return nil }
+      self.access = access
+    }
+
+    func restore() async throws -> PickedFolder? {
+      guard let data = try await access.storage.photoDestination(access) else { return nil }
+      return try await PickedFolder.restore(data)
+    }
+
+    func save(_ folder: PickedFolder?) async throws {
+      let data = try await folder?.bookmark()
+      try await access.storage.savePhotoDestination(data, access: access)
+    }
+  }
+
   @concurrent static func restore(_ bookmark: Data) async throws -> PickedFolder {
     var stale = false
     let url = try URL(

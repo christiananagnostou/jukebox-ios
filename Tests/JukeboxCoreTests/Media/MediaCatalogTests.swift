@@ -1130,6 +1130,33 @@ import XCTest
     XCTAssertEqual(space.folders?.entries, folders.entries)
   }
 
+  func testFolderPullRechecksChildrenWithoutLosingTheVisibleTree() async throws {
+    let coast = ["Id": "coast", "Name": "Coast", "Type": "Folder", "ParentId": "pics"]
+    let trip = ["Id": "trip", "Name": "Trip", "Type": "Folder", "ParentId": "coast"]
+    let empty = ["Items": [[String: String]]()]
+    let http = ScriptedHTTP([
+      (200, views), (200, ["Items": [coast]]), (200, empty), (200, ["Items": [coast, trip]]),
+    ])
+    let space = MediaSpace(section: .photos, service: try client(http))
+    await space.open()
+    await space.loadFolders()
+    let original = try XCTUnwrap(space.folders)
+    let parent = try XCTUnwrap(original.entries.first)
+    let group = space.groupBrowser(for: parent.library)
+    let request = MediaQuery(library: parent.library, folder: parent)
+    let revision = space.folderRevision
+    await space.refreshGroup(request, in: group)
+    XCTAssertNotEqual(space.folderRevision, revision)
+    XCTAssertEqual(space.folders?.id, original.id)
+    XCTAssertEqual(group.phase, .ready)
+    await space.loadFolders()
+    await space.loadFolders()
+    XCTAssertEqual(space.folders?.children(of: parent.id).map(\.id), ["trip"])
+    let calls = await http.requests
+    XCTAssertEqual(calls.count, 4)
+    XCTAssertEqual(query(try XCTUnwrap(calls.dropFirst(2).first))["ParentId"], "coast")
+  }
+
   func testConfirmedMovieEditsInvalidateShortcutGroups() async throws {
     let fixture = FixtureCatalog(source: URL(fileURLWithPath: "/sample"))
     let space = MediaSpace(section: .movies, service: fixture)
@@ -2011,6 +2038,53 @@ extension MediaCatalogTests {
       XCTAssertEqual(params["EnableImages"], "false")
       XCTAssertNil(params["Fields"])
     }
+  }
+
+  func testReadingSeparatesMissingProgressFromAnEmptyLibraryAndKeepsLocalPositions() async throws {
+    let empty: [String: Any] = ["Items": [], "TotalRecordCount": 0]
+    let http = ScriptedHTTP([(200, views), (503, [:]), (200, empty)])
+    let space = MediaSpace(section: .books, service: try client(http))
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    space.configure(MediaQuery(library: root, bookTab: .reading), on: .library)
+    XCTAssertTrue(space.readingPending)
+    await space.loadReading()
+    XCTAssertFalse(space.readingPending)
+    XCTAssertTrue(space.readingFailed)
+    XCTAssertEqual(space.request(for: .library)?.selection, [])
+    space.setLocalPosition(13, for: LibraryMedia(id: "local", title: "Book", kind: .book, libraryID: root.id))
+    XCTAssertEqual(space.request(for: .library)?.selection, ["local"])
+    await space.loadReading()
+    XCTAssertFalse(space.readingPending)
+    XCTAssertFalse(space.readingFailed)
+    XCTAssertEqual(space.request(for: .library)?.selection, ["local"])
+    await space.loadReading()
+    let calls = await http.requests
+    XCTAssertEqual(calls.count, 3)
+  }
+
+  func testSwitchingToReadingDuringRefreshRequiresOneNewProgressRead() async throws {
+    let empty: [String: Any] = ["Items": [], "TotalRecordCount": 0]
+    let http = ScriptedHTTP([(200, views), (200, views), (200, empty), (200, empty)])
+    let space = MediaSpace(section: .books, service: try client(http))
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    let refresh = await hold("UserViews", on: http) { await space.open(refresh: true) }
+    space.configure(MediaQuery(library: root, bookTab: .reading), on: .library)
+    await space.loadReading()
+    XCTAssertFalse(space.readingPending)
+    let revision = space.library.refreshToken
+    await http.release()
+    await refresh.value
+    XCTAssertTrue(space.readingPending)
+    XCTAssertNotEqual(space.library.refreshToken, revision)
+    XCTAssertEqual(space.request(for: .library)?.bookTab, .reading)
+    await space.loadReading()
+    await space.loadReading()
+    XCTAssertFalse(space.readingPending)
+    XCTAssertFalse(space.readingFailed)
+    let requests = await http.requests
+    XCTAssertEqual(requests.filter { query($0)["Filters"] == "IsResumable" }.count, 2)
   }
 
   func testNonAdvancingResumeResultsStopAndRetryFromTheFirstPage() async throws {

@@ -60,7 +60,7 @@ struct PhotoImportSheet: View {
   let folder: MediaFolder?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var size
-  @State private var destination = Destination.checking
+  @State private var destination = Destination.checking(retrying: false)
   @State private var subfolder: String?
   @State private var pickingFolder = false
   @State private var naming = false
@@ -77,14 +77,14 @@ struct PhotoImportSheet: View {
   }
 
   private enum Destination {
-    case checking
+    case checking(retrying: Bool)
     case server(PhotoInbox)
-    case files(PickedFolder?)
+    case files(PickedFolder?, PickedFolder.Preference?)
     case failed(String)
 
     var enabled: Bool {
       switch self {
-      case .server, .files(.some): true
+      case .server, .files(.some, _): true
       default: false
       }
     }
@@ -92,6 +92,7 @@ struct PhotoImportSheet: View {
 
   private struct Summary {
     let total: Int
+    let uploaded: Bool
     var copied = 0
     var duplicates = 0
     var failed = 0
@@ -99,7 +100,7 @@ struct PhotoImportSheet: View {
     var title: String {
       if processed < total { return "Stopped" }
       if failed == total { return "Couldn’t add selection" }
-      return "\(copied) added"
+      return uploaded ? "\(copied) added" : "\(copied) copied"
     }
 
     var symbol: String {
@@ -114,7 +115,7 @@ struct PhotoImportSheet: View {
   }
 
   var body: some View {
-    NavigationStack {
+    PageDrawer(sizing: size.isAccessibilitySize ? .automatic : .fitted) {
       Form {
         if summary == nil || !selected.isEmpty {
           Section {
@@ -132,7 +133,8 @@ struct PhotoImportSheet: View {
             if operation != nil {
               let current = min(summary.processed + 1, summary.total)
               ProgressView(value: Double(summary.processed), total: Double(summary.total)) {
-                Text("Sending \(current) of \(summary.total)").changingCount(current)
+                Text(summary.uploaded ? "Sending \(current) of \(summary.total)"
+                  : "Copying \(current) of \(summary.total)").changingCount(current)
               }
               Button("Stop", role: .cancel) { operation?.cancel() }
             } else {
@@ -142,7 +144,8 @@ struct PhotoImportSheet: View {
               if !selected.isEmpty { Text("\(selected.count) still to add") }
               if summary.copied > 0 {
                 Text(space.service is FixtureCatalog ? "Demo complete. Nothing was saved."
-                  : "Refresh Photos after Jellyfin scans the folder.")
+                  : summary.uploaded ? "Refresh Photos after Jellyfin scans the folder."
+                  : "Saved in Files. Refresh Photos after Jellyfin scans this folder.")
                   .font(AppType.notice).foregroundStyle(AppColor.supporting)
               }
             }
@@ -180,19 +183,18 @@ struct PhotoImportSheet: View {
       }
       .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
         do { changeDestination(PickedFolder(try result.get())) }
+        catch let error as CocoaError where error.code == .userCancelled { return }
         catch { warning = "Couldn’t open this folder. Check its connection in Files." }
       }
     }
-    .presentationDetents(size.isAccessibilitySize ? [.large] : [.height(288), .large])
-    .task { await resolve() }
     .interactiveDismissDisabled(operation != nil)
     .onDisappear { operation?.cancel() }
   }
 
   @ViewBuilder private var destinationRow: some View {
     switch destination {
-    case .checking:
-      Skeleton.status("Checking destination")
+    case .checking(let retrying):
+      Skeleton.status("Checking destination").task { await resolve(retrying: retrying) }
     case .server(let inbox):
       Label {
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
@@ -206,13 +208,18 @@ struct PhotoImportSheet: View {
       } icon: { Image(systemName: "folder") }
     case .failed(let message):
       Label(message, systemImage: "exclamationmark.triangle")
-      Button("Try again") { Task { await resolve() } }
-    case .files(let chosen):
-      Text("This server doesn’t offer direct uploads. You can save a copy with Files.")
+        .accessibilityIdentifier("photo-import-error")
+      Button("Try again") { destination = .checking(retrying: true) }.accessibilityIdentifier("photo-retry")
+      if !(space.service is FixtureCatalog) { chooseFolder(nil) }
+    case .files(let chosen, let preference):
+      Text("Choose a writable shared folder Jellyfin scans.")
         .font(AppType.primary).foregroundStyle(AppColor.supporting)
-      Button { pickingFolder = true } label: {
-        Label(chosen?.url.lastPathComponent ?? "Choose a folder in Files", systemImage: "folder")
-      }.accessibilityIdentifier("photo-choose-folder")
+      chooseFolder(chosen)
+      if chosen == nil {
+        Text("In Files, use Browse → … → Connect to Server. Sign in with the file server address, then return here. Direct uploads require a Jukebox photo inbox.")
+          .font(AppType.notice).foregroundStyle(AppColor.supporting)
+          .accessibilityIdentifier("photo-files-setup")
+      }
       if let subfolder {
         LabeledContent("New folder", value: subfolder)
       } else if chosen != nil {
@@ -222,47 +229,57 @@ struct PhotoImportSheet: View {
         }
       }
       if chosen != nil {
-        Button("Forget destination", systemImage: "xmark.circle") {
+        Button(preference == nil ? "Clear destination" : "Forget destination", systemImage: "xmark.circle") {
           changeDestination(nil)
         }.foregroundStyle(AppColor.supporting)
       }
     }
   }
 
-  private func resolve() async {
-    destination = .checking
+  private func chooseFolder(_ chosen: PickedFolder?) -> some View {
+    Button { pickingFolder = true } label: {
+      Label(chosen?.url.lastPathComponent ?? "Choose a folder in Files", systemImage: "folder")
+    }.accessibilityIdentifier("photo-choose-folder")
+  }
+
+  private func resolve(retrying: Bool) async {
+    warning = nil
     do {
       if let uploader = space.service as? any PhotoInboxServing,
         let inbox = try await uploader.photoInbox(in: space.libraries, folder: folder) {
+        guard !Task.isCancelled else { return }
         destination = .server(inbox)
         return
       }
     } catch {
+      guard !Task.isCancelled else { return }
       destination = .failed((error as? PhotoInbox.Failure ?? .unavailable).localizedDescription)
       return
     }
+    let preference = PickedFolder.Preference(access: space.access, folder: folder, retrying: retrying)
     var saved: PickedFolder?
     do {
-      if let access = space.access, let data = try await access.storage.photoDestination(access) {
-        saved = try await PickedFolder.restore(data)
-      }
+      saved = try await preference?.restore()
     } catch {
+      guard !Task.isCancelled else { return }
       warning = "Choose the destination folder again to restore access."
     }
-    destination = .files(saved)
+    guard !Task.isCancelled else { return }
+    destination = .files(saved, preference)
   }
 
   private func changeDestination(_ folder: PickedFolder?) {
-    destination = .files(folder)
+    let preference: PickedFolder.Preference?
+    if case .files(_, let saved) = destination { preference = saved } else { preference = nil }
+    destination = .files(folder, preference)
     subfolder = nil
     warning = nil
     summary = nil
-    guard let access = space.access else { return }
+    guard let preference else { return }
     operation = Task {
       defer { operation = nil }
       do {
-        let data = try await folder?.bookmark()
-        try await access.storage.savePhotoDestination(data, access: access)
+        try await preference.save(folder)
       } catch {
         warning = "This change couldn’t be saved. Check the destination next time."
       }
@@ -270,7 +287,7 @@ struct PhotoImportSheet: View {
   }
 
   private func createFolder() {
-    guard case .files(let selected?) = destination else { return }
+    guard case .files(let selected?, _) = destination else { return }
     warning = nil
     operation = Task {
       defer { operation = nil }
@@ -286,7 +303,7 @@ struct PhotoImportSheet: View {
     guard destination.enabled, !selected.isEmpty, operation == nil else { return }
     warning = nil
     let items = selected
-    summary = Summary(total: items.count)
+    summary = Summary(total: items.count, uploaded: uploading)
     operation = Task {
       defer { operation = nil }
       var remaining: [PhotosPickerItem] = []
@@ -301,7 +318,7 @@ struct PhotoImportSheet: View {
           let result: PickedFolder.CopyResult
           switch destination {
           case .server(let inbox): result = try await inbox.upload(file.url)
-          case .files(let chosen?): result = try await chosen.importFile(file.url, subfolder: subfolder)
+          case .files(let chosen?, _): result = try await chosen.importFile(file.url, subfolder: subfolder)
           default: throw PhotoInbox.Failure.changed
           }
           switch result {
@@ -315,17 +332,26 @@ struct PhotoImportSheet: View {
           }
           remaining.append(item)
           summary?.failed += 1
-          warning = (error as? PhotoInbox.Failure)?.localizedDescription
-            ?? "Couldn’t add the selection. Check iCloud, your connection and folder access."
-          if let failure = error as? PhotoInbox.Failure, failure == .format || failure == .tooLarge {
-            continue
+          if let failure = error as? PhotoInbox.Failure {
+            switch failure {
+            case .format, .tooLarge:
+              warning = failure.localizedDescription
+              continue
+            case .full:
+              warning = failure.localizedDescription
+            default:
+              warning = nil
+              destination = .failed(failure.localizedDescription)
+            }
+          } else {
+            warning = "Couldn’t add the selection. Check iCloud, your connection and folder access."
           }
           remaining.append(contentsOf: items.dropFirst(index + 1))
           break
         }
       }
       selected = remaining
-      if (summary?.copied ?? 0) > 0 { await space.open(refresh: true) }
+      if let summary, summary.uploaded, summary.copied > 0 { await space.open(refresh: true) }
     }
   }
 }

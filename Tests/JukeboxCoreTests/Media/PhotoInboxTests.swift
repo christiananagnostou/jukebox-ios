@@ -66,6 +66,26 @@ private actor InboxHTTP: HTTPTransport, FileTransport {
     XCTAssertTrue(files.isEmpty)
   }
 
+  func testSavedFilesFolderIsOnlyForFreshUnscopedImports() async throws {
+    let account = await access(LibraryStorage())
+    let preference = try XCTUnwrap(PickedFolder.Preference(access: account, folder: nil, retrying: false))
+    let saved = temporaryFixtureURL()
+    try FileManager.default.createDirectory(at: saved, withIntermediateDirectories: false)
+    try await preference.save(PickedFolder(saved))
+
+    for folder in [coast, MediaFolder.root(root)] {
+      XCTAssertNil(PickedFolder.Preference(access: account, folder: folder, retrying: false))
+    }
+    XCTAssertNil(PickedFolder.Preference(access: account, folder: nil, retrying: true))
+    XCTAssertNil(PickedFolder.Preference(access: nil, folder: nil, retrying: false))
+
+    let restored = try await preference.restore()
+    XCTAssertEqual(restored?.url.resolvingSymlinksInPath().path, saved.resolvingSymlinksInPath().path)
+    try await preference.save(nil)
+    let forgotten = try await preference.restore()
+    XCTAssertNil(forgotten)
+  }
+
   func testFolderUploadUsesTheSignedInOriginAndTheExactItem() async throws {
     let http = InboxHTTP([
       try target("coast"), HTTPReply(data: Data("stored".utf8), status: 201),
@@ -90,6 +110,58 @@ private actor InboxHTTP: HTTPTransport, FileTransport {
     XCTAssertTrue(post.value(forHTTPHeaderField: "Authorization")?.contains("demo-only") == true)
     XCTAssertEqual(post.value(forHTTPHeaderField: "X-Jukebox-Filename"),
       Data(photo.lastPathComponent.utf8).base64EncodedString())
+  }
+
+  func testInboxDiscoveryDistinguishesMissingAccessAndChangedFolderThenRetries() async throws {
+    let failures: [(Int, PhotoInbox.Failure)] = [
+      (401, .signIn), (403, .permission), (409, .changed), (502, .configuration), (503, .unavailable),
+    ]
+    let replies = failures.map { HTTPReply(data: Data(), status: $0.0) }
+    let http = InboxHTTP(replies + [try target("coast")])
+    let service = try client(http)
+    for (_, expected) in failures {
+      do {
+        _ = try await service.photoInbox(in: [root], folder: coast)
+        XCTFail("Failed checks must not authorize a different destination")
+      } catch let failure as PhotoInbox.Failure { XCTAssertEqual(failure, expected) }
+    }
+    let resolved = try await service.photoInbox(in: [root], folder: coast)
+    XCTAssertEqual(resolved?.folder, coast)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, failures.count + 1)
+    XCTAssertTrue(requests.allSatisfy {
+      $0.httpMethod == "GET" && $0.url?.path == "/base/jukebox-photos/v1/target/camera/coast"
+    })
+    let files = await http.files
+    XCTAssertTrue(files.isEmpty)
+  }
+
+  func testInboxRevokedDuringUploadRequiresTheSameFolderOnRetry() async throws {
+    let http = InboxHTTP([
+      try target("coast"), HTTPReply(data: Data(), status: 403),
+      try target("camera"), try target("coast"), HTTPReply(data: Data("stored".utf8), status: 201),
+    ])
+    let service = try client(http)
+    let photo = try file()
+    let resolved = try await service.photoInbox(in: [root], folder: coast)
+    let first = try XCTUnwrap(resolved)
+    do {
+      _ = try await first.upload(photo)
+      XCTFail("A rejected write cannot be acknowledged")
+    } catch let failure as PhotoInbox.Failure { XCTAssertEqual(failure, .permission) }
+    do {
+      _ = try await service.photoInbox(in: [root], folder: coast)
+      XCTFail("A retry cannot silently switch to the default library")
+    } catch let failure as PhotoInbox.Failure { XCTAssertEqual(failure, .changed) }
+    let retried = try await service.photoInbox(in: [root], folder: coast)
+    let inbox = try XCTUnwrap(retried)
+    let copied = try await inbox.upload(photo)
+    XCTAssertEqual(copied, .copied)
+    let requests = await http.requests
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "POST", "GET", "GET", "POST"])
+    XCTAssertTrue(requests.allSatisfy { $0.url?.path.hasSuffix("/camera/coast") == true })
+    let files = await http.files
+    XCTAssertEqual(files, [photo, photo])
   }
 
   func testDefaultResolvesOnlyToARootAndRejectsUnconfirmedUploads() async throws {

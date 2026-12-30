@@ -270,6 +270,65 @@ final class CatalogTests: XCTestCase {
     XCTAssertNil(index.begin(.more(2)))
   }
 
+  func testHomeEmptinessRespectsVisibilityListeningAndRecentHistory() {
+    var layout = HomeLayout()
+    let empty = HomePresentation(layout) { _ in .empty }
+    XCTAssertEqual(empty.emptyReason, .noResults)
+    XCTAssertEqual(empty.rows.map(\.id), [.listening])
+    for state in [HomeShelfContent.loading, .failed, .ready(nil), .ready("Refresh failed")] {
+      let home = HomePresentation(layout) { $0 == .genres ? state : .empty }
+      XCTAssertNil(home.emptyReason)
+      XCTAssertTrue(home.rows.contains { $0.id == .genres && $0.state == state })
+      XCTAssertTrue(home.rows.contains { $0.id == .recent })
+    }
+    for section in layout.order { layout.setVisible(false, section: section) }
+    XCTAssertEqual(HomePresentation(layout) { _ in .ready(nil) }.emptyReason, .hidden)
+    layout.setVisible(true, section: .listening)
+    XCTAssertNil(HomePresentation(layout) { _ in .empty }.emptyReason)
+    layout.setVisible(true, section: .recent)
+    XCTAssertNil(HomePresentation(layout) { _ in .empty }.emptyReason)
+    layout.setVisible(false, section: .listening)
+    XCTAssertEqual(HomePresentation(layout) { _ in .empty }.rows.map(\.id), [.recent])
+    layout.setVisible(true, section: .rediscover)
+    XCTAssertEqual(HomePresentation(layout) { _ in .empty }.emptyReason, .noResults)
+    XCTAssertNil(HomePresentation(layout) { $0 == .recent ? .ready(nil) : .empty }.emptyReason)
+    layout.setVisible(false, section: .recent)
+    XCTAssertEqual(HomePresentation(layout) { _ in .empty }.emptyReason, .noResults)
+  }
+
+  func testHomeWaitsForLazyShelvesAndKeepsFailuresAndCachedItemsVisible() {
+    var shelf = HomeShelfState<MusicItem>(loading: false)
+    XCTAssertEqual(HomeShelfContent(shelf), .loading)
+    shelf.loaded = true
+    XCTAssertEqual(HomeShelfContent(shelf), .empty)
+    shelf.loading = true
+    XCTAssertEqual(HomeShelfContent(shelf), .loading)
+    shelf.loading = false
+    shelf.error = "Try again"
+    XCTAssertEqual(HomeShelfContent(shelf), .failed)
+    shelf.items = [CatalogFixtures.album(0)]
+    XCTAssertEqual(HomeShelfContent(shelf), .ready("Try again"))
+    XCTAssertEqual(HomeShelfContent(MusicPlaylistIndex(items: [], restoring: true)), .loading)
+    XCTAssertEqual(HomeShelfContent(MusicPlaylistIndex(items: [], loading: true)), .loading)
+    XCTAssertEqual(HomeShelfContent(MusicPlaylistIndex(items: [])), .empty)
+    XCTAssertEqual(HomeShelfContent(MusicPlaylistIndex(items: [], error: "Try again")), .failed)
+    XCTAssertEqual(HomeShelfContent(recent: .fetching(0), hasAlbums: false), .loading)
+    XCTAssertEqual(HomeShelfContent(recent: .ready, hasAlbums: false), .empty)
+    XCTAssertEqual(HomeShelfContent(recent: .failed, hasAlbums: false), .failed)
+    XCTAssertEqual(HomeShelfContent(recent: .failed, hasAlbums: true), .ready(nil))
+  }
+
+  func testHomeDiscoveryUsesResultsForTheSelectedShelf() {
+    XCTAssertFalse(DiscoveryAnchor.top.hasContent(in: .empty, hasMixOrFeature: false))
+    XCTAssertTrue(DiscoveryAnchor.top.hasContent(in: .empty, hasMixOrFeature: true))
+    let music = AlbumRecommendations(
+      entries: [DiscoveryAlbum(item: CatalogFixtures.album(0))], songs: [], recent: [], lastPlayed: [:])
+    XCTAssertTrue(DiscoveryAnchor.gems.hasContent(in: music, hasMixOrFeature: false))
+    XCTAssertTrue(DiscoveryAnchor.top.hasContent(in: music, hasMixOrFeature: false))
+    XCTAssertFalse(DiscoveryAnchor.rediscover.hasContent(in: music, hasMixOrFeature: true))
+    XCTAssertFalse(DiscoveryAnchor.standalone.hasContent(in: music, hasMixOrFeature: true))
+  }
+
   func testHomeLayoutMigratesOrdersAndRoundTripsWithoutLosingLibraryFilters() throws {
     var preferences = CatalogBrowsePreferences()
     preferences.favoritesOnly = true

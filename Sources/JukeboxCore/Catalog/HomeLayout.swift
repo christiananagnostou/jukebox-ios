@@ -90,6 +90,79 @@ enum HomeSection: String, CaseIterable, Identifiable, Sendable {
   }
 }
 
+enum DiscoveryAnchor: String, Hashable {
+  case top, gems, rediscover, standalone
+
+  func hasContent(in recommendations: AlbumRecommendations, hasMixOrFeature: Bool) -> Bool {
+    switch self {
+    case .top:
+      hasMixOrFeature || !recommendations.moreLike.isEmpty
+        || !recommendations.shelfGems.isEmpty || !recommendations.shelfRediscover.isEmpty
+        || !recommendations.standalone.isEmpty
+    case .gems: !recommendations.shelfGems.isEmpty
+    case .rediscover: !recommendations.shelfRediscover.isEmpty
+    case .standalone: !recommendations.standalone.isEmpty
+    }
+  }
+}
+
+enum HomeShelfContent: Equatable {
+  case loading, ready(String?), failed, empty
+
+  init<Item>(_ shelf: HomeShelfState<Item>) {
+    if !shelf.items.isEmpty { self = .ready(shelf.error) }
+    else if shelf.error != nil { self = .failed }
+    else { self = shelf.loaded && !shelf.loading ? .empty : .loading }
+  }
+
+  init(_ playlists: MusicPlaylistIndex) {
+    if playlists.items?.isEmpty == false { self = .ready(playlists.error) }
+    else if playlists.error != nil { self = .failed }
+    else { self = playlists.items == nil || playlists.restoring || playlists.loading ? .loading : .empty }
+  }
+
+  init(recent: RecentAlbumPhase, hasAlbums: Bool) {
+    if hasAlbums { self = .ready(nil) }
+    else if recent == .failed { self = .failed }
+    else { self = recent == .ready ? .empty : .loading }
+  }
+
+  var populated: Bool {
+    if case .ready = self { return true }
+    return false
+  }
+
+  var refreshError: String? {
+    if case .ready(let message) = self { return message }
+    return nil
+  }
+}
+
+struct HomePresentation {
+  struct Row: Identifiable {
+    let id: HomeSection
+    let state: HomeShelfContent
+  }
+  enum EmptyReason {
+    case hidden, noResults
+  }
+  let rows: [Row]
+  let emptyReason: EmptyReason?
+
+  init(_ layout: HomeLayout, content: (HomeSection) -> HomeShelfContent) {
+    let selected = layout.visible.map { Row(id: $0, state: content($0)) }
+    let shelves = selected.filter { $0.id != .listening }
+    if shelves.contains(where: { $0.id != .recent }), !shelves.contains(where: { $0.state.populated }) {
+      let empty = shelves.allSatisfy { $0.state == .empty }
+      emptyReason = empty ? .noResults : nil
+      rows = selected.filter { $0.id == .listening || $0.state != .empty || ($0.id == .recent && !empty) }
+    } else {
+      emptyReason = selected.isEmpty ? .hidden : nil
+      rows = selected
+    }
+  }
+}
+
 struct HomeLayout: Equatable, Codable, Sendable {
   private(set) var order = HomeSection.allCases
   private(set) var hidden = Set<HomeSection>()

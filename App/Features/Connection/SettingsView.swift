@@ -49,7 +49,7 @@ struct AccountSettings: View {
   let openListening: () -> Void
 
   private enum Destination: Hashable {
-    case details(Connection), quickConnect, music, books, devices, theme, playerAppearance, home(UUID)
+    case details(Connection), quickConnect, music, books, downloads, devices, theme, playerAppearance, home(UUID)
   }
 
   @Environment(\.themeSelection) private var theme
@@ -87,6 +87,10 @@ struct AccountSettings: View {
             .accessibilityIdentifier("settings-music")
           mediaRow(.collection(.books), target: .books)
             .accessibilityIdentifier("settings-books")
+          if !store.isOffline, store.downloads != nil {
+            row("Music downloads", symbol: AppSymbol.downloads, target: .downloads)
+              .accessibilityIdentifier("settings-downloads")
+          }
         }
         .themeRow()
         Section {
@@ -140,6 +144,10 @@ struct AccountSettings: View {
       }
       PlayerAppearanceChoices(selection: $appearance, artwork: artwork)
     case .books: ReaderSettings(access: store.mediaStorage)
+    case .downloads:
+      if let downloads = store.downloads {
+        DownloadsView(store: store, downloads: downloads)
+      }
     case .devices:
       if let desktop = store.desktop {
         DesktopConnectionView(desktop: desktop, store: store,

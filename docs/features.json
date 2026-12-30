@@ -1410,8 +1410,8 @@
       "original_labels": [
         "Separate service"
       ],
-      "capability": "Direct uploads need the optional photo inbox. Jellyfin’s image upload changes existing artwork.",
-      "current": "Manual import uses the inbox or Files. In Files, you can create a subfolder and skip duplicate copies.",
+      "capability": "Direct uploads need the [photo inbox](../tools/photo-inbox.md). Jellyfin’s image upload changes existing artwork.",
+      "current": "Copy to a writable share in Files that Jellyfin scans. Home and Library remember the destination. An open folder or a retry after an inbox failure requires a fresh choice.",
       "gap": "There is no automatic backup or general server folder editor.",
       "next_step": "Interrupt a duplicate upload to the inbox. Require explicit consent for backup and preserve originals.",
       "roadmap_operations": [

@@ -171,9 +171,12 @@ Home mixes photos from all libraries in **Rediscover**. Shuffle for another sele
 
 From Photos Home, Library, Favorites or Search, touch and hold a photo and choose **Show in folder**, or choose it in **Photo information**. It appears once the photo’s library has loaded the folder Jellyfin identifies. Swipe back to return to your place on the same tab.
 
-Tap **+** on Home, in Library, or inside a photo folder. Select items in the iOS photo picker. Check the destination before tapping **Upload**. An open folder is the destination. Home and Library use the server’s default photo library. Live Photos transfer as stills, and copies can include location metadata. New photos appear after Jellyfin indexes them. Pull down in the folder to refresh.
+Tap **+** on Home, in Library, or inside a photo folder. Select items in the iOS photo picker. Live Photos transfer as stills, and copies can include location metadata.
 
-Direct uploads use an optional [private photo inbox](tools/photo-inbox.md). Browsing works with stock Jellyfin alone. Without an inbox, **Copy** can still save to a writable directory already available in Files. Choose that directory once per account. Jukebox can also create a subfolder there.
+- **Stock Jellyfin** can scan photos copied to a writable shared folder in its library. In [Files → Browse → … → Connect to Server](https://support.apple.com/guide/iphone/iphe9aff429a/ios), enter the file server address and sign in. The Jellyfin web address alone won’t work. Return to Jukebox, tap **Choose a folder in Files**, select the shared folder and tap **Copy**. You can create a subfolder there. Jukebox remembers the Files destination for Home and Library on this account. An open Jellyfin folder or a retry after an inbox failure requires a fresh choice.
+- **Direct uploads** require the optional [private photo inbox](tools/photo-inbox.md). Check the destination before tapping **Upload**. An open folder is the destination. Home and Library use the server’s default photo library.
+
+After Jellyfin scans the folder, pull down in Photos to refresh.
 
 ### Sign-in and saved accounts
 

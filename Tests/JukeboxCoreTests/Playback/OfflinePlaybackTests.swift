@@ -81,6 +81,25 @@ private actor DownloadServer: SongDownloadRequests {
   }
 }
 
+private actor InterruptedDenialVault: TokenVault {
+  let base: MemoryVault
+  private var interrupted = false
+  init(_ vault: MemoryVault) { base = vault }
+  func read(account: String) async -> String? { await base.read(account: account) }
+  func write(_ token: String, account: String) async throws {
+    try begin()
+    await base.write(token, account: account)
+  }
+  func erase(account: String) async throws {
+    try begin()
+    await base.erase(account: account)
+  }
+  private func begin() throws {
+    guard !interrupted else { throw ClientError.secureStorage }
+    interrupted = true
+  }
+}
+
 @MainActor final class OfflinePlaybackTests: XCTestCase, StoreTestSupport {
   private let tracks = CatalogFixtures.tracks(CatalogFixtures.album(0))
   private let server = DownloadServer()
@@ -92,7 +111,7 @@ private actor DownloadServer: SongDownloadRequests {
     }
   }
   private func makeStore(
-    _ storage: LibraryStorage, _ vault: MemoryVault, _ driver: DriverSpy, http: ScriptedHTTP? = nil
+    _ storage: LibraryStorage, _ vault: any TokenVault, _ driver: DriverSpy, http: ScriptedHTTP? = nil
   ) -> PlayerStore {
     let server = server
     addTeardownBlock { await server.release() }
@@ -581,6 +600,16 @@ private actor DownloadServer: SongDownloadRequests {
     XCTAssertNil(downloads.failure)
   }
 
+  private func installBook(in access: CatalogSnapshotAccess) async throws -> LibraryMedia {
+    let book = LibraryMedia(id: "book", title: "Coast", kind: .book, format: "pdf", libraryID: "books")
+    let staged = await access.storage.directory.appendingPathComponent("book.pdf")
+    let sample = try XCTUnwrap(
+      Bundle.module.url(forResource: "shores", withExtension: "pdf", subdirectory: "Fixtures"))
+    try FileManager.default.copyItem(at: sample, to: staged)
+    _ = try await access.storage.installBook(book, staged: staged, cover: nil, access: access)
+    return book
+  }
+
   func testUnreadableMusicExclusionsStillAllowRevocation() async throws {
     let (storage, vault, driver) = try diskStoreContext()
     let store = try await signedIn(storage, vault, driver)
@@ -590,12 +619,7 @@ private actor DownloadServer: SongDownloadRequests {
     try await settle { downloads.activity[group.id] == .ready && !downloads.coversPendingForCheck }
     let account = try account.id
     let access = try XCTUnwrap(store.mediaStorage)
-    let book = LibraryMedia(id: "book", title: "Coast", kind: .book, format: "pdf", libraryID: "books")
-    let staged = await storage.directory.appendingPathComponent("book.pdf")
-    let sample = try XCTUnwrap(
-      Bundle.module.url(forResource: "shores", withExtension: "pdf", subdirectory: "Fixtures"))
-    try FileManager.default.copyItem(at: sample, to: staged)
-    _ = try await storage.installBook(book, staged: staged, cover: nil, access: access)
+    let book = try await installBook(in: access)
     try await storage.saveRevocations([], for: .music, account: account)
     let marker = try await storage.readingDirectory(account).appendingPathComponent("revoked-music")
     let files = FileManager.default
@@ -730,6 +754,180 @@ private actor DownloadServer: SongDownloadRequests {
     XCTAssertNil(fresh.downloads)
     let cleared = try await storage.downloadInventory(account: account.id)
     XCTAssertTrue(cleared.collections.isEmpty)
+  }
+
+  func testEmptyDownloadsOpenOfflineAndReconnectWithoutLosingTheStreamingQueue() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let listener = try account
+    try await storage.saveConnections([listener])
+    await vault.write("saved", account: listener.id)
+    let entries = [0, 1, 0].map { QueueEntry(tracks[$0], libraryID: library) }
+    let queue = QueueState(entries: entries, index: 2, position: 2.5)
+    try await storage.save(queue, account: listener.id)
+    await server.disconnect(URLError(.cannotConnectToHost))
+    let store = makeStore(storage, vault, driver)
+    await store.bootstrap()
+    XCTAssertTrue(store.isOffline)
+    XCTAssertEqual(store.active, listener)
+    XCTAssertNil(store.current)
+    XCTAssertTrue(try XCTUnwrap(store.downloads).collections.isEmpty)
+    XCTAssertFalse(try XCTUnwrap(store.downloads).canDownload)
+    XCTAssertNil(store.mediaCatalog)
+    XCTAssertNil(store.desktop)
+    try await store.saveNow()
+    let saved = try await storage.restore(account: listener.id)
+    XCTAssertEqual(saved, queue)
+    await store.activate(listener)
+    XCTAssertTrue(store.isOffline)
+    let token = await vault.read(account: listener.id)
+    XCTAssertEqual(token, "saved")
+    await server.disconnect(nil)
+    await store.activate(listener)
+    XCTAssertFalse(store.isOffline)
+    XCTAssertEqual(store.queue, queue)
+    XCTAssertEqual(driver.starts, 0)
+  }
+
+  func testLibraryDiscoveryCanOpenOfflineWithNoDownloads() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let listener = try account
+    try await storage.saveConnections([listener])
+    await vault.write("saved", account: listener.id)
+    let store = makeStore(storage, vault, driver)
+    await store.bootstrap()
+    XCTAssertFalse(store.isOffline)
+    await server.failLibraryLoad(URLError(.networkConnectionLost))
+    await store.browser?.start()
+    XCTAssertTrue(store.isOffline)
+    XCTAssertNil(store.browser?.authorizedLibrary)
+    XCTAssertFalse(try XCTUnwrap(store.downloads).canDownload)
+    XCTAssertEqual(store.active, listener)
+  }
+
+  func testInterruptedDownloadWithoutAudioStaysPausedOffline() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let first = try await signedIn(storage, vault, driver)
+    let group = mix()
+    try await storage.writeDownload(group, access: XCTUnwrap(first.mediaStorage))
+    await server.disconnect(URLError(.notConnectedToInternet))
+    let store = makeStore(storage, vault, DriverSpy())
+    await store.bootstrap()
+    XCTAssertTrue(store.isOffline)
+    let downloads = try XCTUnwrap(store.downloads)
+    XCTAssertEqual(downloads.songCount, 0)
+    XCTAssertEqual(downloads.activity[group.id], .paused)
+    XCTAssertNil(downloads.playable(group.id, startAt: nil))
+    await server.disconnect(nil)
+    await store.activate(try account)
+    XCTAssertEqual(store.downloads?.activity[group.id], .paused)
+    let transfers = await server.transfers
+    XCTAssertTrue(transfers.isEmpty)
+  }
+
+  func testForbiddenIdentityClosesOfflineAccessUntilAnOnlineCheckEvenAfterRelaunch() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let listener = try account
+    let first = try await signedIn(storage, vault, driver)
+    let group = mix()
+    first.downloads?.add(group)
+    try await settle { first.downloads?.activity[group.id] == .ready }
+    let wire = ScriptedHTTP([(503, [:]), (403, [:]), (503, [:])])
+    let store = makeStore(storage, vault, driver, http: wire)
+    await store.bootstrap()
+    XCTAssertTrue(store.isOffline)
+    let old = try XCTUnwrap(store.downloads)
+    await store.activate(listener)
+    XCTAssertNil(store.active)
+    XCTAssertNil(store.downloads)
+    XCTAssertNil(store.bookDownloads)
+    XCTAssertNil(old.playable(group.id, startAt: nil))
+    await store.retryAccountStartup()
+    XCTAssertNil(store.active)
+    let paths = await wire.paths
+    XCTAssertEqual(paths, Array(repeating: "/Users/Me", count: 3))
+    let token = await vault.read(account: listener.id)
+    XCTAssertNotNil(token)
+    let fresh = try LibraryStorage(directory: await storage.directory)
+    await server.disconnect(URLError(.notConnectedToInternet))
+    let retry = makeStore(fresh, vault, DriverSpy())
+    await retry.bootstrap()
+    XCTAssertNil(retry.active)
+    XCTAssertNil(retry.downloads)
+    await server.disconnect(nil)
+    await retry.retryAccountStartup()
+    XCTAssertEqual(retry.active, listener)
+    XCTAssertEqual(retry.downloads?.activity[group.id], .ready)
+    await server.disconnect(URLError(.notConnectedToInternet))
+    let allowed = makeStore(fresh, vault, DriverSpy())
+    await allowed.bootstrap()
+    XCTAssertTrue(allowed.isOffline)
+    XCTAssertEqual(allowed.downloads?.activity[group.id], .ready)
+  }
+
+  func testDeniedAccountWithUnwritableIndexRequiresSignInAndKeepsSavedFiles() async throws {
+    try await checkDeniedAccount(interrupted: false)
+  }
+
+  func testInterruptedDenialBlocksAccessWithoutLosingSavedFiles() async throws {
+    try await checkDeniedAccount(interrupted: true)
+  }
+
+  private func checkDeniedAccount(interrupted: Bool) async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let listener = try account
+    let first = try await signedIn(storage, vault, driver)
+    let group = mix([tracks[0]])
+    first.downloads?.add(group)
+    try await settle { first.downloads?.activity[group.id] == .ready }
+    let other = Connection(server: listener.server, userID: "b", username: "Other")
+    try await storage.saveConnections([listener, other])
+    await vault.write("other-token", account: other.id)
+    let saved = QueueState(entries: [
+      QueueEntry(tracks[0], libraryID: library), QueueEntry(tracks[1], libraryID: library),
+    ], position: 2.5)
+    try await storage.save(saved, account: listener.id)
+    let wire = ScriptedHTTP([(503, [:]), (403, [:])])
+    let credentials: any TokenVault = interrupted ? InterruptedDenialVault(vault) : vault
+    let store = makeStore(storage, credentials, driver, http: wire)
+    await store.bootstrap()
+    XCTAssertTrue(store.isOffline)
+    XCTAssertEqual(store.queue.entries, [saved.entries[0]])
+
+    let directory = await storage.directory
+    let index = directory.appendingPathComponent("connections.json")
+    let backup = directory.appendingPathComponent("previous.json")
+    try FileManager.default.moveItem(at: index, to: backup)
+    try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+    await store.activate(listener)
+    try FileManager.default.removeItem(at: index)
+    try FileManager.default.moveItem(at: backup, to: index)
+    XCTAssertNil(store.active)
+    let token = await vault.read(account: listener.id)
+    let otherToken = await vault.read(account: other.id)
+    if !interrupted { XCTAssertNil(token) }
+    XCTAssertEqual(otherToken, "other-token")
+
+    let fresh = try LibraryStorage(directory: directory)
+    await server.disconnect(URLError(.notConnectedToInternet))
+    let retry = makeStore(fresh, vault, DriverSpy())
+    await retry.bootstrap()
+    guard case .recovery(.expired(let expired)) = retry.session else {
+      return XCTFail("An unrecorded denial must require a new sign-in")
+    }
+    XCTAssertEqual(expired.id, listener.id)
+    let remaining = await vault.read(account: listener.id)
+    XCTAssertNil(remaining)
+    XCTAssertNil(retry.active)
+    XCTAssertNil(retry.downloads)
+    XCTAssertNil(retry.bookDownloads)
+    XCTAssertEqual(retry.connections, [listener, other])
+    let checkpoint = try await fresh.restore(account: listener.id)
+    let inventory = try await fresh.downloadInventory(account: listener.id)
+    XCTAssertEqual(checkpoint, saved)
+    XCTAssertEqual(inventory.audio.count, 1)
+    await retry.retryAccountStartup()
+    guard case .signedOut(let suggested) = retry.session else { return XCTFail("Expected sign-in") }
+    XCTAssertEqual(suggested, listener)
   }
 
   func testOfflineDoesNotMaskIdentityOrTransportTrustErrors() {
@@ -988,6 +1186,32 @@ private actor DownloadServer: SongDownloadRequests {
     XCTAssertFalse(store.playing)
     XCTAssertTrue(store.isOffline)
     XCTAssertEqual(driver.starts, 1)
+  }
+
+  func testPausedReconnectKeepsBookRemovalDuringQueueValidation() async throws {
+    let (storage, vault, driver) = try diskStoreContext()
+    let first = try await signedIn(storage, vault, driver)
+    let book = try await installBook(in: XCTUnwrap(first.mediaStorage))
+    let saved = QueueState(entries: [QueueEntry(tracks[0], libraryID: library)], position: 7)
+    try await storage.save(saved, account: account.id)
+    await server.disconnect(URLError(.notConnectedToInternet))
+    let store = makeStore(storage, vault, driver)
+    await store.bootstrap()
+    XCTAssertTrue(store.isOffline)
+    let books = try XCTUnwrap(store.bookDownloads)
+    XCTAssertTrue(books.contains(book))
+
+    await server.disconnect(nil)
+    try await duringValidation(store) {
+      do { try await books.remove(book) } catch { XCTFail("Book removal failed") }
+      XCTAssertTrue(books.saved.isEmpty)
+    }
+    XCTAssertFalse(store.isOffline)
+    XCTAssertTrue(try XCTUnwrap(store.bookDownloads).saved.isEmpty)
+    let inventory = try await storage.downloadInventory(account: account.id)
+    XCTAssertTrue(inventory.books.isEmpty)
+    XCTAssertEqual(store.queue, saved)
+    XCTAssertEqual(driver.starts, 0)
   }
 
   func testReconnectCannotResurrectADownloadRemovedDuringValidation() async throws {

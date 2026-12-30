@@ -125,18 +125,38 @@ struct DownloadsView: View {
   @State private var removing: DownloadCollection?
   @State private var search = ""
 
+  private var offlineBooks: BookDownloads? {
+    guard store.isOffline, store.downloads === downloads, let books = store.bookDownloads,
+      !books.saved.isEmpty else { return nil }
+    return books
+  }
+
   var body: some View {
+    if downloads.collections.isEmpty {
+      inventory
+    } else {
+      inventory.searchable(text: $search, prompt: "Search downloads")
+    }
+  }
+
+  private var inventory: some View {
     List {
       if store.isOffline {
         Section {
           HStack {
             Label("Offline", systemImage: "wifi.slash").foregroundStyle(AppColor.supporting)
             Spacer()
-            Button(store.busy ? "Connecting…" : "Reconnect") {
-              if let account = store.active { Task { await store.activate(account) } }
+            Button {
+              Task {
+                guard store.downloads === downloads, store.isOffline, let account = store.active else { return }
+                await store.activate(account)
+              }
+            } label: {
+              Text(store.busy ? "Connecting…" : "Reconnect")
+                .frame(minHeight: AppSize.target).contentShape(.rect)
             }.disabled(store.busy).buttonStyle(.borderless)
           }
-          if let books = store.bookDownloads, !books.saved.isEmpty {
+          if let books = offlineBooks {
             NavigationLink {
               BookDownloadsView(store: store, downloads: books)
             } label: {
@@ -146,13 +166,23 @@ struct DownloadsView: View {
         }.themeRow()
       }
       if downloads.collections.isEmpty {
-        if !store.isOffline || store.bookDownloads?.saved.isEmpty != false {
+        if offlineBooks == nil {
           ContentUnavailableView {
             Label("No downloads yet", systemImage: AppSymbol.downloads)
           } description: {
-            Text(
-              "Open the ••• menu on a song, album or playlist and choose Download to listen offline.")
+            if store.isOffline {
+              Text("Your account is still saved. Reconnect when your server is back to browse and download music, books and audiobooks.")
+            } else {
+              Text("Choose Download on a song, album or playlist. For books and audiobooks, open Downloads in Books.")
+            }
           }.listRowBackground(Color.clear)
+        }
+      } else if let browser = store.browser, browser.libraries.isEmpty {
+        if let error = browser.libraryError {
+          RetryNotice(message: error) { Task { try? await browser.prepareSavedQueueLibraries() } }
+        } else {
+          ProgressView("Opening downloaded music…")
+            .task { try? await browser.prepareSavedQueueLibraries() }
         }
       } else {
         let matches = downloads.collections.filter { group in
@@ -163,8 +193,13 @@ struct DownloadsView: View {
           ContentUnavailableView.search(text: search)
         } else {
           Section {
-            Text(summary).font(AppType.primary).changingCount(downloads.songCount)
-              .foregroundStyle(AppColor.supporting)
+            if store.isOffline && downloads.songCount == 0 {
+              Text("No songs are ready yet. Reconnect to resume your downloads.")
+                .font(AppType.primary).foregroundStyle(AppColor.supporting)
+            } else {
+              Text(summary).font(AppType.primary).changingCount(downloads.songCount)
+                .foregroundStyle(AppColor.supporting)
+            }
           }.listRowBackground(Color.clear)
           section("Playlists", groups: matches.filter { $0.id.kind == .playlist })
           section("Albums", groups: matches.filter { $0.id.kind == .album })
@@ -173,9 +208,8 @@ struct DownloadsView: View {
       }
     }
     .themeListCanvas()
-    .navigationTitle("Downloads")
+    .navigationTitle(store.isOffline ? "Downloads" : "Music downloads")
     .pageHeader()
-    .searchable(text: $search, prompt: "Search downloads")
     .alert(
       "Remove download?",
       isPresented: Binding(
@@ -346,6 +380,26 @@ private struct DownloadTracksView: View {
 }
 
 #if DEBUG
+  #Preview("Offline launch — saved account without downloads") {
+    @Previewable @State var store: PlayerStore?
+    Group {
+      if let store { AppRoot(store: store, fixture: .preview()) } else { ProgressView() }
+    }
+    .task {
+      guard store == nil, let server = try? ServerAddress("https://fixture.invalid") else { return }
+      let listener = Connection(server: server, userID: "reader", username: "Demo listener")
+      let vault = MemoryVault()
+      let storage = LibraryStorage()
+      try? await storage.saveConnections([listener])
+      await vault.write("invented", account: listener.id)
+      let model = PlayerStore(
+        storage: storage, vault: vault, driver: NativePlayer(muted: true, tailsEnabled: false),
+        deviceID: "preview", factory: { _, _ in OfflineCatalog([]) })
+      await model.bootstrap()
+      store = model
+    }
+  }
+
   #Preview("Downloads — progress, pause and completion") {
     @Previewable @State var saved = 8
     @Previewable @State var paused = false

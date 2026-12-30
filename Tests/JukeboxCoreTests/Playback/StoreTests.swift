@@ -1399,8 +1399,10 @@ import XCTest
     XCTAssertEqual(saved, [current])
   }
 
-  func testSignOutErasesTheCredentialWhenDiskCleanupFailsAndCanRetry() async throws {
-    let (storage, vault, store, old, _, _) = try await deferredAuthorizationContext()
+  private func interruptedSignOut() async throws -> (
+    LibraryStorage, MemoryVault, PlayerStore, Connection, Connection
+  ) {
+    let (storage, vault, store, old, other, _) = try await deferredAuthorizationContext()
     let lease = await storage.lease(account: old.id)
     try await storage.acceptRecentAlbum(
       account: old.id, lease: lease, library: "music", album: "album")
@@ -1416,6 +1418,33 @@ import XCTest
     XCTAssertEqual(store.pendingSignOut, old.id)
     try FileManager.default.removeItem(at: directory)
     try FileManager.default.moveItem(at: parent, to: directory)
+    return (storage, vault, store, old, other)
+  }
+  func testInterruptedSignOutFinishesCleanupOnColdLaunch() async throws {
+    let (storage, vault, _, old, other) = try await interruptedSignOut()
+    let reopened = try LibraryStorage(directory: await storage.directory)
+    let before = try await reopened.connections()
+    XCTAssertEqual(before, [old])
+    let fresh = PlayerStore(
+      storage: reopened, vault: vault, driver: DriverSpy(), deviceID: "test",
+      factory: { _, _ in throw ClientError.unavailable })
+    await fresh.bootstrap()
+    XCTAssertNil(fresh.active)
+    XCTAssertTrue(fresh.connections.isEmpty)
+    let saved = try await reopened.connections()
+    let queue = try await reopened.restore(account: old.id)
+    let recent = try await reopened.recentAlbums(account: old.id, library: "music")
+    XCTAssertTrue(saved.isEmpty)
+    XCTAssertNil(queue)
+    XCTAssertTrue(recent.isEmpty)
+    let otherQueue = try await reopened.restore(account: other.id)
+    let otherToken = await vault.read(account: other.id)
+    XCTAssertEqual(otherQueue?.position, 7.25)
+    XCTAssertEqual(otherToken, "invented-" + other.userID)
+  }
+  func testSignOutErasesTheCredentialWhenDiskCleanupFailsAndCanRetry() async throws {
+    let (storage, _, store, old, _) = try await interruptedSignOut()
+    let directory = await storage.directory
     await store.finishSignOut()
     XCTAssertNil(store.pendingSignOut)
     let reopened = try LibraryStorage(directory: directory)

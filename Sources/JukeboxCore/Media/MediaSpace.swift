@@ -89,9 +89,19 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       }
     }
   }
-  private var serverReading: [ServerProgress]?
+  private enum Reading {
+    case pending, ready([ServerProgress]), failed
+  }
+  private var reading = Reading.pending
+  var readingPending: Bool {
+    if case .pending = reading { return true }
+    return false
+  }
+  var readingFailed: Bool {
+    if case .failed = reading { return true }
+    return false
+  }
   var progressRequests: [MediaShelf: (request: BookRequest, kind: LibraryMedia.Kind?)] = [:]
-  private(set) var readingFailed = false
   var offlineBooks: Bool { service is OfflineBooksCatalog }
   let library: MediaBrowser
   let search: MediaBrowser
@@ -168,6 +178,12 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     group.revoked = library.revoked
     groups.add(group)
     return group
+  }
+
+  func refreshGroup(_ query: MediaQuery, in feed: MediaBrowser) async {
+    guard !Task.isCancelled, libraries.contains(query.library) else { return }
+    if query.folder != nil { invalidateFolders(clear: false) }
+    await feed.reload(query)
   }
 
   func open(refresh: Bool = false) async {
@@ -593,8 +609,7 @@ extension MediaSpace {
     finishedSync = .stale
     bookDirectory = nil
     directoryFailed = false
-    serverReading = nil
-    readingFailed = false
+    reading = .pending
   }
 
   func reachedBookPage(_ page: Int, count: Int, for item: LibraryMedia) async {
@@ -798,9 +813,10 @@ extension MediaSpace {
   }
 
   func loadReading() async {
-    guard section == .books, let selected, serverReading == nil else { return }
+    guard section == .books, let selected else { return }
+    if case .ready = reading { return }
     await readingRequest.run { [self] in
-      readingFailed = false
+      reading = .pending
       do {
         let request = MediaQuery(library: selected, sort: .recent, kind: .audioBook, playback: .resume,
           projection: .progress)
@@ -820,10 +836,10 @@ extension MediaSpace {
           guard next > offset, seen.count > before else { throw ClientError.invalidResponse }
           offset = next
         }
-        if !Task.isCancelled { serverReading = result }
+        if !Task.isCancelled { reading = .ready(result) }
       } catch {
         guard !Task.isCancelled else { return }
-        if denied(error) { revoke() } else { readingFailed = true }
+        if denied(error) { revoke() } else { reading = .failed }
       }
     }
   }
@@ -831,7 +847,10 @@ extension MediaSpace {
   private func selectBooks(_ query: inout MediaQuery) {
     switch query.bookTab {
     case .reading:
-      let remote = serverReading ?? shelfItems(.resume).map(ServerProgress.init)
+      let remote: [ServerProgress] = switch reading {
+      case .ready(let progress): progress
+      case .pending, .failed: shelfItems(.resume).map(ServerProgress.init)
+      }
       query.selection = positions.readingIDs(including: remote, excluding: bookLists.finished)
     case .wanted: query.selection = bookLists.wanted
     case .finished: query.selection = bookLists.finished

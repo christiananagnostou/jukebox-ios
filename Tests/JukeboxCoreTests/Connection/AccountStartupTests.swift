@@ -151,9 +151,31 @@ private actor LockedVault: TokenVault {
     XCTAssertEqual(saved, [])
   }
 
-  func testTransientOrMalformedIdentityRetainsAccountAndRetries() async throws {
+  func testLegacySavedAccountOpensEmptyDownloadsDuringServerOutage() async throws {
     let connection = try account
-    for first in [(503, [String: String]()), (200, ["Name": "Listener"]), (200, ["Id": " "])] {
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    try Data("""
+      [{"server":{"url":"https://fixture.invalid"},"userID":"one","username":"Listener"}]
+      """.utf8).write(to: directory.appendingPathComponent("connections.json"))
+    let wire = ScriptedHTTP([(503, [:]), (200, ["Id": connection.userID])])
+    let store = PlayerStore(
+      storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
+      factory: { try JellyfinClient(connection: $0, token: $1, deviceID: "test", transport: wire) })
+    await store.bootstrap()
+    XCTAssertEqual(store.active, connection)
+    XCTAssertTrue(store.isOffline)
+    XCTAssertTrue(try XCTUnwrap(store.downloads).collections.isEmpty)
+    await store.activate(connection)
+    XCTAssertFalse(store.isOffline)
+    XCTAssertEqual(store.active, connection)
+    let paths = await wire.paths
+    XCTAssertEqual(paths, ["/Users/Me", "/Users/Me"])
+  }
+
+  func testMalformedIdentityRetainsAccountAndRetries() async throws {
+    let connection = try account
+    for first in [(200, ["Name": "Listener"]), (200, ["Id": " "])] {
       let wire = ScriptedHTTP([first, (200, ["Id": connection.userID])])
       let (store, vault, storage) = try await savedStore(wire)
       await store.bootstrap()
@@ -364,6 +386,36 @@ private actor LockedVault: TokenVault {
     XCTAssertEqual(store.queue, saved)
     await store.discardUnreadableQueue()
     XCTAssertEqual(store.queue, saved)
+  }
+
+  func testDamagedQueueSurvivesOfflineLaunchAndReconnectToOnlineBrowser() async throws {
+    let connection = try account
+    let directory = temporaryFixtureURL()
+    let storage = try LibraryStorage(directory: directory)
+    try await storage.saveConnections([connection])
+    let url = directory.appendingPathComponent(connection.id + ".json")
+    let damaged = Data("{".utf8)
+    try damaged.write(to: url)
+    let wire = ScriptedHTTP([(503, [:]), (200, ["Id": connection.userID])])
+    let store = PlayerStore(
+      storage: storage, vault: ImmediateVault(), driver: DriverSpy(), deviceID: "test",
+      factory: { try JellyfinClient(connection: $0, token: $1, deviceID: "test", transport: wire) })
+
+    await store.bootstrap()
+    XCTAssertTrue(store.isOffline)
+    XCTAssertTrue(try XCTUnwrap(store.downloads).collections.isEmpty)
+    XCTAssertTrue(store.canDiscardUnreadableQueue)
+    await store.activate(connection)
+    XCTAssertEqual(store.active, connection)
+    XCTAssertFalse(store.isOffline)
+    XCTAssertNotNil(store.mediaCatalog)
+    XCTAssertNotNil(store.browser)
+    try await waitUntil { store.queueRestoreFailed }
+    XCTAssertTrue(store.canDiscardUnreadableQueue)
+    try await store.saveNow()
+    XCTAssertEqual(try Data(contentsOf: url), damaged)
+    let requests = await wire.paths
+    XCTAssertEqual(requests, ["/Users/Me", "/Users/Me"])
   }
 
   func testDiscardUnreadableQueueRequiresAnExplicitAction() async throws {

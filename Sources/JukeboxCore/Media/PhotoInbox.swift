@@ -5,16 +5,31 @@ struct PhotoInbox: Sendable {
   let upload: @Sendable (URL) async throws -> PickedFolder.CopyResult
 
   enum Failure: Error, LocalizedError {
-    case permission, changed, tooLarge, format, full, unavailable
+    case signIn, permission, changed, tooLarge, format, full, configuration, unavailable
+
+    static func http(_ code: Int) -> Self {
+      switch code {
+      case 401: .signIn
+      case 403: .permission
+      case 404, 409: .changed
+      case 413: .tooLarge
+      case 415: .format
+      case 502: .configuration
+      case 507: .full
+      default: .unavailable
+      }
+    }
 
     var errorDescription: String? {
       switch self {
+      case .signIn: "The photo inbox didn’t accept your sign-in. Sign in again or check the server setup."
       case .permission: "This account can’t upload to this folder."
       case .changed: "This folder is no longer available. Reopen it from Photos."
       case .tooLarge: "This file exceeds the server’s size limit."
       case .format: "The server couldn’t read this format. Try a JPEG, PNG or video."
       case .full: "The server has too little free space."
-      case .unavailable: "Couldn’t reach the photo uploader. Check your connection and try again."
+      case .configuration: "Check the server’s photo inbox setup and Jellyfin base URL."
+      case .unavailable: "Couldn’t reach the photo inbox. Check your connection and try again."
       }
     }
   }
@@ -43,8 +58,12 @@ extension JellyfinClient: PhotoInboxServing {
     let data: Data
     do {
       data = try await request(path, allowMissing: true)
+    } catch ClientError.unauthorized {
+      throw PhotoInbox.Failure.signIn
     } catch ClientError.forbidden {
       throw PhotoInbox.Failure.permission
+    } catch PlaybackProblem.httpStatus(let code) {
+      throw PhotoInbox.Failure.http(code)
     }
     if data.isEmpty { return nil }
     guard let target = try? JSONDecoder().decode(Target.self, from: data), target.version == 1,
@@ -73,17 +92,18 @@ extension JellyfinClient: PhotoInboxServing {
       post.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
       post.setValue(Data(file.lastPathComponent.utf8).base64EncodedString(),
         forHTTPHeaderField: "X-Jukebox-Filename")
-      let reply = try await uploader.send(post, file: file)
+      let reply: HTTPReply
+      do {
+        reply = try await uploader.send(post, file: file)
+      } catch is URLError {
+        try Task.checkCancellation()
+        throw PhotoInbox.Failure.unavailable
+      }
       try Task.checkCancellation()
       switch reply.status {
       case 201 where reply.data == Data("stored".utf8): return .copied
       case 200 where reply.data == Data("duplicate".utf8): return .duplicate
-      case 401, 403: throw PhotoInbox.Failure.permission
-      case 404, 409: throw PhotoInbox.Failure.changed
-      case 413: throw PhotoInbox.Failure.tooLarge
-      case 415: throw PhotoInbox.Failure.format
-      case 507: throw PhotoInbox.Failure.full
-      default: throw PhotoInbox.Failure.unavailable
+      default: throw PhotoInbox.Failure.http(reply.status)
       }
     }
   }
@@ -91,7 +111,9 @@ extension JellyfinClient: PhotoInboxServing {
 
 extension FixtureCatalog: PhotoInboxServing {
   func photoInbox(in libraries: [MediaLibrary], folder: MediaFolder?) async throws -> PhotoInbox? {
-    guard let first = libraries.first(where: { $0.section == .photos }) else { return nil }
+    guard let first = libraries.first(where: { $0.section == .photos }) else {
+      throw PhotoInbox.Failure.changed
+    }
     return PhotoInbox(folder: folder ?? .root(first)) { _ in
       try Task.checkCancellation()
       return .copied

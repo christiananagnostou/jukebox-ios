@@ -95,34 +95,64 @@ final class JukeboxUITests: XCTestCase {
     return try XCTUnwrap(reserved, "Element had no visible frame", file: file, line: line)
   }
   @MainActor func waitForButton(
-    _ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval
+    _ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval,
+    onTimeout: (String) -> Void = { _ in }
   ) -> Bool {
+    let start = ProcessInfo.processInfo.systemUptime
+    var samples = 0
+    var last = ""
     let ready = NSPredicate { _, _ in
       MainActor.assumeIsolated {
-        guard button.exists, let frame = try? button.snapshot().frame,
-          frame.width >= 44, frame.height >= 44, app.frame.contains(frame)
-        else { return false }
-        return button.isHittable
+        samples += 1
+        do {
+          let frame = try button.snapshot().frame
+          guard frame.width >= 44, frame.height >= 44 else {
+            last = "small frame \(frame)"
+            return false
+          }
+          let window = app.frame
+          guard window.contains(frame) else {
+            last = "frame \(frame) outside \(window)"
+            return false
+          }
+          guard button.isHittable else {
+            last = "unhittable frame \(frame)"
+            return false
+          }
+          return true
+        } catch {
+          last = "snapshot error \((error as NSError).code)"
+          return false
+        }
       }
     }
     if ready.evaluate(with: nil) { return true }
-    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)],
-      timeout: timeout) == .completed
+    let remaining = timeout - (ProcessInfo.processInfo.systemUptime - start)
+    if remaining > 0 {
+      let expectation = XCTNSPredicateExpectation(predicate: ready, object: nil)
+      if XCTWaiter.wait(for: [expectation], timeout: remaining) == .completed { return true }
+    }
+    let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+    onTimeout("\(samples) samples in \(elapsed)ms, last \(last)")
+    return false
   }
   @MainActor func edgeBack(
-    _ app: XCUIApplication, leaving source: XCUIElement? = nil, returningTo destination: XCUIElement,
-    file: StaticString = #filePath, line: UInt = #line
+    _ app: XCUIApplication, leaving marker: XCUIElement? = nil, from bar: XCUIElement? = nil,
+    returningTo destination: XCUIElement, file: StaticString = #filePath, line: UInt = #line
   ) {
-    let back = app.navigationBars.buttons.element(boundBy: 0)
-    guard waitForButton(back, in: app, timeout: 5) else {
+    let source = marker ?? bar
+    let back = bar?.buttons["BackButton"] ?? app.navigationBars.buttons.element(boundBy: 0)
+    guard waitForButton(back, in: app, timeout: bar == nil ? 5 : 4) else {
       return XCTFail("Navigation bar was not ready for a back swipe", file: file, line: line)
     }
-    if let source { XCTAssertTrue(source.exists, file: file, line: line) }
+    if let source, !source.exists {
+      return XCTFail("Source missing before back swipe", file: file, line: line)
+    }
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.45))
     start.press(
       forDuration: 0.12,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
-      withVelocity: .fast, thenHoldForDuration: 0.15)
+      withVelocity: .fast, thenHoldForDuration: 0)
     if let source, source.exists, !source.waitForNonExistence(timeout: 5) {
       return XCTFail("Back swipe did not leave \(source.identifier)", file: file, line: line)
     }

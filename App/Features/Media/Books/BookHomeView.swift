@@ -160,7 +160,7 @@ struct BookHomeView: View {
       } else {
         Text("Up next").font(AppType.notice).foregroundStyle(AppColor.supporting)
       }
-      Text(item.title).font(AppType.identity).lineLimit(2)
+      BookReadingTitle(title: item.title)
         .accessibilityAddTraits(.isHeader)
       if !item.authors.isEmpty {
         Text(item.authors.joined(separator: ", ")).font(AppType.primary).lineLimit(1).foregroundStyle(AppColor.supporting)
@@ -278,6 +278,16 @@ private struct BookReadingCard<Cover: View, Details: View>: View {
   }
 }
 
+private struct BookReadingTitle: View {
+  @Environment(\.dynamicTypeSize) private var type
+  let title: String?
+
+  var body: some View {
+    Text(title ?? (type.isAccessibilitySize ? "Featured\nbook" : "Featured book"))
+      .font(AppType.identity).lineLimit(2, reservesSpace: type.isAccessibilitySize)
+  }
+}
+
 private struct BookAudioLabel: View {
   static let side = AppSize.thumbnail
   let title: String
@@ -308,7 +318,7 @@ struct BookHomeLoading: View {
       Skeleton(radius: AppRadius.tile).aspectRatio(MediaSection.books.aspect, contentMode: .fit)
     } details: {
       Text("Continue reading").font(AppType.notice)
-      Text("Featured book").font(AppType.identity)
+      BookReadingTitle(title: nil)
       Text("Author").font(AppType.primary)
       MediaStartButton(title: "Read", reading: true) {}
         .hidden().overlay { Capsule().fill(AppColor.placeholder) }

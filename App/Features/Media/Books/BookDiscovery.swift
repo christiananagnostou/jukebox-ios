@@ -85,7 +85,6 @@ struct BookCreditLinks: View {
       }
     }
     .pagePadding()
-    .task { await space.loadBookDirectory() }
   }
 
   private func rows(_ credits: [BookCredit]) -> some View {

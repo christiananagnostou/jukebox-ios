@@ -459,17 +459,40 @@ actor LibraryStorage {
     return lists
   }
 
+  #if DEBUG
+    func seedUnreadableReaderPreferences(_ access: CatalogSnapshotAccess) throws {
+      let file = try readingFile(access)
+      memory?[file] = Data(#"{"mode":"Reader","theme":"Future","face":"Sans","spacing":"Open","size":21}"#.utf8)
+    }
+  #endif
+
   func readerPreferences(_ access: CatalogSnapshotAccess) throws -> ReaderPreferences {
-    guard let data = try boundedData(readingFile(access), maximum: 4096),
-      let value = try? JSONDecoder().decode(ReaderPreferences.self, from: data),
-      ReaderPreferences.sizes.contains(value.size)
-    else { return ReaderPreferences() }
-    return value
+    let file = try readingFile(access)
+    do {
+      guard let data = try durableData(file, maximum: 4096) else { return ReaderPreferences() }
+      return try ReaderPreferences(restoring: data)
+    } catch {
+      throw ReaderPreferences.Unreadable()
+    }
   }
 
   func saveReaderPreferences(_ value: ReaderPreferences, access: CatalogSnapshotAccess) throws {
     guard ReaderPreferences.sizes.contains(value.size) else { throw ClientError.invalidResponse }
+    _ = try readerPreferences(access)
     try write(value, to: readingFile(access, creating: true))
+  }
+
+  func resetReaderPreferences(_ access: CatalogSnapshotAccess) throws {
+    let file = try readingFile(access, creating: true)
+    if memory == nil {
+      var info = stat()
+      if lstat(file.path, &info) == 0 {
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { throw ClientError.invalidResponse }
+      } else if errno != ENOENT {
+        throw ClientError.invalidResponse
+      }
+    }
+    try write(ReaderPreferences(), to: file)
   }
 
   func bookGuideKeys(_ access: CatalogSnapshotAccess) throws -> Set<String> {

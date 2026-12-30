@@ -50,6 +50,27 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
 }
 
 extension ReaderPreferences {
+  struct Unreadable: Error {}
+
+  init(restoring data: Data) throws {
+    self = try JSONDecoder().decode(Self.self, from: data)
+    guard Self.sizes.contains(size) else { throw Unreadable() }
+    let saved = try JSONSerialization.jsonObject(with: data)
+    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(self))
+    guard Self.preservesFields(of: saved, in: encoded) else { throw Unreadable() }
+  }
+
+  private static func preservesFields(of saved: Any, in encoded: Any) -> Bool {
+    guard let fields = saved as? [String: Any] else { return true }
+    guard let known = encoded as? [String: Any] else { return false }
+    return fields.allSatisfy { key, field in
+      guard let value = known[key] else {
+        return field is NSNull && ["pageColors", "warmth", "contrastAdjustment"].contains(key)
+      }
+      return preservesFields(of: field, in: value)
+    }
+  }
+
   init(from decoder: Decoder) throws {
     let saved = try decoder.container(keyedBy: CodingKeys.self)
     mode = try saved.decode(Mode.self, forKey: .mode)

@@ -370,6 +370,9 @@ import SwiftUI
                       offlineOnce: arguments.contains("--desktop-offline-once")))
                   : nil
                 await store.enterFixture(service: fixture, desktop: desktop)
+                if arguments.contains("--unreadable-reader-settings"), let access = store.mediaStorage {
+                  try? await storageForAcceptance.seedUnreadableReaderPreferences(access)
+                }
               }
             case .cleanup(let runID):
               #if LIVE_MUSIC_ACCEPTANCE && AUDIO_CLOCK_ACCEPTANCE

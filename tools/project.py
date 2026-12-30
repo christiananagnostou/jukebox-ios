@@ -5,6 +5,7 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parent.parent
+SYSTEM_ROOTS = (Path("/tmp"), Path("/var"))
 TARGETS = {
     "Jukebox": ("App", "Sources/JukeboxCore"),
     "JukeboxUITests": ("UITests",),
@@ -75,13 +76,22 @@ def check_inputs(target, paths):
 
 
 def check_build(derived):
+    aliases = {root: root.resolve() for root in SYSTEM_ROOTS if root.is_symlink()}
+
+    def input_path(line):
+        path = Path(line.replace("\\ ", " "))
+        for alias, destination in aliases.items():
+            if path.is_relative_to(alias):
+                return destination / path.relative_to(alias)
+        return path
+
     base = derived.resolve() / "Build/Intermediates.noindex/Jukebox.build/Debug-iphonesimulator"
     for name in TARGETS.keys() - {"JukeboxAppTests"}:
         target = base / f"{name}.build"
         generated = target / "DerivedSources/GeneratedAssetSymbols.swift"
         folder = target / "Objects-normal" / platform.machine()
         lines = (folder / f"{name}.SwiftFileList").read_text().splitlines()
-        paths = [Path(line.replace("\\ ", " ")) for line in lines]
+        paths = [input_path(line) for line in lines]
         check_inputs(name, [path for path in paths if path != generated])
 
 

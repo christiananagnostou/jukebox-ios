@@ -16,7 +16,7 @@ Xcode tracks `App`, `Sources/JukeboxCore` and `UITests` as folders. Add or move 
 
 ## One change or one branch
 
-Use a separate worktree per contributor. For example, run `git worktree add -b fix/filters ../jukebox-filters origin/main`. Keep your own tasks on the [local review board](tools/design-review.md). Each owner writes a separate file. One link shows the team’s progress and release notes.
+Use a separate worktree per contributor. For example, run `git worktree add -b fix/filters ../jukebox-filters origin/main`. Run `python3 -B -m tools.design_review --board` in any checkout to see all owners’ tasks and release notes on the [local review board](tools/design-review.md).
 
 Keep related fixes together. Run the [focused checks](tools/local-validation.md#before-publishing) on the clean commit. One command can cover several Core classes and UI journeys. Use a dedicated simulator you own. Omit native selections for documentation alone.
 

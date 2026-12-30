@@ -1,5 +1,6 @@
 .tmp/
 .build/
+/.reviews
 Resources/Fixtures/
 **/xcuserdata/
 .DS_Store

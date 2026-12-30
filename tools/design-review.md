@@ -4,22 +4,23 @@ Keep one folder per owner across builds. The shared board brings current tasks a
 
 ## Share one board
 
-Agree on a dedicated local folder that everyone on this Mac can reach. Use the same absolute path from every worktree. Pick a stable lowercase name for each owner. In this example the owner is `design`.
+From any Jukebox checkout, run the following command to see all owners. Open the printed `index.html` link.
 
 ```sh
-root="$HOME/Jukebox Reviews"
-python3 -B -m tools.design_review "$root/design" --init design
-python3 -B -m tools.design_review "$root" --board
+python3 -B -m tools.design_review --board
 ```
 
-Share the printed `index.html` link at the start of the batch. After editing your own list, use the following commands to update your individual page and the board.
+To contribute, pick a stable lowercase owner name. Run this command to start or resume your list. It also refreshes the shared board, so you can skip the previous step.
 
 ```sh
-python3 -B -m tools.design_review "$root/design"
-python3 -B -m tools.design_review "$root" --board
+python3 -B -m tools.design_review --owner design
 ```
 
-Board updates take turns under a short local lock. The tool reads each immediate owner folder and replaces `Board.js` atomically. Save your JSON in one edit. If a file is incomplete or invalid, the previous board remains usable. Correct the named file and run `--board` again. The board never rewrites an owner's files.
+Edit `.reviews/design/review.json`, replacing `design` with your name. Give every task a stable lowercase ID, title, note and state (`next`, `doing` or `done`). Save in one edit and rerun the same owner command. Share the first link, the board. Your individual list and any current build review follow.
+
+Both commands create a Git-ignored `.reviews` shortcut to `~/Jukebox Reviews`. It works across checkouts under the same user account. Removing a worktree leaves your files intact. If the shortcut disappears, rerun either command. If a file, directory or different link already occupies that name, the command stops and preserves it.
+
+Updates take turns under a short lock. The tool reads each immediate owner folder and replaces `Board.js` atomically. If a record is incomplete or invalid, the previous board remains usable. Correct the named file and rerun your command. Other owners’ lists stay untouched.
 
 Open a task to read the next step or the evidence. Filter by owner to narrow both columns. Long Done lists start collapsed. Clear completed and Show cleared apply to the current selection in this browser. They leave the release history and individual pages intact. The open board refreshes on focus and every 20 seconds while visible. On a phone, tap Release notes to skip the tasks. Share `index.html#notes` to open that section directly.
 
@@ -51,22 +52,9 @@ Run `--board` to import the text. Different owners can record the same build and
 
 While a current visual review has `pages`, the board can use its titles, notes, checks and choices. Save a summary in `releases` before replacing those pages to preserve the text. Your explicit entry takes precedence. Earlier build files without a summary still appear as links.
 
-## Use a single list
+## Keep a review separate
 
-Run from the checkout root. Replace `design` in both places with a stable lowercase owner name. Pick a persistent local folder outside the checkout if the worktree is temporary.
-
-```sh
-folder=.build/reviews/design
-python3 -B -m tools.design_review "$folder" --init design
-```
-
-Edit `review.json` in that folder. Add a task for each visible outcome. Mark it `doing`, `next` or `done`. Keep the same unique lowercase ID as it moves. Rebuild after changing the file.
-
-```sh
-python3 -B -m tools.design_review "$folder"
-```
-
-Share the printed tasks link immediately. The open list refreshes on focus and every 20 seconds while visible. Titles are the short version. Expand one for the next step or evidence. Clear completed hides finished rows on that browser. Show cleared restores them. The source stays intact.
+For an isolated fixture or an older review, pass a folder explicitly. Run `python3 -B -m tools.design_review "$folder" --init design` once to start a new list. Omit `--init design` to refresh it. Run `python3 -B -m tools.design_review "$root" --board` to combine owners in that separate root. Explicit paths leave the default shortcut alone.
 
 ## Add the comparison
 

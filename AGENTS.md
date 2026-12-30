@@ -4,16 +4,15 @@ Give each agent its own worktree and stable owner name. Start from current `orig
 
 ## Start every batch with a visible list
 
-Use the [shared local board](tools/design-review.md). Use the same root across worktrees on this Mac. Replace `design` with your own lowercase owner name. Create the list once, then edit only your own `review.json`.
+Use the [shared local board](tools/design-review.md). From each worktree, run one command with your own stable lowercase name in place of `design`. It starts or resumes your list and refreshes the board.
 
 ```sh
-root="$HOME/Jukebox Reviews"
-owner=design
-python3 -B -m tools.design_review "$root/$owner" --init "$owner"
-python3 -B -m tools.design_review "$root" --board
+python3 -B -m tools.design_review --owner design
 ```
 
-List every requested outcome, open question and handoff. Share the **board** link immediately. Keep task IDs stable. As work starts or finishes, update states and evidence, rebuild the owner page without `--init` and regenerate the board. Include subsequent user changes. Preserve release notes across builds. Use text for historical entries and a small number of matching fixture comparisons for new UI changes. Distinguish a study, a simulator result and a verified installation. Never commit this local history.
+Edit only your own `.reviews/design/review.json`, replacing `design` with your name. List every requested outcome, open question and handoff. Rerun the same command and share the first link, the **shared board**. Keep task IDs stable. Update the list and rerun as work changes, including later requests and evidence. The ignored `.reviews` shortcut leads to the same private folder for this Mac user. Never commit its contents.
+
+Preserve release notes across builds. Use text for historical entries and a few matching fixture comparisons for new UI changes. Distinguish a study, a simulator result and a verified installation.
 
 ## Find the owner before editing
 

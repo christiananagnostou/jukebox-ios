@@ -4,6 +4,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -108,6 +109,121 @@ class DesignReviewTests(unittest.TestCase):
         for path in [output, self.folder / "Tasks.js"]:
             self.assertNotIn(label, path.read_text())
             self.assertIn(r"\u003c/script>", path.read_text())
+
+
+class SharedReviewTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        home = root / "Test Home"
+        home.mkdir()
+        self.board = home / "Jukebox Reviews"
+        self.first, self.second = root / "first", root / "second"
+        self.first.mkdir()
+        self.second.mkdir()
+        env = patch.dict(os.environ, HOME=str(home))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_in(self, checkout, *args):
+        with patch.object(review, "ROOT", checkout), redirect_stdout(StringIO()) as out:
+            review.main(list(args))
+        return out.getvalue().splitlines()
+
+    def test_worktrees_share_one_board_and_keep_independent_owners(self):
+        url = (self.board / "index.html").as_uri()
+        self.assertEqual(self.run_in(self.first, "--board"), [url])
+        self.assertFalse(self.board.stat().st_mode & 0o077)
+        for checkout, owner in [(self.first, "music"), (self.second, "books")]:
+            task_page = self.board / owner / f"{owner.title()}-tasks.html"
+            self.assertEqual(self.run_in(checkout, "--owner", owner), [url, task_page.as_uri()])
+            alias = checkout / ".reviews"
+            self.assertTrue(alias.is_symlink() and alias.samefile(self.board))
+            model = alias / owner / "review.json"
+            task = dict(id="test", title=owner, note="Check the fixture", state="doing")
+            data = dict(owner=owner, tasks=[task], releases=[dict(build=4, title=owner, note="Ready")])
+            model.write_text(json.dumps(data))
+            self.run_in(checkout, "--owner", owner)
+            self.assertEqual(model.read_text(), json.dumps(data))
+            self.assertIn(owner, (task_page.parent / "Tasks.js").read_text())
+        (self.first / ".reviews").unlink()
+        self.assertEqual(self.run_in(self.first, "--board"), [url])
+        self.assertTrue((self.first / ".reviews").samefile(self.second / ".reviews"))
+        output = (self.board / "Board.js").read_text()
+        data = json.loads(output[len("renderBoard("):-3])
+        self.assertCountEqual((r[0] for r in data["tasks"]), ["books.test", "music.test"])
+        self.assertCountEqual((r["owner"] for r in data["releases"]), ["Books", "Music"])
+
+    def test_shortcut_is_ignored_and_cleaning_checkout_leaves_board(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.first, text=True).strip()
+
+        git("init", "--quiet")
+        (self.first / ".gitignore").write_bytes((review.ROOT / ".gitignore").read_bytes())
+        self.run_in(self.first, "--owner", "books")
+        self.assertEqual(git("check-ignore", ".reviews"), ".reviews")
+        self.assertEqual(git("ls-files", "--others", "--exclude-standard"), ".gitignore")
+        source = self.board / "books/review.json"
+        before = source.read_bytes()
+        self.assertIn(".reviews", git("clean", "-ndx", "--", ".reviews"))
+        (self.first / ".reviews").unlink()
+        self.assertEqual(source.read_bytes(), before)
+
+    def test_preserve_existing_shortcuts_and_unrelated_folders(self):
+        shortcut = self.first / ".reviews"
+        shortcut.write_text("mine")
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            self.run_in(self.first, "--board")
+        self.assertEqual(shortcut.read_text(), "mine")
+        shortcut.unlink()
+        for destination in [self.second, self.second / "missing"]:
+            shortcut.symlink_to(destination)
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                self.run_in(self.first, "--owner", "books")
+            self.assertEqual(shortcut.readlink(), destination)
+            shortcut.unlink()
+        shortcut.mkdir()
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            self.run_in(self.first, "--board")
+        self.assertTrue(shortcut.is_dir() and not shortcut.is_symlink())
+        self.assertFalse(any(self.second.iterdir()))
+        self.assertFalse((self.board / "books").exists())
+
+    def test_explicit_folder_stays_separate_and_default_refuses_linked_storage(self):
+        self.board.symlink_to(self.second)
+        self.run_in(self.first, str(self.first / "fixture"), "--init", "fixture")
+        self.run_in(self.first, str(self.first), "--board")
+        self.assertFalse((self.first / ".reviews").is_symlink())
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            self.run_in(self.first, "--board")
+        self.assertFalse(any(self.second.iterdir()))
+        self.board.unlink()
+        self.run_in(self.first, "--owner", "books")
+        source = self.board / "books/review.json"
+        source.unlink()
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            self.run_in(self.first, "--owner", "books")
+        self.assertFalse(source.exists())
+        source.symlink_to(self.first / "fixture/review.json")
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            self.run_in(self.first, "--owner", "books")
+        self.assertTrue(source.is_symlink())
+
+    def test_invalid_owner_cannot_publish_or_replace_data(self):
+        self.run_in(self.first, "--owner", "books")
+        before = (self.board / "Board.js").read_bytes()
+        source = self.board / "books/review.json"
+        source.write_text('{"owner":"music","tasks":[]}')
+        (self.board / "other").symlink_to(self.second)
+        for args in [("--owner", "books"), ("--owner", "other"), ("--owner", "../escape"),
+                     ("--owner", "bad name"), ("--owner", "test", "--board"),
+                     (str(self.second), "--owner", "test"), ("--init", "test")]:
+            with self.subTest(args=args), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                self.run_in(self.first, *args)
+        self.assertFalse(any(self.second.iterdir()))
+        self.assertEqual(source.read_text(), '{"owner":"music","tasks":[]}')
+        self.assertEqual((self.board / "Board.js").read_bytes(), before)
 
 
 class ReviewBoardTests(unittest.TestCase):

@@ -9,8 +9,9 @@ from string import Template
 from tempfile import NamedTemporaryFile
 
 
-RESOURCES = Path(__file__).parent / "review"
-ICON = RESOURCES.parents[1] / "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+ROOT = Path(__file__).resolve().parents[1]
+RESOURCES = ROOT / "tools/review"
+ICON = ROOT / "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 STATES = ("next", "doing", "done")
 
 
@@ -129,9 +130,19 @@ def notes(model):
     return "\n".join(result)
 
 
-def build(folder):
+def initialize(folder, owner):
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    initial = {"owner": task_owner(folder, owner), "tasks": [], "releases": [],
+               "pages": [], "checks": [], "choices": []}
+    with (folder / "review.json").open("x") as stream:
+        json.dump(initial, stream, indent=2)
+
+
+def build(folder, expected_owner=None):
     model = json.loads((folder / "review.json").read_text())
     owner = task_owner(folder, model["owner"])
+    if expected_owner is not None and owner != expected_owner:
+        raise ValueError(f"Expected {expected_owner} in {folder}/review.json")
     board = folder / f"{owner.capitalize()}-tasks.html"
     tasks = task_rows(model["tasks"])
     pages = list(named(model.get("pages", [])))
@@ -218,41 +229,77 @@ def board_data(folder):
     return dict(tasks=tasks, releases=releases)
 
 
-def build_board(folder):
-    folder.mkdir(parents=True, exist_ok=True)
+def shared_folder():
+    folder = Path.home().resolve() / "Jukebox Reviews"
+    if folder.is_symlink():
+        raise ValueError(f"Use a regular folder at {folder}")
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    shortcut = ROOT / ".reviews"
+    try:
+        shortcut.symlink_to(folder, target_is_directory=True)
+    except FileExistsError:
+        if not shortcut.is_symlink() or not shortcut.is_dir() or not shortcut.samefile(folder):
+            raise ValueError(f"Existing {shortcut} is not a link to {folder}. Left it untouched.") from None
+    return folder
+
+
+def refresh_owner(folder, owner):
+    owner = owner_name(owner)
+    home = folder / owner
+    source = home / "review.json"
+    if home.is_symlink() or source.is_symlink() or (source.exists() and not source.is_file()):
+        raise ValueError(f"Use a regular owner folder and review.json for {owner}")
+    if not source.exists():
+        if home.is_dir() and any(home.iterdir()):
+            raise ValueError(f"Choose a new owner or restore {source}")
+        initialize(home, owner)
+    return build(home, expected_owner=owner)
+
+
+def publish(folder, owner=None):
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
+        pages = refresh_owner(folder, owner) if owner is not None else ()
         data = board_data(folder)
         index = folder / "index.html"
         page = task_page("board.html")
         write_icon(folder)
         write(index, page)
         write(folder / "Board.js", f"renderBoard({script_data(data)});\n")
-        return index
+        return index, *pages
     finally:
         os.close(directory)
 
 
+def build_board(folder):
+    return publish(folder)[0]
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Build a local task list and offline visual reviews from review.json")
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("folder", nargs="?", type=Path, help="Use a separate folder instead of the shared board")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--init", metavar="OWNER", help="Start a local list without overwriting one")
-    mode.add_argument("--board", action="store_true", help="Combine owner folders into one local index.html")
+    mode.add_argument("--owner", help="Start or refresh one owner's list and the shared board")
+    mode.add_argument("--board", action="store_true", help="Refresh the board in ~/Jukebox Reviews or the given folder")
+    mode.add_argument("--init", metavar="NAME", help="Start a standalone list in the given folder")
     args = parser.parse_args(arguments)
-    folder = args.folder.resolve()
+    if args.folder is not None and args.owner is not None:
+        parser.error("--owner uses the shared board. Omit the folder.")
+    if args.init is not None and args.folder is None:
+        parser.error("--init requires a folder. Use --owner NAME for the shared board.")
     try:
-        if args.board:
-            print(build_board(folder).as_uri())
-            return
-        if args.init:
-            folder.mkdir(parents=True, exist_ok=True)
-            initial = {"owner": task_owner(folder, args.init), "tasks": [], "releases": [],
-                       "pages": [], "checks": [], "choices": []}
-            with (folder / "review.json").open("x") as stream:
-                json.dump(initial, stream, indent=2)
-        for path in build(folder):
+        folder = args.folder.resolve() if args.folder is not None else shared_folder()
+        if args.owner is not None:
+            paths = publish(folder, args.owner)
+        elif args.folder is None or args.board:
+            paths = [build_board(folder)]
+        else:
+            if args.init is not None:
+                initialize(folder, args.init)
+            paths = build(folder)
+        for path in paths:
             if path:
                 print(path.as_uri())
     except (KeyError, OSError, ValueError, TypeError) as error:

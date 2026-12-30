@@ -1589,6 +1589,69 @@ import XCTest
     XCTAssertEqual(PhotoPull.resolve(distance: -32, velocity: -500, showingDetails: false), .showDetails)
   }
 
+  func testMovieClearPreservesServerResumeAndWatchedStateAcrossRefreshAndRestore() async throws {
+    let roots = try JSONSerialization.data(withJSONObject: views)
+    for watched in [false, true] {
+      let user: [String: Any] = [
+        "PlaybackPositionTicks": 150_000_000, "Played": watched, "LastPlayedDate": "2019-12-01T00:00:00Z",
+      ]
+      let row: [String: Any] = [
+        "Id": "tide", "Name": "The Turning Tide", "Type": "Movie", "RunTimeTicks": 900_000_000,
+        "UserData": user,
+      ]
+      let result: [String: Any] = ["Items": [row], "TotalRecordCount": 1]
+      let page = try JSONSerialization.data(withJSONObject: result)
+      let http = ScriptedHTTP { request in
+        HTTPReply(data: request.url?.lastPathComponent == "UserViews" ? roots : page, status: 200)
+      }
+      let root = temporaryFixtureURL()
+      let storage = try LibraryStorage(directory: root)
+      let owner = await access(storage)
+      let space = MediaSpace(section: .movies, service: try client(http), access: owner)
+
+      @MainActor func loadHome(_ space: MediaSpace, refresh: Bool = false) async {
+        await space.open(refresh: refresh)
+        await space.loadPlaces(space.access)
+        for shelf in [MediaShelf.local, .resume, .newest] {
+          if let request = space.homeQuery(shelf) { await space.shelves[shelf]?.prepare(request) }
+        }
+      }
+      @MainActor func check(_ space: MediaSpace, position: Double) async throws {
+        let access = try XCTUnwrap(space.access)
+        let movie = try XCTUnwrap(space.shelves[.resume]?.items.first)
+        XCTAssertEqual(movie.kind, .movie)
+        XCTAssertEqual(movie.resume, 15)
+        XCTAssertEqual(movie.played, watched)
+        XCTAssertEqual(space.has(.played, on: movie), watched)
+        let saved = try await access.storage.mediaPlaces(in: "films", access: access)
+        let resolved = try await access.storage.resumePosition(movie, access: access)
+        XCTAssertEqual(saved.map(\.position), [position])
+        XCTAssertEqual(resolved, position)
+        XCTAssertEqual(space.localPlace(for: movie)?.position, position)
+        XCTAssertEqual(space.homeRows(.local).map(\.id), position > 0 ? ["tide"] : [])
+        XCTAssertTrue(space.homeRows(.resume).isEmpty)
+        XCTAssertEqual(space.homeRows(.newest).map(\.id), position > 0 ? [] : ["tide"])
+      }
+
+      try await storage.saveMediaPosition(42, item: "tide", library: "films", access: owner)
+      await loadHome(space)
+      try await check(space, position: 42)
+      let movie = try XCTUnwrap(space.homeRows(.local).first)
+      try await storage.saveMediaPosition(0, item: movie.id, library: movie.libraryID, access: owner)
+      space.setLocalPosition(0, for: movie)
+      try await check(space, position: 0)
+      await loadHome(space, refresh: true)
+      try await check(space, position: 0)
+      let next = await access(try LibraryStorage(directory: root))
+      let restored = MediaSpace(section: .movies, service: try client(http), access: next)
+      await loadHome(restored)
+      try await check(restored, position: 0)
+      let requests = await http.requests
+      XCTAssertTrue(requests.allSatisfy { $0.httpMethod == "GET" })
+      XCTAssertEqual(requests.filter { query($0)["Filters"] == "IsResumable" }.count, 3)
+    }
+  }
+
   func testRemovingProgressSuppressesServerResumeWithoutMarkingWatched() async throws {
     let space = MediaSpace(
       section: .books, service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))

@@ -251,7 +251,7 @@ class ReviewBoardTests(unittest.TestCase):
             review.main([str(self.root), "--board"])
         index = self.root / "index.html"
         self.assertEqual(output.getvalue().strip(), index.resolve().as_uri())
-        self.assertEqual(self.data(), {"tasks": [], "releases": []})
+        self.assertEqual(self.data(), {"tasks": [], "releases": [], "studies": []})
         self.assertEqual((self.root / "Jukebox.png").read_bytes(), review.ICON.read_bytes())
         self.put("design", tasks=[self.task])
         self.put("book-team", tasks=[dict(self.task, state="done")])
@@ -267,6 +267,49 @@ class ReviewBoardTests(unittest.TestCase):
         self.assertNotIn("https:", html)
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             review.main([str(self.root), "--board", "--init", "design"])
+
+    def test_studies_keep_the_same_owner_links_across_edits_and_builds(self):
+        lead = self.put("lead", tasks=[])
+        design = self.put("design", releases=[self.release])
+        for home in (lead, design):
+            (home / "Home-study").mkdir()
+            (home / "Home-study/index.html").write_text("First study")
+        (lead / "Now-Playing-study").mkdir()
+        (lead / "Now-Playing-study/index.html").write_text("Current player")
+        page = review.build_board(self.root)
+        links = [
+            dict(owner="Design", title="Home", path="design/Home-study/index.html"),
+            dict(owner="Lead", title="Home", path="lead/Home-study/index.html"),
+            dict(owner="Lead", title="Now Playing", path="lead/Now-Playing-study/index.html"),
+        ]
+        self.assertEqual(self.data()["studies"], links)
+        self.assertIn('aria-label="Design studies"', page.read_text())
+        self.assertNotIn("First study", (self.root / "Board.js").read_text())
+
+        (lead / "Home-study/index.html").write_text("Updated in place")
+        (lead / "Build-15.html").write_text("Released")
+        before = {file: file.read_bytes() for file in lead.rglob("*") if file.is_file()}
+        review.build_board(self.root)
+        self.assertEqual(self.data()["studies"], links)
+        self.assertEqual(self.data()["releases"][0]["review"], "lead/Build-15.html")
+        self.assertEqual(before, {file: file.read_bytes() for file in lead.rglob("*") if file.is_file()})
+
+    def test_board_skips_numbered_invalid_and_linked_studies(self):
+        lead = self.put("lead", tasks=[], studies=[dict(path="https://example.org")])
+        elsewhere = self.root / "untracked"
+        other = elsewhere / "Outside-study"
+        other.mkdir(parents=True)
+        (other / "index.html").write_text("Other")
+        (lead / "Alias-study").symlink_to(other)
+        (lead / "Mirror-study").mkdir()
+        (lead / "Mirror-study/index.html").symlink_to(other / "index.html")
+        (lead / "Empty-study").mkdir()
+        (lead / "Empty-study/index.html").touch()
+        for name in ["Home-2-study", "Home-study-2", "Home-v2-study", "bad?name-study", ".hidden-study"]:
+            (lead / name).mkdir()
+            (lead / name / "index.html").write_text("Skip")
+        review.build_board(self.root)
+        self.assertEqual(self.data()["studies"], [])
 
     def test_text_only_import_and_local_reviews(self):
         folder = self.put("design", tasks=[], releases=[self.release])

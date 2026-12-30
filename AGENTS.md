@@ -12,6 +12,8 @@ python3 -B -m tools.design_review --owner design
 
 Edit only your own `.reviews/design/review.json`, replacing `design` with your name. List every requested outcome, open question and handoff. Rerun the same command and share the first link, the **shared board**. Keep task IDs stable. Update the list and rerun as work changes, including later requests and evidence. The ignored `.reviews` shortcut leads to the same private folder for this Mac user. Never commit its contents.
 
+Keep one stable address per design study. Check the board first, update `~/Jukebox Reviews/<owner>/<topic>-study/index.html` in place and share the same board link to the study every time. Never create numbered, dated or versioned study copies.
+
 Preserve release notes across builds. Use text for historical entries and a few matching fixture comparisons for new UI changes. Distinguish a study, a simulator result and a verified installation.
 
 ## Find the owner before editing

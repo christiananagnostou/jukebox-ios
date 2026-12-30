@@ -609,12 +609,23 @@ extension JukeboxUITests {
     XCTAssertFalse(sea.exists)
     XCTAssertTrue(app.browseTabButtons["Search"].isSelected)
     capture("photo-search-scans-coast", app: app)
-    edgeBack(app, leaving: coast, returningTo: field)
+    edgeBack(app, leaving: coast, returningTo: sea)
     XCTAssertEqual(field.value as? String, "r")
     XCTAssertTrue(waitForButton(scan, in: app, timeout: 5))
     XCTAssertEqual(scan.frame.midY, before.midY, accuracy: 2)
     assertSearchKeyboardDismissed(app)
     capture("photo-search-return", app: app)
+    let search = app.textFields["global-search-field"]
+    let frame = search.frame
+    let window = app.frame
+    XCTAssertTrue(window.contains(frame))
+    XCTAssertFalse(frame.isEmpty)
+    app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)
+    ).tap()
+    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertEqual(search.value as? String, "r")
+    dismissSearchKeyboard(app)
 
     tapControl(sea)
     tapControl(app.buttons["photo-info"])

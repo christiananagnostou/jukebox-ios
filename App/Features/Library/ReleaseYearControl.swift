@@ -168,13 +168,16 @@ private struct ReleaseYearEditor: View {
     .keyboardType(.numberPad).monospacedDigit()
     .navigationBarBackButtonHidden()
     .navigationTitle("Custom range").pageHeader()
-    .toolbar {
-      ToolbarItem(placement: .keyboard) {
-        Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = nil }
-          .labelStyle(.iconOnly)
+    .pageBar(.bottom) {
+      if focused != nil {
+        Button { focused = nil } label: {
+          PageActionLabel(title: "Hide keyboard", symbol: "keyboard.chevron.compact.down")
+        }.pageIcon().accessibilityIdentifier("year-editor-keyboard")
           .frame(maxWidth: .infinity, alignment: .trailing)
-          .accessibilityIdentifier("year-editor-keyboard")
+          .pagePadding().padding(.vertical, AppSpacing.compact)
       }
+    }
+    .toolbar {
       ToolbarItem(placement: .cancellationAction) {
         Button("Cancel", systemImage: AppSymbol.close) { dismiss() }
           .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-cancel")

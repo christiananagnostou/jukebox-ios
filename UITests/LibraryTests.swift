@@ -716,7 +716,12 @@ extension JukeboxUITests {
     XCTAssertTrue(app.keyboards.firstMatch.appears(within: 5))
     replaceYear(app, id: "year-editor-from", value: "0")
     XCTAssertFalse(app.buttons["year-editor-done"].isEnabled)
-    tapControl(app.buttons["year-editor-keyboard"])
+    let hide = app.buttons["year-editor-keyboard"]
+    XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertGreaterThanOrEqual(hide.frame.height, 44)
+    XCTAssertLessThanOrEqual(hide.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+    capture("music-release-years-keyboard", app: app, screen: true)
+    hide.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     app.buttons["year-editor-cancel"].tap()
     XCTAssertTrue(all.isSelected, "Invalid and cancelled local drafts cannot change accepted All")

@@ -68,6 +68,8 @@ Choose a theme in Settings to change the app colors and Home Screen icon togethe
 | Movies | Resume a video or mark it watched on your Jellyfin server. |
 | Photos | Pin a folder to Home or browse your photos by year. |
 
+**What works across devices?** Jellyfin syncs your Finished list for books and audiobooks. Page positions and bookmarks stay on this device. Now Playing can control a paired Mac. See the [feature roadmap](docs/features.md) for gaps such as TV control and proposals like offline movies.
+
 ## User guide
 
 <details>

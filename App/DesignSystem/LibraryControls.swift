@@ -38,7 +38,7 @@ struct BrowseIdentity<Settings: View>: ToolbarContent {
         settings.pageIcon()
         if let title {
           Text(title).font(AppType.primary.weight(.semibold))
-            .foregroundStyle(AppColor.foreground).lineLimit(1)
+            .foregroundStyle(AppColor.foreground).lineLimit(1).fixedSize()
             .accessibilityAddTraits(.isHeader).accessibilityIdentifier("home-collection-title")
         }
       }

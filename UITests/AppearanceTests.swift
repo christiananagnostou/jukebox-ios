@@ -562,6 +562,21 @@ extension JukeboxUITests {
     }
   }
 
+  @MainActor func assertHomeTitle(_ name: String, in app: XCUIApplication) throws -> CGRect {
+    let title = app.staticTexts["home-collection-title"]
+    let box = try visibleFrame(title, timeout: 3)
+    XCTAssertEqual(title.label, name)
+    // UIKit can expose the correct label while compressing the rendered text to zero width.
+    let screen = app.frame
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let samples = try stride(from: box.minX + 1, through: box.maxX - 1, by: 2).map { x in
+      try screenColor(image, screen: screen, xOffset: x - screen.minX, y: box.midY).reduce(0, +)
+    }
+    let range = try XCTUnwrap(samples.max()) - XCTUnwrap(samples.min())
+    XCTAssertGreaterThan(range, 3 * 48, "The collection name must be visible against the Home background")
+    return box
+  }
+
   @MainActor func testRootHeaderNativeEdgesAndMenus() throws {
     let app = launchPlaybackFixture()
     let tabs = app.browseTabButtons
@@ -596,21 +611,19 @@ extension JukeboxUITests {
       XCTAssertLessThanOrEqual(profile.frame.minX - window.minX, 24)
       XCTAssertGreaterThan(picker.frame.minX, tabs["Library"].frame.maxX)
       XCTAssertEqual(picker.frame.midY, tab.frame.midY, accuracy: 2)
-      let title = app.staticTexts["home-collection-title"]
       if destination == "Home" {
         let frame = checkedControl(customize).frame
-        XCTAssertTrue(title.waitForExistence(timeout: 3))
-        XCTAssertEqual(title.label, "Music")
-        XCTAssertGreaterThan(title.frame.minX, profile.frame.maxX)
-        XCTAssertLessThan(title.frame.maxX, frame.minX)
-        XCTAssertEqual(title.frame.midY, profile.frame.midY, accuracy: 2)
+        let title = try assertHomeTitle("Music", in: app)
+        XCTAssertGreaterThan(title.minX, profile.frame.maxX)
+        XCTAssertLessThan(title.maxX, frame.minX)
+        XCTAssertEqual(title.midY, profile.frame.midY, accuracy: 2)
         XCTAssertEqual(profile.frame.midX - window.minX, window.maxX - frame.midX, accuracy: 2)
         XCTAssertLessThanOrEqual(profile.frame.maxX, frame.minX + 2)
         XCTAssertLessThanOrEqual(window.maxX - frame.maxX, 24)
         XCTAssertEqual(frame.midY, profile.frame.midY, accuracy: 2)
       } else {
         XCTAssertFalse(customize.exists)
-        XCTAssertFalse(title.exists)
+        XCTAssertFalse(app.staticTexts["home-collection-title"].exists)
         XCTAssertFalse(app.staticTexts[destination].exists)
       }
       let bounds: [String: Any] = [

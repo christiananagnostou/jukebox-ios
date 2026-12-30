@@ -1,12 +1,12 @@
 import SwiftUI
 
 extension View {
-  @MainActor func albumMenu<Extra: View>(
+  @MainActor func albumMenu(
     _ album: MusicItem?, store: PlayerStore, browser: MusicBrowser?, origin: PlaybackOrigin?,
-    action: CatalogAction, @ViewBuilder extra: () -> Extra = { EmptyView() }
+    action: CatalogAction
   ) -> some View {
     modifier(AlbumMenu(
-      album: album, store: store, browser: browser, origin: origin, action: action, extra: extra()))
+      album: album, store: store, browser: browser, origin: origin, action: action))
   }
 }
 
@@ -61,46 +61,50 @@ enum AlbumCommand: Equatable {
   }
 }
 
-private struct AlbumMenu<Extra: View>: ViewModifier {
+private struct AlbumMenu: ViewModifier {
   let album: MusicItem?
   let store: PlayerStore
   let browser: MusicBrowser?
   let origin: PlaybackOrigin?
   let action: CatalogAction
-  let extra: Extra
   @Environment(\.playlistPicker) private var playlistPicker
   @State private var pending: Task<Void, Never>?
 
   func body(content: Content) -> some View {
-    content
-      .contextMenu { actions }
-      .accessibilityActions { actions }
-      .onDisappear {
-        pending?.cancel()
-        pending = nil
-      }
+    if let album, let origin {
+      content
+        .musicMenu { actions(album, origin: origin) }
+        .onDisappear {
+          pending?.cancel()
+          pending = nil
+        }
+    } else {
+      content.buttonStyle(MusicButtonStyle())
+    }
   }
 
-  @ViewBuilder private var actions: some View {
-    if let album, let origin {
-      let command = AlbumCommand(album, store: store, origin: origin)
-      Button(command.title + " album", systemImage: command.playing ? "pause.fill" : "play.fill") {
+  private func actions(_ album: MusicItem, origin: PlaybackOrigin) -> [MusicCommand] {
+    let command = AlbumCommand(album, store: store, origin: origin)
+    var items = [
+      MusicCommand(
+        command.title + " album", systemImage: command.playing ? "pause.fill" : "play.fill",
+        disabled: store.isPreparingAlbum(album.id, origin: origin) || store.outputBusy
+      ) {
         action.perform { command.perform(album, store: store, origin: origin) }
-      }
-      .disabled(store.isPreparingAlbum(album.id, origin: origin) || store.outputBusy)
-      Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+      },
+      MusicCommand("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
         enqueue(album, origin: origin, next: true)
-      }
-      Button("Add to queue", systemImage: "text.badge.plus") {
+      },
+      MusicCommand("Add to queue", systemImage: "text.badge.plus") {
         enqueue(album, origin: origin, next: false)
       }
-      if let playlistPicker {
-        Button("Add to playlist", systemImage: "music.note.list") {
-          withTracks(album, origin: origin) { playlistPicker.present($0.items, from: origin, store: store) }
-        }
-      }
+    ]
+    if let playlistPicker {
+      items.append(MusicCommand("Add to playlist", systemImage: "music.note.list") {
+        withTracks(album, origin: origin) { playlistPicker.present($0.items, from: origin, store: store) }
+      })
     }
-    extra
+    return items
   }
 
   private func enqueue(_ album: MusicItem, origin: PlaybackOrigin, next: Bool) {
@@ -223,14 +227,13 @@ struct AlbumCard: View {
             }
             .appShadow(.subtle)
         }
-        .buttonStyle(MusicButtonStyle())
+        .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: isCurrent))
         .accessibilityLabel((source == .recommendation ? "Explore album " : "Open ") + album.title)
         .accessibilityIdentifier((source == .recommendation ? "recommended-album-" : "album-artwork-") + album.id)
         AlbumPlaybackControl(
           store: store, album: album, origin: origin, action: .init(isCurrent: isCurrent), onArtwork: true, caption: caption)
           .accessibilityIdentifier((source == .recommendation ? "recommended-transport-" : "album-transport-") + album.id)
       }
-      .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: isCurrent))
       Button(action: showAlbum) {
         AlbumCardLabels(
           title: album.title, artist: subtitle ?? album.artist, context: .album(album.id))
@@ -241,7 +244,7 @@ struct AlbumCard: View {
 }
 
 #if DEBUG
-  #Preview("Library — resume an album from its cover or menu") {
+  #Preview("Library — hold a cover, slide to Play next and release") {
     QueuePreview(.library).preferredColorScheme(.light)
   }
   #Preview("Album shelves and genre cards — loading") {
@@ -299,8 +302,9 @@ struct CatalogAlbumRow: View {
             title: album.title, subtitle: subtitle ?? album.artist, context: .album(album.id))
           Spacer(minLength: 4)
         }.frame(minHeight: MusicCategory.albums.listRowHeight).contentShape(.rect)
-      }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Open \(album.title)")
-        .albumMenu(album, store: store, browser: browser, origin: origin, action: action)
+      }
+      .albumMenu(album, store: store, browser: browser, origin: origin, action: action)
+      .accessibilityLabel("Open \(album.title)")
       AlbumPlaybackControl(store: store, album: album, origin: origin, action: action)
     }
   }

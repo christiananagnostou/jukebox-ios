@@ -4,6 +4,9 @@ import SwiftUI
   #Preview("Album discovery — Music Home") {
     DiscoveryPreview(home: true).preferredColorScheme(.dark)
   }
+  #Preview("For You — space between Rediscover records") {
+    DiscoveryPreview().preferredColorScheme(.dark)
+  }
   #Preview("Album discovery — For You, narrow") {
     DiscoveryPreview().frame(maxWidth: 320)
   }
@@ -52,12 +55,12 @@ enum DiscoveryAnchor: String, Hashable {
 
   @MainActor @ViewBuilder fileprivate var subtitle: some View {
     if let detail {
-      Text(detail).font(AppType.notice).foregroundStyle(AppColor.supporting)
+      HomeSectionSubtitle(text: detail).padding(.bottom, AppSpacing.group)
     }
   }
 
-  @MainActor fileprivate func heading(home: Bool) -> some View {
-    ShelfTitle(title: title, showsChevron: home, destination: "For You")
+  @MainActor fileprivate var heading: some View {
+    HomeSectionTitle(title: title, hasSubtitle: detail != nil)
   }
 }
 
@@ -130,9 +133,8 @@ enum DiscoveryAnchor: String, Hashable {
     self.topics = DiscoveryTopic.allCases.filter { recommendations.feature($0) != nil }
   }
 
-  @ViewBuilder var hero: some View {
+  var hero: some View {
     DiscoveryHero(discovery: self).pagePadding().id(DiscoveryAnchor.top)
-    DiscoveryContinuation(discovery: self)
   }
 
   var similar: some View { RelatedShelf(discovery: self) }
@@ -150,8 +152,10 @@ enum DiscoveryAnchor: String, Hashable {
     let albums = recommendations.shelfRediscover
     if !albums.isEmpty {
       shelf(.rediscover) {
-        ForEach(albums.prefix(show == nil ? 2 : 1)) { album in
-          DiscoveryRecord(discovery: self, album: album)
+        VStack(spacing: AppSpacing.compact) {
+          ForEach(albums.prefix(show == nil ? 2 : 1)) { album in
+            DiscoveryRecord(discovery: self, album: album)
+          }
         }
       }
     }
@@ -177,36 +181,23 @@ enum DiscoveryAnchor: String, Hashable {
   }
 
   private func shelf(_ anchor: DiscoveryAnchor, @ViewBuilder content: () -> some View) -> some View {
-    VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      VStack(alignment: .leading, spacing: 0) {
-        if let show {
-          Button {
-            if isCurrent() { show(anchor) }
-          } label: {
-            anchor.heading(home: true)
-          }
-          .buttonStyle(.plain).accessibilityLabel(anchor.title + ", For You")
-          .accessibilityIdentifier("home-" + anchor.rawValue)
-        } else {
-          anchor.heading(home: false)
+    VStack(alignment: .leading, spacing: 0) {
+      if let show {
+        Button {
+          if isCurrent() { show(anchor) }
+        } label: {
+          anchor.heading
         }
-        anchor.subtitle
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens For You")
+        .accessibilityIdentifier("home-" + anchor.rawValue)
+      } else {
+        anchor.heading
       }
+      anchor.subtitle
       content()
     }
     .pagePadding().id(anchor)
-  }
-}
-
-private struct DiscoveryContinuation: View {
-  let discovery: DiscoverySections
-
-  var body: some View {
-    if let boundary = discovery.store.albumBoundary(origin: discovery.origin, recommendations: discovery.recommendations) {
-      NextAlbumCard(
-        store: discovery.store, boundary: boundary, recommendations: discovery.recommendations,
-        isCurrent: discovery.isCurrent, open: discovery.open)
-    }
   }
 }
 
@@ -258,16 +249,14 @@ private struct RelatedShelf: View {
 
 struct DiscoveryShelfSkeleton: View {
   let anchor: DiscoveryAnchor
-  var home = true
+
   var body: some View {
     if anchor == .top {
       DiscoveryHeroSkeleton()
     } else {
-      VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        VStack(alignment: .leading, spacing: 0) {
-          anchor.heading(home: home)
-          anchor.subtitle
-        }
+      VStack(alignment: .leading, spacing: 0) {
+        anchor.heading
+        anchor.subtitle
         switch anchor {
         case .gems:
           DiscoveryGrid(total: 3) {
@@ -347,10 +336,10 @@ private struct DiscoveryRecord: View {
           }
         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
       }
-      .buttonStyle(.plain).accessibilityLabel("Explore album " + album.title)
-      .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
       .albumMenu(album, store: discovery.store, browser: discovery.browser, origin: discovery.origin,
         action: .init(isCurrent: discovery.isCurrent))
+      .accessibilityLabel("Explore album " + album.title)
+      .accessibilityValue(album.artist + (date.map { ", last played " + $0.formatted(date: .long, time: .omitted) } ?? ""))
       AlbumPlaybackControl(
         store: discovery.store, album: album, origin: discovery.origin, action: .init(isCurrent: discovery.isCurrent))
     }
@@ -362,6 +351,7 @@ private struct DiscoveryRecord: View {
 private struct DiscoveryTrack: View {
   let discovery: DiscoverySections
   let track: MusicItem
+  @Environment(\.playlistPicker) private var playlistPicker
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -377,19 +367,19 @@ private struct DiscoveryTrack: View {
       let song = CatalogSong(
         store: discovery.store, track: track, selection: selection, action: .init(isCurrent: discovery.isCurrent),
         open: { discovery.open($0, nil) }, find: nil)
+      let actions = CatalogSongActions(song: song, playlistPicker: playlistPicker)
       Group {
         if let album {
           Button { if discovery.isCurrent() { discovery.open(album, nil) } } label: { identity }
-            .buttonStyle(MusicButtonStyle())
+            .musicMenu { actions.commands }
             .accessibilityHint("Open " + album.title)
         } else {
-          identity.accessibilityElement(children: .combine)
+          Menu { MusicCommands(items: actions.commands) } label: { identity }
+            .musicMenuStyle()
         }
       }
       .accessibilityLabel(track.title + " by " + track.artist)
       .accessibilityIdentifier("standalone-song-" + track.id)
-      .contextMenu { CatalogSongMenu(song: song) }
-      .accessibilityActions { CatalogSongMenu(song: song) }
       DiscoveryPlayControl(store: discovery.store, selection: selection, title: track.title, isCurrent: discovery.isCurrent)
         .accessibilityIdentifier("standalone-play-" + track.id)
     }

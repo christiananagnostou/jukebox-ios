@@ -27,7 +27,8 @@ import SwiftUI
 #endif
 
 @MainActor final class HomeScrollPositions {
-  var offsets: [HomeSection?: CGFloat] = [:]
+  var verticalOffset: CGFloat = 0
+  var offsets: [HomeSection: CGFloat] = [:]
   var permitsColdReveal = true
   var lastFavoriteAddition: UUID?
   private var arrivalGroup: ContinuousClock.Instant?
@@ -45,12 +46,42 @@ import SwiftUI
   }
 }
 
-struct HomeScrollRestoration: ViewModifier {
+extension EnvironmentValues {
+  @Entry var homeReselection = 0
+}
+
+struct HomeScroll: ViewModifier {
+  var positions: HomeScrollPositions?
+  var isCurrent: () -> Bool = { true }
+  @Environment(\.homeReselection) private var reselection
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var position = ScrollPosition()
+
+  func body(content: Content) -> some View {
+    content.scrollPosition($position)
+      .onAppear {
+        if let offset = positions?.verticalOffset, offset > 0 { position.scrollTo(y: offset) }
+      }
+      .onChange(of: reselection) {
+        positions?.verticalOffset = 0
+        withAnimation(reduceMotion ? nil : AppMotion.reveal) { position.scrollTo(edge: .top) }
+      }
+      .onScrollPhaseChange { old, new, change in
+        guard let positions else { return }
+        if new == .interacting { positions.permitsColdReveal = false }
+        guard new == .idle, old != .tracking, isCurrent() else { return }
+        let offset = change.geometry.contentOffset.y + change.geometry.contentInsets.top
+        if offset.isFinite { positions.verticalOffset = max(0, offset) }
+      }
+  }
+}
+
+struct HomeShelfScroll: ViewModifier {
   let positions: HomeScrollPositions
-  let section: HomeSection?
+  let section: HomeSection
   let isCurrent: () -> Bool
   var favoriteAddition: UUID?
-  var refresh: (() async -> Bool)?
+  let refresh: () async -> Bool
   @State private var position = ScrollPosition()
   @State private var pull = ShelfPull.idle
   @Environment(\.layoutDirection) private var direction
@@ -76,35 +107,25 @@ struct HomeScrollRestoration: ViewModifier {
         if let distance = positions.offsets[section], distance > 0,
           favoriteAddition == nil || positions.lastFavoriteAddition == favoriteAddition
         {
-          if section == nil {
-            position.scrollTo(y: distance)
-          } else {
-            position.scrollTo(x: distance)
-          }
+          position.scrollTo(x: distance)
         }
       }
       .onScrollPhaseChange { old, new, change in
-        if new == .interacting { positions.permitsColdReveal = false }
-        if refresh != nil {
-          if new == .interacting {
-            pull.begin()
-            pull.drag(distance(change.geometry))
-          } else if old == .interacting {
-            pull.drag(distance(change.geometry))
-            pull.release()
-          }
-          if new == .idle { pull.settle() }
+        if new == .interacting {
+          positions.permitsColdReveal = false
+          pull.begin()
+          pull.drag(distance(change.geometry))
+        } else if old == .interacting {
+          pull.drag(distance(change.geometry))
+          pull.release()
         }
+        if new == .idle { pull.settle() }
         guard new == .idle, old != .tracking, isCurrent() else { return }
-        let geometry = change.geometry
-        let distance =
-          section == nil
-          ? geometry.contentOffset.y + geometry.contentInsets.top
-          : geometry.contentOffset.x + geometry.contentInsets.leading
+        let distance = change.geometry.contentOffset.x + change.geometry.contentInsets.leading
         if distance.isFinite { positions.offsets[section] = max(0, distance) }
       }
       .onScrollGeometryChange(for: ShelfPull.Distance.self) { geometry in
-        refresh == nil ? .inside : distance(geometry)
+        distance(geometry)
       } action: { _, value in
         pull.drag(value)
       }
@@ -112,9 +133,9 @@ struct HomeScrollRestoration: ViewModifier {
       .sensoryFeedback(.selection, trigger: pull) { old, next in
         haptics && next == .armed && old != .armed
       }
-      .accessibilityValue(pullHint, isEnabled: refresh != nil)
+      .accessibilityValue(pullHint)
       .task(id: pull == .refreshing) {
-        guard pull == .refreshing, let refresh else { return }
+        guard pull == .refreshing else { return }
         let completed = await refresh()
         guard !Task.isCancelled else { return }
         pull = completed ? .refreshed : .idle
@@ -175,7 +196,7 @@ struct HomeTile<Artwork: View>: View {
   }
 }
 
-private struct HomeTileLabel<Artwork: View>: View {
+struct HomeTileLabel<Artwork: View>: View {
   let title: String
   let subtitle: String?
   var context: MusicTextContext = .browsing
@@ -198,7 +219,7 @@ struct HomeShelfStack<Content: View>: View {
   @ViewBuilder let content: () -> Content
 
   var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.block, content: content)
+    VStack(alignment: .leading, spacing: AppSpacing.compact, content: content)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.top, AppSpacing.detail)
       .padding(.bottom, AppSpacing.block)
@@ -215,6 +236,33 @@ struct HomeRecentGrid<Tiles: View>: View {
       alignment: .leading, spacing: AppSpacing.compact, content: tiles
     )
     .pagePadding()
+  }
+}
+
+struct HomeSectionTitle: View {
+  let title: String
+  var hasSubtitle = false
+
+  var body: some View {
+    Text(title).font(AppType.identity)
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.top, hasSubtitle ? AppSpacing.group : AppSpacing.compact)
+      .padding(.bottom, hasSubtitle ? 0 : AppSpacing.compact)
+      .frame(minWidth: AppSize.target, minHeight: AppSize.target, alignment: .bottomLeading)
+      .contentShape(.rect)
+      .accessibilityAddTraits(.isHeader)
+  }
+}
+
+struct HomeSectionSubtitle: View {
+  let text: String
+
+  var body: some View {
+    Text(text).font(AppType.notice).foregroundStyle(AppColor.supporting)
+      .contentShape(.rect)
+      .gesture(TapGesture())
+      .padding(.top, AppSpacing.detail)
   }
 }
 
@@ -235,7 +283,7 @@ struct HomeShelfHeading: View {
   var body: some View {
     HStack(spacing: AppSpacing.compact) {
       Button(action: action) {
-        ShelfTitle(title: section.title, destination: "Library")
+        HomeSectionTitle(title: section.title)
       }
       .buttonStyle(.plain).disabled(!enabled)
       .contextMenu { refreshButton }
@@ -244,6 +292,7 @@ struct HomeShelfHeading: View {
       .accessibilityIdentifier("home-heading-" + section.rawValue)
       .accessibilityValue(loading ? "Loading" : "")
       .accessibilityActions { refreshButton }
+      Spacer(minLength: 0)
       if let refreshError, let refresh, enabled {
         Button(action: refresh) {
           Label("Retry", systemImage: "arrow.clockwise")
@@ -269,7 +318,8 @@ struct EmptyRecentAlbums: View {
   @ScaledMetric(relativeTo: .subheadline) private var height = AppSize.recentAlbumCover
 
   var body: some View {
-    HomeShelfNote(text: "Albums you play on this iPhone appear here.").frame(minHeight: height)
+    HomeShelfNote(text: "Albums you play on this iPhone appear here.")
+      .frame(minHeight: height, alignment: .topLeading)
   }
 }
 

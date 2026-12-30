@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if DEBUG
-  #Preview("Home — play Hidden gems with the player closed") {
+  #Preview("Music Home — title targets, subtitle spacing and album order") {
     DiscoveryPreview(home: true)
       .preferredColorScheme(.dark)
   }
@@ -36,6 +36,7 @@ struct DashboardView: View {
   let openShelf: (HomeSection) -> Void
   let openDiscovery: (DiscoveryView.Page) -> Void
   let customize: () -> Void
+  @Environment(\.playlistPicker) private var playlistPicker
   @State private var confirmDiscard = false
   #if DEBUG
     @State private var completedPull = 0
@@ -99,7 +100,7 @@ struct DashboardView: View {
         }
       }
       .pageMargins(insets)
-      .modifier(HomeScrollRestoration(positions: positions, section: nil, isCurrent: current))
+      .modifier(HomeScroll(positions: positions, isCurrent: current))
       .accessibilityIdentifier("home-scroll")
       .refreshable {
         guard current() else { return }
@@ -262,8 +263,9 @@ struct DashboardView: View {
               CatalogCover(store: store, item: album, origin: origin, cornerRadius: 0)
                 .matchedTransitionSource(id: album.id, in: recentArtwork)
             }
-          }.buttonStyle(.plain).accessibilityLabel("Open recent album " + album.title)
-            .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: current))
+          }
+          .albumMenu(album, store: store, browser: browser, origin: origin, action: .init(isCurrent: current))
+          .accessibilityLabel("Open recent album " + album.title)
         }
       }.accessibilityIdentifier("recently-played")
     } else if browser.recentPhase == .ready {
@@ -280,6 +282,7 @@ struct DashboardView: View {
 
   private func media(_ shelf: CatalogShelf, current: @escaping () -> Bool) -> some View {
     let state = browser.shelves[shelf] ?? HomeShelfState()
+    let picker = playlistPicker
     let items = shelf == .favorites ? FavoriteShelf.featured(state.items, day: feed.day) : state.items
     return rail(
       section: shelf.section, items: items, error: state.error,
@@ -305,17 +308,17 @@ struct DashboardView: View {
         let song = CatalogSong(
           store: store, track: item, selection: selection, action: .init(isCurrent: current),
           open: { open($0, nil) }, find: nil)
-        HomeTile(
-          title: item.title, subtitle: item.artist, actionLabel: "Play " + item.title,
-          action: { song.play() }
-        ) {
-          CatalogCover(store: store, item: item, origin: selection?.origin)
-            .overlay(alignment: .bottomTrailing) {
+        Button { song.play() } label: {
+          HomeTileLabel(title: item.title, subtitle: item.artist) {
+            song.cover.overlay(alignment: .bottomTrailing) {
               ArtworkPlayGlyph(onArtwork: true).allowsHitTesting(false)
             }
+          }
         }
+        .musicMenu { CatalogSongActions(song: song, playlistPicker: picker).commands }
+        .accessibilityLabel("Play " + item.title)
+        .accessibilityValue(item.artist)
         .accessibilityIdentifier("home-song-" + item.id)
-        .contextMenu { CatalogSongMenu(song: song) }
       }
     }
   }
@@ -378,7 +381,7 @@ struct DashboardView: View {
       }
       .frame(maxWidth: .infinity)
       .scrollBounceBehavior(.always, axes: .horizontal)
-      .modifier(HomeScrollRestoration(
+      .modifier(HomeShelfScroll(
         positions: positions, section: section, isCurrent: current,
         favoriteAddition: section == .favorites ? browser.favoriteAddition : nil,
         refresh: {

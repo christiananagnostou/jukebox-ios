@@ -183,18 +183,21 @@ struct ArtistProfileActions: View {
 struct ArtistHighlightRow: View {
   let song: CatalogSong?
   let rank: Int
+  @Environment(\.playlistPicker) private var playlistPicker
 
   var body: some View {
     HStack(spacing: AppSpacing.group) {
       if let song {
+        let actions = CatalogSongActions(song: song, playlistPicker: playlistPicker, index: rank - 1)
         Button {
           song.play(at: rank - 1)
         } label: {
           label
-        }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + song.track.title)
-          .accessibilityValue(song.track.album).accessibilityIdentifier("artist-highlight-" + song.track.id)
-          .contextMenu { CatalogSongMenu(song: song, index: rank - 1) }
-        CatalogSongActions(song: song, index: rank - 1)
+        }
+        .musicMenu { actions.commands }
+        .accessibilityLabel("Play " + song.track.title)
+        .accessibilityValue(song.track.album).accessibilityIdentifier("artist-highlight-" + song.track.id)
+        actions
       } else {
         label.redacted(reason: .placeholder)
         Color.clear.frame(width: AppSize.target, height: AppSize.target)

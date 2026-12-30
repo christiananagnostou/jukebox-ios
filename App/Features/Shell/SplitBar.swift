@@ -301,6 +301,20 @@ struct SplitBar: View {
 }
 
 #if DEBUG
+  #Preview("Overview comparison · original, stacked, Library") {
+    VStack(spacing: AppSpacing.group) {
+      ForEach([false, true], id: \.self) { selected in
+        HStack(spacing: AppSpacing.roomy) {
+          NavigationIcon(symbol: "rectangle.3.group", selected: selected)
+          NavigationIcon(symbol: AppSymbol.overview, selected: selected)
+          NavigationIcon(symbol: AppSymbol.library, selected: selected)
+        }
+      }
+    }
+    .padding()
+    .background(AppColor.canvas)
+  }
+
   #Preview("Collection overview and Library · navigation") {
     VStack(spacing: AppSpacing.group) {
       BrowseTabs(mode: .music, selection: .home, select: { _ in })

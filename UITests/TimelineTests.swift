@@ -2,13 +2,6 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
-  private func assertSameBounds(_ actual: CGRect, _ expected: CGRect, line: UInt = #line) {
-    XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.01, line: line)
-    XCTAssertEqual(actual.minY, expected.minY, accuracy: 0.01, line: line)
-    XCTAssertEqual(actual.width, expected.width, accuracy: 0.01, line: line)
-    XCTAssertEqual(actual.height, expected.height, accuracy: 0.01, line: line)
-  }
-
   @MainActor func testLibraryOffersThreeAlbumAndArtistLayoutsAndKeepsOtherTabsInTheCatalog() throws
   {
     let app = launchPlaybackFixture()

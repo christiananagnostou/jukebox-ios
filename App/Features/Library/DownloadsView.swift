@@ -72,38 +72,41 @@ struct DownloadAction: View {
   let title: String
   var isCurrent: () -> Bool = { true }
 
-  var body: some View {
-    if let downloads = store.downloads, downloads.canDownload {
-      let id = DownloadCollection.ID(library: selection.origin.library, kind: kind, item: itemID)
-      switch downloads.activity[id] {
-      case .ready:
-        Label("Downloaded", systemImage: "checkmark.circle.fill")
-      case .queued, .downloading:
-        Button("Pause download", systemImage: "pause.circle") {
-          if isCurrent() { downloads.pause(id) }
-        }
-      case .failed, .paused:
-        Button("Resume download", systemImage: AppSymbol.downloads) {
-          if isCurrent() { downloads.resume(id) }
-        }
-      case .removing:
-        Text("Removing download…")
-      case nil:
-        if selection.items.count > 50 {
-          Menu("Download \(kind.rawValue)", systemImage: AppSymbol.downloads) {
-            Button("Download \(selection.items.count.formatted()) songs", action: download)
-          }
-        } else {
-          Button(kind == .song ? "Download for offline" : "Download \(kind.rawValue)",
-            systemImage: AppSymbol.downloads, action: download)
-            .accessibilityIdentifier("download-" + kind.rawValue)
-        }
-      }
-    }
-  }
+  var body: some View { MusicCommands(items: commands) }
 
-  private func download() {
-    if isCurrent() { store.download(selection, kind: kind, id: itemID, title: title) }
+  var commands: [MusicCommand] {
+    guard let downloads = store.downloads, downloads.canDownload else { return [] }
+    let origin = selection.origin
+    let id = DownloadCollection.ID(library: origin.library, kind: kind, item: itemID)
+    func current() -> Bool {
+      isCurrent() && store.downloads === downloads && downloads.canDownload
+        && store.playbackOrigin(library: origin.library) == origin
+    }
+    switch downloads.activity[id] {
+    case .ready:
+      return [MusicCommand("Downloaded", systemImage: "checkmark.circle.fill", disabled: true) {}]
+    case .queued, .downloading:
+      return [MusicCommand("Pause download", systemImage: "pause.circle") {
+        if current() { downloads.pause(id) }
+      }]
+    case .failed, .paused:
+      return [MusicCommand("Resume download", systemImage: AppSymbol.downloads) {
+        if current() { downloads.resume(id) }
+      }]
+    case .removing:
+      return [MusicCommand("Removing download…", systemImage: "trash", disabled: true) {}]
+    case nil:
+      let confirm = selection.items.count > 50
+      let label = kind == .song ? "Download for offline" : "Download \(kind.rawValue)"
+      let command = MusicCommand(
+        confirm ? "Download \(selection.items.count.formatted()) songs" : label,
+        systemImage: AppSymbol.downloads, id: "download-" + kind.rawValue
+      ) {
+        guard current(), downloads.activity[id] == nil else { return }
+        store.download(selection, kind: kind, id: itemID, title: title)
+      }
+      return confirm ? [MusicCommand(label, systemImage: AppSymbol.downloads, children: [command])] : [command]
+    }
   }
 }
 

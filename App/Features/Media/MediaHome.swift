@@ -38,6 +38,7 @@ struct MediaHome: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.top, AppSpacing.detail)
     }
+    .modifier(HomeScroll())
     .pageScrollEdges()
     .task { if space.section != .books { await space.loadPlaces(access) } }
     .refreshable {

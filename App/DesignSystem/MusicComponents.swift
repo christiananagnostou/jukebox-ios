@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MusicEmptyState: View {
   let title: String
@@ -69,6 +70,143 @@ struct FavoriteButton: View {
     }
     .selectionHaptic(trigger: activation)
     .accessibilityLabel(title)
+  }
+}
+
+@MainActor struct MusicCommand {
+  let title: String
+  let symbol: String
+  let id: String?
+  let disabled: Bool
+  let destructive: Bool
+  let action: (@MainActor () -> Void)?
+  let children: [MusicCommand]
+
+  init(
+    _ title: String, systemImage: String, id: String? = nil, disabled: Bool = false,
+    destructive: Bool = false, action: @escaping @MainActor () -> Void
+  ) {
+    self.title = title
+    symbol = systemImage
+    self.id = id
+    self.disabled = disabled
+    self.destructive = destructive
+    self.action = action
+    children = []
+  }
+
+  init(_ title: String, systemImage: String, children: [MusicCommand]) {
+    self.title = title
+    symbol = systemImage
+    self.children = children
+    id = nil
+    disabled = false
+    destructive = false
+    action = nil
+  }
+
+  init(section: [MusicCommand]) {
+    self.init("", systemImage: "", children: section)
+  }
+
+  var menuElement: UIMenuElement {
+    let image = symbol.isEmpty ? nil : UIImage(systemName: symbol)
+    guard let action else {
+      return UIMenu(
+        title: title, image: image, options: title.isEmpty ? .displayInline : [],
+        children: children.map(\.menuElement))
+    }
+    var attributes: UIMenuElement.Attributes = destructive ? .destructive : []
+    if disabled { attributes.insert(.disabled) }
+    let choice = UIAction(title: title, image: image, attributes: attributes) { _ in action() }
+    choice.accessibilityIdentifier = id
+    return choice
+  }
+}
+
+struct MusicCommands: View {
+  let items: [MusicCommand]
+
+  var body: some View {
+    ForEach(items.indices, id: \.self) { index in
+      let item = items[index]
+      if let action = item.action {
+        let button = Button(
+          item.title, systemImage: item.symbol, role: item.destructive ? .destructive : nil, action: action
+        ).disabled(item.disabled)
+        if let id = item.id { button.accessibilityIdentifier(id) } else { button }
+      } else if item.title.isEmpty {
+        Section { MusicCommands(items: item.children) }
+      } else {
+        Menu(item.title, systemImage: item.symbol) { MusicCommands(items: item.children) }
+      }
+    }
+  }
+}
+
+extension View {
+  @MainActor func musicMenu(_ items: () -> [MusicCommand]) -> some View {
+    let commands = items()
+    return buttonStyle(MusicHoldStyle(items: commands))
+      .accessibilityActions { MusicCommands(items: commands) }
+  }
+
+  func musicMenuStyle() -> some View {
+    menuOrder(.priority).menuIndicator(.hidden).buttonStyle(MusicButtonStyle())
+  }
+}
+
+private struct MusicHoldStyle: PrimitiveButtonStyle {
+  let items: [MusicCommand]
+
+  func makeBody(configuration: Configuration) -> some View {
+    Button(configuration)
+      .buttonStyle(MusicButtonStyle())
+      .overlay { MusicPress(tap: configuration.trigger, items: items).accessibilityHidden(true) }
+  }
+}
+
+private struct MusicPress: UIViewRepresentable {
+  let tap: () -> Void
+  let items: [MusicCommand]
+
+  final class Target: UIView, UIContextMenuInteractionDelegate {
+    var tap: (() -> Void)?
+    var items: [MusicCommand] = []
+
+    @objc func activate() { tap?() }
+
+    func contextMenuInteraction(
+      _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+      guard !items.isEmpty, isUserInteractionEnabled else { return nil }
+      let choices = items
+      let menu = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+        UIMenu(children: choices.map(\.menuElement))
+      }
+      menu.preferredMenuElementOrder = .priority
+      return menu
+    }
+  }
+
+  func makeUIView(context: Context) -> Target {
+    let view = Target()
+    view.isAccessibilityElement = false
+    view.addGestureRecognizer(UITapGestureRecognizer(target: view, action: #selector(Target.activate)))
+    view.addInteraction(UIContextMenuInteraction(delegate: view))
+    return view
+  }
+
+  func updateUIView(_ view: Target, context: Context) {
+    view.tap = tap
+    view.items = items
+    if view.isUserInteractionEnabled != context.environment.isEnabled {
+      view.isUserInteractionEnabled = context.environment.isEnabled
+    }
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: Target, context: Context) -> CGSize? {
+    proposal.replacingUnspecifiedDimensions()
   }
 }
 

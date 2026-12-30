@@ -345,7 +345,8 @@ struct PlaylistDetailView: View {
   private func trackRow(
     _ track: MusicItem, row: PlaylistContents.Row, count: Int, selection: PlaybackSelection
   ) -> some View {
-    Button {
+    let picker = playlistPicker
+    return Button {
       store.playSelection(selection, startAt: row.index)
     } label: {
       PlaylistSongLayout {
@@ -355,22 +356,25 @@ struct PlaylistDetailView: View {
       } duration: {
         MusicDurationLabel(seconds: track.duration)
       }
-    }.buttonStyle(MusicButtonStyle()).accessibilityLabel("Play " + track.title)
-      .accessibilityValue("Track \(row.index + 1) of \(count), \(track.artist)")
-      .accessibilityIdentifier("playlist-track-\(row.index + 1)")
-      .contextMenu {
-        DownloadAction(store: store, song: track, origin: selection.origin) {
-          guard let source = selection.playlist else { return false }
-          return browser.acceptsPlaylist(source)
-        }
-        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-          store.enqueue(track, next: true, origin: selection.origin)
-        }
-        Button("Add to playlist", systemImage: "text.badge.plus") {
-          guard let source = selection.playlist, browser.acceptsPlaylist(source) else { return }
-          playlistPicker?.present([track], from: selection.origin, store: store)
-        }
+    }
+    .musicMenu {
+      let current = {
+        guard let source = selection.playlist else { return false }
+        return browser.acceptsPlaylist(source)
       }
+      var commands = [MusicCommand("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+        if current() { store.enqueue(track, next: true, origin: selection.origin) }
+      }]
+      if let picker {
+        commands.append(MusicCommand("Add to playlist", systemImage: "music.note.list") {
+          if current() { picker.present([track], from: selection.origin, store: store) }
+        })
+      }
+      return commands + DownloadAction(store: store, song: track, origin: selection.origin, isCurrent: current).commands
+    }
+    .accessibilityLabel("Play " + track.title)
+    .accessibilityValue("Track \(row.index + 1) of \(count), \(track.artist)")
+    .accessibilityIdentifier("playlist-track-\(row.index + 1)")
   }
 }
 

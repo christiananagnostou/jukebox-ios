@@ -10,7 +10,7 @@ Choose a task with a clear outcome. Can someone find a live recording, pause it 
 
 ## Study · Listening chart
 
-In [AppTheme](../App/DesignSystem/AppTheme.swift), the Mac and phone fills contrast with each other at approximately 1.61:1 in light appearance and 1.93:1 in dark appearance. These are calculations on the solid sRGB values using [relative luminance](https://www.w3.org/TR/WCAG22/relative-luminance.html). Actual opacity, background and selection change the rendered result.
+[ThemeSurface](../App/DesignSystem/ThemeSurface.swift) mixes the device colors with the selected theme’s ink. Compare light and dark modes at low and high intensity. Measure [relative luminance](https://www.w3.org/TR/WCAG22/relative-luminance.html) on the rendered bars against their neighbors and background, including the selected date.
 
 [Apple](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/sufficient-contrast-evaluation-criteria/) gives common references of 4.5:1 for most text and 3:1 for meaningful non-text cues. [W3C’s chart examples](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast) explain why alternative presentations of the same information matter. The calculations alone cannot establish whether a task is accessible.
 

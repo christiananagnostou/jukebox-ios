@@ -18,7 +18,7 @@ Open **Photos — compact Mac player**, its large right-to-left variant and **Sp
 
 ## Collection navigation
 
-The first tab shows an overview of the active collection. Use the three-panel symbol and name the collection in its VoiceOver label. Library keeps the stacked rectangles and the layout selector keeps the four-square grid. Change collections with the separate media button. Verify the icon and label in **Collection overview and Library · navigation** in [SplitBar](../../App/Features/Shell/SplitBar.swift) and switch from Music to Books in [MediaTests](../../UITests/MediaTests.swift).
+The first tab shows an overview of the active collection. Use `AppSymbol.overview` (two stacked panels) and name the collection in its VoiceOver label. Library keeps the stacked rectangles and the layout selector keeps the four-square grid. Change collections with the separate media button. Verify the icon and label in **Collection overview and Library · navigation** in [SplitBar](../../App/Features/Shell/SplitBar.swift) and switch from Music to Books in [MediaTests](../../UITests/MediaTests.swift).
 
 ## Decision · 26 December 2026
 
@@ -30,7 +30,7 @@ The compact remote player shows a laptop badge. Keep the device name in the acce
 
 ## Waiting and recovery
 
-Keep Play and Pause in place during brief waits. For a continuous wait longer than half a second, change only the glyph inside the existing hit target. Compare **Playback wait — Next track and Reduce Motion** in [PlayerToggle](../../App/Features/Player/PlayerToggle.swift). Three flat intersecting rings turn as a single mark, contained within the skip symbol’s size. Announce Buffering and use the static hourglass with Reduce Motion.
+Check **Playback wait — folded ribbon, Next track and Reduce Motion** in [PlayerToggle](../../App/Features/Player/PlayerToggle.swift). During a local wait, Play or Pause stays visible for the first 500 ms. Then only the glyph changes to a folded ribbon. Keep the same hit target and announce Buffering. The ribbon stays still with Reduce Motion or an inactive scene. The remote Mac uses its own playback state.
 
 Use the center toolbar slot for short notices on Home, on album details and in Now Playing. Keep the audio destination available as an icon until the notice clears. Leave Search, filters and navigation accessible by floating notices immediately below an occupied header. Use that extra room for longer messages and larger Dynamic Type too. Preserve the original deadline and the identity of a notice that moves between surfaces.
 

@@ -11,9 +11,9 @@
 
 ## Music recommendations
 
-Open **Music Home — open For You from the greeting, hold Play for both albums** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Show both album names, artists and positions together. Put the combined runtime beneath the greeting when both durations are known. Tapping either line of the heading opens For You. Keep Play separate and give each album its own tap target.
+Open **Music Home — compact staggered pair above Hidden gems** and **For You — ordered albums and recommendations** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Follow the [shared album layout and actions](../Navigation.md#music-actions). Tap the greeting, the runtime and the combined cover area separately. Only the greeting opens For You. The caption stays put. The pair opens Next Album without changing playback. A single suggested album opens its detail.
 
-Check **For You — hold either album to queue both**. Play both starts the pair in order. Holding either row or the shared Play control offers both records together for Play next, Add to queue or Add to playlist. Verify that canceling the playlist picker leaves playback unchanged. Replace album changes only the held row. Switch topics without changing the queue and check View artist on an artist feature.
+Verify playback order against the two visible titles. Hold the pair to queue both albums or add them to a playlist. Cancelling the picker must leave playback unchanged. Where replacements are available, choose an album by name and check that the other album stays put. Switch topics without changing the queue.
 
 In [NextAlbumCard](../../App/Features/Dashboard/NextAlbumCard.swift), try **Next album — Cover Flow, related album queued**. Browsing changes the centered cover. Only confirmation changes the queue. Check that the queued album’s caption ends with the current album name unless a sleep timer is active.
 

@@ -61,6 +61,6 @@ For the README, select Jukebox and Paper. Under **Inside Jukebox**, open **View 
 
 Choose an action from [AppSymbol](../App/DesignSystem/AppTheme.swift) before introducing a new symbol. Use directional chevrons for navigation so Back and Forward follow the reading direction. A 19-point navigation glyph sits inside a touch target of at least 44 by 44 points. Give an icon-only control an accessibility label that names the action.
 
-Check the result in [Navigation with the glass toolbar and docked player](../App/Acceptance/CatalogPreview.swift) and the Bold Text preview beside it. Look at the symbol over the lightest and darkest parts of the cover. Check its contrast, then tap near the edge of the control.
+Check the result in [Navigation — glass toolbar, dark artwork and docked player](../App/Acceptance/CatalogPreview.swift) and the Bold Text preview beside it. Look at the symbol over the lightest and darkest parts of the cover. Check its contrast, then tap near the edge of the control.
 
 [Design guides](README.md) · [Visual language](VisualLanguage.md) · [Accessibility](Accessibility.md)

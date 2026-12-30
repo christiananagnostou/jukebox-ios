@@ -2,6 +2,17 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor private func revealQueueRemoval(_ row: XCUIElement, in app: XCUIApplication) -> XCUIElement {
+    let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+    start.press(
+      forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: -110, dy: 0)),
+      withVelocity: .slow, thenHoldForDuration: 0.15)
+    let remove = app.buttons["Remove from queue"].firstMatch
+    XCTAssertTrue(remove.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertEqual(remove.label, "Remove from queue")
+    return remove
+  }
+
   @MainActor func testQueueSwipeRemovalContrastAndUndo() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     loadPausedFixtureAlbum(app)
@@ -12,13 +23,7 @@ extension JukeboxUITests {
     let row = app.buttons["queue-upcoming-1"]
     XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
     let title = row.label
-    let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
-    start.press(
-      forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: -110, dy: 0)),
-      withVelocity: .slow, thenHoldForDuration: 0.15)
-    let remove = app.buttons["Remove from queue"].firstMatch
-    XCTAssertTrue(remove.wait(for: \.isHittable, toEqual: true, timeout: 4))
-    XCTAssertEqual(remove.label, "Remove from queue")
+    let remove = revealQueueRemoval(row, in: app)
     capture("queue-swipe-remove-dark", app: app, screen: true)
     let image = try XCTUnwrap(remove.screenshot().image.cgImage)
     let bounds = CGRect(origin: .zero, size: remove.frame.size)
@@ -81,8 +86,7 @@ extension JukeboxUITests {
     let undo = app.buttons["queue-edit-undo"]
     func remove(_ row: XCUIElement) {
       XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
-      row.press(forDuration: 0.85)
-      tapControl(app.buttons["Remove from queue"].firstMatch)
+      revealQueueRemoval(row, in: app).tap()
       XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 

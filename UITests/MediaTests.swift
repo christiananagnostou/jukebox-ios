@@ -6,17 +6,20 @@ extension JukeboxUITests {
     _ title: String, app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
   ) {
     let picker = app.buttons["media-picker"]
-    XCTAssertTrue(
-      waitForButton(picker, in: app, timeout: 20),
-      "Media picker unavailable before choosing \(title), app state \(app.state.rawValue)",
-      file: file, line: line)
-    let fromSearch = app.browseTabButtons["Search"].isSelected
+    guard waitForButton(picker, in: app, timeout: 20, onTimeout: { details in
+      XCTFail(
+        "Media picker unavailable before choosing \(title), \(details), app state \(app.state.rawValue)",
+        file: file, line: line)
+    }) else { return }
+    #if !JUKEBOX_CI
+      let captureMenu = title == "Books" && app.browseTabButtons["Search"].isSelected
+    #endif
     picker.mediaButtonCenter.tap()
     let choice = app.buttons["collection-" + title.lowercased()]
     XCTAssertTrue(choice.waitForExistence(timeout: 3))
-    if title == "Books", fromSearch {
-      capture("media-menu", app: app)
-    }
+    #if !JUKEBOX_CI
+      if captureMenu { capture("media-menu", app: app) }
+    #endif
     choice.tap()
     let active = app.buttons.matching(
       NSPredicate(
@@ -557,7 +560,7 @@ extension JukeboxUITests {
     XCTAssertTrue(hasValue("Pinned", in: pin))
     pin.tap()
     XCTAssertTrue(hasValue("Not pinned", in: pin))
-    edgeBack(app, returningTo: folders)
+    edgeBack(app, from: app.navigationBars["Coast"], returningTo: folders)
     app.buttons["photo-show-all"].tap()
     XCTAssertTrue(app.buttons["media-item-sea"].waitForExistence(timeout: 5))
     let search = app.browseTabButtons["Search"]
@@ -686,11 +689,9 @@ extension JukeboxUITests {
   @MainActor private func returnToPhotoFolders(
     in app: XCUIApplication, coast: XCUIElement, trips: XCUIElement
   ) {
-    edgeBack(app, leaving: app.navigationBars["Coast"], returningTo: coast)
-    let parent = app.navigationBars["Trips"]
-    XCTAssertTrue(waitForButton(parent.buttons["BackButton"], in: app, timeout: 4))
+    edgeBack(app, from: app.navigationBars["Coast"], returningTo: coast)
     XCTAssertTrue(hasValue("Trips", in: app.buttons["photo-add"]))
-    edgeBack(app, leaving: parent, returningTo: trips)
+    edgeBack(app, from: app.navigationBars["Trips"], returningTo: trips)
     XCTAssertTrue(app.buttons["photo-tab-Folders"].isSelected)
   }
 
@@ -1369,7 +1370,7 @@ extension JukeboxUITests {
     favorite.tap()
     XCTAssertTrue(favorite.wait(for: \.label, toEqual: "Add to favorites", timeout: 4))
     edgeBack(app, leaving: favorite, returningTo: result)
-    edgeBack(app, leaving: result, returningTo: year)
+    edgeBack(app, leaving: result, from: app.navigationBars["1996"], returningTo: year)
     chooseMediaLayout("List", in: app)
     capture("movie-list", app: app)
     result.tap()

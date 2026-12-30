@@ -45,6 +45,44 @@ import SwiftUI
     }
   }
 
+  #Preview("Books — Reading, progress unavailable then empty on retry") {
+    ReadingUnavailablePreview()
+  }
+
+  struct ReadingUnavailablePreview: View {
+    @State private var space = MediaSpace(
+      section: .books, service: try! JellyfinClient(
+        connection: Connection(server: ServerAddress("https://example.invalid"),
+          userID: "preview", username: "Preview"),
+        token: "preview", deviceID: "preview", transport: ReadingServer()))
+
+    var body: some View {
+      MediaLibraryPreview(space: space).task {
+        await space.open()
+        if let library = space.selected {
+          space.configure(MediaQuery(library: library, bookTab: .reading), on: .library)
+        }
+      }
+    }
+
+    private actor ReadingServer: HTTPTransport {
+      private var unavailable = true
+
+      func send(_ request: URLRequest) async throws -> HTTPReply {
+        if request.url?.lastPathComponent == "UserViews" {
+          return HTTPReply(
+            data: Data(#"{"Items":[{"Type":"UserView","Name":"Books","CollectionType":"books","Id":"shelf"}]}"#.utf8),
+            status: 200)
+        }
+        if unavailable, request.url?.query?.contains("Filters=IsResumable") == true {
+          unavailable = false
+          throw URLError(.notConnectedToInternet)
+        }
+        return HTTPReply(data: Data(#"{"Items":[],"TotalRecordCount":0}"#.utf8), status: 200)
+      }
+    }
+  }
+
   #Preview("Movies — page two fails once, retry below the list") {
     @Previewable @State var space = MediaSpace(
       section: .movies, service: try! JellyfinClient(
@@ -166,61 +204,83 @@ struct MediaResultsView: View {
   @State private var bookmarkRefresh = UUID()
   @State private var bookmarkSelection: LibraryBookmarkSelection?
 
+  private enum Surface {
+    case catalog, index, folders, bookmarks
+  }
+
   private var discovering: Bool {
     page == .search && request.text.isEmpty && !request.filtered
   }
   private var photoLibrary: Bool { page == .library && section == .photos }
+  private var surface: Surface {
+    if discovering { return .index }
+    if photoLibrary {
+      switch space.photoTab {
+      case .all: return .catalog
+      case .folders: return .folders
+      case .years: return .index
+      }
+    }
+    if section == .books {
+      if page == .library, request.bookTab == .bookmarks { return .bookmarks }
+      return request.bookTab.facet == nil ? .catalog : .index
+    }
+    return layout == .index ? .index : .catalog
+  }
   private var finishedBooks: Bool {
     page == .library && section == .books && request.bookTab == .finished
   }
-  private var showingBookmarks: Bool {
-    page == .library && section == .books && request.bookTab == .bookmarks
-  }
   private var showingTimeline: Bool { finishedBooks && space.finishedTimeline }
   private var gridLayout: MediaLayout { finishedBooks ? .grid : layout }
-  private var showingIndex: Bool {
-    if discovering { return true }
-    if photoLibrary { return space.photoTab != .all }
-    if section == .books { return request.bookTab.facet != nil }
-    return layout == .index
-  }
   private var section: MediaSection { space.section }
   private var needsDirectory: Bool { request.credit != nil || request.bookFormat != nil }
   private var waiting: Bool {
-    browser.query != request || (browser.items.isEmpty && browser.phase == .opening)
-      || (finishedBooks && browser.items.isEmpty && !space.finishedFailed && loadedBookLibrary != request.library.id)
+    if browser.query != request { return true }
+    guard browser.items.isEmpty else { return false }
+    if browser.phase == .opening { return true }
+    if request.bookTab == .reading { return space.readingPending }
+    return finishedBooks && !space.finishedFailed && loadedBookLibrary != request.library.id
   }
 
   var body: some View {
-    ScrollView {
-      if section == .books, page == .search, !request.filtered {
+    let surface = self.surface
+    let refresh = browser.refreshToken
+    let load = surface == .catalog ? MediaLoad(request: request, refresh: refresh) : nil
+    let showCredits = section == .books && page == .search && !request.filtered
+    let fetchDirectory = showCredits || (needsDirectory && surface != .bookmarks)
+    return ScrollView {
+      if showCredits {
         BookCreditLinks(space: space, text: request.text) { credit in
           focused.wrappedValue = false
           space.searchText = ""
           space.configure(MediaQuery(library: request.library, credit: credit), on: page)
         }
       }
-      if showingBookmarks {
+      switch surface {
+      case .bookmarks:
         BookLibraryBookmarks(space: space, artwork: artwork, refresh: bookmarkRefresh) {
           bookmarkSelection = $0
         }
-      } else if photoLibrary && space.photoTab == .folders {
+      case .folders:
         FolderLinks(space: space, artwork: artwork).pagePadding()
-      } else if showingIndex {
+      case .index:
         MediaIndexView(space: space, request: request, artwork: artwork, search: discovering) { query in
           focused.wrappedValue = false
           space.configure(query, on: page)
         }
-      } else {
+        .task(id: refresh) {
+          if !discovering || section != .photos { await space.loadIndex() }
+        }
+      case .catalog:
         if page == .search, section == .photos, !request.text.isEmpty {
           FolderLinks(space: space, artwork: artwork, search: request.text).pagePadding()
         }
         results
       }
     }
-    .task(id: showingIndex || showingBookmarks ? nil : MediaLoad(request: request, refresh: browser.refreshToken)) {
-      guard !showingIndex, !showingBookmarks else { return }
-      await browser.prepare(request, debounce: page == .search && !request.text.isEmpty)
+    .task(id: load) {
+      guard let load else { return }
+      await browser.prepare(load.request, debounce: page == .search && !load.request.text.isEmpty)
     }
     .task(id: request.library.id) {
       if section == .books {
@@ -228,11 +288,11 @@ struct MediaResultsView: View {
         if !Task.isCancelled { loadedBookLibrary = request.library.id }
       }
     }
-    .task(id: request.bookTab) {
+    .task(id: request.bookTab == .reading ? refresh : nil) {
       if request.bookTab == .reading { await space.loadReading() }
     }
-    .task(id: needsDirectory && !showingBookmarks) {
-      if needsDirectory && !showingBookmarks { await space.loadBookDirectory() }
+    .task(id: fetchDirectory ? refresh : nil) {
+      if fetchDirectory { await space.loadBookDirectory() }
     }
     .accessibilityIdentifier("media-results")
     .simultaneousGesture(
@@ -247,25 +307,20 @@ struct MediaResultsView: View {
           }
           pinched.toggle()
         },
-      isEnabled: !showingIndex && !showingBookmarks && !finishedBooks && (layout == .grid || layout == .wall)
+      isEnabled: surface == .catalog && !finishedBooks && (layout == .grid || layout == .wall)
     )
     .selectionHaptic(trigger: pinched)
-    .scrollPosition(id: showingIndex || showingBookmarks ? .constant(nil) : $anchor, anchor: .top)
+    .scrollPosition(id: surface == .catalog ? $anchor : .constant(nil), anchor: .top)
     .scrollDismissesKeyboard(.interactively)
     .pageScrollEdges()
     .revealAfterLoading(
-      waiting: !showingIndex && !showingBookmarks && waiting,
-      populated: !showingIndex && !showingBookmarks && !browser.items.isEmpty)
+      waiting: surface == .catalog && waiting,
+      populated: surface == .catalog && !browser.items.isEmpty)
     .refreshable {
       await space.open(refresh: true)
-      if showingBookmarks { bookmarkRefresh = UUID(); return }
+      if surface == .bookmarks { bookmarkRefresh = UUID(); return }
       guard space.selected == request.library else { return }
-      if section == .books {
-        await space.loadPlaces(space.access)
-        if request.bookTab == .reading { await space.loadReading() }
-        if needsDirectory || page == .search { await space.loadBookDirectory() }
-      }
-      if showingIndex, !photoLibrary || space.photoTab == .years { await space.loadIndex() }
+      if section == .books { await space.loadPlaces(space.access) }
     }
     .toolbarVisibility(.hidden, for: .navigationBar)
     .pageBar(.top) { header }
@@ -296,11 +351,11 @@ struct MediaResultsView: View {
     }
     .background { Color.clear.modifier(MusicFocusDismissal(focused: focused, isCurrent: { page == .search })) }
     if !discovering {
-      if page == .library, section == .books, !showingBookmarks, space.libraries.count > 1 {
+      if page == .library, section == .books, surface != .bookmarks, space.libraries.count > 1 {
         MediaLibraryName(space: space, title: request.library.title).pageControlLabel().pagePadding()
       }
       controls
-      if !showingIndex && !showingBookmarks && (request.hasFacetFilters || changedOrder) { filterBar }
+      if surface == .catalog && (request.hasFacetFilters || changedOrder) { filterBar }
     }
   }
 
@@ -334,7 +389,7 @@ struct MediaResultsView: View {
           } else {
             Text("Results").font(AppType.section)
           }
-          if !showingIndex, browser.query == request, let total = browser.total, total > 0 {
+          if surface == .catalog, browser.query == request, let total = browser.total, total > 0 {
             Text(total.formatted()).font(AppType.primary).changingCount(total).foregroundStyle(AppColor.supporting)
               .lineLimit(1)
           }
@@ -345,11 +400,13 @@ struct MediaResultsView: View {
     }
   }
 
-  private var hasTools: Bool { !showingBookmarks && (!showingIndex || (section != .books && !photoLibrary)) }
+  private var hasTools: Bool {
+    surface == .catalog || (surface == .index && section != .books && !photoLibrary)
+  }
 
   private var libraryTools: some View {
     LibraryControlGroup {
-      if !showingIndex, page == .library {
+      if surface == .catalog, page == .library {
         LibraryFavoriteToggle(selected: request.favorites, identifier: "media-favorites") {
           update { $0.favorites.toggle() }
         }
@@ -414,12 +471,14 @@ struct MediaResultsView: View {
   }
 
   @ViewBuilder private var results: some View {
-    if finishedBooks, space.finishedFailed {
+    let failedFinished = finishedBooks && space.finishedFailed
+    let failedReading = request.bookTab == .reading && space.readingFailed
+    if failedFinished {
       RetryNotice(message: "Couldn’t refresh finished books.") {
         Task { await space.loadFinished() }
       }.pagePadding()
     }
-    if request.bookTab == .reading, space.readingFailed {
+    if failedReading {
       RetryNotice(message: "Couldn’t check audiobook progress.") {
         Task { await space.loadReading() }
       }.pagePadding()
@@ -435,7 +494,7 @@ struct MediaResultsView: View {
         MediaGridPlaceholder(section: section, layout: gridLayout)
       }
     } else if browser.items.isEmpty && browser.phase == .ready {
-      if !finishedBooks || !space.finishedFailed { emptyResults }
+      if !failedFinished && !failedReading { emptyResults }
     } else if showingTimeline {
       FinishedTimeline(space: space, browser: browser, artwork: artwork, open: open)
         .padding(.bottom, AppSpacing.block)

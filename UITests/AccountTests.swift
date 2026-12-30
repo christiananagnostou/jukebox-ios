@@ -787,15 +787,23 @@ extension JukeboxUITests {
     capture("account-opening", app: app)
     XCTAssertFalse(app.textFields["sign-in-server"].exists)
     opening.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    let retry = app.buttons["Try again"]
-    XCTAssertTrue(retry.waitForExistence(timeout: 12))
-    XCTAssertTrue(app.staticTexts["Couldn’t reconnect"].exists)
+    let reconnect = app.buttons["Reconnect"]
+    XCTAssertTrue(reconnect.appears(within: 12))
+    XCTAssertTrue(app.staticTexts["No downloads yet"].appears(within: 5))
     XCTAssertFalse(app.textFields["sign-in-server"].exists)
-    retry.tap()
-    let account = app.descendants(matching: .any).matching(identifier: "Accounts").firstMatch
-    XCTAssertTrue(account.waitForExistence(timeout: 10))
-    XCTAssertFalse(retry.exists)
+    XCTAssertFalse(app.searchFields["Search downloads"].exists)
+    capture("account-offline-without-downloads", app: app)
+    openSettings(in: app)
+    XCTAssertTrue(app.buttons["switch-account"].appears(within: 5))
+    XCTAssertFalse(app.buttons["settings-downloads"].exists)
+    closeSettings(in: app)
+    tapControl(reconnect)
+    XCTAssertTrue(app.browseTabButtons["Library"].appears(within: 10))
+    XCTAssertFalse(reconnect.exists)
     XCTAssertFalse(app.textFields["sign-in-server"].exists)
+    openAccountAction("settings-downloads", in: app)
+    XCTAssertTrue(app.staticTexts["No downloads yet"].appears(within: 5))
+    XCTAssertFalse(reconnect.exists)
   }
 
   @MainActor private func savedConnectionsApp(extraArguments: [String] = []) -> XCUIApplication {

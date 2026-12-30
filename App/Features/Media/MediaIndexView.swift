@@ -145,7 +145,6 @@ struct MediaIndexView: View {
       }
     }
     .pagePadding().padding(.bottom, AppSpacing.block)
-    .task { if !search || space.section != .photos { await space.loadIndex() } }
   }
 
   private func genres(_ index: MediaIndex) -> some View {

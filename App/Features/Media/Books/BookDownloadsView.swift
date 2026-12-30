@@ -148,7 +148,11 @@ struct BookDownloadsView: View {
           ContentUnavailableView {
             Label("No downloads yet", systemImage: AppSymbol.downloads)
           } description: {
-            Text("Open a book or audiobook and tap Download for offline.")
+            if store.isOffline {
+              Text("Reconnect to your server to download books and audiobooks.")
+            } else {
+              Text("Open a book or audiobook and tap Download for offline.")
+            }
           }.listRowBackground(Color.clear)
         } else {
           ContentUnavailableView.search(text: search)

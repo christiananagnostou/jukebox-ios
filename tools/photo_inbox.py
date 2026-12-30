@@ -194,7 +194,19 @@ def handle(env, config, request=jellyfin):
     if action == "items" and not folder:
         raise Refused(400)
     auth = env.get("HTTP_AUTHORIZATION", "")
-    path, library, folder = destination(auth, library, folder, config, request)
+    if not isinstance(config, dict):
+        raise ValueError("Invalid photo inbox configuration")
+    base = config.get("jellyfinBasePath", "")
+    if not isinstance(base, str) or not re.fullmatch(r"(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?", base):
+        raise ValueError("Invalid Jellyfin base path")
+    prefix = base.strip("/")
+    if prefix:
+        prefix += "/"
+
+    def upstream(auth, endpoint, **params):
+        return request(auth, prefix + endpoint, **params)
+
+    path, library, folder = destination(auth, library, folder, config, upstream)
     with directory(path) as fd:
         if action == "target":
             if not os.access(".", os.W_OK, dir_fd=fd):
@@ -204,7 +216,7 @@ def handle(env, config, request=jellyfin):
     if added is None:
         return 200, b"duplicate"
     try:
-        request(auth, "Library/Media/Updated", update=path / added)
+        upstream(auth, "Library/Media/Updated", update=path / added)
     except (Refused, OSError, http.client.HTTPException, ValueError):
         pass
     return 201, b"stored"

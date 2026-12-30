@@ -153,7 +153,9 @@ private struct MediaGroupView<Detail: View>: View {
         }
       }
     }
-    .refreshable { await feed?.reload(group.request) }
+    .refreshable {
+      if let feed { await space.refreshGroup(group.request, in: feed) }
+    }
     .pageScrollEdges()
     .themeCanvas()
     .navigationTitle(group.title).pageHeader()

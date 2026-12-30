@@ -1003,11 +1003,47 @@
   }
 
   #Preview("Photos — upload to an open folder") {
-    let service = FixtureCatalog.preview(longAlbum: true)
-    let space = MediaSpace(section: .photos, service: service)
-    let camera = MediaLibrary(id: "demo", title: "Camera roll", section: .photos)
-    let coast = MediaFolder(id: "shore", name: "Coast", parentID: "trips", library: camera)
-    PhotoImportSheet(
-      space: space, folder: coast, items: [PhotosPickerItem(itemIdentifier: "sample")])
+    @Previewable @State var space = MediaSpace(
+      section: .photos, service: FixtureCatalog.preview(longAlbum: true))
+    Group {
+      if let library = space.selected, let coast = space.folders?.folder(id: "shore", in: library) {
+        PhotoImportSheet(space: space, folder: coast, items: [PhotosPickerItem(itemIdentifier: "sample")])
+      } else {
+        Skeleton.status("Checking destination")
+      }
+    }.task {
+      await space.open()
+      await space.loadFolders()
+    }
+  }
+
+  private struct PhotoInboxPreview: HTTPTransport {
+    let status: Int
+
+    func send(_ request: URLRequest) async throws -> HTTPReply {
+      HTTPReply(data: Data(), status: status)
+    }
+
+    @MainActor var sheet: some View {
+      let client = try! JellyfinClient(
+        connection: Connection(server: ServerAddress("https://example.invalid"),
+          userID: "preview", username: "Preview"),
+        token: "preview", deviceID: "preview", transport: self)
+      return PhotoImportSheet(space: MediaSpace(section: .photos, service: client),
+        folder: nil, items: [PhotosPickerItem(itemIdentifier: "sample")])
+    }
+  }
+
+  #Preview("Photos — stock Jellyfin, choose a folder in Files") {
+    PhotoInboxPreview(status: 404).sheet
+  }
+
+  #Preview("Photos — Files setup on a narrow phone, large text") {
+    PhotoInboxPreview(status: 404).sheet
+      .frame(width: 375).environment(\.dynamicTypeSize, .accessibility2)
+  }
+
+  #Preview("Photos — photo inbox access denied") {
+    PhotoInboxPreview(status: 403).sheet
   }
 #endif

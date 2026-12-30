@@ -261,7 +261,7 @@ struct DiscoveryAlbumStack<Cover: View>: View {
         .opacity(album == nil ? 0 : 1).accessibilityHidden(true)
       cover(album).frame(width: side, height: side)
         .appShadow(.subtle, enabled: album != nil).accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: AppSpacing.hair) {
+      VStack(alignment: .leading, spacing: 3) {
         MusicOverflowText(text: album?.title ?? "The quiet hours")
           .font(.callout.weight(.semibold)).foregroundStyle(AppColor.foreground)
         let artist = album?.artist ?? "North Window"
@@ -273,6 +273,7 @@ struct DiscoveryAlbumStack<Cover: View>: View {
           }
         }.font(AppType.notice).foregroundStyle(AppColor.supporting)
       }
+      .padding(.bottom, 1)
       .multilineTextAlignment(.leading)
       .redacted(reason: album == nil ? .placeholder : [])
     }

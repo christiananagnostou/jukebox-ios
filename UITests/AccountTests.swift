@@ -504,6 +504,8 @@ extension JukeboxUITests {
     let next = app.buttons["sign-in-continue"]
     let start = app.buttons["sign-in-show-code"]
     XCTAssertTrue(address.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["Enter your Jellyfin server’s HTTPS address to open your libraries."].exists)
+    capture("sign-in-libraries", app: app)
     XCTAssertFalse(next.isEnabled)
     XCTAssertFalse(start.exists)
     XCTAssertFalse(app.secureTextFields.firstMatch.exists)
@@ -556,7 +558,9 @@ extension JukeboxUITests {
     closeSettings(in: app)
     XCTAssertTrue(waitForButton(app.buttons["Accounts"], in: app, timeout: 5))
   }
-  @MainActor private func openPasswordFixture() async throws -> (XCUIApplication, String) {
+  @MainActor private func openPasswordFixture(
+    url: String = "https://music.invalid/jellyfin"
+  ) async throws -> (XCUIApplication, String) {
     continueAfterFailure = false
     let app = makeApp()
     addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
@@ -568,7 +572,7 @@ extension JukeboxUITests {
     let address = app.textFields["sign-in-server"]
     XCTAssertTrue(address.waitForExistence(timeout: 8))
     XCTAssertFalse(app.textFields["Username"].exists)
-    let url = "https://music.invalid/jellyfin"
+    XCTAssertTrue(app.staticTexts["Enter your Jellyfin server’s HTTPS address to open your libraries."].exists)
     try await enterText(url, into: address, in: app, expecting: url, verticalOffset: 22, requiredKey: "/")
     app.buttons["sign-in-continue"].tap()
     XCTAssertTrue(app.staticTexts["sign-in-codes-disabled"].waitForExistence(timeout: 6))
@@ -677,13 +681,25 @@ extension JukeboxUITests {
       app.staticTexts["connection-server-address"].label, server, file: file, line: line)
   }
 
-  @MainActor func testPasswordSignInWithKeyboardNextAndGo() async throws {
-    let (app, url) = try await openPasswordFixture()
+  @MainActor private func submitFixturePassword(in app: XCUIApplication) async throws {
     let username = app.textFields["sign-in-username"]
     try await enterText("Listener", into: username, in: app, expecting: "Listener")
     username.typeText("\n")
     app.secureTextFields["sign-in-password"].typeText("fixture\n")
+  }
+
+  @MainActor func testPasswordSignInWithKeyboardNextAndGo() async throws {
+    let (app, url) = try await openPasswordFixture()
+    try await submitFixturePassword(in: app)
     assertPasswordFixtureAccount(in: app, server: url)
+  }
+
+  @MainActor func testBooksOnlyPasswordSignInOpensBooksLibrary() async throws {
+    let (app, _) = try await openPasswordFixture(url: "https://books.invalid/jellyfin")
+    try await submitFixturePassword(in: app)
+    openCollection("Books", app: app)
+    tapControl(app.browseTabButtons["Library"])
+    XCTAssertTrue(app.buttons["book-tab-All"].appears(within: 8))
   }
 
   @MainActor func testQuickConnectSignsInAndOutOfAnIsolatedLiveAccount() async throws {

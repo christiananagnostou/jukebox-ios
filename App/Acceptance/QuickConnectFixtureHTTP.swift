@@ -30,15 +30,17 @@
     func send(_ request: URLRequest) async throws -> HTTPReply {
       try Task.checkCancellation()
       if request.url?.host == "offline.invalid" { throw URLError(.cannotConnectToHost) }
-      guard let url = request.url, url.scheme == "https", url.host == "music.invalid",
+      guard let url = request.url, url.scheme == "https", let host = url.host,
+        host == "music.invalid" || host == "books.invalid",
         url.path.hasPrefix("/jellyfin/")
       else { throw ClientError.invalidServer }
+      let library = host == "books.invalid" ? "books" : "music"
       let path = String(url.path.dropFirst("/jellyfin/".count))
       let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
       let body: Any
       switch (request.httpMethod, path) {
       case ("GET", "System/Info/Public"):
-        body = ["Version": "12.1.0", "ServerName": "Sample music server"]
+        body = ["Version": "12.1.0", "ServerName": "Sample \(library) server"]
       case ("GET", "QuickConnect/Enabled"):
         body = codesEnabled
       case ("POST", "QuickConnect/Initiate"):
@@ -82,7 +84,7 @@
       case ("GET", "UserViews"):
         body = [
           "Items": [
-            ["Id": "music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"]
+            ["Id": library, "Name": library.capitalized, "Type": "CollectionFolder", "CollectionType": library]
           ]
         ]
       case ("GET", "Items"), ("GET", "Artists"), ("GET", "Artists/AlbumArtists"),

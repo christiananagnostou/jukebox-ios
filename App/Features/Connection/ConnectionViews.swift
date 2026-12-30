@@ -1,6 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+#if DEBUG
+  #Preview("Sign in — Jellyfin libraries") {
+    LoginScreen(store: .preview(), fixture: .preview()).tint(AppColor.tint)
+  }
+#endif
+
 private enum SignInDestination: Hashable {
   case methods(ServerAddress)
   case password(ServerAddress, codesDisabled: Bool)
@@ -33,12 +39,12 @@ struct LoginScreen: View {
   var body: some View {
     NavigationStack(path: $path) {
       SignInPage("Connect to Jellyfin") {
-        Text("Your music and account live on your Jellyfin server. Enter its address to connect.")
+        Text("Enter your Jellyfin server’s HTTPS address to open your libraries.")
           .foregroundStyle(AppColor.supporting)
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           Text("Server address").font(AppType.control)
           HStack(spacing: AppSpacing.detail) {
-            TextField("Server address", text: $address, prompt: Text("https://music.example.org"))
+            TextField("Server address", text: $address, prompt: Text("https://jellyfin.example.org"))
               .textContentType(.URL).keyboardType(.URL).autocorrectionDisabled()
               .textInputAutocapitalization(.never).focused($editingAddress)
               .submitLabel(.continue).onSubmit(beginCheck)

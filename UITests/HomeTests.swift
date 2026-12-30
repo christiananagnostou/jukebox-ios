@@ -1021,9 +1021,17 @@ extension JukeboxUITests {
     heart.tap()
     XCTAssertTrue(collection.buttons["song-fixture-track-0"].appears(within: 6))
     XCTAssertFalse(heart.isSelected)
+    tapControl(app.buttons["music-category-Albums"])
+    XCTAssertTrue(collection.buttons["Open The quiet hours"].appears(within: 6))
     app.browseTabButtons["Home"].tap()
     XCTAssertTrue(shortcut.appears(within: 5))
     XCTAssertEqual(shortcut.frame.minY, before.minY, accuracy: 2)
+    tapControl(shortcut)
+    XCTAssertTrue(collection.buttons["song-fixture-album-1-track-0"].appears(within: 6))
+    XCTAssertTrue(app.buttons["music-category-Songs"].isSelected)
+    XCTAssertTrue(heart.isSelected)
+    XCTAssertFalse(collection.buttons["song-fixture-track-0"].exists)
+    capture("library-favorites-return", app: app)
   }
 
   @MainActor func testHomeShelfRefreshAndLibraryShortcut() throws {

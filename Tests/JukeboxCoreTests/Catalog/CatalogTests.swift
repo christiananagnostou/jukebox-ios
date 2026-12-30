@@ -3268,6 +3268,126 @@ extension CatalogTests {
     XCTAssertEqual(browser.options.sort, .year)
   }
 
+  @MainActor func testHomeFavoritesRememberExplicitChoicesPerLibraryAcrossReturns() async throws {
+    let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
+    let concert = CatalogFixtures.album(3)
+    await service.favorites.set(concert.id, true)
+    await service.favorites.set(CatalogFixtures.tracks(concert)[0].id, true)
+    let browser = MusicBrowser(
+      service: service, preferences: CatalogBrowsePreferences(sorts: [.albums: .year, .songs: .album]))
+    var saves = [CatalogBrowsePreferences]()
+    browser.preferencesChanged = { saves.append($0) }
+    await browser.start()
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    browser.showLibraryShelf(.favorites)
+    XCTAssertEqual(browser.category, .albums)
+    browser.selectCategory(.songs)
+    try await waitForDetail { browser.resultsAreCurrent }
+    XCTAssertEqual(saves.count, 2)
+    browser.selectCategory(.artists)
+    let artist = try XCTUnwrap(browser.artistBrowser(CatalogFixtures.artist(1), category: .songs))
+    artist.selectCategory(.albums)
+    browser.searchBrowser()?.selectCategory(.albums)
+    XCTAssertEqual(saves.count, 2)
+    browser.setFavoritesOnly(false)
+    browser.selectCategory(.albums)
+    browser.setReleaseYears(try XCTUnwrap(CatalogYearRange(lower: 1990, upper: 1999)))
+    browser.showLibraryShelf(.favorites)
+    XCTAssertEqual(browser.category, .songs)
+    XCTAssertEqual(browser.options, CatalogBrowseOptions(sort: .album, favoritesOnly: true))
+    browser.selectLibrary("fixture-concerts")
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    XCTAssertEqual(Set(browser.shelves[.favorites]?.items.map(\.kind) ?? []), ["MusicAlbum", "Audio"])
+    browser.showLibraryShelf(.favorites)
+    XCTAssertEqual(browser.category, .albums)
+    XCTAssertEqual(browser.options, CatalogBrowseOptions(sort: .year, favoritesOnly: true))
+    browser.selectLibrary("fixture-music")
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+    browser.showLibraryShelf(.favorites)
+    XCTAssertEqual(browser.category, .songs)
+    let preferences = try XCTUnwrap(saves.last)
+    browser.retire()
+    browser.selectCategory(.albums)
+    XCTAssertEqual(saves.last, preferences)
+
+    let restored = MusicBrowser(service: service, preferences: preferences)
+    await restored.start()
+    try await waitForDetail { restored.shelves[.favorites]?.loaded == true }
+    restored.showLibraryShelf(.favorites)
+    XCTAssertEqual(restored.category, .songs)
+    restored.selectCategory(.albums)
+    restored.showLibraryShelf(.favorites)
+    XCTAssertEqual(restored.category, .albums)
+  }
+
+  @MainActor func testHomeFavoritesFallbacksDoNotReplaceMixedShelfChoice() async throws {
+    let service = FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav"))
+    let album = CatalogFixtures.album(3)
+    let song = CatalogFixtures.tracks(album)[0]
+    let browser = MusicBrowser(service: service)
+    defer { browser.retire() }
+    await browser.start()
+    browser.selectLibrary("fixture-concerts")
+    try await waitForDetail { browser.shelves[.favorites]?.loaded == true }
+
+    @MainActor func check(albums: Bool, songs: Bool, expected: MusicCategory) async {
+      browser.showLibraryShelf(.discover)
+      await service.favorites.set(album.id, albums)
+      await service.favorites.set(song.id, songs)
+      let refreshed = await browser.refreshHomeShelf(.favorites, scope: browser.scope)
+      XCTAssertTrue(refreshed)
+      browser.showLibraryShelf(.favorites)
+      XCTAssertEqual(browser.category, expected)
+      XCTAssertTrue(browser.options.favoritesOnly)
+    }
+
+    await check(albums: false, songs: true, expected: .songs)
+    await check(albums: true, songs: true, expected: .albums)
+    browser.setFavoritesOnly(false)
+    browser.selectCategory(.songs)
+    browser.setFavoritesOnly(true)
+    await check(albums: true, songs: false, expected: .albums)
+    await check(albums: false, songs: false, expected: .albums)
+    await check(albums: true, songs: true, expected: .songs)
+  }
+
+  @MainActor func testHomeFavoritesPruneUnknownAndRevokedLibraries() async throws {
+    let api = PagedCatalog()
+    let mixed = [MusicItem.fixtureAlbum, MusicItem.fixtureTracks[0]]
+    var choices = FavoriteCategories()
+    for library in ["music", "live", "old"] { choices.select(.songs, in: library) }
+    let browser = MusicBrowser(service: api, preferences: CatalogBrowsePreferences(favoriteCategories: choices))
+    var saves = [CatalogBrowsePreferences]()
+    browser.preferencesChanged = { saves.append($0) }
+    await browser.start()
+    XCTAssertEqual(saves.count, 1)
+    XCTAssertEqual(saves.last?.favoriteCategories?.opening(in: "old", items: mixed), .albums)
+    XCTAssertEqual(saves.last?.favoriteCategories?.opening(in: "live", items: mixed), .songs)
+    await api.setLibraries(["music"])
+    await browser.loadLibraries()
+    await api.setLibraries(["music", "live"])
+    await browser.loadLibraries()
+    XCTAssertEqual(saves.count, 2)
+    XCTAssertEqual(saves.last?.favoriteCategories?.opening(in: "live", items: mixed), .albums)
+    XCTAssertEqual(saves.last?.favoriteCategories?.opening(in: "music", items: mixed), .songs)
+    XCTAssertTrue(browser.rejectAuthorization(ClientError.forbidden))
+    XCTAssertEqual(saves.last?.favoriteCategories?.opening(in: "music", items: mixed), .albums)
+  }
+
+  func testHomeFavoritesInvalidChoicesKeepTheOtherAccountPreferences() throws {
+    let original = CatalogBrowsePreferences(favoritesOnly: true, sorts: [.albums: .year])
+    let old = try JSONEncoder().encode(original)
+    XCTAssertEqual(try JSONDecoder().decode(CatalogBrowsePreferences.self, from: old), original)
+    var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: old) as? [String: Any])
+    for invalid in [["music", "../library"], (0...128).map { "library-\($0)" }, [String(repeating: "a", count: 129)]] {
+      fields["favoriteCategories"] = invalid
+      let data = try JSONSerialization.data(withJSONObject: fields)
+      let decoded = try JSONDecoder().decode(CatalogBrowsePreferences.self, from: data)
+      XCTAssertEqual(decoded.options(for: .albums), original.options(for: .albums))
+      XCTAssertEqual(decoded.favoriteCategories, FavoriteCategories())
+    }
+  }
+
   @MainActor func testHomeShortcutsClearStaleFiltersAndKeepLibraryScopesSeparate() async throws {
     let browser = MusicBrowser(
       service: FixtureCatalog(source: URL(fileURLWithPath: "/invented/tone.wav")),

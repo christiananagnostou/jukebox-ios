@@ -673,8 +673,9 @@ actor LibraryStorage {
   private func browsePath(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("browse.json")
   }
+  private static let catalogPreferencesLimit = 32_768
   func catalogPreferences(account: String) throws -> CatalogBrowsePreferences {
-    guard let data = try boundedData(browsePath(account), maximum: 8192) else {
+    guard let data = try boundedData(browsePath(account), maximum: Self.catalogPreferencesLimit) else {
       return CatalogBrowsePreferences()
     }
     return (try? JSONDecoder().decode(CatalogBrowsePreferences.self, from: data))
@@ -691,7 +692,7 @@ actor LibraryStorage {
   }
   private func writeCatalogPreferences(_ value: CatalogBrowsePreferences, account: String) throws {
     let data = try JSONEncoder().encode(value)
-    guard data.count <= 8192 else { throw ClientError.invalidResponse }
+    guard data.count <= Self.catalogPreferencesLimit else { throw ClientError.invalidResponse }
     try writeData(data, to: browsePath(account))
   }
   private func catalogDirectory(_ account: String) throws -> URL {

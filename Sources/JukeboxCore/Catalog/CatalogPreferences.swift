@@ -69,6 +69,38 @@ struct CatalogYearRange: Hashable, Codable, Sendable {
   }
 }
 
+struct FavoriteCategories: Equatable, Codable, Sendable {
+  private static let libraryLimit = 128
+  private var songs = Set<String>()
+
+  init() {}
+  init(from decoder: any Decoder) throws {
+    guard let ids = try? [String](from: decoder), ids.count <= Self.libraryLimit,
+      ids.allSatisfy(musicIdentifier) else { return }
+    songs = Set(ids)
+  }
+
+  func encode(to encoder: any Encoder) throws { try songs.sorted().encode(to: encoder) }
+
+  mutating func retain(_ libraries: Set<String>) { songs.formIntersection(libraries) }
+
+  mutating func select(_ category: MusicCategory, in library: String) {
+    guard musicIdentifier(library) else { return }
+    switch category {
+    case .songs:
+      if songs.count < Self.libraryLimit { songs.insert(library) }
+    case .albums: songs.remove(library)
+    case .artists: break
+    }
+  }
+
+  func opening(in library: String, items: [MusicItem]) -> MusicCategory {
+    guard items.contains(where: { $0.kind == MusicCategory.songs.itemType }) else { return .albums }
+    if songs.contains(library) { return .songs }
+    return items.contains(where: { $0.kind == MusicCategory.albums.itemType }) ? .albums : .songs
+  }
+}
+
 struct CatalogBrowsePreferences: Equatable, Codable, Sendable {
   var favoritesOnly = false
   var years = CatalogYearRange.all
@@ -76,6 +108,7 @@ struct CatalogBrowsePreferences: Equatable, Codable, Sendable {
   var home: HomeLayout?
   var lastSection: String?
   var selectionHaptics: Bool?
+  var favoriteCategories: FavoriteCategories?
   var mediaMode: MediaMode {
     get { lastSection.flatMap(MediaSection.init(rawValue:)).map(MediaMode.collection) ?? .music }
     set { lastSection = newValue == .music ? nil : newValue.title }

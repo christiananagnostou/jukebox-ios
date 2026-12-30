@@ -62,6 +62,13 @@ final class CoreTests: XCTestCase {
     preferences.favoritesOnly = true
     preferences.years = try XCTUnwrap(CatalogYearRange(lower: 1951, upper: 2025))
     preferences.sorts[.albums] = .year
+    var choices = FavoriteCategories()
+    for index in 0..<128 {
+      let id = String(repeating: "a", count: 128 - String(index).count) + String(index)
+      choices.select(.songs, in: id)
+    }
+    preferences.favoriteCategories = choices
+    XCTAssertGreaterThan(try JSONEncoder().encode(preferences).count, 8192)
     try await storage.saveCatalogPreferencesIfCurrent(
       preferences, account: first, lease: lease, revision: 900)
     try await storage.saveIfCurrent(

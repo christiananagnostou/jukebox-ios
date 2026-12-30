@@ -404,8 +404,8 @@ actor LibraryStorage {
     try writeData(data, to: mediaPath(account))
   }
   func readingDirectory(_ account: String) throws -> URL {
-    try path(account).deletingPathExtension().appendingPathExtension("reading")
-      .appendingPathComponent("", isDirectory: true)
+    _ = try path(account)
+    return directory.appendingPathComponent(account + ".reading", isDirectory: true)
   }
 
   private func readingFile(_ access: CatalogSnapshotAccess, book: LibraryMedia? = nil,
@@ -413,8 +413,14 @@ actor LibraryStorage {
     try Task.checkCancellation()
     guard leases[access.account] == access.lease else { throw CancellationError() }
     let root = try readingDirectory(access.account)
-    if creating, memory == nil {
-      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    if memory == nil {
+      var info = stat()
+      if lstat(root.path, &info) == 0 {
+        guard info.st_mode & S_IFMT == S_IFDIR else { throw ClientError.invalidResponse }
+      } else {
+        guard errno == ENOENT else { throw ClientError.invalidResponse }
+        if creating { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+      }
     }
     let name = book.map { storageKey([$0.libraryID ?? "", $0.id]) } ?? "preferences"
     return root.appendingPathComponent(name + ".json")
@@ -459,17 +465,40 @@ actor LibraryStorage {
     return lists
   }
 
+  #if DEBUG
+    func seedUnreadableReaderPreferences(_ access: CatalogSnapshotAccess) throws {
+      let file = try readingFile(access)
+      memory?[file] = Data(#"{"mode":"Reader","theme":"Future","face":"Sans","spacing":"Open","size":21}"#.utf8)
+    }
+  #endif
+
   func readerPreferences(_ access: CatalogSnapshotAccess) throws -> ReaderPreferences {
-    guard let data = try boundedData(readingFile(access), maximum: 4096),
-      let value = try? JSONDecoder().decode(ReaderPreferences.self, from: data),
-      ReaderPreferences.sizes.contains(value.size)
-    else { return ReaderPreferences() }
-    return value
+    let file = try readingFile(access)
+    do {
+      guard let data = try durableData(file, maximum: 4096) else { return ReaderPreferences() }
+      return try ReaderPreferences(restoring: data)
+    } catch {
+      throw ReaderPreferences.Unreadable()
+    }
   }
 
   func saveReaderPreferences(_ value: ReaderPreferences, access: CatalogSnapshotAccess) throws {
-    guard ReaderPreferences.sizes.contains(value.size) else { throw ClientError.invalidResponse }
+    guard value.isValid else { throw ClientError.invalidResponse }
+    _ = try readerPreferences(access)
     try write(value, to: readingFile(access, creating: true))
+  }
+
+  func resetReaderPreferences(_ access: CatalogSnapshotAccess) throws {
+    let file = try readingFile(access, creating: true)
+    if memory == nil {
+      var info = stat()
+      if lstat(file.path, &info) == 0 {
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { throw ClientError.invalidResponse }
+      } else if errno != ENOENT {
+        throw ClientError.invalidResponse
+      }
+    }
+    try write(ReaderPreferences(), to: file)
   }
 
   func bookGuideKeys(_ access: CatalogSnapshotAccess) throws -> Set<String> {
@@ -673,8 +702,9 @@ actor LibraryStorage {
   private func browsePath(_ account: String) throws -> URL {
     try path(account).deletingPathExtension().appendingPathExtension("browse.json")
   }
+  private static let catalogPreferencesLimit = 32_768
   func catalogPreferences(account: String) throws -> CatalogBrowsePreferences {
-    guard let data = try boundedData(browsePath(account), maximum: 8192) else {
+    guard let data = try boundedData(browsePath(account), maximum: Self.catalogPreferencesLimit) else {
       return CatalogBrowsePreferences()
     }
     return (try? JSONDecoder().decode(CatalogBrowsePreferences.self, from: data))
@@ -691,7 +721,7 @@ actor LibraryStorage {
   }
   private func writeCatalogPreferences(_ value: CatalogBrowsePreferences, account: String) throws {
     let data = try JSONEncoder().encode(value)
-    guard data.count <= 8192 else { throw ClientError.invalidResponse }
+    guard data.count <= Self.catalogPreferencesLimit else { throw ClientError.invalidResponse }
     try writeData(data, to: browsePath(account))
   }
   private func catalogDirectory(_ account: String) throws -> URL {

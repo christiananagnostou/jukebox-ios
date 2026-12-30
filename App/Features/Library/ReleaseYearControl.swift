@@ -5,6 +5,12 @@ import SwiftUI
     ReleaseYearLoading(selection: CatalogYearRange(lower: 1990, upper: 1999)!)
       .pagePadding().themeCanvas()
   }
+
+  #Preview("Release year — custom range and number pad") {
+    NavigationStack {
+      ReleaseYearEditor(selection: .all, bounds: 1700...2026, isCurrent: { true }, accept: { _ in })
+    }
+  }
 #endif
 
 private struct YearGrid<Content: View>: View {
@@ -162,12 +168,16 @@ private struct ReleaseYearEditor: View {
     .keyboardType(.numberPad).monospacedDigit()
     .navigationBarBackButtonHidden()
     .navigationTitle("Custom range").pageHeader()
-    .toolbar {
-      ToolbarItemGroup(placement: .keyboard) {
-        Spacer()
-        Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = nil }
-          .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-keyboard")
+    .pageBar(.bottom) {
+      if focused != nil {
+        Button { focused = nil } label: {
+          PageActionLabel(title: "Hide keyboard", symbol: "keyboard.chevron.compact.down")
+        }.pageIcon().accessibilityIdentifier("year-editor-keyboard")
+          .frame(maxWidth: .infinity, alignment: .trailing)
+          .pagePadding().padding(.vertical, AppSpacing.compact)
       }
+    }
+    .toolbar {
       ToolbarItem(placement: .cancellationAction) {
         Button("Cancel", systemImage: AppSymbol.close) { dismiss() }
           .labelStyle(.iconOnly).accessibilityIdentifier("year-editor-cancel")

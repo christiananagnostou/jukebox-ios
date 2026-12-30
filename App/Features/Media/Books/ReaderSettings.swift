@@ -1,6 +1,20 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — unreadable reading settings") {
+    @Previewable @State var style = ReaderStyle()
+    NavigationStack {
+      ReaderOptions(style: style, format: .pdf)
+        .task {
+          let store = LibraryStorage()
+          let account = String(repeating: "a", count: 64)
+          let access = CatalogSnapshotAccess(storage: store, account: account, lease: await store.lease(account: account))
+          try? await store.seedUnreadableReaderPreferences(access)
+          await style.load(access)
+        }
+    }
+  }
+
   #Preview("Books — shared layout switches on, dark") {
     let style = ReaderStyle()
     let _ = style.value.mode = .reader
@@ -42,9 +56,11 @@ import SwiftUI
   private var save: Task<Void, Never>?
   private(set) var loaded = false
   private(set) var failed = false
+  private(set) var unreadable = false
+  private(set) var resetting = false
   var value = ReaderPreferences() {
     didSet {
-      guard let access, oldValue != value else { return }
+      guard let access, !unreadable, oldValue != value else { return }
       save?.cancel()
       save = Task { [value] in
         do {
@@ -52,6 +68,10 @@ import SwiftUI
           try await access.storage.saveReaderPreferences(value, access: access)
           if !Task.isCancelled { failed = false }
         } catch is CancellationError {
+        } catch is ReaderPreferences.Unreadable {
+          guard !Task.isCancelled else { return }
+          unreadable = true
+          failed = false
         } catch {
           if !Task.isCancelled { failed = true }
         }
@@ -62,12 +82,33 @@ import SwiftUI
   func load(_ access: CatalogSnapshotAccess?) async {
     guard !loaded else { return }
     if let access {
-      let saved = try? await access.storage.readerPreferences(access)
-      guard !Task.isCancelled else { return }
-      if let saved { value = saved }
+      do {
+        let saved = try await access.storage.readerPreferences(access)
+        try Task.checkCancellation()
+        value = saved
+      } catch is CancellationError {
+        return
+      } catch {
+        unreadable = true
+      }
     }
     self.access = access
     loaded = true
+  }
+
+  func replaceUnreadableSettings() async {
+    guard let access, unreadable, !resetting else { return }
+    resetting = true
+    defer { resetting = false }
+    do {
+      try await access.storage.resetReaderPreferences(access)
+      value = ReaderPreferences()
+      unreadable = false
+      failed = false
+    } catch is CancellationError {
+    } catch {
+      failed = true
+    }
   }
 }
 
@@ -152,6 +193,7 @@ struct ReaderOptions: View {
   var format = Format.all
   var initialAdvancedAppearance = false
   @State private var unreadableColors: PDFColors?
+  @State private var confirmingReset = false
   @State private var advancedAppearance = false
   @State var advancedLayout = false
   @Environment(\.dynamicTypeSize) private var type
@@ -163,7 +205,7 @@ struct ReaderOptions: View {
     Binding {
       unreadableColors ?? style.value.palette(colorScheme).editablePreset
     } set: { colors in
-      guard colors.contrast >= 4.5 else {
+      guard colors.isReadable else {
         unreadableColors = colors
         return
       }
@@ -174,6 +216,14 @@ struct ReaderOptions: View {
 
   var body: some View {
     Form {
+      if style.unreadable {
+        Section {
+          Text("Jukebox couldn’t read your saved settings. Changes are temporary until you restore reading defaults.")
+            .accessibilityIdentifier("reader-settings-unreadable")
+          restoreDefaults
+          if style.failed { Text("Couldn’t restore reading defaults.").foregroundStyle(.secondary) }
+        }.themeRow()
+      }
       Section("Layout") {
         if format != .epub {
           ReaderModePicker(mode: $style.value.mode)
@@ -232,15 +282,38 @@ struct ReaderOptions: View {
           Text("Page colors affect the entire printed PDF. EPUB illustrations keep their colors.")
         }
       }.themeRow()
-      Button("Restore reading defaults") {
-        unreadableColors = nil
-        style.value = ReaderPreferences()
-      }.accessibilityIdentifier("reader-reset").themeRow()
-      if style.failed { Text("Couldn’t save reading preferences.").foregroundStyle(.secondary) }
+      if !style.unreadable {
+        restoreDefaults.themeRow()
+        if style.failed { Text("Couldn’t save reading preferences.").foregroundStyle(.secondary) }
+      }
     }
+    .disabled(style.resetting)
     .modifier(MusicFormSurface())
     .onAppear {
       if initialAdvancedAppearance { advancedAppearance = true }
+    }
+  }
+
+  private var restoreDefaults: some View {
+    Button("Restore reading defaults") {
+      if style.unreadable {
+        confirmingReset = true
+      } else {
+        unreadableColors = nil
+        style.value = ReaderPreferences()
+      }
+    }
+    .accessibilityIdentifier("reader-reset")
+    .alert("Replace saved reading settings?", isPresented: $confirmingReset) {
+      Button("Restore defaults", role: .destructive) {
+        Task {
+          await style.replaceUnreadableSettings()
+          if !style.unreadable { unreadableColors = nil }
+        }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("This replaces the PDF and EPUB settings saved on this device. Bookmarks and reading progress stay the same.")
     }
   }
 

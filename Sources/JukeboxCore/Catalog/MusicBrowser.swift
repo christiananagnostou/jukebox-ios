@@ -6,7 +6,7 @@ import Observation
   private(set) var libraryID: String?
   private(set) var category: MusicCategory = .albums
   private(set) var windows: [MusicCategory: CatalogWindow] = [:]
-  private var browsePreferences = CatalogBrowsePreferences()
+  private(set) var browsePreferences = CatalogBrowsePreferences()
   @ObservationIgnored private weak var preferenceOwner: MusicBrowser?
   private final class Child {
     weak var browser: MusicBrowser?
@@ -52,15 +52,36 @@ import Observation
   var options: CatalogBrowseOptions {
     isSearch ? CatalogBrowseOptions() : preferenceRoot.browsePreferences.options(for: category)
   }
-  func selectOptions(_ value: CatalogBrowseOptions) {
+  func selectOptions(_ value: CatalogBrowseOptions, fromShelf: Bool = false) {
     guard ownerIsCurrent(), !isSearch, value.isValid(for: category), value != options,
       preferenceRoot.ownerIsCurrent()
     else { return }
     let root = preferenceRoot
     var updated = root.browsePreferences
     updated.accept(value, for: category)
+    if self === root, !fromShelf, value.favoritesOnly, !options.favoritesOnly, let library = authorizedLibrary {
+      var choices = updated.favoriteCategories ?? FavoriteCategories()
+      choices.select(category, in: library)
+      updated.favoriteCategories = choices
+    }
     root.applyPreferences(updated)
     root.preferencesChanged?(updated)
+  }
+  private func updateFavoriteCategories(_ change: (inout FavoriteCategories) -> Void) {
+    guard self === preferenceRoot, ownerIsCurrent() else { return }
+    let before = browsePreferences.favoriteCategories ?? FavoriteCategories()
+    var choices = before
+    change(&choices)
+    guard choices != before else { return }
+    browsePreferences.favoriteCategories = choices
+    preferencesChanged?(browsePreferences)
+  }
+  func restorePreferencesAfterReconnect(_ latest: CatalogBrowsePreferences, libraries: Set<String>) {
+    guard self === preferenceRoot, ownerIsCurrent() else { return }
+    var restored = latest
+    restored.favoriteCategories?.retain(libraries)
+    browsePreferences = restored
+    if restored != latest { preferencesChanged?(restored) }
   }
   private func applyPreferences(_ value: CatalogBrowsePreferences) {
     guard browsePreferences != value else { return }
@@ -517,6 +538,9 @@ import Observation
           parentScope: parentScope, acceptedScope: self.scope, removed: removed)
         self.libraries = roots
         let authorized = Set(roots.map(\.id))
+        if !(service is OfflineCatalog) {
+          self.updateFavoriteCategories { $0.retain(authorized) }
+        }
         self.librariesAdmitted?(authorized)
         self.updatePlaylistStorage {
           try await $0.storage.retainCatalogLibraries(authorized, access: $0)
@@ -619,7 +643,7 @@ import Observation
   }
 
   func showLibraryShelf(_ shelf: HomeSection) {
-    guard self === preferenceRoot, metadataIsCurrent, authorizedLibrary != nil else { return }
+    guard self === preferenceRoot, metadataIsCurrent, let library = authorizedLibrary else { return }
     switch shelf {
     case .listening, .forYou, .gems, .rediscover, .standalone: return
     case .recent: selectCollection(.recent)
@@ -628,9 +652,8 @@ import Observation
     case .artists: showCatalog(.artists, favoritesOnly: false)
     case .discover: showCatalog(.albums, favoritesOnly: false)
     case .favorites:
-      let items = shelves[.favorites]?.items ?? []
-      let songsOnly = !items.isEmpty && items.allSatisfy { $0.kind == "Audio" }
-      showCatalog(songsOnly ? .songs : .albums, favoritesOnly: true)
+      let choices = browsePreferences.favoriteCategories ?? FavoriteCategories()
+      showCatalog(choices.opening(in: library, items: shelves[.favorites]?.items ?? []), favoritesOnly: true)
     }
     libraryPresentation = .catalog
   }
@@ -658,6 +681,9 @@ import Observation
       selectSearchCategory(value)
       return
     }
+    if options.favoritesOnly, let library = authorizedLibrary {
+      updateFavoriteCategories { $0.select(value, in: library) }
+    }
     showCatalog(value)
   }
   private func showCatalog(_ value: MusicCategory, favoritesOnly: Bool? = nil) {
@@ -672,7 +698,7 @@ import Observation
       for key in windows.keys { windows[key]?.loading = false }
     }
     if let favoritesOnly, options.favoritesOnly != favoritesOnly || !options.years.isAll {
-      selectOptions(CatalogBrowseOptions(sort: options.sort, favoritesOnly: favoritesOnly))
+      selectOptions(CatalogBrowseOptions(sort: options.sort, favoritesOnly: favoritesOnly), fromShelf: true)
     } else if changed {
       loadListing()
     }
@@ -968,6 +994,7 @@ import Observation
     let removed = Set(libraries.map(\.id))
     libraries = []
     libraryID = nil
+    updateFavoriteCategories { $0 = FavoriteCategories() }
     libraryError = "Your account can no longer access this music. Refresh libraries to continue."
     libraryRetired?()
     librariesRevoked?(removed)
@@ -1771,6 +1798,7 @@ import Observation
     #endif
     invalidateLibraryScope()
     favoriteStates = .strongToWeakObjects()
+    browsePreferences.favoriteCategories = nil
     service = nil
     libraries = []
     libraryID = nil

@@ -429,9 +429,11 @@ extension JukeboxUITests {
     home.tap()
     XCTAssertFalse(app.textFields["global-search-field"].exists)
     let search = app.textFields["global-search-field"].firstMatch
-    XCTAssertEqual(
-      app.descendants(matching: .any).matching(identifier: "media-picker").count, 1)
+    XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
     let library = app.buttons["media-picker"]
+    XCTAssertTrue(library.isHittable)
+    XCTAssertEqual(library.label, "Media type")
+    XCTAssertGreaterThanOrEqual(library.frame.width, 44)
     XCTAssertGreaterThanOrEqual(library.frame.height, 44)
     selectMusicLibrary("Live recordings", in: app)
     XCTAssertTrue(library.value as? String == "Live recordings")

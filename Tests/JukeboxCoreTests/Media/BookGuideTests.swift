@@ -464,6 +464,153 @@ import XCTest
     }
   }
 
+  func testExplicitNullsOnlyRoundTripAtKnownOptionalReaderFields() throws {
+    for colors in [nil, PDFColors.original] {
+      let value = ReaderPreferences(pageColors: colors)
+      let data = try JSONEncoder().encode(value)
+      var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      if var saved = fields["pageColors"] as? [String: Any] {
+        saved["warmth"] = NSNull()
+        saved["contrastAdjustment"] = NSNull()
+        fields["pageColors"] = saved
+      } else {
+        fields["pageColors"] = NSNull()
+      }
+      let bytes = try JSONSerialization.data(withJSONObject: fields)
+      XCTAssertEqual(try ReaderPreferences(restoring: bytes), value)
+    }
+  }
+
+  func testUnreadableReadingPreferencesSurviveOrdinaryEditsByteForByte() async throws {
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    let owner = await access(storage)
+    let preferences = ReaderPreferences(theme: .dark, pageColors: .night, zoom: .trim)
+    try await storage.saveReaderPreferences(preferences, access: owner)
+    let folder = try await storage.readingDirectory(owner.account)
+    let file = folder.appendingPathComponent("preferences.json")
+    let data = try Data(contentsOf: file)
+    let limit = data + Data(repeating: 32, count: 4096 - data.count)
+    try limit.write(to: file)
+    let restored = try await storage.readerPreferences(owner)
+    XCTAssertEqual(restored, preferences)
+    let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var flow = try XCTUnwrap(fields["flow"] as? [String: Any])
+    var misplaced = flow
+    misplaced["pageColors"] = NSNull()
+    flow["columns"] = 2
+    var invalid = [Data(), Data("{".utf8), limit + Data([32])]
+    for value in [ReaderPreferences(zoom: .magnification(-1)),
+                  ReaderPreferences(zoom: .trimmedMagnification(0)),
+                  ReaderPreferences(pageColors: PDFColors(paper: 0, ink: 0)),
+                  ReaderPreferences(pageColors: PDFColors(ink: 0x1000000)),
+                  ReaderPreferences(pageColors: PDFColors(dim: 0.46)),
+                  ReaderPreferences(pageColors: PDFColors(warmth: 1.01)),
+                  ReaderPreferences(pageColors: PDFColors(contrastAdjustment: -0.51))] {
+      invalid.append(try JSONEncoder().encode(value))
+      do {
+        try await storage.saveReaderPreferences(value, access: owner)
+        XCTFail("Stored an unsupported reader setting")
+      } catch ClientError.invalidResponse {}
+      XCTAssertEqual(try Data(contentsOf: file), limit)
+    }
+    let changes: [(String, Any)] = [
+      ("theme", "Future"), ("size", 31), ("zoom", NSNull()), ("version", 2), ("flow", flow),
+      ("warmth", NSNull()), ("flow", misplaced),
+    ]
+    for (key, value) in changes {
+      var changed = fields
+      changed[key] = value
+      invalid.append(try JSONSerialization.data(withJSONObject: changed))
+    }
+    for bytes in invalid {
+      try bytes.write(to: file)
+      do {
+        try await storage.saveReaderPreferences(ReaderPreferences(theme: .light), access: owner)
+        XCTFail("Overwrote settings that changed after the reader opened")
+      } catch is ReaderPreferences.Unreadable {}
+      do {
+        _ = try await storage.readerPreferences(owner)
+        XCTFail("An unreadable file returned editable defaults")
+      } catch is ReaderPreferences.Unreadable {}
+      XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+  }
+
+  func testReaderSettingsRejectLinkedReadingDirectory() async throws {
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    let owner = await access(storage)
+    let folder = try await storage.readingDirectory(owner.account)
+    let other = await access(storage, account: String(repeating: "b", count: 64))
+    let target = try await storage.readingDirectory(other.account)
+    try await storage.saveReaderPreferences(ReaderPreferences(theme: .dark), access: other)
+    let file = target.appendingPathComponent("preferences.json")
+    let original = try Data(contentsOf: file)
+    try FileManager.default.createSymbolicLink(atPath: folder.path, withDestinationPath: target.path)
+    do {
+      _ = try await storage.readerPreferences(owner)
+      XCTFail("Read another account's settings")
+    } catch ClientError.invalidResponse {}
+    do {
+      try await storage.saveReaderPreferences(ReaderPreferences(), access: owner)
+      XCTFail("Saved through a linked directory")
+    } catch ClientError.invalidResponse {}
+    do {
+      try await storage.resetReaderPreferences(owner)
+      XCTFail("Reset through a linked directory")
+    } catch ClientError.invalidResponse {}
+    XCTAssertEqual(try Data(contentsOf: file), original)
+  }
+
+  func testReaderResetLeavesLinkedFilesUntouched() async throws {
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    let owner = await access(storage)
+    let folder = try await storage.readingDirectory(owner.account)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("preferences.json")
+    let target = folder.appendingPathComponent("another-file")
+    let original = Data("Unrelated".utf8)
+    try original.write(to: target)
+    try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
+    do {
+      try await storage.resetReaderPreferences(owner)
+      XCTFail("Reset replaced a linked file")
+    } catch ClientError.invalidResponse {}
+    XCTAssertEqual(try Data(contentsOf: target), original)
+    XCTAssertTrue(try file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true)
+  }
+
+  func testExplicitReaderResetRequiresCurrentAccessAndKeepsBookmarksAndProgress() async throws {
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    let owner = await access(storage)
+    let item = book()
+    var guide = BookGuide()
+    guide.update(count: 7, chapters: [])
+    guide.toggle(3)
+    try await storage.saveBookGuide(guide, for: item, access: owner)
+    try await storage.saveMediaPosition(5, item: item.id, library: item.libraryID, pageCount: 7, access: owner)
+    let folder = try await storage.readingDirectory(owner.account)
+    let file = folder.appendingPathComponent("preferences.json")
+    let original = Data("{".utf8)
+    try original.write(to: file)
+    let next = await access(storage)
+    do {
+      try await storage.resetReaderPreferences(owner)
+      XCTFail("A retired reader replaced another session’s saved settings")
+    } catch is CancellationError {}
+    XCTAssertEqual(try Data(contentsOf: file), original)
+    try await storage.resetReaderPreferences(next)
+    let reset = try await storage.readerPreferences(next)
+    XCTAssertEqual(reset, ReaderPreferences())
+    let edited = ReaderPreferences(theme: .amber)
+    try await storage.saveReaderPreferences(edited, access: next)
+    let current = try await storage.readerPreferences(next)
+    let marks = try await storage.bookGuide(item, access: next)
+    let page = try await storage.restoreBookPage(item, pageCount: 7, access: next)
+    XCTAssertEqual(current, edited)
+    XCTAssertEqual(marks, guide)
+    XCTAssertEqual(page, 5)
+  }
+
   func testSharedReaderSettingsRoundTripAcrossFormats() throws {
     var preferences = ReaderPreferences()
     preferences.pageColors = .night

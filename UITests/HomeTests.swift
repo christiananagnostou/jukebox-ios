@@ -2,6 +2,8 @@ import UIKit
 import XCTest
 
 extension JukeboxUITests {
+  @MainActor private var localDevice: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+
   @MainActor func testMusicHomeTitlesOpenTheirShelfDestinations() throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let home = app.scrollViews["home-scroll"]
@@ -220,7 +222,7 @@ extension JukeboxUITests {
     listening.tap()
     XCTAssertTrue(app.buttons["Previous week"].appears(within: 5))
     XCTAssertTrue(app.navigationBars["Listening"].exists)
-    XCTAssertTrue(app.staticTexts["On this iPhone"].appears(within: 5))
+    XCTAssertTrue(app.staticTexts["On this \(localDevice)"].appears(within: 5))
     XCTAssertFalse(app.buttons["daily-play"].exists)
     capture("page-listening", app: app)
     app.navigationBars.buttons["Back"].firstMatch.tap()
@@ -942,7 +944,7 @@ extension JukeboxUITests {
     let home = app.scrollViews["home-scroll"].firstMatch
     try pull(home.buttons["home-heading-recent"].firstMatch, in: home,
       below: app.buttons["Accounts"], name: "home",
-      from: home.staticTexts["Albums you play on this iPhone appear here."].firstMatch)
+      from: home.staticTexts["Albums you play on this \(localDevice) appear here."].firstMatch)
     app.browseTabButtons["Library"].tap()
     let category = app.buttons["music-category-Playlists"]
     category.tap()
@@ -1019,9 +1021,17 @@ extension JukeboxUITests {
     heart.tap()
     XCTAssertTrue(collection.buttons["song-fixture-track-0"].appears(within: 6))
     XCTAssertFalse(heart.isSelected)
+    tapControl(app.buttons["music-category-Albums"])
+    XCTAssertTrue(collection.buttons["Open The quiet hours"].appears(within: 6))
     app.browseTabButtons["Home"].tap()
     XCTAssertTrue(shortcut.appears(within: 5))
     XCTAssertEqual(shortcut.frame.minY, before.minY, accuracy: 2)
+    tapControl(shortcut)
+    XCTAssertTrue(collection.buttons["song-fixture-album-1-track-0"].appears(within: 6))
+    XCTAssertTrue(app.buttons["music-category-Songs"].isSelected)
+    XCTAssertTrue(heart.isSelected)
+    XCTAssertFalse(collection.buttons["song-fixture-track-0"].exists)
+    capture("library-favorites-return", app: app)
   }
 
   @MainActor func testHomeShelfRefreshAndLibraryShortcut() throws {
@@ -1526,6 +1536,8 @@ extension JukeboxUITests {
     XCTAssertTrue(mac.appears(within: 10))
     XCTAssertTrue(app.buttons["Previous week"].exists)
     capture("listening-week", app: app)
+    XCTAssertTrue(app.buttons["This \(localDevice)"].firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["Rankings from this \(localDevice)"].appears(within: 5))
     app.buttons["listening-period"].tap()
     app.buttons["Month"].firstMatch.tap()
     XCTAssertTrue(app.buttons["Previous month"].appears(within: 5))
@@ -1547,7 +1559,7 @@ extension JukeboxUITests {
     XCTAssertEqual(source.label, "Listening source")
     XCTAssertEqual(source.value as? String, "Mac")
     XCTAssertGreaterThanOrEqual(source.frame.width + 0.01, 44)
-    XCTAssertFalse(app.staticTexts["On this iPhone"].exists)
+    XCTAssertFalse(app.staticTexts["On this \(localDevice)"].exists)
     XCTAssertTrue(app.staticTexts["Top days"].firstMatch.appears(within: 4))
     capture("listening-mac", app: app)
     mac.tap()

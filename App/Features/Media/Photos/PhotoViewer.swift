@@ -3,6 +3,7 @@ import SwiftUI
 extension EnvironmentValues {
   @Entry var photoViewer: PhotoPresentation?
   @Entry var photoFeed: ObjectIdentifier?
+  @Entry var photoNavigation: PhotoNavigation?
 }
 
 @MainActor @Observable final class PhotoSession {
@@ -61,6 +62,7 @@ struct PhotoSource: ViewModifier {
 struct PhotoViewer: ViewModifier {
   let artwork: MediaArtwork?
   let focus: FocusState<Bool>.Binding
+  let navigation: PhotoNavigation?
   @State private var viewer = PhotoPresentation()
 
   func body(content: Content) -> some View {
@@ -76,6 +78,13 @@ struct PhotoViewer: ViewModifier {
           .onAppear { focus.wrappedValue = false }
           .accessibilityElement(children: .contain)
           .accessibilityAddTraits(.isModal)
+        }
+      }
+      .environment(\.photoNavigation, navigation)
+      .onChange(of: navigation?.path.wrappedValue.last?.group?.request.folder) { _, folder in
+        if folder != nil {
+          focus.wrappedValue = false
+          viewer.session = nil
         }
       }
   }

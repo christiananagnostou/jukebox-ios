@@ -1,6 +1,25 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Queue — the only song removed") {
+    @Previewable @State var store = PlayerStore.preview()
+    @Previewable @State var undo: PlayerStore.UpcomingUndo?
+    VStack {
+      if store.current == nil {
+        EmptyPlayerQueue(store: store, undo: undo)
+      } else {
+        PlayerScreen(store: store, panel: .queue)
+      }
+    }
+    .task {
+      await store.enterFixture(service: FixtureCatalog.preview())
+      await store.browser?.loadLibraries()
+      store.enqueue(CatalogFixtures.tracks(CatalogFixtures.album(0))[0], next: false)
+      undo = store.editQueueSong(
+        .remove, at: 0, membership: store.queueContents.id, revision: store.outputRevision)
+    }
+  }
+
   #Preview("Queue — three albums on a short phone") {
     @Previewable @State var store = PlayerStore.preview()
     PlayerScreen(store: store, related: { _, _ in }, panel: .queue)
@@ -16,14 +35,51 @@ import SwiftUI
   }
 #endif
 
+struct EmptyPlayerQueue: View {
+  let store: PlayerStore
+  let undo: PlayerStore.UpcomingUndo?
+
+  var body: some View {
+    VStack(spacing: AppSpacing.compact) {
+      MusicEmptyState(
+        title: "Nothing queued", systemImage: "music.note",
+        message: "Choose music to start listening."
+      ).fixedSize(horizontal: false, vertical: true)
+      QueueUndoButton(store: store, undo: undo)
+    }.padding(AppSpacing.section)
+  }
+}
+
+private struct QueueUndoButton: View {
+  let store: PlayerStore
+  let undo: PlayerStore.UpcomingUndo?
+
+  var body: some View {
+    if let undo, store.canUndoUpcoming(undo) {
+      Button {
+        store.undoUpcoming(undo)
+      } label: {
+        Label("Undo", systemImage: "arrow.uturn.backward")
+          .font(AppType.control).padding(.horizontal, AppSpacing.group)
+          .frame(minHeight: AppSize.accessory)
+          .background(AppColor.subdued, in: .capsule)
+          .frame(minHeight: AppSize.target).contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Undo queue edit").accessibilityIdentifier("queue-edit-undo")
+      .disabled(store.outputBusy)
+    }
+  }
+}
+
 struct PlayerQueuePanel: View {
   let store: PlayerStore
   let nextAlbum: NextAlbumCard?
   let searchFocus: FocusState<Bool>.Binding
+  @Binding var undo: PlayerStore.UpcomingUndo?
   @Environment(\.playlistPicker) private var playlistPicker
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var undo: PlayerStore.UpcomingUndo?
   @State private var expanded = true
   @State private var showHistory = false
   @State private var searching = false
@@ -53,13 +109,7 @@ struct PlayerQueuePanel: View {
     }
     .environment(\.editMode, $editMode)
     .padding(.horizontal, AppSpacing.section)
-    .onChange(of: store.outputRevision) {
-      undo = nil
-      expanded = true
-    }
-    .onChange(of: store.queueContents.id) {
-      if let undo, !store.canUndoUpcoming(undo) { self.undo = nil }
-    }
+    .onChange(of: store.outputRevision) { expanded = true }
     .selectionHaptic(trigger: showHistory)
     .onChange(of: store.macSelected) {
       closeSearch()
@@ -101,20 +151,7 @@ struct PlayerQueuePanel: View {
       } else {
         actions
         Spacer(minLength: 0)
-        if let undo, store.canUndoUpcoming(undo) {
-          Button {
-            store.undoUpcoming(undo)
-            self.undo = nil
-          } label: {
-            Label("Undo", systemImage: "arrow.uturn.backward")
-              .font(AppType.control).padding(.horizontal, AppSpacing.group)
-              .frame(minHeight: AppSize.accessory)
-              .background(AppColor.subdued, in: .capsule)
-              .frame(minHeight: AppSize.target).contentShape(.rect)
-          }
-          .accessibilityLabel("Undo queue edit").accessibilityIdentifier("queue-edit-undo")
-          .disabled(store.outputBusy)
-        }
+        QueueUndoButton(store: store, undo: undo)
       }
     }
     .buttonStyle(.plain)
@@ -294,6 +331,9 @@ private struct UpcomingTrack: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
+    let removable = editable && store.canRemoveQueueSong(entry)
+    let canPlayNext = index > firstUpcoming
+    let canMoveDown = index < run.range.upperBound - 1
     HStack(spacing: AppSpacing.detail) {
       Button(action: play) {
         HStack(spacing: AppSpacing.group) {
@@ -322,9 +362,9 @@ private struct UpcomingTrack: View {
       }
       .accessibilityValue("Queued")
       .accessibilityIdentifier("queue-upcoming-\(index)")
-      if editable {
+      if editable, removable || canPlayNext || canMoveDown {
         Menu {
-          if index > firstUpcoming {
+          if canPlayNext {
             Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
               edit(.move(before: firstUpcoming))
             }
@@ -332,10 +372,12 @@ private struct UpcomingTrack: View {
           if index > max(firstUpcoming, run.range.lowerBound) {
             Button("Move up", systemImage: "arrow.up") { edit(.move(before: index - 1)) }
           }
-          if index < run.range.upperBound - 1 {
+          if canMoveDown {
             Button("Move down", systemImage: "arrow.down") { edit(.move(before: index + 2)) }
           }
-          Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
+          if removable {
+            Button("Remove from queue", systemImage: "trash", role: .destructive) { edit(.remove) }
+          }
         } label: {
           Image(systemName: AppSymbol.more).font(AppType.control).foregroundStyle(AppColor.supporting)
             .frame(width: AppSize.target, height: AppSize.target).contentShape(.rect)
@@ -346,7 +388,7 @@ private struct UpcomingTrack: View {
     }
     .buttonStyle(.plain)
     .swipeActions {
-      if editable { QueueTrash { edit(.remove) } }
+      if removable { QueueTrash { edit(.remove) } }
     }
     .overlay(alignment: .bottom) {
       if index < run.range.upperBound - 1 { Divider().padding(.leading, AppSpacing.wide) }

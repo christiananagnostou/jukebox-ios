@@ -341,11 +341,13 @@ extension FixtureCatalog: MusicCatalogServing {
     "fixture-album-12-track-3": 6, "fixture-album-18-track-0": 3,
   ]
   func catalogPage(_ query: CatalogQuery) async throws -> CatalogPage {
-    let items = try await catalog(query)
+    let rows = try await catalogRows(query)
+    let items = Array(rows.prefix(query.pageLimit))
     return CatalogPage(
       items: items, rawCount: items.count,
       playedIDs: query.rankArtistSongs
-        ? Set(items.lazy.map(\.id).filter { Self.artistPlays[$0] != nil }) : [])
+        ? Set(items.lazy.map(\.id).filter { Self.artistPlays[$0] != nil }) : [],
+      hasMoreGenreAlbums: rows.count > items.count)
   }
   func playlists(
     library: String, isCurrent: @escaping @MainActor @Sendable () -> Bool,
@@ -412,6 +414,9 @@ extension FixtureCatalog: MusicCatalogServing {
     return MusicGenrePage(items: Array(items.dropFirst(offset)), nextOffset: nil)
   }
   func catalog(_ query: CatalogQuery) async throws -> [MusicItem] {
+    try await catalogPage(query).items
+  }
+  private func catalogRows(_ query: CatalogQuery) async throws -> [MusicItem] {
     if let catalogFailure {
       #if DEBUG
         guard let libraryRetry, query == CatalogQuery(library: query.library),
@@ -552,7 +557,7 @@ extension FixtureCatalog: MusicCatalogServing {
       }
     }
     let start = min(query.offset, result.count)
-    return Array(result[start..<min(start + query.pageLimit, result.count)])
+    return Array(result[start..<min(start + query.requestLimit, result.count)])
   }
   func artistDetail(library: String, artist: MusicItem) async throws -> MusicItem {
     if artist.id == CatalogFixtures.guest.id {

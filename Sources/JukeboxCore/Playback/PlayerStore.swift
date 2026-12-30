@@ -748,6 +748,7 @@ struct PlaybackClock: Sendable {
       guard ownsCommand(generation, stopped, entry.id) else { return }
     }
 
+    let latest = browseRevision == 0 ? preferences : (browser?.browsePreferences ?? preferences)
     browser?.retire()
     retireCovers(except: nil)
     covers.removeAll { key in key.library.map(libraries.contains) != true }
@@ -755,6 +756,7 @@ struct PlaybackClock: Sendable {
     offlineQueue = nil
     error = nil
     installSession(api, connection: connection, model: model)
+    model.restorePreferencesAfterReconnect(latest, libraries: libraries)
     downloads.reconnect(api, libraries: libraries)
     installRestoredQueue(restored)
     if retaining {
@@ -2525,10 +2527,14 @@ struct PlaybackClock: Sendable {
     guard addition.canUndo, valid() else { return }
     removeOccurrences(Set(queue.entries[addition.range].map(\.id)), valid: valid)
   }
-  @discardableResult private func removeOccurrences(_ ids: Set<UUID>, valid: () -> Bool = { true }) -> UUID? {
+  @discardableResult private func removeOccurrences(
+    _ ids: Set<UUID>, pauseAtEnd: Bool = false, valid: () -> Bool = { true }
+  ) -> UUID? {
     editQueue(
-      { $0.remove(ids) }, commitOrder: { canonicalQueueOrder.removeAll { ids.contains($0) } },
-      valid: valid)
+      { $0.remove(ids) }, commitOrder: {
+        canonicalQueueOrder.removeAll { ids.contains($0) }
+        if pauseAtEnd && playbackRequested { phase = .paused }
+      }, valid: valid)
   }
   func moveNext(_ id: UUID) {
     if afterQueueRestoration({ $0.moveNext(id) }) { return }
@@ -2575,6 +2581,7 @@ struct PlaybackClock: Sendable {
     fileprivate let revision: UUID
     fileprivate let removedOrigin: PlaybackOrigin?
     fileprivate let entries: [QueueEntry]
+    fileprivate let offline: OfflineQueue?
     fileprivate let currentIndex: Int
     fileprivate let order: [UUID]
     fileprivate let shuffled: Bool
@@ -2590,37 +2597,51 @@ struct PlaybackClock: Sendable {
     return editQueueSong(edit, at: index, membership: membership, revision: revision)
   }
 
+  func canRemoveQueueSong(_ entry: QueueEntry) -> Bool {
+    entry.libraryID == nil || playbackOrigin(library: entry.libraryID) != nil
+  }
+
   func editQueueSong(_ edit: UpcomingEdit, at index: Int, membership: UUID, revision: UUID) -> UpcomingUndo? {
     func valid() -> Bool {
       !macSelected && !outputBusy && !hasRemainingQueue && outputRevision == revision
         && queueContents.id == membership
     }
     guard valid(), current != nil, queueContents.entries.indices.contains(index) else { return nil }
-    let currentIndex = queueIndex
+    var restoredIndex = queueIndex
     let entries = queueContents.entries
+    let offline = offlineQueue
     let order = canonicalQueueOrder
     let shuffled = shuffleEnabled
     let record = localRecord
-    let decision = continuation
+    var decision = continuation
     let removedOrigin: PlaybackOrigin?
     let changed: UUID?
     switch edit {
     case .remove:
-      guard index != currentIndex else { return nil }
       let entry = entries[index]
+      guard canRemoveQueueSong(entry) else { return nil }
+      let removingCurrent = index == queueIndex
+      let pauseAtEnd = removingCurrent && queue.successor == nil
+      if removingCurrent {
+        restoredIndex = pauseAtEnd ? max(0, index - 1) : index + 1
+        if entries[restoredIndex].track.albumID != entry.track.albumID { decision = nil }
+      }
       removedOrigin = playbackOrigin(library: entry.libraryID)
-      changed = removeOccurrences([entry.id], valid: valid)
-      guard entry.libraryID == nil || removedOrigin != nil else { return nil }
+      changed = removeOccurrences([entry.id], pauseAtEnd: pauseAtEnd) {
+        valid() && (removedOrigin.map { accepts($0) } ?? true)
+      }
     case .move(let destination):
       removedOrigin = nil
       guard destination >= 0, destination <= entries.count,
         destination != index, destination != index + 1 else { return nil }
       changed = moveOccurrence(from: index, to: destination, valid: valid)
     }
-    guard let changed else { return nil }
+    guard let changed, queueContents.id == changed,
+      current?.id == entries[restoredIndex].id || queueContents.entries.isEmpty
+    else { return nil }
     return UpcomingUndo(
-      membership: changed, revision: revision, removedOrigin: removedOrigin,
-      entries: entries, currentIndex: currentIndex, order: order, shuffled: shuffled,
+      membership: changed, revision: outputRevision, removedOrigin: removedOrigin,
+      entries: entries, offline: offline, currentIndex: restoredIndex, order: order, shuffled: shuffled,
       record: record, continuation: decision, mode: repeatMode, afterShuffle: shuffleEnabled)
   }
 
@@ -2628,6 +2649,7 @@ struct PlaybackClock: Sendable {
     !macSelected && !hasRemainingQueue && queueContents.id == undo.membership
       && outputRevision == undo.revision && continuation == nil
       && repeatMode == undo.mode && shuffleEnabled == undo.afterShuffle
+      && (undo.offline == nil || isOffline)
       && (undo.removedOrigin.map { accepts($0) } ?? true)
   }
 
@@ -2637,6 +2659,9 @@ struct PlaybackClock: Sendable {
       $0.entries = undo.entries
       $0.index = undo.currentIndex
     }, commitOrder: {
+      if let offline = undo.offline {
+        offlineQueue = OfflineQueue(restoring: offline, membershipRevision: queue.membershipRevision)
+      }
       canonicalQueueOrder = undo.order
       shuffleEnabled = undo.shuffled
       localRecord = undo.record

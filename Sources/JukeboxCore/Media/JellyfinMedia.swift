@@ -71,7 +71,7 @@ private struct MediaRow: Decodable {
     media = try MediaDTO(from: decoder)
     guard media.type == LibraryMedia.Kind.photo.rawValue else { return }
     enum Field: String, CodingKey {
-      case Width, Height, CameraMake, CameraModel, IsoSpeedRating, Aperture, ExposureTime, FocalLength
+      case ParentId, Width, Height, CameraMake, CameraModel, IsoSpeedRating, Aperture, ExposureTime, FocalLength
     }
     let fields = try decoder.container(keyedBy: Field.self)
     func positive<T: Decodable & Numeric & Comparable>(_ key: Field) -> T? {
@@ -89,7 +89,9 @@ private struct MediaRow: Decodable {
     if let make, let model, !model.lowercased().hasPrefix(make.lowercased()) {
       camera = "\(make) \(model)"
     }
+    let parent = try? fields.decode(String.self, forKey: .ParentId)
     let info = PhotoInfo(
+      parentID: parent.flatMap { JellyfinID.valid($0) ? $0 : nil },
       date: mediaDate(media.released), width: positive(.Width), height: positive(.Height),
       byteCount: media.sources?.first?.size.flatMap { $0 > 0 ? $0 : nil }, camera: camera,
       iso: positive(.IsoSpeedRating), aperture: positive(.Aperture),
@@ -405,11 +407,14 @@ extension JellyfinClient: MediaCatalogServing {
     guard !kinds.isEmpty, JellyfinID.valid(query.library.id), (0...Int(Int32.max)).contains(offset)
     else { throw ClientError.invalidResponse }
     let sort = query.sort.fields
+    let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
     let fields: String? = switch (query.projection, query.library.section) {
     case (.progress, _): nil
     case (.credits, _): "People,Tags"
     case (.sortKeys, _): "SortName,DateCreated"
-    case (.display, .photos): "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height"
+    case (.display, .photos):
+      "Overview,MediaSources,Genres,DateCreated,SortName,Width,Height"
+        + (query.folder == nil && kinds.contains(.photo) ? ",ParentId" : "")
     case (.display, .books):
       "Overview,MediaSources,Genres,People,Tags,Chapters,DateCreated,Etag"
         + (query.sort == .released && !query.ids.isEmpty ? ",SortName" : "")
@@ -430,7 +435,6 @@ extension JellyfinClient: MediaCatalogServing {
     params.append(query.projection == .display
       ? .init(name: "EnableImageTypes", value: "Primary")
       : .init(name: "EnableImages", value: "false"))
-    let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
     if !text.isEmpty { params.append(.init(name: "SearchTerm", value: text)) }
     if let year = query.year { params.append(.init(name: "Years", value: String(year))) }
     if let genre = query.genre { params.append(.init(name: "GenreIds", value: genre.id)) }

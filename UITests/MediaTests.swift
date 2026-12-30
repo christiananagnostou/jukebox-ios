@@ -585,6 +585,104 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "print")
   }
 
+  @MainActor func testPhotoSearchShowsContainingFolderAndReturns() async throws {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    openCollection("Photos", app: app)
+    let field = showSearchField(app)
+    try await enterText("r\n", into: field, in: app, expecting: "r", verticalOffset: 0)
+    assertSearchKeyboardDismissed(app)
+    XCTAssertTrue(app.buttons["media-folder-roll-1"].appears(within: 5))
+    let scan = app.buttons["media-item-print"]
+    let sea = app.buttons["media-item-sea"]
+    app.scrollViews["media-results"].swipeUp(velocity: .fast)
+    XCTAssertTrue(waitForButton(scan, in: app, timeout: 5))
+    let before = scan.frame
+    capture("photo-search-results", app: app)
+    scan.press(forDuration: 0.85)
+    let show = app.buttons["Show in folder"]
+    XCTAssertTrue(show.appears(within: 4))
+    capture("photo-search-menu", app: app, screen: true)
+    show.tap()
+    let coast = app.navigationBars["Coast"]
+    XCTAssertTrue(app.buttons["photo-pin-scan-coast"].appears(within: 5))
+    XCTAssertTrue(waitForButton(scan, in: app, timeout: 5))
+    XCTAssertFalse(sea.exists)
+    XCTAssertTrue(app.browseTabButtons["Search"].isSelected)
+    capture("photo-search-scans-coast", app: app)
+    edgeBack(app, leaving: coast, returningTo: sea)
+    XCTAssertEqual(field.value as? String, "r")
+    XCTAssertTrue(waitForButton(scan, in: app, timeout: 5))
+    XCTAssertEqual(scan.frame.midY, before.midY, accuracy: 2)
+    assertSearchKeyboardDismissed(app)
+    capture("photo-search-return", app: app)
+    let search = app.textFields["global-search-field"]
+    let frame = search.frame
+    let window = app.frame
+    XCTAssertTrue(window.contains(frame))
+    XCTAssertFalse(frame.isEmpty)
+    app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)
+    ).tap()
+    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertEqual(search.value as? String, "r")
+    dismissSearchKeyboard(app)
+
+    tapControl(sea)
+    tapControl(app.buttons["photo-info"])
+    XCTAssertTrue(show.appears(within: 4))
+    capture("photo-search-information", app: app)
+    tapControl(show)
+    XCTAssertTrue(app.buttons["photo-pin-shore"].appears(within: 5))
+    XCTAssertTrue(app.buttons["media-item-light"].appears(within: 5))
+    XCTAssertFalse(scan.exists)
+    XCTAssertFalse(app.buttons["photo-close"].exists)
+    app.browseTabButtons["Search"].tap()
+    XCTAssertTrue(coast.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(waitForButton(scan, in: app, timeout: 5))
+    XCTAssertEqual(scan.frame.midY, before.midY, accuracy: 2)
+    XCTAssertEqual(field.value as? String, "r")
+    assertSearchKeyboardDismissed(app)
+  }
+
+  @MainActor func testPhotoFolderReturnsToFavoritesAndLibraryOnTheirOwnTabs() {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    openCollection("Photos", app: app)
+    let home = app.browseTabButtons["Home"]
+    let library = app.browseTabButtons["Library"]
+    tapControl(app.buttons["photo-favorites"])
+    let favorites = app.navigationBars["Favorites"]
+    let light = app.buttons["media-item-light"]
+    let sea = app.buttons["media-item-sea"]
+    let show = app.buttons["Show in folder"]
+    let coast = app.navigationBars["Coast"]
+    XCTAssertTrue(favorites.waitForExistence(timeout: 5))
+    tapControl(light)
+    tapControl(app.buttons["photo-info"])
+    tapControl(show)
+    XCTAssertTrue(app.buttons["photo-pin-shore"].appears(within: 5))
+    XCTAssertTrue(home.isSelected)
+    XCTAssertTrue(sea.appears(within: 5))
+    XCTAssertFalse(app.buttons["photo-close"].exists)
+    capture("photo-favorites-coast", app: app)
+    edgeBack(app, leaving: coast, returningTo: light)
+    XCTAssertTrue(favorites.exists)
+    XCTAssertFalse(sea.exists)
+
+    tapControl(library)
+    let all = app.buttons["photo-tab-All"]
+    XCTAssertTrue(waitForButton(sea, in: app, timeout: 5))
+    sea.press(forDuration: 0.85)
+    tapControl(show)
+    XCTAssertTrue(app.buttons["photo-pin-shore"].appears(within: 5))
+    XCTAssertTrue(library.isSelected)
+    edgeBack(app, leaving: coast, returningTo: all)
+    XCTAssertTrue(app.buttons["media-item-print"].appears(within: 5))
+    tapControl(home)
+    XCTAssertTrue(favorites.waitForExistence(timeout: 5))
+    XCTAssertTrue(light.appears(within: 5))
+    XCTAssertFalse(sea.exists)
+  }
+
   @MainActor private func returnToPhotoFolders(
     in app: XCUIApplication, coast: XCUIElement, trips: XCUIElement
   ) {

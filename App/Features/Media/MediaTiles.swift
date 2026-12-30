@@ -79,6 +79,7 @@ struct MediaItemButton<Content: View>: View {
         Button("Photo information", systemImage: AppSymbol.information) {
           viewer.open(item, in: source, space: space, showInformation: true)
         }
+        PhotoFolderButton(item: item, source: source)
       } else {
         Button("Open", systemImage: "arrow.up.right", action: select)
       }
@@ -94,6 +95,9 @@ struct MediaItemButton<Content: View>: View {
         if !item.subtitle.isEmpty { Text(item.subtitle).font(AppType.primary) }
         if let overview = item.overview { Text(overview).lineLimit(4).font(AppType.notice) }
       }.padding().frame(maxWidth: AppSize.previewWidth, alignment: .leading)
+    }
+    .accessibilityActions {
+      PhotoFolderButton(item: item, source: source)
     }
   }
 }

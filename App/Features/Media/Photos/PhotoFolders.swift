@@ -1,5 +1,39 @@
 import SwiftUI
 
+extension MediaFolder {
+  var browseStep: BrowseStep {
+    .group(title: name, request: MediaQuery(library: library, folder: self, sort: .newest))
+  }
+}
+
+struct PhotoNavigation {
+  let space: MediaSpace
+  let page: MediaTab
+  let path: Binding<[BrowseStep]>
+
+  @MainActor func folder(containing item: LibraryMedia, from source: MediaBrowser) -> MediaFolder? {
+    let steps = path.wrappedValue
+    let group = steps.last?.group?.request
+    guard steps.isEmpty || group != nil else { return nil }
+    return space.folder(containing: item, from: source, on: page, group: group)
+  }
+}
+
+struct PhotoFolderButton: View {
+  let item: LibraryMedia
+  let source: MediaBrowser
+  @Environment(\.photoNavigation) private var navigation
+
+  var body: some View {
+    if let navigation, let folder = navigation.folder(containing: item, from: source) {
+      Button("Show in folder", systemImage: "folder") {
+        guard navigation.folder(containing: item, from: source) == folder else { return }
+        navigation.path.wrappedValue.append(folder.browseStep)
+      }
+    }
+  }
+}
+
 struct PhotoFolderCover: View {
   let folder: MediaFolder
   let artwork: MediaArtwork
@@ -50,8 +84,7 @@ struct PhotoFolderLink<Content: View>: View {
   @ViewBuilder var content: () -> Content
 
   var body: some View {
-    let query = MediaQuery(library: folder.library, folder: folder, sort: .newest)
-    NavigationLink(value: BrowseStep.group(title: folder.name, request: query)) {
+    NavigationLink(value: folder.browseStep) {
       content().multilineTextAlignment(.leading).contentShape(.rect)
     }.buttonStyle(.plain)
       .accessibilityIdentifier("media-folder-" + folder.id)

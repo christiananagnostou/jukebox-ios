@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PhotoDetails: View {
   let item: LibraryMedia
-  let space: MediaSpace
+  let session: PhotoSession
   let hide: () -> Void
   @State private var atTop = true
 
@@ -24,6 +24,8 @@ struct PhotoDetails: View {
               .labelStyle(.iconOnly).frame(width: AppSize.target, height: AppSize.target).contentShape(.circle)
           }.buttonStyle(.plain).controlGlass(in: .circle, interactive: true)
         }
+        PhotoFolderButton(item: item, source: session.browser)
+          .buttonStyle(.bordered).controlSize(.large)
         let info = item.photoInfo
         VStack(alignment: .leading, spacing: AppSpacing.group) {
           if let camera = info?.camera {
@@ -42,7 +44,7 @@ struct PhotoDetails: View {
           if let bytes = info?.byteCount {
             LabeledContent("File size", value: bytes.formatted(.byteCount(style: .file)))
           }
-          if let library = space.libraries.first(where: { $0.id == item.libraryID }) {
+          if let library = session.space.libraries.first(where: { $0.id == item.libraryID }) {
             LabeledContent("Library", value: library.title)
           }
           let settings = cameraSettings

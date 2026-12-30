@@ -334,9 +334,24 @@ struct BrowserShell: View {
           .padding(.bottom, AppBar.bottomInset)
         }
       }
-      .modifier(PhotoViewer(artwork: artwork, focus: $headerSearchFocused))
+      .modifier(PhotoViewer(artwork: artwork, focus: $headerSearchFocused, navigation: photoNavigation))
     }
   }
+
+  private var photoNavigation: PhotoNavigation? {
+    guard mode == .collection(.photos), let space = spaces[.photos], !store.isOffline else { return nil }
+    let page = tab
+    let path = activePath
+    let origin = path.wrappedValue
+    let owner = browser.scope
+    return PhotoNavigation(space: space, page: page, path: Binding(get: { path.wrappedValue }, set: { steps in
+      guard tab == page, mediaRoutes[page] == nil, path.wrappedValue == origin,
+        mode == .collection(.photos), spaces[.photos] === space,
+        store.browser === browser, browser.scope == owner, !store.isOffline else { return }
+      path.wrappedValue = steps
+    }))
+  }
+
   var body: some View {
     shellContent
     .onReceive(NotificationCenter.default.publisher(for: ProfilingRun.browseNotification)) { _ in

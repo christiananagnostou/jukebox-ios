@@ -64,6 +64,7 @@ struct MediaLibrary: Identifiable, Hashable, Sendable {
 }
 
 struct PhotoInfo: Hashable, Codable, Sendable {
+  var parentID: String?
   var date: Date?
   var width: Int?
   var height: Int?

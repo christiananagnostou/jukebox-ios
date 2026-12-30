@@ -103,7 +103,7 @@ struct ListeningDashboard: View {
         let peers = desktop?.listeningPeers ?? []
         let devices = ListeningSeries.devices(phone: phone, peers: peers, window: window)
         let overview = ListeningOverview(devices, selecting: selected, window: window)
-        ListeningChart(store: store, window: window, devices: devices, overview: overview,
+        ListeningChart(store: store, window: window, devices: devices, localID: phone.id, overview: overview,
           selected: $selected, highlight: highlight, changePeriod: changePeriod)
           .onChange(of: devices.map(\.id), initial: true) { _, ids in
             if let selected, !ids.contains(selected) { self.selected = nil }
@@ -140,8 +140,9 @@ struct ListeningDashboard: View {
 
   private func load() async -> Bool {
     do {
-      let phone = try await store.listeningTime()
+      let saved = try await store.listeningTime()
       try Task.checkCancellation()
+      let phone = ListeningDevice(deviceId: saved.id, name: LocalPlaybackDevice.name, kind: saved.kind, days: saved.days)
       if case .loaded(let previous) = local, phone == previous { return true }
       local = .loaded(phone)
       return true

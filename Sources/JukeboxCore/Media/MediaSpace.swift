@@ -343,6 +343,34 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     folders?.pinned(pinnedFolderIDs, in: libraries) ?? []
   }
 
+  func folder(
+    containing item: LibraryMedia, from source: MediaBrowser, on page: MediaTab, group: MediaQuery? = nil
+  ) -> MediaFolder? {
+    guard section == .photos, phase == .ready, let folders, loadedFolders == folderRevision,
+      let request = source.query, request.folder == nil, source.photos.image(item.id) == item,
+      let parent = item.photoInfo?.parentID, parent != item.id,
+      let root = libraries.first(where: { $0.id == item.libraryID })
+    else { return nil }
+    if let group {
+      guard groups.contains(source), request == group, request.library == selected,
+        request == acrossPhotos(request),
+        page == .home || (page == .library && photoTab == .years && request.year != nil)
+      else { return nil }
+    } else {
+      switch page {
+      case .home:
+        guard let shelf = homeShelves.first(where: { shelves[$0] === source }),
+          request == homeQuery(shelf) else { return nil }
+      case .library:
+        guard source === library, photoTab == .all, request == self.request(for: page) else { return nil }
+      case .search:
+        guard source === search, !request.text.isEmpty || request.filtered, request == self.request(for: page)
+        else { return nil }
+      }
+    }
+    return folders.folder(id: parent, in: root)
+  }
+
   func togglePin(_ folder: MediaFolder) async {
     guard !savingPin, section == .photos, libraries.contains(folder.library),
       folder.id == folder.library.id || folders?.entries.contains(folder) == true

@@ -208,23 +208,23 @@ struct BookPages: View {
         .safeAreaBar(edge: .top, spacing: 0) { navigationBar }
         .pageBar(.bottom) {
           if let previous = history.first, let goBack {
-            Button {
-              goBack(previous)
-              dismiss()
-            } label: {
-              Label("Back to page \(previous.page + 1)", systemImage: "arrow.uturn.backward")
-                .labelStyle(.titleAndIcon).font(AppType.control)
-                .padding(.vertical, AppSpacing.inset).pageControlLabel().contentShape(.capsule)
-            }
-            .buttonStyle(.plain)
-            .contextMenu {
+            Menu {
               ForEach(history) { entry in
                 Button(guide.locationMenuTitle(for: entry.page, action: "Return to page")) {
                   goBack(entry)
                   dismiss()
                 }
               }
+            } label: {
+              Label("Back to page \(previous.page + 1)", systemImage: "arrow.uturn.backward")
+                .labelStyle(.titleAndIcon).font(AppType.control)
+                .padding(.vertical, AppSpacing.inset).pageControlLabel().contentShape(.capsule)
+            } primaryAction: {
+              goBack(previous)
+              dismiss()
             }
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .menuOrder(.fixed)
             .accessibilityHint("Touch and hold to see recent locations.")
             .pagePadding().padding(.vertical, AppSpacing.compact)

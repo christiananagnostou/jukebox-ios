@@ -297,6 +297,7 @@ final class TransportControlEntryTests: XCTestCase {
       ["--large-text", "--appearance-dark"], ["--paused-album"],
       ["--hold-transport", "--appearance-dark"], ["--hold-transport", "--paused-album"],
       ["--single-library", "--appearance-dark"],
+      ["--single-library", "--unreadable-reader-settings"],
       ["--catalog-error"], ["--hold-album"], ["--quick-connect-fixture", "--large-text", "--appearance-dark"],
       ["--hold-library"], ["--hold-library", "--large-text", "--appearance-dark"], ["--hold-song"],
       ["--hold-home"], ["--hold-home", "--large-text", "--appearance-dark"], ["--hold-home", "--single-library"],
@@ -322,6 +323,7 @@ final class TransportControlEntryTests: XCTestCase {
     }
     for options in [
       ["--desktop-fixture", "--transfer-fixture"], ["--transfer-fixture", "--saved-account-fixture"],
+      ["--unreadable-reader-settings", "--download-library"],
       ["--hold-transport", "--desktop-fixture"], ["--hold-transport", "--hold-album"],
       ["--desktop-offline-once"], ["--hold-years", "--saved-account-fixture"],
       ["--desktop-revoked"], ["--desktop-fixture", "--desktop-revoked", "--saved-account-fixture"],

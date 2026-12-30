@@ -34,6 +34,48 @@ extension JukeboxUITests {
     revealReaderSetting(app.sliders["pdf-warmth"], in: app, file: file, line: line)
   }
 
+  @MainActor func testUnreadableReadingSettingsRequireConfirmedReset() {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--unreadable-reader-settings", transportArgument)
+    openCollection("Books", app: app)
+    tapControl(app.browseTabButtons["Library"])
+    let book = app.buttons["media-item-coast"].firstMatch
+    revealInBrowse(book, app: app)
+    tapControl(book)
+    let settings = app.buttons["book-appearance"]
+    let warning = app.staticTexts["reader-settings-unreadable"]
+    let reset = app.buttons["reader-reset"]
+    let mode = app.segmentedControls["book-mode"].buttons
+    func open() {
+      tapControl(app.buttons["book-read"])
+      tapControl(settings)
+    }
+    func close() {
+      tapControl(app.buttons["reader-style-done"])
+      XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      tapControl(app.navigationBars.buttons["Back"].firstMatch)
+    }
+    open()
+    XCTAssertTrue(warning.appears(within: 5))
+    capture("reading-settings-unreadable", app: app)
+    tapControl(mode["Reader"])
+    tapControl(reset)
+    tapControl(app.alerts.buttons["Cancel"])
+    XCTAssertTrue(mode["Reader"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    close()
+    open()
+    XCTAssertTrue(warning.appears(within: 5))
+    XCTAssertTrue(mode["Original"].isSelected)
+    tapControl(reset)
+    tapControl(app.alerts.buttons["Restore defaults"])
+    XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
+    tapControl(mode["Reader"])
+    close()
+    open()
+    XCTAssertTrue(mode["Reader"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertFalse(warning.exists)
+  }
+
   @MainActor func testReadingSettingsSharedAcrossPDFAndEPUB() throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)

@@ -50,6 +50,38 @@ struct ReaderPreferences: Codable, Equatable, Sendable {
 }
 
 extension ReaderPreferences {
+  struct Unreadable: Error {}
+
+  var isValid: Bool {
+    guard Self.sizes.contains(size), pageColors?.isReadable != false else { return false }
+    switch zoom {
+    case .page, .width, .trim: return true
+    case .magnification(let factor), .trimmedMagnification(let factor):
+      return factor.isFinite && factor > 1
+    }
+  }
+
+  init(restoring data: Data) throws {
+    self = try JSONDecoder().decode(Self.self, from: data)
+    guard isValid else { throw Unreadable() }
+    let saved = try JSONSerialization.jsonObject(with: data)
+    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(self))
+    guard Self.preservesFields(of: saved, in: encoded) else { throw Unreadable() }
+  }
+
+  private static func preservesFields(of saved: Any, in encoded: Any, path: [String] = []) -> Bool {
+    guard let fields = saved as? [String: Any] else { return true }
+    guard let known = encoded as? [String: Any] else { return false }
+    return fields.allSatisfy { key, field in
+      guard let value = known[key] else {
+        return field is NSNull && (
+          (path.isEmpty && key == "pageColors") ||
+          (path == ["pageColors"] && (key == "warmth" || key == "contrastAdjustment")))
+      }
+      return preservesFields(of: field, in: value, path: path + [key])
+    }
+  }
+
   init(from decoder: Decoder) throws {
     let saved = try decoder.container(keyedBy: CodingKeys.self)
     mode = try saved.decode(Mode.self, forKey: .mode)
@@ -177,6 +209,16 @@ enum ReaderPreset: String, CaseIterable, Sendable {
 }
 
 struct PDFColors: Codable, Equatable, Sendable {
+  static let warmthRange = 0.0...1.0
+  static let contrastRange = -0.5...0.5
+  static let dimRange = 0.0...0.45
+
+  var isReadable: Bool {
+    paper <= 0xffffff && ink <= 0xffffff && Self.dimRange.contains(dim) &&
+      Self.warmthRange.contains(warmth ?? 0) && Self.contrastRange.contains(contrastAdjustment ?? 0) &&
+      contrast >= 4.5
+  }
+
   var paper: UInt32 = 0xffffff
   var ink: UInt32 = 0
   var dim = 0.0

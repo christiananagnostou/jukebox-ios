@@ -366,13 +366,13 @@
       "id": 12,
       "title": "Show in folder from any result",
       "area": "Photos",
-      "status": "proposed",
+      "status": "implemented",
       "original_effort": "Small",
       "original_labels": [],
-      "capability": "Parent IDs and ancestors can identify a containing folder.",
-      "current": "Photos supports folder search, navigation and pins.",
-      "gap": "A photo opened from Home, Favorites or Search has no jump to its parent folder.",
-      "next_step": "Use the current folder tree first. Test duplicate folder names across two libraries without displaying server paths.",
+      "capability": "GetItems can include ParentId on the existing photo results page.",
+      "current": "Show in folder opens a photo’s folder from Home, Library, Favorites or Search. Back restores the original results on the same tab.",
+      "gap": "The action stays hidden inside folders and until the current library’s folder list identifies the parent.",
+      "next_step": "Check same-named folders in two libraries and swipe back to a scrolled result.",
       "roadmap_operations": [
         "GetAncestors",
         "GetItems"
@@ -380,16 +380,18 @@
       "used_operations": [
         "GetItems"
       ],
-      "entry_point": "PhotoFolderLink",
+      "entry_point": "PhotoFolderButton",
       "sources": [
         "App/Features/Media/Photos/PhotoFolders.swift",
-        "App/Features/Media/Photos/PhotoGallery.swift",
+        "App/Features/Media/MediaTiles.swift",
+        "App/Features/Media/Photos/PhotoDetails.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift",
         "Sources/JukeboxCore/Media/MediaSpace.swift",
         "Sources/JukeboxCore/Media/MediaCollections.swift"
       ],
       "related_test": {
-        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
-        "name": "testPhotoFolderSearchAndPinningAcrossLibrariesAndRelaunch"
+        "file": "UITests/MediaTests.swift",
+        "name": "testPhotoSearchShowsContainingFolderAndReturns"
       }
     },
     {

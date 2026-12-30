@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jukebox · Tasks and release notes</title>
+<style>$css</style>
+<main class="board">
+  <header>
+    <strong><img src="Jukebox.png" alt="">Jukebox</strong>
+    <select id="owner" aria-label="Filter by owner" hidden>
+      <option value="">All owners</option>
+    </select>
+  </header>
+  <div class="columns">
+    <section class="tasks">
+      <div class="bar">
+        <h1>Tasks</h1>
+        <a href="#notes">Release notes ↓</a>
+      </div>
+      <div id="list"></div>
+      <footer>
+        <span id="status" role="status">Loading tasks…</span>
+        <button id="restore" hidden>Show cleared</button>
+      </footer>
+    </section>
+    <section id="notes">
+      <h2>Release notes</h2>
+      <div id="releases"></div>
+    </section>
+  </div>
+</main>
+<script>
+const storageKey = "jukebox.board." + location.pathname + ".done";
+const feed = "Board.js";
+$list_script
+
+const picker = byId("owner");
+let board;
+
+function drawReleases(records, reset) {
+  const container = byId("releases");
+  const opened = new Set([...container.querySelectorAll("details[open]")].map(d => d.id));
+  const focus = document.activeElement.closest("#releases details")?.id;
+  const target = document.activeElement.matches("a") ? "a" : "summary";
+  container.replaceChildren();
+  if (!records.length) container.append(element("p", "No release notes yet."));
+  for (const [i, entry] of records.entries()) {
+    const release = element("details"), summary = element("summary"), title = element("span");
+    const build = "Build " + entry.build;
+    release.id = "build-" + entry.build + "-" + entry.owner.toLowerCase().replaceAll(" ", "-");
+    release.open = reset ? i === 0 : opened.has(release.id);
+    title.append(element("small", build + " · " + entry.owner), element("strong", entry.title));
+    summary.append(title);
+    release.append(summary);
+    if (entry.note) release.append(element("p", entry.note));
+    if (entry.source) release.append(element("small", entry.source));
+    if (entry.review) {
+      const link = element("a", "Review " + build + " ↗");
+      link.href = entry.review;
+      release.append(link);
+    }
+    for (const [key, label] of [["changes", "More changes"], ["choices", "Design choices"], ["checks", "Try this"]]) {
+      if (!entry[key]?.length) continue;
+      const group = element("details"), list = element("dl");
+      group.id = release.id + "." + key;
+      group.open = opened.has(group.id);
+      for (const [topic, detail] of entry[key]) list.append(element("dt", topic), element("dd", detail));
+      group.append(element("summary", label), list);
+      release.append(group);
+    }
+    container.append(release);
+  }
+  if (focus) byId(focus)?.querySelector(target)?.focus({preventScroll:true});
+}
+
+function filterBoard(reset) {
+  const owner = picker.value;
+  tasks = board.tasks.filter(row => !owner || row[4] === owner);
+  draw();
+  drawReleases(board.releases.filter(row => !owner || row.owner === owner), reset);
+}
+
+function renderBoard(next) {
+  if (!changed(next)) return;
+  const jumpToNotes = !board && location.hash === "#notes";
+  const previous = picker.value;
+  const owners = new Set([...next.tasks.map(row => row[4]), ...next.releases.map(row => row.owner)]);
+  picker.replaceChildren(picker.firstElementChild);
+  for (const label of [...owners].sort()) picker.add(new Option(label, label));
+  if (owners.has(previous)) picker.value = previous;
+  picker.hidden = owners.size < 2;
+  const reset = !board || previous !== picker.value || !board.releases.length;
+  board = next;
+  filterBoard(reset);
+  if (jumpToNotes) byId("notes").scrollIntoView();
+}
+
+picker.onchange = () => filterBoard(true);
+watch();
+</script>
+</html>

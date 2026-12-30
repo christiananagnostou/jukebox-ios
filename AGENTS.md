@@ -1,68 +1,49 @@
-# Working on Jukebox UI
+# Working on Jukebox
 
-Start visual changes with a named SwiftUI preview of the screen state you want to improve. A contributor should be able to see the same problem again without an account or a remembered sequence of taps.
+Give each agent its own worktree and stable owner name. Start from current `origin/main`. Agree on who owns each shared file and who will integrate the batch. Keep experiments local.
 
-## Keep reviews visible
+## Start every batch with a visible list
 
-For UI work, use the [local review workflow](tools/design-review.md) by default. Start or resume your own list with `python3 -B -m tools.design_review .build/reviews/design --init design`, substituting your stable owner name. Omit `--init` on subsequent runs. Share the tasks link at the start of a batch. Regenerate it as work starts or finishes, then share the latest build link with the changes first, actual fixture captures and a short check for each interaction. Use one comparison for a small fix. Keep each owner's files local and reuse the shared templates and catalog icon. Never put personal captures in the review. Distinguish a study, a simulator result and an installed build.
+Use the [shared local board](tools/design-review.md). From each worktree, run one command with your own stable lowercase name in place of `design`. It starts or resumes your list and refreshes the board.
 
-## Validate locally first
+```sh
+python3 -B -m tools.design_review --owner design
+```
 
-For multiple changes, follow the [shared development and release workflow](CONTRIBUTING.md). Assign one integration owner per batch, combine trusted commits with `tools.local_batch`, and run the union of focused checks once on the candidate. Share the ordered commit IDs and tree ID when dividing work across Macs.
+Edit only your own `.reviews/design/review.json`, replacing `design` with your name. List every requested outcome, open question and handoff. Rerun the same command and share the first link, the **shared board**. Keep task IDs stable. Update the list and rerun as work changes, including later requests and evidence. The ignored `.reviews` shortcut leads to the same private folder for this Mac user. Never commit its contents.
 
-1. Use a separate worktree per agent. Keep experiments and fixups local. Check the affected behavior with the smallest relevant test. Run `python3 -B -m tools.verify` while editing for quick cross-project checks. No GitHub request is needed.
-2. Commit related edits together. Run `python3 -B -m tools.verify --ready` on the clean commit. Add `--core BookGuideTests` for a matching Core test or `--ui testListeningDashboard --simulator UUID` for a focused journey on your own simulator. Use the actual tests for your change. Repeated selections run together. Ready checks skip optional screenshots just like GitHub. The [local validation guide](tools/local-validation.md) covers shared Mac use, failures and which checks belong on GitHub.
-3. Publish one tested revision when ready. Record the commit and checks in the PR. Use GitHub for independent integration, platform coverage and required checks. Reuse the current run and avoid a second manual matrix. Confirm the current head and every expected result before an authorized merge. A local pass or skipped job cannot authorize a merge.
+Preserve release notes across builds. Use text for historical entries and a few matching fixture comparisons for new UI changes. Distinguish a study, a simulator result and a verified installation.
 
-For fixture tests, use `appears(within:)` for a positive existence check. Wait for the actual state you need before interacting or measuring. Keep absence windows, navigation checks and gesture assertions intact. A screenshot, sleep or extra tap cannot establish readiness.
+## Find the owner before editing
 
-## Before pushing
+| Question | Start here |
+| --- | --- |
+| Which screen or test covers the behavior? | [App map](docs/app-map.md) |
+| What works today and what still needs evaluation? | [Jellyfin features](docs/features.md) and [structured records](docs/features.json) |
+| Which shared view, gesture or visual role applies? | [Design guides and previews](Design/README.md) |
+| Where does the request, cache or write belong? | [Data loading](docs/data-loading.md) |
+| Which local and hosted checks apply? | [Validation](tools/local-validation.md) and [batch integration](CONTRIBUTING.md) |
 
-Keep a PR in draft while you expect more pushes. Drafts run Linux checks and defer Macs. Mark it ready when the change is complete, then verify the new native results for that revision. A skipped draft job provides no merge evidence.
+When behavior changes, update the route or feature record and run `python3 -B -m tools.features` after editing the JSON. Keep studio exports and local review captures separate.
 
-Run `python3 -B -m tools.ci_plan` to estimate the Mac jobs for a ready PR. It uses your local `origin/main`, includes uncommitted and new nonignored files, and makes no network calls. Use `--draft` to check a draft. Inspect unexpected shared changes and keep unrelated edits separate. Run focused checks before pushing related fixes together. Reuse the current head’s CI run while it is pending. A local plan does not establish that a test passed.
+Keep one owner for each selection, navigation path and query. Use the existing MusicBrowser or MediaSpace with a typed request. Keep policy in MusicQueries or MediaPageReader and share in-flight reads through QueryCache. Credentials, permissions, writes and streams follow their dedicated paths. Keep I/O and cache decisions out of tiles.
 
-## Watch pull request checks
+Scope reuse to account, library, resource and request parameters. Reject stale completions, invalidate changes and clear private state on access loss. Reserve the final layout on cold load. Keep valid content visible during refresh. Bound thumbnail work separately from originals, downloads and saved positions. Preserve book art and the PDF first-page fallback. For loading changes compare requests, bytes and layout on cold open, warm return and relaunch. Cover cancellation, an unavailable server and account switching. Separate measurements from targets.
 
-Once the expected jobs appear on the current head, start one `gh pr checks NUMBER --watch --fail-fast --interval 30`. Keep the process handle and work on independent tasks while it polls. Inspect the first failure promptly. Other jobs may still be running.
+## Compose and verify UI
 
-After a push, rerun or draft change, check which jobs apply again. Before merging, compare `gh pr view NUMBER --json headRefOid` with the tested commit and `gh pr checks NUMBER` with the expected job list. A missing or pending job leaves verification open.
+Start visual changes with a **named SwiftUI preview**. Run `python3 -B -m tools.prepare`, open the Jukebox scheme and choose [Invented catalog — memory only](App/Acceptance/CatalogPreview.swift) or a smaller production view. Supply deterministic invented data through existing owners. Preserve navigation, scroll position and the mini player where relevant. Give cold, populated and refreshing states separate inputs.
 
-## Compose shared UI
+Use atomic design. Trace a similar screen in another collection. Start with [AppTheme](App/DesignSystem/AppTheme.swift) for semantic type, color, spacing, radii and hit areas. Use Dynamic Type for controls and captions. Reader preferences style the document only. Compose [existing parts](App/DesignSystem) with a small view builder. Keep feature behavior beside its screen. Promote a repeated arrangement when multiple features need it, sharing accessibility, motion and hit testing. Exercise representative callers together.
 
-Use atomic design to decide where a change belongs. Trace a similar screen in another collection before adding a component.
+- Use [PageChrome](App/DesignSystem/PageChrome.swift) for pinned controls. Supply content to `.pageBar(.top)` or `.pageBar(.bottom)`. Put Library choices in [LibraryControlRow](App/DesignSystem/LibraryControls.swift). Apply `.pageScrollEdges()` to standalone scroll views. BrowseScrollViewport already does this. PagedViewport keeps the document fixed. Check both edges with the player, then hide controls and check for residual tint.
+- Follow [drawers](Design/Navigation.md#drawers) for Settings rows, PageDrawer and LibrarySortSheet. Check fitted and expanded heights, nested choices and large text. Test [Music actions](Design/Navigation.md#music-actions) by tapping, holding, sliding, releasing, cancelling and scrolling.
+- Capture the same state at the same size before and after. Inspect the rendered image. Check [loading geometry](Design/LoadingStates.md#choose-a-loading-layout), including artwork, labels and trailing durations. Announce one loading status. Check light and dark appearance, narrow widths, large text, RTL, VoiceOver, Reduce Motion and actual hit targets where relevant.
+- Rebuild and relaunch after type, initializer, storage, launch or asset changes. Verify navigation restoration, keyboard, audio routes, physical performance and releases with the appropriate app or device checks. Test queue restoration in a fresh process. Use `appears(within:)` for positive fixture checks and wait for observable readiness. Preserve absence windows, gestures and navigation assertions. Avoid sleeps and extra taps.
 
-- Start with [AppTheme](App/DesignSystem/AppTheme.swift) for semantic type, colors, spacing, radii and touch targets. Use Dynamic Type for controls and captions. Reader font and page appearance preferences apply to the document only.
-- Build from the smallest existing parts. Look in [DesignSystem](App/DesignSystem) for artwork, labels, actions, loading states, shelf headings and [Library controls](App/DesignSystem/LibraryControls.swift). A shared interaction should have one implementation, including accessibility, motion and hit testing.
-- Use the [shared music menu](Design/Navigation.md#music-actions) for album and song buttons. Check tap, hold, slide, release and cancellation alongside scrolling.
-- Start a cold load with [Loading states](Design/LoadingStates.md#choose-a-loading-layout) and the real content layout. Keep valid rows in place during refresh. Use one status for assistive technologies, never a separate loader per tile.
-- Compose repeated arrangements into reusable views. For example, a detail header can place artwork, identity and actions while each feature supplies the content and behavior. Keep media-specific decisions such as page navigation, album playback and photo zoom in their features. Prefer a small view builder over a growing list of flags or a dependency on an unrelated feature store.
-- Keep feature-only views beside their screen in `App/Features`. Promote a pattern to `App/DesignSystem` when it has real consumers across features. Exercise representative callers together when changing a shared component.
-- Use [PageChrome](App/DesignSystem/PageChrome.swift) for pinned controls. Add `.pageBar(.top)` or `.pageBar(.bottom)` to the page and place Library choices in `LibraryControlRow`. A standalone scroll view uses `.pageScrollEdges()`. `BrowseScrollViewport` already provides it. For a mix of scrolling and fixed pages, `PagedViewport` keeps the document in place when the controls hide. Check both edges with the mini player and check that hiding the controls leaves no tint.
-- For a short settings or choice drawer, follow the [drawer pattern](Design/Navigation.md#drawers). Start with the Settings form rows and `PageDrawer`. Reuse `LibrarySortSheet` for sorting and filters. Fit the initial height to the visible content and keep native expansion and collapse. Verify both heights, a nested choice and large text.
+## Validate and publish
 
-## Own state and resource lifetimes
-
-For any data read, follow the [data-loading guide](docs/data-loading.md). Reuse MusicBrowser or MediaSpace, build a typed request and keep policy in MusicQueries or MediaPageReader. Use QueryCache for shared work. Keep credentials, permissions, writes and streams on their dedicated paths. Check cancellation, invalidation, account changes and request counts in the same batch.
-
-Keep one owner for a query, selection or navigation path. Check the existing browser, artwork and storage code before adding state or another fetch. Keep loading and cache policy out of individual tiles.
-
-- Scope reusable results to the active account, library, resource identity and relevant request parameters. Invalidate changed content, reject stale completions after a switch, and clear private state on loss of access. Share identical in-flight work while consumers remain.
-- Reserve the final layout on a cold load. Show valid cached content immediately through refresh. Keep thumbnail work bounded and separate from original files, offline downloads and durable reading or playback positions. Preserve supplied book art and the PDF first-page fallback.
-- For loading changes, compare request counts, bytes and visible layout on cold open, warm return and relaunch. Include cancellation, an unavailable server and account switching. Use deterministic fixtures and report measured results separately from targets.
-
-## Edit and inspect
-
-1. Prepare the demo media with `python3 -B -m tools.prepare`. Open the Jukebox scheme in Xcode and the canvas for [CatalogPreview.swift](App/Acceptance/CatalogPreview.swift). **Invented catalog — memory only** opens the app shell. The shared component previews cover both appearances and large right-to-left text.
-2. Choose the smallest production view that shows the issue. Supply invented inputs through its existing owners. For a shell or scroll issue, keep the surrounding navigation, mini player and scroll position in the fixture. Give loading, populated and cached refresh independent, deterministic inputs. A sleep or a slow server makes a poor loading fixture.
-3. Capture the starting state. Edit, render the same preview again, and inspect the image at the same size. Xcode's preview capture is available to agents with an Xcode connection. The live canvas also supports interaction. Check that the intended edit is visible. A successful compilation alone gives no pixel or interaction evidence.
-4. Exercise the variants that affect the change. For a content reveal, compare the bounds of the same artwork, labels and row in the cold and populated states. Check a warm return, Reduce Motion, and a narrow or large-text layout. Compare the real Play hit target when its visible symbol gets smaller. If a preview draws example chrome or content, label it as a design study.
-5. Rebuild and relaunch for type or initializer changes, stored state, launch logic, assets, or persistence. Use the normal app and the relevant UI or device checks for navigation restoration, keyboard and audio routes, physical scroll performance, and release verification. A queue restoration check starts in a fresh process.
-
-On a shared Mac, use `python3 -B -m tools.ui_test` and `python3 -B -m tools.core` with `--jobs 1` for local checks. They share a native job slot across worktrees. For a direct command, prefix `xcodebuild` with `python3 -B -m tools.native_slot`. Coordinate any separate simulator sessions with other agents. Shut down only a simulator you created when you finish. If PosterBoard starts crashing, [match its report to your simulator](tools/local-validation.md#if-posterboard-quits-unexpectedly) before retrying. Keep Mac crash alerts enabled.
-
-## Keep what you learn
-
-In a UI pull request, name the fixture, the before-and-after observation, and the check that established it. When a finding applies to another screen, update the shared preview or add a regression assertion near its owner. For example, playlist skeletons can use the same row insets and cover slot as a real track, with a cold and populated capture proving the alignment. Check the trailing duration too. In the playlist study, the covers stayed in place while a leading-aligned duration moved as its text appeared. Giving the placeholder and time the same trailing alignment fixed that shift. Keep personal screenshots, media and account details out of fixtures.
-
-Use Xcode Previews by default. If restoring an interactive position still dominates editing time, evaluate a simulator-only reload tool separately. Compare time from save to the visible edit across repeated changes, and count missed renders and lost positions before adopting it. [Working with the Xcode canvas](https://developer.apple.com/documentation/xcode/interacting-with-previews-in-the-canvas)
+1. Reproduce the issue. Run the smallest meaningful check, then `python3 -B -m tools.verify`. Commit related edits together. For several trusted heads, have one owner plan `tools.local_batch` and run the union of selected checks once. Share base, ordered commit IDs and tree ID.
+2. Use `--jobs 1` with `tools.core` and `tools.ui_test`. For direct builds run `python3 -B -m tools.native_slot xcodebuild` with `-jobs 1`. Coordinate separate simulators. Shut down only your own. [Identify PosterBoard crashes](tools/local-validation.md#if-posterboard-quits-unexpectedly) before retrying. Keep alerts enabled.
+3. Run `python3 -B -m tools.ci_plan` and `python3 -B -m tools.verify --ready` on the clean commit with applicable Core and UI selections. Review unexpected jobs. Publish one tested revision when authorized. Keep unfinished PRs in draft. Record the fixture, before and after, checks, gaps and tested commit. Add reusable findings to the shared preview or regression test. Keep personal data out of fixtures.
+4. Follow the [PR checks](tools/local-validation.md#on-github) after each push, rerun or draft change. Use one watch and reuse the run. Before an authorized merge confirm the current head and every expected result. A local pass or skipped draft job cannot authorize a merge.

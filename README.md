@@ -68,6 +68,8 @@ Choose a theme in Settings to change the app colors and Home Screen icon togethe
 | Movies | Resume a video or mark it watched on your Jellyfin server. |
 | Photos | Pin a folder to Home or browse your photos by year. |
 
+**What works across devices?** Jellyfin syncs your Finished list for books and audiobooks. Page positions and bookmarks stay on this device. Now Playing can control a paired Mac. See the [feature roadmap](docs/features.md) for gaps such as TV control and proposals like offline movies.
+
 ## User guide
 
 <details>
@@ -163,17 +165,13 @@ Tap an author, series or narrator on a book to see their titles in Library. Sear
 <details>
 <summary><strong>Photos, local files and server connections</strong></summary>
 
-## Photos
+### Photos
 
 Home mixes photos from all libraries in **Rediscover**. Shuffle for another selection or jump to favorites, videos and folders. In Library, use **All**, **Folders** or **Years**. Touch and hold a folder or tap its pin to put it on Home. Search finds photos and folders across libraries. In a photo, tap to hide controls, double-tap to zoom, swipe sideways to change photos, or swipe down to return. Drag and hold on the thumbnail strip to skim. Drag farther to increase speed.
 
 Tap **+** on Home, in Library, or inside a photo folder. Select items in the iOS photo picker. Check the destination before tapping **Upload**. An open folder is the destination. Home and Library use the server’s default photo library. Live Photos transfer as stills, and copies can include location metadata. New photos appear after Jellyfin indexes them. Pull down in the folder to refresh.
 
 Direct uploads use an optional [private photo inbox](tools/photo-inbox.md). Browsing works with stock Jellyfin alone. Without an inbox, **Copy** can still save to a writable directory already available in Files. Choose that directory once per account. Jukebox can also create a subfolder there.
-
-## Build and run
-
-See [Build the app](#build-the-app) for the simulator setup. For a physical iPhone or iPad, open the Jukebox target in Xcode. Under **Signing & Capabilities**, choose your development team and a bundle identifier you can sign. Choose the device as the run destination and press **⌘R**.
 
 ### Sign-in and saved accounts
 
@@ -194,7 +192,7 @@ Home opens while Jellyfin checks the saved queue. Your saved song stays paused a
 <details>
 <summary><strong>Library views, the queue, lyrics and playlists</strong></summary>
 
-## Library views
+### Library views
 
 In Library, tap the heart to show favorites. The three lines open **Sort & filter**. Tap a filter to change it, × to remove it, or the reset arrow to clear filters and restore the default order. Your layout stays in place. If only the heart is active, tap it again.
 
@@ -202,7 +200,7 @@ On Music’s Albums and Artists tabs, the **Library view** menu offers Grid, Lis
 
 **Timeline** places every album on one horizontal release calendar. Drag across the overview to jump to a year with releases. Taller bars mean more albums. Swipe through the years and pinch to change the scale. Each year gives a light haptic tick as it crosses the center, with a stronger beat at decades. Open **Timeline controls (…)** to jump between release years or zoom. Tap a stack to fan its covers above and below the ruler. A larger year has horizontal pages of covers. Swipe the covers to browse albums, or swipe the center line to continue through time. **Undated** holds albums with no release year. In Albums, open **Release year** to choose a decade, a specific year or a custom range. Tap a cover to open its album. Back restores that album’s page, your year and your zoom.
 
-## Playing next
+### Playing next
 
 Shuffle spaces songs by the same lead artist apart when the selection allows it. Within a single artist, it separates repeated songs. Your listening history and current song stay put. Switch Shuffle off to put the remaining songs back in order.
 
@@ -218,7 +216,7 @@ For eligible High and Data saver streams, Jukebox keeps a temporary protected co
 
 If a song unexpectedly repeats or stalls, open **Settings → Connection details → Copy playback report**. The report includes the local player clock, buffering state, up to 24 recent events and the latest error for this account and library, if any. It excludes song names, server addresses and account details. The copy expires after ten minutes on this device. Nothing is sent automatically.
 
-## Playlists
+### Playlists
 
 Jukebox uses your signed-in account’s playlist permissions. It can create private playlists, edit songs and their order, change covers, and manage sharing on playlists you own. A shared editor can make the changes Jellyfin permits.
 
@@ -239,77 +237,12 @@ python3 -B -m tools.prepare
 open Jukebox.xcodeproj
 ```
 
-Select the **Jukebox** scheme, choose an iPhone or iPad simulator and press **⌘R**. To run on your own device, [set up signing](#build-and-run) first. You only need FFmpeg to regenerate missing encoded audio fixtures.
+Select the **Jukebox** scheme, choose an iPhone or iPad simulator and press **⌘R**. You only need FFmpeg to regenerate missing encoded audio fixtures.
+
+To use your own device, choose your team and a bundle identifier you can sign under **Signing & Capabilities** in the Jukebox target. Select the connected device and press **⌘R**. Keep those signing changes local.
 
 ## Contributing
 
-Jukebox uses Swift and SwiftUI. Start with the [development guide](CONTRIBUTING.md) for local setup, focused tests and changes across multiple Git worktrees. The [agent instructions](AGENTS.md) cover UI previews and shared components. The [local validation guide](tools/local-validation.md) explains which checks need a Mac.
+Looking for a first change? Find a screen and its tests in the [app map](docs/app-map.md), then follow the [contributor guide](CONTRIBUTING.md). The [design guides](Design/README.md) explain the controls and the [validation guide](tools/local-validation.md) covers local tests, Jellyfin compatibility and CI.
 
 When [reporting a bug](https://github.com/christiananagnostou/jukebox-ios/issues), include your iOS and Jellyfin versions, what you did and what you expected. Leave out server addresses, credentials and personal media.
-
-<details>
-<summary><strong>Checks, simulator tests and GitHub Actions</strong></summary>
-
-## Checks
-
-To check two to five reviewed changes together, choose **Actions → Combined checks → Run workflow** on `main`. Enter space-separated full commit IDs from branches in this repository, oldest dependency first. For a local conflict check, run `python3 -B -m tools.ci_batch SHA1 SHA2` on the intended base. This writes temporary Git objects and leaves the working tree and branches alone.
-
-The manual workflow checks one combined tree. Conflicts and failed Linux checks stop it before it requests Macs. Core and each full simulator group reproduce that tree independently, including one native audio check across the groups. Use it in place of multiple manual integration runs. It consumes standard public runner capacity and can queue behind other jobs.
-
-The result covers only the base, ordered heads and tree printed in the log. A changed head or base needs a fresh check. For a failure, try each half separately and keep the combination blocked if only the combination fails. The workflow cannot merge changes or satisfy individual PR checks.
-
-For design decisions, start with the [Jukebox design guides](Design/README.md). For visual changes, use the [preview-first UI workflow](AGENTS.md). It covers fixtures, rendering, device checks and how to record reusable findings.
-
-For Home layout work, open the **Home waiting for music** and **Invented catalog — memory only** previews in Xcode. **Playlist songs arriving** shows a populated row beneath two loading rows so you can inspect the cover, title and duration alignment at different text sizes. [Catalog previews](App/Acceptance/CatalogPreview.swift)
-
-Xcode tracks `App`, `Sources/JukeboxCore` and `UITests` as folders. Add or move Swift files directly in those folders. The simulator build checks both compiler file lists against the files on disk.
-
-For quick Library filter checks, prepare the demo media and run **Test** in the **JukeboxAppTests** scheme on an iPhone simulator. Its `AppTests` folder contains in-process tests that use the invented catalog and measure the production filter bar at 320 points. The host launches with `--fixture --muted`. The normal Jukebox scheme retains its full UI journeys for navigation, gestures and restoration. The separate scheme adds no hosted job.
-
-Run these commands from the repository root on a Mac. No phone or server account is needed.
-
-| What to check | Command |
-| --- | --- |
-| One Core area (or a single test name) | `python3 -B -m tools.core MediaCatalogTests` |
-| Repeat a Core selection in fresh XCTest processes after one build | `python3 -B -m tools.core MediaCatalogTests --repeat 3 --jobs 1` |
-| Quick local pass, deferring 11 long audio and network tests | `python3 -B -m tools.core --quick --jobs 1` |
-| All Core tests | `python3 -B -m tools.core` |
-| Filters, account haptics and playlist controls | `python3 -B -m tools.ui_test library-controls` |
-| One simulator journey | `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume` |
-| List selectable simulator cases | `python3 -B -m tools.ui_test --list` |
-| Full CI simulator selection | `python3 -B -m tools.ui_test opening library media player` |
-| Repository checks | `python3 -B -m unittest discover -s tools/tests`, `python3 -B -m tools.project`, `python3 -B -m tools.app_transport` and `python3 -B -m tools.comments` |
-
-Run `python3 -B -m tools.verify` before pushing. It parses the app, Core and test sources in the working tree, checks source paths and comments, and runs the tooling tests. On a Mac it also checks project membership and transport settings. Use `--syntax-only` for the same quick Swift parse that runs on Linux before CI requests simulators. A parse catches syntax errors but cannot establish type correctness.
-
-For local native checks, add `--core` for the quick Core suite or `--ui testListeningDashboard` for a named simulator journey. Both use one job. Use `--simulator UUID` to select an isolated device. The default command starts no simulator and sends nothing to GitHub.
-
-Core uses incremental SwiftPM builds and runs long playback checks in separate processes. Use `swift test` for a conventional serial run. Both Python runners accept `--jobs 1` to limit compilation and keep Core test processes serial. Pass `--simulator UUID` to target a specific iPhone simulator. Live-account, hardware, Settings and iPad checks require their own setup.
-
-For a single hosted check, use **Actions → Native UI → Run workflow** and enter a fixture test or suite such as `accounts`. Leave it empty for all four groups. Drafts run Linux checks and defer Macs until ready for review. Marking a PR ready triggers the applicable native workflows even without another push. Check the new results before merging.
-
-Ready runner-only edits compile both targets. A ready PR confined to [one mapped area](tools/ui_ci.py) runs its feature checks. Book UI tests and Media Core tests belong to Media. A numeric build-number bump alone in an otherwise unchanged App/Info.plist can accompany a feature edit. Transport checks still run. When a changed test file also contains cases from other PR groups, the planner includes those cases once, using another Mac if they exceed the largest group size. Shared, mixed or unknown changes start four independent jobs. Each Mac builds and verifies both targets before booting its simulator to keep peak resource use down. Weekly runs add Settings, Listening and Library controls. Repository checks run on Linux. The macOS Core job runs when the package, tests, project, transport settings or their verification tools change.
-
-On a shared Mac, `tools.core` and `tools.ui_test` take turns automatically across worktrees for the same user. Run `python3 -B -m tools.native_slot status` to check availability or `python3 -B -m tools.native_slot xcodebuild …` for a foreground build. Add `--no-wait` before `xcodebuild` to return immediately with status 75 if busy. The system releases the lock on process exit. Independent Xcode, Swift and Simulator launches are outside the lock. Coordinate those separately and shut down only your own idle simulators.
-
-For local repetition, `python3 -B -m tools.ui_test testAudiobookPauseSkipAndResume --repeat 3 --jobs 1` builds once and stops at the first failure.
-
-To share a hosted build and simulator, enter several names separated by spaces in the Native UI **check** field, for example `testAudiobookPauseSkipAndResume testAudiobookChapterTimer`. The workflow validates every name before requesting a Mac and runs overlapping tests once. A batch of multiple selections must fit within the case count of the largest CI group. The weekly Settings, Listening and Library checks also share one Mac.
-
-If GitHub could not assign a hosted Mac, run `python3 -B -m tools.ci_retry RUN_ID` with the number after `/actions/runs/` in the run URL. This uses the signed-in GitHub CLI and previews the affected jobs. Add `--wait 120 --retry` to wait up to two hours and request one retry on a current, ready Core or Native UI PR. Every unsuccessful job must have zero steps and GitHub’s runner shortage annotation. A test failure, manual cancellation or new commit stops the retry. Check the resulting run before merging.
-
-To measure account restoration, run `swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTimingTests`. The test cycles through empty, 40-entry and 7,790-entry queues across 48 launches of the Core store, with fixed delays for identity, library and queue requests. Each sample reports milliseconds to the authenticated Home shell and to the usable Music library.
-
-</details>
-
-### Test against Jellyfin 12.4
-
-To repeat the Jellyfin 12.4 compatibility check on a Mac, unpack the stock server and Jellyfin FFmpeg and pass their executable paths to the test. [Jellyfin 12.4 release](https://github.com/jellyfin/jellyfin/releases/tag/v12.4)
-
-```sh
-swift build --build-system native --build-tests --jobs 1 -Xswiftc -DSTOCK_JELLYFIN_TEST --scratch-path .build/stock
-python3 -B -m tools.stock_test --scratch-path .build/stock \
-  --jellyfin /path/to/jellyfin --ffmpeg /path/to/ffmpeg
-```
-
-The check starts a temporary loopback server, signs in with a password and Quick Connect, plays the same FLAC in Original and High through AVPlayer, and verifies a private playlist copy with a repeated song. It also checks direct and converted video and audiobook playback, a second client observing a pause and resuming an audiobook, photo decoding, PDF pages, the library index, Home filters, favorites and watched status. It removes the fixture server and accounts when it finishes.

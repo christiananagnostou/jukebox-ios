@@ -1,0 +1,1718 @@
+{
+  "schema_version": 1,
+  "reviewed_commit": "6abe2cad4401024e12553a338b6b53f220ce1a20",
+  "statuses": {
+    "implemented": "Works within the listed limits.",
+    "partial": "Part of the requested behavior works.",
+    "proposed": "An idea for evaluation without a release commitment.",
+    "out_of_scope": "Set aside or retired."
+  },
+  "area_order": [
+    "Music",
+    "Playback",
+    "Books",
+    "Movies",
+    "Photos",
+    "Discovery",
+    "Search",
+    "Accounts",
+    "TV",
+    "Games"
+  ],
+  "features": [
+    {
+      "id": 1,
+      "title": "Continue on another device",
+      "area": "Playback",
+      "status": "implemented",
+      "original_effort": "Large",
+      "original_labels": [],
+      "capability": "Jellyfin accepts playback reports and returns per-user progress.",
+      "current": "Jukebox reports music playback while connected and sends progress for streamed movies and audiobooks. Both can resume from newer server positions.",
+      "gap": "Jellyfin decides which titles qualify. Listening to a saved audiobook updates the local position only.",
+      "next_step": "Compare a streamed chapter with a downloaded copy. Check that only newer server progress overrides a local position.",
+      "roadmap_operations": [
+        "ReportPlaybackStart",
+        "ReportPlaybackProgress",
+        "ReportPlaybackStopped",
+        "GetResumeItems",
+        "GetItemUserData"
+      ],
+      "used_operations": [
+        "ReportPlaybackStart",
+        "ReportPlaybackProgress",
+        "ReportPlaybackStopped",
+        "GetItems"
+      ],
+      "entry_point": "JellyfinPlayback",
+      "sources": [
+        "Sources/JukeboxCore/Playback/JellyfinPlayback.swift",
+        "Sources/JukeboxCore/Media/MediaPositions.swift",
+        "App/Features/Media/ViewingSession.swift",
+        "Sources/JukeboxCore/Playback/PlayerStore.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Playback/JellyfinPlaybackTests.swift",
+        "name": "testResumeUsesTheNewerPlayAndProtectsLegacyAndClearedPositions"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Start a mix from a song",
+      "area": "Music",
+      "status": "out_of_scope",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Set aside"
+      ],
+      "capability": "Instant Mix can suggest tracks from a seed.",
+      "current": "For You builds a Daily mix. Listeners can queue albums in order.",
+      "gap": "Song stations were set aside for album playback.",
+      "next_step": "Keep Daily mix independent. If revisited, preview a short mix and reject songs outside the selected library.",
+      "roadmap_operations": [
+        "GetInstantMixFromSong",
+        "GetInstantMixFromAlbum",
+        "GetInstantMixFromArtists",
+        "GetInstantMixFromPlaylist",
+        "GetInstantMixFromItem"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "mix",
+      "sources": [
+        "Sources/JukeboxCore/Catalog/MusicDiscovery.swift",
+        "App/Features/Dashboard/DiscoveryView.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Catalog/MusicDiscoveryTests.swift",
+        "name": "testDailyMixBalancesFamiliarSongsAndNewArtistsAndAvoidsBackToBackAlbums"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Choose the best playable version",
+      "area": "Movies",
+      "status": "partial",
+      "original_effort": "Large",
+      "original_labels": [],
+      "capability": "PlaybackInfo can describe media sources and playback options.",
+      "current": "Movies use the original stream or H.264/AAC HLS based on file format and whether playback starts.",
+      "gap": "The player uses one source and offers no cut picker.",
+      "next_step": "Try two versions of one film. Compare device compatibility and bitrate before requesting a transcode.",
+      "roadmap_operations": [
+        "GetPostedPlaybackInfo",
+        "GetVideoStream",
+        "GetAdditionalPart"
+      ],
+      "used_operations": [
+        "GetVideoStream",
+        "GetItems"
+      ],
+      "entry_point": "prepare",
+      "sources": [
+        "App/Features/Media/ViewingSession.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testMovieStartsAndReturnsToMusic"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Audio languages and captions",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [],
+      "capability": "A source can expose audio streams and subtitle tracks.",
+      "current": "Films open in the system video player.",
+      "gap": "Jukebox has no Jellyfin track picker for alternate audio or external captions.",
+      "next_step": "Switch language on a multi-track fixture, restore its playhead and test forced subtitles separately.",
+      "roadmap_operations": [
+        "GetPostedPlaybackInfo",
+        "GetSubtitle",
+        "GetSubtitlePlaylist",
+        "GetSubtitleWithTicks"
+      ],
+      "used_operations": [
+        "GetVideoStream"
+      ],
+      "entry_point": "FullScreenFilm",
+      "sources": [
+        "App/Features/Media/MediaPlayerView.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testMovieStartsAndReturnsToMusic"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Save or share the original photo",
+      "area": "Photos",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Original downloads depend on file access and download permission.",
+      "current": "Share photo sends the displayed image. The viewer requests a JPEG up to 3,072 pixels per side.",
+      "gap": "There is no original-file export for photos.",
+      "next_step": "Offer a separate action, warn about location metadata and compare exported bytes with an invented original.",
+      "roadmap_operations": [
+        "GetDownload",
+        "GetItems",
+        "GetItemImage"
+      ],
+      "used_operations": [
+        "GetItemImage"
+      ],
+      "entry_point": "actions",
+      "sources": [
+        "App/Features/Media/Photos/PhotoGallery.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testPhotoPagingAndFolderNavigation"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Keep the artist directory working",
+      "area": "Music",
+      "status": "partial",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Maintenance"
+      ],
+      "capability": "The original API inventory flagged both artist lists as deprecated. Persons is a migration candidate.",
+      "current": "Music merges both artist lists, including artists credited only on tracks.",
+      "gap": "The current requests still use Artists and Artists/AlbumArtists.",
+      "next_step": "Compare IDs, namesakes, guest credits and paging against Persons in two libraries before switching.",
+      "roadmap_operations": [
+        "GetPersons",
+        "GetArtists",
+        "GetAlbumArtists"
+      ],
+      "used_operations": [
+        "GetArtists",
+        "GetAlbumArtists"
+      ],
+      "entry_point": "directoryPage",
+      "sources": [
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift",
+        "Sources/JukeboxCore/Catalog/ArtistSongs.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Catalog/CatalogTests.swift",
+        "name": "testArtistDirectoryMergesRootedAlbumAndTrackCreditsAcrossPagesAndSearch"
+      }
+    },
+    {
+      "id": 7,
+      "title": "More like this",
+      "area": "Discovery",
+      "status": "partial",
+      "original_effort": "Small",
+      "original_labels": [],
+      "capability": "Jellyfin can return similar artists, albums and movies.",
+      "current": "Artist pages and Now Playing show related artists. For You ranks related albums in the selected library.",
+      "gap": "Movies have no similar-titles shelf.",
+      "next_step": "Try one on-demand movie lookup. Remove the seed, duplicates and inaccessible titles, then hide an empty shelf.",
+      "roadmap_operations": [
+        "GetSimilarArtists",
+        "GetSimilarAlbums",
+        "GetSimilarMovies",
+        "GetSimilarItems"
+      ],
+      "used_operations": [
+        "GetSimilarArtists",
+        "GetItems"
+      ],
+      "entry_point": "RelatedShelf",
+      "sources": [
+        "App/Features/Dashboard/DiscoverySections.swift",
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift",
+        "Sources/JukeboxCore/Catalog/SimilarArtists.swift",
+        "App/Features/Player/PlayerViews.swift"
+      ],
+      "related_test": {
+        "file": "UITests/HomeTests.swift",
+        "name": "testForYouChangesRelatedAlbumsWithoutStartingPlayback"
+      }
+    },
+    {
+      "id": 8,
+      "title": "Recommendations with a reason",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Small",
+      "original_labels": [],
+      "capability": "Movie recommendations can include a reason.",
+      "current": "Movies Home offers recent additions, favorites and unwatched films.",
+      "gap": "These shelves do not explain a personalized recommendation.",
+      "next_step": "Show one category using the server’s reason. Check an account with no playback history.",
+      "roadmap_operations": [
+        "GetMovieRecommendations",
+        "GetSuggestions"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "MediaHomeShelf",
+      "sources": [
+        "App/Features/Media/MediaHome.swift",
+        "Sources/JukeboxCore/Media/MediaSpace.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testHomePrioritizesContinueWithoutRepeatingTheSameTitleOnEveryShelf"
+      }
+    },
+    {
+      "id": 9,
+      "title": "Chapter picker for films and audiobooks",
+      "area": "Playback",
+      "status": "partial",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Build 149"
+      ],
+      "capability": "Item metadata can contain chapter names and start times.",
+      "current": "Audiobooks offer chapter jumps and an end-of-chapter sleep timer when chapters exist.",
+      "gap": "Movies have no Jellyfin chapter picker.",
+      "next_step": "Request chapters for the open film, validate times and hide the control for an unchaptered file.",
+      "roadmap_operations": [
+        "GetItems",
+        "GetItemImageByIndex"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "ListeningControls",
+      "sources": [
+        "App/Features/Media/Books/AudiobookPlayer.swift",
+        "App/Features/Media/ViewingSession.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "UITests/BookDownloadTests.swift",
+        "name": "testAudiobookChapterTimer"
+      }
+    },
+    {
+      "id": 10,
+      "title": "Show which actions are allowed",
+      "area": "Accounts",
+      "status": "partial",
+      "original_effort": "Small",
+      "original_labels": [],
+      "capability": "Account policy and item permissions can restrict individual actions.",
+      "current": "Playlist sharing and deletion check access. Music and book downloads have eligibility checks.",
+      "gap": "A hidden action can leave its restriction unexplained. Playback can still fail after a tap.",
+      "next_step": "Explain a denied download and test permission loss while the action is open. Preserve the server’s final decision.",
+      "roadmap_operations": [
+        "GetCurrentUser",
+        "GetItems",
+        "GetItem"
+      ],
+      "used_operations": [
+        "GetItems",
+        "GetPlaylistUsers"
+      ],
+      "entry_point": "PlaylistEditorView",
+      "sources": [
+        "App/Features/Playlists/PlaylistEditor.swift",
+        "App/Features/Library/DownloadsView.swift",
+        "Sources/JukeboxCore/Media/BookDownloadStorage.swift",
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Catalog/PlaylistEditingTests.swift",
+        "name": "testWireRejectsAmbiguousHiddenAndReadOnlyEditsBeforeWriting"
+      }
+    },
+    {
+      "id": 11,
+      "title": "On this day and year recaps",
+      "area": "Photos",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Photo metadata may contain a date distinct from the import date.",
+      "current": "Photos has a random Rediscover shelf and a year browser.",
+      "gap": "Neither identifies anniversaries or builds a dated recap.",
+      "next_step": "Verify capture dates on imported photos. Exclude ambiguous dates and keep Rediscover for undated libraries.",
+      "roadmap_operations": [
+        "GetItems"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "PhotoHighlights",
+      "sources": [
+        "App/Features/Media/Photos/PhotoDashboard.swift",
+        "Sources/JukeboxCore/Media/MediaSpace.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testPhotoInfoUsesPhotoFieldsOnTheExistingPageWithoutConfusingImportAndPhotoDates"
+      }
+    },
+    {
+      "id": 12,
+      "title": "Show in folder from any result",
+      "area": "Photos",
+      "status": "proposed",
+      "original_effort": "Small",
+      "original_labels": [],
+      "capability": "Parent IDs and ancestors can identify a containing folder.",
+      "current": "Photos supports folder search, navigation and pins.",
+      "gap": "A photo opened from Home, Favorites or Search has no jump to its parent folder.",
+      "next_step": "Use the current folder tree first. Test duplicate folder names across two libraries without displaying server paths.",
+      "roadmap_operations": [
+        "GetAncestors",
+        "GetItems"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "PhotoFolderLink",
+      "sources": [
+        "App/Features/Media/Photos/PhotoFolders.swift",
+        "App/Features/Media/Photos/PhotoGallery.swift",
+        "Sources/JukeboxCore/Media/MediaSpace.swift",
+        "Sources/JukeboxCore/Media/MediaCollections.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testPhotoFolderSearchAndPinningAcrossLibrariesAndRelaunch"
+      }
+    },
+    {
+      "id": 13,
+      "title": "Browse by camera or place",
+      "area": "Photos",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Camera fields are optional. Location availability varies by file.",
+      "current": "Photo information shows camera and exposure details when supplied.",
+      "gap": "There is no camera filter or location browser.",
+      "next_step": "Prototype a camera filter with missing metadata. Keep any map opt-in and coordinates private.",
+      "roadmap_operations": [
+        "GetItems",
+        "GetItem"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "PhotoDetails",
+      "sources": [
+        "App/Features/Media/Photos/PhotoDetails.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testPhotoInfoUsesPhotoFieldsOnTheExistingPageWithoutConfusingImportAndPhotoDates"
+      }
+    },
+    {
+      "id": 14,
+      "title": "Save a photo set without moving files",
+      "area": "Photos",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Explore"
+      ],
+      "capability": "Collection membership for photos and videos needs verification.",
+      "current": "People can favorite individual photos and pin existing folders.",
+      "gap": "There are no named photo sets independent of folders.",
+      "next_step": "Test a read-only collection first. Confirm visibility from a second account before considering shared edits.",
+      "roadmap_operations": [
+        "CreateCollection",
+        "AddToCollection",
+        "RemoveFromCollection",
+        "GetItemCollections"
+      ],
+      "used_operations": [
+        "MarkFavoriteItem",
+        "UnmarkFavoriteItem"
+      ],
+      "entry_point": "actions",
+      "sources": [
+        "App/Features/Media/Photos/PhotoGallery.swift",
+        "App/Features/Media/Photos/PhotoFolders.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testPhotoDashboardPinsFoldersAndOffersAnExplicitImport"
+      }
+    },
+    {
+      "id": 15,
+      "title": "Album-aware volume leveling",
+      "area": "Music",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [],
+      "capability": "An audio item may carry track and album gain values.",
+      "current": "Music supports ordered album playback and shuffled queues.",
+      "gap": "No gain policy distinguishes album listening from a mixed queue.",
+      "next_step": "Check gain units, clipped peaks and missing values on consecutive album tracks, then repeat on shuffle and AirPlay.",
+      "roadmap_operations": [
+        "GetItems",
+        "GetItem"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "AlbumBoundary",
+      "sources": [
+        "Sources/JukeboxCore/Playback/AlbumContinuation.swift",
+        "Sources/JukeboxCore/Playback/QueueShuffle.swift",
+        "Sources/JukeboxCore/Playback/PlayerStore.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Playback/QueueShuffleTests.swift",
+        "name": "testShuffleCanVaryWhileTurningItOffRestoresTheExactUnplayedOrder"
+      }
+    },
+    {
+      "id": 16,
+      "title": "Playlist update check for downloads",
+      "area": "Music",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [
+        "On hold"
+      ],
+      "capability": "Playlist entries expose order and repeats. Original files require download permission.",
+      "current": "Music saves songs, albums and playlists offline. A playlist keeps its order and repeats. Interrupted downloads can resume.",
+      "gap": "Comparing a download with a changed server playlist is on hold.",
+      "next_step": "If reopened, compare repeated entries and shared songs. Interrupt a refresh and verify the old copy still plays.",
+      "roadmap_operations": [
+        "GetPlaylist",
+        "GetPlaylistItems",
+        "GetDownload"
+      ],
+      "used_operations": [
+        "GetPlaylistItems",
+        "GetDownload"
+      ],
+      "entry_point": "add",
+      "sources": [
+        "Sources/JukeboxCore/Playback/MusicDownloads.swift",
+        "App/Features/Library/DownloadsView.swift",
+        "Sources/JukeboxCore/Persistence/MusicDownloadStorage.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Playback/OfflinePlaybackTests.swift",
+        "name": "testInterruptedPlaylistResumesOnlyMissingSongsAndRemovalKeepsSharedFiles"
+      }
+    },
+    {
+      "id": 17,
+      "title": "Listening history across devices",
+      "area": "Music",
+      "status": "partial",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Discovery"
+      ],
+      "capability": "Jellyfin provides play counts and last-played dates. Daily sharing uses Jukebox Desktop.",
+      "current": "Paired devices exchange daily totals. Optional song sharing adds combined rankings.",
+      "gap": "Daily records cannot reconstruct an ordered list of every play.",
+      "next_step": "Define whether recents need exact events. Test repeated plays on two devices with song sharing off and on.",
+      "roadmap_operations": [
+        "GetItems",
+        "GetItemUserData"
+      ],
+      "used_operations": [],
+      "entry_point": "RankingExchange",
+      "sources": [
+        "Sources/JukeboxCore/Connection/DesktopListening.swift",
+        "Sources/JukeboxCore/Connection/RankingSync.swift",
+        "App/Features/Dashboard/ListeningDashboard.swift"
+      ],
+      "related_test": {
+        "file": "UITests/AccountTests.swift",
+        "name": "testTotalsOnlyPairingAndListeningUseOneSetting"
+      }
+    },
+    {
+      "id": 18,
+      "title": "Song and album credits you can follow",
+      "area": "Music",
+      "status": "partial",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Music items may include artist IDs and people with roles.",
+      "current": "Album and track artist links open artist pages. Jukebox also reads names and roles from credits.",
+      "gap": "Composers, conductors and producers have no dedicated recording lists.",
+      "next_step": "Keep each person’s ID and role, then check two namesakes with different recordings.",
+      "roadmap_operations": [
+        "GetPersons",
+        "GetItems",
+        "GetPersonImage"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "artistIdentity",
+      "sources": [
+        "App/Features/Album/AlbumDetailView.swift",
+        "App/Features/Catalog/CatalogSong.swift",
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift"
+      ],
+      "related_test": {
+        "file": "UITests/ArtistAndAlbumTests.swift",
+        "name": "testAlbumArtistAndDirectPlayerIdentityJourney"
+      }
+    },
+    {
+      "id": 19,
+      "title": "Search suggestions with people and genres",
+      "area": "Search",
+      "status": "partial",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Search hints, people and genre queries can supplement item search.",
+      "current": "Music searches artists, albums and songs. Book search suggests authors, narrators and series.",
+      "gap": "Suggestions do not span directors, studios and genres across collections.",
+      "next_step": "Try genre suggestions in one library. Discard stale replies when the term or library changes.",
+      "roadmap_operations": [
+        "GetSearchHints",
+        "GetPersons",
+        "GetStudios",
+        "GetGenres"
+      ],
+      "used_operations": [
+        "GetItems",
+        "GetArtists",
+        "GetAlbumArtists"
+      ],
+      "entry_point": "MediaResultsView",
+      "sources": [
+        "App/Features/Media/MediaResultsView.swift",
+        "App/Features/Media/Books/BookDiscovery.swift",
+        "App/Features/Search/MusicSearchPage.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Catalog/CatalogTests.swift",
+        "name": "testMixedSearchRejectsHeldRepliesAndKeepsFilteredPagingBounded"
+      }
+    },
+    {
+      "id": 20,
+      "title": "Smarter filters and saved views",
+      "area": "Discovery",
+      "status": "partial",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Jellyfin supplies filter choices and accepts queries limited to a library.",
+      "current": "Library filters include years, genres, book formats and playback state where applicable.",
+      "gap": "Named views and richer filters such as subtitle language are missing.",
+      "next_step": "Save one unwatched-film filter by account and library. Test restoration, reset and removed choices.",
+      "roadmap_operations": [
+        "GetItems",
+        "GetQueryFilters",
+        "GetQueryFiltersLegacy"
+      ],
+      "used_operations": [
+        "GetItems",
+        "GetQueryFilters",
+        "GetQueryFiltersLegacy"
+      ],
+      "entry_point": "MediaSortSheet",
+      "sources": [
+        "App/Features/Media/MediaBrowseControls.swift",
+        "Sources/JukeboxCore/Media/MediaSpace.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testMediaFiltersAndSortResetWithoutChangingLayout"
+      }
+    },
+    {
+      "id": 21,
+      "title": "Cast, crew and studio pages",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Jellyfin can return film credits and studios.",
+      "current": "Movie details show an overview, genres and a rating when supplied.",
+      "gap": "Cast, crew and studios have no linked filmographies.",
+      "next_step": "Start with one director link. Load titles after a tap and separate people with identical names.",
+      "roadmap_operations": [
+        "GetItems",
+        "GetPersons",
+        "GetPersonImage",
+        "GetStudios"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "MediaDetailHero",
+      "sources": [
+        "App/Features/Media/MediaDetailHero.swift",
+        "App/Features/Media/MediaPlayerView.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testMediaOverviewNarrowsLibraryAndChangesFavorite"
+      }
+    },
+    {
+      "id": 22,
+      "title": "Franchises and collections",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Jellyfin collections can group related films.",
+      "current": "The Movies library browses individual titles.",
+      "gap": "It has no box-set browser or collection editor.",
+      "next_step": "Read one collection from a movie, filter inaccessible entries and verify that browsing sends no writes.",
+      "roadmap_operations": [
+        "GetItemCollections",
+        "GetItems",
+        "CreateCollection",
+        "AddToCollection",
+        "RemoveFromCollection"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "MediaQuery",
+      "sources": [
+        "Sources/JukeboxCore/Media/MediaCatalog.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift",
+        "App/Features/Media/MediaResultsView.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testScopedPagesRejectMusicAndHonorSearchSortAndFavorites"
+      }
+    },
+    {
+      "id": 23,
+      "title": "Trailers, extras and split films",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Local trailers, extras and additional parts have separate lookups.",
+      "current": "The movie page starts or resumes the selected item.",
+      "gap": "It has no extras list or sequence of parts.",
+      "next_step": "Try a two-part movie with a trailer. Save progress by part and leave the main feature untouched when the trailer ends.",
+      "roadmap_operations": [
+        "GetLocalTrailers",
+        "GetSpecialFeatures",
+        "GetAdditionalPart",
+        "GetItems"
+      ],
+      "used_operations": [
+        "GetVideoStream"
+      ],
+      "entry_point": "MediaDetail",
+      "sources": [
+        "App/Features/Media/MediaPlayerView.swift",
+        "Sources/JukeboxCore/Media/MediaPositions.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testPlaybackCloseOffersPendingPointAndOrdersClearAfterWrite"
+      }
+    },
+    {
+      "id": 24,
+      "title": "Timeline preview images",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "A server may have generated trickplay tiles for a video.",
+      "current": "The system player handles video seeking.",
+      "gap": "Jukebox does not request Jellyfin preview tiles.",
+      "next_step": "Request only the visible tile during a scrub. Check memory use and fall back to time alone when tiles are missing.",
+      "roadmap_operations": [
+        "GetTrickplayTileImage",
+        "GetTrickplayHlsPlaylist",
+        "GetItems"
+      ],
+      "used_operations": [
+        "GetVideoStream"
+      ],
+      "entry_point": "FullScreenFilm",
+      "sources": [
+        "App/Features/Media/MediaPlayerView.swift",
+        "Sources/JukeboxCore/Media/VideoPlaylist.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testManifestOnlyServesSegmentsForThisMovie"
+      }
+    },
+    {
+      "id": 25,
+      "title": "Author, narrator and series shelves",
+      "area": "Books",
+      "status": "implemented",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Build 149"
+      ],
+      "capability": "People, artists, series and tags can supply book credits.",
+      "current": "Tap an author, narrator or series to filter Books. Search also lists matching credits.",
+      "gap": "Coverage depends on the metadata attached to each title.",
+      "next_step": "Test explicit roles and tag fallbacks, then combine a credit with a format filter across several pages.",
+      "roadmap_operations": [
+        "GetPersons",
+        "GetItems",
+        "GetAncestors"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "BookCreditLinks",
+      "sources": [
+        "App/Features/Media/Books/BookDiscovery.swift",
+        "App/Features/Media/MediaDetailHero.swift",
+        "Sources/JukeboxCore/Media/BookLibrary.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testReadingAndCreditFiltersIntersectInTheRegularLibrary"
+      }
+    },
+    {
+      "id": 26,
+      "title": "Offline reading and listening",
+      "area": "Books",
+      "status": "implemented",
+      "original_effort": "Large",
+      "original_labels": [
+        "Build 149"
+      ],
+      "capability": "Original-file downloads depend on account access and format.",
+      "current": "Save PDFs, text EPUBs, CBZ or ZIP comics and supported audiobooks offline. Removing a copy preserves your place.",
+      "gap": "Keep the app open while it saves one file at a time, up to 512 MiB each.",
+      "next_step": "Open a download after a cold offline launch, remove it and check the position after reconnecting.",
+      "roadmap_operations": [
+        "GetDownload",
+        "GetItem",
+        "GetItems"
+      ],
+      "used_operations": [
+        "GetItems",
+        "GetDownload"
+      ],
+      "entry_point": "transfer",
+      "sources": [
+        "Sources/JukeboxCore/Media/BookDownloads.swift",
+        "Sources/JukeboxCore/Media/BookDownloadStorage.swift",
+        "Sources/JukeboxCore/Media/MediaDownload.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/BookDownloadTests.swift",
+        "name": "testBookOnlyAccountRelaunchesWithoutServerAndKeepsPlaceOnRemoval"
+      }
+    },
+    {
+      "id": 27,
+      "title": "Finished and want-to-read shelves",
+      "area": "Books",
+      "status": "implemented",
+      "original_effort": "Small",
+      "original_labels": [
+        "Build 149"
+      ],
+      "capability": "Jellyfin stores a per-user played flag and activity date.",
+      "current": "Finished syncs for books and audiobooks. Want to read, page positions and bookmarks stay on this device for the current account.",
+      "gap": "Finished edits in Downloads sync when the same library reopens online. A pending edit can replace a change made elsewhere.",
+      "next_step": "Finish offline, reconnect and undo. Check the saved page, audiobook playback date and favorite.",
+      "roadmap_operations": [
+        "MarkPlayedItem",
+        "MarkUnplayedItem",
+        "GetItems"
+      ],
+      "used_operations": [
+        "GetItems",
+        "UpdateItemUserData"
+      ],
+      "entry_point": "sendPendingMarks",
+      "sources": [
+        "Sources/JukeboxCore/Media/MediaSpace.swift",
+        "Sources/JukeboxCore/Media/BookLibrary.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift",
+        "Sources/JukeboxCore/Media/LibraryBookmarks.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/FinishedBooksTests.swift",
+        "name": "testExplicitFinishAndUndoReachFreshClientsWithoutRestampingAudio"
+      }
+    },
+    {
+      "id": 28,
+      "title": "Personalize saved accounts",
+      "area": "Accounts",
+      "status": "partial",
+      "original_effort": "Small",
+      "original_labels": [],
+      "capability": "A user image can be requested separately from account details.",
+      "current": "Server labels distinguish saved accounts with identical usernames.",
+      "gap": "Jellyfin profile pictures are missing from the account switcher.",
+      "next_step": "Load a picture only for the active account. Keep a fallback and discard it on sign-out or access loss.",
+      "roadmap_operations": [
+        "GetUserImage",
+        "GetCurrentUser",
+        "PostUserImage",
+        "DeleteUserImage"
+      ],
+      "used_operations": [],
+      "entry_point": "menuDetail",
+      "sources": [
+        "Sources/JukeboxCore/Connection/ConnectionModels.swift",
+        "App/Features/Connection/SettingsView.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testProfileMenuOnlyDisambiguatesNamesakes"
+      }
+    },
+    {
+      "id": 29,
+      "title": "Remember display preferences across devices",
+      "area": "Accounts",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Display preferences can be keyed by user and client.",
+      "current": "Music saves browse choices for the account on this device.",
+      "gap": "Other Jukebox installations cannot restore them from Jellyfin.",
+      "next_step": "Round-trip a single sort option under a Jukebox client key. Leave web settings and reading history untouched.",
+      "roadmap_operations": [
+        "GetDisplayPreferences",
+        "UpdateDisplayPreferences"
+      ],
+      "used_operations": [],
+      "entry_point": "CatalogBrowsePreferences",
+      "sources": [
+        "Sources/JukeboxCore/Catalog/CatalogPreferences.swift",
+        "Sources/JukeboxCore/Persistence/LibraryStorage.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Catalog/CatalogTests.swift",
+        "name": "testSharedMusicPreferencesReachArtistChildrenButNeverSearchAndRetire"
+      }
+    },
+    {
+      "id": 30,
+      "title": "Faster-looking artwork on slow links",
+      "area": "Discovery",
+      "status": "proposed",
+      "original_effort": "Small",
+      "original_labels": [
+        "Explore"
+      ],
+      "capability": "Image tags identify artwork. A server may also include blur hashes.",
+      "current": "Music reuses cached covers and reserves space during loading.",
+      "gap": "There is no color preview from a blur hash before the first cover arrives.",
+      "next_step": "On a slow connection, compare how soon a cover is recognizable, request counts and layout movement.",
+      "roadmap_operations": [
+        "GetItems",
+        "GetItemImage",
+        "GetItemImageByIndex"
+      ],
+      "used_operations": [
+        "GetItems",
+        "GetItemImage"
+      ],
+      "entry_point": "display",
+      "sources": [
+        "Sources/JukeboxCore/Catalog/ArtworkCache.swift",
+        "Sources/JukeboxCore/Persistence/LibraryStorage.swift",
+        "App/Features/Catalog/CatalogComponents.swift",
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift"
+      ],
+      "related_test": {
+        "file": "UITests/AppearanceTests.swift",
+        "name": "testVisibleHomeCoversStayLoadedUnderCachePressure"
+      }
+    },
+    {
+      "id": 31,
+      "title": "Series, seasons and Next Up",
+      "area": "TV",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [],
+      "capability": "A TV library can provide series, seasons, episodes and Next Up.",
+      "current": "The collection picker offers Music, Movies, Photos and Books.",
+      "gap": "It has no Shows section or episode queue.",
+      "next_step": "Start with a read-only season list for a TV account. Check specials and gaps in episode numbering.",
+      "roadmap_operations": [
+        "GetUserViews",
+        "GetSeasons",
+        "GetEpisodes",
+        "GetNextUp",
+        "GetUpcomingEpisodes",
+        "GetSimilarShows"
+      ],
+      "used_operations": [
+        "GetUserViews"
+      ],
+      "entry_point": "MediaSection",
+      "sources": [
+        "Sources/JukeboxCore/Media/MediaCatalog.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift",
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Networking/UserViewsTests.swift",
+        "name": "testRootLimitAndDuplicateChecksApplyToTheRequestedProjection"
+      }
+    },
+    {
+      "id": 32,
+      "title": "Music videos in Music",
+      "area": "Music",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Music video libraries can expose video items with artist metadata.",
+      "current": "Music recognizes audio, albums and artists. Movies and Photos handle video playback.",
+      "gap": "Music videos have no library or links from tracks.",
+      "next_step": "Test an artist match by ID. Keep unmatched videos browsable without guessing by title.",
+      "roadmap_operations": [
+        "GetUserViews",
+        "GetItems",
+        "GetPostedPlaybackInfo"
+      ],
+      "used_operations": [
+        "GetUserViews",
+        "GetItems"
+      ],
+      "entry_point": "MusicView",
+      "sources": [
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift",
+        "Sources/JukeboxCore/Media/MediaCatalog.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Catalog/CatalogTests.swift",
+        "name": "testArtistDetailsRequireRootAssociationAndRejectNonMusicBeforeProtectedFields"
+      }
+    },
+    {
+      "id": 33,
+      "title": "Play on a Jellyfin device",
+      "area": "Playback",
+      "status": "partial",
+      "original_effort": "Large",
+      "original_labels": [],
+      "capability": "Jellyfin session control and Jukebox Desktop pairing use different protocols.",
+      "current": "Now Playing controls a paired Mac and can move music with the playhead and up to 99 following tracks.",
+      "gap": "The phone cannot control other Jellyfin clients or TVs.",
+      "next_step": "Check one read-only session list for capability and account restrictions before offering remote controls.",
+      "roadmap_operations": [
+        "GetSessions",
+        "Play",
+        "SendPlaystateCommand",
+        "PostFullCapabilities"
+      ],
+      "used_operations": [],
+      "entry_point": "performMove",
+      "sources": [
+        "Sources/JukeboxCore/Connection/DesktopHandoff.swift",
+        "Sources/JukeboxCore/Connection/DesktopControl.swift",
+        "Sources/JukeboxCore/Connection/DesktopTransfer.swift",
+        "Sources/JukeboxCore/Playback/PlaybackTransfer.swift"
+      ],
+      "related_test": {
+        "file": "UITests/AccountTests.swift",
+        "name": "testPlayHereMovesTheSameSongInBothDirections"
+      }
+    },
+    {
+      "id": 34,
+      "title": "Watch together with SyncPlay",
+      "area": "Playback",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [],
+      "capability": "SyncPlay coordinates group playback across compatible clients.",
+      "current": "A handoff moves playback between phone and paired Mac.",
+      "gap": "There are no rooms or synchronized group queues.",
+      "next_step": "Prototype joining two clients. Measure drift through pause, buffering, seek and reconnect before exposing host controls.",
+      "roadmap_operations": [
+        "SyncPlayGetGroups",
+        "SyncPlayCreateGroup",
+        "SyncPlayJoinGroup",
+        "SyncPlayReady",
+        "SyncPlaySeek",
+        "SyncPlayPing",
+        "SyncPlayLeaveGroup"
+      ],
+      "used_operations": [],
+      "entry_point": "DesktopPlayer",
+      "sources": [
+        "Sources/JukeboxCore/Playback/OutputPlayback.swift",
+        "Sources/JukeboxCore/Connection/DesktopHandoff.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Connection/PlaybackTransferTests.swift",
+        "name": "testMovingWhilePausedPreservesPositionAndNeverStartsPlayback"
+      }
+    },
+    {
+      "id": 35,
+      "title": "In-app EPUB and comic readers",
+      "area": "Books",
+      "status": "implemented",
+      "original_effort": "Large",
+      "original_labels": [
+        "Build 149"
+      ],
+      "capability": "Jellyfin supplies the file. Jukebox renders it locally.",
+      "current": "Reader opens PDF, text EPUB and CBZ or ZIP comics. Supported PDF pages also offer on-device text recognition.",
+      "gap": "Encrypted archives and complex EPUB layouts fall outside this reader’s coverage.",
+      "next_step": "Check illustrations, footnotes, page restoration and damaged archives with invented books.",
+      "roadmap_operations": [
+        "GetDownload",
+        "GetItems"
+      ],
+      "used_operations": [
+        "GetDownload"
+      ],
+      "entry_point": "BookPublication",
+      "sources": [
+        "App/Features/Media/Books/BookPublication.swift",
+        "Sources/JukeboxCore/Media/EPUBBook.swift",
+        "Sources/JukeboxCore/Media/ComicBook.swift",
+        "Sources/JukeboxCore/Media/ScannedPage.swift"
+      ],
+      "related_test": {
+        "file": "UITests/BookFormatTests.swift",
+        "name": "testReadEPUBAndComicInLibrary"
+      }
+    },
+    {
+      "id": 36,
+      "title": "Take films offline",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [],
+      "capability": "An original video may be downloadable even if the device cannot decode it.",
+      "current": "Movies stream from the server. Offline storage covers music, books and audiobooks.",
+      "gap": "There is no movie download action.",
+      "next_step": "Check permission, free space and local playback for a small original before testing large files or interrupted transfers.",
+      "roadmap_operations": [
+        "GetDownload",
+        "GetItems",
+        "GetPostedPlaybackInfo"
+      ],
+      "used_operations": [
+        "GetVideoStream"
+      ],
+      "entry_point": "start",
+      "sources": [
+        "App/Features/Media/ViewingSession.swift",
+        "Sources/JukeboxCore/Playback/MusicDownloads.swift",
+        "Sources/JukeboxCore/Media/BookDownloads.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testMovieStartsAndReturnsToMusic"
+      }
+    },
+    {
+      "id": 37,
+      "title": "Personal likes and dislikes",
+      "area": "Discovery",
+      "status": "proposed",
+      "original_effort": "Small",
+      "original_labels": [
+        "Explore"
+      ],
+      "capability": "Personal ratings and favorites are separate Jellyfin operations.",
+      "current": "The heart saves or removes a favorite on Jellyfin.",
+      "gap": "Jukebox has no distinct like or dislike rating.",
+      "next_step": "Verify how a second client shows a rating and its removal. Keep both actions independent of favorites.",
+      "roadmap_operations": [
+        "UpdateUserItemRating",
+        "DeleteUserItemRating",
+        "GetItemUserData"
+      ],
+      "used_operations": [
+        "MarkFavoriteItem",
+        "UnmarkFavoriteItem"
+      ],
+      "entry_point": "MusicFavorite",
+      "sources": [
+        "Sources/JukeboxCore/Catalog/MusicFavorite.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testFavoriteChangesOnlyAfterServerAcceptanceAndNeverForAnotherLibrary"
+      }
+    },
+    {
+      "id": 38,
+      "title": "Account self-service",
+      "area": "Accounts",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [],
+      "capability": "Password changes and recovery depend on the authentication provider and server policy.",
+      "current": "Accounts support password sign-in, Quick Connect and removal of saved connections.",
+      "gap": "The app cannot change or recover passwords.",
+      "next_step": "Check provider eligibility and a recovery flow that requires the server administrator. Preserve Quick Connect.",
+      "roadmap_operations": [
+        "UpdateUserPassword",
+        "ForgotPassword",
+        "ForgotPasswordPin",
+        "GetCurrentUser"
+      ],
+      "used_operations": [
+        "AuthenticateUserByName",
+        "AuthenticateWithQuickConnect"
+      ],
+      "entry_point": "JellyfinAuthentication",
+      "sources": [
+        "Sources/JukeboxCore/Connection/JellyfinAuthentication.swift",
+        "App/Features/Connection/SettingsView.swift"
+      ],
+      "related_test": {
+        "file": "UITests/AccountTests.swift",
+        "name": "testQuickConnectSignInCancellationAndDeviceApproval"
+      }
+    },
+    {
+      "id": 39,
+      "title": "Browse mixed libraries and channels",
+      "area": "Discovery",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [
+        "Explore"
+      ],
+      "capability": "User views and configured channel providers can expose different kinds of media.",
+      "current": "Jukebox filters each view by supported collection type and library.",
+      "gap": "Mixed libraries and provider channels are excluded.",
+      "next_step": "Try a read-only mixed view containing permitted and unsupported types. Recheck access on a library switch.",
+      "roadmap_operations": [
+        "GetUserViews",
+        "GetGroupingOptions",
+        "GetRootFolder",
+        "GetChannels",
+        "GetChannelFeatures",
+        "GetChannelItems"
+      ],
+      "used_operations": [
+        "GetUserViews"
+      ],
+      "entry_point": "LibraryView",
+      "sources": [
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift",
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Networking/UserViewsTests.swift",
+        "name": "testRootLimitAndDuplicateChecksApplyToTheRequestedProjection"
+      }
+    },
+    {
+      "id": 40,
+      "title": "Skip intro, recap and credits",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Provider"
+      ],
+      "capability": "A segment provider must supply markers for the selected cut.",
+      "current": "Movie playback offers the system transport controls.",
+      "gap": "There is no Skip action tied to intro, recap or credits markers.",
+      "next_step": "Validate marker bounds against duration. Offer an explicit skip only inside a valid segment.",
+      "roadmap_operations": [
+        "GetItemSegments"
+      ],
+      "used_operations": [
+        "GetVideoStream"
+      ],
+      "entry_point": "FullScreenFilm",
+      "sources": [
+        "App/Features/Media/MediaPlayerView.swift",
+        "App/Features/Media/ViewingSession.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testMovieStartsAndReturnsToMusic"
+      }
+    },
+    {
+      "id": 41,
+      "title": "Find missing lyrics",
+      "area": "Music",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Provider"
+      ],
+      "capability": "Finding lyrics may require a provider. Attaching them changes the server item.",
+      "current": "Now Playing displays available lyrics and seeks to timed lines.",
+      "gap": "It cannot find or attach missing lyrics.",
+      "next_step": "Try a read-only preview for two versions of a song. Require permission and explicit confirmation before saving.",
+      "roadmap_operations": [
+        "SearchRemoteLyrics",
+        "GetRemoteLyrics",
+        "DownloadRemoteLyrics",
+        "UploadLyrics",
+        "DeleteLyrics"
+      ],
+      "used_operations": [
+        "GetLyrics"
+      ],
+      "entry_point": "PlayerLyricsPanel",
+      "sources": [
+        "App/Features/Player/PlayerLyrics.swift",
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift"
+      ],
+      "related_test": {
+        "file": "UITests/QueueAndLyricsTests.swift",
+        "name": "testLyricsFollowAndBrowseIndependently"
+      }
+    },
+    {
+      "id": 42,
+      "title": "Find missing subtitle files",
+      "area": "Movies",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Provider"
+      ],
+      "capability": "A subtitle provider and management permission may be needed.",
+      "current": "Films use the system player.",
+      "gap": "There is no subtitle search, upload or attachment flow.",
+      "next_step": "Separate provider lookup from track selection. Check language, cut and write permission before attaching a result.",
+      "roadmap_operations": [
+        "SearchRemoteSubtitles",
+        "GetRemoteSubtitles",
+        "DownloadRemoteSubtitles",
+        "UploadSubtitle",
+        "DeleteSubtitle"
+      ],
+      "used_operations": [
+        "GetVideoStream"
+      ],
+      "entry_point": "FullScreenFilm",
+      "sources": [
+        "App/Features/Media/MediaPlayerView.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testMovieStartsAndReturnsToMusic"
+      }
+    },
+    {
+      "id": 43,
+      "title": "Live TV, radio and DVR",
+      "area": "TV",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [
+        "Server setup"
+      ],
+      "capability": "Live TV needs a configured source. Guide access and recording permissions can differ.",
+      "current": "The app opens supported media libraries.",
+      "gap": "It has no live channel guide, radio tuner or recording scheduler.",
+      "next_step": "Read channels on a configured test server. Check that closing a stream releases it before considering recording controls.",
+      "roadmap_operations": [
+        "GetLiveTvChannels",
+        "GetLiveTvPrograms",
+        "GetGuideInfo",
+        "OpenLiveStream",
+        "CloseLiveStream",
+        "GetRecordings",
+        "CreateTimer",
+        "CreateSeriesTimer"
+      ],
+      "used_operations": [
+        "GetUserViews"
+      ],
+      "entry_point": "MediaSection",
+      "sources": [
+        "Sources/JukeboxCore/Media/MediaCatalog.swift",
+        "Sources/JukeboxCore/Media/JellyfinMedia.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Networking/UserViewsTests.swift",
+        "name": "testRootLimitAndDuplicateChecksApplyToTheRequestedProjection"
+      }
+    },
+    {
+      "id": 44,
+      "title": "Fix a wrong cover or match",
+      "area": "Discovery",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [
+        "Permission"
+      ],
+      "capability": "Correcting a shared metadata match needs provider results and write access.",
+      "current": "Playlist editors can change covers. Music settings can refresh the local artwork cache.",
+      "gap": "Refreshing covers cannot correct a server match for a movie, book or album.",
+      "next_step": "Test a read-only match preview with similar titles. Require explicit confirmation before any shared edit.",
+      "roadmap_operations": [
+        "GetBookRemoteSearchResults",
+        "GetMovieRemoteSearchResults",
+        "GetMusicAlbumRemoteSearchResults",
+        "GetRemoteImages",
+        "DownloadRemoteImage",
+        "ApplySearchCriteria"
+      ],
+      "used_operations": [
+        "SetItemImage",
+        "DeleteItemImage"
+      ],
+      "entry_point": "PlaylistEditorView",
+      "sources": [
+        "App/Features/Playlists/PlaylistEditor.swift",
+        "App/Features/Connection/SettingsView.swift",
+        "Sources/JukeboxCore/Catalog/JellyfinClient.swift"
+      ],
+      "related_test": {
+        "file": "UITests/PlaylistTests.swift",
+        "name": "testPlaylistCoverSharingAndRepeatedEntryEdit"
+      }
+    },
+    {
+      "id": 45,
+      "title": "Automatic backup or folder changes",
+      "area": "Photos",
+      "status": "partial",
+      "original_effort": "Large",
+      "original_labels": [
+        "Separate service"
+      ],
+      "capability": "Direct uploads need the optional photo inbox. Jellyfin’s image upload changes existing artwork.",
+      "current": "Manual import uses the inbox or Files. In Files, you can create a subfolder and skip duplicate copies.",
+      "gap": "There is no automatic backup or general server folder editor.",
+      "next_step": "Interrupt a duplicate upload to the inbox. Require explicit consent for backup and preserve originals.",
+      "roadmap_operations": [
+        "SetItemImage"
+      ],
+      "used_operations": [],
+      "entry_point": "copySelection",
+      "sources": [
+        "App/Features/Media/Photos/PhotoImportSheet.swift",
+        "Sources/JukeboxCore/Media/PhotoInbox.swift",
+        "Sources/JukeboxCore/Media/PickedFolder.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/PhotoInboxTests.swift",
+        "name": "testFolderUploadUsesTheSignedInOriginAndTheExactItem"
+      }
+    },
+    {
+      "id": 46,
+      "title": "People, text and visual search",
+      "area": "Photos",
+      "status": "proposed",
+      "original_effort": "Large",
+      "original_labels": [
+        "On device"
+      ],
+      "capability": "Searching faces, objects or image text would need an image index.",
+      "current": "Photos searches item and folder names. Text recognition is available in the PDF reader.",
+      "gap": "Photos has no recognition index.",
+      "next_step": "Try opt-in text search on invented images. Check storage, battery use and index removal after access loss.",
+      "roadmap_operations": [
+        "GetItems",
+        "GetItemImage"
+      ],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "MediaResultsView",
+      "sources": [
+        "App/Features/Media/MediaResultsView.swift",
+        "App/Features/Media/Photos/PhotoFolders.swift",
+        "App/Features/Media/Books/BookPublication.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
+        "name": "testPhotoFolderSearchAndPinningAcrossLibrariesAndRelaunch"
+      }
+    },
+    {
+      "id": 47,
+      "title": "Launch a stream from the games catalog",
+      "area": "Games",
+      "status": "out_of_scope",
+      "original_effort": "Large",
+      "original_labels": [
+        "Separate service"
+      ],
+      "capability": "Streaming games would require a separate host and client.",
+      "current": "The Games catalog was removed. The four collections are Music, Movies, Photos and Books.",
+      "gap": "Jukebox has no game launch or streaming path.",
+      "next_step": "Keep this ID for earlier discussions. Revisit only after a separate product decision.",
+      "roadmap_operations": [],
+      "used_operations": [],
+      "entry_point": "MediaMode",
+      "sources": [
+        "Sources/JukeboxCore/Media/MediaCatalog.swift",
+        "App/Features/Shell/BrowserShell.swift"
+      ],
+      "related_test": {
+        "file": "UITests/MediaTests.swift",
+        "name": "testMediaRootsKeepActiveTabSearchAndLayoutAcrossSwitches"
+      }
+    },
+    {
+      "id": 48,
+      "title": "Make Music Home album-first",
+      "area": "Discovery",
+      "status": "implemented",
+      "original_effort": "Large",
+      "original_labels": [
+        "Build 144"
+      ],
+      "capability": "Jellyfin provides library tracks, album metadata and play counts.",
+      "current": "Music Home offers album pairs and For You. Picks use listening history and can change without interrupting playback.",
+      "gap": "Catalog order and track counts cannot establish whether every track of a release is present.",
+      "next_step": "Change the pair during playback, then play both records. Check order and library membership.",
+      "roadmap_operations": [],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "discoverySections",
+      "sources": [
+        "App/Features/Dashboard/DashboardView.swift",
+        "App/Features/Dashboard/DiscoveryFeed.swift",
+        "Sources/JukeboxCore/Catalog/AlbumRecommendations.swift",
+        "Sources/JukeboxCore/Catalog/MusicDiscovery.swift",
+        "App/Features/Dashboard/DiscoverySections.swift"
+      ],
+      "related_test": {
+        "file": "UITests/HomeTests.swift",
+        "name": "testAlbumDiscoveryKeepsSelectionsAndPlaysAnOrderedPair"
+      }
+    },
+    {
+      "id": 49,
+      "title": "Choose what follows an album",
+      "area": "Playback",
+      "status": "implemented",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Build 144"
+      ],
+      "capability": "Jukebox manages the queue using album tracks from the selected library.",
+      "current": "Next album can stop after this record or add one by the same or a related artist.",
+      "gap": "Manual queue changes, shuffle and repeat take precedence.",
+      "next_step": "Edit the queue while the next record loads. Confirm the manual edit wins and no tracks disappear.",
+      "roadmap_operations": [],
+      "used_operations": [
+        "GetItems"
+      ],
+      "entry_point": "NextAlbumChoices",
+      "sources": [
+        "App/Features/Dashboard/NextAlbumCard.swift",
+        "Sources/JukeboxCore/Playback/AlbumContinuation.swift",
+        "Sources/JukeboxCore/Playback/PlayerStore.swift"
+      ],
+      "related_test": {
+        "file": "Tests/JukeboxCoreTests/Playback/AlbumContinuationTests.swift",
+        "name": "testManualQueueEditWinsOverAnAlbumRequestInFlight"
+      }
+    },
+    {
+      "id": 50,
+      "title": "Refine Now Playing",
+      "area": "Playback",
+      "status": "implemented",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Build 148"
+      ],
+      "capability": "Lyrics come from Jellyfin. Appearance and queue presentation belong to the app.",
+      "current": "Now Playing offers Sleeve and Immersive, playback devices, lyrics and queue search with history.",
+      "gap": "Some actions depend on the active output and available metadata.",
+      "next_step": "Switch appearance with lyrics open, return from a queue result and check a compact screen with a paused track.",
+      "roadmap_operations": [],
+      "used_operations": [
+        "GetLyrics"
+      ],
+      "entry_point": "PlayerScreen",
+      "sources": [
+        "App/Features/Player/PlayerViews.swift",
+        "App/Features/Player/PlayerAppearance.swift",
+        "App/Features/Player/PlayerLyrics.swift",
+        "App/Features/Player/PlayerQueuePanel.swift"
+      ],
+      "related_test": {
+        "file": "UITests/PlayerAppearanceTests.swift",
+        "name": "testPlayerAppearancePersistsAndSwitchesDuringLyrics"
+      }
+    },
+    {
+      "id": 51,
+      "title": "Find CDs by an artist",
+      "area": "Music",
+      "status": "proposed",
+      "original_effort": "Medium",
+      "original_labels": [
+        "Later"
+      ],
+      "capability": "This would use an external storefront.",
+      "current": "Artist and album pages browse music already in the library.",
+      "gap": "There is no Find on CD action.",
+      "next_step": "On request, preview a store search using only artist and album. Keep shopping off Home and listening history private.",
+      "roadmap_operations": [],
+      "used_operations": [],
+      "entry_point": "ArtistDetailView",
+      "sources": [
+        "App/Features/Artist/ArtistDetailView.swift",
+        "App/Features/Album/AlbumDetailView.swift"
+      ],
+      "related_test": {
+        "file": "UITests/ArtistAndAlbumTests.swift",
+        "name": "testCompactAlbumActionsAndEntityMetadata"
+      }
+    }
+  ],
+  "api_inventory": "Jellyfin 12.4",
+  "operations": {
+    "AddToCollection": "POST /Collections/{collectionId}/Items",
+    "ApplySearchCriteria": "POST /Items/RemoteSearch/Apply/{itemId}",
+    "AuthenticateUserByName": "POST /Users/AuthenticateByName",
+    "AuthenticateWithQuickConnect": "POST /Users/AuthenticateWithQuickConnect",
+    "CloseLiveStream": "POST /LiveStreams/Close",
+    "CreateCollection": "POST /Collections",
+    "CreateSeriesTimer": "POST /LiveTv/SeriesTimers",
+    "CreateTimer": "POST /LiveTv/Timers",
+    "DeleteItemImage": "DELETE /Items/{itemId}/Images/{imageType}",
+    "DeleteLyrics": "DELETE /Audio/{itemId}/Lyrics",
+    "DeleteSubtitle": "DELETE /Videos/{itemId}/Subtitles/{index}",
+    "DeleteUserImage": "DELETE /UserImage",
+    "DeleteUserItemRating": "DELETE /UserItems/{itemId}/Rating",
+    "DownloadRemoteImage": "POST /Items/{itemId}/RemoteImages/Download",
+    "DownloadRemoteLyrics": "POST /Audio/{itemId}/RemoteSearch/Lyrics/{lyricId}",
+    "DownloadRemoteSubtitles": "POST /Items/{itemId}/RemoteSearch/Subtitles/{subtitleId}",
+    "ForgotPassword": "POST /Users/ForgotPassword",
+    "ForgotPasswordPin": "POST /Users/ForgotPassword/Pin",
+    "GetAdditionalPart": "GET /Videos/{itemId}/AdditionalParts",
+    "GetAlbumArtists": "GET /Artists/AlbumArtists",
+    "GetAncestors": "GET /Items/{itemId}/Ancestors",
+    "GetArtists": "GET /Artists",
+    "GetBookRemoteSearchResults": "POST /Items/RemoteSearch/Book",
+    "GetChannelFeatures": "GET /Channels/{channelId}/Features",
+    "GetChannelItems": "GET /Channels/{channelId}/Items",
+    "GetChannels": "GET /Channels",
+    "GetCurrentUser": "GET /Users/Me",
+    "GetDisplayPreferences": "GET /DisplayPreferences/{displayPreferencesId}",
+    "GetDownload": "GET /Items/{itemId}/Download",
+    "GetEpisodes": "GET /Shows/{seriesId}/Episodes",
+    "GetGenres": "GET /Genres",
+    "GetGroupingOptions": "GET /UserViews/GroupingOptions",
+    "GetGuideInfo": "GET /LiveTv/GuideInfo",
+    "GetInstantMixFromAlbum": "GET /Albums/{itemId}/InstantMix",
+    "GetInstantMixFromArtists": "GET /Artists/{itemId}/InstantMix",
+    "GetInstantMixFromItem": "GET /Items/{itemId}/InstantMix",
+    "GetInstantMixFromPlaylist": "GET /Playlists/{itemId}/InstantMix",
+    "GetInstantMixFromSong": "GET /Songs/{itemId}/InstantMix",
+    "GetItem": "GET /Items/{itemId}",
+    "GetItemCollections": "GET /Items/{itemId}/Collections",
+    "GetItemImage": "GET /Items/{itemId}/Images/{imageType}",
+    "GetItemImageByIndex": "GET /Items/{itemId}/Images/{imageType}/{imageIndex}",
+    "GetItemSegments": "GET /MediaSegments/{itemId}",
+    "GetItemUserData": "GET /UserItems/{itemId}/UserData",
+    "GetItems": "GET /Items",
+    "GetLiveTvChannels": "GET /LiveTv/Channels",
+    "GetLiveTvPrograms": "GET /LiveTv/Programs",
+    "GetLocalTrailers": "GET /Items/{itemId}/LocalTrailers",
+    "GetLyrics": "GET /Audio/{itemId}/Lyrics",
+    "GetMovieRecommendations": "GET /Movies/Recommendations",
+    "GetMovieRemoteSearchResults": "POST /Items/RemoteSearch/Movie",
+    "GetMusicAlbumRemoteSearchResults": "POST /Items/RemoteSearch/MusicAlbum",
+    "GetNextUp": "GET /Shows/NextUp",
+    "GetPersonImage": "GET /Persons/{name}/Images/{imageType}",
+    "GetPersons": "GET /Persons",
+    "GetPlaylist": "GET /Playlists/{playlistId}",
+    "GetPlaylistItems": "GET /Playlists/{playlistId}/Items",
+    "GetPlaylistUsers": "GET /Playlists/{playlistId}/Users",
+    "GetPostedPlaybackInfo": "POST /Items/{itemId}/PlaybackInfo",
+    "GetQueryFilters": "GET /Items/Filters2",
+    "GetQueryFiltersLegacy": "GET /Items/Filters",
+    "GetRecordings": "GET /LiveTv/Recordings",
+    "GetRemoteImages": "GET /Items/{itemId}/RemoteImages",
+    "GetRemoteLyrics": "GET /Providers/Lyrics/{lyricId}",
+    "GetRemoteSubtitles": "GET /Providers/Subtitles/Subtitles/{subtitleId}",
+    "GetResumeItems": "GET /UserItems/Resume",
+    "GetRootFolder": "GET /Items/Root",
+    "GetSearchHints": "GET /Search/Hints",
+    "GetSeasons": "GET /Shows/{seriesId}/Seasons",
+    "GetSessions": "GET /Sessions",
+    "GetSimilarAlbums": "GET /Albums/{itemId}/Similar",
+    "GetSimilarArtists": "GET /Artists/{itemId}/Similar",
+    "GetSimilarItems": "GET /Items/{itemId}/Similar",
+    "GetSimilarMovies": "GET /Movies/{itemId}/Similar",
+    "GetSimilarShows": "GET /Shows/{itemId}/Similar",
+    "GetSpecialFeatures": "GET /Items/{itemId}/SpecialFeatures",
+    "GetStudios": "GET /Studios",
+    "GetSubtitle": "GET /Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/Stream.{routeFormat}",
+    "GetSubtitlePlaylist": "GET /Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/subtitles.m3u8",
+    "GetSubtitleWithTicks": "GET /Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/{routeStartPositionTicks}/Stream.{routeFormat}",
+    "GetSuggestions": "GET /Items/Suggestions",
+    "GetTrickplayHlsPlaylist": "GET /Videos/{itemId}/Trickplay/{width}/tiles.m3u8",
+    "GetTrickplayTileImage": "GET /Videos/{itemId}/Trickplay/{width}/{index}.jpg",
+    "GetUpcomingEpisodes": "GET /Shows/Upcoming",
+    "GetUserImage": "GET /UserImage",
+    "GetUserViews": "GET /UserViews",
+    "GetVideoStream": "GET /Videos/{itemId}/stream",
+    "MarkFavoriteItem": "POST /UserFavoriteItems/{itemId}",
+    "MarkPlayedItem": "POST /UserPlayedItems/{itemId}",
+    "MarkUnplayedItem": "DELETE /UserPlayedItems/{itemId}",
+    "OpenLiveStream": "POST /LiveStreams/Open",
+    "Play": "POST /Sessions/{sessionId}/Playing",
+    "PostFullCapabilities": "POST /Sessions/Capabilities/Full",
+    "PostUserImage": "POST /UserImage",
+    "RemoveFromCollection": "DELETE /Collections/{collectionId}/Items",
+    "ReportPlaybackProgress": "POST /Sessions/Playing/Progress",
+    "ReportPlaybackStart": "POST /Sessions/Playing",
+    "ReportPlaybackStopped": "POST /Sessions/Playing/Stopped",
+    "SearchRemoteLyrics": "GET /Audio/{itemId}/RemoteSearch/Lyrics",
+    "SearchRemoteSubtitles": "GET /Items/{itemId}/RemoteSearch/Subtitles/{language}",
+    "SendPlaystateCommand": "POST /Sessions/{sessionId}/Playing/{command}",
+    "SetItemImage": "POST /Items/{itemId}/Images/{imageType}",
+    "SyncPlayCreateGroup": "POST /SyncPlay/New",
+    "SyncPlayGetGroups": "GET /SyncPlay/List",
+    "SyncPlayJoinGroup": "POST /SyncPlay/Join",
+    "SyncPlayLeaveGroup": "POST /SyncPlay/Leave",
+    "SyncPlayPing": "POST /SyncPlay/Ping",
+    "SyncPlayReady": "POST /SyncPlay/Ready",
+    "SyncPlaySeek": "POST /SyncPlay/Seek",
+    "UnmarkFavoriteItem": "DELETE /UserFavoriteItems/{itemId}",
+    "UpdateDisplayPreferences": "POST /DisplayPreferences/{displayPreferencesId}",
+    "UpdateItemUserData": "POST /UserItems/{itemId}/UserData",
+    "UpdateUserItemRating": "POST /UserItems/{itemId}/Rating",
+    "UpdateUserPassword": "POST /Users/Password",
+    "UploadLyrics": "POST /Audio/{itemId}/Lyrics",
+    "UploadSubtitle": "POST /Videos/{itemId}/Subtitles"
+  }
+}

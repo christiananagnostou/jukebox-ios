@@ -404,8 +404,8 @@ actor LibraryStorage {
     try writeData(data, to: mediaPath(account))
   }
   func readingDirectory(_ account: String) throws -> URL {
-    try path(account).deletingPathExtension().appendingPathExtension("reading")
-      .appendingPathComponent("", isDirectory: true)
+    _ = try path(account)
+    return directory.appendingPathComponent(account + ".reading", isDirectory: true)
   }
 
   private func readingFile(_ access: CatalogSnapshotAccess, book: LibraryMedia? = nil,

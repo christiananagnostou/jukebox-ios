@@ -24,16 +24,8 @@ struct MediaHome: View {
             space: space, library: library, artwork: artwork,
             showLibrary: showLibrary, resume: resume, open: open)
         } else {
-          ForEach(space.homeShelves) { shelf in
-            if let request = space.homeQuery(shelf), let feed = space.shelves[shelf] {
-              MediaHomeShelf(
-                space: space, shelf: shelf, feed: feed, request: request,
-                artwork: artwork, showLibrary: showLibrary, open: open)
-              if space.section == .photos, shelf == .rediscover {
-                PhotoHomeLinks(space: space, library: library, artwork: artwork, showLibrary: showLibrary)
-              }
-            }
-          }
+          PhotoHomeView(space: space, library: library, artwork: artwork,
+            showLibrary: showLibrary, open: open)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -50,33 +42,6 @@ struct MediaHome: View {
   }
 }
 
-struct MediaShelfPlaceholder: View {
-  let section: MediaSection
-  let featured: Bool
-  private var title: String {
-    featured && section == .photos ? "Rediscover" : "Recently added"
-  }
-  @Environment(\.dynamicTypeSize) private var type
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HomeSectionTitle(title: title).redacted(reason: .placeholder).pagePadding()
-      if featured && section == .photos {
-        Skeleton(radius: AppRadius.feature).aspectRatio(PhotoHighlights.aspect, contentMode: .fit)
-          .pagePadding()
-      } else {
-        if featured {
-          MediaHighlightPlaceholder().pagePadding()
-        }
-        MediaCardPlaceholders(
-          width: section.shelfWidth(type), aspect: section.aspect,
-          radius: section.coverRadius(in: .grid), captions: section != .photos)
-          .padding(.top, featured ? AppSpacing.group : 0)
-      }
-    }.accessibilityElement(children: .ignore).accessibilityLabel("Loading \(section.rawValue)")
-  }
-}
-
 struct MediaCardPlaceholders: View {
   let width: CGFloat
   let aspect: CGFloat
@@ -89,109 +54,6 @@ struct MediaCardPlaceholders: View {
         MediaCardPlaceholder(aspect: aspect, radius: radius, captions: captions).frame(width: width)
       }
     }.allowsHitTesting(false).accessibilityHidden(true)
-  }
-}
-
-private struct MediaHomeShelf: View {
-  let space: MediaSpace
-  let shelf: MediaShelf
-  let feed: MediaBrowser
-  let request: MediaQuery
-  let artwork: MediaArtwork
-  let showLibrary: () -> Void
-  let open: (LibraryMedia) -> Void
-
-  private var allQuery: MediaQuery {
-    var query = request
-    query.limit = MediaPage.size
-    return query
-  }
-
-  private var title: String {
-    switch shelf {
-    case .local: "Continue here"
-    case .resume: "In progress"
-    case .newest: "Recently added"
-    case .favorites: "Favorites"
-    case .wanted: BookTab.wanted.rawValue
-    case .finished: BookTab.finished.rawValue
-    case .unwatched: "Unwatched"
-    case .recordings: "Audiobooks"
-    case .videos: "Videos"
-    case .rediscover: "Rediscover"
-    }
-  }
-
-  @ViewBuilder private var heading: some View {
-    let label = HomeSectionTitle(title: title).accessibilityIdentifier("media-shelf-\(shelf)")
-    let seeAll = "See all \(title.lowercased())"
-    if shelf == .rediscover {
-      HStack(spacing: AppSpacing.compact) {
-        label
-        Spacer(minLength: 0)
-        Button {
-          Task { await feed.reload(request) }
-        } label: {
-          PageActionLabel(title: "Shuffle photos", symbol: "shuffle")
-        }.disabled(feed.phase == .opening).accessibilityIdentifier("media-reshuffle")
-      }
-    } else if !request.sources.isEmpty || space.section == .photos && shelf != .local {
-      NavigationLink(value: BrowseStep.group(title: title, request: allQuery)) { label }
-        .accessibilityLabel(seeAll).accessibilityIdentifier("media-all-\(shelf)")
-    } else if shelf != .local && (shelf != .resume || space.places.isEmpty) {
-      Button {
-        space.configure(allQuery, on: .library)
-        showLibrary()
-      } label: { label }
-      .accessibilityLabel(seeAll).accessibilityIdentifier("media-all-\(shelf)")
-    } else {
-      label
-    }
-  }
-
-  var body: some View {
-    let rows = space.homeRows(shelf)
-    let collage = space.section == .photos && shelf == .rediscover
-    let featuredShelf = space.section == .movies ? shelf == .newest : shelf == .rediscover
-    let waiting = (featuredShelf || shelf == .newest) && rows.isEmpty && feed.phase == .opening
-    VStack(alignment: .leading, spacing: 0) {
-      if case .failed(let message) = feed.phase {
-        RetryNotice(message: "\(title) · \(message)") {
-          Task { await feed.retry() }
-        }.pagePadding().padding(.bottom, AppSpacing.block)
-      }
-      if rows.isEmpty {
-        if waiting {
-          MediaShelfPlaceholder(section: space.section, featured: featuredShelf)
-        } else if collage, feed.phase == .ready {
-          PhotoEmptyState()
-        } else if shelf == .newest, feed.phase == .ready, feed.items.isEmpty {
-          ContentUnavailableView(
-            "Library empty", systemImage: space.section.symbol,
-            description: Text("Pull down to refresh."))
-        }
-      } else {
-        heading.buttonStyle(.plain).pagePadding()
-        if collage {
-          PhotoHighlights(items: rows, space: space, feed: feed, artwork: artwork, open: open)
-            .pagePadding()
-        } else if featuredShelf, let featured = rows.first {
-          MediaItemButton(item: featured, space: space, source: feed, open: open) {
-            MediaHighlight(item: featured, artwork: artwork)
-          }.pagePadding()
-        }
-        let rest = rows.dropFirst(featuredShelf ? 1 : 0)
-        if !collage && !rest.isEmpty {
-          MediaShelfCards(items: rest, space: space, feed: feed, artwork: artwork, open: open)
-            .padding(.top, featuredShelf ? AppSpacing.group : 0)
-        }
-      }
-    }
-    .padding(.bottom, waiting || !rows.isEmpty ? AppSpacing.block : 0)
-    .revealAfterLoading(waiting: waiting, populated: !rows.isEmpty)
-    .task(id: MediaLoad(request: request, refresh: feed.refreshToken)) {
-      await feed.prepare(request)
-    }
   }
 }
 

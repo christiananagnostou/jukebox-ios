@@ -1,124 +1,161 @@
 import SwiftUI
 
-struct PhotoHighlights: View {
-  static let aspect: CGFloat = 1.55
-  let items: [LibraryMedia]
+#if DEBUG
+  #Preview("Photos — Home before year and folder data arrive") {
+    NavigationStack { MediaPlaceholders(section: .photos, page: .home, layout: .grid) }
+  }
+
+  #Preview("Photos — large text with no pin history, right to left") {
+    @Previewable @State var space = MediaSpace(section: .photos, service: FixtureCatalog.preview())
+    NavigationStack {
+      if let library = space.selected {
+        MediaHome(space: space, library: library, artwork: MediaArtwork(service: space.service),
+          access: nil, showLibrary: {}, resume: { _ in }, open: { _ in })
+      }
+    }
+    .task { await space.open() }
+    .environment(\.dynamicTypeSize, .accessibility1)
+    .environment(\.layoutDirection, .rightToLeft)
+  }
+#endif
+
+struct PhotoHomeView: View {
   let space: MediaSpace
-  let feed: MediaBrowser
+  let library: MediaLibrary
   let artwork: MediaArtwork
+  let showLibrary: () -> Void
   let open: (LibraryMedia) -> Void
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    Color.clear.aspectRatio(Self.aspect, contentMode: .fit)
-      .overlay {
-        GeometryReader { box in
-          let height = max(6, box.size.height)
-          let available = max(8, box.size.width)
-          let side = (height - AppSpacing.detail) / 2
-          HStack(spacing: AppSpacing.detail) {
-            if let first = items.first {
-              let width = items.count == 1 ? available :
-                items.count == 2 ? (available - AppSpacing.detail) / 2 : max(1, available - side - AppSpacing.detail)
-              tile(first, aspect: width / height, featured: true).frame(width: width)
-            }
-            if items.count == 2 {
-              tile(items[1], aspect: (available - AppSpacing.detail) / 2 / height)
-            } else if items.count >= 3 {
-              VStack(spacing: AppSpacing.detail) {
-                ForEach(items.dropFirst().prefix(2)) { item in tile(item, aspect: 1) }
-              }.frame(width: side)
-            }
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(PhotoHomeSection.allCases) { section in
+        switch section {
+        case .links:
+          PhotoHomeLinks(space: space, library: library, showLibrary: showLibrary)
+            .padding(.bottom, AppSpacing.block)
+        case .folders:
+          PhotoHomeFolders(space: space, artwork: artwork, showLibrary: showLibrary)
+        default:
+          if let shelf = section.shelf, let request = space.homeQuery(shelf), let feed = space.shelves[shelf] {
+            PhotoHomeShelf(section: section, space: space, shelf: shelf, feed: feed, request: request,
+              artwork: artwork, open: open)
           }
         }
       }
-      .clipShape(.rect(cornerRadius: AppRadius.feature))
-      .animation(reduceMotion ? nil : AppMotion.reveal, value: items.first?.id)
+    }.task(id: space.folderRevision) { await space.loadFolders() }
+  }
+}
+
+private struct PhotoHomeShelf: View {
+  let section: PhotoHomeSection
+  let space: MediaSpace
+  let shelf: MediaShelf
+  let feed: MediaBrowser
+  let request: MediaQuery
+  let artwork: MediaArtwork
+  let open: (LibraryMedia) -> Void
+  @State private var day = PhotoSample.today
+
+  private var allQuery: MediaQuery {
+    var query = request
+    query.limit = MediaPage.size
+    return query
   }
 
-  private func tile(_ item: LibraryMedia, aspect: CGFloat, featured: Bool = false) -> some View {
-    MediaItemButton(item: item, space: space, source: feed, open: open) {
-      MediaCover(item: item, artwork: artwork, aspect: aspect, radius: 0)
-        .overlay(alignment: .bottomLeading) {
-          if featured, let year = item.year {
-            Text(String(year)).font(.title.bold()).foregroundStyle(AppColor.onArtwork)
-              .lineLimit(1).minimumScaleFactor(0.65).padding(AppSpacing.edge).padding(.top, AppSize.control)
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .background(LinearGradient(colors: [.clear, AppColor.artworkBadge],
-                startPoint: .top, endPoint: .bottom))
+  var body: some View {
+    let rows = space.homeRows(shelf)
+    let waiting = rows.isEmpty && !feed.hasPage && feed.phase == .opening
+    VStack(alignment: .leading, spacing: 0) {
+      if case .failed(let message) = feed.phase {
+        RetryNotice(message: "\(section.title) · \(message)") {
+          Task { await feed.retry() }
+        }.pagePadding().padding(.bottom, AppSpacing.block)
+      }
+      if waiting {
+        PhotoShelfLoading(section: section)
+      } else if !rows.isEmpty {
+        switch section {
+        case .timeline:
+          PhotoTimeline(sample: PhotoSample(rows), day: day) { item, aspect, selection in
+            MediaItemButton(item: item, space: space, source: feed, open: open, collage: selection) {
+              MediaCover(item: item, artwork: artwork, aspect: aspect, radius: 2)
+            }
+          }.pagePadding()
+            .onAppear { day = PhotoSample.today }
+        case .local:
+          HomeShelfHeading(title: section.title)
+          MediaShelfCards(items: rows[...], space: space, feed: feed, artwork: artwork, open: open)
+            .padding(.bottom, AppSpacing.block)
+        case .favorites, .videos:
+          NavigationLink(value: BrowseStep.group(title: section.title, request: allQuery)) {
+            HomeShelfHeading(title: section.title)
           }
+          .buttonStyle(.plain)
+          .accessibilityLabel("See all \(section.title.lowercased())")
+          .accessibilityIdentifier("photo-" + section.rawValue)
+          PhotoHomeGrid {
+            ForEach(rows.prefix(section == .videos ? 3 : 6)) { item in
+              MediaItemButton(item: item, space: space, source: feed, open: open) {
+                MediaCover(item: item, artwork: artwork, aspect: 1, radius: 0)
+                  .overlay(alignment: .bottomTrailing) {
+                    if item.kind == .video {
+                      if let duration = item.duration.flatMap(listeningTime) {
+                        Text(duration).font(AppType.secondary.monospacedDigit()).photoVideoBadge()
+                      } else {
+                        Image(systemName: item.kind.symbol).font(AppType.secondary).photoVideoBadge()
+                      }
+                    }
+                  }
+              }
+            }
+          }
+        case .links, .folders: EmptyView()
         }
+      }
     }
+    .revealAfterLoading(waiting: waiting, populated: !rows.isEmpty)
+    .task(id: MediaLoad(request: request, refresh: feed.refreshToken)) {
+      await feed.prepare(request)
+    }
+  }
+}
+
+private extension View {
+  func photoVideoBadge() -> some View {
+    foregroundStyle(AppColor.onArtwork).padding(AppSpacing.detail)
+      .background(AppColor.artworkBadge, in: .rect(cornerRadius: AppRadius.artwork))
+      .padding(AppSpacing.inset)
+  }
+}
+
+private struct PhotoHomeGrid<Content: View>: View {
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    let column = GridItem(.flexible(), spacing: PhotoMosaic.gap)
+    LazyVGrid(columns: [column, column, column], spacing: PhotoMosaic.gap, content: content)
+      .clipShape(.rect(cornerRadius: AppRadius.feature))
+      .pagePadding().padding(.bottom, AppSpacing.block)
   }
 }
 
 struct PhotoHomeLinks: View {
   let space: MediaSpace
   let library: MediaLibrary
-  let artwork: MediaArtwork
   let showLibrary: () -> Void
-  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      let layout = type.isAccessibilitySize
-        ? AnyLayout(VStackLayout(spacing: AppSpacing.compact)) : AnyLayout(HStackLayout(spacing: AppSpacing.compact))
-      layout {
-        Button { browse(.all) } label: {
-          shortcut("All photos", "photo.on.rectangle")
-        }.accessibilityIdentifier("photo-show-all")
-        NavigationLink(value: BrowseStep.group(title: "Favorites", request: space.acrossPhotos(
-          MediaQuery(library: library, sort: .newest, favorites: true)))) {
-          shortcut("Favorites", "heart")
-        }.accessibilityIdentifier("photo-favorites")
-        NavigationLink(value: BrowseStep.group(title: "Videos", request: space.acrossPhotos(
-          MediaQuery(library: library, sort: .newest, kind: .video)))) {
-          shortcut("Videos", "video")
-        }.accessibilityIdentifier("photo-videos")
-      }.buttonStyle(.plain).pagePadding()
-
+    HomeShortcuts {
+      Button { browse(.all) } label: {
+        Label("All photos", systemImage: "square.grid.2x2")
+      }.accessibilityIdentifier("photo-show-all")
+      Button { browse(.years) } label: {
+        Label("Years", systemImage: "calendar")
+      }.accessibilityIdentifier("photo-show-years")
       Button { browse(.folders) } label: {
-        ShelfTitle(title: "Folders")
-      }.buttonStyle(.plain).pagePadding().padding(.top, AppSpacing.block)
-        .accessibilityLabel("See all folders").accessibilityIdentifier("photo-show-folders")
-      let folderWidth: CGFloat = type.isAccessibilitySize ? 212 : 150
-      let folderAspect: CGFloat = 1.38
-      if let tree = space.folders {
-        let pinned = space.pinnedFolders
-        let suggestions = space.libraries.map(MediaFolder.root)
-          + space.libraries.flatMap { tree.children(of: $0.id).prefix(4) }
-        let cards = pinned + suggestions.filter { !space.pinnedFolderIDs.contains($0.id) }
-        let samples = space.homeRows(.rediscover)
-        CardShelf(snapsToCards: true) {
-          ForEach(cards) { folder in
-            PhotoFolderLink(space: space, folder: folder) {
-              VStack(alignment: .leading, spacing: AppSpacing.compact) {
-                PhotoFolderCover(folder: folder, artwork: artwork, aspect: folderAspect,
-                  sample: samples.first { $0.libraryID == folder.id })
-                  .fixedSize(horizontal: false, vertical: true)
-                  .overlay(alignment: .topTrailing) {
-                    if space.pinnedFolderIDs.contains(folder.id) {
-                      Image(systemName: "pin.fill").font(AppType.secondary).padding(AppSpacing.compact)
-                        .background(.regularMaterial, in: .circle).padding(AppSpacing.compact)
-                    }
-                  }
-                MediaCardCaption(title: folder.name, subtitle: tree.path(to: folder))
-                  .truncationMode(.middle)
-              }.frame(width: folderWidth)
-            }
-          }
-        }
-      } else if !space.folderError {
-        MediaCardPlaceholders(width: folderWidth, aspect: folderAspect, radius: AppRadius.panel)
-      }
-      if space.folderError {
-        RetryNotice(message: "Couldn’t refresh folders.") {
-          Task { await space.loadFolders() }
-        }.pagePadding()
-      }
+        Label("Folders", systemImage: "folder")
+      }.accessibilityIdentifier("photo-show-folders")
     }
-    .padding(.bottom, AppSpacing.block)
-    .task(id: space.folderRevision) { await space.loadFolders() }
   }
 
   private func browse(_ tab: PhotoTab) {
@@ -126,15 +163,91 @@ struct PhotoHomeLinks: View {
     space.photoTab = tab
     showLibrary()
   }
+}
 
-  private func shortcut(_ title: String, _ symbol: String) -> some View {
-    let layout = type.isAccessibilitySize
-      ? AnyLayout(HStackLayout(spacing: AppSpacing.group)) : AnyLayout(VStackLayout(spacing: AppSpacing.compact))
-    return layout {
-      Image(systemName: symbol).font(.title3).foregroundStyle(AppColor.tint)
-      Text(title).font(AppType.control)
-    }.frame(maxWidth: .infinity, minHeight: 58).padding(.vertical, AppSpacing.compact)
-      .themePanel().contentShape(.rect)
+struct PhotoHomeFolders: View {
+  let space: MediaSpace
+  let artwork: MediaArtwork
+  let showLibrary: () -> Void
+  @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 128
+
+  var body: some View {
+    let pinned = space.pinnedFolders
+    let cards = pinned.isEmpty ? space.photoFolderSuggestions : pinned
+    if !cards.isEmpty {
+      HomeShelfHeading(title: pinned.isEmpty ? "Explore folders" : "Pinned folders", action: {
+        space.photoTab = .folders
+        showLibrary()
+      })
+      CardShelf(snapsToCards: true) {
+        ForEach(cards) { folder in
+          PhotoFolderLink(space: space, folder: folder) {
+            VStack(spacing: AppSpacing.inset) {
+              PhotoFolderArt(id: folder.id) { aspect in
+                PhotoFolderCover(folder: folder, artwork: artwork, aspect: aspect,
+                  radius: AppRadius.thumbnail, sample: space.folderSample(for: folder))
+              }
+              Text(folder.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                .truncationMode(.middle).frame(maxWidth: .infinity)
+            }.frame(width: min(width, 220)).padding(.vertical, 3)
+          }
+        }
+      }
+      .padding(.bottom, AppSpacing.block)
+    } else if space.folders == nil && !space.folderError {
+      PhotoShelfLoading(section: .folders)
+    }
+    if space.folderError {
+      RetryNotice(message: "Couldn’t refresh folders.") {
+        Task { await space.loadFolders() }
+      }.pagePadding().padding(.bottom, AppSpacing.block)
+    }
+  }
+}
+
+struct PhotoHomeLoading: View {
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(PhotoHomeSection.allCases) { PhotoShelfLoading(section: $0) }
+    }.loadingPlaceholder("Loading photos")
+  }
+}
+
+struct PhotoShelfLoading: View {
+  let section: PhotoHomeSection
+  @ScaledMetric(relativeTo: .footnote) private var labelWidth: CGFloat = 34
+  @ScaledMetric(relativeTo: .subheadline) private var folderWidth: CGFloat = 128
+
+  var body: some View {
+    Group {
+      switch section {
+      case .timeline:
+        Skeleton(radius: AppRadius.feature).frame(height: PhotoMosaic.height)
+          .padding(.top, PhotoMosaic.top).padding(.bottom, PhotoMosaic.dialHeight(labelWidth)).pagePadding()
+      case .links:
+        HStack(spacing: AppSpacing.compact) {
+          ForEach(0..<3) { _ in Skeleton(radius: AppRadius.pill).frame(height: AppSize.target) }
+        }.pagePadding().padding(.bottom, AppSpacing.block)
+      case .folders:
+        HomeShelfHeading(title: section.title)
+        CardShelf {
+          ForEach(0..<3) { _ in
+            VStack(spacing: AppSpacing.inset) {
+              Skeleton(radius: AppRadius.panel).aspectRatio(128.0 / 98, contentMode: .fit)
+              Text("Folder").font(.subheadline.weight(.semibold)).redacted(reason: .placeholder)
+            }.frame(width: min(folderWidth, 220)).padding(.vertical, 3)
+          }
+        }.padding(.bottom, AppSpacing.block)
+      case .favorites, .videos:
+        HomeShelfHeading(title: section.title)
+        PhotoHomeGrid {
+          ForEach(0..<(section == .videos ? 3 : 6), id: \.self) { _ in
+            Skeleton(radius: 0).aspectRatio(1, contentMode: .fit)
+          }
+        }
+      case .local: EmptyView()
+      }
+    }.accessibilityHidden(true)
   }
 }
 

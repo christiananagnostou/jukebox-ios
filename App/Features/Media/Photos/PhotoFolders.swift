@@ -38,21 +38,18 @@ struct PhotoFolderCover: View {
   let folder: MediaFolder
   let artwork: MediaArtwork
   var aspect: CGFloat = 1
+  var radius: CGFloat = AppRadius.panel
   var sample: LibraryMedia?
 
   var body: some View {
-    if let sample, folder.id == folder.library.id {
-      MediaCover(item: sample, artwork: artwork, aspect: aspect, radius: AppRadius.panel)
-        .overlay(alignment: .bottomLeading) {
-          Image(systemName: "photo.stack.fill").font(AppType.secondary).padding(AppSpacing.inset)
-            .background(.regularMaterial, in: .circle).padding(AppSpacing.compact)
-        }.accessibilityHidden(true)
+    if let sample {
+      MediaCover(item: sample, artwork: artwork, aspect: aspect, radius: radius)
     } else if let tag = folder.imageTag {
       MediaCover(item: LibraryMedia(id: folder.id, title: folder.name, kind: .photo,
-        imageTag: tag, libraryID: folder.library.id), artwork: artwork, aspect: aspect, radius: AppRadius.panel)
+        imageTag: tag, libraryID: folder.library.id), artwork: artwork, aspect: aspect, radius: radius)
     } else {
       let root = folder.id == folder.library.id
-      RoundedRectangle(cornerRadius: AppRadius.panel)
+      RoundedRectangle(cornerRadius: radius)
         .fill(AppColor.placeholder)
         .aspectRatio(aspect, contentMode: .fit)
         .overlay {
@@ -97,6 +94,7 @@ struct FolderLinks: View {
   let artwork: MediaArtwork
   var parent: String?
   var search = ""
+  @State private var editingPins = false
   @State private var result: (query: Query, matches: [MediaFolder])?
 
   private struct Query: Equatable {
@@ -125,8 +123,23 @@ struct FolderLinks: View {
         } else {
           let pinned = space.pinnedFolders
           if !pinned.isEmpty {
-            ShelfTitle(title: "Pinned", showsChevron: false)
-            ForEach(pinned) { row($0, tree: tree, path: true) }
+            HStack {
+              ShelfTitle(title: "Pinned folders", showsChevron: false)
+              Spacer()
+              if pinned.count > 1 {
+                Button(editingPins ? "Done" : "Reorder") { editingPins.toggle() }
+                  .font(AppType.control).frame(minHeight: AppSize.target)
+                  .accessibilityLabel(editingPins ? "Finish reordering" : "Reorder pinned folders")
+                  .accessibilityIdentifier("photo-reorder-pins")
+              }
+            }
+            ForEach(pinned) { folder in
+              if editingPins && pinned.count > 1 {
+                editRow(folder, first: folder == pinned.first, last: folder == pinned.last)
+              } else {
+                row(folder, tree: tree, path: true)
+              }
+            }
           }
           ForEach(space.libraries) { root in
             let folder = MediaFolder.root(root)
@@ -147,6 +160,23 @@ struct FolderLinks: View {
         !Task.isCancelled else { return }
       result = (query, matches)
     }
+  }
+
+  private func editRow(_ folder: MediaFolder, first: Bool, last: Bool) -> some View {
+    HStack(spacing: AppSpacing.compact) {
+      PhotoFolderCover(folder: folder, artwork: artwork).frame(width: AppSize.folder)
+      Text(folder.name).font(AppType.section).frame(maxWidth: .infinity, alignment: .leading)
+      Button {
+        Task { await space.movePin(folder, .earlier) }
+      } label: {
+        PageActionLabel(title: "Move \(folder.name) earlier", symbol: "arrow.up")
+      }.disabled(first).accessibilityIdentifier("photo-pin-earlier-" + folder.id)
+      Button {
+        Task { await space.movePin(folder, .later) }
+      } label: {
+        PageActionLabel(title: "Move \(folder.name) later", symbol: "arrow.down")
+      }.disabled(last).accessibilityIdentifier("photo-pin-later-" + folder.id)
+    }.disabled(space.savingPin).padding(.bottom, AppSpacing.group)
   }
 
   private func row(_ folder: MediaFolder, tree: PhotoFolders, path: Bool = false) -> some View {

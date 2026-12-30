@@ -160,7 +160,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     homeShelves = switch section {
     case .movies: [.local, .resume, .newest, .favorites, .unwatched]
     case .books: [.local, .resume, .wanted, .favorites, .recordings, .newest, .finished]
-    case .photos: [.rediscover, .local, .favorites, .videos]
+    case .photos: PhotoHomeSection.allCases.compactMap(\.shelf)
     }
     shelves = Dictionary(
       uniqueKeysWithValues: homeShelves.map {
@@ -391,15 +391,31 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     guard !savingPin, section == .photos, libraries.contains(folder.library),
       folder.id == folder.library.id || folders?.entries.contains(folder) == true
     else { return }
-    let owner = scope
-    savingPin = true
-    defer { if owner == scope { savingPin = false } }
     var ids = pinnedFolders.map(\.id)
     if let index = ids.firstIndex(of: folder.id) {
       ids.remove(at: index)
     } else {
       ids.insert(folder.id, at: 0)
     }
+    await savePins(ids)
+  }
+
+  enum PinMove { case earlier, later }
+
+  func movePin(_ folder: MediaFolder, _ direction: PinMove) async {
+    guard section == .photos, !savingPin else { return }
+    var ordered = pinnedFolders
+    guard let index = ordered.firstIndex(of: folder) else { return }
+    let next = index + (direction == .earlier ? -1 : 1)
+    guard ordered.indices.contains(next) else { return }
+    ordered.swapAt(index, next)
+    await savePins(ordered.map(\.id))
+  }
+
+  private func savePins(_ ids: [String]) async {
+    let owner = scope
+    savingPin = true
+    defer { if owner == scope { savingPin = false } }
     do {
       if let access { try await access.storage.savePinnedFolders(ids, access: access) }
       if owner == scope { pinnedFolderIDs = ids }

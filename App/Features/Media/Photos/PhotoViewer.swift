@@ -10,9 +10,18 @@ extension EnvironmentValues {
   let browser: MediaBrowser
   let space: MediaSpace
   let showInformation: Bool
+  private let collage: PhotoCollage?
   var current: String
 
-  init(item: LibraryMedia, browser: MediaBrowser, space: MediaSpace, showInformation: Bool = false) {
+  var photos: PhotoSequence { collage?.visible(in: browser.photos) ?? browser.photos }
+  var hasMore: Bool { collage == nil && browser.nextOffset != nil }
+  var pendingPage: Int? { hasMore ? browser.pendingPhotoPage(near: current) : nil }
+
+  init(
+    item: LibraryMedia, browser: MediaBrowser, space: MediaSpace,
+    collage: PhotoCollage? = nil, showInformation: Bool = false
+  ) {
+    self.collage = collage
     self.showInformation = showInformation
     self.browser = browser
     self.space = space
@@ -23,9 +32,14 @@ extension EnvironmentValues {
 @MainActor @Observable final class PhotoPresentation {
   var session: PhotoSession?
 
-  func open(_ item: LibraryMedia, in browser: MediaBrowser, space: MediaSpace, showInformation: Bool = false) {
-    guard browser.photos.image(item.id) != nil else { return }
-    session = PhotoSession(item: item, browser: browser, space: space, showInformation: showInformation)
+  func open(
+    _ item: LibraryMedia, in browser: MediaBrowser, space: MediaSpace,
+    collage: PhotoCollage? = nil, showInformation: Bool = false
+  ) {
+    let next = PhotoSession(item: item, browser: browser, space: space,
+      collage: collage, showInformation: showInformation)
+    guard let current = next.photos.image(item.id), current.libraryID == item.libraryID else { return }
+    session = next
   }
 }
 

@@ -166,14 +166,11 @@ struct MusicSearchPage: View {
       populated: hasResults)
     .toolbarVisibility(.hidden, for: .navigationBar)
     .pageBar(.top) {
-      BrowseToolbar {
-        MediaSearchField(
-          title: "Search music",
-          text: Binding(get: { model.searchText }, set: { if focusIsCurrent() { model.updateSearchText($0) } }),
-          focused: focused, isCurrent: focusIsCurrent
-        ).frame(maxWidth: 360)
-      }
-      .background { Color.clear.modifier(MusicFocusDismissal(focused: focused, isCurrent: focusIsCurrent)) }
+      MediaSearchField(
+        title: "Search music",
+        text: Binding(get: { model.searchText }, set: { if focusIsCurrent() { model.updateSearchText($0) } }),
+        focused: focused, isCurrent: focusIsCurrent
+      ).browseToolbar
       LibraryControlRow {
         LibraryCategoryTabs(
           choices: [nil, .songs, .artists, .albums], selection: model.searchCategory,

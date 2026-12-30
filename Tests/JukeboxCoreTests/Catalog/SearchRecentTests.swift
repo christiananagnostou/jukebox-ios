@@ -123,7 +123,7 @@ private actor RecentArtistHTTP: HTTPTransport {
       try await Task.sleep(for: .milliseconds(2))
     }
   }
-  func testCatalogCategoryPreservesServerKindsAndRejectsUnknownSelections() throws {
+  func testCatalogCategoryPreservesWireKindsAndLeavesUnknownKindsUnclassified() throws {
     let expected: [MusicCategory: String] = [.albums: "MusicAlbum", .artists: "MusicArtist", .songs: "Audio"]
     XCTAssertEqual(Set(expected.keys), Set(MusicCategory.allCases))
     for kind in Array(expected.values) + ["", "audio", "AudioBook", "MusicVideo", "Playlist", "FutureKind"] {

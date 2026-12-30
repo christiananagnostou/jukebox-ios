@@ -596,14 +596,22 @@ extension JukeboxUITests {
       XCTAssertLessThanOrEqual(profile.frame.minX - window.minX, 24)
       XCTAssertGreaterThan(picker.frame.minX, tabs["Library"].frame.maxX)
       XCTAssertEqual(picker.frame.midY, tab.frame.midY, accuracy: 2)
+      let title = app.staticTexts["home-collection-title"]
       if destination == "Home" {
         let frame = checkedControl(customize).frame
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertEqual(title.label, "Music")
+        XCTAssertGreaterThan(title.frame.minX, profile.frame.maxX)
+        XCTAssertLessThan(title.frame.maxX, frame.minX)
+        XCTAssertEqual(title.frame.midY, profile.frame.midY, accuracy: 2)
         XCTAssertEqual(profile.frame.midX - window.minX, window.maxX - frame.midX, accuracy: 2)
         XCTAssertLessThanOrEqual(profile.frame.maxX, frame.minX + 2)
         XCTAssertLessThanOrEqual(window.maxX - frame.maxX, 24)
         XCTAssertEqual(frame.midY, profile.frame.midY, accuracy: 2)
       } else {
         XCTAssertFalse(customize.exists)
+        XCTAssertFalse(title.exists)
+        XCTAssertFalse(app.staticTexts[destination].exists)
       }
       let bounds: [String: Any] = [
         "destination": destination, "appWidth": window.width,

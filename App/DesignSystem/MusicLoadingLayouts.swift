@@ -173,9 +173,7 @@ struct OpeningLibrary: View {
       .themeCanvas()
       .pageHeader()
       .toolbar {
-        PageIconItem(placement: .topBarLeading) {
-          PageActionLabel.settings
-        }
+        BrowseIdentity(title: mode.title) { PageActionLabel.settings }
         PageIconItem(placement: .topBarTrailing) {
           switch mode {
           case .music: PageActionLabel.customize

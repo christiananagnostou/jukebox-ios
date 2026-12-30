@@ -431,36 +431,6 @@ struct MusicChoiceLabel: View {
   }
 }
 
-private struct MusicHeaderIdentity: Hashable {
-  let account: String?
-  let root: UUID?
-  let source: UUID?
-}
-
-struct PageSettings: ToolbarContent {
-  let store: PlayerStore
-  let browser: MusicBrowser?
-  let isCurrent: () -> Bool
-  @Binding var shellSheet: ShellSheet?
-  var placement: ToolbarItemPlacement = .topBarLeading
-  private var identity: MusicHeaderIdentity {
-    MusicHeaderIdentity(account: store.active?.id, root: store.browser?.scope, source: browser?.scope)
-  }
-  var body: some ToolbarContent {
-    PageIconItem(placement: placement) { button }
-  }
-
-  var button: some View {
-    let owner = identity
-    return Button {
-      if isCurrent(), identity == owner, let account = store.active { shellSheet = .settings(account) }
-    } label: {
-      PageActionLabel.settings
-    }
-    .accessibilityLabel("Settings").accessibilityIdentifier("Accounts")
-  }
-}
-
 struct SongOrderButtonStyle: ButtonStyle {
   @Environment(\.editMode) private var mode
   @Environment(\.isEnabled) private var enabled

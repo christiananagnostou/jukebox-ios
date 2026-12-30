@@ -1,0 +1,96 @@
+import SwiftUI
+
+extension EnvironmentValues {
+  @Entry var browseHeader: BrowseHeader? = nil
+}
+
+struct BrowseHeader {
+  let settings: PageSettings
+  let trailing: Action?
+
+  @MainActor @ToolbarContentBuilder func navigation(title: String?) -> some ToolbarContent {
+    BrowseIdentity(title: title) { settings.button }
+    if let trailing {
+      PageIconItem(placement: .topBarTrailing) { trailing }
+    }
+  }
+
+  enum Action: View {
+    case customize(() -> Void)
+    case downloads(() -> Void)
+    case books(PlayerStore, BookDownloads, MediaSpace?, MediaArtwork?)
+    case photos(MediaSpace)
+
+    var body: some View {
+      switch self {
+      case .customize(let show):
+        Button(action: show) { PageActionLabel.customize }.accessibilityIdentifier("home-customize")
+      case .downloads(let open):
+        Button(action: open) { PageActionLabel.downloads }.accessibilityIdentifier("music-downloads")
+      case .books(let store, let downloads, let space, let artwork):
+        NavigationLink {
+          BookDownloadsView(store: store, downloads: downloads, space: space, artwork: artwork)
+        } label: {
+          PageActionLabel.downloads
+        }.accessibilityIdentifier("book-downloads")
+      case .photos(let space):
+        PhotoImportButton(space: space)
+      }
+    }
+  }
+}
+
+struct BrowseToolbar<Center: View>: View {
+  @Environment(\.browseHeader) private var header
+  @ViewBuilder let center: Center
+
+  var body: some View {
+    GlassEffectContainer(spacing: AppSpacing.group) {
+      HStack(spacing: AppSpacing.group) {
+        if let header { header.settings.button.pageIcon() }
+        center.frame(maxWidth: .infinity)
+        if let trailing = header?.trailing { trailing.pageIcon() }
+      }
+    }
+    .padding(.horizontal, AppSpacing.roomy)
+    .padding(.vertical, AppSpacing.inset)
+    .frame(minHeight: AppSize.target)
+  }
+}
+
+@MainActor extension MediaSearchField {
+  var browseToolbar: some View {
+    BrowseToolbar { self.frame(maxWidth: 360) }
+      .background { Color.clear.modifier(MusicFocusDismissal(focused: focused, isCurrent: isCurrent)) }
+  }
+}
+
+private struct SettingsIdentity: Hashable {
+  let account: String?
+  let root: UUID?
+  let source: UUID?
+}
+
+struct PageSettings: ToolbarContent {
+  let store: PlayerStore
+  let browser: MusicBrowser?
+  let isCurrent: () -> Bool
+  @Binding var shellSheet: ShellSheet?
+  var placement: ToolbarItemPlacement = .topBarLeading
+  private var identity: SettingsIdentity {
+    SettingsIdentity(account: store.active?.id, root: store.browser?.scope, source: browser?.scope)
+  }
+  var body: some ToolbarContent {
+    PageIconItem(placement: placement) { button }
+  }
+
+  var button: some View {
+    let owner = identity
+    return Button {
+      if isCurrent(), identity == owner, let account = store.active { shellSheet = .settings(account) }
+    } label: {
+      PageActionLabel.settings
+    }
+    .accessibilityLabel("Settings").accessibilityIdentifier("Accounts")
+  }
+}

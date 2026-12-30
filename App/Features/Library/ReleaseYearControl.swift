@@ -5,6 +5,12 @@ import SwiftUI
     ReleaseYearLoading(selection: CatalogYearRange(lower: 1990, upper: 1999)!)
       .pagePadding().themeCanvas()
   }
+
+  #Preview("Release year — custom range and number pad") {
+    NavigationStack {
+      ReleaseYearEditor(selection: .all, bounds: 1700...2026, isCurrent: { true }, accept: { _ in })
+    }
+  }
 #endif
 
 private struct YearGrid<Content: View>: View {
@@ -180,7 +186,7 @@ private struct ReleaseYearEditor: View {
         }.labelStyle(.iconOnly).disabled(draft.accepted == nil).accessibilityIdentifier("year-editor-done")
       }
     }
-    .onAppear { focused = .from }
+    .defaultFocus($focused, .from)
     .onChange(of: isCurrent()) { _, current in if !current { dismiss() } }
   }
 }

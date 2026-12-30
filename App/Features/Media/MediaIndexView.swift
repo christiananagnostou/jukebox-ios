@@ -5,34 +5,30 @@ struct MediaGroup: Hashable {
   let request: MediaQuery
 }
 
-struct MediaShortcuts: View {
-  let space: MediaSpace
-  let library: MediaLibrary
+struct HomeShortcuts<Content: View>: View {
+  @ViewBuilder let content: () -> Content
 
   var body: some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: AppSpacing.compact) {
-        shortcut("Favorites", "heart") { $0.favorites = true }
-        switch space.section {
-        case .movies:
-          shortcut("Unwatched", "eye.slash") { $0.playback = .unplayed }
-          shortcut("Top rated", "star") { $0.sort = .rating }
-          shortcut("Watched", "checkmark.circle") { $0.playback = .played }
-        case .books, .photos: EmptyView()
-        }
-      }.pagePadding()
-    }.scrollIndicators(.hidden)
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: AppSpacing.compact, content: content).pagePadding()
+      ScrollView(.horizontal) {
+        HStack(spacing: AppSpacing.compact, content: content).pagePadding()
+      }.scrollIndicators(.hidden)
+    }
+    .buttonStyle(HomeShortcutStyle())
   }
+}
 
-  private func shortcut(_ title: String, _ symbol: String, _ change: (inout MediaQuery) -> Void)
-    -> some View
-  {
-    var query = MediaQuery(library: library)
-    change(&query)
-    return NavigationLink(value: BrowseStep.group(title: title, request: query)) {
-      Label(title, systemImage: symbol).font(AppType.control)
-        .padding(.horizontal, AppSpacing.group).frame(minHeight: AppSize.target).background(AppColor.panel, in: .capsule)
-    }.buttonStyle(.plain)
+private struct HomeShortcutStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(AppType.control)
+      .fixedSize(horizontal: true, vertical: false)
+      .padding(.horizontal, AppSpacing.compact)
+      .frame(maxWidth: .infinity, minHeight: AppSize.target)
+      .themePanel(radius: AppRadius.pill)
+      .contentShape(.capsule)
+      .opacity(configuration.isPressed ? AppMotion.peripheralOpacity : 1)
   }
 }
 

@@ -118,14 +118,16 @@ extension FixtureCatalog: MediaCatalogServing {
         LibraryMedia(
           id: "tide", title: "The Turning Tide", kind: .movie, year: 2026,
           duration: 6, overview: "A short study of light moving over water.",
-          imageTag: "wide", format: "mp4", genres: ["Documentary"], rating: 8.3),
+          imageTag: "wide", movieStills: [.init(source: .backdrop, tag: "wide")],
+          format: "mp4", resume: singleLibrary ? 2 : 0, genres: ["Documentary"], rating: 8.3),
         LibraryMedia(
           id: "alps", title: "Out of the Blue", kind: .movie, year: 1996,
           duration: 6, imageTag: "portrait", format: "mp4", favorite: true, played: true,
           genres: ["Drama"]),
         LibraryMedia(
           id: "sand", title: "Sand and Sky", kind: .movie, year: 2008,
-          duration: 6, imageTag: "square", format: "mp4", genres: ["Drama"]),
+          duration: 6, imageTag: singleLibrary ? "portrait" : "square", format: "mp4",
+          resume: singleLibrary ? 1 : 0, genres: ["Drama"]),
         LibraryMedia(
           id: "island", title: "The Island", kind: .movie, year: 1998,
           duration: 6, imageTag: "wide", format: "mp4", favorite: true, genres: ["Documentary"]),
@@ -187,6 +189,13 @@ extension FixtureCatalog: MediaCatalogServing {
       }
     }
     return items
+  }
+
+  func mediaImage(_ item: LibraryMedia, still: MovieStill) async throws -> Data {
+    guard item.movieStills?.contains(still) == true else { throw ClientError.unavailable }
+    var image = item
+    image.imageTag = still.tag
+    return try await mediaImage(image, fullSize: false)
   }
 
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data {

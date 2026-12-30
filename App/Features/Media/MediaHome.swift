@@ -16,9 +16,10 @@ struct MediaHome: View {
           MediaLibraryName(space: space, title: library.title).pagePadding()
         }
         if space.section == .movies {
-          MediaShortcuts(space: space, library: library).padding(.bottom, AppSpacing.block)
-        }
-        if space.section == .books {
+          MovieHomeView(
+            space: space, library: library, artwork: artwork,
+            showLibrary: showLibrary, resume: resume, open: open)
+        } else if space.section == .books {
           BookHomeView(
             space: space, library: library, artwork: artwork,
             showLibrary: showLibrary, resume: resume, open: open)
@@ -233,42 +234,5 @@ struct MediaHighlightLayout<Cover: View, Details: View>: View {
       VStack(alignment: .leading, spacing: AppSpacing.compact, content: details)
         .frame(maxWidth: .infinity, alignment: .leading)
     }.padding(AppSpacing.block)
-  }
-}
-
-private struct MediaHighlightPlaceholder: View {
-  var body: some View {
-    MediaHighlightLayout {
-      Skeleton(radius: AppRadius.panel).aspectRatio(MediaHighlight.aspect, contentMode: .fit)
-    } details: {
-      Text("Featured title").font(AppType.identity)
-      Text("Details").font(AppType.primary)
-    }.redacted(reason: .placeholder).themePanel(radius: AppRadius.feature)
-  }
-}
-
-private struct MediaHighlight: View {
-  let item: LibraryMedia
-  let artwork: MediaArtwork
-  @State private var tone: ArtworkTone?
-  static let aspect: CGFloat = 0.69
-
-  var body: some View {
-    MediaHighlightLayout {
-      MediaCover(item: item, artwork: artwork, aspect: Self.aspect, radius: AppRadius.panel) { tone = $0 }
-    } details: {
-      if let genre = item.genres.first {
-        Text(genre.genreTitle).font(AppType.secondary).foregroundStyle(AppColor.supporting)
-      }
-      Text(item.title).font(AppType.identity).lineLimit(3)
-      Text(item.subtitle).font(AppType.primary).foregroundStyle(AppColor.supporting).lineLimit(2)
-      if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
-      if let overview = item.overview {
-        Text(overview).font(AppType.notice).foregroundStyle(AppColor.supporting).lineLimit(3)
-      }
-    }
-    .background {
-      ArtworkToneGradient(tone: tone).background(AppColor.panel)
-    }.clipShape(.rect(cornerRadius: AppRadius.feature))
   }
 }

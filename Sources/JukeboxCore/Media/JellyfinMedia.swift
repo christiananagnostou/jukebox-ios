@@ -66,9 +66,17 @@ func mediaDate(_ text: String?) -> Date? {
 private struct MediaRow: Decodable {
   let media: MediaDTO
   var photoInfo: PhotoInfo?
+  var movieStills: [MovieStill]?
 
   init(from decoder: Decoder) throws {
     media = try MediaDTO(from: decoder)
+    if media.type == LibraryMedia.Kind.movie.rawValue {
+      enum MovieField: String, CodingKey { case BackdropImageTags }
+      let fields = try decoder.container(keyedBy: MovieField.self)
+      let tags = try? fields.decode([String].self, forKey: .BackdropImageTags)
+      movieStills = MovieStill.candidates(backdrop: tags?.first, thumb: media.images?["Thumb"])
+      return
+    }
     guard media.type == LibraryMedia.Kind.photo.rawValue else { return }
     enum Field: String, CodingKey {
       case ParentId, Width, Height, CameraMake, CameraModel, IsoSpeedRating, Aperture, ExposureTime, FocalLength
@@ -212,7 +220,7 @@ private struct MediaDTO: Decodable {
     case released = "PremiereDate"
   }
 
-  func item(in query: MediaQuery, photoInfo: PhotoInfo?) throws -> LibraryMedia {
+  func item(in query: MediaQuery, photoInfo: PhotoInfo?, movieStills: [MovieStill]?) throws -> LibraryMedia {
     guard JellyfinID.valid(id), let kind = LibraryMedia.Kind(rawValue: type),
       query.kinds.contains(kind), query.ids.isEmpty || query.ids.contains(id)
     else { throw ClientError.invalidResponse }
@@ -234,6 +242,7 @@ private struct MediaDTO: Decodable {
     return LibraryMedia(
       id: id, title: title.isEmpty ? "Untitled" : title, kind: kind, year: year,
       duration: duration, overview: overview, imageTag: images?["Primary"],
+      movieStills: movieStills,
       format: (sources?.first?.container ?? container)?.lowercased(), authors: authors.isEmpty ? (artists ?? []) : authors,
       resume: position < (duration ?? .infinity) ? position : 0,
       lastPlayed: mediaDate(user?.lastPlayed), sourceID: sources?.first?.id,
@@ -432,9 +441,14 @@ extension JellyfinClient: MediaCatalogServing {
       .init(name: "SortOrder", value: sort.map(\.direction.rawValue).joined(separator: ",")),
     ]
     if let fields { params.append(.init(name: "Fields", value: fields)) }
-    params.append(query.projection == .display
-      ? .init(name: "EnableImageTypes", value: "Primary")
-      : .init(name: "EnableImages", value: "false"))
+    if query.projection != .display {
+      params.append(.init(name: "EnableImages", value: "false"))
+    } else if query.library.section == .movies && (query.playback == .resume || !query.ids.isEmpty) {
+      params.append(.init(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb"))
+      params.append(.init(name: "ImageTypeLimit", value: "1"))
+    } else {
+      params.append(.init(name: "EnableImageTypes", value: "Primary"))
+    }
     if !text.isEmpty { params.append(.init(name: "SearchTerm", value: text)) }
     if let year = query.year { params.append(.init(name: "Years", value: String(year))) }
     if let genre = query.genre { params.append(.init(name: "GenreIds", value: genre.id)) }
@@ -456,22 +470,32 @@ extension JellyfinClient: MediaCatalogServing {
     let end = offset + page.items.count
     let hasMore = page.count.map { end < $0 } ?? (page.items.count == query.limit)
     return MediaPage(
-      items: try page.items.map { try $0.media.item(in: query, photoInfo: $0.photoInfo) },
+      items: try page.items.map { try $0.media.item(in: query, photoInfo: $0.photoInfo, movieStills: $0.movieStills) },
       next: hasMore ? end : nil,
       total: page.count)
   }
 
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data {
+    try await image(item, fullSize: fullSize, still: nil)
+  }
+
+  func mediaImage(_ item: LibraryMedia, still: MovieStill) async throws -> Data {
+    guard item.kind == .movie, item.movieStills?.contains(still) == true else { throw ClientError.invalidResponse }
+    return try await image(item, fullSize: false, still: still)
+  }
+
+  private func image(_ item: LibraryMedia, fullSize: Bool, still: MovieStill?) async throws -> Data {
     guard JellyfinID.valid(item.id) else { throw ClientError.invalidResponse }
-    let edge = fullSize ? "3072" : "480"
+    let edge = fullSize ? "3072" : still == nil ? "480" : String(MovieStill.edge)
     var params = [
       URLQueryItem(name: "MaxWidth", value: edge), .init(name: "MaxHeight", value: edge),
       .init(name: "Quality", value: fullSize ? "90" : "82"),
       .init(name: "Format", value: "Jpg"),
     ]
-    if let tag = item.imageTag { params.append(.init(name: "Tag", value: tag)) }
+    if let tag = still?.tag ?? item.imageTag { params.append(.init(name: "Tag", value: tag)) }
+    let source = still?.source.rawValue ?? "Primary"
     return try await request(
-      "Items/\(item.id)/Images/Primary", query: params,
+      "Items/\(item.id)/Images/\(source)", query: params,
       transportOverride: fullSize ? largeMediaTransport : nil)
   }
 

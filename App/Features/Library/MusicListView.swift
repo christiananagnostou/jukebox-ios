@@ -257,7 +257,7 @@ struct MusicListView: View {
         } else if entries.isEmpty && browser.recentPhase == .ready {
           MusicEmptyState(
             title: "No recent albums", systemImage: "clock",
-            message: "Albums you play on this iPhone appear here.")
+            message: EmptyRecentAlbums.message)
         } else {
           LazyVGrid(columns: [column], alignment: .leading, spacing: layout == .list ? 0 : metrics.rowGap) {
             ForEach(entries) { item in

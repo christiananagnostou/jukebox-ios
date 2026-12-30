@@ -3,7 +3,8 @@ import SwiftUI
 
 @MainActor enum LocalPlaybackDevice {
   private static let isPad = UIDevice.current.userInterfaceIdiom == .pad
-  static let name = isPad ? "This iPad" : "This iPhone"
+  static let model = isPad ? "iPad" : "iPhone"
+  static let name = "This \(model)"
   static let symbol = isPad ? "ipad" : "iphone"
 }
 

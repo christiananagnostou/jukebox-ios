@@ -315,10 +315,11 @@ struct HomeShelfNote: View {
 }
 
 struct EmptyRecentAlbums: View {
+  static let message = "Albums you play on this \(LocalPlaybackDevice.model) appear here."
   @ScaledMetric(relativeTo: .subheadline) private var height = AppSize.recentAlbumCover
 
   var body: some View {
-    HomeShelfNote(text: "Albums you play on this iPhone appear here.")
+    HomeShelfNote(text: Self.message)
       .frame(minHeight: height, alignment: .topLeading)
   }
 }

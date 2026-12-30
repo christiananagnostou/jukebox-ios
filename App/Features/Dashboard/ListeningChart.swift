@@ -13,6 +13,7 @@ struct ListeningChart: View {
   let store: PlayerStore
   let window: ListeningWindow
   let devices: [ListeningSeries]
+  let localID: String
   let overview: ListeningOverview
   @Binding var selected: String?
   let highlight: ListeningHighlight?
@@ -139,7 +140,8 @@ struct ListeningChart: View {
   }
 
   private func symbol(_ row: ListeningSeries) -> String {
-    row.device.kind == .desktop ? "desktopcomputer" : "iphone"
+    if row.id == localID { return LocalPlaybackDevice.symbol }
+    return row.device.kind == .desktop ? "desktopcomputer" : "iphone"
   }
 
   @ViewBuilder private var legend: some View {
@@ -160,7 +162,7 @@ struct ListeningChart: View {
               } else {
                 Circle().fill(color(row)).frame(width: AppSpacing.compact, height: AppSpacing.compact)
               }
-              Text(row.device.name == "This iPhone" ? "iPhone" : name(row)).lineLimit(1)
+              Text(row.id == localID ? LocalPlaybackDevice.model : name(row)).lineLimit(1)
               if active { Image(systemName: "checkmark") }
             }.font(AppType.secondary).foregroundStyle(active ? AppColor.foreground : AppColor.supporting)
               .frame(minWidth: AppSize.target, minHeight: AppSize.target).contentShape(.rect)
@@ -351,10 +353,10 @@ struct ListeningChart: View {
     var body: some View {
       let rows = [
         device("Studio", kind: .desktop, minutes: [30, 42, 16, 0, 23, 26, 38]),
-        device("iPhone", kind: .phone, minutes: [15, 26, 17, 0, 12, 9, 10]),
+        device(LocalPlaybackDevice.name, kind: .phone, minutes: [15, 26, 17, 0, 12, 9, 10]),
       ]
       ScrollView {
-        ListeningChart(store: store, window: window, devices: rows,
+        ListeningChart(store: store, window: window, devices: rows, localID: LocalPlaybackDevice.name,
           overview: ListeningOverview(rows, selecting: selected, window: window), selected: $selected,
           highlight: nil, changePeriod: { _ in })
           .previewingTuesday().pagePadding()

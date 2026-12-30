@@ -24,7 +24,7 @@ import SwiftUI
   #Preview("Listening — ranked artists and missing portraits") {
     DiscoveryPreview(showTime: true, paired: false).preferredColorScheme(.dark)
   }
-  #Preview("Listening — Mac and iPhone this week") {
+  #Preview("Listening — Mac and this device this week") {
     DiscoveryPreview(showTime: true)
   }
   #Preview("Listening — paired, large type and RTL") {
@@ -377,7 +377,7 @@ struct DiscoveryView: View {
 
   private var historyTitle: String {
     if let selectedPeer { return "On " + selectedPeer.name }
-    return selectedDevice == nil && shared?.devices.isEmpty == false ? "All devices" : "On this iPhone"
+    return selectedDevice == nil && shared?.devices.isEmpty == false ? "All devices" : "On this \(LocalPlaybackDevice.model)"
   }
 
   private func resetRankings() {
@@ -507,7 +507,7 @@ struct DiscoveryView: View {
           .font(AppType.notice).foregroundStyle(AppColor.supporting)
           .accessibilityIdentifier("listening-first-heard")
       } else if selectedDevice == nil && shared?.devices.isEmpty != false && store.desktop?.listeningPeers.isEmpty == false {
-        Text("Rankings from this iPhone").font(AppType.notice).foregroundStyle(AppColor.supporting)
+        Text("Rankings from this \(LocalPlaybackDevice.model)").font(AppType.notice).foregroundStyle(AppColor.supporting)
       }
       ForEach(ranks) { rank in
         if let credit = summary.credits[rank.id] {

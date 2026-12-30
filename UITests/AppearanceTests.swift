@@ -566,7 +566,6 @@ extension JukeboxUITests {
     let title = app.staticTexts["home-collection-title"]
     let box = try visibleFrame(title, timeout: 3)
     XCTAssertEqual(title.label, name)
-    // UIKit can expose the correct label while compressing the rendered text to zero width.
     let screen = app.frame
     let image = try XCTUnwrap(app.screenshot().image.cgImage)
     let samples = try stride(from: box.minX + 1, through: box.maxX - 1, by: 2).map { x in

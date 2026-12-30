@@ -215,17 +215,6 @@ struct HomeTileLabel<Artwork: View>: View {
   }
 }
 
-struct HomeShelfStack<Content: View>: View {
-  @ViewBuilder let content: () -> Content
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.compact, content: content)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.top, AppSpacing.detail)
-      .padding(.bottom, AppSpacing.block)
-  }
-}
-
 struct HomeRecentGrid<Tiles: View>: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @ViewBuilder let tiles: () -> Tiles
@@ -236,33 +225,6 @@ struct HomeRecentGrid<Tiles: View>: View {
       alignment: .leading, spacing: AppSpacing.compact, content: tiles
     )
     .pagePadding()
-  }
-}
-
-struct HomeSectionTitle: View {
-  let title: String
-  var hasSubtitle = false
-
-  var body: some View {
-    Text(title).font(AppType.identity)
-      .multilineTextAlignment(.leading)
-      .fixedSize(horizontal: false, vertical: true)
-      .padding(.top, hasSubtitle ? AppSpacing.group : AppSpacing.compact)
-      .padding(.bottom, hasSubtitle ? 0 : AppSpacing.compact)
-      .frame(minWidth: AppSize.target, minHeight: AppSize.target, alignment: .bottomLeading)
-      .contentShape(.rect)
-      .accessibilityAddTraits(.isHeader)
-  }
-}
-
-struct HomeSectionSubtitle: View {
-  let text: String
-
-  var body: some View {
-    Text(text).font(AppType.notice).foregroundStyle(AppColor.supporting)
-      .contentShape(.rect)
-      .gesture(TapGesture())
-      .padding(.top, AppSpacing.detail)
   }
 }
 

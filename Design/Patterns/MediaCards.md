@@ -11,9 +11,9 @@
 
 ## Music recommendations
 
-Open **Music Home — compact staggered pair above Hidden gems** and **For You — ordered albums and recommendations** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Follow the [shared album layout and actions](../Navigation.md#music-actions). Tap the greeting, the runtime and the combined cover area separately. Only the greeting opens For You. The caption stays put. The pair opens Next Album without changing playback. A single suggested album opens its detail.
+Open **Music Home — numbered pair above Hidden gems** and **For You — ordered albums and recommendations** in [DiscoveryHero](../../App/Features/Dashboard/DiscoveryHero.swift). Follow the [shared album layout and actions](../Navigation.md#music-actions). Tap the greeting, the runtime and the combined cover area separately. Only the greeting opens For You. The caption stays put. The pair opens Next Album without changing playback. A single suggested album opens its detail.
 
-Verify playback order against the two visible titles. Hold the pair to queue both albums or add them to a playlist. Cancelling the picker must leave playback unchanged. Where replacements are available, choose an album by name and check that the other album stays put. Switch topics without changing the queue.
+Compare **Music Home — both album credits before playback** with **Music Home — loading the compact pair**. Check the number, cover and credit bounds at the same width in both reading directions. Verify playback order against the two visible titles. Hold the pair to queue both albums or add them to a playlist. Cancelling the picker must leave playback unchanged. Where replacements are available, choose an album by name and check that the other album stays put. Switch topics without changing the queue.
 
 In [NextAlbumCard](../../App/Features/Dashboard/NextAlbumCard.swift), try **Next album — Cover Flow, related album queued**. Browsing changes the centered cover. Only confirmation changes the queue. Check that the queued album’s caption ends with the current album name unless a sleep timer is active.
 

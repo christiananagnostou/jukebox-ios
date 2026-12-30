@@ -2525,10 +2525,14 @@ struct PlaybackClock: Sendable {
     guard addition.canUndo, valid() else { return }
     removeOccurrences(Set(queue.entries[addition.range].map(\.id)), valid: valid)
   }
-  @discardableResult private func removeOccurrences(_ ids: Set<UUID>, valid: () -> Bool = { true }) -> UUID? {
+  @discardableResult private func removeOccurrences(
+    _ ids: Set<UUID>, pauseAtEnd: Bool = false, valid: () -> Bool = { true }
+  ) -> UUID? {
     editQueue(
-      { $0.remove(ids) }, commitOrder: { canonicalQueueOrder.removeAll { ids.contains($0) } },
-      valid: valid)
+      { $0.remove(ids) }, commitOrder: {
+        canonicalQueueOrder.removeAll { ids.contains($0) }
+        if pauseAtEnd && playbackRequested { phase = .paused }
+      }, valid: valid)
   }
   func moveNext(_ id: UUID) {
     if afterQueueRestoration({ $0.moveNext(id) }) { return }
@@ -2596,20 +2600,25 @@ struct PlaybackClock: Sendable {
         && queueContents.id == membership
     }
     guard valid(), current != nil, queueContents.entries.indices.contains(index) else { return nil }
-    let currentIndex = queueIndex
+    var restoredIndex = queueIndex
     let entries = queueContents.entries
     let order = canonicalQueueOrder
     let shuffled = shuffleEnabled
     let record = localRecord
-    let decision = continuation
+    var decision = continuation
     let removedOrigin: PlaybackOrigin?
     let changed: UUID?
     switch edit {
     case .remove:
-      guard index != currentIndex else { return nil }
       let entry = entries[index]
+      let removingCurrent = index == queueIndex
+      let pauseAtEnd = removingCurrent && queue.successor == nil
+      if removingCurrent {
+        restoredIndex = pauseAtEnd ? max(0, index - 1) : index + 1
+        if entries[restoredIndex].track.albumID != entry.track.albumID { decision = nil }
+      }
       removedOrigin = playbackOrigin(library: entry.libraryID)
-      changed = removeOccurrences([entry.id], valid: valid)
+      changed = removeOccurrences([entry.id], pauseAtEnd: pauseAtEnd, valid: valid)
       guard entry.libraryID == nil || removedOrigin != nil else { return nil }
     case .move(let destination):
       removedOrigin = nil
@@ -2617,10 +2626,12 @@ struct PlaybackClock: Sendable {
         destination != index, destination != index + 1 else { return nil }
       changed = moveOccurrence(from: index, to: destination, valid: valid)
     }
-    guard let changed else { return nil }
+    guard let changed, queueContents.id == changed,
+      current?.id == entries[restoredIndex].id || queueContents.entries.isEmpty
+    else { return nil }
     return UpcomingUndo(
-      membership: changed, revision: revision, removedOrigin: removedOrigin,
-      entries: entries, currentIndex: currentIndex, order: order, shuffled: shuffled,
+      membership: changed, revision: outputRevision, removedOrigin: removedOrigin,
+      entries: entries, currentIndex: restoredIndex, order: order, shuffled: shuffled,
       record: record, continuation: decision, mode: repeatMode, afterShuffle: shuffleEnabled)
   }
 

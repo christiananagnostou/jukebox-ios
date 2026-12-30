@@ -33,7 +33,7 @@ import XCTest
     let entries = store.queueContents.entries
     let revision = store.outputRevision
     XCTAssertNil(store.editUpcoming(.remove, at: 0, membership: store.queueContents.id, revision: revision))
-    XCTAssertNil(store.editQueueSong(.remove, at: 1, membership: store.queueContents.id, revision: revision))
+    XCTAssertNil(store.editUpcoming(.remove, at: 1, membership: store.queueContents.id, revision: revision))
     let removal = try XCTUnwrap(store.editQueueSong(
       .remove, at: 0, membership: store.queueContents.id, revision: revision))
     XCTAssertEqual(store.queueIndex, 0)
@@ -52,6 +52,95 @@ import XCTest
     XCTAssertEqual(store.queue.position, 6)
     XCTAssertEqual(store.queue.entries, entries)
     XCTAssertEqual(driver.starts, 1)
+    await store.logout()
+  }
+
+  func testUndoCurrentRemovalRestoresExactCopyWithoutTouchingPlayingSuccessor() async throws {
+    let (store, driver) = try await playing()
+    driver.advance()
+    let repeated = try XCTUnwrap(store.current)
+    store.enqueue(repeated.track, next: true)
+    let before = store.queueContents
+    let successor = before.entries[2]
+    XCTAssertEqual(repeated.track, successor.track)
+    XCTAssertNotEqual(repeated.id, successor.id)
+    let revision = store.outputRevision
+    let undo = try XCTUnwrap(store.editQueueSong(
+      .remove, at: 1, membership: before.id, revision: revision))
+    XCTAssertNotEqual(store.outputRevision, revision)
+    XCTAssertTrue(store.canUndoUpcoming(undo))
+    XCTAssertEqual(store.queue.entries, before.entries.filter { $0.id != repeated.id })
+    XCTAssertEqual(store.current, successor)
+    try await wait { driver.current == successor.id && driver.prepared.count == 2 }
+    let prepared = driver.prepared
+    let starts = driver.starts
+    let stops = driver.stops
+    let playingRevision = store.outputRevision
+    driver.onEvent?(.position(successor.id, 5.25))
+    store.undoUpcoming(undo)
+    XCTAssertEqual(store.queue.entries, before.entries)
+    XCTAssertEqual(store.current, successor)
+    XCTAssertEqual(store.queueIndex, 2)
+    XCTAssertEqual(store.outputRevision, playingRevision)
+    XCTAssertEqual(store.playbackPosition, 5.25)
+    XCTAssertTrue(store.playing)
+    XCTAssertEqual(driver.current, successor.id)
+    XCTAssertEqual(driver.prepared, prepared)
+    XCTAssertEqual(driver.starts, starts)
+    XCTAssertEqual(driver.stops, stops)
+    XCTAssertFalse(store.canUndoUpcoming(undo))
+    await store.logout()
+  }
+
+  func testUndoCurrentRemovalNeverStartsPausedPlaybackOrReplaysHistoryAtEnd() async throws {
+    for (count, index, paused) in [(2, 0, true), (2, 1, false), (1, 0, false), (1, 0, true)] {
+      let (store, driver) = memoryPlayer()
+      await store.enterFixture(service: LookaheadCatalog())
+      let album = try await acceptedAlbumSelection(store)
+      store.playItems(Array(album.items.prefix(count)), startAt: index, origin: album.origin)
+      try await wait { store.playing }
+      if paused { store.pause() }
+      let before = store.queueContents
+      let remaining = before.entries.filter { $0.id != before.entries[index].id }
+      let undo = try XCTUnwrap(store.editQueueSong(
+        .remove, at: index, membership: before.id, revision: store.outputRevision))
+      XCTAssertTrue(store.canUndoUpcoming(undo))
+      XCTAssertEqual(store.queue.entries, remaining)
+      XCTAssertEqual(store.current, remaining.first)
+      XCTAssertFalse(store.playbackRequested)
+      store.undoUpcoming(undo)
+      XCTAssertEqual(store.queue.entries, before.entries)
+      XCTAssertEqual(store.current, remaining.first ?? before.entries[0])
+      XCTAssertFalse(store.playbackRequested)
+      XCTAssertEqual(driver.starts, 1)
+      XCTAssertNil(driver.current)
+      await store.logout()
+    }
+  }
+
+  func testCurrentRemovalUndoCannotReplaceAnotherSongOrEdit() async throws {
+    let (store, driver) = try await playing()
+    let before = store.queueContents
+    let undo = try XCTUnwrap(store.editQueueSong(
+      .remove, at: 0, membership: before.id, revision: store.outputRevision))
+    try await wait { driver.current == before.entries[1].id && driver.prepared.count == 2 }
+    let remaining = store.queueContents
+    driver.beforeObserve = { [weak driver] in
+      driver?.beforeObserve = nil
+      driver?.advance()
+    }
+    store.undoUpcoming(undo)
+    XCTAssertEqual(store.current, before.entries[2])
+    XCTAssertEqual(store.queueContents.id, remaining.id)
+    XCTAssertFalse(store.canUndoUpcoming(undo))
+    store.pause()
+    let recent = try XCTUnwrap(store.editQueueSong(
+      .remove, at: store.queueIndex, membership: remaining.id, revision: store.outputRevision))
+    store.enqueue(before.entries[0].track, next: false)
+    let edited = store.queue.entries
+    XCTAssertFalse(store.canUndoUpcoming(recent))
+    store.undoUpcoming(recent)
+    XCTAssertEqual(store.queue.entries, edited)
     await store.logout()
   }
 

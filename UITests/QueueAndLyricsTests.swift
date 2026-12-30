@@ -67,6 +67,50 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Play next"].exists, "The next song already occupies that spot")
   }
 
+  @MainActor func testCurrentQueueRemovalAndUndoWithAndWithoutASuccessor() throws {
+    let app = launchPlaybackFixture()
+    openQuietHours(app)
+    for index in 0...1 {
+      tapControl(app.buttons["song-actions-fixture-track-\(index)"])
+      tapControl(app.buttons["Add to queue"])
+      XCTAssertTrue(app.buttons["mini-toggle"].wait(for: \.label, toEqual: "Play", timeout: 5))
+    }
+    let list = openPlayerQueue(app)
+    let first = list.buttons["queue-song-fixture-track-0"]
+    let second = list.buttons["queue-song-fixture-track-1"]
+    let undo = app.buttons["queue-edit-undo"]
+    func remove(_ row: XCUIElement) {
+      XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      row.press(forDuration: 0.85)
+      tapControl(app.buttons["Remove from queue"].firstMatch)
+      XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    XCTAssertTrue(second.appears(within: 5))
+    XCTAssertEqual(first.value as? String, "Paused")
+    remove(first)
+    XCTAssertTrue(undo.appears(within: 5))
+    XCTAssertEqual(second.value as? String, "Paused")
+    tapControl(undo)
+    XCTAssertTrue(first.appears(within: 5))
+    XCTAssertLessThan(first.frame.midY, second.frame.midY)
+    XCTAssertEqual(first.value as? String, "Queued")
+    XCTAssertEqual(second.value as? String, "Paused")
+    XCTAssertEqual(app.buttons["player-toggle"].label, "Play")
+    capture("queue-undo-kept-successor", app: app)
+
+    remove(first)
+    remove(second)
+    XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertFalse(app.buttons["player-toggle"].exists)
+    XCTAssertGreaterThanOrEqual(undo.frame.height + 0.01, 44)
+    capture("queue-undo-empty", app: app)
+    undo.tap()
+    XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["player-toggle"].wait(for: \.label, toEqual: "Play", timeout: 5))
+    XCTAssertEqual(currentPlayerTitle(app), "A place to return")
+  }
+
   @MainActor func testAlbumPlayerQueue() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--hold-album")

@@ -1,6 +1,25 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Queue — the only song removed") {
+    @Previewable @State var store = PlayerStore.preview()
+    @Previewable @State var undo: PlayerStore.UpcomingUndo?
+    VStack {
+      if store.current == nil {
+        EmptyPlayerQueue(store: store, undo: undo)
+      } else {
+        PlayerScreen(store: store, panel: .queue)
+      }
+    }
+    .task {
+      await store.enterFixture(service: FixtureCatalog.preview())
+      await store.browser?.loadLibraries()
+      store.enqueue(CatalogFixtures.tracks(CatalogFixtures.album(0))[0], next: false)
+      undo = store.editQueueSong(
+        .remove, at: 0, membership: store.queueContents.id, revision: store.outputRevision)
+    }
+  }
+
   #Preview("Queue — three albums on a short phone") {
     @Previewable @State var store = PlayerStore.preview()
     PlayerScreen(store: store, related: { _, _ in }, panel: .queue)
@@ -16,14 +35,51 @@ import SwiftUI
   }
 #endif
 
+struct EmptyPlayerQueue: View {
+  let store: PlayerStore
+  let undo: PlayerStore.UpcomingUndo?
+
+  var body: some View {
+    VStack(spacing: AppSpacing.compact) {
+      MusicEmptyState(
+        title: "Nothing queued", systemImage: "music.note",
+        message: "Choose music to start listening."
+      ).fixedSize(horizontal: false, vertical: true)
+      QueueUndoButton(store: store, undo: undo)
+    }.padding(AppSpacing.section)
+  }
+}
+
+private struct QueueUndoButton: View {
+  let store: PlayerStore
+  let undo: PlayerStore.UpcomingUndo?
+
+  var body: some View {
+    if let undo, store.canUndoUpcoming(undo) {
+      Button {
+        store.undoUpcoming(undo)
+      } label: {
+        Label("Undo", systemImage: "arrow.uturn.backward")
+          .font(AppType.control).padding(.horizontal, AppSpacing.group)
+          .frame(minHeight: AppSize.accessory)
+          .background(AppColor.subdued, in: .capsule)
+          .frame(minHeight: AppSize.target).contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Undo queue edit").accessibilityIdentifier("queue-edit-undo")
+      .disabled(store.outputBusy)
+    }
+  }
+}
+
 struct PlayerQueuePanel: View {
   let store: PlayerStore
   let nextAlbum: NextAlbumCard?
   let searchFocus: FocusState<Bool>.Binding
+  @Binding var undo: PlayerStore.UpcomingUndo?
   @Environment(\.playlistPicker) private var playlistPicker
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var undo: PlayerStore.UpcomingUndo?
   @State private var expanded = true
   @State private var showHistory = false
   @State private var searching = false
@@ -53,13 +109,7 @@ struct PlayerQueuePanel: View {
     }
     .environment(\.editMode, $editMode)
     .padding(.horizontal, AppSpacing.section)
-    .onChange(of: store.outputRevision) {
-      undo = nil
-      expanded = true
-    }
-    .onChange(of: store.queueContents.id) {
-      if let undo, !store.canUndoUpcoming(undo) { self.undo = nil }
-    }
+    .onChange(of: store.outputRevision) { expanded = true }
     .selectionHaptic(trigger: showHistory)
     .onChange(of: store.macSelected) {
       closeSearch()
@@ -101,20 +151,7 @@ struct PlayerQueuePanel: View {
       } else {
         actions
         Spacer(minLength: 0)
-        if let undo, store.canUndoUpcoming(undo) {
-          Button {
-            store.undoUpcoming(undo)
-            self.undo = nil
-          } label: {
-            Label("Undo", systemImage: "arrow.uturn.backward")
-              .font(AppType.control).padding(.horizontal, AppSpacing.group)
-              .frame(minHeight: AppSize.accessory)
-              .background(AppColor.subdued, in: .capsule)
-              .frame(minHeight: AppSize.target).contentShape(.rect)
-          }
-          .accessibilityLabel("Undo queue edit").accessibilityIdentifier("queue-edit-undo")
-          .disabled(store.outputBusy)
-        }
+        QueueUndoButton(store: store, undo: undo)
       }
     }
     .buttonStyle(.plain)

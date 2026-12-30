@@ -97,6 +97,7 @@ struct PlayerScreen: View {
   var related: ((MusicItem, PlaybackOrigin) -> Void)?
   var confirmation: Binding<ToastMessage.Pending?> = .constant(nil)
   @State var panel = PlayerPanel.cover
+  @State private var queueUndo: PlayerStore.UpcomingUndo?
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.appTheme) private var theme
@@ -121,12 +122,10 @@ struct PlayerScreen: View {
           PlayerStage(
             store: store, entry: entry, revision: store.outputRevision,
             origin: store.playbackOrigin(library: entry.libraryID), presentation: details,
-            appearance: appearance, recommendations: recommendations, related: related, panel: $panel)
+            appearance: appearance, recommendations: recommendations, related: related, panel: $panel,
+            queueUndo: $queueUndo)
         } else {
-          MusicEmptyState(
-            title: "Nothing queued", systemImage: "music.note",
-            message: "Choose music to start listening."
-          ).padding(AppSpacing.section)
+          EmptyPlayerQueue(store: store, undo: queueUndo)
         }
       }
       .foregroundStyle(AppColor.foreground)
@@ -173,6 +172,10 @@ struct PlayerScreen: View {
       if store.isOffline { return }
       await content.load()
     }
+    .onChange(of: queueUndo.map(store.canUndoUpcoming)) { _, valid in
+      if valid == false { queueUndo = nil }
+    }
+    .onChange(of: panel) { if panel != .queue { queueUndo = nil } }
     .onChange(of: store.requestedQueue, initial: true) { _, request in
       guard let request else { return }
       if request == store.queueContents.id, !store.macSelected { panel = .queue }
@@ -267,6 +270,7 @@ private struct PlayerStage: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.layoutDirection) private var direction
   @Binding var panel: PlayerPanel
+  @Binding var queueUndo: PlayerStore.UpcomingUndo?
   @FocusState private var searchFocus: Bool
   @State private var position = ScrollPosition()
   @State private var atTop = true
@@ -388,7 +392,7 @@ private struct PlayerStage: View {
           case .lyrics:
             PlayerLyricsPanel(store: store, presentation: presentation)
           case .queue:
-            PlayerQueuePanel(store: store, nextAlbum: album, searchFocus: $searchFocus)
+            PlayerQueuePanel(store: store, nextAlbum: album, searchFocus: $searchFocus, undo: $queueUndo)
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

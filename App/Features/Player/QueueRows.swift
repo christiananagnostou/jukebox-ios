@@ -96,11 +96,7 @@ struct QueueHistoryList: View {
               guard action.isCurrent(), !store.hasRemainingQueue,
                 let index = contents.entries.firstIndex(where: { $0.id == entry.id })
               else { return }
-              if case .remove = edit, index == store.queueIndex {
-                store.remove([entry.id])
-              } else {
-                apply(edit, at: index)
-              }
+              apply(edit, at: index)
             }
             .queueListRow(inset: 0)
           }

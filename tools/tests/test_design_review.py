@@ -1,9 +1,12 @@
 from contextlib import redirect_stderr, redirect_stdout
+import fcntl
 from io import StringIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from tools import design_review as review
 
@@ -86,3 +89,144 @@ class DesignReviewTests(unittest.TestCase):
         for path in [output, self.folder / "Tasks.js"]:
             self.assertNotIn(label, path.read_text())
             self.assertIn(r"\u003c/script>", path.read_text())
+
+
+class ReviewBoardTests(unittest.TestCase):
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.task = dict(id="title", title="Heading", note="Keep the label on one line.", state="doing")
+        self.release = dict(build=9, title="Albums", note="Artwork fills the row.",
+                            choices=[["Size", "Leaves room for the title."]])
+
+    def put(self, owner, **fields):
+        folder = self.root / owner
+        folder.mkdir(exist_ok=True)
+        (folder / "review.json").write_text(json.dumps({"owner": owner, **fields}))
+        return folder
+
+    def data(self):
+        script = (self.root / "Board.js").read_text()
+        self.assertTrue(script.startswith("renderBoard(") and script.endswith(");\n"))
+        return json.loads(script[len("renderBoard("):-3])
+
+    def test_command_and_shared_tasks(self):
+        with redirect_stdout(StringIO()) as output:
+            review.main([str(self.root), "--board"])
+        index = self.root / "index.html"
+        self.assertEqual(output.getvalue().strip(), index.resolve().as_uri())
+        self.assertEqual(self.data(), {"tasks": [], "releases": []})
+        self.assertEqual((self.root / "Jukebox.png").read_bytes(), review.ICON.read_bytes())
+        self.put("design", tasks=[self.task])
+        self.put("book-team", tasks=[dict(self.task, state="done")])
+        self.assertEqual(review.build_board(self.root), index)
+        rows = self.data()["tasks"]
+        self.assertEqual([row[0] for row in rows], ["book-team.title", "design.title"])
+        self.assertEqual([row[3:] for row in rows], [[2, "Book Team"], [1, "Design"]])
+        html = index.read_text()
+        for text in ("Board.js", "Clear completed", "Show cleared", 'href="#notes"', "Release notes", "setInterval",
+                     "visibilitychange", "jukebox.board.", "All owners"):
+            self.assertIn(text, html)
+        self.assertNotIn("innerHTML", html)
+        self.assertNotIn("https:", html)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            review.main([str(self.root), "--board", "--init", "design"])
+
+    def test_text_only_import_and_local_reviews(self):
+        folder = self.put("design", tasks=[], releases=[self.release])
+        (folder / "Build-9.html").write_text("review")
+        (folder / "Build-11.html").write_text("earlier")
+        (folder / "Build-12.html").symlink_to(folder / "Build-9.html")
+        (folder / "Build-13.html").touch()
+        self.put("books", releases=[dict(self.release, build=10, source="Simulator"), self.release])
+        review.build_board(self.root)
+        releases = self.data()["releases"]
+        self.assertEqual([r["build"] for r in releases], [11, 10, 9, 9])
+        self.assertEqual([r["owner"] for r in releases], ["Design", "Books", "Books", "Design"])
+        self.assertEqual(releases[0]["review"], "design/Build-11.html")
+        self.assertNotIn("review", releases[1])
+        self.assertEqual(releases[1]["source"], "Simulator")
+        self.assertEqual(releases[3]["review"], "design/Build-9.html")
+        self.assertEqual(releases[3]["choices"], self.release["choices"])
+        self.assertEqual((folder / "Build-9.html").read_text(), "review")
+
+    def test_board_lock_covers_read_and_replacement(self):
+        fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, fd)
+        read, write = review.board_data, review.write
+        observed = []
+
+        def check(function):
+            def locked(*args):
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                observed.append(args[0].name)
+                return function(*args)
+            return locked
+
+        with patch.object(review, "board_data", check(read)), patch.object(review, "write", check(write)):
+            review.build_board(self.root)
+        self.assertEqual(observed[0], self.root.name)
+        self.assertIn("Board.js", observed)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_includes_existing_pages_without_reading_media(self):
+        page = dict(id="drawer", title="Drawer", note="More room for books.",
+                    media=[["missing.png", "After"]])
+        model = dict(tasks=[], pages=[page], build=9, source="Study", checks=[["Expand", "Swipe up."]])
+        folder = self.put("design", **model)
+        before = (folder / "review.json").read_bytes()
+        review.build_board(self.root)
+        self.assertEqual((folder / "review.json").read_bytes(), before)
+        self.assertEqual(len(list(folder.iterdir())), 1)
+        record, = self.data()["releases"]
+        self.assertEqual(record["source"], "Study")
+        self.assertEqual(record["checks"], model["checks"])
+        self.assertIn(page["note"], json.dumps(record))
+        self.assertNotIn("missing.png", json.dumps(record))
+        self.put("design", **model, releases=[self.release])
+        review.build_board(self.root)
+        record, = self.data()["releases"]
+        self.assertEqual(record["title"], self.release["title"])
+
+    def test_invalid_data_preserves_last_board(self):
+        self.put("design", tasks=[self.task])
+        index = review.build_board(self.root)
+        script = self.root / "Board.js"
+        before = index.read_bytes(), script.read_bytes()
+        for change in [{}, dict(releases={}), dict(releases=[self.release, self.release]),
+                       dict(tasks=[self.task, self.task]), dict(tasks=[None]),
+                       dict(tasks=[dict(self.task, state="waiting")]),
+                       *(dict(releases=[dict(self.release, **fields)]) for fields in [
+                           dict(build=True), dict(build=-1), dict(title=" "), dict(note=3),
+                           dict(choices=["ab"]), dict(changes=[["item"]]), dict(checks={})])]:
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "books"):
+                self.put("books", **change)
+                review.build_board(self.root)
+            self.assertEqual((index.read_bytes(), script.read_bytes()), before)
+        source = self.root / "books/review.json"
+        for malformed in ["{", "[]", '{"owner":"design","tasks":[]}']:
+            source.write_text(malformed)
+            with self.assertRaisesRegex(ValueError, "books"):
+                review.build_board(self.root)
+            self.assertEqual((index.read_bytes(), script.read_bytes()), before)
+
+    def test_board_renders_only_known_fields_and_local_paths(self):
+        label = '</script><img src=x onerror="alert(1)">'
+        record = dict(self.release, note=label, source=label, review="https://example.org/",
+                      choices=[[label, label]], private="Never include this")
+        folder = self.put("design", releases=[record], tasks=[dict(self.task, title=label)])
+        (self.root / "other").symlink_to(folder)
+        review.build_board(self.root)
+        script = (self.root / "Board.js").read_text()
+        self.assertIn(r"\u003c/script>", script)
+        self.assertNotIn(label, script)
+        self.assertNotIn("https:", script)
+        self.assertNotIn("Never include this", script)
+        self.assertEqual(self.data()["releases"][0]["choices"], [[label, label]])
+        owner = self.root / "books"
+        owner.mkdir()
+        (owner / "review.json").symlink_to(folder / "review.json")
+        with self.assertRaisesRegex(ValueError, "books"):
+            review.build_board(self.root)

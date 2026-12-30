@@ -1,8 +1,57 @@
 # Review a Jukebox build
 
-Use one folder per owner and keep it across builds. A single person owns each list. For a combined build, send the integration owner your comparison, fixture name, test result and commit. They publish the review of the tested tree. This avoids several agents overwriting one list.
+Keep one folder per owner across builds. The shared board brings current tasks and release notes together on one local page. Each person or agent edits only their own `review.json`. For a combined build, send the integration owner your comparison, fixture name, test result and commit. They publish the review of the tested tree.
 
-## Start with a list
+## Share one board
+
+Agree on a dedicated local folder that everyone on this Mac can reach. Use the same absolute path from every worktree. Pick a stable lowercase name for each owner. In this example the owner is `design`.
+
+```sh
+root="$HOME/Jukebox Reviews"
+python3 -B -m tools.design_review "$root/design" --init design
+python3 -B -m tools.design_review "$root" --board
+```
+
+Share the printed `index.html` link at the start of the batch. After editing your own list, use the following commands to update your individual page and the board.
+
+```sh
+python3 -B -m tools.design_review "$root/design"
+python3 -B -m tools.design_review "$root" --board
+```
+
+Board updates take turns under a short local lock. The tool reads each immediate owner folder and replaces `Board.js` atomically. Save your JSON in one edit. If a file is incomplete or invalid, the previous board remains usable. Correct the named file and run `--board` again. The board never rewrites an owner's files.
+
+Open a task to read the next step or the evidence. Filter by owner to narrow both columns. Long Done lists start collapsed. Clear completed and Show cleared apply to the current selection in this browser. They leave the release history and individual pages intact. The open board refreshes on focus and every 20 seconds while visible. On a phone, tap Release notes to skip the tasks. Share `index.html#notes` to open that section directly.
+
+## Record a release
+
+Keep the history in the owner's `releases` list. Add one entry per build with a positive integer `build`, a short `title` and a `note` describing the outcome. Add `source`, `changes`, `choices` and `checks` where useful. This example imports an older release with no media. An archive-only owner can omit `tasks` when using `--board` alone.
+
+```json
+{
+  "owner": "design",
+  "tasks": [
+    {"id": "title", "title": "Album title", "note": "Check long names on a small phone.", "state": "doing"}
+  ],
+  "releases": [
+    {
+      "build": 182,
+      "title": "Queue controls",
+      "note": "Undo stays clear of the play button.",
+      "source": "Simulator · Invented catalog",
+      "changes": [["Queue", "Removing a song keeps the next track in view."]],
+      "choices": [["Placement", "Keeping Undo above the queue leaves the player reachable."]],
+      "checks": [["Undo", "Remove a track and restore its original position."]]
+    }
+  ]
+}
+```
+
+Run `--board` to import the text. Different owners can record the same build and use the same task IDs. The newest build opens first. A matching local `Build-182.html` adds a review link automatically. Keep only working reviews and their fixtures in the folder. The board skips linked folders and never reads old captures.
+
+While a current visual review has `pages`, the board can use its titles, notes, checks and choices. Save a summary in `releases` before replacing those pages to preserve the text. Your explicit entry takes precedence. Earlier build files without a summary still appear as links.
+
+## Use a single list
 
 Run from the checkout root. Replace `design` in both places with a stable lowercase owner name. Pick a persistent local folder outside the checkout if the worktree is temporary.
 

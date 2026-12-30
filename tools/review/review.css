@@ -35,7 +35,7 @@ header { padding: 14px 0; border-bottom: 1px solid var(--line) }
 header strong { font-size: 19px; letter-spacing: -.04em }
 header img { width: 32px; border-radius: 23% }
 header a, footer, small { font-size: 14px; color: var(--muted) }
-h1 {
+h1, #notes > h2 {
   font: normal clamp(40px,5vw,66px)/1.06 "Iowan Old Style",Baskerville,Georgia,serif;
   letter-spacing: -.05em;
   margin: .15em 0 .32em;
@@ -64,10 +64,14 @@ li::before { content: ""; flex: 0 0 12px; height: 12px; border: 1.5px solid var(
 [data-state=done] li { color: var(--muted) }
 .tasks details { border: 0; flex: 1 }
 .tasks summary { display: flex; gap: 8px; justify-content: space-between }
-.tasks summary::after { content: "+"; color: var(--muted) }
-.tasks details[open] summary::after { content: "−" }
+.tasks summary::after, #releases > details > summary::after { content: "+" / ""; color: var(--muted) }
+.tasks details[open] > summary::after, #releases > details[open] > summary::after { content: "−" / "" }
+.folded { display: grid; margin-top: 8px }
+.folded > details, .folded > button { grid-area: 1/1 }
+.folded > button { place-self: start end; font-size: 14px; min-height: 46px }
+.folded > details > summary { width: fit-content; min-height: 46px; gap: 14px; align-items: center }
 .tasks p { margin: 0 18px 10px 0; font-size: .91rem; color: var(--muted) }
-footer { margin-top: 16px; flex-wrap: wrap }
+footer { margin-top: 16px; min-height: 44px; flex-wrap: wrap }
 .review { display: grid; grid-template-columns: minmax(270px,1fr) 2fr; gap: 4%; align-items: center; padding: 24px 0 }
 .review p { max-width: 38ch; color: var(--muted); min-height: 6em }
 nav { display: grid; gap: 3px }
@@ -99,4 +103,33 @@ dd { margin: 0; color: var(--muted) }
   aside details { margin-top: 5px }
   dl { grid-template-columns: 1fr; gap: 4px }
   dd { margin-bottom: 10px }
+}
+.board select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0 10px;
+  min-height: 44px;
+  max-width: 48%;
+}
+.columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 7% }
+.columns h1, #notes > h2 { font-size: clamp(38px,5vw,54px); margin: 30px 0 16px }
+.board .tasks > .bar { margin: 0; flex-wrap: wrap }
+.board .tasks > .bar a { display: none; color: var(--muted); font-size: 14px }
+.board small { margin: 0; overflow-wrap: anywhere }
+.board .tasks summary small { margin: 2px 5px 0 auto; max-width: 36%; text-align: right; flex-shrink: 0 }
+.board .tasks details, .board .tasks summary span { min-width: 0 }
+#notes { scroll-margin-top: 12px }
+#notes strong, #notes dt { overflow-wrap: anywhere }
+#notes p { margin: 0 0 10px }
+#releases > details > summary { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 16px 0 }
+#releases strong { display: block; margin-top: 3px; font-size: 19px; line-height: 1.25; letter-spacing: -.02em }
+#releases > details[open] { padding-bottom: 16px }
+#releases details details { margin-top: 8px; font-size: .93rem }
+#releases a { font-size: .93rem; color: var(--done); width: fit-content }
+@media(max-width:840px) {
+  .columns { display: block }
+  .board .tasks > .bar a { display: flex; margin-top: 18px }
 }

@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-reduced-motion: no-preference)" srcset="docs/jukebox.webp">
-  <img alt="Jukebox for iPhone showing recently played albums, Now Playing and a month of listening history" src="docs/jukebox.jpg" width="100%">
+  <img alt="Jukebox for iPhone showing Music Home, monthly listening history and an illustrated EPUB" src="docs/jukebox.jpg" width="100%">
 </picture>
 
 # Jukebox for iOS
@@ -9,20 +9,61 @@
 
 [Build from source](#build-the-app) · [User guide](#user-guide) · [Contribute](CONTRIBUTING.md)
 
-**Try it without a server.** Build the app on a Mac, then choose **Try invented music** on the connection screen to explore the demo without an account. Play an album, tap the mini player and open **Queue**.
+<details>
+<summary><strong>Preview six themes</strong></summary>
 
-**Waiting for TestFlight or the App Store?** There’s no public install link yet. Choose **Watch → Custom → Releases** above for [release notifications](https://github.com/christiananagnostou/jukebox-ios/releases).
+Choose a theme in Settings to change the app colors and Home Screen icon together. Open any two previews to compare them.
+
+<details>
+<summary>Jukebox</summary>
+<img src="docs/jukebox.jpg" alt="Music Home and Listening in the Jukebox theme" width="100%">
+</details>
+
+<details>
+<summary>Mochi</summary>
+<img src="docs/themes/mochi.webp" alt="Music Home and Listening in the Mochi theme" width="100%">
+</details>
+
+<details>
+<summary>Nord</summary>
+<img src="docs/themes/nord.webp" alt="Music Home and Listening in the Nord theme" width="100%">
+</details>
+
+<details>
+<summary>Nocturne</summary>
+<img src="docs/themes/nocturne.webp" alt="Music Home and Listening in the Nocturne theme" width="100%">
+</details>
+
+<details>
+<summary>Lagoon</summary>
+<img src="docs/themes/lagoon.webp" alt="Music Home and Listening in the Lagoon theme" width="100%">
+</details>
+
+<details>
+<summary>Gruvbox</summary>
+<img src="docs/themes/gruvbox.webp" alt="Music Home and Listening in the Gruvbox theme" width="100%">
+</details>
+
+</details>
+
+[Watch the 12-second film](docs/jukebox.mp4) · [Explore the icons and artwork studio](Design/Iconography.md#artwork-studio)
+
+**Try it without a server.** Build on a Mac and choose **Try invented music**. Play an album, tap the mini player and open **Queue**.
+
+**Waiting for TestFlight or the App Store?** There’s no public install link yet. Choose **Watch → Custom → Releases** for [release notifications](https://github.com/christiananagnostou/jukebox-ios/releases).
 
 ## Using your Jellyfin library
 
-**How do I connect?** Enter your server’s HTTPS address, including any base path. Sign in with your username and password or approve a Quick Connect code from another device. Jukebox supports stock Jellyfin 12.1, 12.2 and 12.4 servers.
+<img src="docs/inside-jukebox.webp" alt="Music recommendations and the mini player, top artists in Listening, and the first page of Ten Minutes, Tops in Reader" width="100%">
 
-**What works offline?** With download permission, save songs, albums, playlists, books and audiobooks. Open **Library → Downloads** in Music or **Books → Downloads** to find them. Signing out removes that account’s downloads from the device.
+**How do I connect?** Enter your server’s HTTPS address, including any base path. Use your password or Quick Connect. Jukebox supports stock Jellyfin 12.1, 12.2 and 12.4 servers.
+
+**What works offline?** With download permission, save songs, albums, playlists, books and audiobooks. Find them in **Library → Downloads** or **Books → Downloads**. Signing out removes that account’s downloads.
 
 | In your library | Try this |
 | --- | --- |
 | Music | Browse albums by release year in Timeline. Tap a synced lyric to jump to that line. |
-| Books | Resume a PDF or EPUB, change the type size in Reader, or bookmark a page. |
+| Books | Resume a PDF or EPUB in Reader. [Read *Ten Minutes, Tops* (sample EPUB)](docs/ten-minutes-tops.epub). |
 | Audiobooks | Jump between chapters, adjust playback speed or set a sleep timer. |
 | Movies | Resume a video or mark it watched on your Jellyfin server. |
 | Photos | Pin a folder to Home or browse your photos by year. |

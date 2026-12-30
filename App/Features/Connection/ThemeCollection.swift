@@ -56,6 +56,7 @@ import SwiftUI
 
 struct ThemeCollection: View {
   @Binding var choice: ThemeChoice
+  @Environment(ThemeIcon.self) private var icon: ThemeIcon?
   @State private var adjustment: Double?
   @Environment(\.scenePhase) private var phase
   @State private var confirmingReset = false
@@ -91,10 +92,10 @@ struct ThemeCollection: View {
             Button("Reset Theme", role: .destructive) {
               adjustment = nil
               sleeping = false
-              choice = ThemeChoice()
+              apply(ThemeChoice())
             }
           } message: {
-            Text("Restore Jukebox, follow the system appearance, and clear all custom color mixes.")
+            Text("Restore the Jukebox theme and app icon, follow the system appearance, and clear all custom color mixes.")
           }
       }
     }
@@ -171,8 +172,8 @@ struct ThemeCollection: View {
         .listRowBackground(Color.clear)
       }
     } header: {
-      HStack {
-        Text("Color theme").foregroundStyle(AppColor.supporting)
+      HStack(spacing: AppSpacing.group) {
+        themeSummary
         Spacer()
         if choice.preset == .mochi {
           Button { sleeping.toggle() } label: {
@@ -185,7 +186,48 @@ struct ThemeCollection: View {
   }
 
   private func tile(_ preset: ThemePreset) -> some View {
-    ThemeTile(preset: preset, selected: choice.preset == preset) { choice.preset = preset }
+    ThemeTile(preset: preset, selected: choice.preset == preset) {
+      var updated = choice
+      updated.preset = preset
+      apply(updated)
+    }
+  }
+
+  private func apply(_ theme: ThemeChoice) {
+    choice = theme
+    if let icon { Task { await icon.match(theme.preset) } }
+  }
+
+  private var themeSummary: some View {
+    let preset = choice.preset
+    let status = icon?.status(for: preset) ?? .matched
+    return HStack(spacing: AppSpacing.group) {
+      Image(preset.iconPreview)
+        .resizable()
+        .frame(width: AppSize.largeControl, height: AppSize.largeControl)
+        .clipShape(.rect(cornerRadius: AppRadius.panel))
+      VStack(alignment: .leading, spacing: AppSpacing.hair) {
+        Text(verbatim: preset.title).font(AppType.identity).foregroundStyle(AppColor.foreground)
+        if !type.isAccessibilitySize || status == .unmatched {
+          summary(status).font(AppType.notice).foregroundStyle(AppColor.supporting)
+        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .textCase(nil)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(summary(status))
+    .accessibilityValue(Text(verbatim: preset.title))
+    .accessibilityIdentifier("theme-icon-preview")
+  }
+
+  private func summary(_ status: ThemeIcon.Status) -> Text {
+    switch status {
+    case .matched: Text("App icon matches theme")
+    case .updating: Text("Updating app icon…")
+    case .unavailable: Text("App icon unavailable")
+    case .unmatched: Text("Tap this theme to update the app icon.")
+    }
   }
 
   private var preview: ThemeChoice {

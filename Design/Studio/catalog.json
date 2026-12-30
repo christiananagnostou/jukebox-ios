@@ -1,0 +1,175 @@
+{
+  "themes": [
+    "Jukebox",
+    "Mochi",
+    "Nord",
+    "Nocturne",
+    "Lagoon",
+    "Gruvbox"
+  ],
+  "icons": [
+    "Jukebox",
+    "Mochi",
+    "Nord",
+    "Nocturne",
+    "Lagoon",
+    "Gruvbox",
+    "Espresso",
+    "Matcha",
+    "Indigo",
+    "Ember",
+    "Rosewater",
+    "Alpine",
+    "Aurora",
+    "Solstice",
+    "Plum",
+    "Graphite",
+    "Arcade",
+    "Orchard",
+    "Twilight",
+    "Haze",
+    "Terrazzo",
+    "Meadow",
+    "Cherry",
+    "Eclipse"
+  ],
+  "book": {
+    "title": "Ten Minutes, Tops",
+    "id": "4aad1ac4-b1e9-49af-8311-5c47fb20801d",
+    "modified": "2026-12-29T07:39:00Z",
+    "illustration": "A gull waits beside a pipe and a red matchbox above a sandy cove.",
+    "chapters": [
+      {
+        "name": "Tuesday",
+        "paragraphs": [
+          "“Ten minutes, tops,” I said as I pulled off the highway. We popped the hatch and sat on the bumper for a smoke.",
+          "A surfer in a yellow shirt came out of the water with a white board under his arm.",
+          "“That’s the fourth time that guy’s come out,” I said.",
+          "My buddy took the pipe out of his mouth.",
+          "“Have you seen him go in?”"
+        ]
+      },
+      {
+        "name": "The lookout",
+        "paragraphs": [
+          "We split up the beach. I had the water. He had the stairs. A gull took the sandwich.",
+          "There was a slow, steady clicking. For a little while I was pretty sure it was the sun hitting the water.",
+          "“Turn your blinker off,” he said.",
+          "I reached in through the window. The sun stopped.",
+          "Just as the guy in yellow got to the top of the stairs, he came out of the ocean.",
+          "“Oh, thank God,” my buddy said, as a third one appeared.",
+          "In all, eleven of him came up the steps. The last one had INSTRUCTOR across his back.",
+          "I took a picture of my buddy squinting into the sun, his hair blown straight up. I like that one. You can see the sandwich in the pine behind him.",
+          "I checked the time. Eight minutes.",
+          "“Two more?”",
+          "The next picture on my phone is the sunset."
+        ]
+      }
+    ],
+    "authors": [
+      "Gabe Aubineau",
+      "Colin Aubineau"
+    ]
+  },
+  "records": [
+    {
+      "title": "You Owe Me a Sunday",
+      "artist": "Odessa June",
+      "art": "you-owe-me-a-sunday.webp"
+    },
+    {
+      "title": "Betty, Please",
+      "artist": "Walt Pomeroy & Co.",
+      "art": "betty-please.webp"
+    },
+    {
+      "title": "Breakwater",
+      "artist": "Mariko Shibata Trio",
+      "art": "breakwater.webp"
+    },
+    {
+      "title": "Rosin on My Cuff",
+      "artist": "Nico Bellafonte",
+      "art": "rosin-on-my-cuff.webp"
+    },
+    {
+      "title": "Koi Weather",
+      "artist": "Hazel and the Foreman",
+      "art": "koi-weather.webp"
+    },
+    {
+      "title": "Motel Sterling",
+      "artist": "The Parking Violations",
+      "art": "motel-sterling.webp"
+    },
+    {
+      "title": "Three Lanes",
+      "artist": "Nico Bellafonte",
+      "art": "three-lanes.webp"
+    },
+    {
+      "title": "The Piano Boat",
+      "artist": "The Parking Violations",
+      "art": "the-piano-boat.webp"
+    },
+    {
+      "title": "Spindle Drift",
+      "artist": "Hazel and the Foreman",
+      "featuredArtist": "Odessa June",
+      "art": "spindle.webp"
+    },
+    {
+      "title": "Roy at Noon",
+      "artist": "Walt Pomeroy & Co.",
+      "art": "roy-at-noon.webp"
+    },
+    {
+      "title": "Blown Fuse",
+      "artist": "Walt Pomeroy & Co.",
+      "art": "blown-fuse.webp"
+    },
+    {
+      "title": "The Long Way Up",
+      "artist": "Nico Bellafonte",
+      "art": "the-long-way-up.webp"
+    },
+    {
+      "title": "90 RPM",
+      "artist": "Mariko Shibata Trio",
+      "art": "90-rpm.webp"
+    },
+    {
+      "title": "Bird Call",
+      "artist": "Hazel and the Foreman",
+      "art": "bird-call.webp"
+    },
+    {
+      "title": "Small Change",
+      "artist": "Odessa June",
+      "art": "small-change.webp"
+    },
+    {
+      "title": "A Side / B Side",
+      "artist": "Odessa June",
+      "art": "a-side-b-side.webp"
+    },
+    {
+      "title": "Brass Tax",
+      "artist": "The Parking Violations",
+      "art": "brass-tax.webp"
+    },
+    {
+      "title": "Tape Jam",
+      "artist": "Mariko Shibata Trio",
+      "art": "tape-jam.webp"
+    }
+  ],
+  "portraits": {
+    "The Parking Violations": "the-parking-violations.webp",
+    "Mariko Shibata Trio": "mariko-shibata-trio.webp",
+    "Nico Bellafonte": "nico-bellafonte.webp",
+    "Odessa June": "odessa-june.webp",
+    "Walt Pomeroy & Co.": "walt-pomeroy-co.webp",
+    "Hazel and the Foreman": "hazel-and-the-foreman.webp"
+  }
+}

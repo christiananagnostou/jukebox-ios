@@ -3,6 +3,88 @@ import XCTest
 @testable import Jukebox
 
 final class ThemeTests: XCTestCase {
+  @MainActor private final class IconApplication: ThemeIconApplication {
+    var supportsAlternateIcons = true
+    var alternateIconName: String?
+    var requests: [String?] = []
+    var whileApplying: (() async throws -> Void)?
+
+    func setAlternateIconName(_ name: String?) async throws {
+      requests.append(name)
+      let hook = whileApplying
+      whileApplying = nil
+      try await hook?()
+      alternateIconName = name
+    }
+  }
+
+  @MainActor func testCompiledIconsMatchAllPresetsOnPhoneAndPad() throws {
+    let expected = Set(ThemePreset.allCases.compactMap(\.iconName))
+    XCTAssertNil(ThemePreset.jukebox.iconName)
+    XCTAssertEqual(expected.count, ThemePreset.allCases.count - 1)
+    let data = try Data(contentsOf: Bundle.main.bundleURL.appending(path: "Info.plist"))
+    let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+    let info = try XCTUnwrap(plist as? [String: Any])
+    for key in ["CFBundleIcons", "CFBundleIcons~ipad"] {
+      let icons = try XCTUnwrap(info[key] as? [String: Any], key)
+      let primary = try XCTUnwrap(icons["CFBundlePrimaryIcon"] as? [String: Any])
+      XCTAssertEqual(primary["CFBundleIconName"] as? String, "AppIcon")
+      let alternates = try XCTUnwrap(icons["CFBundleAlternateIcons"] as? [String: Any])
+      XCTAssertEqual(Set(alternates.keys), expected)
+    }
+    for preset in ThemePreset.allCases {
+      let image = try XCTUnwrap(UIImage(named: preset.iconPreview), preset.rawValue)
+      XCTAssertEqual(image.size.width, image.size.height)
+      XCTAssertGreaterThanOrEqual(image.size.width * image.scale, AppSize.largeControl * 3)
+    }
+  }
+
+  @MainActor func testIconChangesOnlyWhenNeededAndRestoresPrimary() async {
+    let app = IconApplication()
+    let icon = ThemeIcon(application: app)
+    XCTAssertEqual(icon.status(for: .mochi), .unmatched)
+    await icon.match(.jukebox)
+    XCTAssertTrue(app.requests.isEmpty)
+    await icon.match(.mochi)
+    await icon.match(.mochi)
+    XCTAssertEqual(icon.status(for: .mochi), .matched)
+    await icon.match(.jukebox)
+    XCTAssertEqual(app.requests, ["IconMochi", nil])
+    XCTAssertEqual(icon.status(for: .jukebox), .matched)
+  }
+
+  @MainActor func testUnavailableAndRejectedIconsCanBeRetried() async {
+    let app = IconApplication()
+    app.alternateIconName = "IconMochi"
+    app.supportsAlternateIcons = false
+    let icon = ThemeIcon(application: app)
+    await icon.match(.nord)
+    XCTAssertTrue(app.requests.isEmpty)
+    XCTAssertEqual(icon.status(for: .nord), .unavailable)
+    app.supportsAlternateIcons = true
+    app.whileApplying = { throw CocoaError(.userCancelled) }
+    await icon.match(.nord)
+    XCTAssertEqual(app.alternateIconName, "IconMochi")
+    XCTAssertEqual(icon.status(for: .nord), .unmatched)
+    await icon.match(.nord)
+    XCTAssertEqual(app.requests, ["IconNord", "IconNord"])
+    XCTAssertEqual(icon.status(for: .nord), .matched)
+  }
+
+  @MainActor func testLatestPresetWinsWhileIconChangeIsInFlight() async {
+    let app = IconApplication()
+    let icon = ThemeIcon(application: app)
+    app.whileApplying = {
+      XCTAssertEqual(icon.status(for: .mochi), .updating)
+      await icon.match(.nord)
+      await icon.match(.jukebox)
+      XCTAssertEqual(app.requests, ["IconMochi"])
+    }
+    await icon.match(.mochi)
+    XCTAssertEqual(app.requests, ["IconMochi", nil])
+    XCTAssertEqual(icon.status(for: .jukebox), .matched)
+  }
+
   func testFreshCollectionStartsAtTenPercentForEveryPreset() {
     var choice = ThemeChoice.read(Data())
     XCTAssertEqual(choice.preset, .jukebox)

@@ -89,13 +89,13 @@ struct ReaderColorAdjustments: View {
   var body: some View {
     ColorPicker("Page", selection: picker(\.paper), supportsOpacity: false)
     ColorPicker("Ink", selection: picker(\.ink), supportsOpacity: false)
-    if colors.contrast < 4.5 {
+    if !colors.isReadable {
       Text("Changes paused. Increase ink contrast or change the colors to reach 4.5:1.")
         .font(AppType.notice)
     }
-    adjustment("Warmth", value: level(\.warmth), range: 0...1, id: "pdf-warmth")
-    adjustment("Ink contrast", value: level(\.contrastAdjustment), range: -0.5...0.5, id: "pdf-contrast")
-    adjustment("Dim page", value: $colors.dim, range: 0...0.45, id: "pdf-dimming")
+    adjustment("Warmth", value: level(\.warmth), range: PDFColors.warmthRange, id: "pdf-warmth")
+    adjustment("Ink contrast", value: level(\.contrastAdjustment), range: PDFColors.contrastRange, id: "pdf-contrast")
+    adjustment("Dim page", value: $colors.dim, range: PDFColors.dimRange, id: "pdf-dimming")
     Button("Reset adjustments") { colors = colors.baseline }
       .disabled(colors == colors.baseline)
       .accessibilityIdentifier("pdf-reset-adjustments")

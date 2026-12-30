@@ -205,7 +205,7 @@ struct ReaderOptions: View {
     Binding {
       unreadableColors ?? style.value.palette(colorScheme).editablePreset
     } set: { colors in
-      guard colors.contrast >= 4.5 else {
+      guard colors.isReadable else {
         unreadableColors = colors
         return
       }

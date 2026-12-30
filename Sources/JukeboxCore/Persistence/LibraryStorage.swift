@@ -413,8 +413,14 @@ actor LibraryStorage {
     try Task.checkCancellation()
     guard leases[access.account] == access.lease else { throw CancellationError() }
     let root = try readingDirectory(access.account)
-    if creating, memory == nil {
-      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    if memory == nil {
+      var info = stat()
+      if lstat(root.path, &info) == 0 {
+        guard info.st_mode & S_IFMT == S_IFDIR else { throw ClientError.invalidResponse }
+      } else {
+        guard errno == ENOENT else { throw ClientError.invalidResponse }
+        if creating { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+      }
     }
     let name = book.map { storageKey([$0.libraryID ?? "", $0.id]) } ?? "preferences"
     return root.appendingPathComponent(name + ".json")
@@ -477,7 +483,7 @@ actor LibraryStorage {
   }
 
   func saveReaderPreferences(_ value: ReaderPreferences, access: CatalogSnapshotAccess) throws {
-    guard ReaderPreferences.sizes.contains(value.size) else { throw ClientError.invalidResponse }
+    guard value.isValid else { throw ClientError.invalidResponse }
     _ = try readerPreferences(access)
     try write(value, to: readingFile(access, creating: true))
   }

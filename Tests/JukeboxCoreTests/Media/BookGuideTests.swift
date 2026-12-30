@@ -464,6 +464,23 @@ import XCTest
     }
   }
 
+  func testExplicitNullsOnlyRoundTripAtKnownOptionalReaderFields() throws {
+    for colors in [nil, PDFColors.original] {
+      let value = ReaderPreferences(pageColors: colors)
+      let data = try JSONEncoder().encode(value)
+      var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      if var saved = fields["pageColors"] as? [String: Any] {
+        saved["warmth"] = NSNull()
+        saved["contrastAdjustment"] = NSNull()
+        fields["pageColors"] = saved
+      } else {
+        fields["pageColors"] = NSNull()
+      }
+      let bytes = try JSONSerialization.data(withJSONObject: fields)
+      XCTAssertEqual(try ReaderPreferences(restoring: bytes), value)
+    }
+  }
+
   func testUnreadableReadingPreferencesSurviveOrdinaryEditsByteForByte() async throws {
     let storage = try LibraryStorage(directory: temporaryFixtureURL())
     let owner = await access(storage)
@@ -478,10 +495,27 @@ import XCTest
     XCTAssertEqual(restored, preferences)
     let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     var flow = try XCTUnwrap(fields["flow"] as? [String: Any])
+    var misplaced = flow
+    misplaced["pageColors"] = NSNull()
     flow["columns"] = 2
     var invalid = [Data(), Data("{".utf8), limit + Data([32])]
+    for value in [ReaderPreferences(zoom: .magnification(-1)),
+                  ReaderPreferences(zoom: .trimmedMagnification(0)),
+                  ReaderPreferences(pageColors: PDFColors(paper: 0, ink: 0)),
+                  ReaderPreferences(pageColors: PDFColors(ink: 0x1000000)),
+                  ReaderPreferences(pageColors: PDFColors(dim: 0.46)),
+                  ReaderPreferences(pageColors: PDFColors(warmth: 1.01)),
+                  ReaderPreferences(pageColors: PDFColors(contrastAdjustment: -0.51))] {
+      invalid.append(try JSONEncoder().encode(value))
+      do {
+        try await storage.saveReaderPreferences(value, access: owner)
+        XCTFail("Stored an unsupported reader setting")
+      } catch ClientError.invalidResponse {}
+      XCTAssertEqual(try Data(contentsOf: file), limit)
+    }
     let changes: [(String, Any)] = [
       ("theme", "Future"), ("size", 31), ("zoom", NSNull()), ("version", 2), ("flow", flow),
+      ("warmth", NSNull()), ("flow", misplaced),
     ]
     for (key, value) in changes {
       var changed = fields
@@ -500,6 +534,31 @@ import XCTest
       } catch is ReaderPreferences.Unreadable {}
       XCTAssertEqual(try Data(contentsOf: file), bytes)
     }
+  }
+
+  func testReaderSettingsRejectLinkedReadingDirectory() async throws {
+    let storage = try LibraryStorage(directory: temporaryFixtureURL())
+    let owner = await access(storage)
+    let folder = try await storage.readingDirectory(owner.account)
+    let target = folder.deletingLastPathComponent().appendingPathComponent("other.reading", isDirectory: true)
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+    let file = target.appendingPathComponent("preferences.json")
+    let original = try JSONEncoder().encode(ReaderPreferences(theme: .dark))
+    try original.write(to: file)
+    try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: target)
+    do {
+      _ = try await storage.readerPreferences(owner)
+      XCTFail("Read another account's settings")
+    } catch ClientError.invalidResponse {}
+    do {
+      try await storage.saveReaderPreferences(ReaderPreferences(), access: owner)
+      XCTFail("Saved through a linked directory")
+    } catch ClientError.invalidResponse {}
+    do {
+      try await storage.resetReaderPreferences(owner)
+      XCTFail("Reset through a linked directory")
+    } catch ClientError.invalidResponse {}
+    XCTAssertEqual(try Data(contentsOf: file), original)
   }
 
   func testReaderResetLeavesLinkedFilesUntouched() async throws {

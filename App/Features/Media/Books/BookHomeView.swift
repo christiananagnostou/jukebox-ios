@@ -9,6 +9,10 @@ import SwiftUI
     BookHomePreview(reading: [], firstVisit: true)
   }
 
+  #Preview("Books — Home, only Want to Read") {
+    BookHomePreview(reading: [], wantedOnly: true)
+  }
+
   #Preview("Books — Home, first book at large type") {
     BookHomePreview(reading: []).environment(\.dynamicTypeSize, .accessibility3)
   }
@@ -37,6 +41,7 @@ import SwiftUI
     let reading: [String]
     var pageCount = 3
     var firstVisit = false
+    var wantedOnly = false
     @State private var space = MediaSpace(section: .books, service: FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true))
     var body: some View {
@@ -48,9 +53,13 @@ import SwiftUI
         } else {
           MediaPlaceholders(section: .books, page: .home, layout: .grid)
         }
-      }.tint(AppColor.tint).task {
+      }.environment(\.bookHomeLayout, layout).tint(AppColor.tint).task {
         await space.open()
         guard let library = space.selected else { return }
+        if wantedOnly {
+          let book = LibraryMedia(id: "coast", title: "Coastal Atlas", kind: .book, libraryID: library.id)
+          await space.toggleBook(book, in: .wanted)
+        }
         if firstVisit {
           let audio = LibraryMedia(id: "sound", title: "A field recording", kind: .audioBook, libraryID: library.id)
           space.setLocalPosition(0, for: audio)
@@ -60,6 +69,14 @@ import SwiftUI
           space.setLocalPosition(Double(pageCount / 3), for: book, pageCount: pageCount)
         }
       }
+    }
+
+    private var layout: ShelfLayout<BookHome.Shelf.ID> {
+      var value = ShelfLayout<BookHome.Shelf.ID>()
+      if wantedOnly {
+        for id in value.order where id != .wanted { value.setVisible(false, section: id) }
+      }
+      return value
     }
   }
 
@@ -78,13 +95,16 @@ struct BookHomeView: View {
   let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
   @Environment(\.bookHomeLayout) private var layout
-  @State private var placesLoaded = false
+  private enum ListLoad { case places, finished, ready }
+  @State private var listLoad = ListLoad.places
   @State private var selectedBook: String?
   @State private var selectedAudio: String?
 
   var body: some View {
     let visible = layout.visible
-    let requests = visible.isEmpty ? [] : space.homeRequests
+    let page = space.bookHome(in: library, selectedBook: selectedBook, visible: visible)
+    let requests = page.requests
+    let finishedFailed = page.syncFinished && space.finishedFailed
     let failures = requests.filter {
       if case .failed = space.shelves[$0.shelf]?.phase { return true }
       return false
@@ -92,12 +112,12 @@ struct BookHomeView: View {
     let remaining = requests.filter {
       space.progressRequests[$0.shelf]?.request == $0 && space.shelves[$0.shelf]?.phase == .ready
     }
-    let page = space.bookHome(in: library, selectedBook: selectedBook)
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
       if visible.isEmpty {
         HomeGuide(.hidden, mode: .collection(.books))
+      } else if page.isEmpty, listLoad != .ready {
+        BookHomeLoading()
       } else {
-        let available = page.shelves.map(\.id)
         let loadingShelf = visible.first { $0 != .reader && $0 != .audio }
         ForEach(visible) { key in
           switch key {
@@ -126,10 +146,10 @@ struct BookHomeView: View {
           }
         }
         if page.loading.isEmpty {
-          if !failures.isEmpty || space.finishedFailed {
+          if !failures.isEmpty || finishedFailed {
             RetryNotice(message: "Couldn’t refresh all book shelves.") {
               Task {
-                await space.loadFinished()
+                if finishedFailed { await space.loadFinished() }
                 await space.prepareBooks(failures)
               }
             }.pagePadding()
@@ -138,13 +158,10 @@ struct BookHomeView: View {
             Button("Load more titles in progress") {
               Task { await space.prepareBooks(remaining) }
             }.font(AppType.control).frame(minHeight: AppSize.target).pagePadding()
-          } else if failures.isEmpty, !space.finishedFailed {
-            if page.isEmpty {
+          } else if failures.isEmpty, !finishedFailed, page.isEmpty {
+            if space.emptyBookLibrary {
               HomeGuide(.empty, mode: .collection(.books)) { Task { await space.open(refresh: true) } }
-            } else if !visible.contains(where: available.contains),
-              page.books.isEmpty || !visible.contains(.reader),
-              page.audiobooks.isEmpty || !visible.contains(.audio)
-            {
+            } else {
               HomeGuide(.sparse, mode: .collection(.books), action: showLibrary)
             }
           }
@@ -154,14 +171,21 @@ struct BookHomeView: View {
     .environment(\.bindHomeBooks, true)
     .padding(.bottom, AppSpacing.block)
     .revealAfterLoading(waiting: page.loading.contains(.reader), populated: !page.books.isEmpty)
-    .task(id: visible.isEmpty) {
-      guard !visible.isEmpty else { return }
+    .task(id: visible.isEmpty ? nil : page.syncFinished) {
+      guard !visible.isEmpty else {
+        listLoad = .places
+        return
+      }
       await space.loadPlaces(space.access, sync: false)
-      if !Task.isCancelled { placesLoaded = true }
-      await space.loadFinished()
+      guard !Task.isCancelled else { return }
+      if page.syncFinished {
+        listLoad = .finished
+        await space.loadFinished()
+      }
+      if !Task.isCancelled { listLoad = .ready }
     }
-    .task(id: placesLoaded ? requests : []) {
-      guard placesLoaded else { return }
+    .task(id: listLoad == .places ? [] : requests) {
+      guard listLoad != .places else { return }
       await space.prepareBooks(requests)
     }
   }

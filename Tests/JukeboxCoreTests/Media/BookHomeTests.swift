@@ -131,6 +131,65 @@ import XCTest
     ["Items": ids.map { ["Id": $0, "Name": $0, "Type": "Book"] }, "TotalRecordCount": ids.count]
   }
 
+  func testWantedAloneRequestsOnlySavedIDsAndKeepsItsOnlyBookOnWarmReturn() async throws {
+    let http = ScriptedHTTP([(200, roots()), (200, books(["one"]))])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    space.setLocalPosition(2, for: volume("other", 3))
+    await space.toggleBook(volume("one", 1), in: .wanted)
+    XCTAssertTrue(space.bookHome(in: root, visible: []).requests.isEmpty)
+    let pending = space.bookHome(in: root, visible: [.wanted])
+    XCTAssertEqual(pending.requests.map(\.shelf), [.wanted])
+    XCTAssertFalse(pending.syncFinished)
+    XCTAssertEqual(pending.loading, [.shelves])
+    await space.prepareBooks(pending.requests)
+    let saved = space.bookHome(in: root, visible: [.wanted])
+    XCTAssertTrue(saved.books.isEmpty)
+    XCTAssertEqual(saved.shelves.map(\.id), [.wanted])
+    XCTAssertEqual(saved.shelves.first?.items.map(\.id), ["one"])
+    await space.prepareBooks(saved.requests)
+    let calls = await http.requests
+    XCTAssertEqual(calls.count, 2)
+    XCTAssertEqual(query(try XCTUnwrap(calls.last))["Ids"], "one")
+    XCTAssertEqual(space.bookHome(in: root, visible: [.wanted]), saved)
+  }
+
+  func testVisibleBooksDistinguishNoMatchesFromTwoConfirmedEmptyCatalogs() async throws {
+    let http = ScriptedHTTP([(200, roots()), (200, books([])), (503, [:]), (200, books([]))])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    XCTAssertTrue(space.bookHome(in: root, visible: [.wanted]).isEmpty)
+    XCTAssertFalse(space.emptyBookLibrary)
+    let recent = space.bookHome(in: root, visible: [.newest])
+    XCTAssertEqual(recent.requests.map(\.shelf), [.newest])
+    await space.prepareBooks(recent.requests)
+    XCTAssertFalse(space.emptyBookLibrary)
+    let audio = space.bookHome(in: root, visible: [.recordings])
+    XCTAssertEqual(audio.requests.map(\.shelf), [.recordings])
+    await space.prepareBooks(audio.requests)
+    XCTAssertFalse(space.emptyBookLibrary)
+    await space.prepareBooks(audio.requests)
+    XCTAssertTrue(space.emptyBookLibrary)
+  }
+
+  func testHiddenShelvesNeverReserveTheirBooksOrAudio() {
+    let books = (1...6).map { volume("book-\($0)", $0) }
+    let audio = volume("sound", 2, kind: .audioBook)
+    let rows: [MediaShelf: [LibraryMedia]] = [
+      .newest: books, .favorites: [books[0]], .wanted: [books[1]],
+      .resume: [audio], .recordings: [audio],
+    ]
+    let page = BookHome(library: library, rows: rows, lists: .init(), visible: [.newest, .recordings])
+    XCTAssertEqual(page.shelves.map(\.items), [[audio], books])
+    XCTAssertTrue(page.books.isEmpty)
+    XCTAssertTrue(page.audiobooks.isEmpty)
+    for id in [BookHome.Shelf.ID.newest, .explore] {
+      let alone = BookHome(library: library, rows: [.newest: books], lists: .init(), visible: [id])
+      XCTAssertEqual(alone.shelves.map(\.id), [id])
+      XCTAssertEqual(alone.shelves.first?.items, books)
+    }
+  }
+
   func testProgressPagesStayInReadingOrderAndOnlyLoadMoreAtTheEnd() async throws {
     let ids = (1...29).map { "book\($0)" }
     let http = ScriptedHTTP([

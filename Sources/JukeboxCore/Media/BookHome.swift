@@ -4,6 +4,19 @@ struct BookHome: Equatable {
   struct Shelf: Identifiable, Equatable {
     enum ID: String, CaseIterable, Sendable {
       case reader, audio, series, wanted, recordings, favorites, explore, newest, finished
+
+      fileprivate func sources(hasDirectory: Bool) -> [MediaShelf] {
+        switch self {
+        case .reader, .audio: [.local, .resume]
+        case .series: hasDirectory ? [.local, .resume, .wanted, .newest, .favorites] : []
+        case .wanted: [.wanted]
+        case .recordings: [.recordings]
+        case .favorites: [.favorites]
+        case .explore: [.local, .resume, .newest]
+        case .newest: [.newest]
+        case .finished: [.finished]
+        }
+      }
     }
 
     let id: ID
@@ -15,6 +28,8 @@ struct BookHome: Equatable {
   let books: [LibraryMedia]
   let audiobooks: [LibraryMedia]
   let shelves: [Shelf]
+  let requests: [MediaSpace.HomeRequest]
+  let syncFinished: Bool
   enum Slot: Hashable { case reader, audio, shelves }
   private(set) var loading = Set<Slot>()
 
@@ -23,39 +38,47 @@ struct BookHome: Equatable {
   init(
     library: MediaLibrary, rows: [MediaShelf: [LibraryMedia]], lists: BookLists,
     pending: Set<MediaShelf> = [], directory: BookDirectory? = nil,
-    selectedBook: String? = nil, started: [String] = []
+    selectedBook: String? = nil, started: [String] = [],
+    visible: Set<Shelf.ID> = Set(Shelf.ID.allCases), requests: [MediaSpace.HomeRequest] = []
   ) {
+    self.requests = requests
+    syncFinished = visible.contains(.finished) || requests.contains { $0.shelf == .resume }
     let finished = Set(lists.finished)
     var inProgress = finished
     let reading = pending.contains(.local) ? [] : ((rows[.local] ?? []) + (rows[.resume] ?? [])).filter {
       inProgress.insert($0.id).inserted
     }
-    audiobooks = reading.filter { $0.kind == .audioBook }
+    audiobooks = visible.contains(.audio) ? reading.filter { $0.kind == .audioBook } : []
     var titles = reading.filter { $0.kind == .book }
     var waiting: Set<Slot> = []
-    if pending.contains(.local) {
-      waiting = [.reader, .audio]
-    } else {
-      if audiobooks.isEmpty, pending.contains(.resume) { waiting.insert(.audio) }
-      for source in [MediaShelf.wanted, .newest, .favorites] where titles.isEmpty {
+    if visible.contains(.audio), audiobooks.isEmpty, !pending.isDisjoint(with: [.local, .resume]) {
+      waiting.insert(.audio)
+    }
+    if visible.contains(.reader), pending.contains(.local) {
+      waiting.insert(.reader)
+    } else if visible.contains(.reader), titles.isEmpty {
+      for source in [MediaShelf.wanted, .newest, .favorites] {
         if pending.contains(source) {
           waiting.insert(.reader)
           break
         }
         if let item = rows[source]?.first(where: { $0.kind == .book && !finished.contains($0.id) }) {
           titles.append(item)
+          break
         }
       }
+      if titles.isEmpty, pending.contains(.resume) { waiting.insert(.reader) }
     }
     let latest = rows[.newest] ?? []
     let favorites = rows[.favorites] ?? []
-    let discovering = reading.isEmpty && lists.wanted.isEmpty && finished.isEmpty
-      && started.isEmpty && latest.count > 1
-    if discovering, !pending.isEmpty { waiting.insert(.reader) }
-    books = discovering ? [] : titles
+    let discovering = visible.contains(.explore) && reading.isEmpty && lists.wanted.isEmpty
+      && finished.isEmpty && started.isEmpty && (latest.count > 1 || !visible.contains(.reader))
+    if discovering, visible.contains(.reader), !pending.isEmpty { waiting.insert(.reader) }
+    books = visible.contains(.reader) && !discovering ? titles : []
     if !pending.isEmpty {
       shelves = []
-      loading = waiting.union([.shelves])
+      if visible.contains(where: { $0 != .reader && $0 != .audio }) { waiting.insert(.shelves) }
+      loading = waiting
       return
     }
     let saved = rows[.wanted] ?? []
@@ -63,13 +86,14 @@ struct BookHome: Equatable {
     var result: [Shelf] = []
     var shown = Set((books + audiobooks).map(\.id))
     func add(_ id: Shelf.ID, _ title: String, _ items: [LibraryMedia], _ query: MediaQuery) {
-      guard !items.isEmpty else { return }
+      guard visible.contains(id), !items.isEmpty else { return }
       result.append(Shelf(id: id, title: title, items: items, query: query))
       shown.formUnion(items.map(\.id))
     }
 
     let wanted = saved.filter { !shown.contains($0.id) }
-    if let directory, let current = titles.first(where: { $0.id == selectedBook }) ?? titles.first,
+    if visible.contains(.series), let directory,
+      let current = titles.first(where: { $0.id == selectedBook }) ?? titles.first,
       inProgress.contains(current.id), let name = current.series,
       !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       let credit = BookCredit(role: .series, name: name)
@@ -88,10 +112,13 @@ struct BookHome: Equatable {
     add(.favorites, "Favorites", favorites, MediaQuery(library: library, favorites: true))
     if discovering {
       let available = latest.filter { !shown.contains($0.id) }
-      let picks = available.count >= 6 ? available.dropFirst(3) : available[...]
+      let picks = visible.contains(.newest) && available.count >= 6 ? available.dropFirst(3) : available[...]
       add(.explore, "Discover books", Array(picks), MediaQuery(library: library, kind: .book))
     }
-    add(.newest, "Recently added", latest.filter { !shown.contains($0.id) && !finished.contains($0.id) },
+    let newest = latest.filter {
+      !shown.contains($0.id) && (!visible.contains(.finished) || !finished.contains($0.id))
+    }
+    add(.newest, "Recently added", newest,
       MediaQuery(library: library, sort: .newest, kind: .book))
     add(.finished, BookTab.finished.rawValue, rows[.finished] ?? [],
       MediaQuery(library: library, bookTab: .finished))
@@ -124,6 +151,10 @@ struct BookHome: Equatable {
 }
 
 extension MediaSpace {
+  var emptyBookLibrary: Bool {
+    section == .books && confirmedEmpty(.newest) && confirmedEmpty(.recordings)
+  }
+
   func prepareBooks(_ requests: [HomeRequest]) async {
     await withTaskGroup(of: Void.self) { group in
       for request in requests {
@@ -191,12 +222,18 @@ extension MediaSpace {
     }
   }
 
-  func bookHome(in library: MediaLibrary, selectedBook: String? = nil) -> BookHome {
+  func bookHome(
+    in library: MediaLibrary, selectedBook: String? = nil,
+    visible: [BookHome.Shelf.ID] = BookHome.Shelf.ID.allCases
+  ) -> BookHome {
     guard library == selected else { return BookHome(library: library, rows: [:], lists: .init()) }
+    let hasDirectory = bookDirectory != nil && !offlineBooks
+    let sources = Set(visible.flatMap { $0.sources(hasDirectory: hasDirectory) })
+    let requests = homeRequests(for: sources)
     var pending = Set<MediaShelf>()
     var rows: [MediaShelf: [LibraryMedia]] = [:]
     var started: [String] = []
-    for request in homeRequests {
+    for request in requests {
       if request.shelf == .local { started = request.query.selection ?? request.query.ids }
       guard let feed = shelves[request.shelf] else { continue }
       let matches = feed.query == request.query
@@ -216,7 +253,8 @@ extension MediaSpace {
     }
     return BookHome(
       library: library, rows: rows, lists: bookLists, pending: pending,
-      directory: finishedFailed || offlineBooks ? nil : bookDirectory, selectedBook: selectedBook, started: started)
+      directory: finishedFailed || offlineBooks ? nil : bookDirectory, selectedBook: selectedBook, started: started,
+      visible: Set(visible), requests: requests)
   }
 
   func listeningPoint(for item: LibraryMedia) -> MediaResumePoint {

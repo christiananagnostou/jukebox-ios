@@ -13,6 +13,14 @@ import SwiftUI
   private(set) var refresh = 0
   private(set) var loaded: Request?
   private var finished = -1
+  #if DEBUG
+    var completedPull = 0
+    var refreshStatus: String {
+      loaded?.refresh == refresh && completedPull == refresh
+        ? "Revision \(completedPull)"
+        : "Refreshing \(refresh), loaded \(loaded?.refresh ?? 0), completed \(completedPull)"
+    }
+  #endif
 
   struct Request: Equatable {
     let owner: ObjectIdentifier

@@ -83,7 +83,11 @@ struct BookDetail: View {
     return MediaDetailColumn {
       MediaDetailHero(item: item, artwork: artwork, browse: availableLink,
         progress: reading ? nil : point.fraction, bookProgress: progress) {
-        actions
+        if store.isSample && !reading {
+          SampleMediaNote()
+        } else {
+          actions
+        }
       }
       ForEach(item.narrators, id: \.self) { name in
         BookCreditLabel(credit: BookCredit(role: .narrator, name: name), browse: availableLink)
@@ -94,7 +98,7 @@ struct BookDetail: View {
       }
       if reading {
         BookContents(guide: guide) { page = Page(index: $0) }
-      } else if !item.chapters.isEmpty {
+      } else if !store.isSample, !item.chapters.isEmpty {
         chapters
       }
     }

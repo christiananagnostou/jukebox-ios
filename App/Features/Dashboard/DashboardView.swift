@@ -36,10 +36,8 @@ struct DashboardView: View {
   let openShelf: (HomeSection) -> Void
   let openDiscovery: (DiscoveryView.Page) -> Void
   @Environment(\.playlistPicker) private var playlistPicker
+  @Environment(\.browseHeader) private var header
   @State private var confirmDiscard = false
-  #if DEBUG
-    @State private var completedPull = 0
-  #endif
   @Namespace private var recentArtwork
   @Namespace private var favoriteArtwork
   @Namespace private var discoveryArtwork
@@ -56,8 +54,10 @@ struct DashboardView: View {
     return BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         HomeShelfStack {
-          if browser.libraryError != nil || (browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary) {
+          if browser.libraryError != nil {
             LibraryStatus(browser: browser).pagePadding()
+          } else if !browser.loadingLibraries, !browser.awaitingMusicLibrary, browser.libraries.isEmpty {
+            HomeGuide(.unavailable, mode: .music, action: header?.chooseCollection)
           }
           if store.queueRestoreFailed && store.current == nil {
             VStack {
@@ -108,11 +108,7 @@ struct DashboardView: View {
         await store.loadRecentAlbums()
       }
       #if DEBUG
-        .accessibilityValue(
-          feed.loaded?.refresh == feed.refresh && completedPull == feed.refresh
-            ? "Revision \(completedPull)"
-            : "Refreshing \(feed.refresh), loaded \(feed.loaded?.refresh ?? 0), completed \(completedPull)",
-          isEnabled: store.isFixture && feed.loaded != nil)
+        .accessibilityValue(feed.refreshStatus, isEnabled: store.isFixture && feed.loaded != nil)
       #endif
       .refreshable {
         guard current() else { return }
@@ -127,7 +123,9 @@ struct DashboardView: View {
           await browser.loadPlaylistIndex(scope: owner, refresh: true)
         }
         #if DEBUG
-          if store.isFixture, current(), !Task.isCancelled { completedPull = revision }
+          if store.isFixture, current(), !Task.isCancelled, revision == feed.refresh {
+            feed.completedPull = revision
+          }
         #endif
       }
     }
@@ -276,7 +274,6 @@ struct DashboardView: View {
           .accessibilityLabel("Open recent album " + album.title)
         }
       }.accessibilityIdentifier("recently-played")
-
     }
   }
 

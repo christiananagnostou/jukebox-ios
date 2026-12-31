@@ -6,14 +6,12 @@ import SwiftUI
     NavigationStack {
       ScrollView {
         HomeShelfStack {
-          VStack(alignment: .leading, spacing: 0) {
-            MusicShelfHeading(section: .recent, loading: false, enabled: false, action: {})
-            if played {
+          if played {
+            VStack(alignment: .leading, spacing: 0) {
+              MusicShelfHeading(section: .recent, loading: false, enabled: false, action: {})
               HomeRecentGrid {
                 RecentAlbumTileLabel(title: "The quiet hours") { AppColor.tint }
               }
-            } else {
-              HomeShelfNote(text: "No albums yet")
             }
           }
           MusicShelfHeading(section: .favorites, loading: false, enabled: false, action: {})

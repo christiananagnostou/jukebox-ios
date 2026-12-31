@@ -3,7 +3,7 @@ import SwiftUI
 #if DEBUG
   #Preview("Photos — a year of four pictures and a pinned folder") {
     let artwork = MediaArtwork(service: FixtureCatalog.preview())
-    let items = [2005, 2007, 2010, 2012, 2016, 2018, 2020, 2022, 2025].flatMap { year in
+    let items = [2005, 2007, 2010, 2012, 2016, 2018, 2020, 2022, 2025].flatMap { (year: Int) in
       ["wide", "square", "portrait", "print"].map { tag in
         LibraryMedia(id: "\(year)-\(tag)", title: tag, kind: .photo, year: year, imageTag: tag)
       }
@@ -44,6 +44,8 @@ struct PhotoTimeline<Tile: View>: View {
             startRadiusFraction: 0, endRadiusFraction: 0.5)
             .scaleEffect(x: 0.9, y: 1.4, anchor: .bottomLeading)
             .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottomLeading) {
           Text(String(collage.year)).font(.largeTitle.bold()).tracking(-1.1)
             .foregroundStyle(AppColor.onArtwork).shadow(color: AppColor.scrim.opacity(0.13), radius: 3, y: 1)
             .lineLimit(1).minimumScaleFactor(0.65)

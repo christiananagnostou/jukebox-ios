@@ -254,7 +254,7 @@ struct PhotoShelfLoading: View {
         CardShelf {
           ForEach(0..<3) { _ in
             VStack(spacing: AppSpacing.inset) {
-              Skeleton(radius: AppRadius.panel).aspectRatio(128.0 / 98, contentMode: .fit)
+              Skeleton(radius: AppRadius.panel).photoFolderFrame()
               Text("Folder").font(.subheadline.weight(.semibold)).redacted(reason: .placeholder)
             }.frame(width: min(folderWidth, 220)).padding(.vertical, 3)
           }

@@ -53,7 +53,7 @@ struct WelcomePage<Content: View>: View {
 }
 
 extension EnvironmentValues {
-  @Entry var leaveSample: (() -> Void)? = nil
+  @Entry var leaveSample: DismissAction? = nil
 }
 
 struct SampleLibrary: View {
@@ -66,7 +66,7 @@ struct SampleLibrary: View {
       if let sample, let browser = sample.browser {
         BrowserShell(store: sample, browser: browser)
           .environment(\.musicTextStore, sample)
-          .environment(\.leaveSample, close)
+          .environment(\.leaveSample, dismiss)
       } else if let message = sample?.error {
         ContentUnavailableView {
           Text("Sample unavailable")

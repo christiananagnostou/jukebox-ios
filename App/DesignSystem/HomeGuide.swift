@@ -72,7 +72,7 @@ struct HomeGuide: View {
         HStack(spacing: 0) {
           if trailing { Spacer() }
           let label = add ? "Add photos" : trailing ? "Choose shelves" : "Settings"
-          hint(label, trailing: trailing)
+          hint(label, trailing: trailing).padding(.trailing, add ? AppSize.target + AppSpacing.compact : 0)
         }
         .accessibilityHidden(true)
       }

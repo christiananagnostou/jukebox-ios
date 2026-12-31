@@ -91,7 +91,7 @@ struct PageSettings: ToolbarContent {
 
   @ViewBuilder var button: some View {
     if store.isSample {
-      LeaveSampleButton()
+      LeaveSampleButton(store: store)
     } else {
       settingsButton
     }
@@ -109,10 +109,15 @@ struct PageSettings: ToolbarContent {
 }
 
 private struct LeaveSampleButton: View {
+  let store: PlayerStore
   @Environment(\.leaveSample) private var leave
 
   var body: some View {
-    Button { leave?() } label: {
+    Button {
+      guard let leave else { return }
+      store.addConnection()
+      leave()
+    } label: {
       PageActionLabel(title: "Leave sample library", symbol: "xmark")
     }.accessibilityIdentifier("sample-exit")
   }

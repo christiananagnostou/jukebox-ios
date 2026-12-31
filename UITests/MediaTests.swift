@@ -520,12 +520,73 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["home-customize"].waitForExistence(timeout: 4))
   }
 
+  @MainActor func testHomeShelvesStayWithTheirCollectionAndPhotosOpenFromTheTimeline() throws {
+    continueAfterFailure = false
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let editor = app.buttons["home-customize"]
+    let done = app.buttons["Done"]
+    XCTAssertTrue(waitForButton(editor, in: app, timeout: 10))
+    XCTAssertTrue(app.buttons["music-discovery"].appears(within: 8))
+    capture("home-music", app: app)
+    openCollection("Photos", app: app)
+    let picker = app.descendants(matching: .any)["photo-year-picker"].firstMatch
+    XCTAssertTrue(picker.appears(within: 6))
+    XCTAssertEqual(picker.value as? String, "2025")
+    let folders = app.buttons["photo-show-folders"]
+    XCTAssertLessThan(picker.frame.maxY, folders.frame.midY)
+    capture("home-photos", app: app)
+    picker.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.35)).tap()
+    XCTAssertTrue(hasValue("1998", in: picker))
+    let print = app.buttons["media-item-print"].firstMatch
+    XCTAssertTrue(waitForButton(print, in: app, timeout: 5))
+    XCTAssertLessThanOrEqual(print.frame.maxY, picker.frame.minY + 1)
+    print.tap()
+    let close = app.buttons["photo-close"]
+    XCTAssertTrue(waitForButton(close, in: app, timeout: 5))
+    close.tap()
+    XCTAssertTrue(hasValue("1998", in: picker))
+    tapControl(editor)
+    tapControl(app.buttons["Move Library shortcuts"])
+    tapControl(app.buttons["Move earlier"])
+    tapControl(app.buttons["Hide Favorites"])
+    tapControl(done)
+    XCTAssertTrue(waitForButton(folders, in: app, timeout: 5))
+    XCTAssertLessThan(folders.frame.maxY, picker.frame.minY)
+    XCTAssertFalse(app.buttons["photo-favorites"].exists)
+    openCollection("Movies", app: app)
+    XCTAssertTrue(app.buttons["media-all-newest"].appears(within: 6))
+    capture("home-movies", app: app)
+    tapControl(editor)
+    XCTAssertTrue(app.buttons["Hide Favorites"].appears(within: 5))
+    XCTAssertFalse(app.buttons["Move Photo timeline"].exists)
+    tapControl(done)
+    openCollection("Books", app: app)
+    XCTAssertTrue(app.buttons["book-continue"].appears(within: 8))
+    capture("home-books", app: app)
+    openCollection("Photos", app: app)
+    XCTAssertTrue(waitForButton(folders, in: app, timeout: 6))
+    XCTAssertLessThan(folders.frame.maxY, picker.frame.minY)
+    tapControl(editor)
+    XCTAssertTrue(app.buttons["Show Favorites"].appears(within: 5))
+    tapControl(app.buttons["Restore default layout"])
+    tapControl(done)
+    XCTAssertTrue(waitForButton(folders, in: app, timeout: 5))
+    XCTAssertLessThan(picker.frame.maxY, folders.frame.midY)
+    XCTAssertTrue(app.buttons["photo-favorites"].appears(within: 5))
+  }
+
   @MainActor func testPhotoDashboardPinsFoldersAndOffersAnExplicitImport() async throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Photos", app: app)
     let add = app.buttons["photo-add"]
     XCTAssertTrue(add.waitForExistence(timeout: 6))
-    assertOppositeSettings(add, in: app)
+    let customize = app.buttons["home-customize"]
+    assertOppositeSettings(customize, in: app)
+    XCTAssertTrue(add.isHittable)
+    XCTAssertGreaterThanOrEqual(add.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(add.frame.height, 44)
+    XCTAssertEqual(add.frame.midY, customize.frame.midY, accuracy: 2)
+    XCTAssertTrue((0...12).contains(customize.frame.minX - add.frame.maxX))
     XCTAssertEqual(add.value as? String, "Default photo library")
 
     let folders = app.buttons["photo-show-folders"]

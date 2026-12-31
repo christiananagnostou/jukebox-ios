@@ -1,9 +1,7 @@
 import Foundation
 
-enum PhotoHomeSection: String, CaseIterable, Identifiable, Sendable {
+enum PhotoHomeSection: String, CaseIterable {
   case timeline, links, folders, local, favorites, videos
-
-  var id: Self { self }
 
   var title: String {
     switch self {
@@ -81,7 +79,6 @@ extension MediaSpace {
   func photoHomeContent(visible: [PhotoHomeSection]) -> PhotoHomeContent {
     guard !visible.isEmpty else { return .hidden }
     if visible.contains(.folders), folderError { return .shelves }
-    var confirmedEmpty = Set<MediaShelf>()
     for shelf in visible.compactMap(\.shelf) {
       guard let request = homeQuery(shelf), let feed = shelves[shelf] else { continue }
       guard feed.query == request, feed.hasPage, feed.phase == .ready else { return .shelves }
@@ -91,9 +88,9 @@ extension MediaSpace {
       } else if !rows.isEmpty {
         return .shelves
       }
-      if feed.total == 0, feed.nextOffset == nil, feed.items.isEmpty { confirmedEmpty.insert(shelf) }
     }
-    if confirmedEmpty.isSuperset(of: [.rediscover, .videos]) { return .empty }
+    if visible.contains(.timeline), visible.contains(.videos),
+      confirmedEmpty(.rediscover), confirmedEmpty(.videos) { return .empty }
     return visible.contains(.links) || visible.contains(.folders) ? .shelves : .sparse
   }
 

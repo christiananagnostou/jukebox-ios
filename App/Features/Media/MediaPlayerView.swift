@@ -232,7 +232,7 @@ private struct FullScreenFilm: UIViewControllerRepresentable {
   }
 }
 
-private struct SampleMediaNote: View {
+struct SampleMediaNote: View {
   var body: some View {
     Text("Connect to your own library to play videos and audiobooks.")
       .font(AppType.primary).foregroundStyle(AppColor.supporting)
@@ -260,18 +260,6 @@ struct ListeningView: View {
         Spacer()
       }.padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.inset)
       Group {
-        if store.isSample {
-          SampleMediaNote()
-        } else {
-          listening
-        }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    .themeCanvas().preferredColorScheme(.dark)
-  }
-
-  private var listening: some View {
-    Group {
         switch session.state {
         case .preparing:
           MediaCover(item: item, artwork: artwork, aspect: 1, radius: AppRadius.album).frame(maxWidth: AppSize.previewWidth)
@@ -288,7 +276,9 @@ struct ListeningView: View {
         case .ready:
           AudiobookPlayer(item: item, artwork: artwork, session: session)
         }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+    .themeCanvas().preferredColorScheme(.dark)
     .onAppear { session.start(item, at: start, service: artwork.service, store: store, space: space) }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { session.recordPosition(item, access: store.mediaStorage) }

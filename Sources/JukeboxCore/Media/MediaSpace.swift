@@ -328,9 +328,16 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     let refresh: Int
   }
 
-  var homeRequests: [HomeRequest] {
+  func confirmedEmpty(_ shelf: MediaShelf) -> Bool {
+    guard let feed = shelves[shelf], let query = homeQuery(shelf), feed.query == query else { return false }
+    return feed.phase == .ready && feed.hasPage && feed.items.isEmpty && feed.total == 0 && feed.nextOffset == nil
+  }
+
+  var homeRequests: [HomeRequest] { homeRequests(for: Set(homeShelves)) }
+
+  func homeRequests(for visible: Set<MediaShelf>) -> [HomeRequest] {
     homeShelves.compactMap { shelf in
-      guard let query = homeQuery(shelf), let feed = shelves[shelf] else { return nil }
+      guard visible.contains(shelf), let query = homeQuery(shelf), let feed = shelves[shelf] else { return nil }
       return HomeRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
     }
   }

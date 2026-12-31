@@ -1,5 +1,17 @@
 import SwiftUI
 
+private struct PhotoFolderFrame: ViewModifier {
+  @ScaledMetric(relativeTo: .subheadline) var width: CGFloat = 128
+  func body(content: Content) -> some View {
+    let side = min(width, 220)
+    content.frame(width: side, height: side * 98 / 128)
+  }
+}
+
+extension View {
+  func photoFolderFrame() -> some View { modifier(PhotoFolderFrame()) }
+}
+
 struct PhotoFolderArt<Print: View>: View {
   let id: String
   @ViewBuilder let photo: (CGFloat) -> Print
@@ -8,7 +20,7 @@ struct PhotoFolderArt<Print: View>: View {
 
   var body: some View {
     let color = PhotoFolderTint(id: id, preset: theme.preset, scheme: scheme).face
-    Color.clear.aspectRatio(128.0 / 98, contentMode: .fit)
+    Color.clear.photoFolderFrame()
       .overlay {
         GeometryReader { area in
           let width = area.size.width, height = area.size.height

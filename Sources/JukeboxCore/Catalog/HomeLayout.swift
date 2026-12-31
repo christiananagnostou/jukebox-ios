@@ -69,9 +69,8 @@ enum RecentAlbumPhase: Equatable, Sendable {
   }
 }
 
-enum HomeSection: String, CaseIterable, Identifiable, Sendable {
+enum HomeSection: String, CaseIterable {
   case recent, forYou, gems, rediscover, favorites, playlists, standalone, discover, artists, genres, listening
-  var id: Self { self }
   var catalogShelf: CatalogShelf? { CatalogShelf.allCases.first { $0.section == self } }
   var title: String {
     switch self {

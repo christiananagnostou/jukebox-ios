@@ -50,7 +50,8 @@ struct DashboardView: View {
     let owner = browser.scope
     let current = { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
     let visible = browser.homeLayout.visible
-    let sections = browser.dashboardSections
+    let parts = discoverySections(current: current)
+    let sections = browser.dashboardSections(recommendations: parts?.recommendations)
     return BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         HomeShelfStack {
@@ -76,8 +77,14 @@ struct DashboardView: View {
               }
             }.pagePadding()
           }
-          if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
-            let parts = discoverySections(current: current)
+          if visible.isEmpty, browser.authorizedLibrary != nil {
+            HomeGuide(.hidden, mode: .music)
+          } else if let library = browser.authorizedLibrary, feed.loaded?.scope == owner, feed.loaded?.library == library,
+            case .ready(let music) = feed.content, browser.hasEmptyMusicHome(music) {
+            HomeGuide(.empty, mode: .music) {
+              Task { await refreshDashboard(scope: owner) }
+            }
+          } else if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
             ForEach(sections) { section in
               if let anchor = section.discoveryAnchor {
                 recommendations(anchor, parts: parts)
@@ -90,11 +97,7 @@ struct DashboardView: View {
               }
             }
             if sections.isEmpty && browser.authorizedLibrary != nil {
-              if visible.isEmpty {
-                HomeGuide(.hidden, mode: .music)
-              } else {
-                HomeGuide(.sparse, mode: .music) { openShelf(.discover) }
-              }
+              HomeGuide(.sparse, mode: .music) { openShelf(.discover) }
             }
           }
         }
@@ -107,32 +110,40 @@ struct DashboardView: View {
           browser.recentPhase != .ready else { return }
         await store.loadRecentAlbums()
       }
+      .task(id: visible.contains(.playlists) ? browser.authorizedLibrary : nil) {
+        guard visible.contains(.playlists), browser.authorizedLibrary != nil, current() else { return }
+        await browser.loadPlaylistIndex(scope: owner)
+      }
       #if DEBUG
         .accessibilityValue(feed.refreshStatus, isEnabled: store.isFixture && feed.loaded != nil)
       #endif
-      .refreshable {
-        guard current() else { return }
-        positions.permitsColdReveal = false
-        browser.loadDashboard(force: true)
-        feed.reload()
-        #if DEBUG
-          let revision = feed.refresh
-        #endif
-        if visible.contains(.recent) { await store.loadRecentAlbums() }
-        if sections.contains(.playlists), current() {
-          await browser.loadPlaylistIndex(scope: owner, refresh: true)
-        }
-        #if DEBUG
-          if store.isFixture, current(), !Task.isCancelled, revision == feed.refresh {
-            feed.completedPull = revision
-          }
-        #endif
-      }
+      .refreshable { await refreshDashboard(scope: owner) }
     }
     .themeCanvas()
     .onDisappear { positions.permitsColdReveal = false }
     .onChange(of: sections) { positions.permitsColdReveal = false }
     .navigationTitle("").pageHeader()
+  }
+
+  private func refreshDashboard(scope owner: UUID) async {
+    var current: Bool { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
+    guard current else { return }
+    let visible = browser.homeLayout.visible
+    positions.permitsColdReveal = false
+    browser.loadDashboard(force: true)
+    feed.reload()
+    #if DEBUG
+      let revision = feed.refresh
+    #endif
+    if visible.contains(.recent) { await store.loadRecentAlbums() }
+    if visible.contains(.playlists), current {
+      await browser.loadPlaylistIndex(scope: owner, refresh: true)
+    }
+    #if DEBUG
+      if store.isFixture, current, !Task.isCancelled, revision == feed.refresh {
+        feed.completedPull = revision
+      }
+    #endif
   }
 
   private func discoverySections(current: @escaping () -> Bool) -> DiscoverySections? {
@@ -192,10 +203,6 @@ struct DashboardView: View {
           }
         }
       }
-    }
-    .task(id: library) {
-      guard library != nil, current() else { return }
-      if section == .playlists { await browser.loadPlaylistIndex(scope: owner) }
     }
     .onScrollVisibilityChange(threshold: 0.01) { visible in
       if visible, current() {

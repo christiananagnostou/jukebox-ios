@@ -113,6 +113,24 @@ final class HomeOrderTests: XCTestCase {
       .favorites, .explore, .newest])
   }
 
+  @MainActor func testOptionalShelvesAreReservedUntilRealResultsArriveAndNeverInventHistory() async throws {
+    let browser = MusicBrowser(service: FixtureCatalog(source: URL(fileURLWithPath: "/fixture")))
+    defer { browser.retire() }
+    await browser.start()
+    let optional: [HomeSection] = [.gems, .rediscover, .standalone]
+    var layout = HomeLayout()
+    for section in HomeSection.allCases where !optional.contains(section) && section != .recent {
+      layout.setVisible(false, section: section)
+    }
+    browser.setHomeLayout(layout, scope: browser.scope)
+    await browser.loadRecentAlbums([], scope: browser.scope)
+    XCTAssertEqual(browser.dashboardSections(recommendations: nil), optional)
+    XCTAssertTrue(browser.dashboardSections(recommendations: .empty).isEmpty)
+    XCTAssertEqual(browser.homeLayout.visible, [.recent] + optional)
+    await browser.loadRecentAlbums(nil, scope: browser.scope)
+    XCTAssertEqual(browser.dashboardSections(recommendations: .empty), [.recent])
+  }
+
   @MainActor func testEditorRejectsPreviousLibraryAndPersistsOnlyTheChangedLayout() async throws {
     let service = FixtureCatalog(source: URL(fileURLWithPath: "/fixture"))
     let browser = MusicBrowser(service: service, preferences: CatalogBrowsePreferences(

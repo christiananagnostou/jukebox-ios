@@ -206,7 +206,7 @@ struct PhotoHomeFolders: View {
               }
               Text(folder.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 .truncationMode(.middle).frame(maxWidth: .infinity)
-            }.frame(width: min(width, 220)).padding(.vertical, 3)
+            }.frame(width: PhotoFolderFrame.side(width)).padding(.vertical, 3)
           }
         }
       }
@@ -256,7 +256,7 @@ struct PhotoShelfLoading: View {
             VStack(spacing: AppSpacing.inset) {
               Skeleton(radius: AppRadius.panel).photoFolderFrame()
               Text("Folder").font(.subheadline.weight(.semibold)).redacted(reason: .placeholder)
-            }.frame(width: min(folderWidth, 220)).padding(.vertical, 3)
+            }.frame(width: PhotoFolderFrame.side(folderWidth)).padding(.vertical, 3)
           }
         }.padding(.bottom, AppSpacing.block)
       case .favorites, .videos:

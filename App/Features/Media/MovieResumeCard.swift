@@ -40,7 +40,7 @@ struct MovieResumeCard: View {
       .accessibilityValue(musicClockText(point.seconds))
       .accessibilityIdentifier("movie-resume-" + item.id)
       .padding(.trailing, AppSpacing.block)
-      .padding(.bottom, AppSpacing.roomy)
+      .padding(.bottom, AppSpacing.roomy - 1)
     }
     .task(id: active ? key : nil) {
       guard active, displayed?.key != key else { return }
@@ -86,7 +86,7 @@ struct MovieResumeFace: View {
         }
       }
       .overlay {
-        LinearGradient(colors: [AppColor.scrim.opacity(0.90), .clear],
+        LinearGradient(colors: [AppColor.cinemaShade, .clear],
           startPoint: .bottom, endPoint: UnitPoint(x: 0.5, y: 0.26))
         LinearGradient(colors: [AppColor.scrim.opacity(0.27), .clear],
           startPoint: .leading, endPoint: UnitPoint(x: 0.70, y: 0.5))
@@ -100,8 +100,8 @@ struct MovieResumeFace: View {
         }
       }
       .overlay(alignment: poster ? .leading : .bottomLeading) {
-        VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          Text(item.title).font(.system(size: titleSize, weight: .semibold)).tracking(-0.8)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(item.title).font(.system(size: titleSize, weight: .semibold)).tracking(-0.6)
             .lineLimit(2).minimumScaleFactor(0.85)
           Text(caption).font(.system(size: textSize)).lineLimit(2)
         }
@@ -109,7 +109,7 @@ struct MovieResumeFace: View {
         .foregroundStyle(AppColor.onArtwork)
         .padding(.leading, poster ? 125 : AppSpacing.block)
         .padding(.trailing, AppSpacing.block + AppSize.target + AppSpacing.compact)
-        .padding(.bottom, poster ? AppSpacing.group : 17)
+        .padding(.bottom, poster ? AppSpacing.group : AppSpacing.block)
       }
       .overlay(alignment: .bottom) {
         if let fraction = point.fraction {

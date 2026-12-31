@@ -51,7 +51,7 @@ struct LoginScreen: View {
               .textContentType(.URL).keyboardType(.URL).autocorrectionDisabled()
               .textInputAutocapitalization(.never).focused($editingAddress)
               .submitLabel(.continue).onSubmit(beginCheck)
-              .signInField(focused: editingAddress) { editingAddress = true }
+              .signInInput { editingAddress = true }
               .accessibilityIdentifier("sign-in-server")
             SignInForward(
               title: checking == nil ? "Continue" : "Checking server…", busy: checking != nil,
@@ -59,6 +59,8 @@ struct LoginScreen: View {
             )
             .disabled(!mayContinue).accessibilityIdentifier("sign-in-continue")
           }
+          .padding(.trailing, AppSpacing.inset).padding(.vertical, 3)
+          .signInFieldSurface(focused: editingAddress)
           if let problem {
             Text(problem).foregroundStyle(AppColor.supporting).accessibilityIdentifier(
               "sign-in-server-error")
@@ -70,12 +72,13 @@ struct LoginScreen: View {
               .foregroundStyle(AppColor.supporting)
           }
         }
-        DisclosureGroup("Where do I find this address?") {
+        DisclosureGroup("Where do I find this?") {
           Text(
             "In Jukebox on a signed-in device, tap your profile and choose Connection details in Settings. In a browser, use the HTTPS address before /web, including any path such as /jellyfin. If someone invited you, ask them for the address."
           )
           .signInHelp()
         }
+        .font(.subheadline.weight(.medium)).frame(minHeight: AppSize.target)
         if !store.connections.isEmpty { savedAccounts }
         if offersSample {
           VStack(alignment: .leading, spacing: 0) {

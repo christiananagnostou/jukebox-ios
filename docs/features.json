@@ -251,7 +251,7 @@
       "original_effort": "Small",
       "original_labels": [],
       "capability": "Movie recommendations can include a reason.",
-      "current": "Movies Home offers recent additions, favorites and unwatched films.",
+      "current": "Movies Home groups resume points, favorites, unwatched films and recent additions. A first visit can surface genres and short films from the current catalog.",
       "gap": "These shelves do not explain a personalized recommendation.",
       "next_step": "Show one category using the server’s reason. Check an account with no playback history.",
       "roadmap_operations": [
@@ -261,14 +261,15 @@
       "used_operations": [
         "GetItems"
       ],
-      "entry_point": "MediaHomeShelf",
+      "entry_point": "MovieHomeView",
       "sources": [
-        "App/Features/Media/MediaHome.swift",
+        "App/Features/Media/MovieHomeView.swift",
+        "Sources/JukeboxCore/Media/MovieHome.swift",
         "Sources/JukeboxCore/Media/MediaSpace.swift"
       ],
       "related_test": {
-        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
-        "name": "testHomePrioritizesContinueWithoutRepeatingTheSameTitleOnEveryShelf"
+        "file": "Tests/JukeboxCoreTests/Media/MovieHomeTests.swift",
+        "name": "testNewUserScenesAndShortFilmsUseRealMetadataWithoutHistory"
       }
     },
     {
@@ -342,24 +343,24 @@
       "original_effort": "Medium",
       "original_labels": [],
       "capability": "Photo metadata may contain a date distinct from the import date.",
-      "current": "Photos has a random Rediscover shelf and a year browser.",
-      "gap": "Neither identifies anniversaries or builds a dated recap.",
-      "next_step": "Verify capture dates on imported photos. Exclude ambiguous dates and keep Rediscover for undated libraries.",
+      "current": "Photos Home samples dated pictures for an interactive year strip. Library still browses the full year index.",
+      "gap": "The strip uses available catalog years. A year alone cannot identify the anniversary of a photo.",
+      "next_step": "Verify capture dates on imported photos. Exclude ambiguous dates from anniversary suggestions.",
       "roadmap_operations": [
         "GetItems"
       ],
       "used_operations": [
         "GetItems"
       ],
-      "entry_point": "PhotoHighlights",
+      "entry_point": "PhotoTimeline",
       "sources": [
-        "App/Features/Media/Photos/PhotoDashboard.swift",
-        "Sources/JukeboxCore/Media/MediaSpace.swift",
+        "App/Features/Media/Photos/PhotoTimeline.swift",
+        "Sources/JukeboxCore/Media/PhotoHome.swift",
         "Sources/JukeboxCore/Media/JellyfinMedia.swift"
       ],
       "related_test": {
-        "file": "Tests/JukeboxCoreTests/Media/MediaCatalogTests.swift",
-        "name": "testPhotoInfoUsesPhotoFieldsOnTheExistingPageWithoutConfusingImportAndPhotoDates"
+        "file": "Tests/JukeboxCoreTests/Media/PhotoHomeTests.swift",
+        "name": "testTimelineOnlyUsesDistinctPhotosWithCatalogYears"
       }
     },
     {
@@ -584,9 +585,9 @@
       "original_effort": "Medium",
       "original_labels": [],
       "capability": "Search hints, people and genre queries can supplement item search.",
-      "current": "Music searches artists, albums and songs. Book search suggests authors, narrators and series.",
-      "gap": "Suggestions do not span directors, studios and genres across collections.",
-      "next_step": "Try genre suggestions in one library. Discard stale replies when the term or library changes.",
+      "current": "Music finds artists, albums and songs. Other searches can show movie genres and years, book credits and series, or folders with photos and videos.",
+      "gap": "Directors and studios lack scoped suggestions.",
+      "next_step": "Check how role and library changes affect a director search before adding a new server request.",
       "roadmap_operations": [
         "GetSearchHints",
         "GetPersons",
@@ -602,7 +603,8 @@
       "sources": [
         "App/Features/Media/MediaResultsView.swift",
         "App/Features/Media/Books/BookDiscovery.swift",
-        "App/Features/Search/MusicSearchPage.swift"
+        "App/Features/Search/MusicSearchPage.swift",
+        "Sources/JukeboxCore/Media/MediaSearch.swift"
       ],
       "related_test": {
         "file": "Tests/JukeboxCoreTests/Catalog/CatalogTests.swift",

@@ -20,18 +20,26 @@ struct SignInPage<Content: View>: View {
     self.content = content()
   }
 
+  @Environment(\.verticalSizeClass) private var height
+  @Environment(\.dynamicTypeSize) private var type
+
+  private var introInset: CGFloat {
+    if server == nil { return AppSpacing.block }
+    return height == .compact || type.isAccessibilitySize ? AppSpacing.block : 72
+  }
+
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: AppSpacing.group) {
         if let server {
-          Text(verbatim: server.url.absoluteString).font(AppType.primary).foregroundStyle(AppColor.tint)
+          Text(verbatim: server.url.absoluteString).font(AppType.primary.weight(.semibold)).foregroundStyle(AppColor.tint)
             .privacySensitive().accessibilityIdentifier("sign-in-method-server")
         }
         Text(title).font(.largeTitle.weight(.semibold)).tracking(-1).accessibilityAddTraits(.isHeader)
         content.font(AppType.body)
       }
       .padding(.horizontal, server == nil ? AppSpacing.block : 28)
-      .padding(.top, server == nil ? AppSpacing.block : AppSpacing.wide)
+      .padding(.top, introInset)
       .padding(.bottom, AppSpacing.block)
       .frame(maxWidth: AppSize.formWidth, alignment: .leading).frame(maxWidth: .infinity)
     }
@@ -39,7 +47,7 @@ struct SignInPage<Content: View>: View {
     .navigationTitle("Jukebox").pageHeader()
     .toolbar {
       if server != nil {
-        ToolbarItem(placement: .principal) { SignInBrand() }.sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .topBarLeading) { SignInBrand() }.sharedBackgroundVisibility(.hidden)
       }
     }
   }
@@ -92,15 +100,18 @@ struct SignInActionRow: View {
 
 extension View {
   func signInField(focused: Bool, focus: @escaping () -> Void) -> some View {
+    signInInput(focus: focus).signInFieldSurface(focused: focused)
+  }
+
+  func signInInput(focus: @escaping () -> Void) -> some View {
     textFieldStyle(.plain)
       .padding(.horizontal, SignInControl.textInset).padding(.vertical, AppSpacing.group)
       .frame(maxWidth: .infinity, minHeight: SignInControl.height, alignment: .leading)
       .contentShape(.rect)
       .simultaneousGesture(TapGesture().onEnded { focus() })
-      .signInFieldSurface(focused: focused)
   }
 
-  fileprivate func signInFieldSurface(focused: Bool) -> some View {
+  func signInFieldSurface(focused: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous)
     return background(AppColor.panel, in: shape)
       .overlay {
@@ -255,11 +266,11 @@ struct SignInMethods: View {
         Image(systemName: symbol).font(.title2).foregroundStyle(AppColor.tint).frame(width: 26)
         VStack(alignment: .leading, spacing: AppSpacing.detail) {
           Text(title).font(AppType.section)
-          Text(hint).font(AppType.notice).foregroundStyle(AppColor.supporting)
+          Text(hint).font(.subheadline).foregroundStyle(AppColor.supporting)
         }.frame(maxWidth: .infinity, alignment: .leading)
         Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).foregroundStyle(AppColor.supporting)
       }
-      .padding(.vertical, AppSpacing.roomy)
+      .padding(.vertical, AppSpacing.section)
       .multilineTextAlignment(.leading).contentShape(.rect)
     }
     .buttonStyle(.plain).accessibilityLabel(Text(title)).accessibilityHint(Text(hint))

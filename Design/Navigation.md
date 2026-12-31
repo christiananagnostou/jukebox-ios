@@ -42,6 +42,12 @@ Use [UIKit’s context menu interaction](https://developer.apple.com/documentati
 
 Check an ordinary tap, a hold followed by a tap, a continuous slide and release, dismissal outside and a scroll that begins on the artwork. Verify the selected command runs exactly once. Use `testAlbumMenusOnHomeAndInLibrary` and `testSongMenuSlideQueuesOnlyTheReleasedAction` for the release path.
 
+## Home navigation
+
+[Customize Home](../App/DesignSystem/ShelfEditor.swift) edits the current collection. Settings stays at the leading edge. On Home, Customize stays at the trailing edge. Place the collection utility immediately inside it where available. Books and Music open their own downloads. Photos opens Add, which still follows the destination folder in Library. Verify both adjacent controls and the leading action remain aligned and independently tappable.
+
+Search groups results in the current collection. [Result paths](../App/Features/Media/MediaSearchResults.swift) use scoped indexes for years, genres, folders and credits. Keep one paging cursor for titles. A credit link carries its role and name so refresh can resolve the current members. Returning from a hit preserves the query, scroll position and keyboard dismissal.
+
 ## Page headers
 
 **Full-height scrolling is a Jukebox invariant.** Every browsing surface, including Library, Search, Books and Photos, scrolls visibly behind the top controls and down to the bottom edge. Keep the first item clear at rest using content margins. Give controls their own legible backing. Leave space between them transparent. Never paint a full-width bar, tint or gradient across the header. Verify the scrolled content in the gaps, since a full-height frame alone can still hide a cover behind an opaque rectangle. The Original PDF viewport owns its own document layout.

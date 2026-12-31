@@ -110,6 +110,8 @@ struct MediaLibraryScreen: View {
     .navigationDestination(item: $route) { item in
       if space.libraries.contains(where: { $0.id == item.libraryID }) {
         detail(item)
+      } else {
+        unavailable
       }
     }
     .navigationDestination(for: BrowseStep.self) { step in
@@ -117,15 +119,20 @@ struct MediaLibraryScreen: View {
         group.request.sources.isEmpty || group.request.sources == space.libraries
       {
         MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
-      } else if space.section == .photos, step.group != nil {
-        ContentUnavailableView("Photos unavailable", systemImage: space.section.symbol,
-          description: Text("Go back and check your library access."))
-          .themeCanvas()
-          .navigationTitle("Photos").pageHeader()
-          .toolbarVisibility(.visible, for: .navigationBar)
+      } else if step.group != nil {
+        unavailable
       }
     }
     .modifier(MediaNotice(space: space))
+  }
+
+  private var unavailable: some View {
+    ScrollView {
+      HomeGuide(.unavailable, mode: .collection(space.section))
+    }
+    .themeCanvas()
+    .navigationTitle(space.section.rawValue).pageHeader()
+    .toolbarVisibility(.visible, for: .navigationBar)
   }
 
   private func playMovie(_ item: LibraryMedia) {

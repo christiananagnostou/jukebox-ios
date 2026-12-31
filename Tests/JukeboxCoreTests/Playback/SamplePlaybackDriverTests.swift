@@ -72,6 +72,39 @@ import XCTest
     XCTAssertFalse(driver.hasPrepared(entry.entry.id))
   }
 
+  func testSampleExitRetiresTheCatalogAndCannotCarryPreferencesToAnotherVisit() async throws {
+    let sample = PlayerStore.sample()
+    let service = FixtureCatalog(source: source, singleLibrary: true)
+    await sample.enterFixture(service: service)
+    XCTAssertTrue(sample.isSample)
+    XCTAssertTrue(sample.isFixture)
+    XCTAssertNil(sample.downloads)
+    XCTAssertNil(sample.bookDownloads)
+    XCTAssertNil(sample.desktop)
+    XCTAssertTrue(sample.connections.isEmpty)
+    let browser = try XCTUnwrap(sample.browser)
+    var layout = HomeLayout()
+    layout.setVisible(false, section: .discover)
+    browser.setHomeLayout(layout, scope: browser.scope)
+    XCTAssertEqual(browser.homeLayout, layout)
+    do {
+      _ = try await sample.signInCodeAvailability(on: ServerAddress("https://fixture.invalid"))
+      XCTFail("Sample accounts cannot contact the sign-in service")
+    } catch let failure as ConnectionStepError {
+      XCTAssertEqual(failure.step, .serverInfo)
+      XCTAssertEqual(failure.category, .client)
+      XCTAssertEqual(failure.reason, ClientError.forbidden.errorDescription)
+    }
+    sample.addConnection()
+    XCTAssertNil(sample.active)
+    XCTAssertNil(sample.browser)
+    XCTAssertFalse(browser.metadataIsCurrent)
+    let fresh = PlayerStore.sample()
+    await fresh.enterFixture(service: FixtureCatalog(source: source, singleLibrary: true))
+    XCTAssertEqual(fresh.browser?.homeLayout, HomeLayout())
+    fresh.addConnection()
+  }
+
   func testRemoteSourcesAndTransfersAreUnavailable() async throws {
     let driver = SamplePlaybackDriver()
     let remote = item(try XCTUnwrap(URL(string: "https://fixture.invalid/stream")))

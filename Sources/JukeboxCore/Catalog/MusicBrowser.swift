@@ -200,9 +200,27 @@ import Observation
   }
   private(set) var recentPhase = RecentAlbumPhase.unread
   @ObservationIgnored var openingHome: HomeOpening?
-  var dashboardSections: [HomeSection] {
+  func dashboardSections(recommendations: AlbumRecommendations?) -> [HomeSection] {
     let count = recentPhase == .failed ? 1 : max(recentPlaceholderCount, recentAlbums.count)
-    return homeLayout.reserved(recentCount: count)
+    return homeLayout.reserved(recentCount: count).filter { section in
+      switch section {
+      case .gems: recommendations?.shelfGems.isEmpty != true
+      case .rediscover: recommendations?.shelfRediscover.isEmpty != true
+      case .standalone: recommendations?.standalone.isEmpty != true
+      case .favorites: shelves[.favorites]?.settledEmpty != true
+      case .playlists: playlistIndex.error != nil || playlistIndex.items?.isEmpty != true
+      case .recent, .forYou, .discover, .artists, .genres, .listening: true
+      }
+    }
+  }
+
+  func hasEmptyMusicHome(_ music: MusicDiscovery) -> Bool {
+    guard homeLayout.visible.contains(.discover), music.daily.isEmpty, recentAlbums.isEmpty,
+      shelves[.discover]?.settledEmpty == true, shelves[.discover]?.loading == false,
+      recentPhase != .failed, homeGenres.items.isEmpty, homeGenres.error == nil,
+      playlistIndex.items?.isEmpty != false, playlistIndex.error == nil
+    else { return false }
+    return shelves.values.allSatisfy { $0.items.isEmpty && $0.error == nil }
   }
   var recentPlaceholderCount: Int {
     if recentPhase == .unread, let openingHome {

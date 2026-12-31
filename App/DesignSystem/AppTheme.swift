@@ -15,6 +15,7 @@ enum AppColor {
   static let onArtwork = Color.white
   static let artworkBadge = scrim.opacity(0.65)
   static let artworkFade = scrim.opacity(0.85)
+  static let cinemaShade = Color(rgb: 0x070816).opacity(0.90)
   static let artworkFallback = Color(white: 0.16)
   static let progressTrack = foreground.opacity(0.21)
   static let artworkTrack = scrim.opacity(0.55)

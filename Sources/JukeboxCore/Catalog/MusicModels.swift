@@ -841,6 +841,7 @@ struct CatalogReflowAnchor: Sendable {
   }
 }
 struct HomeShelfState<Item: Sendable>: Sendable {
+  var settledEmpty: Bool { loaded && items.isEmpty && error == nil }
   var items: [Item] = []
   var loading = true
   var error: String?

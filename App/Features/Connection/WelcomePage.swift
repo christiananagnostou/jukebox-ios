@@ -14,7 +14,7 @@ struct SignInBrand: View {
   var body: some View {
     HStack(spacing: 0) {
       Image(decorative: "JukeboxMark").resizable().scaledToFit()
-        .frame(width: size, height: size)
+        .frame(width: size * 1.04, height: size * 1.04)
       Text("Jukebox").font(.system(size: size, weight: .bold)).tracking(-size * 0.045)
     }
     .foregroundStyle(AppColor.foreground)
@@ -30,8 +30,8 @@ struct WelcomePage<Content: View>: View {
     ScrollView {
       VStack(alignment: .leading, spacing: AppSpacing.group) {
         if firstVisit {
-          VStack(spacing: 35) {
-            SignInBrand(size: 52).frame(height: 59)
+          VStack(spacing: 36) {
+            SignInBrand(size: 52).frame(height: 55)
             Image(decorative: "WelcomeCollection").resizable().scaledToFit()
               .padding(-30).frame(maxWidth: 330)
           }.frame(maxWidth: .infinity).padding(.bottom, AppSpacing.compact)
@@ -39,7 +39,7 @@ struct WelcomePage<Content: View>: View {
         Text("Connect to Jellyfin").font(.largeTitle.weight(.semibold)).tracking(-1)
           .accessibilityAddTraits(.isHeader)
         Text("One place for your music, movies, photos and books.")
-          .font(AppType.primary).foregroundStyle(AppColor.supporting)
+          .font(.callout).foregroundStyle(AppColor.supporting)
           .frame(maxWidth: 325, alignment: .leading).padding(.bottom, AppSpacing.group)
         content()
       }

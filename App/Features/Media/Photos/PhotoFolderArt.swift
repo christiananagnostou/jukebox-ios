@@ -1,9 +1,11 @@
 import SwiftUI
 
-private struct PhotoFolderFrame: ViewModifier {
+struct PhotoFolderFrame: ViewModifier {
   @ScaledMetric(relativeTo: .subheadline) var width: CGFloat = 128
+  static func side(_ width: CGFloat) -> CGFloat { min(width, 220) }
+
   func body(content: Content) -> some View {
-    let side = min(width, 220)
+    let side = Self.side(width)
     content.frame(width: side, height: side * 98 / 128)
   }
 }

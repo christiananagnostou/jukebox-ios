@@ -23,6 +23,16 @@ Use the same native [album menu](../../App/Features/Catalog/AlbumCards.swift) fo
 
 Only feature illustrated pairs. A missing cover must leave the album browsable on ordinary shelves. Use **Settings → Music → Refresh album covers** to check every album in the active library. Page through Jellyfin’s primary image tags and fetch thumbnails only for known covers that changed or failed to load. Keep the last good image until its replacement succeeds. Leave untouched artwork to load on demand and avoid triggering a server scan. Check a successful repair, an unreachable server, an interrupted page and a library switch.
 
+## Collection Home
+
+Use the shared section title and subtitle spacing, native paging dots and one action per target. Make the title tappable only when it has a destination. Keep the remaining row available for controls. Keep data and route ownership outside the card.
+
+| Preview | Interaction and visual check |
+| --- | --- |
+| [Movies — Continue watching, backdrop and poster](../../App/Features/Media/MovieHomeView.swift) | Use an available wide backdrop or thumbnail. Fit a portrait poster intact over a quiet surface. Tap the picture for details, the 44 pt Play control to resume. A swipe keeps the 178 pt default card height. |
+| [Books — Home, numbered volumes and reading targets](../../App/Features/Media/Books/BookHomeCards.swift) | The cover opens details. The reading area resumes the saved page. Keep the spine outside the art at the semantic leading edge. Only verified series relationships may produce a next volume. |
+| [Photos — a year of four pictures and a pinned folder](../../App/Features/Media/Photos/PhotoTimeline.swift) | Selecting a year changes the collage. Each photo opens in the displayed order. Compare the 3 pt gutters, lower leading year and folded pocket edges at 3×. Folder order belongs to Library. |
+
 ## Reuse and verification
 
 Follow the existing [music cards](../../App/Features/Catalog/AlbumCards.swift) and [media tiles](../../App/Features/Media/MediaTiles.swift) into their artwork owners before adding work to a cell. Reuse the owner’s bounded thumbnail request. Keep original files, offline copies and durable positions independent of cover lifetimes.

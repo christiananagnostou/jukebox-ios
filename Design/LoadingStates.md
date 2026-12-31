@@ -17,6 +17,12 @@ For a loading change, record cold open, warm return and fresh-process relaunch s
 
 Music downloads can run in the background. For book downloads, keep Jukebox open until the transfer finishes. Use the status and recovery options for the actual transfer owner. Removing a download, editing a queue and deleting a server item have different consequences.
 
+## One layout per collection
+
+[HomeLayout](../Sources/JukeboxCore/Catalog/HomeLayout.swift) supplies ordered visible IDs for both cold and populated content. Missing settings use current defaults. Preserve existing Music order and visibility on migration. A hidden shelf cannot consume another shelf’s only item. Use one request list to load and assemble the visible rows. Keep a valid warm page on a failed refresh and drop it on loss of access.
+
+[HomeGuide](../App/DesignSystem/HomeGuide.swift) distinguishes deliberate hiding, no matches, an empty source, no access and a disconnected account without downloads. An unknown total or a failed filtered page cannot establish an empty collection. Show no empty Recently played rail. Access to sign-in and the first-visit [sample library](../App/Features/Connection/WelcomePage.swift) belongs to separate sessions. The sample has its own in-memory storage and a silent clock. It cannot open downloads or contact a server.
+
 ## Choose a loading layout
 
 Find the closest populated screen first. The [query owner](../docs/data-loading.md) supplies the state. A view draws the same layout on either side of the request. A placeholder must never start its own request or hide a valid value during refresh.

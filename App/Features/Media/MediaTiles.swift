@@ -42,12 +42,13 @@ struct MediaItemButton<Content: View>: View {
   let source: MediaBrowser
   let open: (LibraryMedia) -> Void
   var bookProgress: BookProgress?
+  var collage: PhotoCollage?
   @ViewBuilder let content: () -> Content
   @Environment(\.photoViewer) private var viewer
 
   private func select() {
     if item.kind == .photo {
-      viewer?.open(item, in: source, space: space)
+      viewer?.open(item, in: source, space: space, collage: collage)
     } else {
       open(item)
     }
@@ -77,7 +78,7 @@ struct MediaItemButton<Content: View>: View {
       if item.kind == .photo, let viewer {
         Button("View photo", systemImage: "photo", action: select)
         Button("Photo information", systemImage: AppSymbol.information) {
-          viewer.open(item, in: source, space: space, showInformation: true)
+          viewer.open(item, in: source, space: space, collage: collage, showInformation: true)
         }
         PhotoFolderButton(item: item, source: source)
       } else {

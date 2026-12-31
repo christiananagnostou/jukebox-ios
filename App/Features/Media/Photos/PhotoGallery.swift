@@ -38,7 +38,7 @@ struct PhotoGallery: View {
   }
 
   private var browser: MediaBrowser { session.browser }
-  private var selected: LibraryMedia? { browser.photos.image(session.current) }
+  private var selected: LibraryMedia? { session.photos.image(session.current) }
   private var still: MediaArtwork.Slot? {
     guard !paging, !scrubbing, phase == .browsing, let selected else { return nil }
     return artwork.slot(for: selected)
@@ -126,8 +126,8 @@ struct PhotoGallery: View {
         if !Task.isCancelled, still == slot { failure = slot }
       }
     }
-    .task(id: browser.pendingPhotoPage(near: session.current)) {
-      if browser.pendingPhotoPage(near: session.current) != nil, browser.phase == .ready {
+    .task(id: session.pendingPage) {
+      if session.pendingPage != nil, browser.phase == .ready {
         await browser.more()
       }
     }
@@ -136,7 +136,7 @@ struct PhotoGallery: View {
   private var pager: some View {
     ScrollView(.horizontal) {
       LazyHStack(spacing: 0) {
-        ForEach(browser.photos.images) { item in
+        ForEach(session.photos.images) { item in
           PhotoPage(
             item: item, artwork: artwork, full: full?.slot == artwork.slot(for: item) ? full?.photo : nil,
             failed: failure == artwork.slot(for: item), retry: { attempt += 1 },
@@ -178,7 +178,7 @@ struct PhotoGallery: View {
       Spacer()
       if !details {
         VStack(spacing: AppSpacing.compact) {
-          if browser.photos.images.count > 1 || browser.nextOffset != nil {
+          if session.photos.images.count > 1 || session.hasMore {
             PhotoFilmstrip(session: session, artwork: artwork, scrubbing: $scrubbing)
           }
           GlassEffectContainer(spacing: AppSpacing.detail) { actions(item) }

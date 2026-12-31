@@ -10,7 +10,7 @@ struct PhotoFilmstrip: View {
 
   var body: some View {
     let browser = session.browser
-    let photos = browser.photos
+    let photos = session.photos
     let selected = photos.index(of: session.current) ?? 0
     GeometryReader { box in
       let step: CGFloat = 24
@@ -35,7 +35,7 @@ struct PhotoFilmstrip: View {
                 .accessibilityIdentifier("photo-thumb-" + item.id)
               }
           }
-          if case .failed = browser.phase, browser.nextOffset != nil {
+          if case .failed = browser.phase, session.hasMore {
             Button("Load more photos", systemImage: "arrow.clockwise") {
               Task { await browser.more() }
             }.frame(width: AppSize.target, height: AppSize.target)

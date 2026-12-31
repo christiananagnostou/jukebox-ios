@@ -15,6 +15,17 @@ import SwiftUI
     MediaPlaceholders(section: .movies, page: .home, layout: .grid)
   }
 
+  #Preview("Movies — only Recently added visible") {
+    let layout: ShelfLayout<MovieHome.Shelf> = {
+      var layout = ShelfLayout<MovieHome.Shelf>()
+      for shelf in MovieHome.Shelf.allCases where shelf != .newest {
+        layout.setVisible(false, section: shelf)
+      }
+      return layout
+    }()
+    MovieHomePreview().environment(\.movieHomeLayout, layout)
+  }
+
   private struct MovieHomePreview: View {
     @State private var space = MediaSpace(section: .movies, service: FixtureCatalog.preview(singleLibrary: true))
 
@@ -48,29 +59,29 @@ struct MovieHomeView: View {
 
   var body: some View {
     let visible = layout.visible
-    let requests = visible.isEmpty ? [] : space.homeRequests
-    let failed = requests.filter {
-      if case .failed = space.shelves[$0.shelf]?.phase { return true }
-      return false
+    let requests = space.movieRequests(visible: visible)
+    let failed = requests.filter { request in
+      guard let feed = space.shelves[request.shelf], feed.query == request.query,
+        case .failed = feed.phase else { return false }
+      return true
     }
-    let page = space.movieHome(budget: budget)
+    let page = space.movieHome(budget: budget, visible: visible)
     VStack(alignment: .leading, spacing: 0) {
       if visible.isEmpty {
         HomeGuide(.hidden, mode: .collection(.movies))
       } else if let page {
-        let sections = visible.filter(page.shelves.contains)
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           if !failed.isEmpty {
             RetryNotice(message: "Couldn’t refresh all movie shelves.") {
               Task { await space.prepareMovies(failed) }
             }.pagePadding()
           }
-          if page.shelves == [.links], failed.isEmpty {
+          if page.libraryEmpty, failed.isEmpty {
             HomeGuide(.empty, mode: .collection(.movies)) { Task { await space.open(refresh: true) } }
-          } else if sections.isEmpty, failed.isEmpty {
+          } else if page.shelves.isEmpty, failed.isEmpty {
             HomeGuide(.sparse, mode: .collection(.movies), action: showLibrary)
           } else {
-            ForEach(sections) { shelf in
+            ForEach(page.shelves) { shelf in
               section(shelf, on: page)
             }
           }

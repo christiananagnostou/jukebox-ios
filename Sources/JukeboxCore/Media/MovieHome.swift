@@ -5,6 +5,17 @@ struct MovieHome {
     case watching, genres, links, favorites, unwatched, shortFilms, newest
     var id: Self { self }
 
+    var sources: [MediaShelf] {
+      switch self {
+      case .watching: [.local, .resume]
+      case .genres, .shortFilms: [.newest, .unwatched]
+      case .links: []
+      case .favorites: [.favorites]
+      case .unwatched: [.unwatched]
+      case .newest: [.newest]
+      }
+    }
+
     var title: String {
       switch self {
       case .watching: "Continue watching"
@@ -35,57 +46,81 @@ struct MovieHome {
   }
 
   let fresh: Bool
+  let libraryEmpty: Bool
   let shelves: [Shelf]
   let movies: [Shelf: [LibraryMedia]]
   let genres: [Genre]
 
-  init(rows: [MediaShelf: [LibraryMedia]], hasPlaces: Bool, day: Int, budget: Budget) {
+  init(
+    rows: [MediaShelf: [LibraryMedia]], hasPlaces: Bool, day: Int, budget: Budget,
+    visible: [Shelf] = Shelf.allCases, libraryEmpty: Bool = false
+  ) {
+    self.libraryEmpty = libraryEmpty
+    var available: Set<Shelf> = [.links]
     var seen = Set<String>()
-    let watching = ((rows[.local] ?? []) + (rows[.resume] ?? [])).filter { seen.insert($0.id).inserted }
+    let progress = (rows[.local] ?? []) + (rows[.resume] ?? [])
+    let watching = visible.contains(.watching) ? progress.filter { seen.insert($0.id).inserted } : []
     let newest = rows[.newest] ?? []
-    let favorites = rows[.favorites] ?? []
+    let favorites = visible.contains(.favorites) ? rows[.favorites] ?? [] : []
     let unplayed = rows[.unwatched] ?? []
     let firstVisit = !hasPlaces && watching.isEmpty && favorites.isEmpty
       && !newest.contains { $0.played || $0.lastPlayed != nil || $0.resume > 0 || $0.favorite }
     fresh = firstVisit
-    if firstVisit {
+    if firstVisit && (visible.contains(.genres) || visible.contains(.shortFilms)) {
       let sample = (newest + unplayed).filter { seen.insert($0.id).inserted }
       let rotated = AlbumRecommendations.rotated(sample, by: max(day, 0))
       var names = Set<String>()
       var scenes: [Genre] = []
-      for item in rotated {
-        if let name = item.genres.first(where: {
-          !$0.genreTitle.isEmpty && names.insert($0.genreTitle).inserted
-        }) {
-          scenes.append(Genre(name: name, item: item))
+      if visible.contains(.genres) {
+        for item in rotated {
+          if let name = item.genres.first(where: {
+            !$0.genreTitle.isEmpty && names.insert($0.genreTitle).inserted
+          }) {
+            scenes.append(Genre(name: name, item: item))
+          }
+          if scenes.count == 6 { break }
         }
-        if scenes.count == 6 { break }
       }
       genres = scenes
-      let short = rotated.filter { Budget.ninety.includes($0) && ($0.duration ?? 0) < 90 * 60 }
-      let latest = Set(newest.map(\.id))
-      let different = short.filter { !latest.contains($0.id) }
-      let picks = different.count >= 3 ? different : short
+      var picks = [LibraryMedia]()
+      if visible.contains(.shortFilms) {
+        picks = rotated.filter { Budget.ninety.includes($0) && ($0.duration ?? 0) < 90 * 60 }
+        if visible.contains(.newest) {
+          let latest = Set(newest.map(\.id))
+          let different = picks.filter { !latest.contains($0.id) }
+          if different.count >= 3 { picks = different }
+        }
+      }
       let featured = Set(picks.map(\.id))
       let rest = newest.filter { !featured.contains($0.id) }
       movies = [.shortFilms: picks, .newest: rest]
-      shelves = [scenes.isEmpty ? nil : Shelf.genres, .links, picks.isEmpty ? nil : .shortFilms,
-        rest.isEmpty ? nil : .newest].compactMap { $0 }
+      if !scenes.isEmpty { available.insert(.genres) }
+      if !picks.isEmpty { available.insert(.shortFilms) }
+      if !rest.isEmpty { available.insert(.newest) }
     } else {
       genres = []
       seen.formUnion(favorites.map(\.id))
-      let unwatched = unplayed.filter { !$0.played && seen.insert($0.id).inserted }
+      let unwatched = visible.contains(.unwatched)
+        ? unplayed.filter { !$0.played && seen.insert($0.id).inserted } : []
       let rest = newest.filter { !seen.contains($0.id) }
       movies = [.watching: watching, .favorites: FavoriteShelf.featured(favorites, day: day),
         .unwatched: AlbumRecommendations.rotated(unwatched.filter(budget.includes), by: max(day, 0)),
         .newest: rest]
-      shelves = [watching.isEmpty ? nil : Shelf.watching, .links, favorites.isEmpty ? nil : .favorites,
-        unwatched.isEmpty ? nil : .unwatched, rest.isEmpty ? nil : .newest].compactMap { $0 }
+      if !watching.isEmpty { available.insert(.watching) }
+      if !favorites.isEmpty { available.insert(.favorites) }
+      if !unwatched.isEmpty { available.insert(.unwatched) }
+      if !rest.isEmpty { available.insert(.newest) }
     }
+    shelves = visible.filter(available.contains)
   }
 }
 
 extension MediaSpace {
+  func movieRequests(visible: [MovieHome.Shelf]) -> [HomeRequest] {
+    guard section == .movies else { return [] }
+    return homeRequests(for: Set(visible.flatMap(\.sources)))
+  }
+
   func prepareMovies(_ requests: [HomeRequest]) async {
     await withTaskGroup(of: Void.self) { group in
       for request in requests {
@@ -100,10 +135,13 @@ extension MediaSpace {
     await feed.prepare(request.query)
   }
 
-  func movieHome(budget: MovieHome.Budget, now: Date = .now) -> MovieHome? {
+  func movieHome(
+    budget: MovieHome.Budget, now: Date = .now, visible: [MovieHome.Shelf] = MovieHome.Shelf.allCases
+  ) -> MovieHome? {
     guard section == .movies, selected != nil else { return nil }
     var rows = [MediaShelf: [LibraryMedia]]()
-    for request in homeRequests {
+    let requests = movieRequests(visible: visible)
+    for request in requests {
       guard let feed = shelves[request.shelf] else { return nil }
       let matches = feed.query == request.query
       if matches, feed.hasPage {
@@ -117,6 +155,9 @@ extension MediaSpace {
       }
     }
     let day = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
-    return MovieHome(rows: rows, hasPlaces: !places.isEmpty, day: day, budget: budget)
+    let empty = rows[.newest] != nil && rows.count == requests.count
+      && rows.values.allSatisfy(\.isEmpty) && confirmedEmpty(.newest)
+    return MovieHome(rows: rows, hasPlaces: !places.isEmpty, day: day, budget: budget,
+      visible: visible, libraryEmpty: empty)
   }
 }

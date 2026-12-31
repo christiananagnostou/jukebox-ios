@@ -4,6 +4,9 @@ import XCTest
 
 @MainActor final class MovieHomeTests: XCTestCase {
   private let library = MediaLibrary(id: "films", title: "Movies", section: .movies)
+  private var movieRoots: [String: Any] {
+    ["Items": [["Name": "Movies", "Type": "UserView", "CollectionType": "movies", "Id": library.id]]]
+  }
 
   private func client(_ http: ScriptedHTTP) throws -> JellyfinClient {
     try JellyfinClient(
@@ -28,6 +31,73 @@ import XCTest
     let bare = MovieHome(rows: [.newest: [film("x", genre: "")]], hasPlaces: false, day: 1, budget: .any)
     XCTAssertEqual(bare.shelves, [.links, .newest])
     XCTAssertEqual(MovieHome(rows: [:], hasPlaces: false, day: 1, budget: .any).shelves, [.links])
+  }
+
+  func testEveryLayoutRequestsOnlyVisibleMovieSourcesInStableOrder() async throws {
+    let http = ScriptedHTTP([(200, movieRoots)])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    space.setLocalPosition(20, for: film("progress"))
+    let shelves = MovieHome.Shelf.allCases
+    for mask in 0..<(1 << shelves.count) {
+      let visible = shelves.indices.filter { mask & (1 << $0) != 0 }.map { shelves[$0] }
+      let discover = visible.contains(.genres) || visible.contains(.shortFilms)
+      var expected: [MediaShelf] = []
+      if visible.contains(.watching) { expected += [.local, .resume] }
+      if discover || visible.contains(.newest) { expected.append(.newest) }
+      if visible.contains(.favorites) { expected.append(.favorites) }
+      if discover || visible.contains(.unwatched) { expected.append(.unwatched) }
+      let requests = space.movieRequests(visible: visible)
+      XCTAssertEqual(requests.map(\.shelf), expected, "\(visible)")
+      XCTAssertEqual(space.movieRequests(visible: visible.reversed()), requests)
+    }
+  }
+
+  func testHiddenRowsNeverClaimTheVisibleMovies() {
+    let films = [film("short", minutes: 30), film("long", minutes: 120)]
+    let rows: [MediaShelf: [LibraryMedia]] = [.newest: films, .unwatched: films]
+    let first = MovieHome(rows: rows, hasPlaces: false, day: 0, budget: .any, visible: [.newest, .genres])
+    XCTAssertEqual(first.shelves, [.newest, .genres])
+    XCTAssertEqual(first.movies[.newest], films)
+    let solo = MovieHome(rows: rows, hasPlaces: false, day: 0, budget: .any, visible: [.unwatched])
+    XCTAssertEqual(solo.shelves, [.unwatched])
+    XCTAssertEqual(solo.movies[.unwatched], films)
+    let known = MovieHome(
+      rows: [.local: films, .resume: films, .favorites: films, .unwatched: films, .newest: films],
+      hasPlaces: true, day: 0, budget: .any, visible: [.newest, .links])
+    XCTAssertEqual(known.shelves, [.newest, .links])
+    XCTAssertEqual(known.movies[.newest], films)
+  }
+
+  func testMovieEmptyRequiresAVisibleSuccessfulUnfilteredZeroCount() async throws {
+    let zero: [String: Any] = ["Items": [], "TotalRecordCount": 0]
+    let http = ScriptedHTTP([(200, movieRoots), (200, ["Items": []]), (200, zero), (200, zero), (500, [:])])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    await space.prepareMovies(space.movieRequests(visible: [.links]))
+    XCTAssertEqual(space.movieHome(budget: .any, visible: [.links])?.shelves, [.links])
+    let first = await http.requests.count
+    XCTAssertEqual(first, 1)
+    let newest = space.movieRequests(visible: [.newest])
+    XCTAssertNil(space.movieHome(budget: .any, visible: [.newest]))
+    await space.prepareMovies(newest)
+    let unknown = try XCTUnwrap(space.movieHome(budget: .any, visible: [.newest]))
+    XCTAssertFalse(unknown.libraryEmpty)
+    XCTAssertTrue(unknown.shelves.isEmpty)
+    let feed = try XCTUnwrap(space.shelves[.newest])
+    await feed.reload(try XCTUnwrap(newest.first?.query))
+    XCTAssertTrue(try XCTUnwrap(space.movieHome(budget: .any, visible: [.newest])).libraryEmpty)
+    XCTAssertFalse(try XCTUnwrap(space.movieHome(budget: .any, visible: [.links])).libraryEmpty)
+    await space.prepareMovies(space.movieRequests(visible: [.favorites]))
+    XCTAssertFalse(try XCTUnwrap(space.movieHome(budget: .any, visible: [.favorites])).libraryEmpty)
+    await feed.reload(try XCTUnwrap(newest.first?.query))
+    guard case .failed = feed.phase else { return XCTFail("Expected a failed refresh") }
+    XCTAssertFalse(try XCTUnwrap(space.movieHome(budget: .any, visible: [.newest])).libraryEmpty)
+    await space.prepareMovies(space.movieRequests(visible: [.favorites]))
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 5)
+    XCTAssertEqual(query(requests[3])["IsFavorite"], "true")
+    XCTAssertEqual(requests.filter { query($0)["Filters"] != nil }.count, 0)
   }
 
   func testDailyRotationAndRuntimeFilteringNeverChangeContinueOrNewest() throws {

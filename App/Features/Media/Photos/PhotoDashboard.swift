@@ -57,9 +57,7 @@ struct PhotoHomeView: View {
           }
         }
       }
-    }.task(id: needsFolders ? space.folderRevision : nil) {
-      if needsFolders { await space.loadFolders() }
-    }
+    }.photoFolderAccess(space, needed: needsFolders)
   }
 }
 

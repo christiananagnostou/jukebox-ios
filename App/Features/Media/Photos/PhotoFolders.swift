@@ -89,6 +89,14 @@ struct PhotoFolderLink<Content: View>: View {
   }
 }
 
+extension View {
+  func photoFolderAccess(_ space: MediaSpace, needed: Bool = true) -> some View {
+    task(id: needed ? space.folderRevision : nil) {
+      if needed { await space.loadFolders() }
+    }
+  }
+}
+
 struct FolderLinks: View {
   let space: MediaSpace
   let artwork: MediaArtwork
@@ -144,7 +152,7 @@ struct FolderLinks: View {
         Skeleton.rows("Loading folders", count: 3, height: AppSize.folder, spacing: AppSpacing.group)
       }
     }
-    .task(id: space.folderRevision) { await space.loadFolders() }
+    .photoFolderAccess(space)
   }
 
   private func editRow(_ folder: MediaFolder, first: Bool, last: Bool) -> some View {

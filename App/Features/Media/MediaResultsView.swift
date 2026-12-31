@@ -313,7 +313,6 @@ struct MediaResultsView: View {
             }.pagePadding()
           }
         }
-        results
         if includePaths, section == .movies {
           if let paths, paths.count > 0 { MediaSearchLinks(paths: paths) }
           if space.indexFailed {
@@ -322,8 +321,10 @@ struct MediaResultsView: View {
             }.pagePadding()
           }
         }
+        results
       }
     }
+    .photoFolderAccess(space, needed: photoLibrary && surface != .folders)
     .task(id: load) {
       guard let load else { return }
       await browser.prepare(load.request, debounce: searching)

@@ -81,6 +81,7 @@ struct MediaSearchLinks: View {
             ForEach(credits) { credit in
               link(credit.name, symbol: symbol(role), count: directory.ids(for: credit).count,
                 request: MediaQuery(library: library, credit: credit))
+                .accessibilityIdentifier("media-credit-" + role.rawValue + "-" + credit.name)
             }
           }
         }

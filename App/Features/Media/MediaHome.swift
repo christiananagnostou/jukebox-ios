@@ -10,7 +10,7 @@ struct MediaHome: View {
   let open: (LibraryMedia) -> Void
 
   var body: some View {
-    ScrollView {
+    MediaScrollView {
       VStack(alignment: .leading, spacing: 0) {
         if space.section != .photos, space.libraries.count > 1 {
           MediaLibraryName(space: space, title: library.title).pagePadding()
@@ -32,7 +32,6 @@ struct MediaHome: View {
       .padding(.top, AppSpacing.detail)
     }
     .modifier(HomeScroll())
-    .pageScrollEdges()
     .task { if space.section != .books { await space.loadPlaces(access) } }
     .refreshable {
       await space.open(refresh: true)

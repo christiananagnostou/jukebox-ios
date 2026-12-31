@@ -8,6 +8,21 @@ import SwiftUI
   }
 #endif
 
+extension EnvironmentValues {
+  @Entry var mediaCanvas: CGRect? = nil
+}
+
+struct MediaScrollView<Content: View>: View {
+  @Environment(\.mediaCanvas) private var canvas
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    BrowseScrollViewport(canvas: canvas) { insets, _ in
+      ScrollView { content() }.pageMargins(insets)
+    }
+  }
+}
+
 struct MediaLibraryScreen: View {
   @Environment(\.browseHeader) private var header
   @Bindable var space: MediaSpace
@@ -198,7 +213,7 @@ private struct MediaGroupView<Detail: View>: View {
   @State private var selected: LibraryMedia?
 
   var body: some View {
-    ScrollView {
+    MediaScrollView {
       if let folder = group.request.folder {
         FolderLinks(space: space, artwork: artwork, parent: folder.id).pagePadding()
       }
@@ -221,7 +236,6 @@ private struct MediaGroupView<Detail: View>: View {
     .refreshable {
       if let feed { await space.refreshGroup(group.request, in: feed) }
     }
-    .pageScrollEdges()
     .themeCanvas()
     .navigationTitle(group.title).pageHeader()
     .toolbar {

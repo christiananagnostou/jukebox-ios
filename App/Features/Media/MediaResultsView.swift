@@ -281,7 +281,7 @@ struct MediaResultsView: View {
     let fetchDirectory = showCredits || (needsDirectory && surface != .bookmarks)
     let fetchIndex = (surface == .index && (!discovering || section != .photos)) || (includePaths && section == .movies)
     let key = pathKey
-    return ScrollView {
+    return MediaScrollView {
       if showCredits && discovering {
         BookCreditLinks(space: space) { credit in
           focused.wrappedValue = false
@@ -368,7 +368,6 @@ struct MediaResultsView: View {
     .selectionHaptic(trigger: pinched)
     .scrollPosition(id: surface == .catalog ? $anchor : .constant(nil), anchor: .top)
     .scrollDismissesKeyboard(.interactively)
-    .pageScrollEdges()
     .revealAfterLoading(
       waiting: surface == .catalog && waiting,
       populated: surface == .catalog && !browser.items.isEmpty)

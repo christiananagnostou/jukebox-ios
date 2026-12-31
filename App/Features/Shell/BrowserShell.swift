@@ -523,6 +523,7 @@ struct BrowserShell: View {
           browseRoot(page) {
             if case .collection(let section) = mode {
               collection(section, page: page)
+                .environment(\.mediaCanvas, canvas)
                 .id(section)
             } else {
               content().navigationDestination(for: BrowseStep.self) { destination($0, on: page, canvas: canvas) }

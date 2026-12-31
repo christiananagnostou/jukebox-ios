@@ -398,7 +398,8 @@ struct PhotoSequence: Sendable {
   private(set) var nextOffset: Int?
   private(set) var total: Int?
   @ObservationIgnored var revoked: (() -> Void)?
-  @ObservationIgnored private var needsRefresh = true
+  private enum Freshness { case stale, current, pagingInterrupted }
+  @ObservationIgnored private var freshness = Freshness.stale
   @ObservationIgnored private var generation = UUID()
   @ObservationIgnored private var seen = Set<String>()
   @ObservationIgnored private var combined = CombinedPhotoPage()
@@ -457,7 +458,7 @@ struct PhotoSequence: Sendable {
     query = nil
     resetItems()
     phase = .opening
-    needsRefresh = true
+    freshness = .stale
   }
 
   func stopPaging() {
@@ -465,20 +466,25 @@ struct PhotoSequence: Sendable {
     pageRead.cancel()
     generation = UUID()
     nextOffset = nil
-    needsRefresh = true
+    freshness = .pagingInterrupted
     phase = .ready
+  }
+
+  func offerInterruptedPageRetry() {
+    guard freshness == .pagingInterrupted else { return }
+    phase = .failed("Couldn’t refresh this list. Retry to load it from the start.")
   }
 
   func markForRefresh() {
     pageRead.cancel()
     generation = UUID()
-    needsRefresh = true
+    freshness = .stale
     refreshToken &+= 1
   }
 
   func prepare(_ request: MediaQuery, debounce: Bool = false) async {
     if query == request {
-      guard needsRefresh else { return }
+      guard freshness != .current else { return }
       if await pageRead.join() { return }
     }
     await load(request, offset: 0, refresh: false, debounce: debounce)
@@ -494,7 +500,7 @@ struct PhotoSequence: Sendable {
     generation = ticket
     if offset == 0 {
       phase = .opening
-      needsRefresh = true
+      freshness = .stale
       nextOffset = nil
       if query != request { resetItems() }
       query = request
@@ -599,7 +605,7 @@ struct PhotoSequence: Sendable {
     nextOffset = request.sort == .random ? nil : result.next
     total = result.total
     hasPage = true
-    needsRefresh = false
+    freshness = .current
     phase = .ready
   }
 

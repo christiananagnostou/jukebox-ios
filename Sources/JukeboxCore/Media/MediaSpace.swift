@@ -263,6 +263,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       } else if selected == nil {
         phase = .failed("Couldn’t reach Jellyfin. Check your connection.")
       } else {
+        library.offerInterruptedPageRetry()
+        search.offerInterruptedPageRetry()
         notice = "Couldn’t refresh. Your previous results are still here."
       }
     }

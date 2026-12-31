@@ -382,9 +382,72 @@ import XCTest
     await space.open(refresh: true)
     XCTAssertEqual(browser.items.map(\.id), ["first"])
     XCTAssertNil(browser.nextOffset)
+    guard case .retryFirst = browser.pageAction else { return XCTFail("The old cursor needs a fresh first page") }
     await space.open(refresh: true)
     await browser.prepare(try XCTUnwrap(space.libraryOptions))
     XCTAssertEqual(browser.items.map(\.id), ["new"])
+    XCTAssertNil(browser.pageAction)
+  }
+
+  func testFailedLibraryRefreshLetsSearchRetryFromPageOneWithoutAppendingALatePage() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, page(["first"], total: 2)), (200, page(["late"], start: 1)),
+      (503, [:]), (200, page(["new"], total: 2)), (200, page(["last"], start: 1)),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    space.searchText = "coast"
+    let browser = space.search
+    await browser.prepare(try XCTUnwrap(space.request(for: .search)))
+    let pending = await hold("Items", on: http) { await browser.more() }
+    await space.open(refresh: true)
+    await http.release()
+    await pending.value
+    XCTAssertEqual(browser.items.map(\.id), ["first"])
+    XCTAssertEqual(browser.total, 2)
+    XCTAssertNil(browser.nextOffset)
+    guard case .retryFirst = browser.pageAction else { return XCTFail("Expected a retry without an old offset") }
+    await browser.more()
+    let beforeRetry = await http.requests.count
+    XCTAssertEqual(beforeRetry, 4)
+    await browser.retry()
+    XCTAssertEqual(browser.items.map(\.id), ["new"])
+    XCTAssertEqual(browser.pageAction, .loadMore(1))
+    await browser.more()
+    XCTAssertEqual(browser.items.map(\.id), ["new", "last"])
+    XCTAssertNil(browser.pageAction)
+    let calls = await http.requests.filter { $0.url?.lastPathComponent == "Items" }.map(query)
+    XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "1", "0", "1"])
+    XCTAssertEqual(calls.compactMap { $0["SearchTerm"] }, Array(repeating: "coast", count: 4))
+  }
+
+  func testFailedLibraryRefreshDoesNotInterruptACompletePageOrANewerSearch() async throws {
+    let http = ScriptedHTTP([
+      (200, views), (200, page(["complete"])), (200, page(["old"], total: 2)),
+      (503, [:]), (200, page(["new"], total: 2)), (403, [:]),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    await space.library.prepare(try XCTUnwrap(space.libraryOptions))
+    space.searchText = "old"
+    await space.search.prepare(try XCTUnwrap(space.request(for: .search)))
+    let refresh = await hold("UserViews", on: http) { await space.open(refresh: true) }
+    XCTAssertNil(space.search.pageAction)
+    space.searchText = "new"
+    await space.search.prepare(try XCTUnwrap(space.request(for: .search)))
+    await http.release()
+    await refresh.value
+    XCTAssertEqual(space.library.items.map(\.id), ["complete"])
+    XCTAssertNil(space.library.pageAction)
+    XCTAssertEqual(space.search.items.map(\.id), ["new"])
+    XCTAssertEqual(space.search.pageAction, .loadMore(1))
+
+    await space.open(refresh: true)
+    XCTAssertNil(space.selected)
+    for browser in [space.library, space.search] {
+      XCTAssertTrue(browser.items.isEmpty)
+      XCTAssertNil(browser.pageAction)
+    }
   }
 
   func testCrossLibraryRowsAndMalformedIDsFailBeforeCreatingPlaybackURL() async throws {

@@ -27,13 +27,13 @@ Only feature illustrated pairs. A missing cover must leave the album browsable o
 
 Resume shelves follow the newest item until the person swipes or chooses a dot. A missing selection means “follow the first item”. Rendering that item must never record an explicit selection. Preserve a chosen title through reordering and prefer its nearest surviving neighbor after removal. Check the full EPUB → comic → Home journey with `testReadEPUBAndComicInLibrary`.
 
-Use the shared section title and subtitle spacing, native paging dots and one action per target. Make the title tappable only when it has a destination. Keep the remaining row available for controls. Keep data and route ownership outside the card.
+Use the shared section title and subtitle spacing, `HomePageDots` and one action per target. Align the last visible marker to the trailing card edge with 6 pt between markers. Test both reading directions and the adjustable VoiceOver action. Make the title tappable only when it has a destination. Keep the remaining row available for controls. Keep data and route ownership outside the card.
 
 | Preview | Interaction and visual check |
 | --- | --- |
 | [Movies — Continue watching, backdrop and poster](../../App/Features/Media/MovieHomeView.swift) | Use an available wide backdrop or thumbnail. Fit a portrait poster intact over a quiet surface. Tap the picture for details, the 44 pt Play control to resume. A swipe keeps the 178 pt default card height. |
 | [Books — Home, numbered volumes and reading targets](../../App/Features/Media/Books/BookHomeCards.swift) | The cover opens details. The reading area resumes the saved page. Keep the spine outside the art at the semantic leading edge. Only verified series relationships may produce a next volume. |
-| [Photos — a year of four pictures and a pinned folder](../../App/Features/Media/Photos/PhotoTimeline.swift) | Selecting a year changes the collage. Each photo opens in the displayed order. Compare the 3 pt gutters, lower leading year and folded pocket edges at 3×. Folder order belongs to Library. |
+| [Photos — a year of four pictures and a pinned folder](../../App/Features/Media/Photos/PhotoTimeline.swift) | Selecting a year changes the collage. Each photo opens in the displayed order. Compare the 3 pt gutters, lower leading year and folded pocket edges at 3×. Drag pinned folders on Home. Library uses the same order. Verify that a stationary hold still offers Unpin and that unpinned suggestions cannot move. |
 
 ## Reuse and verification
 

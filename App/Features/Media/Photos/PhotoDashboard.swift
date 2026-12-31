@@ -129,7 +129,7 @@ private struct PhotoHomeShelf: View {
       }
     }
     .revealAfterLoading(waiting: waiting, populated: !rows.isEmpty)
-    .task(id: load) { await space.prepareShelf(load) }
+    .task(id: space.photoLoad(for: load)) { await space.prepareShelf(load) }
   }
 
   @ViewBuilder private func timeline(_ rows: [LibraryMedia], waiting: Bool) -> some View {

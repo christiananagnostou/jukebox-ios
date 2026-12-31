@@ -535,6 +535,12 @@ extension JukeboxUITests {
     let folders = app.buttons["photo-show-folders"]
     XCTAssertLessThan(picker.frame.maxY, folders.frame.midY)
     capture("home-photos", app: app)
+    let startYear = picker.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.35))
+    let middleYear = picker.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35))
+    startYear.press(forDuration: 0.08, thenDragTo: middleYear, withVelocity: .slow, thenHoldForDuration: 0)
+    XCTAssertTrue(hasValue("2023", in: picker))
+    XCTAssertTrue(app.buttons["media-item-sunrise"].firstMatch.appears(within: 5))
+    capture("photo-year-scrub", app: app)
     picker.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.35)).tap()
     XCTAssertTrue(hasValue("1998", in: picker))
     let print = app.buttons["media-item-print"].firstMatch

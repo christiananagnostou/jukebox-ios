@@ -9,8 +9,8 @@ import SwiftUI
   }
 
   #Preview("Photos — a year of four pictures and a pinned folder") {
-    let artwork = MediaArtwork(service: FixtureCatalog.preview())
     @Previewable @State var year = 2025
+    let artwork = MediaArtwork(service: FixtureCatalog.preview())
     let items = [2005, 2007, 2010, 2012, 2016, 2018, 2020, 2022, 2025].flatMap { (year: Int) in
       ["wide", "square", "portrait", "print"].map { tag in
         LibraryMedia(id: "\(year)-\(tag)", title: tag, kind: .photo, year: year, imageTag: tag)

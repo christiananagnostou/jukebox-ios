@@ -268,7 +268,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         invalidateFolders(clear: previousRoots != libraries)
         for feed in feeds + groups.allObjects {
           if let query = feed.query,
-            !libraries.contains(query.library) || (!query.sources.isEmpty && query.sources != libraries) {
+            !libraries.contains(query.library) || (previousRoots != libraries && !query.sources.isEmpty) {
             feed.connect(feeds.contains { $0 === feed } ? next : nil)
           }
           feed.markForRefresh()
@@ -533,9 +533,27 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     }
   }
 
-  func loadPhotoYears() async {
-    guard let feed = shelves[.rediscover], selected != nil, indexedTimeline != feed.refreshToken else { return }
-    let revision = feed.refreshToken
+  enum PhotoLoad: Equatable {
+    case timeline(scope: UUID, refresh: Int, year: Int?)
+    case shelf(HomeRequest)
+  }
+
+  func photoLoad(for request: HomeRequest) -> PhotoLoad {
+    request.shelf == .rediscover
+      ? .timeline(scope: scope, refresh: request.refresh, year: chosenPhotoYear)
+      : .shelf(request)
+  }
+
+  func prepareTimeline(_ request: HomeRequest, in feed: MediaBrowser) async {
+    let owner = scope
+    if indexedTimeline != request.refresh { await loadPhotoYears(in: feed, revision: request.refresh) }
+    guard !Task.isCancelled, owner == scope, request.refresh == feed.refreshToken,
+      let query = homeQuery(.rediscover) else { return }
+    if feed.query?.library != query.library { feed.connect(query.library) }
+    await feed.prepare(query)
+  }
+
+  private func loadPhotoYears(in feed: MediaBrowser, revision: Int) async {
     await yearRequest.run { [self] in
       do {
         let result = try await PhotoYearIndex.load(libraries, from: service)

@@ -67,11 +67,7 @@ extension MediaSpace {
     guard !Task.isCancelled, homeRequest(for: request.shelf) == request,
       let feed = shelves[request.shelf] else { return }
     if request.shelf == .rediscover {
-      await loadPhotoYears()
-      guard !Task.isCancelled, request.refresh == feed.refreshToken,
-        let query = homeQuery(.rediscover) else { return }
-      if feed.query?.library != query.library { feed.connect(query.library) }
-      await feed.prepare(query)
+      await prepareTimeline(request, in: feed)
     } else if section == .books, request.shelf == .local || request.shelf == .resume {
       await prepareBookProgress(request, in: feed)
     } else {

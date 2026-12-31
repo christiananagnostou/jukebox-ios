@@ -186,8 +186,13 @@ import XCTest
     let space = try photoSpace(http)
     await space.open()
     let initial = try XCTUnwrap(space.homeRequest(for: .rediscover))
+    let start = space.photoLoad(for: initial)
     let task = await hold("Items", on: http) { await space.prepareShelf(initial) }
+    let resolved = try XCTUnwrap(space.homeRequest(for: .rediscover))
+    XCTAssertNotEqual(initial.query, resolved.query)
+    XCTAssertEqual(start, space.photoLoad(for: resolved))
     space.choosePhotoYear(1974)
+    XCTAssertNotEqual(start, space.photoLoad(for: resolved))
     try await prepareTimeline(space)
     await http.release()
     await task.value
@@ -200,6 +205,86 @@ import XCTest
     XCTAssertTrue(space.shelves[.rediscover]?.photos.images.isEmpty == true)
     let count = await http.requests.count
     XCTAssertEqual(count, 6)
+  }
+
+  func testRefreshKeepsTheCollageWhenOnlyTwoOfThreeLibrariesHaveThatYear() async throws {
+    let all = views(["a", "b", "c"])
+    let http = ScriptedHTTP([
+      (200, all), (200, ["Years": [2022]]), (200, ["Years": [2021]]), (200, ["Years": [2022]]),
+      (200, ["Items": [["Id": "sky", "Type": "Photo", "ProductionYear": 2022]]]),
+      (200, ["Items": [["Id": "hill", "Type": "Photo", "ProductionYear": 2022]]]),
+      (200, all),
+    ])
+    let space = try photoSpace(http)
+    await space.open()
+    try await prepareTimeline(space)
+    let initial = space.homeRows(.rediscover)
+    XCTAssertEqual(initial.map(\.libraryID), ["a", "c"])
+    let trigger = space.photoLoad(for: try XCTUnwrap(space.homeRequest(for: .rediscover)))
+    await space.open(refresh: true)
+    XCTAssertNotEqual(trigger, space.photoLoad(for: try XCTUnwrap(space.homeRequest(for: .rediscover))))
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), initial.map(\.id))
+  }
+
+  func testTimelineRefreshDropsRemovedRootsAndKeepsWarmResultsThroughAnOutage() async throws {
+    let old: [String: Any] = ["Items": [["Id": "old", "Type": "Photo", "ProductionYear": 1995]]]
+    let new: [String: Any] = ["Items": [["Id": "new", "Type": "Photo", "ProductionYear": 2003]]]
+    let http = ScriptedHTTP([
+      (200, views(["a", "b"])), (200, ["Years": [2003]]), (200, ["Years": [1995]]), (200, new), (200, old),
+      (200, views(["a", "b"])), (503, [:]), (503, [:]),
+      (200, views(["a"])), (200, ["Years": [2003]]), (200, new),
+      (200, views(["a"])), (200, ["Years": [2003]]), (200, new),
+    ])
+    let space = try photoSpace(http)
+    await space.open()
+    try await prepareTimeline(space)
+    space.choosePhotoYear(1995)
+    try await prepareTimeline(space)
+    XCTAssertEqual(space.homeRows(.rediscover).first?.libraryID, "b")
+    await space.open(refresh: true)
+    try await prepareTimeline(space)
+    XCTAssertTrue(space.photoYearsFailed)
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["old"])
+    await space.open(refresh: true)
+    XCTAssertTrue(space.homeRows(.rediscover).isEmpty)
+    try await prepareTimeline(space)
+    XCTAssertFalse(space.photoYearsFailed)
+    XCTAssertNil(space.chosenPhotoYear)
+    XCTAssertEqual(space.photoYears?.years, [2003])
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["new"])
+    let fresh = try photoSpace(http)
+    await fresh.open()
+    try await prepareTimeline(fresh)
+    XCTAssertEqual(fresh.homeRows(.rediscover).map(\.id), ["new"])
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 14)
+    XCTAssertTrue(requests.dropFirst(9).allSatisfy { query($0)["ParentId"] != "b" })
+  }
+
+  func testHiddenTimelineAvoidsTheIndexAndCancelledDiscoveryCannotRestoreIt() async throws {
+    let http = ScriptedHTTP([
+      (200, views(["first", "second"])), (200, ["Years": [1999]]),
+      (200, ["Years": [2004]]), (200, ["Years": [2012]]),
+      (200, ["Items": [["Id": "new", "Type": "Photo", "ProductionYear": 2012]]]),
+    ])
+    let space = try photoSpace(http)
+    await space.open()
+    await space.prepareHome(space.homeRequests(for: []))
+    let paths = await http.paths
+    XCTAssertEqual(paths, ["/base/UserViews"])
+    let request = try XCTUnwrap(space.homeRequest(for: .rediscover))
+    let key = space.photoLoad(for: request)
+    let blocked = await hold("Filters", on: http) { await space.prepareShelf(request) }
+    space.select(try XCTUnwrap(space.libraries.last))
+    await http.release()
+    await blocked.value
+    XCTAssertNil(space.photoYears)
+    XCTAssertNotEqual(space.photoLoad(for: request), key)
+    let afterSwitch = await http.paths
+    XCTAssertEqual(afterSwitch, ["/base/UserViews", "/base/Items/Filters"])
+    try await prepareTimeline(space)
+    XCTAssertEqual(space.photoYears?.years, [2004, 2012])
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["new"])
   }
 
   func testHomeRequiresBothZeroCountsBeforeCallingTheLibraryEmpty() async throws {

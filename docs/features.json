@@ -343,14 +343,16 @@
       "original_effort": "Medium",
       "original_labels": [],
       "capability": "Photo metadata may contain a date distinct from the import date.",
-      "current": "Photos Home samples dated pictures for an interactive year strip. Library still browses the full year index.",
+      "current": "Photos Home combines the photo years reported by each library and shows up to four pictures for the selected year.",
       "gap": "The strip uses available catalog years. A year alone cannot identify the anniversary of a photo.",
       "next_step": "Verify capture dates on imported photos. Exclude ambiguous dates from anniversary suggestions.",
       "roadmap_operations": [
         "GetItems"
       ],
       "used_operations": [
-        "GetItems"
+        "GetItems",
+        "GetQueryFilters",
+        "GetQueryFiltersLegacy"
       ],
       "entry_point": "PhotoTimeline",
       "sources": [
@@ -360,7 +362,7 @@
       ],
       "related_test": {
         "file": "Tests/JukeboxCoreTests/Media/PhotoHomeTests.swift",
-        "name": "testTimelineOnlyUsesDistinctPhotosWithCatalogYears"
+        "name": "testPhotoTimelineIndexesEveryYearBeforeFetchingOnlyMatchingLibraries"
       }
     },
     {
@@ -433,7 +435,7 @@
         "Explore"
       ],
       "capability": "Collection membership for photos and videos needs verification.",
-      "current": "People can favorite individual photos and pin existing folders.",
+      "current": "People can favorite photos, pin folders and reorder those pins on Home or in Library.",
       "gap": "There are no named photo sets independent of folders.",
       "next_step": "Test a read-only collection first. Confirm visibility from a second account before considering shared edits.",
       "roadmap_operations": [

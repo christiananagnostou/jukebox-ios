@@ -223,11 +223,9 @@ private struct MovieBudgetMenu: View {
 struct MovieGenreScene: View {
   let genre: MovieHome.Genre
   let artwork: MediaArtwork
-  @ScaledMetric(relativeTo: .title2) private var width: CGFloat = 210
-
   var body: some View {
-    MediaCover(item: genre.item, artwork: artwork, aspect: 210.0 / 122.0, radius: 0)
-      .frame(width: width)
+    MediaCover(item: genre.item, artwork: artwork, aspect: GenreFrame.aspect, radius: 0)
+      .modifier(GenreFrame())
       .overlay(LinearGradient(colors: [.clear, AppColor.artworkFade], startPoint: .center, endPoint: .bottom))
       .overlay(alignment: .bottomLeading) {
         Text(genre.id).font(.title2.weight(.semibold)).foregroundStyle(AppColor.onArtwork)
@@ -235,6 +233,13 @@ struct MovieGenreScene: View {
       }
       .clipShape(.rect(cornerRadius: AppRadius.album))
   }
+}
+
+private struct GenreFrame: ViewModifier {
+  static let aspect = 210.0 / 122
+  @ScaledMetric(relativeTo: .title2) private var width: CGFloat = 210
+
+  func body(content: Content) -> some View { content.frame(width: width, height: width / Self.aspect) }
 }
 
 struct MovieHomeLoading: View {
@@ -255,7 +260,13 @@ struct MovieHomeLoading: View {
             }
           case .links:
             ShortcutPlaceholders()
-          case .genres, .shortFilms: EmptyView()
+          case .genres:
+            VStack(alignment: .leading, spacing: 0) {
+              HomeShelfHeading(title: shelf.title)
+              CardShelf {
+                ForEach(0..<3) { _ in Skeleton(radius: AppRadius.album).modifier(GenreFrame()) }
+              }
+            }
           default:
             VStack(alignment: .leading, spacing: 0) {
               HomeShelfHeading(title: shelf.title)
@@ -269,13 +280,5 @@ struct MovieHomeLoading: View {
       .padding(.bottom, AppSpacing.block)
       .loadingPlaceholder("Loading movies")
     }
-  }
-}
-
-struct ShortcutPlaceholders: View {
-  var body: some View {
-    HStack(spacing: AppSpacing.compact) {
-      ForEach(0..<3) { _ in Skeleton(radius: AppRadius.pill).frame(height: AppSize.target) }
-    }.pagePadding()
   }
 }

@@ -5,6 +5,14 @@ struct MediaGroup: Hashable {
   let request: MediaQuery
 }
 
+struct ShortcutPlaceholders: View {
+  var body: some View {
+    HStack(spacing: AppSpacing.compact) {
+      ForEach(0..<3) { _ in Skeleton(radius: AppRadius.pill).frame(height: AppSize.target) }
+    }.pagePadding()
+  }
+}
+
 struct HomeShortcuts<Content: View>: View {
   @ViewBuilder let content: () -> Content
 

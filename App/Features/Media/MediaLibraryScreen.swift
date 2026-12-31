@@ -1,5 +1,25 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Books — library changed while Search was open") {
+    NavigationStack {
+      MediaLibraryChanged(selected: MediaLibrary(id: "fiction", title: "Fiction", section: .books))
+    }
+  }
+#endif
+
+private struct MediaLibraryChanged: View {
+  let selected: MediaLibrary
+
+  var body: some View {
+    ContentUnavailableView("Library changed", systemImage: selected.section.symbol,
+      description: Text("Go back to browse \(selected.title)."))
+      .themeCanvas()
+      .navigationTitle(selected.section.rawValue).pageHeader()
+      .toolbarVisibility(.visible, for: .navigationBar)
+  }
+}
+
 struct MediaLibraryScreen: View {
   @Environment(\.browseHeader) private var header
   @Bindable var space: MediaSpace
@@ -115,10 +135,14 @@ struct MediaLibraryScreen: View {
       }
     }
     .navigationDestination(for: BrowseStep.self) { step in
-      if let group = step.group, space.libraries.contains(group.request.library),
+      if let group = step.group, let selected = space.selected, space.libraries.contains(group.request.library),
         group.request.sources.isEmpty || group.request.sources == space.libraries
       {
-        MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
+        if space.section == .photos || group.request.library == selected {
+          MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
+        } else {
+          MediaLibraryChanged(selected: selected)
+        }
       } else if step.group != nil {
         unavailable
       }
@@ -223,8 +247,13 @@ private struct MediaGroupView<Detail: View>: View {
       }
     }
     .task(id: MediaLoad(request: group.request, refresh: feed?.refreshToken ?? 0)) {
-      let source = feed ?? space.groupBrowser(for: group.request.library)
-      if feed == nil { feed = source }
+      let source: MediaBrowser
+      if let feed, feed.query != nil {
+        source = feed
+      } else {
+        source = space.groupBrowser(for: group.request.library)
+        feed = source
+      }
       await space.prepareGroup(group.request, in: source)
     }
     .navigationDestination(item: $selected, destination: detail)

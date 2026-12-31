@@ -171,6 +171,44 @@ import XCTest
     XCTAssertEqual(requests.count, 4)
   }
 
+  func testSwitchingLibrariesRetiresAnOpenAuthorEvenIfBothLibrariesStayAvailable() async throws {
+    let changed = titles(["c"])
+    let (space, route, retired, http) = try await authorGroup([(200, changed), (200, changed)])
+    let other = try XCTUnwrap(space.libraries.first { $0 != space.selected })
+    space.select(other)
+    XCTAssertTrue(space.libraries.contains(route.library))
+    XCTAssertNotEqual(space.selected, route.library)
+    XCTAssertNil(retired.query)
+    XCTAssertTrue(retired.items.isEmpty)
+    let wrongLibrary = space.groupBrowser(for: route.library)
+    await space.prepareGroup(route, in: wrongLibrary)
+    XCTAssertNil(wrongLibrary.query)
+    space.select(route.library)
+    await space.prepareGroup(route, in: retired)
+    XCTAssertNil(retired.query)
+    let current = space.groupBrowser(for: route.library)
+    await space.prepareGroup(route, in: current)
+    XCTAssertEqual(current.items.map(\.id), ["c"])
+    let requests = await http.requests
+    XCTAssertEqual(requests.compactMap { query($0)["Ids"] }, ["a,b", "c"])
+    XCTAssertEqual(requests.count, 5)
+  }
+
+  func testPhotoSearchCanOpenAMatchingFolderInAnotherAvailableLibrary() async throws {
+    let space = MediaSpace(section: .photos, service: fixture)
+    await space.open()
+    await space.loadFolders()
+    let matches = try await MediaSearchPaths.matching(key("coast", in: space), in: space)
+    let folder = try XCTUnwrap(matches.folders.first { $0.library != space.selected })
+    let route = MediaQuery(library: folder.library, folder: folder, sort: .newest)
+    let group = space.groupBrowser(for: folder.library)
+    await space.prepareGroup(route, in: group)
+    XCTAssertNotEqual(space.selected, route.library)
+    XCTAssertEqual(group.query, route)
+    XCTAssertEqual(group.items.map(\.id), ["print"])
+    XCTAssertEqual(space.searchText, "coast")
+  }
+
   func testPhotosKeepAllFoldersAcrossRootsAndInvalidateOnRefresh() async throws {
     let space = MediaSpace(section: .photos, service: fixture)
     await space.open()

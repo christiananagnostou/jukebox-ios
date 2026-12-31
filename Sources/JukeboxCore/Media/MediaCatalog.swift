@@ -92,6 +92,7 @@ struct LibraryMedia: Identifiable, Hashable, Codable, Sendable {
   var duration: Double?
   var overview: String?
   var imageTag: String?
+  var movieStills: [MovieStill]?
   var format: String?
   var authors: [String] = []
   var resume: Double = 0
@@ -322,12 +323,17 @@ protocol MediaCatalogServing: MediaPageReading {
   func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
     async throws -> Date?
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data
+  func mediaImage(_ item: LibraryMedia, still: MovieStill) async throws -> Data
   func stream(_ item: LibraryMedia, transcode: Bool) async throws -> MediaSource
   func document(_ item: LibraryMedia) async throws -> URL
   func pdfCover(_ item: LibraryMedia) async throws -> CGImage
 }
 
 extension MediaCatalogServing {
+  func mediaImage(_ item: LibraryMedia, still: MovieStill) async throws -> Data {
+    throw ClientError.unavailable
+  }
+
   func mediaLibraries(for section: MediaSection, refresh: Bool) async throws -> [MediaLibrary] {
     try await mediaLibraries(for: section)
   }

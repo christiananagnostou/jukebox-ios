@@ -10,6 +10,7 @@ struct MediaLibraryScreen: View {
   @Binding var route: LibraryMedia?
   @State private var continuation: LibraryMedia?
   @State private var recording: LibraryMedia?
+  @State private var movie: (item: LibraryMedia, session: ViewingSession)?
 
   private var browser: MediaBrowser { page == .search ? space.search : space.library }
 
@@ -44,10 +45,32 @@ struct MediaLibraryScreen: View {
               MediaHome(
                 space: space, library: library, artwork: artwork, access: store.mediaStorage,
                 showLibrary: showLibrary, resume: { item in
-                  if item.kind == .audioBook { recording = item }
-                  else { continuation = item }
+                  guard item.libraryID == space.selected?.id else { return }
+                  switch item.kind {
+                  case .movie: playMovie(item)
+                  case .audioBook: recording = item
+                  case .book: continuation = item
+                  case .photo, .video: break
+                  }
                 }
               ) { route = $0 }
+              .disabled(movie?.session.state == .preparing)
+              .overlay {
+                if movie?.session.state == .preparing {
+                  HStack {
+                    ProgressView("Opening movie")
+                    Button("Cancel", action: closeMovie).frame(minHeight: AppSize.target)
+                  }.padding(AppSpacing.group).themePanel()
+                }
+              }
+              .modifier(FilmPresentation(item: movie?.item, film: movie?.session, store: store) { ending in
+                if movie?.session === ending { closeMovie() }
+              })
+              .onChange(of: movie?.session.state) { _, state in
+                guard state == .failed else { return }
+                closeMovie()
+                space.notice = "The video couldn’t start. Check the connection to your server and try again."
+              }
             } else if let request = space.request(for: page) {
               MediaResultsView(
                 space: space, browser: browser, page: page, request: request, artwork: artwork,
@@ -70,6 +93,7 @@ struct MediaLibraryScreen: View {
       route = nil
       continuation = nil
       recording = nil
+      closeMovie()
     }
     .fullScreenCover(item: $recording) { item in
       if item.libraryID == space.selected?.id {
@@ -102,6 +126,23 @@ struct MediaLibraryScreen: View {
     }
     .modifier(MediaNotice(space: space))
   }
+
+  private func playMovie(_ item: LibraryMedia) {
+    guard movie == nil, route == nil else { return }
+    let session = ViewingSession()
+    movie = (item, session)
+    let point = MediaResumePoint(space.localPlace(for: item)?.position ?? item.resume, duration: item.duration)
+    session.start(item, at: point, service: artwork.service, store: store, space: space)
+  }
+
+  private func closeMovie() {
+    guard let movie else { return }
+    self.movie = nil
+    movie.session.close(movie.item, store: store, space: space) {
+      space.setLocalPosition($0, for: movie.item)
+    }
+  }
+
   @ViewBuilder private func detail(_ item: LibraryMedia) -> some View {
     if item.isBook {
       BookDetail(item: item, artwork: artwork, store: store, space: space, showLibrary: showLibrary)

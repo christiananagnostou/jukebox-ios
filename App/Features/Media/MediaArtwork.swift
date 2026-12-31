@@ -101,17 +101,52 @@ private extension ArtworkCache.Key {
         return UIImage(cgImage: bitmap)
       }
     }
+    return try await thumbnail(item, still: nil)
+  }
+
+  struct MoviePicture {
+    let image: UIImage
+    let wide: Bool
+  }
+
+  func cachedMoviePicture(_ item: LibraryMedia) -> MoviePicture? {
+    for still in item.movieStills ?? [] {
+      guard let image = cache.object(forKey: item.thumbnailKey(still: still).memoryKey) else { return nil }
+      if image.size.width > image.size.height { return MoviePicture(image: image, wide: true) }
+    }
+    return thumbnail(for: item).map { MoviePicture(image: $0, wide: false) }
+  }
+
+  func moviePicture(_ item: LibraryMedia) async throws -> MoviePicture? {
+    for still in item.movieStills ?? [] {
+      try Task.checkCancellation()
+      do {
+        let image = try await thumbnail(item, still: still)
+        if image.size.width > image.size.height { return MoviePicture(image: image, wide: true) }
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch let error as ClientError where error == .forbidden || error == .unauthorized {
+        throw error
+      } catch { continue }
+    }
+    guard item.imageTag?.isEmpty == false else { return nil }
+    return try await MoviePicture(image: image(for: item), wide: false)
+  }
+
+  private func thumbnail(_ item: LibraryMedia, still: MovieStill?) async throws -> UIImage {
+    try Task.checkCancellation()
+    let key = item.thumbnailKey(still: still)
     if let image = cache.object(forKey: key.memoryKey) { return image }
     return try await thumbnails.read(key, policy: .concurrent) { [self] in
-      try await loadThumbnail(item)
+      try await loadThumbnail(item, still: still)
     }
   }
 
-  private func loadThumbnail(_ item: LibraryMedia) async throws -> UIImage {
-    let key = item.thumbnailKey.memoryKey
+  private func loadThumbnail(_ item: LibraryMedia, still: MovieStill?) async throws -> UIImage {
+    let key = item.thumbnailKey(still: still).memoryKey
     let remote = (retryAfter.object(forKey: key)?.timeIntervalSinceNow ?? 0) <= 0
     do {
-      let request = MediaThumbnail(item: item, access: access)
+      let request = MediaThumbnail(item: item, access: access, still: still)
       let bitmap = try await request.load(from: service, remotePDF: remote)
       try Task.checkCancellation()
       return store(bitmap, for: key)

@@ -111,7 +111,7 @@ extension MediaSection {
   }
 
   func shelfWidth(_ type: DynamicTypeSize) -> CGFloat {
-    type.isAccessibilitySize ? 188 : self == .photos ? 154 : 130
+    type.isAccessibilitySize ? 188 : self == .photos ? 154 : self == .movies ? 124 : 130
   }
 }
 
@@ -322,7 +322,12 @@ struct MediaPlaceholders: View {
   let layout: MediaLayout
 
   var body: some View {
-    if section == .books, page == .home {
+    if section == .movies, page == .home {
+      ScrollView {
+        MovieHomeLoading().padding(.top, AppSpacing.detail)
+      }
+      .scrollDisabled(true)
+    } else if section == .books, page == .home {
       ScrollView {
         BookHomeLoading().padding(.top, AppSpacing.detail)
       }
@@ -335,14 +340,7 @@ struct MediaPlaceholders: View {
   private var library: some View {
     VStack(alignment: .leading, spacing: 0) {
       if page == .home {
-        if section == .movies {
-          HStack(spacing: AppSpacing.compact) {
-            ForEach(0..<3) { _ in
-              Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)
-            }
-          }.pagePadding().padding(.bottom, AppSpacing.block)
-        }
-        MediaShelfPlaceholder(section: section, featured: true)
+        PhotoHomeLoading()
       } else {
         Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)
           .pagePadding().padding(.bottom, AppSpacing.compact)

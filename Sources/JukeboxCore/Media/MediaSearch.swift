@@ -24,21 +24,26 @@ struct MediaSearchPaths: Sendable {
     let library: MediaLibrary
     let term: String
     let revision: Int
-    let folders: UUID?
+    let source: UUID?
 
     @MainActor init?(for request: MediaQuery, in space: MediaSpace) {
       guard !request.text.isEmpty, !request.filtered, request.library == space.selected,
         !space.offlineBooks else { return nil }
       switch space.section {
-      case .movies: guard space.index != nil else { return nil }
-      case .photos: guard space.folders != nil else { return nil }
-      case .books: guard space.bookDirectory != nil else { return nil }
+      case .movies:
+        guard space.index != nil else { return nil }
+        source = nil
+      case .photos:
+        guard let folders = space.folders else { return nil }
+        source = folders.id
+      case .books:
+        guard let directory = space.bookDirectory else { return nil }
+        source = directory.id
       }
       owner = ObjectIdentifier(space)
       library = request.library
       term = request.text
       revision = space.search.refreshToken
-      folders = space.folders?.id
     }
   }
 

@@ -184,7 +184,11 @@ private struct MediaGroupView<Detail: View>: View {
         FolderLinks(space: space, artwork: artwork, parent: folder.id).pagePadding()
       }
       if let feed {
-        if feed.phase == .opening && feed.items.isEmpty {
+        if group.request.credit != nil, space.directoryFailed {
+          RetryNotice(message: "Couldn’t load book details.") {
+            Task { await space.refreshGroup(group.request, in: feed) }
+          }.pagePadding()
+        } else if feed.phase == .opening && feed.items.isEmpty {
           MediaGridPlaceholder(section: space.section, layout: .grid)
         } else if feed.phase == .ready && feed.items.isEmpty && !hasChildren {
           ContentUnavailableView("No matches", systemImage: space.section.symbol)
@@ -214,7 +218,7 @@ private struct MediaGroupView<Detail: View>: View {
     .task(id: MediaLoad(request: group.request, refresh: feed?.refreshToken ?? 0)) {
       let source = feed ?? space.groupBrowser(for: group.request.library)
       if feed == nil { feed = source }
-      await source.prepare(group.request)
+      await space.prepareGroup(group.request, in: source)
     }
     .navigationDestination(item: $selected, destination: detail)
   }

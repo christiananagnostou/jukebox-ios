@@ -73,13 +73,99 @@ import XCTest
     XCTAssertEqual(groups.map { $0.hits.map(\.id) }, [["coast", "signal"], ["sound"]])
     request.credit = author
     XCTAssertNil(MediaSearchPaths.Key(for: request, in: space))
-    let directory = try XCTUnwrap(space.bookDirectory)
-    let selection = MediaQuery(library: request.library, credit: author, selection: directory.ids(for: author))
+    let route = MediaQuery(library: request.library, credit: author)
     let feed = space.groupBrowser(for: request.library)
-    await feed.prepare(selection)
+    await space.prepareGroup(route, in: feed)
     XCTAssertEqual(Set(feed.items.map(\.id)), ["coast", "fieldwork"])
     XCTAssertEqual(space.searchText, "a")
     XCTAssertEqual(space.search.query?.text, "a")
+  }
+
+  private func titles(_ ids: [String], by author: String = "A. Rowan") -> [String: Any] {
+    let rows: [[String: Any]] = ids.map { id in
+      ["Id": id, "Type": "Book", "Name": id, "People": [["Type": "Author", "Name": author]]]
+    }
+    return ["Items": rows, "TotalRecordCount": ids.count]
+  }
+
+  private func authorGroup(_ replies: [(Int, [String: Any])]) async throws
+    -> (MediaSpace, MediaQuery, MediaBrowser, ScriptedHTTP)
+  {
+    let views = ["Items": ["shelf", "other"].map {
+      ["Type": "CollectionFolder", "Name": $0, "CollectionType": "books", "Id": $0]
+    }]
+    let original = titles(["a", "b"])
+    let initial: [(Int, [String: Any])] = [(200, views), (200, original), (200, original)]
+    let http = ScriptedHTTP(initial + replies)
+    let service = try JellyfinClient(
+      connection: Connection(server: ServerAddress("https://fixture.test/base"), userID: "viewer", username: "Sample"),
+      token: "test", deviceID: "fixture", transport: http)
+    let space = MediaSpace(section: .books, service: service)
+    await space.open()
+    await space.loadBookDirectory()
+    let matches = try await MediaSearchPaths.matching(key("Rowan", in: space), in: space)
+    let credit = try XCTUnwrap(matches.credits[.author]?.first)
+    let library = try XCTUnwrap(space.selected)
+    let route = MediaQuery(library: library, credit: credit)
+    let feed = space.groupBrowser(for: library)
+    await space.prepareGroup(route, in: feed)
+    XCTAssertEqual(feed.items.map(\.id), ["a", "b"])
+    return (space, route, feed, http)
+  }
+
+  func testRefreshingCreditReplacesMembersAndDoesNotFreezeIDsOnReturn() async throws {
+    let changed = titles(["b", "c"])
+    let (space, route, feed, http) = try await authorGroup([
+      (200, changed), (200, changed), (200, titles(["b", "c"], by: "Other")),
+    ])
+    let original = try key("Rowan", in: space)
+    await space.refreshGroup(route, in: feed)
+    XCTAssertEqual(feed.items.map(\.id), ["b", "c"])
+    let current = try key("Rowan", in: space)
+    XCTAssertNotEqual(original, current)
+    XCTAssertEqual(original.revision, current.revision)
+    await space.prepareGroup(route, in: feed)
+    XCTAssertEqual(feed.items.map(\.id), ["b", "c"])
+    await space.refreshGroup(route, in: feed)
+    XCTAssertEqual(feed.phase, .ready)
+    XCTAssertEqual(feed.items, [])
+    let remaining = try await MediaSearchPaths.matching(key("Rowan", in: space), in: space)
+    XCTAssertEqual(remaining.count, 0)
+    XCTAssertEqual(space.searchText, "Rowan")
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 6)
+    XCTAssertEqual(requests.compactMap { query($0)["Ids"] }, ["a,b", "b,c"])
+  }
+
+  func testCreditRefreshKeepsRowsOnTransportFailureAndClearsThemOnDenial() async throws {
+    let (space, route, feed, http) = try await authorGroup([(500, [:]), (403, [:])])
+    let original = try key("Rowan", in: space)
+    await space.refreshGroup(route, in: feed)
+    XCTAssertEqual(feed.items.map(\.id), ["a", "b"])
+    XCTAssertEqual(try key("Rowan", in: space), original)
+    XCTAssertNotNil(space.notice)
+    await space.refreshGroup(route, in: feed)
+    XCTAssertNil(space.selected)
+    XCTAssertNil(space.bookDirectory)
+    XCTAssertNil(feed.query)
+    XCTAssertTrue(feed.items.isEmpty)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 5)
+  }
+
+  func testLateCreditRefreshCannotPopulateAnotherLibrary() async throws {
+    let (space, route, feed, http) = try await authorGroup([(200, titles(["c"]))])
+    let other = try XCTUnwrap(space.libraries.first { $0 != space.selected })
+    let refresh = await hold("Items", on: http) { await space.refreshGroup(route, in: feed) }
+    space.select(other)
+    await http.release()
+    await refresh.value
+    XCTAssertEqual(space.selected, other)
+    XCTAssertNil(space.bookDirectory)
+    XCTAssertNil(feed.query)
+    XCTAssertTrue(feed.items.isEmpty)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 4)
   }
 
   func testPhotosKeepAllFoldersAcrossRootsAndInvalidateOnRefresh() async throws {

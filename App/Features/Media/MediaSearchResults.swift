@@ -79,9 +79,8 @@ struct MediaSearchLinks: View {
           if let credits = paths.credits[role], !credits.isEmpty {
             HomeSectionTitle(title: role.rawValue)
             ForEach(credits) { credit in
-              let ids = directory.ids(for: credit)
-              link(credit.name, symbol: symbol(role), count: ids.count,
-                request: MediaQuery(library: library, credit: credit, selection: ids))
+              link(credit.name, symbol: symbol(role), count: directory.ids(for: credit).count,
+                request: MediaQuery(library: library, credit: credit))
             }
           }
         }

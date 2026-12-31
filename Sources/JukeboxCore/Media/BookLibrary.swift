@@ -173,6 +173,7 @@ extension LibraryMedia {
 }
 
 struct BookDirectory: Sendable {
+  let id = UUID()
   private(set) var formats: [BookFormat: [String]] = [:]
   private var members: [BookCredit: [String]] = [:]
   private(set) var groups: [BookCredit.Role: [BookCredit]] = [:]

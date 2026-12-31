@@ -180,10 +180,30 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     return group
   }
 
+  func prepareGroup(_ query: MediaQuery, in feed: MediaBrowser) async {
+    guard let request = await groupRequest(query, in: feed, refresh: false) else { return }
+    await feed.prepare(request)
+  }
+
   func refreshGroup(_ query: MediaQuery, in feed: MediaBrowser) async {
-    guard !Task.isCancelled, libraries.contains(query.library) else { return }
-    if query.folder != nil { invalidateFolders(clear: false) }
-    await feed.reload(query)
+    guard let request = await groupRequest(query, in: feed, refresh: true) else { return }
+    if request.folder != nil { invalidateFolders(clear: false) }
+    await feed.reload(request)
+  }
+
+  private func groupRequest(_ query: MediaQuery, in feed: MediaBrowser, refresh: Bool) async -> MediaQuery? {
+    guard !Task.isCancelled, groups.contains(feed), libraries.contains(query.library) else { return nil }
+    guard query.credit != nil else { return query }
+    guard query.library == selected else { return nil }
+    let owner = scope
+    let previous = bookDirectory?.id
+    await loadBookDirectory(refresh: refresh)
+    guard !Task.isCancelled, owner == scope, let directory = bookDirectory,
+      !refresh || previous != directory.id else { return nil }
+    var request = query
+    request.selection = nil
+    selectBooks(&request)
+    return request
   }
 
   func open(refresh: Bool = false) async {
@@ -849,8 +869,9 @@ extension MediaSpace {
     return result
   }
 
-  func loadBookDirectory() async {
-    guard section == .books, !offlineBooks, let selected, bookDirectory == nil else { return }
+  func loadBookDirectory(refresh: Bool = false) async {
+    guard section == .books, !offlineBooks, let selected,
+      refresh || bookDirectory == nil || directoryRequest.isPending else { return }
     await directoryRequest.run { [self] in
       directoryFailed = false
       do {
@@ -858,7 +879,9 @@ extension MediaSpace {
         if !Task.isCancelled { bookDirectory = value }
       } catch {
         guard !Task.isCancelled else { return }
-        if denied(error) { revoke() } else { directoryFailed = true }
+        if denied(error) { revoke() }
+        else if bookDirectory == nil { directoryFailed = true }
+        else { notice = "Couldn’t refresh book details. Your previous results are still here." }
       }
     }
   }

@@ -130,20 +130,21 @@ struct DashboardView: View {
     guard current else { return }
     let visible = browser.homeLayout.visible
     positions.permitsColdReveal = false
-    browser.loadDashboard(force: true)
-    feed.reload()
-    #if DEBUG
-      let revision = feed.refresh
-    #endif
-    if visible.contains(.recent) { await store.loadRecentAlbums() }
-    if visible.contains(.playlists), current {
-      await browser.loadPlaylistIndex(scope: owner, refresh: true)
-    }
-    #if DEBUG
-      if store.isFixture, current, !Task.isCancelled, revision == feed.refresh {
-        feed.completedPull = revision
+    await browser.refreshDashboard(scope: owner) {
+      feed.reload()
+      #if DEBUG
+        let revision = feed.refresh
+      #endif
+      if visible.contains(.recent) { await store.loadRecentAlbums() }
+      if visible.contains(.playlists), current {
+        await browser.loadPlaylistIndex(scope: owner, refresh: true)
       }
-    #endif
+      #if DEBUG
+        if store.isFixture, current, !Task.isCancelled, revision == feed.refresh {
+          feed.completedPull = revision
+        }
+      #endif
+    }
   }
 
   private func discoverySections(current: @escaping () -> Bool) -> DiscoverySections? {

@@ -298,7 +298,10 @@ import Observation
   @ObservationIgnored private(set) var listingTask: Task<Void, Never>?
   @ObservationIgnored private var dashboardTasks: [CatalogShelf: Task<Void, Never>] = [:]
   @ObservationIgnored private var dashboardRequests: [CatalogShelf: UUID] = [:]
+  private let dashboardRefresh = QueryCache<UUID, Void>(capacity: 0)
+
   private func retireDashboard() {
+    dashboardRefresh.clear()
     genreTask?.cancel()
     genreTask = nil
     genreRequest = UUID()
@@ -1092,6 +1095,15 @@ import Observation
     case .recent, .listening, .forYou, .gems, .rediscover, .standalone: return false
     }
     return success && owner == scope && metadataIsCurrent && !Task.isCancelled
+  }
+
+  func refreshDashboard(scope owner: UUID, visibleShelves: @escaping @MainActor () async -> Void) async {
+    guard scope == owner, metadataIsCurrent, authorizedLibrary != nil else { return }
+    try? await dashboardRefresh.read(owner, policy: .finishInBackground) { @MainActor [weak self] in
+      guard let self, self.scope == owner, self.metadataIsCurrent, self.authorizedLibrary != nil else { return }
+      self.loadDashboard(force: true)
+      await visibleShelves()
+    }
   }
 
   func loadDashboard(force: Bool = false) {

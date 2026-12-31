@@ -229,6 +229,34 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(state, .refreshing)
   }
 
+  @MainActor func testHomePullSurvivesViewCancellationButStopsAtLibraryChange() async throws {
+    let (_, browser) = await startedBrowser()
+    let owner = browser.scope
+    for retireLibrary in [false, true] {
+      let gate = AsyncStream<Void>.makeStream()
+      var started = false
+      var cancelled: Bool?
+      let gesture = Task {
+        await browser.refreshDashboard(scope: owner) {
+          started = true
+          for await _ in gate.stream { break }
+          cancelled = Task.isCancelled
+        }
+      }
+      try await settle { started }
+      if retireLibrary {
+        browser.selectLibrary("live")
+      } else {
+        gesture.cancel()
+      }
+      await gesture.value
+      gate.continuation.finish()
+      try await settle { cancelled != nil }
+      XCTAssertEqual(cancelled, retireLibrary)
+    }
+    await browser.refreshDashboard(scope: owner) { XCTFail("Retired library accepted a pull") }
+  }
+
   @MainActor func testOnlyTheRequestedHomeShelfRefreshesWithinItsScope() async throws {
     let (api, browser) = await startedBrowser()
     try await settle { browser.window.loaded && browser.shelves.values.filter(\.loaded).count == 2 }

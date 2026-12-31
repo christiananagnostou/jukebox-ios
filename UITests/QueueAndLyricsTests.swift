@@ -333,7 +333,7 @@ extension JukeboxUITests {
     chooseQueueAction("Search queue", in: app)
     let search = app.textFields["queue-search-field"]
     XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 4))
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertFalse(app.navigationBars["Queue"].exists)
     let cancel = app.buttons["queue-search-close"]
     XCTAssertTrue(cancel.isHittable)
@@ -349,7 +349,7 @@ extension JukeboxUITests {
     XCTAssertTrue(first.waitForExistence(timeout: 5))
     capture("queue-long", app: app)
     XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 4))
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     search.typeText("Slow current")
     let slow = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Slow current")).firstMatch
     XCTAssertTrue(first.waitForNonExistence(timeout: 3))

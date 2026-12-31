@@ -159,14 +159,14 @@ extension JukeboxUITests {
     try await enterText("Orchard lights\n", into: field, in: app, expecting: "Orchard lights", verticalOffset: 0)
     XCTAssertTrue(recovery.wait(for: \.isHittable, toEqual: true, timeout: 6))
     recovery.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertNotEqual(field.value as? String, "Orchard lights")
     dismissSearchKeyboard(app)
     chooseCollection("Music", from: "Photos", page: "Search", in: app)
     XCTAssertEqual(field.value as? String, "Orchard lights")
     XCTAssertTrue(recovery.wait(for: \.isHittable, toEqual: true, timeout: 6))
     recovery.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertNotEqual(field.value as? String, "Orchard lights")
   }
 
@@ -645,7 +645,7 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "print")
     assertSearchKeyboardDismissed(app)
     search.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertEqual(field.value as? String, "print")
   }
 
@@ -689,16 +689,19 @@ extension JukeboxUITests {
     capture("photo-search-return", app: app)
     let search = app.textFields["global-search-field"]
     let frame = search.frame
+    let restingTabY = app.browseTabs.frame.minY
     let window = app.frame
     XCTAssertTrue(window.contains(frame))
     XCTAssertFalse(frame.isEmpty)
     app.coordinate(withNormalizedOffset: .zero).withOffset(
       CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)
     ).tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertEqual(search.value as? String, "r")
     dismissSearchKeyboard(app)
     capture("photo-search-refocused", app: app)
+    XCTAssertEqual(search.value as? String, "r")
+    XCTAssertEqual(app.browseTabs.frame.minY, restingTabY, accuracy: 2)
     XCTAssertEqual(scan.frame.midY, before.midY, accuracy: 2)
 
     tapControl(sea, "Photo \(sea.frame) after keyboard dismissal. Tabs \(app.browseTabs.frame)")
@@ -1342,7 +1345,7 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "Tide")
     XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
     field.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).waitForExistence(timeout: 3))
+    XCTAssertTrue(app.waitForKeyboard(visible: true, timeout: 6))
     openCollection("Music", app: app)
     assertSearchKeyboardDismissed(app)
     XCTAssertTrue(app.browseTabButtons["Search"].isSelected)

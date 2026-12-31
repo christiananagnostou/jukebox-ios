@@ -331,7 +331,7 @@ extension JukeboxUITests {
 
   @MainActor private func openUnfilteredSearch(_ app: XCUIApplication) async throws {
     try await tapSettledField(showSearchField(app), in: app, verticalOffset: 0)
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists, "Fresh search did not present its keyboard")
+    XCTAssertTrue(app.waitForKeyboard(visible: true), "Fresh search did not present its keyboard")
     let allResults = app.buttons["search-filter-All"]
     XCTAssertTrue(allResults.appears(within: 5))
     XCTAssertTrue(allResults.isSelected)
@@ -713,16 +713,17 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["browse-years-decade-2020"].exists)
     XCTAssertFalse(app.buttons["browse-years-decade-1800"].exists)
     app.buttons["browse-years-from"].tap()
-    XCTAssertTrue(app.keyboards.firstMatch.appears(within: 5))
+    XCTAssertTrue(app.waitForKeyboard(visible: true, timeout: 5))
     replaceYear(app, id: "year-editor-from", value: "0")
     XCTAssertFalse(app.buttons["year-editor-done"].isEnabled)
     let hide = app.buttons["year-editor-keyboard"]
     XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertGreaterThanOrEqual(hide.frame.height, 44)
-    XCTAssertLessThanOrEqual(hide.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+    let keyboardFrame = try XCTUnwrap(app.keyboardFrame)
+    XCTAssertLessThanOrEqual(hide.frame.maxY, keyboardFrame.minY + 1)
     capture("music-release-years-keyboard", app: app, screen: true)
     hide.tap()
-    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.waitForKeyboard(visible: false, timeout: 5))
     app.buttons["year-editor-cancel"].tap()
     XCTAssertTrue(all.isSelected, "Invalid and cancelled local drafts cannot change accepted All")
     app.buttons["browse-years-from"].tap()

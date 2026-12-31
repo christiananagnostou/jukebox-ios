@@ -123,7 +123,7 @@ extension JukeboxUITests {
     let host = app.staticTexts["desktop-host"].firstMatch
     XCTAssertTrue(host.waitForExistence(timeout: 6))
     XCTAssertEqual(host.label, "example.test:8443")
-    XCTAssertFalse(app.keyboards.firstMatch.exists)
+    XCTAssertFalse(app.isKeyboardVisible)
     XCTAssertFalse(scan.exists)
     XCTAssertFalse(app.buttons["output-desktop"].exists)
     let choice = app.switches["listening-share"].firstMatch
@@ -667,7 +667,7 @@ extension JukeboxUITests {
     let username = app.textFields["sign-in-username"]
     let password = app.secureTextFields["sign-in-password"]
     try await tapSettledField(username, in: app, verticalOffset: 0)
-    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.waitForKeyboard(visible: true, timeout: 5))
     let baseline = try passwordEdgeColors(password, in: app)
     username.typeText("Listener")
     XCTAssertEqual(username.value as? String, "Listener")
@@ -683,7 +683,7 @@ extension JukeboxUITests {
     }
     XCTAssertEqual(
       clearSamples, 2, "The upper edge stayed covered after dismissing the username suggestion")
-    XCTAssertTrue(app.keyboards.firstMatch.exists)
+    XCTAssertTrue(app.isKeyboardVisible)
     try await tapSettledField(password, in: app, verticalOffset: 4 - password.frame.height / 2)
     try recordPasswordFocus(password, in: app)
     password.typeText("fixture")

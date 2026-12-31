@@ -202,12 +202,11 @@ final class JukeboxUITests: XCTestCase {
         field.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
       field.tap()
     }
-    let keyboard = app.keyboards.firstMatch
-    guard keyboard.waitForExistence(timeout: 8) else {
+    guard app.waitForKeyboard(visible: true, timeout: 8) else {
       return XCTFail("The keyboard did not open for the tapped field", file: file, line: line)
     }
     if let requiredKey,
-      !keyboard.keys[requiredKey].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20)
+      !app.keys[requiredKey].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20)
     {
       return XCTFail("Keyboard appeared but its \(requiredKey) key is blocked", file: file, line: line)
     }
@@ -220,7 +219,7 @@ final class JukeboxUITests: XCTestCase {
       let empty = actual == nil || actual == field.placeholderValue
       let reason = empty ? "Field still empty" : "Expected \(value.count) characters, received \(actual?.count ?? 0)"
       XCTFail(
-        "\(reason) after typing. Keyboard visible \(keyboard.exists)", file: file, line: line)
+        "\(reason) after typing. Keyboard visible \(app.isKeyboardVisible)", file: file, line: line)
     }
   }
 
@@ -558,6 +557,48 @@ final class JukeboxUITests: XCTestCase {
 }
 
 extension XCUIApplication {
+  @MainActor var isKeyboardVisible: Bool {
+    keyboards.firstMatch.exists || keys.count > 0 || buttons["Next keyboard"].firstMatch.exists
+  }
+
+  @MainActor func waitForKeyboard(visible: Bool, timeout: TimeInterval = 3) -> Bool {
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    if isKeyboardVisible == visible { return true }
+    let matches = NSPredicate { _, _ in
+      MainActor.assumeIsolated { self.isKeyboardVisible == visible }
+    }
+    let ready = XCTNSPredicateExpectation(predicate: matches, object: nil)
+    let remaining = deadline - ProcessInfo.processInfo.systemUptime
+    return remaining > 0 && XCTWaiter.wait(for: [ready], timeout: remaining) == .completed
+  }
+
+  @MainActor var keyboardFrame: CGRect? {
+    let system = keyboards.firstMatch
+    if system.exists {
+      let bounds = system.frame
+      if !bounds.isEmpty { return bounds }
+    }
+    let switchKey = buttons["Next keyboard"].firstMatch
+    if switchKey.exists {
+      let top = frame.minY
+      let key = switchKey.frame
+      let panels = otherElements.containing(.button, identifier: "Next keyboard")
+        .allElementsBoundByIndex.map(\.frame)
+        .filter { $0.minY > top && $0.minY < key.minY && $0.contains(key) }
+      if let panel = panels.min(by: { $0.minY < $1.minY }) {
+        return panel
+      }
+    }
+    guard let root = try? snapshot() else { return nil }
+    func keyFrames(in node: any XCUIElementSnapshot) -> [CGRect] {
+      if node.elementType == .key { return node.frame.isEmpty ? [] : [node.frame] }
+      return node.children.flatMap { keyFrames(in: $0) }
+    }
+    let frames = keyFrames(in: root)
+    guard frames.count > 1 else { return nil }
+    return frames.reduce(CGRect.null) { $0.union($1) }
+  }
+
   @MainActor var browseTabButtons: XCUIElementQuery {
     browseTabs.descendants(matching: .button)
   }

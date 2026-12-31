@@ -65,6 +65,40 @@ final class PhotoHomeLayoutTests: XCTestCase {
     }
   }
 
+  @MainActor func testContinueWatchingReservesTheLoadedHeightWhenItIsTheOnlyShelf() async throws {
+    let service = FixtureCatalog.preview()
+    let space = MediaSpace(section: .photos, service: service)
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    let feed = try XCTUnwrap(space.shelves[.local])
+    let clip = LibraryMedia(id: "clip", title: "Waves", kind: .video, duration: 120, libraryID: root.id)
+    XCTAssertNil(space.homeQuery(.local))
+    space.setLocalPosition(42, for: clip)
+    XCTAssertEqual(space.homeQuery(.local)?.ids, [clip.id])
+    var layout = ShelfLayout<PhotoHomeSection>()
+    for section in PhotoHomeSection.allCases where section != .local { layout.setVisible(false, section: section) }
+    let artwork = MediaArtwork(service: service)
+    let waiting = PhotoHomeView(space: space, library: root, artwork: artwork, showLibrary: {}, open: { _ in })
+    let loaded = VStack(alignment: .leading, spacing: 0) {
+      HomeShelfHeading(title: PhotoHomeSection.local.title)
+      MediaShelfCards(items: [clip], space: space, feed: feed, artwork: artwork, open: { _ in })
+        .padding(.bottom, AppSpacing.block)
+    }
+    for size in [DynamicTypeSize.large, .accessibility2] {
+      @MainActor func height(_ content: some View) throws -> CGFloat {
+        let view = content.frame(width: size == .large ? 402 : 320)
+          .environment(\.photoHomeLayout, layout).environment(\.dynamicTypeSize, size)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        return try XCTUnwrap(renderer.uiImage).size.height
+      }
+      let expected = try height(loaded)
+      XCTAssertGreaterThan(expected, MediaSection.photos.shelfWidth(size) + AppSpacing.block)
+      XCTAssertEqual(try height(PhotoHomeLoading()), expected, accuracy: 1 / 3)
+      XCTAssertEqual(try height(waiting), expected, accuracy: 1 / 3)
+    }
+  }
+
   @MainActor func testFolderFacesAreQuieterInBothAppearancesOfEveryTheme() {
     var environment = EnvironmentValues()
     func luminance(_ color: Color) -> Double {

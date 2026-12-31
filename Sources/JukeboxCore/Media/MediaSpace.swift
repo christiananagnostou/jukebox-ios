@@ -477,7 +477,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     guard !savingPin, section == .photos, libraries.contains(folder.library),
       folder.id == folder.library.id || folders?.entries.contains(folder) == true
     else { return }
-    var ids = pinnedFolders.map(\.id)
+    var ids = pinnedFolderIDs
     if let index = ids.firstIndex(of: folder.id) {
       ids.remove(at: index)
     } else {
@@ -490,12 +490,15 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func movePin(_ folder: MediaFolder, _ direction: PinMove) async {
     guard section == .photos, !savingPin else { return }
-    var ordered = pinnedFolders
+    let ordered = pinnedFolders
     guard let index = ordered.firstIndex(of: folder) else { return }
     let next = index + (direction == .earlier ? -1 : 1)
-    guard ordered.indices.contains(next) else { return }
-    ordered.swapAt(index, next)
-    await savePins(ordered.map(\.id))
+    // Swap visible neighbors in place so a temporarily missing pin keeps its slot.
+    var ids = pinnedFolderIDs
+    guard ordered.indices.contains(next), let source = ids.firstIndex(of: folder.id),
+      let target = ids.firstIndex(of: ordered[next].id) else { return }
+    ids.swapAt(source, target)
+    await savePins(ids)
   }
 
   private func savePins(_ ids: [String]) async {

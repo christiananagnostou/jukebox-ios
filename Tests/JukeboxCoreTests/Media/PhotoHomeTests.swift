@@ -89,6 +89,31 @@ import XCTest
     XCTAssertFalse(requests.contains { query($0)["Years"] != nil })
   }
 
+  func testPinEditsPreserveTheSlotOfATemporarilyAbsentFolder() async throws {
+    let source = URL(fileURLWithPath: "/sample")
+    let storage = LibraryStorage()
+    let owner = await access(storage)
+    try await storage.savePinnedFolders(["trips", "paper", "shore"], access: owner)
+    let space = MediaSpace(section: .photos, service: FixtureCatalog(source: source), access: owner)
+    await space.open()
+    await space.loadFolders()
+    XCTAssertEqual(space.pinnedFolders.map(\.id), ["trips", "shore"])
+    let shore = try XCTUnwrap(space.pinnedFolders.last)
+    await space.movePin(shore, .earlier)
+    XCTAssertEqual(space.pinnedFolders.map(\.id), ["shore", "trips"])
+    XCTAssertEqual(space.pinnedFolderIDs, ["shore", "paper", "trips"])
+    let root = MediaFolder.root(try XCTUnwrap(space.selected))
+    await space.togglePin(root)
+    XCTAssertEqual(space.pinnedFolderIDs, [root.id, "shore", "paper", "trips"])
+    await space.togglePin(root)
+
+    let both = FixtureCatalog(source: source, longAlbum: true)
+    let restored = MediaSpace(section: .photos, service: both, access: owner)
+    await restored.open()
+    await restored.loadFolders()
+    XCTAssertEqual(restored.pinnedFolders.map(\.id), ["shore", "paper", "trips"])
+  }
+
   func testFolderMovesKeepPicturesAndScopeAfterRelaunch() async throws {
     let service = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
     let storage = LibraryStorage()

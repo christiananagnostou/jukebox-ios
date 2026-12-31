@@ -5,6 +5,10 @@ import SwiftUI
     NavigationStack { MediaPlaceholders(section: .photos, page: .home, layout: .grid) }
   }
 
+  #Preview("Photos — Continue watching while saved videos load") {
+    VStack(alignment: .leading, spacing: 0) { PhotoShelfLoading(section: .local) }
+  }
+
   #Preview("Photos — large text with no pin history, right to left") {
     @Previewable @State var space = MediaSpace(section: .photos, service: FixtureCatalog.preview())
     NavigationStack {
@@ -79,9 +83,9 @@ private struct PhotoHomeShelf: View {
 
   var body: some View {
     let rows = space.homeRows(shelf)
-    let waiting = rows.isEmpty && !feed.hasPage && feed.phase == .opening
+    let waiting = feed.query != request || (!feed.hasPage && feed.phase == .opening)
     VStack(alignment: .leading, spacing: 0) {
-      if case .failed(let message) = feed.phase {
+      if feed.query == request, case .failed(let message) = feed.phase {
         RetryNotice(message: "\(section.title) · \(message)") {
           Task { await feed.retry() }
         }.pagePadding().padding(.bottom, AppSpacing.block)
@@ -224,11 +228,15 @@ struct PhotoHomeLoading: View {
   @Environment(\.photoHomeLayout) private var layout
 
   var body: some View {
-    if layout.visible.isEmpty {
+    let visible = layout.visible
+    if visible.isEmpty {
       HomeGuide(.hidden, mode: .collection(.photos))
     } else {
       VStack(alignment: .leading, spacing: 0) {
-        ForEach(layout.visible) { PhotoShelfLoading(section: $0) }
+        ForEach(visible) { section in
+          // Before positions arrive, reserve this optional shelf only if it is the entire Home.
+          if section != .local || visible.count == 1 { PhotoShelfLoading(section: section) }
+        }
       }.loadingPlaceholder("Loading photos")
     }
   }
@@ -236,6 +244,7 @@ struct PhotoHomeLoading: View {
 
 struct PhotoShelfLoading: View {
   let section: PhotoHomeSection
+  @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric(relativeTo: .footnote) private var labelWidth: CGFloat = 34
   @ScaledMetric(relativeTo: .subheadline) private var folderWidth: CGFloat = 128
 
@@ -264,7 +273,12 @@ struct PhotoShelfLoading: View {
             Skeleton(radius: 0).aspectRatio(1, contentMode: .fit)
           }
         }
-      case .local: EmptyView()
+      case .local:
+        HomeShelfHeading(title: section.title)
+        MediaCardPlaceholders(
+          width: MediaSection.photos.shelfWidth(type), aspect: MediaSection.photos.aspect,
+          radius: MediaSection.photos.coverRadius(in: .grid))
+          .padding(.bottom, AppSpacing.block)
       }
     }.accessibilityHidden(true)
   }

@@ -19,7 +19,8 @@ extension JukeboxUITests {
   }
 
   @MainActor func testBookSearchAuthorOpensScopedTitlesAndKeepsTheTerm() async throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
     openCollection("Books", app: app)
     let field = showSearchField(app)
     try await enterText("Rowan\n", into: field, in: app, expecting: "Rowan", verticalOffset: 0)

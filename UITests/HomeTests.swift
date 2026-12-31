@@ -5,7 +5,7 @@ extension JukeboxUITests {
   @MainActor private var localDevice: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
   @MainActor func testMusicHomeTitlesOpenTheirShelfDestinations() throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let app = launchFixture(transportArgument, "--long-album", "--appearance-dark", "--home-history")
     let home = app.scrollViews["home-scroll"]
     let recent = home.buttons["home-heading-recent"]
     let gems = home.buttons["home-gems"]
@@ -60,7 +60,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testHomeReselectionScrollsToTop() throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let app = launchFixture(transportArgument, "--long-album", "--appearance-dark", "--home-history")
     let home = app.scrollViews["home-scroll"]
     let overview = app.browseTabButtons["Home"]
     let recent = home.buttons["home-heading-recent"]
@@ -945,9 +945,10 @@ extension JukeboxUITests {
       capture(name + "-after", app: app)
     }
     let home = app.scrollViews["home-scroll"].firstMatch
-    try pull(home.buttons["home-heading-recent"].firstMatch, in: home,
-      below: app.buttons["Accounts"], name: "home",
-      from: home.staticTexts["Albums you play on this \(localDevice) appear here."].firstMatch)
+    let greeting = home.buttons["music-discovery"].firstMatch
+    XCTAssertTrue(greeting.appears(within: 8))
+    XCTAssertFalse(home.buttons["home-heading-recent"].exists)
+    try pull(greeting, in: home, below: app.buttons["Accounts"], name: "home")
     app.browseTabButtons["Library"].tap()
     let category = app.buttons["music-category-Playlists"]
     category.tap()
@@ -1287,12 +1288,14 @@ extension JukeboxUITests {
     let scroll = app.scrollViews["home-scroll"]
     XCTAssertTrue(scroll.appears(within: 8))
     let play = scroll.buttons["Play The quiet hours"]
-    XCTAssertTrue(scroll.buttons["home-heading-recent"].appears(within: 5))
+    XCTAssertTrue(scroll.buttons["music-discovery"].appears(within: 5))
+    XCTAssertFalse(scroll.buttons["home-heading-recent"].exists)
     capture("home-glass-overview", app: app)
     revealInBrowse(play, app: app)
     play.tap()
     let mini = app.buttons["Open now playing"]
     XCTAssertTrue(mini.appears(within: 6))
+    XCTAssertTrue(scroll.buttons["home-heading-recent"].appears(within: 5))
     let toggle = app.buttons["mini-toggle"]
     if toggle.label == "Pause" { toggle.tap() }
     let rail = scroll.scrollViews["home-rail-discover"]
@@ -1459,7 +1462,8 @@ extension JukeboxUITests {
       app.launchArguments = heldHomeArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       XCTAssertTrue(app.buttons["music-discovery"].appears(within: 8))
-      let headings = ["recent", "favorites", "playlists"].map { app.buttons["home-heading-" + $0] }
+      XCTAssertFalse(app.buttons["home-heading-recent"].exists)
+      let headings = ["music-discovery", "home-heading-favorites", "home-heading-playlists"].map { app.buttons[$0] }
       let before = try headings.map { try visibleFrame($0, timeout: 5) }
       let listening = app.buttons["home-listening"]
       let placeholder = try visibleFrame(listening, timeout: 5)

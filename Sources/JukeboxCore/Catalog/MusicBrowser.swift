@@ -40,12 +40,13 @@ import Observation
     }
   }
   var homeLayout: HomeLayout { preferenceRoot.browsePreferences.home ?? HomeLayout() }
-  func setHomeLayout(_ value: HomeLayout, scope expected: UUID) {
-    guard scope == expected, metadataIsCurrent, self === preferenceRoot, value != homeLayout else {
+  func setHomeLayout<Item: HomeShelfID>(_ value: ShelfLayout<Item>, scope expected: UUID) {
+    guard scope == expected, metadataIsCurrent, self === preferenceRoot,
+      value != (browsePreferences[keyPath: Item.preference] ?? ShelfLayout()) else {
       return
     }
     var updated = browsePreferences
-    updated.home = value == HomeLayout() ? nil : value
+    updated[keyPath: Item.preference] = value == ShelfLayout() ? nil : value
     applyPreferences(updated)
     preferencesChanged?(updated)
   }
@@ -199,6 +200,10 @@ import Observation
   }
   private(set) var recentPhase = RecentAlbumPhase.unread
   @ObservationIgnored var openingHome: HomeOpening?
+  var dashboardSections: [HomeSection] {
+    let count = recentPhase == .failed ? 1 : max(recentPlaceholderCount, recentAlbums.count)
+    return homeLayout.reserved(recentCount: count)
+  }
   var recentPlaceholderCount: Int {
     if recentPhase == .unread, let openingHome {
       return openingHome.recentCount(in: libraryID)

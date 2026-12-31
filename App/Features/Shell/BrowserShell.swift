@@ -2,7 +2,7 @@ import SwiftUI
 
 enum ShellSheet: Hashable, Identifiable {
   case settings(Connection)
-  case homeEditor(UUID)
+  case homeEditor(UUID, MediaMode)
 
   var id: Self { self }
 }
@@ -234,7 +234,7 @@ struct BrowserShell: View {
                 tab = .library
               },
               openDiscovery: { append(.discovery(scope: owner, page: $0)) },
-              customize: { shellSheet = .homeEditor(owner) }
+              customize: { shellSheet = .homeEditor(owner, .music) }
             )
             .id(owner)
           }
@@ -356,9 +356,9 @@ struct BrowserShell: View {
     }
     .sheet(item: $shellSheet) { sheet in
       switch sheet {
-      case .homeEditor(let owner):
-        if owner == browser.scope {
-          SettingsDetailSheet { HomeLayoutEditor(browser: browser, scope: owner) }
+      case .homeEditor(let owner, let active):
+        if owner == browser.scope, active == mode {
+          SettingsDetailSheet { HomeLayoutEditor(browser: browser, scope: owner, mode: active) }
         }
       case .settings(let account):
         if store.active?.id == account.id {
@@ -579,12 +579,7 @@ struct BrowserShell: View {
       isCurrent: { barMenu.active == nil && menuIdentity == context && representedBrowser === source },
       shellSheet: $shellSheet)
     let trailing: BrowseHeader.Action?
-    if let source, page == .home {
-      trailing = .customize {
-        guard menuIdentity == context, dashboardPath.isEmpty || sizeClass == .regular else { return }
-        shellSheet = .homeEditor(source.scope)
-      }
-    } else if mode == .music, page != .home, store.downloads != nil {
+    if mode == .music, store.downloads != nil {
       trailing = .downloads {
         guard menuIdentity == context else { return }
         headerSearchFocused = false
@@ -592,14 +587,20 @@ struct BrowserShell: View {
       }
     } else if mode == .collection(.books), let downloads = store.bookDownloads {
       trailing = .books(store, downloads, spaces[.books], artwork)
-    } else if mode == .collection(.photos), page != .search,
+    } else if mode == .collection(.photos), page != .search, !store.isSample,
       let photos = spaces[.photos], photos.phase == .ready
     {
       trailing = .photos(photos)
     } else {
       trailing = nil
     }
-    return BrowseHeader(settings: settings, trailing: trailing)
+    let owner = browser.scope
+    let customize: BrowseHeader.Action? = page == .home ? .customize {
+      guard menuIdentity == context, owner == browser.scope,
+        homeRootIsVisible || sizeClass == .regular else { return }
+      shellSheet = .homeEditor(owner, context.mode)
+    } : nil
+    return BrowseHeader(settings: settings, trailing: trailing, customize: customize)
   }
 
   @ViewBuilder private func destination(_ step: BrowseStep, on ownerTab: MediaTab, canvas: CGRect) -> some View {

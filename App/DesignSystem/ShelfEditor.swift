@@ -1,6 +1,44 @@
 import SwiftUI
 
-struct ShelfEditor<Item: HomeShelfID>: View {
+extension EnvironmentValues {
+  @Entry var movieHomeLayout = ShelfLayout<MovieHome.Shelf>()
+  @Entry var photoHomeLayout = ShelfLayout<PhotoHomeSection>()
+  @Entry var bookHomeLayout = ShelfLayout<BookHome.Shelf.ID>()
+}
+
+extension View {
+  @ViewBuilder func homeOrder(_ mode: MediaMode, preferences: CatalogBrowsePreferences) -> some View {
+    switch mode {
+    case .music: self
+    case .collection(.movies): environment(\.movieHomeLayout, preferences.movies ?? .init())
+    case .collection(.photos): environment(\.photoHomeLayout, preferences.photos ?? .init())
+    case .collection(.books): environment(\.bookHomeLayout, preferences.books ?? .init())
+    }
+  }
+}
+
+struct HomeLayoutEditor: View {
+  let browser: MusicBrowser
+  let scope: UUID
+  var mode: MediaMode = .music
+
+  var body: some View {
+    switch mode {
+    case .music: editor(HomeSection.self)
+    case .collection(.movies): editor(MovieHome.Shelf.self)
+    case .collection(.photos): editor(PhotoHomeSection.self)
+    case .collection(.books): editor(BookHome.Shelf.ID.self)
+    }
+  }
+
+  private func editor<Item: HomeShelfID>(_ type: Item.Type) -> some View {
+    ShelfEditor(layout: browser.browsePreferences[keyPath: type.preference] ?? .init()) {
+      browser.setHomeLayout($0, scope: scope)
+    }
+  }
+}
+
+private struct ShelfEditor<Item: HomeShelfID>: View {
   let layout: ShelfLayout<Item>
   let save: (ShelfLayout<Item>) -> Void
 

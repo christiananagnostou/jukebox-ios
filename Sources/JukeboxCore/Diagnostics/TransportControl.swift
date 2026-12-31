@@ -49,6 +49,7 @@ enum TransportControlLaunch {
           options.isSubset(of: ["--slow-fixture", "--long-album", "--saved-account-fixture"])
           || options == ["--long-album", "--appearance-light"]
           || options == ["--long-album", "--appearance-dark"]
+          || options == ["--long-album", "--appearance-dark", "--home-history"]
           || options == ["--large-text", "--appearance-dark"]
           || options == ["--single-library", "--appearance-dark"]
           || options == ["--single-library", "--unreadable-reader-settings"]

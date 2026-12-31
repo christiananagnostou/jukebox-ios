@@ -13,7 +13,7 @@ import SwiftUI
                 RecentAlbumTileLabel(title: "The quiet hours") { AppColor.tint }
               }
             } else {
-              EmptyRecentAlbums()
+              HomeShelfNote(text: "No albums yet")
             }
           }
           MusicShelfHeading(section: .favorites, loading: false, enabled: false, action: {})
@@ -275,24 +275,12 @@ struct HomeShelfNote: View {
   }
 }
 
-struct EmptyRecentAlbums: View {
-  static let message = "Albums you play on this \(LocalPlaybackDevice.model) appear here."
-  @ScaledMetric(relativeTo: .subheadline) private var height = AppSize.recentAlbumCover
-
-  var body: some View {
-    HomeShelfNote(text: Self.message)
-      .frame(minHeight: height, alignment: .topLeading)
-  }
-}
-
 struct HomeShelfSkeleton: View {
   let section: HomeSection
   var recentCount = RecentAlbumPhase.homeLimit
 
   var body: some View {
-    if section == .recent && recentCount == 0 {
-      EmptyRecentAlbums().redacted(reason: .placeholder)
-    } else if section == .recent {
+    if section == .recent {
       HomeRecentGrid {
         ForEach(0..<recentCount, id: \.self) { _ in
           RecentAlbumTileLabel(title: "", placeholder: true) { Skeleton(radius: 0) }
@@ -412,15 +400,6 @@ struct HomeCollectionArt: View {
       }
       if !Task.isCancelled { displayed = loaded }
     }.onDisappear { displayed = [] }
-  }
-}
-
-struct HomeLayoutEditor: View {
-  let browser: MusicBrowser
-  let scope: UUID
-
-  var body: some View {
-    ShelfEditor(layout: browser.homeLayout) { browser.setHomeLayout($0, scope: scope) }
   }
 }
 

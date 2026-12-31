@@ -112,7 +112,7 @@ extension MediaSection {
   }
 
   func shelfWidth(_ type: DynamicTypeSize) -> CGFloat {
-    type.isAccessibilitySize ? 188 : self == .photos ? 154 : self == .movies ? 124 : 130
+    type.isAccessibilitySize ? 188 : self == .photos ? 154 : 124
   }
 }
 

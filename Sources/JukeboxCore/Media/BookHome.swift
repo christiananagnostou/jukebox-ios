@@ -2,7 +2,9 @@ import Foundation
 
 struct BookHome: Equatable {
   struct Shelf: Identifiable, Equatable {
-    enum ID: String { case series, wanted, recordings, favorites, explore, newest, finished }
+    enum ID: String, CaseIterable {
+      case reader, audio, series, wanted, recordings, favorites, explore, newest, finished
+    }
 
     let id: ID
     let title: String
@@ -213,7 +215,7 @@ extension MediaSpace {
       let matches = feed.query == request.query
       if matches, feed.hasPage {
         rows[request.shelf] = shelfItems(request.shelf)
-      } else if let cached = cachedBooks(for: request.query) {
+      } else if let cached = cachedTitles(for: request.query) {
         rows[request.shelf] = request.shelf == .local ? cached.filter { localPlace(for: $0) != nil } : cached
       } else if matches, case .failed = feed.phase {
         continue
@@ -230,7 +232,7 @@ extension MediaSpace {
       directory: finishedFailed || offlineBooks ? nil : bookDirectory, selectedBook: selectedBook, started: started)
   }
 
-  private func cachedBooks(for query: MediaQuery) -> [LibraryMedia]? {
+  func cachedTitles(for query: MediaQuery) -> [LibraryMedia]? {
     let ids = query.selection?.prefix(query.limit) ?? query.ids[...]
     guard !ids.isEmpty else { return nil }
     var missing = Set(ids)

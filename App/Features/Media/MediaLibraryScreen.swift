@@ -86,6 +86,7 @@ struct MediaLibraryScreen: View {
         }
       }
     }
+    .homeOrder(.collection(space.section), preferences: store.browser?.browsePreferences ?? .init())
     .themeCanvas()
     .pageHeader()
     .task { await space.open() }

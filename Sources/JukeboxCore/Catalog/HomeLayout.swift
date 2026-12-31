@@ -93,17 +93,47 @@ enum HomeSection: String, CaseIterable, Identifiable, Sendable {
 protocol HomeShelfID: RawRepresentable, CaseIterable, Hashable, Identifiable, Sendable
 where RawValue == String, ID == Self, AllCases == [Self] {
   var title: String { get }
+  static var preference: WritableKeyPath<CatalogBrowsePreferences, ShelfLayout<Self>?> { get }
   static func restore(order: inout [Self], hidden: inout Set<Self>)
 }
 
 extension HomeShelfID {
   var id: Self { self }
   static func restore(order: inout [Self], hidden: inout Set<Self>) {
-    order.append(contentsOf: allCases.filter { !order.contains($0) })
+    let known = Set(order)
+    order.append(contentsOf: allCases.filter { !known.contains($0) })
+  }
+}
+
+extension MovieHome.Shelf: HomeShelfID {
+  static var preference: WritableKeyPath<CatalogBrowsePreferences, ShelfLayout<Self>?> { \.movies }
+}
+
+extension PhotoHomeSection: HomeShelfID {
+  static var preference: WritableKeyPath<CatalogBrowsePreferences, ShelfLayout<Self>?> { \.photos }
+}
+
+extension BookHome.Shelf.ID: HomeShelfID {
+  static var preference: WritableKeyPath<CatalogBrowsePreferences, ShelfLayout<Self>?> { \.books }
+
+  var title: String {
+    switch self {
+    case .reader: "Continue reading"
+    case .audio: "Continue listening"
+    case .series: "In this series"
+    case .wanted: BookTab.wanted.rawValue
+    case .recordings: BookTab.audio.rawValue
+    case .favorites: "Favorites"
+    case .explore: "Discover books"
+    case .newest: "Recently added"
+    case .finished: BookTab.finished.rawValue
+    }
   }
 }
 
 extension HomeSection: HomeShelfID {
+  static var preference: WritableKeyPath<CatalogBrowsePreferences, ShelfLayout<Self>?> { \.home }
+
   static func restore(order: inout [Self], hidden: inout Set<Self>) {
     let seen = Set(order)
     let legacy: [HomeSection] = [.recent, .listening, .favorites, .playlists, .discover, .artists, .genres]
@@ -163,6 +193,12 @@ struct ShelfLayout<Section: HomeShelfID>: Equatable, Codable, Sendable {
     var values = encoder.container(keyedBy: CodingKeys.self)
     try values.encode(order.map(\.rawValue), forKey: .order)
     try values.encode(order.filter(hidden.contains).map(\.rawValue), forKey: .hidden)
+  }
+}
+
+extension ShelfLayout where Section == HomeSection {
+  func reserved(recentCount: Int) -> [HomeSection] {
+    visible.filter { $0 != .recent || recentCount > 0 }
   }
 }
 

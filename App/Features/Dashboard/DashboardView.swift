@@ -52,7 +52,8 @@ struct DashboardView: View {
   private var dashboard: some View {
     let owner = browser.scope
     let current = { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
-    let sections = browser.homeLayout.visible
+    let visible = browser.homeLayout.visible
+    let sections = browser.dashboardSections
     return BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         HomeShelfStack {
@@ -89,7 +90,7 @@ struct DashboardView: View {
                 shelf(section, current: current)
               }
             }
-            if sections.isEmpty && browser.authorizedLibrary != nil {
+            if visible.isEmpty && browser.authorizedLibrary != nil {
               ContentUnavailableView {
                 Label("Your Home is empty", systemImage: "rectangle.stack")
               } actions: {
@@ -102,6 +103,18 @@ struct DashboardView: View {
       .pageMargins(insets)
       .modifier(HomeScroll(positions: positions, isCurrent: current))
       .accessibilityIdentifier("home-scroll")
+      .task(id: visible.contains(.recent) ? browser.authorizedLibrary : nil) {
+        guard visible.contains(.recent), browser.authorizedLibrary != nil, current(),
+          browser.recentPhase != .ready else { return }
+        await store.loadRecentAlbums()
+      }
+      #if DEBUG
+        .accessibilityValue(
+          feed.loaded?.refresh == feed.refresh && completedPull == feed.refresh
+            ? "Revision \(completedPull)"
+            : "Refreshing \(feed.refresh), loaded \(feed.loaded?.refresh ?? 0), completed \(completedPull)",
+          isEnabled: store.isFixture && feed.loaded != nil)
+      #endif
       .refreshable {
         guard current() else { return }
         positions.permitsColdReveal = false
@@ -110,7 +123,7 @@ struct DashboardView: View {
         #if DEBUG
           let revision = feed.refresh
         #endif
-        if sections.contains(.recent) { await store.loadRecentAlbums() }
+        if visible.contains(.recent) { await store.loadRecentAlbums() }
         if sections.contains(.playlists), current() {
           await browser.loadPlaylistIndex(scope: owner, refresh: true)
         }
@@ -185,11 +198,7 @@ struct DashboardView: View {
     }
     .task(id: library) {
       guard library != nil, current() else { return }
-      switch section {
-      case .recent where browser.recentPhase != .ready: await store.loadRecentAlbums()
-      case .playlists: await browser.loadPlaylistIndex(scope: owner)
-      default: break
-      }
+      if section == .playlists { await browser.loadPlaylistIndex(scope: owner) }
     }
     .onScrollVisibilityChange(threshold: 0.01) { visible in
       if visible, current() {
@@ -268,15 +277,7 @@ struct DashboardView: View {
           .accessibilityLabel("Open recent album " + album.title)
         }
       }.accessibilityIdentifier("recently-played")
-    } else if browser.recentPhase == .ready {
-      EmptyRecentAlbums()
-        #if DEBUG
-          .accessibilityValue(
-            feed.loaded?.refresh == feed.refresh && completedPull == feed.refresh
-              ? "Revision \(completedPull)"
-              : "Refreshing \(feed.refresh), loaded \(feed.loaded?.refresh ?? 0), completed \(completedPull)",
-            isEnabled: store.isFixture && feed.loaded != nil)
-        #endif
+
     }
   }
 

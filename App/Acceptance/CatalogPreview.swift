@@ -152,6 +152,14 @@
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
         singleLibrary: singleLibrary, longAlbum: longAlbum)
     }
+    static func saveHomeHistory(in storage: LibraryStorage) async throws {
+      let listener = Connection(
+        server: try ServerAddress("https://fixture.invalid"), userID: "invented-listener",
+        username: "Demo listener")
+      try await storage.acceptRecentAlbum(
+        account: listener.id, lease: storage.lease(account: listener.id), library: "fixture-music",
+        album: CatalogFixtures.album(0).id)
+    }
     static func savePausedAlbum(in storage: LibraryStorage) async throws {
       let listener = Connection(
         server: try ServerAddress("https://fixture.invalid"), userID: "invented-listener",

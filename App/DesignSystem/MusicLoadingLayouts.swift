@@ -151,7 +151,7 @@ struct OpeningLibrary: View {
         } else {
           ScrollView {
             HomeShelfStack {
-              ForEach(layout.visible.prefix(4)) { section in
+              ForEach(layout.reserved(recentCount: recentCount).prefix(4)) { section in
                 if let anchor = section.discoveryAnchor {
                   DiscoveryLoading(home: anchor)
                 } else if section == .listening {

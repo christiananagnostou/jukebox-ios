@@ -7,11 +7,15 @@ extension EnvironmentValues {
 struct BrowseHeader {
   let settings: PageSettings
   let trailing: Action?
+  var customize: Action?
 
   @MainActor @ToolbarContentBuilder func navigation(title: String?) -> some ToolbarContent {
     BrowseIdentity(title: title) { settings.button }
     if let trailing {
       PageIconItem(placement: .topBarTrailing) { trailing }
+    }
+    if let customize {
+      PageIconItem(placement: .topBarTrailing) { customize }
     }
   }
 

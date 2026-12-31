@@ -17,7 +17,7 @@ SESSION = re.compile(r"\bURLSession\s*(?:\(|\.\s*(?:init|shared)\b)")
 RAW_READ = re.compile(
     r"\b(?:URLRequest|URLCache|AsyncImage)\s*\(|"
     r"\.\s*(?:catalogPage|catalogWindow|mediaPage|mediaImage|artistDetail|albumDetail|libraryGenres|"
-    r"homeGenres|catalogYears|mediaLibraries|musicLibraries|mediaFolders|mediaIndex|photoYears|userViews|verifiedItem|"
+    r"homeGenres|mediaLibraries|musicLibraries|mediaFolders|mediaIndex|photoYears|userViews|verifiedItem|"
     r"albumTracks|catalogYears|playlistTracks|discoveryAlbums|discoverySongs|spotlightAlbums|"
     r"document|originalBook)\s*\(|"
     r"\.\s*(?:similarArtists|playlists|trackInformation|lyrics)\s*\(\s*library\s*:|"

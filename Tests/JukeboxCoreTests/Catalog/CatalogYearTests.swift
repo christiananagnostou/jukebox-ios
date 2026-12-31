@@ -330,10 +330,10 @@ final class CatalogYearTests: XCTestCase {
           }), 9)
     }
   #endif
-  private func client(_ http: YearHTTP) throws -> JellyfinClient {
+  private func client(_ http: YearHTTP, base: String = "https://invented.test/base") throws -> JellyfinClient {
     try JellyfinClient(
       connection: Connection(
-        server: ServerAddress("https://invented.test/base"),
+        server: ServerAddress(base),
         userID: "listener", username: "Invented"), token: "invented-token", deviceID: "invented",
       transport: http)
   }
@@ -386,6 +386,36 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertTrue(artistRequests[2].url!.path.hasSuffix("/Artists"))
     XCTAssertNil(fields(artistRequests.last!)["Years"])
   }
+  func testMatchingUserAndLibraryIDsNeverShareYearsAcrossServerRoutes() async throws {
+    let routes = [
+      "https://media.example.ts.net:8920/jellyfin",
+      "https://media.example.ts.net:8920/other",
+      "https://second.example.ts.net:8920/jellyfin",
+    ]
+    let clients = try routes.map { base in
+      let http = YearHTTP()
+      return (http, try client(http, base: base))
+    }
+    for (index, (http, _)) in clients.enumerated() { await http.setYears([2000 + index]) }
+    for _ in 0..<2 {
+      for (index, (_, api)) in clients.enumerated() {
+        let years = try await api.catalogYears(library: "music")
+        let year = 2000 + index
+        XCTAssertEqual(years.bounds, year...year)
+      }
+    }
+    for (base, pair) in zip(routes, clients) {
+      let requests = await pair.0.requests
+      XCTAssertEqual(requests.count, 2)
+      for (request, path) in zip(requests, ["/UserViews", "/Items/Filters"]) {
+        let url = try XCTUnwrap(request.url)
+        XCTAssertEqual(url.absoluteString.split(separator: "?").first.map(String.init), base + path)
+        XCTAssertNotNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertFalse(url.absoluteString.contains("invented-token"))
+      }
+    }
+  }
+
   func testEmptyNumericSelectionCannotBecomeAllAndOversizedQueriesFailClosed() async throws {
     let http = YearHTTP()
     let api = try client(http)

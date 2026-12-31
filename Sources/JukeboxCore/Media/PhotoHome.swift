@@ -1,6 +1,6 @@
 import Foundation
 
-enum PhotoHomeSection: String, CaseIterable {
+enum PhotoHomeSection: String, CaseIterable, Sendable {
   case timeline, links, folders, local, favorites, videos
 
   var title: String {

@@ -1,9 +1,8 @@
 import Foundation
 
 struct MovieHome {
-  enum Shelf: String, CaseIterable, Identifiable, Sendable {
+  enum Shelf: String, CaseIterable, Sendable {
     case watching, genres, links, favorites, unwatched, shortFilms, newest
-    var id: Self { self }
 
     var sources: [MediaShelf] {
       switch self {

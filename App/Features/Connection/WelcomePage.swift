@@ -65,6 +65,7 @@ struct SampleLibrary: View {
     Group {
       if let sample, let browser = sample.browser {
         BrowserShell(store: sample, browser: browser)
+          .environment(\.musicTextStore, sample)
           .environment(\.leaveSample, close)
       } else if let message = sample?.error {
         ContentUnavailableView {
@@ -81,7 +82,7 @@ struct SampleLibrary: View {
     .interactiveDismissDisabled()
     .task {
       guard sample == nil else { return }
-      let owner = PlayerStore.sample(driver: NativePlayer(muted: true, tailsEnabled: false))
+      let owner = PlayerStore.sample()
       sample = owner
       await owner.enterFixture(service: FixtureCatalog(source: source, singleLibrary: true, longAlbum: true))
     }

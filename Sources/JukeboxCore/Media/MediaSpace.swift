@@ -101,7 +101,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     if case .failed = reading { return true }
     return false
   }
-  var progressRequests: [MediaShelf: (request: BookRequest, kind: LibraryMedia.Kind?)] = [:]
+  var progressRequests: [MediaShelf: (request: HomeRequest, kind: LibraryMedia.Kind?)] = [:]
   var offlineBooks: Bool { service is OfflineBooksCatalog }
   let library: MediaBrowser
   let search: MediaBrowser
@@ -320,6 +320,34 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     var value = request
     value.sources = section == .photos && libraries.count > 1 && value.folder == nil ? libraries : []
     return value
+  }
+
+  struct HomeRequest: Equatable, Sendable {
+    let shelf: MediaShelf
+    let query: MediaQuery
+    let refresh: Int
+  }
+
+  var homeRequests: [HomeRequest] {
+    homeShelves.compactMap { shelf in
+      guard let query = homeQuery(shelf), let feed = shelves[shelf] else { return nil }
+      return HomeRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
+    }
+  }
+
+  func cachedTitles(for query: MediaQuery) -> [LibraryMedia]? {
+    let ids = query.selection?.prefix(query.limit) ?? query.ids[...]
+    guard !ids.isEmpty else { return nil }
+    var missing = Set(ids)
+    var found: [String: LibraryMedia] = [:]
+    for shelf in homeShelves {
+      guard let feed = shelves[shelf], feed.query?.library == query.library else { continue }
+      for item in feed.items where item.libraryID == query.library.id && missing.remove(item.id) != nil {
+        found[item.id] = item
+      }
+      if missing.isEmpty { return ids.compactMap { found[$0] } }
+    }
+    return nil
   }
 
   func homeQuery(_ shelf: MediaShelf) -> MediaQuery? {

@@ -19,7 +19,11 @@ struct MediaDetail: View {
     ScrollView {
       MediaDetailColumn {
         MediaDetailHero(item: item, artwork: artwork, progress: point.fraction) {
-          controls
+          if store.isSample {
+            SampleMediaNote()
+          } else {
+            controls
+          }
           if film?.state == .failed {
             Text("The video couldn’t start. Check the connection to your server and try again.")
               .font(AppType.primary).foregroundStyle(AppColor.supporting)
@@ -228,6 +232,14 @@ private struct FullScreenFilm: UIViewControllerRepresentable {
   }
 }
 
+private struct SampleMediaNote: View {
+  var body: some View {
+    Text("Connect to your own library to play videos and audiobooks.")
+      .font(AppType.primary).foregroundStyle(AppColor.supporting)
+      .multilineTextAlignment(.center).padding(.horizontal, AppSpacing.block)
+  }
+}
+
 struct ListeningView: View {
   let item: LibraryMedia
   let artwork: MediaArtwork
@@ -248,6 +260,18 @@ struct ListeningView: View {
         Spacer()
       }.padding(.horizontal, AppSpacing.block).padding(.vertical, AppSpacing.inset)
       Group {
+        if store.isSample {
+          SampleMediaNote()
+        } else {
+          listening
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .themeCanvas().preferredColorScheme(.dark)
+  }
+
+  private var listening: some View {
+    Group {
         switch session.state {
         case .preparing:
           MediaCover(item: item, artwork: artwork, aspect: 1, radius: AppRadius.album).frame(maxWidth: AppSize.previewWidth)
@@ -264,9 +288,7 @@ struct ListeningView: View {
         case .ready:
           AudiobookPlayer(item: item, artwork: artwork, session: session)
         }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .themeCanvas().preferredColorScheme(.dark)
     .onAppear { session.start(item, at: start, service: artwork.service, store: store, space: space) }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { session.recordPosition(item, access: store.mediaStorage) }

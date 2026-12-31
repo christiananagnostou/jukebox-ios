@@ -1,7 +1,7 @@
 import Foundation
 
 struct MovieHome {
-  enum Shelf: String, CaseIterable, Identifiable {
+  enum Shelf: String, CaseIterable, Identifiable, Sendable {
     case watching, genres, links, favorites, unwatched, shortFilms, newest
     var id: Self { self }
 
@@ -86,21 +86,7 @@ struct MovieHome {
 }
 
 extension MediaSpace {
-  struct MovieRequest: Equatable, Sendable {
-    let shelf: MediaShelf
-    let query: MediaQuery
-    let refresh: Int
-  }
-
-  var movieRequests: [MovieRequest] {
-    guard section == .movies else { return [] }
-    return homeShelves.compactMap { shelf in
-      guard let query = homeQuery(shelf), let feed = shelves[shelf] else { return nil }
-      return MovieRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
-    }
-  }
-
-  func prepareMovies(_ requests: [MovieRequest]) async {
+  func prepareMovies(_ requests: [HomeRequest]) async {
     await withTaskGroup(of: Void.self) { group in
       for request in requests {
         group.addTask { await self.prepareMovieShelf(request) }
@@ -108,7 +94,7 @@ extension MediaSpace {
     }
   }
 
-  private func prepareMovieShelf(_ request: MovieRequest) async {
+  private func prepareMovieShelf(_ request: HomeRequest) async {
     guard !Task.isCancelled, let feed = shelves[request.shelf],
       feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query else { return }
     await feed.prepare(request.query)
@@ -117,7 +103,7 @@ extension MediaSpace {
   func movieHome(budget: MovieHome.Budget, now: Date = .now) -> MovieHome? {
     guard section == .movies, selected != nil else { return nil }
     var rows = [MediaShelf: [LibraryMedia]]()
-    for request in movieRequests {
+    for request in homeRequests {
       guard let feed = shelves[request.shelf] else { return nil }
       let matches = feed.query == request.query
       if matches, feed.hasPage {

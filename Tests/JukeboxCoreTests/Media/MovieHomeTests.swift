@@ -101,7 +101,7 @@ import XCTest
     let space = MediaSpace(section: .movies, service: try client(http))
     await space.open()
     XCTAssertNil(space.movieHome(budget: .any))
-    await space.prepareMovies(space.movieRequests)
+    await space.prepareMovies(space.homeRequests)
     XCTAssertTrue(try XCTUnwrap(space.movieHome(budget: .any)).fresh)
     let cold = await http.requests
     XCTAssertEqual(cold.count, 5)
@@ -109,13 +109,13 @@ import XCTest
     for budget in MovieHome.Budget.allCases {
       let date = Date(timeIntervalSince1970: Double(budget.rawValue) * 86_400)
       _ = space.movieHome(budget: budget, now: date)
-      await space.prepareMovies(space.movieRequests)
+      await space.prepareMovies(space.homeRequests)
     }
     let warmed = await http.requests.count
     XCTAssertEqual(warmed, 5)
     space.setLocalPosition(20, for: film("film", minutes: 1))
     XCTAssertEqual(space.movieHome(budget: .any)?.movies[.watching]?.map(\.id), ["film"])
-    await space.prepareMovies(space.movieRequests)
+    await space.prepareMovies(space.homeRequests)
     let requests = await http.requests
     XCTAssertEqual(requests.count, 6)
     let local = try XCTUnwrap(requests.last)
@@ -135,7 +135,7 @@ import XCTest
     }
     let space = MediaSpace(section: .movies, service: try client(http))
     await space.open()
-    await space.prepareMovies(space.movieRequests)
+    await space.prepareMovies(space.homeRequests)
     let failed = try XCTUnwrap(space.shelves[.resume])
     let request = try XCTUnwrap(space.homeQuery(.resume))
     let held = await hold("Items", on: http) { await failed.reload(request) }

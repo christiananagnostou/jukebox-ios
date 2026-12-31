@@ -233,8 +233,7 @@ struct BrowserShell: View {
                 musicPath = []
                 tab = .library
               },
-              openDiscovery: { append(.discovery(scope: owner, page: $0)) },
-              customize: { shellSheet = .homeEditor(owner, .music) }
+              openDiscovery: { append(.discovery(scope: owner, page: $0)) }
             )
             .id(owner)
           }
@@ -600,7 +599,11 @@ struct BrowserShell: View {
         homeRootIsVisible || sizeClass == .regular else { return }
       shellSheet = .homeEditor(owner, context.mode)
     } : nil
-    return BrowseHeader(settings: settings, trailing: trailing, customize: customize)
+    return BrowseHeader(settings: settings, trailing: trailing, customize: customize) {
+      guard menuIdentity == context, barMenu.active == nil else { return }
+      headerSearchFocused = false
+      barMenu.show(.media)
+    }
   }
 
   @ViewBuilder private func destination(_ step: BrowseStep, on ownerTab: MediaTab, canvas: CGRect) -> some View {

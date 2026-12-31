@@ -35,7 +35,6 @@ struct DashboardView: View {
   let openGenre: (HomeGenre) -> Void
   let openShelf: (HomeSection) -> Void
   let openDiscovery: (DiscoveryView.Page) -> Void
-  let customize: () -> Void
   @Environment(\.playlistPicker) private var playlistPicker
   @State private var confirmDiscard = false
   #if DEBUG
@@ -90,12 +89,12 @@ struct DashboardView: View {
                 shelf(section, current: current)
               }
             }
-            if visible.isEmpty && browser.authorizedLibrary != nil {
-              ContentUnavailableView {
-                Label("Your Home is empty", systemImage: "rectangle.stack")
-              } actions: {
-                Button("Customize Home", action: customize)
-              }.padding(.top, AppSize.sheetTarget)
+            if sections.isEmpty && browser.authorizedLibrary != nil {
+              if visible.isEmpty {
+                HomeGuide(.hidden, mode: .music)
+              } else {
+                HomeGuide(.sparse, mode: .music) { openShelf(.discover) }
+              }
             }
           }
         }

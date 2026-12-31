@@ -188,9 +188,14 @@ struct PlaybackClock: Sendable {
   private(set) var isFixture = false
   private(set) var isSample = false
 
-  static func sample(driver: any PlaybackDriving) -> PlayerStore {
+  private struct SampleTransport: HTTPTransport {
+    func send(_ request: URLRequest) async throws -> HTTPReply { throw ClientError.forbidden }
+  }
+
+  static func sample() -> PlayerStore {
     let sample = PlayerStore(
-      storage: LibraryStorage(), vault: MemoryVault(), driver: driver, deviceID: "sample",
+      storage: LibraryStorage(), vault: MemoryVault(), driver: SamplePlaybackDriver(), deviceID: "sample",
+      authenticationTransport: SampleTransport(),
       factory: { _, _ in throw ClientError.forbidden })
     sample.isSample = true
     return sample
@@ -1252,7 +1257,7 @@ struct PlaybackClock: Sendable {
     }
   #endif
   var canDownloadOriginal: Bool {
-    guard let entry = current, entry.track.kind == "Audio", JellyfinID.valid(entry.track.id),
+    guard !isSample, let entry = current, entry.track.kind == "Audio", JellyfinID.valid(entry.track.id),
       let library = entry.libraryID, service is any OriginalSongDownloading
     else { return false }
     return browser?.libraries.contains { $0.id == library } == true

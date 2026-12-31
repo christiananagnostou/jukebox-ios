@@ -851,9 +851,9 @@
   #Preview("Home — opening featured and regular shelves") {
     ScrollView {
       VStack(spacing: 20) {
-        MediaShelfPlaceholder(section: .photos, featured: true)
-        MediaShelfPlaceholder(section: .photos, featured: false)
-        MediaShelfPlaceholder(section: .books, featured: false)
+        PhotoShelfLoading(section: .timeline)
+        PhotoShelfLoading(section: .favorites)
+        BookShelfLoading(title: "Discover books")
       }
     }
   }
@@ -963,7 +963,7 @@
             }.frame(width: AppSize.musicShelfItem)
           }
         }
-        MediaShelfPlaceholder(section: .books, featured: false)
+        BookShelfLoading(title: "Discover books")
         ScrollView(.horizontal) {
           LazyHStack(alignment: .top, spacing: 12) {
             ForEach([

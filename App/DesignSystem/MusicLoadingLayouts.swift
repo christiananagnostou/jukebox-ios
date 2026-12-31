@@ -176,12 +176,13 @@ struct OpeningLibrary: View {
         BrowseIdentity(title: mode.title) { PageActionLabel.settings }
         PageIconItem(placement: .topBarTrailing) {
           switch mode {
-          case .music: PageActionLabel.customize
+          case .music: PageActionLabel.downloads
           case .collection(.photos): PageActionLabel.addPhotos
           case .collection(.books): PageActionLabel.downloads
           case .collection(.movies): EmptyView()
           }
         }
+        PageIconItem(placement: .topBarTrailing) { PageActionLabel.customize }
       }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(mode == .music ? "Opening your music" : "Opening your library")

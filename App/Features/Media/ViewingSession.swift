@@ -24,6 +24,7 @@ import Observation
     _ item: LibraryMedia, at point: MediaResumePoint, service: any MediaCatalogServing,
     store: PlayerStore, space: MediaSpace?
   ) {
+    guard !store.isSample else { state = .failed; return }
     stop()
     let owner = generation
     let access = store.mediaStorage

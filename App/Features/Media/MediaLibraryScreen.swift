@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MediaLibraryScreen: View {
+  @Environment(\.browseHeader) private var header
   @Bindable var space: MediaSpace
   let page: MediaTab
   let store: PlayerStore
@@ -30,14 +31,9 @@ struct MediaLibraryScreen: View {
           Button("Retry") { Task { await space.open(refresh: true) } }
         }
       case .empty:
-        ContentUnavailableView {
-          Label(
-            "No \(space.section.rawValue.lowercased()) library", systemImage: space.section.symbol)
-        } description: {
-          Text("This account has no matching library on Jellyfin.")
-        } actions: {
-          Button("Refresh") { Task { await space.open(refresh: true) } }
-        }
+        ScrollView {
+          HomeGuide(.unavailable, mode: .collection(space.section), action: header?.chooseCollection)
+        }.refreshable { await space.open(refresh: true) }
       case .ready:
         if let library = space.selected {
           Group {
@@ -46,6 +42,10 @@ struct MediaLibraryScreen: View {
                 space: space, library: library, artwork: artwork, access: store.mediaStorage,
                 showLibrary: showLibrary, resume: { item in
                   guard item.libraryID == space.selected?.id else { return }
+                  if store.isSample && (item.kind == .movie || item.kind == .audioBook) {
+                    route = item
+                    return
+                  }
                   switch item.kind {
                   case .movie: playMovie(item)
                   case .audioBook: recording = item

@@ -41,19 +41,24 @@ struct MovieHomeView: View {
   let showLibrary: () -> Void
   let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
+  @Environment(\.movieHomeLayout) private var layout
   @State private var selected: String?
   @State private var genre: String?
   @State private var budget = MovieHome.Budget.any
 
   var body: some View {
-    let requests = space.movieRequests
+    let visible = layout.visible
+    let requests = visible.isEmpty ? [] : space.homeRequests
     let failed = requests.filter {
       if case .failed = space.shelves[$0.shelf]?.phase { return true }
       return false
     }
     let page = space.movieHome(budget: budget)
     VStack(alignment: .leading, spacing: 0) {
-      if let page {
+      if visible.isEmpty {
+        HomeGuide(.hidden, mode: .collection(.movies))
+      } else if let page {
+        let sections = visible.filter(page.shelves.contains)
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           if !failed.isEmpty {
             RetryNotice(message: "Couldn’t refresh all movie shelves.") {
@@ -61,10 +66,11 @@ struct MovieHomeView: View {
             }.pagePadding()
           }
           if page.shelves == [.links], failed.isEmpty {
-            ContentUnavailableView("Library empty", systemImage: MediaSection.movies.symbol,
-              description: Text("Pull down to refresh."))
+            HomeGuide(.empty, mode: .collection(.movies)) { Task { await space.open(refresh: true) } }
+          } else if sections.isEmpty, failed.isEmpty {
+            HomeGuide(.sparse, mode: .collection(.movies), action: showLibrary)
           } else {
-            ForEach(page.shelves) { shelf in
+            ForEach(sections) { shelf in
               section(shelf, on: page)
             }
           }
@@ -222,25 +228,43 @@ struct MovieGenreScene: View {
 
 struct MovieHomeLoading: View {
   @Environment(\.dynamicTypeSize) private var type
+  @Environment(\.movieHomeLayout) private var layout
+
   var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      VStack(alignment: .leading, spacing: 0) {
-        HomeShelfHeading(title: MovieHome.Shelf.watching.title)
-        Skeleton(radius: AppRadius.feature).frame(height: MovieResumeCard.height(type)).pagePadding()
-      }
-      HStack(spacing: AppSpacing.compact) {
-        ForEach(0..<3) { _ in Skeleton(radius: AppRadius.pill).frame(height: AppSize.target) }
-      }.pagePadding()
-      ForEach([MovieHome.Shelf.favorites, .unwatched, .newest]) { shelf in
-        VStack(alignment: .leading, spacing: 0) {
-          HomeShelfHeading(title: shelf.title)
-          MediaCardPlaceholders(
-            width: MediaSection.movies.shelfWidth(type), aspect: MediaSection.movies.aspect,
-            radius: MediaSection.movies.coverRadius(in: .grid))
+    if layout.visible.isEmpty {
+      HomeGuide(.hidden, mode: .collection(.movies))
+    } else {
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        ForEach(layout.visible) { shelf in
+          switch shelf {
+          case .watching:
+            VStack(alignment: .leading, spacing: 0) {
+              HomeShelfHeading(title: shelf.title)
+              Skeleton(radius: AppRadius.feature).frame(height: MovieResumeCard.height(type)).pagePadding()
+            }
+          case .links:
+            ShortcutPlaceholders()
+          case .genres, .shortFilms: EmptyView()
+          default:
+            VStack(alignment: .leading, spacing: 0) {
+              HomeShelfHeading(title: shelf.title)
+              MediaCardPlaceholders(
+                width: MediaSection.movies.shelfWidth(type), aspect: MediaSection.movies.aspect,
+                radius: MediaSection.movies.coverRadius(in: .grid))
+            }
+          }
         }
       }
+      .padding(.bottom, AppSpacing.block)
+      .loadingPlaceholder("Loading movies")
     }
-    .padding(.bottom, AppSpacing.block)
-    .loadingPlaceholder("Loading movies")
+  }
+}
+
+struct ShortcutPlaceholders: View {
+  var body: some View {
+    HStack(spacing: AppSpacing.compact) {
+      ForEach(0..<3) { _ in Skeleton(radius: AppRadius.pill).frame(height: AppSize.target) }
+    }.pagePadding()
   }
 }

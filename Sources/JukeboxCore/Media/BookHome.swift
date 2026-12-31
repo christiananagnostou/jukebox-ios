@@ -2,7 +2,7 @@ import Foundation
 
 struct BookHome: Equatable {
   struct Shelf: Identifiable, Equatable {
-    enum ID: String, CaseIterable {
+    enum ID: String, CaseIterable, Sendable {
       case reader, audio, series, wanted, recordings, favorites, explore, newest, finished
     }
 
@@ -124,20 +124,7 @@ struct BookHome: Equatable {
 }
 
 extension MediaSpace {
-  struct BookRequest: Equatable, Sendable {
-    let shelf: MediaShelf
-    let query: MediaQuery
-    let refresh: Int
-  }
-
-  var bookRequests: [BookRequest] {
-    homeShelves.compactMap { shelf in
-      guard let query = homeQuery(shelf), let feed = shelves[shelf] else { return nil }
-      return BookRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
-    }
-  }
-
-  func prepareBooks(_ requests: [BookRequest]) async {
+  func prepareBooks(_ requests: [HomeRequest]) async {
     await withTaskGroup(of: Void.self) { group in
       for request in requests {
         group.addTask { await self.prepareBookShelf(request) }
@@ -145,7 +132,7 @@ extension MediaSpace {
     }
   }
 
-  private func prepareBookShelf(_ request: BookRequest) async {
+  private func prepareBookShelf(_ request: HomeRequest) async {
     guard !Task.isCancelled, let feed = shelves[request.shelf],
       feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query
     else { return }
@@ -172,14 +159,14 @@ extension MediaSpace {
       let end = shelf == .local ? localEnd : shelfItems(.resume).last { $0.kind == item.kind } ?? localEnd
       guard end?.id == item.id else { continue }
       guard let query = feed.query else { continue }
-      let request = BookRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
+      let request = HomeRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
       await advanceProgress(request, in: feed, kind: item.kind)
       return
     }
   }
 
   private func advanceProgress(
-    _ request: BookRequest, in feed: MediaBrowser, kind: LibraryMedia.Kind?
+    _ request: HomeRequest, in feed: MediaBrowser, kind: LibraryMedia.Kind?
   ) async {
     guard !Task.isCancelled, feed.nextOffset != nil, feed.phase != .loadingMore,
       feed.refreshToken == request.refresh, feed.query == request.query,
@@ -197,7 +184,7 @@ extension MediaSpace {
       progressRequests[request.shelf] = nil
       if !found, request.shelf == .local, let kind, let server = shelves[.resume],
         server.phase == .ready, !shelfItems(.resume).contains(where: { $0.kind == kind }),
-        let next = bookRequests.first(where: { $0.shelf == .resume }) {
+        let next = homeRequests.first(where: { $0.shelf == .resume }) {
         await advanceProgress(next, in: server, kind: kind)
       }
       return
@@ -209,7 +196,7 @@ extension MediaSpace {
     var pending = Set<MediaShelf>()
     var rows: [MediaShelf: [LibraryMedia]] = [:]
     var started: [String] = []
-    for request in bookRequests {
+    for request in homeRequests {
       if request.shelf == .local { started = request.query.selection ?? request.query.ids }
       guard let feed = shelves[request.shelf] else { continue }
       let matches = feed.query == request.query
@@ -230,21 +217,6 @@ extension MediaSpace {
     return BookHome(
       library: library, rows: rows, lists: bookLists, pending: pending,
       directory: finishedFailed || offlineBooks ? nil : bookDirectory, selectedBook: selectedBook, started: started)
-  }
-
-  func cachedTitles(for query: MediaQuery) -> [LibraryMedia]? {
-    let ids = query.selection?.prefix(query.limit) ?? query.ids[...]
-    guard !ids.isEmpty else { return nil }
-    var missing = Set(ids)
-    var found: [String: LibraryMedia] = [:]
-    for shelf in homeShelves {
-      guard let feed = shelves[shelf], feed.query?.library == query.library else { continue }
-      for item in feed.items where item.libraryID == query.library.id && missing.remove(item.id) != nil {
-        found[item.id] = item
-      }
-      if missing.isEmpty { return ids.compactMap { found[$0] } }
-    }
-    return nil
   }
 
   func listeningPoint(for item: LibraryMedia) -> MediaResumePoint {

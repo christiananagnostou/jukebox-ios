@@ -77,12 +77,14 @@ struct BookHomeView: View {
   let showLibrary: () -> Void
   let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
+  @Environment(\.bookHomeLayout) private var layout
   @State private var placesLoaded = false
   @State private var selectedBook: String?
   @State private var selectedAudio: String?
 
   var body: some View {
-    let requests = space.bookRequests
+    let visible = layout.visible
+    let requests = visible.isEmpty ? [] : space.homeRequests
     let failures = requests.filter {
       if case .failed = space.shelves[$0.shelf]?.phase { return true }
       return false
@@ -92,48 +94,68 @@ struct BookHomeView: View {
     }
     let page = space.bookHome(in: library, selectedBook: selectedBook)
     VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      if page.loading.contains(.reader) {
-        BookHomeLoading.reader(continuing: requests.contains { $0.shelf == .local })
-      } else if let first = page.books.first {
-        let shelf = readingShelf(for: first)
-        BookResumePages(items: page.books, space: space, selected: $selectedBook,
-          title: shelf.title, identifier: shelf.identifier, browse: { browse(shelf.query) }, content: reading)
-      }
-      if page.loading.contains(.audio) {
-        BookHomeLoading.audio
-      } else if !page.audiobooks.isEmpty {
-        BookResumePages(items: page.audiobooks, space: space, selected: $selectedAudio,
-          title: "Continue listening", identifier: "media-all-listening",
-          browse: { browse(MediaQuery(library: library, bookTab: .reading)) }, content: listening)
-      }
-      if page.loading.contains(.shelves) {
-        BookShelfLoading()
+      if visible.isEmpty {
+        HomeGuide(.hidden, mode: .collection(.books))
       } else {
-        if !failures.isEmpty || space.finishedFailed {
-          RetryNotice(message: "Couldn’t refresh all book shelves.") {
-            Task {
-              await space.loadFinished()
-              await space.prepareBooks(failures)
+        let available = page.shelves.map(\.id)
+        let loadingShelf = visible.first { $0 != .reader && $0 != .audio }
+        ForEach(visible) { key in
+          switch key {
+          case .reader:
+            if page.loading.contains(.reader) {
+              BookHomeLoading.reader(continuing: requests.contains { $0.shelf == .local })
+            } else if let first = page.books.first {
+              let shelf = readingShelf(for: first)
+              BookResumePages(items: page.books, space: space, selected: $selectedBook,
+                title: shelf.title, identifier: shelf.identifier, browse: { browse(shelf.query) }, content: reading)
             }
-          }.pagePadding()
+          case .audio:
+            if page.loading.contains(.audio) {
+              BookHomeLoading.audio
+            } else if !page.audiobooks.isEmpty {
+              BookResumePages(items: page.audiobooks, space: space, selected: $selectedAudio,
+                title: "Continue listening", identifier: "media-all-listening",
+                browse: { browse(MediaQuery(library: library, bookTab: .reading)) }, content: listening)
+            }
+          default:
+            if page.loading.contains(.shelves), key == loadingShelf {
+              BookShelfLoading(title: key.title)
+            } else if let shelf = page.shelves.first(where: { $0.id == key }) {
+              section(shelf)
+            }
+          }
         }
-        if !remaining.isEmpty {
-          Button("Load more titles in progress") {
-            Task { await space.prepareBooks(remaining) }
-          }.font(AppType.control).frame(minHeight: AppSize.target).pagePadding()
-        } else if failures.isEmpty, page.isEmpty {
-          ContentUnavailableView("Library empty", systemImage: MediaSection.books.symbol,
-            description: Text("Pull down to refresh."))
-        }
-        ForEach(page.shelves) { shelf in
-          section(shelf)
+        if page.loading.isEmpty {
+          if !failures.isEmpty || space.finishedFailed {
+            RetryNotice(message: "Couldn’t refresh all book shelves.") {
+              Task {
+                await space.loadFinished()
+                await space.prepareBooks(failures)
+              }
+            }.pagePadding()
+          }
+          if !remaining.isEmpty {
+            Button("Load more titles in progress") {
+              Task { await space.prepareBooks(remaining) }
+            }.font(AppType.control).frame(minHeight: AppSize.target).pagePadding()
+          } else if failures.isEmpty, !space.finishedFailed {
+            if page.isEmpty {
+              HomeGuide(.empty, mode: .collection(.books)) { Task { await space.open(refresh: true) } }
+            } else if !visible.contains(where: available.contains),
+              page.books.isEmpty || !visible.contains(.reader),
+              page.audiobooks.isEmpty || !visible.contains(.audio)
+            {
+              HomeGuide(.sparse, mode: .collection(.books), action: showLibrary)
+            }
+          }
         }
       }
     }
     .environment(\.bindHomeBooks, true)
     .padding(.bottom, AppSpacing.block)
     .revealAfterLoading(waiting: page.loading.contains(.reader), populated: !page.books.isEmpty)
-    .task {
+    .task(id: visible.isEmpty) {
+      guard !visible.isEmpty else { return }
       await space.loadPlaces(space.access, sync: false)
       if !Task.isCancelled { placesLoaded = true }
       await space.loadFinished()
@@ -250,14 +272,27 @@ private struct BookResumePages<Content: View>: View {
 }
 
 struct BookHomeLoading: View {
+  @Environment(\.bookHomeLayout) private var layout
+
   var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.compact) {
-      Self.reader(continuing: true)
-      Self.audio
-      BookShelfLoading()
+    let visible = layout.visible
+    if visible.isEmpty {
+      HomeGuide(.hidden, mode: .collection(.books))
+    } else {
+      let loadingShelf = visible.first { $0 != .reader && $0 != .audio }
+      VStack(alignment: .leading, spacing: AppSpacing.compact) {
+        ForEach(visible) { key in
+          switch key {
+          case .reader: Self.reader(continuing: true)
+          case .audio: Self.audio
+          default:
+            if key == loadingShelf { BookShelfLoading(title: key.title) }
+          }
+        }
+      }
+      .accessibilityElement(children: .ignore).accessibilityLabel("Loading books")
+      .accessibilityIdentifier("book-home-loading")
     }
-    .accessibilityElement(children: .ignore).accessibilityLabel("Loading books")
-    .accessibilityIdentifier("book-home-loading")
   }
 
   static func reader(continuing: Bool) -> some View {
@@ -286,12 +321,13 @@ struct BookHomeLoading: View {
   }
 }
 
-private struct BookShelfLoading: View {
+struct BookShelfLoading: View {
+  let title: String
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HomeShelfHeading(title: "Book shelf").redacted(reason: .placeholder)
+      HomeShelfHeading(title: title).redacted(reason: .placeholder)
       MediaCardPlaceholders(width: MediaSection.books.shelfWidth(type),
         aspect: MediaSection.books.aspect, radius: AppRadius.artwork)
     }

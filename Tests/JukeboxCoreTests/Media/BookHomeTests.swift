@@ -97,26 +97,26 @@ import XCTest
     let http = ScriptedHTTP(respond: respond)
     let space = try await opened(http)
     let root = try XCTUnwrap(space.selected)
-    XCTAssertEqual(space.bookRequests.map(\.shelf), [.resume, .favorites, .recordings, .newest])
-    await space.prepareBooks(space.bookRequests)
+    XCTAssertEqual(space.homeRequests.map(\.shelf), [.resume, .favorites, .recordings, .newest])
+    await space.prepareBooks(space.homeRequests)
     let page = space.bookHome(in: root)
     let book = try XCTUnwrap(page.books.first)
     let cold = await http.requests
     XCTAssertEqual(cold.count, 5)
     let bytes = cold.reduce(0) { $0 + respond($1).data.count }
-    await space.prepareBooks(space.bookRequests)
+    await space.prepareBooks(space.homeRequests)
     let warm = await http.requests.count
     XCTAssertEqual(warm, cold.count)
     XCTAssertEqual(space.bookHome(in: root), page)
     space.setLocalPosition(7, for: book, pageCount: 33)
-    await space.prepareBooks(space.bookRequests)
+    await space.prepareBooks(space.homeRequests)
     let changed = await http.requests.count
     XCTAssertEqual(changed, cold.count + 1)
     XCTAssertEqual(space.shelfItems(.local).map(\.id), [book.id])
     XCTAssertEqual(space.localPlace(for: book)?.bookProgress?.pageLabel, "Page 8 of 33")
 
     let relaunch = try await opened(http)
-    await relaunch.prepareBooks(relaunch.bookRequests)
+    await relaunch.prepareBooks(relaunch.homeRequests)
     let fresh = await http.requests.dropFirst(changed)
     XCTAssertEqual(fresh.count, cold.count)
     XCTAssertEqual(fresh.reduce(0) { $0 + respond($1).data.count }, bytes)
@@ -143,7 +143,7 @@ import XCTest
       let book = LibraryMedia(id: id, title: id, kind: .book, libraryID: root.id)
       space.setLocalPosition(1, for: book, pageCount: 3)
     }
-    let local = try XCTUnwrap(space.bookRequests.first { $0.shelf == .local })
+    let local = try XCTUnwrap(space.homeRequests.first { $0.shelf == .local })
     await space.prepareBooks([local])
     let initial = space.bookHome(in: root).books
     XCTAssertEqual(initial.map(\.id), Array(ids.prefix(12)))
@@ -183,7 +183,7 @@ import XCTest
         space.setLocalPosition(1, for: book, pageCount: 3)
       }
       for shelf in [MediaShelf.local, .resume] {
-        await space.prepareBooks([try XCTUnwrap(space.bookRequests.first { $0.shelf == shelf })])
+        await space.prepareBooks([try XCTUnwrap(space.homeRequests.first { $0.shelf == shelf })])
       }
       let first = space.bookHome(in: root).books
       XCTAssertEqual(first.map(\.id), Array(ids.prefix(12)))
@@ -216,7 +216,7 @@ import XCTest
       let item = LibraryMedia(id: id, title: id, kind: kind(id), libraryID: root.id)
       space.setLocalPosition(1, for: item, pageCount: item.kind == .book ? 3 : nil)
     }
-    let local = try XCTUnwrap(space.bookRequests.first { $0.shelf == .local })
+    let local = try XCTUnwrap(space.homeRequests.first { $0.shelf == .local })
     await space.prepareBooks([local])
     let first = try XCTUnwrap(space.bookHome(in: root).audiobooks.first)
     await space.moreBookProgress(after: first)
@@ -253,7 +253,7 @@ import XCTest
     for id in cleared { space.setLocalPosition(0, for: audio(id)) }
     await space.loadFinished()
     XCTAssertEqual(Set(space.bookLists.finished), Set(finished))
-    let resume = try XCTUnwrap(space.bookRequests.first { $0.shelf == .resume })
+    let resume = try XCTUnwrap(space.homeRequests.first { $0.shelf == .resume })
     await space.prepareBooks([resume])
     let first = space.bookHome(in: root).audiobooks
     XCTAssertEqual(first.map(\.id), ["first"])
@@ -269,7 +269,7 @@ import XCTest
   }
 
   private func hold(
-    _ request: MediaSpace.BookRequest, in space: MediaSpace, on http: ScriptedHTTP
+    _ request: MediaSpace.HomeRequest, in space: MediaSpace, on http: ScriptedHTTP
   ) async -> Task<Void, Never> {
     await hold("Items", on: http) { await space.prepareBooks([request]) }
   }
@@ -280,11 +280,11 @@ import XCTest
     ])
     let space = try await opened(http)
     let root = try XCTUnwrap(space.selected)
-    let newest = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    let newest = try XCTUnwrap(space.homeRequests.first { $0.shelf == .newest })
     await space.prepareBooks([newest])
     let item = try XCTUnwrap(space.shelfItems(.newest).last)
     space.setLocalPosition(1, for: item)
-    let local = try XCTUnwrap(space.bookRequests.first { $0.shelf == .local })
+    let local = try XCTUnwrap(space.homeRequests.first { $0.shelf == .local })
     let delayed = await hold(local, in: space, on: http)
     XCTAssertEqual(space.bookHome(in: root).books.first?.id, "second")
     await http.release()
@@ -292,7 +292,7 @@ import XCTest
     XCTAssertEqual(space.bookHome(in: root).books.first?.id, "second")
 
     space.setLocalPosition(7, for: LibraryMedia(id: "third", title: "Third", kind: .book, libraryID: root.id))
-    let updated = try XCTUnwrap(space.bookRequests.first { $0.shelf == .local })
+    let updated = try XCTUnwrap(space.homeRequests.first { $0.shelf == .local })
     let waiting = await hold(updated, in: space, on: http)
     XCTAssertTrue(space.bookHome(in: root).loading.contains(.reader))
     XCTAssertTrue(space.bookHome(in: root).books.isEmpty)
@@ -309,12 +309,12 @@ import XCTest
     ])
     let space = try await opened(http)
     let root = try XCTUnwrap(space.selected)
-    let initial = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    let initial = try XCTUnwrap(space.homeRequests.first { $0.shelf == .newest })
     await space.prepareBooks([initial])
     let book = try XCTUnwrap(space.bookHome(in: root).books.first)
     await space.toggle(.favorite, on: book)
     await space.open(refresh: true)
-    let refresh = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    let refresh = try XCTUnwrap(space.homeRequests.first { $0.shelf == .newest })
     XCTAssertNotEqual(initial.refresh, refresh.refresh)
     XCTAssertEqual(space.bookHome(in: root).books.first?.favorite, true)
     let waiting = await hold(refresh, in: space, on: http)
@@ -336,11 +336,11 @@ import XCTest
     let space = try await opened(http)
     let first = try XCTUnwrap(space.selected)
     let second = try XCTUnwrap(space.libraries.first { $0 != first })
-    let stale = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    let stale = try XCTUnwrap(space.homeRequests.first { $0.shelf == .newest })
     let delayed = await hold(stale, in: space, on: http)
     delayed.cancel()
     space.select(second)
-    let fresh = try XCTUnwrap(space.bookRequests.first { $0.shelf == .newest })
+    let fresh = try XCTUnwrap(space.homeRequests.first { $0.shelf == .newest })
     await space.prepareBooks([fresh])
     await http.release()
     await delayed.value

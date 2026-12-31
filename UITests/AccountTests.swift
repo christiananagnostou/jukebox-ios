@@ -811,7 +811,7 @@ extension JukeboxUITests {
     opening.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     let reconnect = app.buttons["Reconnect"]
     XCTAssertTrue(reconnect.appears(within: 12))
-    XCTAssertTrue(app.staticTexts["No downloads yet"].appears(within: 5))
+    XCTAssertTrue(app.staticTexts["You’re still signed in"].appears(within: 5))
     XCTAssertFalse(app.textFields["sign-in-server"].exists)
     XCTAssertFalse(app.searchFields["Search downloads"].exists)
     capture("account-offline-without-downloads", app: app)

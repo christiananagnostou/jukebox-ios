@@ -248,9 +248,7 @@ struct PhotoShelfLoading: View {
         Skeleton(radius: AppRadius.feature).frame(height: PhotoMosaic.height)
           .padding(.top, PhotoMosaic.top).padding(.bottom, PhotoMosaic.dialHeight(labelWidth)).pagePadding()
       case .links:
-        HStack(spacing: AppSpacing.compact) {
-          ForEach(0..<3) { _ in Skeleton(radius: AppRadius.pill).frame(height: AppSize.target) }
-        }.pagePadding().padding(.bottom, AppSpacing.block)
+        ShortcutPlaceholders().padding(.bottom, AppSpacing.block)
       case .folders:
         HomeShelfHeading(title: section.title)
         CardShelf {

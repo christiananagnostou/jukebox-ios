@@ -85,6 +85,36 @@ final class BookHomeLayoutTests: XCTestCase {
     }
   }
 
+  @MainActor func testResumeDotsStayAtTheCardEdgeInBothDirections() throws {
+    let rows: [(String, [MediaSection], MediaSection?)] = [
+      ("Continue watching", MediaSection.allCases, nil),
+      ("Continue reading", MediaSection.allCases, .photos),
+      ("Continue listening", MediaSection.allCases, .books),
+      ("Continue reading", [.movies, .books], .movies),
+      ("Continue listening", [.movies, .books], .books),
+    ]
+    for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+      for size in [DynamicTypeSize.large, .accessibility2] {
+        for (title, items, selection) in rows {
+          let heading = HomeShelfHeading(title: title, action: {}) {
+            HomePageDots(items: items, selection: .constant(selection), label: title)
+          }
+          let image = try render(heading, width: 320, size: size, direction: direction)
+          let pixels = try centerline(image, direction: direction)
+          let marks = pixels.suffix(64).split { $0 < 16 }
+          let context = "\(title) \(size) \(direction)"
+          let active = selection ?? items[0]
+          XCTAssertEqual(marks.last?.endIndex, pixels.count - 16, context)
+          XCTAssertEqual(marks.map(\.count), items.map { $0 == active ? 17 : 6 }, context)
+          for (left, right) in zip(marks, marks.dropFirst()) {
+            XCTAssertEqual(right.startIndex - left.endIndex, 6, context)
+          }
+          if size == .large { XCTAssertEqual(image.size.height, 44, accuracy: 1 / 3, context) }
+        }
+      }
+    }
+  }
+
   @MainActor func testSpineSitsOutsideArtworkAndPlaybackHasASeparateFullWidthTarget() throws {
     let cover = try XCTUnwrap(ImageRenderer(content: Color.red.frame(width: 80, height: 120)).uiImage)
     for direction in [LayoutDirection.leftToRight, .rightToLeft] {

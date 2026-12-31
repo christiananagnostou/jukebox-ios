@@ -24,6 +24,22 @@ extension JukeboxUITests {
     XCTAssertEqual(second.frame.minY, frame.minY, accuracy: 1)
     XCTAssertFalse(player.exists)
     capture("movie-home-poster", app: app)
+    let pages = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Watching")).firstMatch
+    let target = try visibleFrame(pages, timeout: 5)
+    XCTAssertGreaterThanOrEqual(target.width, 44)
+    XCTAssertGreaterThanOrEqual(target.height, 44)
+    XCTAssertTrue(hasValue("Page 2 of 2", in: pages))
+    let window = app.frame
+    let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: frame.maxX - window.minX, dy: target.midY - window.minY))
+    let dotRadius: CGFloat = 3
+    let stripWidth: CGFloat = 17 + 6 + 6
+    edge.withOffset(CGVector(dx: dotRadius - stripWidth, dy: 0)).tap()
+    XCTAssertTrue(play.appears(within: 5))
+    XCTAssertTrue(hasValue("Page 1 of 2", in: pages))
+    edge.withOffset(CGVector(dx: -dotRadius, dy: 0)).tap()
+    XCTAssertTrue(resume.appears(within: 5))
+    XCTAssertTrue(hasValue("Page 2 of 2", in: pages))
     tapControl(second)
     let detail = app.buttons["media-play"]
     XCTAssertTrue(detail.appears(within: 5))

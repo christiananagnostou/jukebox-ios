@@ -49,14 +49,35 @@ struct CardShelf<Cards: View>: View {
 }
 
 #if DEBUG
-  #Preview("Home shelves — three reading choices and a linked title") {
-    @Previewable @State var page: MediaSection? = .photos
-    HomeShelfStack {
-      HomeShelfHeading(title: "Continue reading", action: {}) {
-        HomePageDots(items: MediaSection.allCases, selection: $page, label: "Reading")
-      }
-      HomeShelfHeading(title: "In this series", subtitle: "Three books · Tidewater")
-    }.themeCanvas()
+  #Preview("Home shelves — watching, reading and listening pages") {
+    ResumeHeadingsPreview()
+  }
+
+  #Preview("Home shelves — narrow pages, large type and RTL") {
+    ResumeHeadingsPreview().frame(width: 320)
+      .environment(\.dynamicTypeSize, .accessibility2)
+      .environment(\.layoutDirection, .rightToLeft)
+  }
+
+  private struct ResumeHeadingsPreview: View {
+    @State private var watching: MediaSection?
+    @State private var reading: MediaSection? = .photos
+    @State private var listening: MediaSection? = .books
+
+    var body: some View {
+      HomeShelfStack {
+        HomeShelfHeading(title: "Continue watching", action: {}) {
+          HomePageDots(items: MediaSection.allCases, selection: $watching, label: "Watching")
+        }
+        HomeShelfHeading(title: "Continue reading", action: {}) {
+          HomePageDots(items: MediaSection.allCases, selection: $reading, label: "Reading")
+        }
+        HomeShelfHeading(title: "Continue listening", action: {}) {
+          HomePageDots(items: [MediaSection.movies, .books], selection: $listening, label: "Listening")
+        }
+        HomeShelfHeading(title: "In this series", subtitle: "Three books · Tidewater")
+      }.themeCanvas()
+    }
   }
 #endif
 
@@ -120,6 +141,8 @@ struct HomePageDots<Item: Identifiable>: View {
       let index = items.firstIndex { $0.id == selection } ?? 0
       let first = max(0, min(index - 1, items.count - 3))
       let last = min(items.count - 1, first + 2)
+      let halfGap = AppSpacing.inset / 2
+      let endPadding = AppSpacing.block
       HStack(spacing: 0) {
         ForEach(first...last, id: \.self) { offset in
           Button {
@@ -128,9 +151,9 @@ struct HomePageDots<Item: Identifiable>: View {
             Capsule()
               .fill(AppColor.foreground.opacity(index == offset ? 0.93 : 0.28))
               .frame(width: index == offset ? 17 : 6, height: 6)
-              .padding(.horizontal, last - first == 1 ? 5 : 0)
-              .frame(width: AppSize.target, height: AppSize.target,
-                alignment: offset == first ? .trailing : offset == last ? .leading : .center)
+              .padding(.leading, offset == first ? endPadding : halfGap)
+              .padding(.trailing, offset == last ? endPadding : halfGap)
+              .frame(height: AppSize.target)
               .contentShape(.rect)
           }.buttonStyle(.plain)
         }
@@ -142,6 +165,7 @@ struct HomePageDots<Item: Identifiable>: View {
         let next = index + (direction == .increment ? 1 : -1)
         if items.indices.contains(next) { selection = items[next].id }
       }
+      .padding(.trailing, -endPadding)
     }
   }
 }

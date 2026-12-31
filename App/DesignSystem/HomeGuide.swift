@@ -12,8 +12,9 @@ import SwiftUI
 #endif
 
 struct HomeGuide: View {
-  enum Reason {
+  enum Reason: Equatable {
     case empty, hidden, sparse, unavailable, offline
+    case libraryChanged(String?)
 
     func title(_ mode: MediaMode) -> String {
       switch self {
@@ -21,6 +22,7 @@ struct HomeGuide: View {
       case .hidden: "Your shelves are hidden"
       case .sparse: "Choose a starting point"
       case .unavailable: "No \(mode.title.lowercased()) library"
+      case .libraryChanged: "Library changed"
       case .offline: "You’re still signed in"
       }
     }
@@ -36,6 +38,9 @@ struct HomeGuide: View {
       case .hidden: "Your library is still here. Use Customize Home to bring a shelf back whenever you like."
       case .sparse: "Your visible shelves have no matches. Explore your library or change what appears here."
       case .unavailable: "This account has no matching library on Jellyfin. Switch collections or check access with your server administrator."
+      case .libraryChanged(let selected):
+        if let selected { "Go back to browse \(selected)." }
+        else { "This library is no longer available. Go back to choose another collection." }
       case .offline: "There’s nothing saved on this device. When the server is back, download music, books or audiobooks for next time."
       }
     }
@@ -45,7 +50,7 @@ struct HomeGuide: View {
       case .empty: ("Refresh", "arrow.clockwise")
       case .hidden: ("Choose shelves", "slider.horizontal.3")
       case .sparse: ("Browse library", "square.grid.2x2")
-      case .unavailable: ("Choose a collection", "square.stack")
+      case .unavailable, .libraryChanged: ("Choose a collection", "square.stack")
       case .offline: ("Reconnect", "arrow.clockwise")
       }
     }

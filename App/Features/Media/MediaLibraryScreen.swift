@@ -3,22 +3,10 @@ import SwiftUI
 #if DEBUG
   #Preview("Books — library changed while Search was open") {
     NavigationStack {
-      MediaLibraryChanged(selected: MediaLibrary(id: "fiction", title: "Fiction", section: .books))
+      ScrollView { HomeGuide(.libraryChanged("Fiction"), mode: .collection(.books)) }.themeCanvas()
     }
   }
 #endif
-
-private struct MediaLibraryChanged: View {
-  let selected: MediaLibrary
-
-  var body: some View {
-    ContentUnavailableView("Library changed", systemImage: selected.section.symbol,
-      description: Text("Go back to browse \(selected.title)."))
-      .themeCanvas()
-      .navigationTitle(selected.section.rawValue).pageHeader()
-      .toolbarVisibility(.visible, for: .navigationBar)
-  }
-}
 
 struct MediaLibraryScreen: View {
   @Environment(\.browseHeader) private var header
@@ -131,7 +119,7 @@ struct MediaLibraryScreen: View {
       if space.libraries.contains(where: { $0.id == item.libraryID }) {
         detail(item)
       } else {
-        unavailable
+        unavailable()
       }
     }
     .navigationDestination(for: BrowseStep.self) { step in
@@ -141,18 +129,18 @@ struct MediaLibraryScreen: View {
         if space.section == .photos || group.request.library == selected {
           MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
         } else {
-          MediaLibraryChanged(selected: selected)
+          unavailable(selected)
         }
       } else if step.group != nil {
-        unavailable
+        unavailable()
       }
     }
     .modifier(MediaNotice(space: space))
   }
 
-  private var unavailable: some View {
+  private func unavailable(_ next: MediaLibrary? = nil) -> some View {
     ScrollView {
-      HomeGuide(.unavailable, mode: .collection(space.section))
+      HomeGuide(.libraryChanged(next?.title), mode: .collection(space.section))
     }
     .themeCanvas()
     .navigationTitle(space.section.rawValue).pageHeader()

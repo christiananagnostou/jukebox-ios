@@ -318,6 +318,7 @@ protocol MediaCatalogServing: MediaPageReading {
   func mediaLibraries(for section: MediaSection, refresh: Bool) async throws -> [MediaLibrary]
   func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder]
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex
+  func photoYears(in library: MediaLibrary) async throws -> [Int]
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws
   func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
@@ -330,6 +331,10 @@ protocol MediaCatalogServing: MediaPageReading {
 }
 
 extension MediaCatalogServing {
+  func photoYears(in library: MediaLibrary) async throws -> [Int] {
+    try await mediaIndex(library).years
+  }
+
   func mediaImage(_ item: LibraryMedia, still: MovieStill) async throws -> Data {
     throw ClientError.unavailable
   }

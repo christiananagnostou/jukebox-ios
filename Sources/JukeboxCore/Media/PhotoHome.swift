@@ -25,11 +25,36 @@ enum PhotoHomeSection: String, CaseIterable, Sendable {
   }
 }
 
+struct PhotoYearIndex: Sendable {
+  private let sources: [Int: [MediaLibrary]]
+  let years: [Int]
+
+  @concurrent static func load(_ libraries: [MediaLibrary], from service: any MediaCatalogServing)
+    async throws -> Self
+  {
+    var sources: [Int: [MediaLibrary]] = [:]
+    for library in libraries {
+      try Task.checkCancellation()
+      let years = try await service.photoYears(in: library)
+      for year in Set(years) where (1...9999).contains(year) {
+        sources[year, default: []].append(library)
+      }
+    }
+    return Self(sources: sources, years: sources.keys.sorted())
+  }
+
+  func query(for choice: Int?) -> MediaQuery? {
+    guard let year = choice ?? years.last, let roots = sources[year], let first = roots.first else { return nil }
+    return MediaQuery(library: first, sources: roots.count > 1 ? roots : [],
+      sort: .random, kind: .photo, year: year, limit: PhotoCollage.capacity)
+  }
+}
+
 struct PhotoSample {
   private let groups: [Int: [LibraryMedia]]
   let years: [Int]
 
-  init(_ items: [LibraryMedia]) {
+  init(_ items: [LibraryMedia], indexedYears: [Int]? = nil) {
     var seen = Set<String>()
     var groups: [Int: [LibraryMedia]] = [:]
     for item in items where item.kind == .photo {
@@ -37,25 +62,27 @@ struct PhotoSample {
       groups[year, default: []].append(item)
     }
     self.groups = groups
-    years = groups.keys.sorted()
+    years = indexedYears ?? groups.keys.sorted()
   }
 
   static var today: Int { Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0 }
 
   func collage(year: Int?, day: Int) -> PhotoCollage? {
-    guard years.count > 1, let latest = years.last else { return nil }
-    let selected = year.flatMap { groups[$0] == nil ? nil : $0 } ?? latest
+    guard let latest = years.last, years.count > 1 || year == latest else { return nil }
+    let selected = year.flatMap { years.contains($0) ? $0 : nil } ?? latest
     guard let group = groups[selected], !group.isEmpty else { return nil }
     let seed = UInt(bitPattern: day) &+ UInt(selected)
     let step = group.count > 6 ? 3 : 1
     let start = Int(seed % UInt(group.count)) * step
-    let items = (0..<min(group.count, 4)).map { group[(start + $0) % group.count] }
+    let items = (0..<min(group.count, PhotoCollage.capacity)).map { group[(start + $0) % group.count] }
     let layouts = PhotoCollage.Layout.allCases
     return PhotoCollage(year: selected, items: items, layout: layouts[Int(seed % UInt(layouts.count))])
   }
 }
 
 struct PhotoCollage: Sendable {
+  static let capacity = 4
+
   enum Layout: CaseIterable, Sendable { case leading, trailing, centerStack, trailingStack }
 
   let year: Int
@@ -84,7 +111,7 @@ extension MediaSpace {
       guard feed.query == request, feed.hasPage, feed.phase == .ready else { return .shelves }
       let rows = homeRows(shelf)
       if shelf == .rediscover {
-        if PhotoSample(rows).years.count > 1 { return .shelves }
+        if photoYearsFailed || request.year != nil || !PhotoSample(rows).years.isEmpty { return .shelves }
       } else if !rows.isEmpty {
         return .shelves
       }

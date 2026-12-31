@@ -28,6 +28,10 @@ extension FixtureCatalog: MediaCatalogServing {
     ]
   }
 
+  func photoYears(in library: MediaLibrary) async throws -> [Int] {
+    samples(library).compactMap { $0.kind == .photo ? $0.year : nil }
+  }
+
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex {
     let items = samples(library)
     return MediaIndex(

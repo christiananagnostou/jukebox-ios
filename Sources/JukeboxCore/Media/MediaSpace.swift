@@ -122,6 +122,11 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   @ObservationIgnored private var loadedFolders: UUID?
   private let folderRequest = MediaRead()
   @ObservationIgnored private let groups = NSHashTable<MediaBrowser>.weakObjects()
+  private(set) var photoYears: PhotoYearIndex?
+  private(set) var photoYearsFailed = false
+  private(set) var chosenPhotoYear: Int?
+  @ObservationIgnored private var indexedTimeline: Int?
+  private let yearRequest = MediaRead()
   private(set) var index: MediaIndex?
   private(set) var indexFailed = false
   private var positions = MediaPositions()
@@ -268,7 +273,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
           }
           feed.markForRefresh()
         }
-        invalidateIndex()
+        invalidateIndex(keepingYears: previousRoots == libraries)
       }
       if section == .books, !offlineBooks, let bookDownloads {
         let owner = scope
@@ -502,7 +507,40 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     }
   }
 
-  private func invalidateIndex() {
+  func choosePhotoYear(_ year: Int) {
+    guard section == .photos else { return }
+    if photoYears?.years.contains(year) == true
+      || homeRows(.rediscover).contains(where: { $0.year == year }) {
+      chosenPhotoYear = year
+    }
+  }
+
+  func loadPhotoYears() async {
+    guard let feed = shelves[.rediscover], selected != nil, indexedTimeline != feed.refreshToken else { return }
+    let revision = feed.refreshToken
+    await yearRequest.run { [self] in
+      do {
+        let result = try await PhotoYearIndex.load(libraries, from: service)
+        guard !Task.isCancelled, feed.refreshToken == revision else { return }
+        if let chosenPhotoYear, !result.years.contains(chosenPhotoYear) { self.chosenPhotoYear = nil }
+        photoYears = result
+        indexedTimeline = revision
+        photoYearsFailed = false
+      } catch {
+        guard !Task.isCancelled else { return }
+        if denied(error) { revoke() } else { photoYearsFailed = true }
+      }
+    }
+  }
+
+  private func invalidateIndex(keepingYears: Bool = false) {
+    yearRequest.cancel()
+    photoYearsFailed = false
+    indexedTimeline = nil
+    if !keepingYears {
+      photoYears = nil
+      chosenPhotoYear = nil
+    }
     indexRequest.cancel()
     index = nil
     indexFailed = false

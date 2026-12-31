@@ -46,7 +46,9 @@ final class PhotoHomeLayoutTests: XCTestCase {
         .environment(\.layoutDirection, direction)
       let expected = try XCTUnwrap(ImageRenderer(content: loading).uiImage)
       for count in 1...4 {
-        let view = PhotoTimeline(sample: sample(count: count), day: 3) { item, _, _ in
+        let deck = sample(count: count)
+        let view = PhotoTimeline(years: deck.years, year: 2025, collage: deck.collage(year: 2025, day: 3),
+          select: { _ in }) { item, _, _ in
           item.id == "0" ? Color.red : Color.blue
         }.frame(width: width).environment(\.dynamicTypeSize, size)
           .environment(\.layoutDirection, direction)

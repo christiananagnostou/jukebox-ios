@@ -232,6 +232,10 @@ private struct MediaDTO: Decodable {
     case .released: photoInfo?.date ?? mediaDate(released)
     default: nil
     }
+    var catalogYear = year
+    if kind == .photo, !(1...9999).contains(year ?? 0), photoInfo?.date != nil, let released {
+      catalogYear = Int(released.prefix(4))
+    }
     let isBook = query.library.section == .books
     let authors = isBook ? credits("author") : []
     let narrators = isBook ? credits("narrator") : []
@@ -240,7 +244,7 @@ private struct MediaDTO: Decodable {
       return AudioChapter(start: Double(ticks) / 10_000_000, title: chapter.Name ?? "")
     } : []
     return LibraryMedia(
-      id: id, title: title.isEmpty ? "Untitled" : title, kind: kind, year: year,
+      id: id, title: title.isEmpty ? "Untitled" : title, kind: kind, year: catalogYear,
       duration: duration, overview: overview, imageTag: images?["Primary"],
       movieStills: movieStills,
       format: (sources?.first?.container ?? container)?.lowercased(), authors: authors.isEmpty ? (artists ?? []) : authors,
@@ -280,27 +284,48 @@ extension JellyfinClient: MediaCatalogServing {
     }
   }
 
-  func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex {
-    guard !library.section.kinds.isEmpty, JellyfinID.valid(library.id) else {
-      throw ClientError.invalidResponse
+  private func filterQuery(_ library: MediaLibrary, kinds: [LibraryMedia.Kind]) throws -> [URLQueryItem] {
+    guard !kinds.isEmpty, JellyfinID.valid(library.id) else { throw ClientError.invalidResponse }
+    return [
+      URLQueryItem(name: "UserId", value: connection.userID),
+      .init(name: "ParentId", value: library.id),
+      .init(name: "IncludeItemTypes", value: kinds.map(\.rawValue).joined(separator: ",")),
+    ]
+  }
+
+  private func catalogYears(_ path: String, query: [URLQueryItem]) async throws -> [Int] {
+    struct Dates: Decodable { let Years: [Int]? }
+    let data = try await request(path, query: query)
+    let years = try JSONDecoder().decode(Dates.self, from: data).Years ?? []
+    return years.filter { (1...9999).contains($0) }
+  }
+
+  func photoYears(in library: MediaLibrary) async throws -> [Int] {
+    guard library.section == .photos else { throw ClientError.invalidResponse }
+    let query = try filterQuery(library, kinds: [.photo])
+    let years: [Int]
+    do {
+      years = try await catalogYears("Items/Filters", query: query)
+    } catch PlaybackProblem.httpStatus(405) {
+      years = []
     }
+    if !years.isEmpty { return years }
+    try Task.checkCancellation()
+    return try await catalogYears("Items/Filters2", query: query)
+  }
+
+  func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex {
     struct Filters: Decodable {
       let Years: [Int]?
       let Genres: [MediaIndex.Genre]?
     }
-    let query = [
-      URLQueryItem(name: "UserId", value: connection.userID),
-      .init(name: "ParentId", value: library.id),
-      .init(name: "IncludeItemTypes", value: library.section.kinds.map(\.rawValue).joined(separator: ",")),
-    ]
+    let query = try filterQuery(library, kinds: library.section.kinds)
     let data = try await request("Items/Filters2", query: query)
     let response = try JSONDecoder().decode(Filters.self, from: data)
     var years = response.Years ?? []
     if years.isEmpty {
-      struct Dates: Decodable { let Years: [Int]? }
       do {
-        let dates = try await request("Items/Filters", query: query)
-        years = try JSONDecoder().decode(Dates.self, from: dates).Years ?? []
+        years = try await catalogYears("Items/Filters", query: query)
       } catch {
         guard error as? ClientError != .unauthorized, error as? ClientError != .forbidden,
           response.Genres?.isEmpty == false else { throw error }

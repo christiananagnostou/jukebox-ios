@@ -43,6 +43,7 @@ extension MediaSpace {
     guard let selected, let request = shelf.request(in: selected, places: places, lists: bookLists) else {
       return nil
     }
+    if shelf == .rediscover, let query = photoYears?.query(for: chosenPhotoYear) { return query }
     return shelf == .local ? request : acrossPhotos(request)
   }
 
@@ -65,7 +66,13 @@ extension MediaSpace {
   func prepareShelf(_ request: HomeRequest) async {
     guard !Task.isCancelled, homeRequest(for: request.shelf) == request,
       let feed = shelves[request.shelf] else { return }
-    if section == .books, request.shelf == .local || request.shelf == .resume {
+    if request.shelf == .rediscover {
+      await loadPhotoYears()
+      guard !Task.isCancelled, request.refresh == feed.refreshToken,
+        let query = homeQuery(.rediscover) else { return }
+      if feed.query?.library != query.library { feed.connect(query.library) }
+      await feed.prepare(query)
+    } else if section == .books, request.shelf == .local || request.shelf == .resume {
       await prepareBookProgress(request, in: feed)
     } else {
       await feed.prepare(request.query)

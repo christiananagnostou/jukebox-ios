@@ -84,55 +84,79 @@ private struct PhotoHomeShelf: View {
     let rows = space.homeRows(load.shelf)
     let waiting = feed.query != load.query || (!feed.hasPage && feed.phase == .opening)
     VStack(alignment: .leading, spacing: 0) {
-      if feed.query == load.query, case .failed(let message) = feed.phase {
-        RetryNotice(message: "\(section.title) · \(message)") {
-          Task { await feed.retry() }
-        }.pagePadding().padding(.bottom, AppSpacing.block)
-      }
-      if waiting {
-        PhotoShelfLoading(section: section)
-      } else if !rows.isEmpty {
-        switch section {
-        case .timeline:
-          PhotoTimeline(sample: PhotoSample(rows), day: day) { item, aspect, selection in
-            MediaItemButton(item: item, space: space, source: feed, open: open, collage: selection) {
-              MediaCover(item: item, artwork: artwork, aspect: aspect, radius: 2)
+      if section == .timeline {
+        timeline(rows, waiting: waiting)
+      } else {
+        if feed.query == load.query, case .failed(let message) = feed.phase {
+          RetryNotice(message: "\(section.title) · \(message)") {
+            Task { await feed.retry() }
+          }.pagePadding().padding(.bottom, AppSpacing.block)
+        }
+        if waiting {
+          PhotoShelfLoading(section: section)
+        } else if !rows.isEmpty {
+          switch section {
+          case .local:
+            HomeShelfHeading(title: section.title)
+            MediaShelfCards(items: rows[...], space: space, feed: feed, artwork: artwork, open: open)
+              .padding(.bottom, AppSpacing.block)
+          case .favorites, .videos:
+            NavigationLink(value: BrowseStep.group(title: section.title, request: allQuery)) {
+              HomeShelfHeading(title: section.title).contentShape(.rect)
             }
-          }.pagePadding()
-            .onAppear { day = PhotoSample.today }
-        case .local:
-          HomeShelfHeading(title: section.title)
-          MediaShelfCards(items: rows[...], space: space, feed: feed, artwork: artwork, open: open)
-            .padding(.bottom, AppSpacing.block)
-        case .favorites, .videos:
-          NavigationLink(value: BrowseStep.group(title: section.title, request: allQuery)) {
-            HomeShelfHeading(title: section.title).contentShape(.rect)
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel("See all \(section.title.lowercased())")
-          .accessibilityIdentifier("photo-" + section.rawValue)
-          PhotoHomeGrid {
-            ForEach(rows.prefix(section == .videos ? 3 : 6)) { item in
-              MediaItemButton(item: item, space: space, source: feed, open: open) {
-                MediaCover(item: item, artwork: artwork, aspect: 1, radius: 0)
-                  .overlay(alignment: .bottomTrailing) {
-                    if item.kind == .video {
-                      if let duration = item.duration.flatMap(listeningTime) {
-                        Text(duration).font(AppType.secondary.monospacedDigit()).photoVideoBadge()
-                      } else {
-                        Image(systemName: item.kind.symbol).font(AppType.secondary).photoVideoBadge()
+            .buttonStyle(.plain)
+            .accessibilityLabel("See all \(section.title.lowercased())")
+            .accessibilityIdentifier("photo-" + section.rawValue)
+            PhotoHomeGrid {
+              ForEach(rows.prefix(section == .videos ? 3 : 6)) { item in
+                MediaItemButton(item: item, space: space, source: feed, open: open) {
+                  MediaCover(item: item, artwork: artwork, aspect: 1, radius: 0)
+                    .overlay(alignment: .bottomTrailing) {
+                      if item.kind == .video {
+                        if let duration = item.duration.flatMap(listeningTime) {
+                          Text(duration).font(AppType.secondary.monospacedDigit()).photoVideoBadge()
+                        } else {
+                          Image(systemName: item.kind.symbol).font(AppType.secondary).photoVideoBadge()
+                        }
                       }
                     }
-                  }
+                }
               }
             }
+          case .timeline, .links, .folders: EmptyView()
           }
-        case .links, .folders: EmptyView()
         }
       }
     }
     .revealAfterLoading(waiting: waiting, populated: !rows.isEmpty)
     .task(id: load) { await space.prepareShelf(load) }
+  }
+
+  @ViewBuilder private func timeline(_ rows: [LibraryMedia], waiting: Bool) -> some View {
+    let sample = PhotoSample(rows, indexedYears: load.query.year == nil ? nil : space.photoYears?.years)
+    if space.photoYearsFailed {
+      RetryNotice(message: "Couldn’t refresh photo years.") {
+        Task { await space.prepareShelf(load) }
+      }.pagePadding()
+    }
+    if let year = load.query.year ?? sample.years.last {
+      let active = load.query.year ?? space.chosenPhotoYear.flatMap { sample.years.contains($0) ? $0 : nil } ?? year
+      let collage = sample.collage(year: active, day: day)
+      PhotoTimeline(years: sample.years, year: active, collage: collage, select: space.choosePhotoYear,
+        retry: !waiting && collage == nil ? { Task { await feed.retry() } } : nil
+      ) { item, aspect, selection in
+        MediaItemButton(item: item, space: space, source: feed, open: open, collage: selection) {
+          MediaCover(item: item, artwork: artwork, aspect: aspect, radius: 2)
+        }
+      }.pagePadding()
+        .onAppear { day = PhotoSample.today }
+    } else if waiting {
+      PhotoShelfLoading(section: .timeline)
+    } else if case .failed(let message) = feed.phase {
+      RetryNotice(message: "\(section.title) · \(message)") {
+        Task { await feed.retry() }
+      }.pagePadding().padding(.bottom, AppSpacing.block)
+    }
   }
 }
 

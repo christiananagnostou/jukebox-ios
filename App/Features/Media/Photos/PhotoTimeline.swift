@@ -1,15 +1,25 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Photos — a sparse archive while a selected year loads") {
+    @Previewable @State var year = 1996
+    let years = [1982, 1996, 1997, 2000, 2004, 2005, 2006, 2009, 2012, 2014, 2015, 2016, 2017, 2021, 2025]
+    PhotoTimeline(years: years, year: year, collage: nil, select: { year = $0 }) { _, _, _ in EmptyView() }
+      .pagePadding().themeCanvas()
+  }
+
   #Preview("Photos — a year of four pictures and a pinned folder") {
     let artwork = MediaArtwork(service: FixtureCatalog.preview())
+    @Previewable @State var year = 2025
     let items = [2005, 2007, 2010, 2012, 2016, 2018, 2020, 2022, 2025].flatMap { (year: Int) in
       ["wide", "square", "portrait", "print"].map { tag in
         LibraryMedia(id: "\(year)-\(tag)", title: tag, kind: .photo, year: year, imageTag: tag)
       }
     }
+    let sample = PhotoSample(items)
     VStack(alignment: .leading, spacing: 0) {
-      PhotoTimeline(sample: PhotoSample(items), day: 3) { item, aspect, _ in
+      PhotoTimeline(years: sample.years, year: year, collage: sample.collage(year: year, day: 3),
+        select: { year = $0 }) { item, aspect, _ in
         MediaCover(item: item, artwork: artwork, aspect: aspect, radius: 2)
       }
       HomeSectionTitle(title: "Pinned folders")
@@ -21,14 +31,18 @@ import SwiftUI
 #endif
 
 struct PhotoTimeline<Tile: View>: View {
-  let sample: PhotoSample
-  let day: Int
+  let years: [Int]
+  let year: Int
+  let collage: PhotoCollage?
+  let select: (Int) -> Void
+  var retry: (() -> Void)?
   @ViewBuilder let tile: (LibraryMedia, CGFloat, PhotoCollage) -> Tile
-  @State private var selectedYear: Int?
+  @GestureState private var scrubbing: Int?
 
   var body: some View {
-    if let collage = sample.collage(year: selectedYear, day: day) {
-      VStack(spacing: 0) {
+    let focus = scrubbing ?? year
+    VStack(spacing: 0) {
+      if let collage, collage.year == focus {
         GeometryReader { area in
           let frames = PhotoMosaic.frames(for: collage, in: area.size)
           ForEach(Array(zip(collage.items, frames)), id: \.0.id) { item, frame in
@@ -53,9 +67,21 @@ struct PhotoTimeline<Tile: View>: View {
             .allowsHitTesting(false).accessibilityHidden(true)
         }
         .clipShape(.rect(cornerRadius: AppRadius.feature))
-        PhotoYearDial(years: sample.years, selected: collage.year) { selectedYear = $0 }
-      }.padding(.top, PhotoMosaic.top)
-    }
+      } else {
+        Skeleton(radius: AppRadius.feature)
+          .frame(height: PhotoMosaic.height)
+          .overlay {
+            if let retry, scrubbing == nil {
+              RetryNotice(message: "Couldn’t load photos for \(String(year)).", retry: retry).pagePadding()
+            } else {
+              Text(String(focus)).font(.largeTitle.bold()).foregroundStyle(AppColor.supporting)
+            }
+          }
+      }
+      if years.count > 1 {
+        PhotoYearDial(years: years, selected: focus, scrubbing: $scrubbing, select: select)
+      }
+    }.padding(.top, PhotoMosaic.top).padding(.bottom, years.count == 1 ? AppSpacing.block : 0)
   }
 }
 
@@ -113,6 +139,7 @@ enum PhotoMosaic {
 private struct PhotoYearDial: View {
   let years: [Int]
   let selected: Int
+  let scrubbing: GestureState<Int?>
   let select: (Int) -> Void
   @ScaledMetric(relativeTo: .footnote) private var labelWidth: CGFloat = 34
   @Environment(\.layoutDirection) private var direction
@@ -149,12 +176,18 @@ private struct PhotoYearDial: View {
       }
       .frame(width: area.size.width, height: area.size.height)
       .contentShape(.rect)
-      .onTapGesture { point in choose(point.x, width: width) }
-      .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { drag in
-        if abs(drag.translation.width) > abs(drag.translation.height) {
-          choose(drag.location.x, width: width)
+      .onTapGesture { point in select(year(at: point.x, width: width)) }
+      .simultaneousGesture(DragGesture(minimumDistance: 6)
+        .updating(scrubbing) { drag, preview, _ in
+          if abs(drag.translation.width) > abs(drag.translation.height) {
+            preview = year(at: drag.location.x, width: width)
+          }
         }
-      })
+        .onEnded { drag in
+          if abs(drag.translation.width) > abs(drag.translation.height) {
+            select(year(at: drag.location.x, width: width))
+          }
+        })
     }
     .frame(height: PhotoMosaic.dialHeight(labelWidth))
     .accessibilityElement(children: .ignore)
@@ -171,10 +204,10 @@ private struct PhotoYearDial: View {
     }
   }
 
-  private func choose(_ x: CGFloat, width: CGFloat) {
+  private func year(at x: CGFloat, width: CGFloat) -> Int {
     let progress = min(1, max(0, (x - labelWidth / 2) / width))
     let value = direction == .rightToLeft ? 1 - progress : progress
     let index = Int((value * CGFloat(years.count - 1)).rounded())
-    if years[index] != selected { select(years[index]) }
+    return years[index]
   }
 }

@@ -25,16 +25,31 @@ struct PhotoHomeView: View {
   let artwork: MediaArtwork
   let showLibrary: () -> Void
   let open: (LibraryMedia) -> Void
+  @Environment(\.photoHomeLayout) private var layout
 
   var body: some View {
+    let visible = layout.visible
+    let state = space.photoHomeContent(visible: visible)
+    let needsFolders = visible.contains { $0 == .timeline || $0 == .folders || $0 == .favorites }
     VStack(alignment: .leading, spacing: 0) {
-      ForEach(PhotoHomeSection.allCases) { section in
+      switch state {
+      case .hidden: HomeGuide(.hidden, mode: .collection(.photos))
+      case .sparse: HomeGuide(.sparse, mode: .collection(.photos), action: showLibrary)
+      case .empty:
+        HomeGuide(.empty, mode: .collection(.photos)) { Task { await space.open(refresh: true) } }
+      case .shelves: EmptyView()
+      }
+      ForEach(visible) { section in
         switch section {
         case .links:
-          PhotoHomeLinks(space: space, library: library, showLibrary: showLibrary)
-            .padding(.bottom, AppSpacing.block)
+          if state == .shelves {
+            PhotoHomeLinks(space: space, library: library, showLibrary: showLibrary)
+              .padding(.bottom, AppSpacing.block)
+          }
         case .folders:
-          PhotoHomeFolders(space: space, artwork: artwork, showLibrary: showLibrary)
+          if state == .shelves {
+            PhotoHomeFolders(space: space, artwork: artwork, showLibrary: showLibrary)
+          }
         default:
           if let shelf = section.shelf, let request = space.homeQuery(shelf), let feed = space.shelves[shelf] {
             PhotoHomeShelf(section: section, space: space, shelf: shelf, feed: feed, request: request,
@@ -42,7 +57,9 @@ struct PhotoHomeView: View {
           }
         }
       }
-    }.task(id: space.folderRevision) { await space.loadFolders() }
+    }.task(id: needsFolders ? space.folderRevision : nil) {
+      if needsFolders { await space.loadFolders() }
+    }
   }
 }
 
@@ -88,7 +105,7 @@ private struct PhotoHomeShelf: View {
             .padding(.bottom, AppSpacing.block)
         case .favorites, .videos:
           NavigationLink(value: BrowseStep.group(title: section.title, request: allQuery)) {
-            HomeShelfHeading(title: section.title)
+            HomeShelfHeading(title: section.title).contentShape(.rect)
           }
           .buttonStyle(.plain)
           .accessibilityLabel("See all \(section.title.lowercased())")
@@ -206,10 +223,16 @@ struct PhotoHomeFolders: View {
 }
 
 struct PhotoHomeLoading: View {
+  @Environment(\.photoHomeLayout) private var layout
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ForEach(PhotoHomeSection.allCases) { PhotoShelfLoading(section: $0) }
-    }.loadingPlaceholder("Loading photos")
+    if layout.visible.isEmpty {
+      HomeGuide(.hidden, mode: .collection(.photos))
+    } else {
+      VStack(alignment: .leading, spacing: 0) {
+        ForEach(layout.visible) { PhotoShelfLoading(section: $0) }
+      }.loadingPlaceholder("Loading photos")
+    }
   }
 }
 

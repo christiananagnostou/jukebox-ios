@@ -75,7 +75,28 @@ struct PhotoCollage: Sendable {
   }
 }
 
+enum PhotoHomeContent: Equatable, Sendable { case shelves, hidden, sparse, empty }
+
 extension MediaSpace {
+  func photoHomeContent(visible: [PhotoHomeSection]) -> PhotoHomeContent {
+    guard !visible.isEmpty else { return .hidden }
+    if visible.contains(.folders), folderError { return .shelves }
+    var confirmedEmpty = Set<MediaShelf>()
+    for shelf in visible.compactMap(\.shelf) {
+      guard let request = homeQuery(shelf), let feed = shelves[shelf] else { continue }
+      guard feed.query == request, feed.hasPage, feed.phase == .ready else { return .shelves }
+      let rows = homeRows(shelf)
+      if shelf == .rediscover {
+        if PhotoSample(rows).years.count > 1 { return .shelves }
+      } else if !rows.isEmpty {
+        return .shelves
+      }
+      if feed.total == 0, feed.nextOffset == nil, feed.items.isEmpty { confirmedEmpty.insert(shelf) }
+    }
+    if confirmedEmpty.isSuperset(of: [.rediscover, .videos]) { return .empty }
+    return visible.contains(.links) || visible.contains(.folders) ? .shelves : .sparse
+  }
+
   var photoFolderSuggestions: [MediaFolder] {
     guard section == .photos, let folders else { return [] }
     var suggestions = [MediaFolder]()

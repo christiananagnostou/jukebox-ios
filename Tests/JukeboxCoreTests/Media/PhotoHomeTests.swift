@@ -57,6 +57,38 @@ import XCTest
     XCTAssertTrue(selection.visible(in: PhotoSequence()).images.isEmpty)
   }
 
+  func testHomeRequiresBothZeroCountsBeforeCallingTheLibraryEmpty() async throws {
+    let views: [String: Any] = [
+      "Items": [["Id": "camera", "Name": "Camera", "Type": "CollectionFolder", "CollectionType": "photos"]]
+    ]
+    let empty: [String: Any] = ["Items": [], "TotalRecordCount": 0]
+    let http = ScriptedHTTP([(200, views), (200, empty), (200, ["Items": []]), (200, empty), (500, [:])])
+    let service = try JellyfinClient(
+      connection: Connection(server: ServerAddress("https://fixture.test/base"),
+        userID: "listener", username: "Invented"), token: "test", deviceID: "fixture", transport: http)
+    let space = MediaSpace(section: .photos, service: service)
+    await space.open()
+    XCTAssertEqual(space.photoHomeContent(visible: []), .hidden)
+    XCTAssertEqual(space.photoHomeContent(visible: [.local]), .sparse)
+    XCTAssertEqual(space.photoHomeContent(visible: [.links]), .shelves)
+    let photos = try XCTUnwrap(space.shelves[.rediscover])
+    let videos = try XCTUnwrap(space.shelves[.videos])
+    let videoQuery = try XCTUnwrap(space.homeQuery(.videos))
+    await photos.prepare(try XCTUnwrap(space.homeQuery(.rediscover)))
+    XCTAssertEqual(space.photoHomeContent(visible: [.timeline]), .sparse)
+    XCTAssertEqual(space.photoHomeContent(visible: [.timeline, .videos]), .shelves)
+    await videos.prepare(videoQuery)
+    XCTAssertEqual(space.photoHomeContent(visible: [.videos, .timeline]), .sparse)
+    await videos.reload(videoQuery)
+    XCTAssertEqual(space.photoHomeContent(visible: [.timeline, .links, .videos]), .empty)
+    XCTAssertEqual(space.photoHomeContent(visible: [.videos]), .sparse)
+    await videos.reload(videoQuery)
+    XCTAssertEqual(space.photoHomeContent(visible: [.videos, .timeline]), .shelves)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 5)
+    XCTAssertFalse(requests.contains { query($0)["Years"] != nil })
+  }
+
   func testFolderMovesKeepPicturesAndScopeAfterRelaunch() async throws {
     let service = FixtureCatalog(source: URL(fileURLWithPath: "/sample"), longAlbum: true)
     let storage = LibraryStorage()

@@ -4,10 +4,10 @@ struct MovieHome {
   enum Shelf: String, CaseIterable, Sendable {
     case watching, genres, links, favorites, unwatched, shortFilms, newest
 
-    var sources: [MediaShelf] {
+    func sources(hasPlaces: Bool) -> [MediaShelf] {
       switch self {
       case .watching: [.local, .resume]
-      case .genres, .shortFilms: [.newest, .unwatched]
+      case .genres, .shortFilms: hasPlaces ? [] : [.newest, .unwatched]
       case .links: []
       case .favorites: [.favorites]
       case .unwatched: [.unwatched]
@@ -116,9 +116,21 @@ struct MovieHome {
 }
 
 extension MediaSpace {
+  private func hasMoviePlaces(_ visible: [MovieHome.Shelf]) -> Bool {
+    guard !places.isEmpty else { return false }
+    // The saved titles may have left the library. Keep the fallback once both
+    // matching pages are empty, including while their cached rows refresh.
+    guard visible.contains(.watching) else { return true }
+    return ![MediaShelf.local, .resume].allSatisfy { shelf in
+      guard let query = homeQuery(shelf), let feed = shelves[shelf], feed.query == query else { return false }
+      return feed.hasPage && feed.items.isEmpty
+    }
+  }
+
   func movieRequests(visible: [MovieHome.Shelf]) -> [HomeRequest] {
     guard section == .movies else { return [] }
-    return homeRequests(for: Set(visible.flatMap(\.sources)))
+    let hasPlaces = hasMoviePlaces(visible)
+    return homeRequests(for: Set(visible.flatMap { $0.sources(hasPlaces: hasPlaces) }))
   }
 
   func prepareMovies(_ requests: [HomeRequest]) async {
@@ -129,7 +141,7 @@ extension MediaSpace {
     }
   }
 
-  private func prepareMovieShelf(_ request: HomeRequest) async {
+  func prepareMovieShelf(_ request: HomeRequest) async {
     guard !Task.isCancelled, let feed = shelves[request.shelf],
       feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query else { return }
     await feed.prepare(request.query)
@@ -165,7 +177,7 @@ extension MediaSpace {
     let day = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
     let empty = rows[.newest] != nil && rows.count == requests.count
       && rows.values.allSatisfy(\.isEmpty) && confirmedEmpty(.newest)
-    return MovieHome(rows: rows, hasPlaces: !places.isEmpty, day: day, budget: budget,
+    return MovieHome(rows: rows, hasPlaces: hasMoviePlaces(visible), day: day, budget: budget,
       visible: visible, libraryEmpty: empty)
   }
 }

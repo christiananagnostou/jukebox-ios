@@ -37,19 +37,71 @@ import XCTest
     let http = ScriptedHTTP([(200, movieRoots)])
     let space = MediaSpace(section: .movies, service: try client(http))
     await space.open()
-    space.setLocalPosition(20, for: film("progress"))
     let shelves = MovieHome.Shelf.allCases
-    for mask in 0..<(1 << shelves.count) {
-      let visible = shelves.indices.filter { mask & (1 << $0) != 0 }.map { shelves[$0] }
-      let discover = visible.contains(.genres) || visible.contains(.shortFilms)
-      var expected: [MediaShelf] = []
-      if visible.contains(.watching) { expected += [.local, .resume] }
-      if discover || visible.contains(.newest) { expected.append(.newest) }
-      if visible.contains(.favorites) { expected.append(.favorites) }
-      if discover || visible.contains(.unwatched) { expected.append(.unwatched) }
-      let requests = space.movieRequests(visible: visible)
-      XCTAssertEqual(requests.map(\.shelf), expected, "\(visible)")
-      XCTAssertEqual(space.movieRequests(visible: visible.reversed()), requests)
+    for hasPlaces in [false, true] {
+      if hasPlaces { space.setLocalPosition(20, for: film("progress")) }
+      for mask in 0..<(1 << shelves.count) {
+        let visible = shelves.indices.filter { mask & (1 << $0) != 0 }.map { shelves[$0] }
+        let discover = !hasPlaces && (visible.contains(.genres) || visible.contains(.shortFilms))
+        var expected: [MediaShelf] = []
+        if visible.contains(.watching) { expected += hasPlaces ? [.local, .resume] : [.resume] }
+        if discover || visible.contains(.newest) { expected.append(.newest) }
+        if visible.contains(.favorites) { expected.append(.favorites) }
+        if discover || visible.contains(.unwatched) { expected.append(.unwatched) }
+        let requests = space.movieRequests(visible: visible)
+        XCTAssertEqual(requests.map(\.shelf), expected, "\(visible)")
+        XCTAssertEqual(space.movieRequests(visible: visible.reversed()), requests)
+      }
+    }
+  }
+
+  func testRestoringPositionsDuringColdLoadAddsOnlyTheLocalRequest() async throws {
+    let empty: [String: Any] = ["Items": [], "TotalRecordCount": 0]
+    let http = ScriptedHTTP([(200, movieRoots)] + Array(repeating: (200, empty), count: 5))
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let visible = MovieHome.Shelf.allCases
+    let initial = space.movieRequests(visible: visible)
+    XCTAssertEqual(initial.map(\.shelf), [.resume, .newest, .favorites, .unwatched])
+    let held = await hold("Items", on: http) { await space.prepareMovies(initial) }
+    space.setLocalPosition(20, for: film("progress"))
+    let restored = space.movieRequests(visible: visible)
+    XCTAssertEqual(restored.filter { $0.shelf != .local }, initial)
+    if let local = restored.first(where: { $0.shelf == .local }) { await space.prepareMovieShelf(local) }
+    let stillWaiting = await http.waiting
+    XCTAssertTrue(stillWaiting)
+    await http.release()
+    await held.value
+    let items = await http.requests.filter { $0.url?.lastPathComponent == "Items" }
+    XCTAssertEqual(items.count, 5)
+    XCTAssertEqual(items.compactMap { query($0)["Ids"] }, ["progress"])
+    XCTAssertNotNil(space.movieHome(budget: .any))
+  }
+
+  func testMissingSavedMovieKeepsServerResumeAndFallsBackOnlyWhenBothPagesAreEmpty() async throws {
+    let empty: [String: Any] = ["Items": [], "TotalRecordCount": 0]
+    let server: [String: Any] = ["Items": [["Id": "remote", "Type": "Movie",
+      "UserData": ["PlaybackPositionTicks": 140_000_000]]], "TotalRecordCount": 1]
+    let short: [String: Any] = ["Items": [["Id": "short", "Type": "Movie",
+      "RunTimeTicks": 600_000_000]], "TotalRecordCount": 1]
+    let visible: [MovieHome.Shelf] = [.watching, .shortFilms]
+    for available in [true, false] {
+      let http = ScriptedHTTP([(200, movieRoots), (200, empty), (200, available ? server : empty),
+        (200, short), (200, empty)])
+      let space = MediaSpace(section: .movies, service: try client(http))
+      await space.open()
+      space.setLocalPosition(20, for: film("missing"))
+      let initial = space.movieRequests(visible: visible)
+      XCTAssertEqual(initial.map(\.shelf), [.local, .resume])
+      for request in initial { await space.prepareMovieShelf(request) }
+      let fallback = space.movieRequests(visible: visible).filter { !initial.contains($0) }
+      XCTAssertEqual(fallback.map(\.shelf), available ? [] : [.newest, .unwatched])
+      for request in fallback { await space.prepareMovieShelf(request) }
+      let page = try XCTUnwrap(space.movieHome(budget: .any, visible: visible))
+      XCTAssertEqual(page.shelves, available ? [.watching] : [.shortFilms])
+      XCTAssertEqual(page.movies[available ? .watching : .shortFilms]?.first?.id, available ? "remote" : "short")
+      let requests = await http.requests
+      XCTAssertEqual(requests.count, available ? 3 : 5)
     }
   }
 

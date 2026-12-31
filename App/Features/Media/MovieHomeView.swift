@@ -92,7 +92,13 @@ struct MovieHomeView: View {
       }
     }
     .revealAfterLoading(waiting: page == nil, populated: page != nil)
-    .task(id: requests) { await space.prepareMovies(requests) }
+    .background {
+      // Restoring local positions must not restart unrelated cold reads.
+      ForEach(requests, id: \.shelf) { request in
+        Color.clear.frame(width: 0, height: 0)
+          .task(id: request) { await space.prepareMovieShelf(request) }
+      }
+    }
     .task(id: genre) {
       guard let genre else { return }
       await space.loadIndex()

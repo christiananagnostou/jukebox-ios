@@ -15,7 +15,7 @@ struct SignInBrand: View {
     HStack(spacing: 0) {
       Image(decorative: "JukeboxMark").resizable().scaledToFit()
         .frame(width: size * 1.04, height: size * 1.04)
-      Text("Jukebox").font(.system(size: size, weight: .bold)).tracking(-size * 0.045)
+      Text("Jukebox").font(.system(size: size, weight: .bold)).tracking(-size * 0.037)
     }
     .foregroundStyle(AppColor.foreground)
     .fixedSize().accessibilityElement(children: .combine)
@@ -30,13 +30,13 @@ struct WelcomePage<Content: View>: View {
     ScrollView {
       VStack(alignment: .leading, spacing: AppSpacing.group) {
         if firstVisit {
-          VStack(spacing: 36) {
-            SignInBrand(size: 52).frame(height: 55)
+          VStack(spacing: 40) {
+            SignInBrand(size: 52).frame(height: 55).padding(.trailing, AppSpacing.inset)
             Image(decorative: "WelcomeCollection").resizable().scaledToFit()
               .padding(-30).frame(maxWidth: 330)
-          }.frame(maxWidth: .infinity).padding(.bottom, AppSpacing.compact)
+          }.frame(maxWidth: .infinity).padding(.bottom, AppSpacing.detail)
         }
-        Text("Connect to Jellyfin").font(.largeTitle.weight(.semibold)).tracking(-1)
+        Text("Connect to Jellyfin").font(.largeTitle.weight(.semibold)).tracking(-1.25)
           .accessibilityAddTraits(.isHeader)
         Text("One place for your music, movies, photos and books.")
           .font(.callout).foregroundStyle(AppColor.supporting)
@@ -44,7 +44,7 @@ struct WelcomePage<Content: View>: View {
         content()
       }
       .padding(.horizontal, AppSpacing.wide - AppSpacing.detail)
-      .padding(.vertical, AppSpacing.wide)
+      .padding(.vertical, AppSpacing.wide - AppSpacing.hair)
       .frame(maxWidth: AppSize.formWidth, alignment: .leading).frame(maxWidth: .infinity)
     }
     .scrollDismissesKeyboard(.interactively).themeCanvas()

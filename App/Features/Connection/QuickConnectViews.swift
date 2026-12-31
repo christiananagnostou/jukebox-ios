@@ -60,7 +60,7 @@ struct QuickConnectSignIn: View {
         .frame(maxWidth: .infinity)
         .themePanel(radius: AppRadius.feature)
         .padding(.top, AppSpacing.section)
-        Text("Keep this screen open. Jukebox signs in automatically after approval.").signInHelp()
+        Text("Keep this screen open until you approve.").signInHelp()
         DisclosureGroup("Approving from Jukebox?") {
           Text(
             "On the signed-in device, tap your profile and choose Quick Connect in Settings. Enter this code there."

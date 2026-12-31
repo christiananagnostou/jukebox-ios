@@ -535,6 +535,8 @@ extension JukeboxUITests {
     next.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 8))
     XCTAssertEqual(start.label, "Quick Connect")
+    XCTAssertEqual(app.navigationBars.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == 'Jukebox'")).count, 1)
     capture("sign-in-methods", app: app)
     XCTAssertGreaterThanOrEqual(start.frame.height, 44)
     XCTAssertTrue(app.buttons["sign-in-password-method"].exists)
@@ -542,6 +544,8 @@ extension JukeboxUITests {
     let code = app.staticTexts["quick-connect-code"]
     XCTAssertTrue(code.waitForExistence(timeout: 5))
     XCTAssertEqual(code.value as? String, "1 2 0 0 0 1")
+    XCTAssertEqual(app.navigationBars.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == 'Jukebox'")).count, 1)
     capture("sign-in-code", app: app)
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 5))

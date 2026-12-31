@@ -44,10 +44,12 @@ struct SignInPage<Content: View>: View {
       .frame(maxWidth: AppSize.formWidth, alignment: .leading).frame(maxWidth: .infinity)
     }
     .scrollDismissesKeyboard(.interactively).themeCanvas()
-    .navigationTitle("Jukebox").pageHeader()
+    .navigationTitle(server == nil ? "Jukebox" : "").pageHeader()
     .toolbar {
       if server != nil {
-        ToolbarItem(placement: .topBarLeading) { SignInBrand() }.sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .topBarLeading) {
+          SignInBrand().padding(.leading, AppSpacing.detail)
+        }.sharedBackgroundVisibility(.hidden)
       }
     }
   }

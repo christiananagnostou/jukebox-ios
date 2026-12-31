@@ -181,19 +181,23 @@ extension MediaSpace {
     }
   }
 
-  func moreBookProgress(after item: LibraryMedia) async {
-    guard !Task.isCancelled, section == .books, let selected, item.libraryID == selected.id else { return }
+  func bookProgressSource(after item: LibraryMedia) -> MediaShelf? {
+    guard section == .books, let selected, item.libraryID == selected.id else { return nil }
     let localEnd = shelfItems(.local).last { $0.kind == item.kind }
     for shelf in [MediaShelf.local, .resume] {
-      guard let feed = shelves[shelf], feed.phase == .ready, feed.nextOffset != nil,
+      guard let feed = shelves[shelf], feed.hasCurrentPage, feed.nextOffset != nil,
         feed.query == homeQuery(shelf) else { continue }
       let end = shelf == .local ? localEnd : shelfItems(.resume).last { $0.kind == item.kind } ?? localEnd
-      guard end?.id == item.id else { continue }
-      guard let query = feed.query else { continue }
-      let request = HomeRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
-      await advanceProgress(request, in: feed, kind: item.kind)
-      return
+      if end?.id == item.id { return shelf }
     }
+    return nil
+  }
+
+  func moreBookProgress(after item: LibraryMedia) async {
+    guard !Task.isCancelled, let shelf = bookProgressSource(after: item),
+      let feed = shelves[shelf], feed.phase == .ready, let query = feed.query else { return }
+    let request = HomeRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
+    await advanceProgress(request, in: feed, kind: item.kind)
   }
 
   private func advanceProgress(
@@ -204,9 +208,10 @@ extension MediaSpace {
       homeQuery(request.shelf) == request.query else { return }
     progressRequests[request.shelf] = (request, kind)
     for _ in 0..<2 {
+      guard !Task.isCancelled else { return }
       let count = feed.items.count
       await feed.more()
-      guard !Task.isCancelled, feed.phase == .ready, feed.refreshToken == request.refresh,
+      guard feed.hasCurrentPage, feed.phase == .ready, feed.refreshToken == request.refresh,
         feed.query == request.query, homeQuery(request.shelf) == request.query else { return }
       let found = feed.items.dropFirst(count).contains {
         (kind == nil || $0.kind == kind) && showsProgress($0, on: request.shelf)

@@ -272,7 +272,7 @@ private struct BookResumePages<Content: View>: View {
   var body: some View {
     if let first = items.first, let last = items.last {
       let index = items.firstIndex { $0.id == selected } ?? 0
-      let nearEnd = items.count - index <= 2
+      let loadMore = items.count - index <= 2 && space.bookProgressSource(after: last) != nil
       VStack(alignment: .leading, spacing: 0) {
         HomeShelfHeading(title: title, identifier: identifier, action: browse) {
           if items.count > 1 {
@@ -290,8 +290,8 @@ private struct BookResumePages<Content: View>: View {
       .onChange(of: items.map(\.id), initial: true) { old, new in
         selected = BookHome.selection(selected, from: old, to: new)
       }
-      .task(id: nearEnd ? last.id : nil) {
-        if nearEnd { await space.moreBookProgress(after: last) }
+      .task(id: loadMore ? last.id : nil) {
+        if loadMore { await space.moreBookProgress(after: last) }
       }
     }
   }

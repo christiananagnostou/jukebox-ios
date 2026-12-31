@@ -260,6 +260,13 @@ import XCTest
     }
   }
 
+  private func seedProgress(_ ids: [String], in root: MediaLibrary, on space: MediaSpace) {
+    for id in ids.reversed() {
+      let book = LibraryMedia(id: id, title: id, kind: .book, libraryID: root.id)
+      space.setLocalPosition(1, for: book, pageCount: 3)
+    }
+  }
+
   func testProgressPagesStayInReadingOrderAndOnlyLoadMoreAtTheEnd() async throws {
     let ids = (1...29).map { "book\($0)" }
     let http = ScriptedHTTP([
@@ -268,10 +275,7 @@ import XCTest
     ])
     let space = try await opened(http)
     let root = try XCTUnwrap(space.selected)
-    for id in ids.reversed() {
-      let book = LibraryMedia(id: id, title: id, kind: .book, libraryID: root.id)
-      space.setLocalPosition(1, for: book, pageCount: 3)
-    }
+    seedProgress(ids, in: root, on: space)
     let local = try XCTUnwrap(space.homeRequests.first { $0.shelf == .local })
     await space.prepareBooks([local])
     let initial = space.bookHome(in: root).books
@@ -307,10 +311,7 @@ import XCTest
       ])
       let space = try await opened(http)
       let root = try XCTUnwrap(space.selected)
-      for id in ids.reversed() {
-        let book = LibraryMedia(id: id, title: id, kind: .book, libraryID: root.id)
-        space.setLocalPosition(1, for: book, pageCount: 3)
-      }
+      seedProgress(ids, in: root, on: space)
       for shelf in [MediaShelf.local, .resume] {
         await space.prepareBooks([try XCTUnwrap(space.homeRequests.first { $0.shelf == shelf })])
       }
@@ -324,6 +325,88 @@ import XCTest
       let calls = await http.requests.count
       XCTAssertEqual(calls, 5)
     }
+  }
+
+  func testFailedHomeRefreshKeepsLocalContinuationAheadOfServerBooks() async throws {
+    let ids = (1...13).map { "book\($0)" }
+    let http = ScriptedHTTP([
+      (200, roots()), (200, books(Array(ids.prefix(12)))), (200, books(["server"])),
+      (503, [:]), (200, books(["book13"])),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    seedProgress(ids, in: root, on: space)
+    func titles() -> [LibraryMedia] { space.bookHome(in: root, visible: [.reader]).books }
+    for request in space.bookHome(in: root, visible: [.reader]).requests { await space.prepareBooks([request]) }
+    let first = titles()
+    let last = try XCTUnwrap(first.last)
+    XCTAssertEqual(first.map(\.id), Array(ids.prefix(12)))
+    let refresh = await hold("UserViews", on: http) { await space.refreshBookHome(in: root, visible: [.reader]) }
+    XCTAssertEqual(titles(), first)
+    await http.release()
+    await refresh.value
+    XCTAssertNotNil(space.notice)
+    XCTAssertEqual(titles(), first)
+    XCTAssertEqual(space.bookProgressSource(after: last), .local)
+    await space.moreBookProgress(after: last)
+    XCTAssertEqual(titles().map(\.id), ids + ["server"])
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 5)
+    XCTAssertEqual(query(try XCTUnwrap(requests.last))["Ids"], "book13")
+  }
+
+  func testFailedHomeRefreshRearmsServerPagingAfterRetryWithTheSameLastTitle() async throws {
+    let ids = (1...12).map { "book\($0)" }
+    var first = books(ids)
+    first["TotalRecordCount"] = 13
+    var tail = books(["tail"])
+    tail["TotalRecordCount"] = 13
+    tail["StartIndex"] = 12
+    let http = ScriptedHTTP([
+      (200, roots()), (200, first), (503, [:]), (200, first), (200, tail),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    let request = try XCTUnwrap(space.homeRequests.first { $0.shelf == .resume })
+    await space.prepareBooks([request])
+    let last = try XCTUnwrap(space.bookHome(in: root).books.last)
+    XCTAssertEqual(space.bookProgressSource(after: last), .resume)
+    await space.refreshBookHome(in: root, visible: [.reader])
+    guard case .retryFirst = space.shelves[.resume]?.pageAction else { return XCTFail("Expected shelf retry") }
+    XCTAssertNil(space.bookProgressSource(after: last))
+    await space.prepareBooks([request])
+    XCTAssertEqual(space.bookProgressSource(after: last), .resume)
+    let paging = await hold("Items", on: http) { await space.moreBookProgress(after: last) }
+    XCTAssertEqual(space.shelves[.resume]?.phase, .loadingMore)
+    XCTAssertEqual(space.bookProgressSource(after: last), .resume)
+    await http.release()
+    await paging.value
+    XCTAssertTrue(space.progressRequests.isEmpty)
+    XCTAssertEqual(space.bookHome(in: root).books.map(\.id), ids + ["tail"])
+    let calls = await http.requests.filter { $0.url?.lastPathComponent == "Items" }
+    XCTAssertEqual(calls.map { query($0)["StartIndex"] }, ["0", "0", "12"])
+  }
+
+  func testHomeRefreshRevocationDiscardsInflightLocalContinuation() async throws {
+    let ids = (1...13).map { "book\($0)" }
+    let http = ScriptedHTTP([
+      (200, roots()), (200, books(Array(ids.prefix(12)))), (200, books(["book13"])), (403, [:]),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    seedProgress(ids, in: root, on: space)
+    let local = try XCTUnwrap(space.homeRequests.first { $0.shelf == .local })
+    await space.prepareBooks([local])
+    let last = try XCTUnwrap(space.bookHome(in: root).books.last)
+    let paging = await hold("Items", on: http) { await space.moreBookProgress(after: last) }
+    await space.refreshBookHome(in: root, visible: [.reader])
+    await http.release()
+    await paging.value
+    XCTAssertNil(space.selected)
+    XCTAssertNil(space.bookProgressSource(after: last))
+    XCTAssertTrue(space.progressRequests.isEmpty)
+    XCTAssertTrue(space.bookHome(in: root).isEmpty)
+    XCTAssertTrue(space.shelves.values.allSatisfy { $0.items.isEmpty && !$0.hasPage })
   }
 
   func testRetryKeepsTheAudioDemandAndPausesBeforeScanningEveryBook() async throws {

@@ -235,7 +235,11 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       phase = .opening
     } else {
       pages.invalidate()
-      for feed in feeds { feed.stopPaging() }
+      let readingOrder = section == .books ? shelves[.local] : nil
+      for feed in feeds {
+        if feed === readingOrder, feed.query?.selection != nil, feed.query == homeQuery(.local) { continue }
+        feed.stopPaging()
+      }
     }
     do {
       let available = try await service.mediaLibraries(for: section, refresh: refresh)
@@ -285,6 +289,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       } else {
         library.offerInterruptedPageRetry()
         search.offerInterruptedPageRetry()
+        if section == .books { shelves[.resume]?.offerInterruptedPageRetry() }
         notice = "Couldn’t refresh. Your previous results are still here."
       }
     }

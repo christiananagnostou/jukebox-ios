@@ -93,18 +93,9 @@ struct FolderLinks: View {
   let space: MediaSpace
   let artwork: MediaArtwork
   var parent: String?
-  var search = ""
+  var matches: [MediaFolder]?
+  var allowsReordering = false
   @State private var editingPins = false
-  @State private var result: (query: Query, matches: [MediaFolder])?
-
-  private struct Query: Equatable {
-    let term: String
-    let tree: UUID
-  }
-  private var query: Query? {
-    guard !search.isEmpty, let folders = space.folders else { return nil }
-    return Query(term: search, tree: folders.id)
-  }
 
   var body: some View {
     LazyVStack(alignment: .leading, spacing: 0) {
@@ -115,10 +106,10 @@ struct FolderLinks: View {
       if let tree = space.folders {
         if let parent {
           ForEach(tree.children(of: parent)) { row($0, tree: tree) }
-        } else if let query {
-          if let result, result.query == query, !result.matches.isEmpty {
-            ShelfTitle(title: "Folders", showsChevron: false)
-            ForEach(result.matches) { row($0, tree: tree, path: true) }
+        } else if let matches {
+          if !matches.isEmpty {
+            HomeSectionTitle(title: "Folders")
+            ForEach(matches) { row($0, tree: tree, path: true) }
           }
         } else {
           let pinned = space.pinnedFolders
@@ -126,7 +117,7 @@ struct FolderLinks: View {
             HStack {
               ShelfTitle(title: "Pinned folders", showsChevron: false)
               Spacer()
-              if pinned.count > 1 {
+              if allowsReordering && pinned.count > 1 {
                 Button(editingPins ? "Done" : "Reorder") { editingPins.toggle() }
                   .font(AppType.control).frame(minHeight: AppSize.target)
                   .accessibilityLabel(editingPins ? "Finish reordering" : "Reorder pinned folders")
@@ -134,7 +125,7 @@ struct FolderLinks: View {
               }
             }
             ForEach(pinned) { folder in
-              if editingPins && pinned.count > 1 {
+              if allowsReordering && editingPins && pinned.count > 1 {
                 editRow(folder, first: folder == pinned.first, last: folder == pinned.last)
               } else {
                 row(folder, tree: tree, path: true)
@@ -154,12 +145,6 @@ struct FolderLinks: View {
       }
     }
     .task(id: space.folderRevision) { await space.loadFolders() }
-    .task(id: query) {
-      guard let query, let tree = space.folders,
-        let matches = try? await tree.matching(query.term, in: space.libraries),
-        !Task.isCancelled else { return }
-      result = (query, matches)
-    }
   }
 
   private func editRow(_ folder: MediaFolder, first: Bool, last: Bool) -> some View {

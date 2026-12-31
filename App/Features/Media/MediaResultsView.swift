@@ -160,20 +160,27 @@ struct MediaPagedGrid: View {
   let browser: MediaBrowser
   let layout: MediaLayout
   let artwork: MediaArtwork
+  var showKinds = false
   let open: (LibraryMedia) -> Void
 
   var body: some View {
     let action = browser.pageAction
     if case .retryFirst(let message) = action { retry(message) }
-    if !browser.items.isEmpty {
+    let items = browser.items
+    if !items.isEmpty {
       MediaGrid(section: space.section, layout: layout) {
-        ForEach(browser.items) { item in
-          let place = item.isBook ? space.localPlace(for: item) : nil
-          let progress = item.kind == .book ? place?.bookProgress : nil
-          MediaItemButton(item: item, space: space, source: browser, open: open, bookProgress: progress) {
-            MediaTile(item: item, space: space, layout: layout, artwork: artwork,
-              position: place?.position, bookProgress: progress)
+        if showKinds {
+          ForEach(MediaSearchGroup.groups(for: items, in: space.section)) { group in
+            Section {
+              ForEach(group.hits) { hit in cell(items[hit.offset]) }
+            } header: {
+              HomeSectionTitle(title: group.id.plural)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("media-results-" + group.id.rawValue)
+            }
           }
+        } else {
+          ForEach(items) { cell($0) }
         }
         if case .loadMore(let next) = action {
           MediaNextPage(browser: browser, offset: next)
@@ -181,6 +188,15 @@ struct MediaPagedGrid: View {
       }
     }
     if case .retryMore(let message) = action { retry(message) }
+  }
+
+  private func cell(_ item: LibraryMedia) -> some View {
+    let place = item.isBook ? space.localPlace(for: item) : nil
+    let progress = item.kind == .book ? place?.bookProgress : nil
+    return MediaItemButton(item: item, space: space, source: browser, open: open, bookProgress: progress) {
+      MediaTile(item: item, space: space, layout: layout, artwork: artwork,
+        position: place?.position, bookProgress: progress)
+    }
   }
 
   private func retry(_ message: String) -> some View {
@@ -198,6 +214,7 @@ struct MediaResultsView: View {
   @Binding var anchor: String?
   let focused: FocusState<Bool>.Binding
   let open: (LibraryMedia) -> Void
+  @State private var searchPaths: MediaSearchPaths?
   @State private var pinched = false
   @State private var showingOptions = false
   @State private var loadedBookLibrary: String?
@@ -210,6 +227,20 @@ struct MediaResultsView: View {
 
   private var discovering: Bool {
     page == .search && request.text.isEmpty && !request.filtered
+  }
+  private var searching: Bool { page == .search && !request.text.isEmpty }
+  private var includePaths: Bool { searching && !request.filtered && !space.offlineBooks }
+  private var pathKey: MediaSearchPaths.Key? {
+    includePaths ? MediaSearchPaths.Key(for: request, in: space) : nil
+  }
+  private var paths: MediaSearchPaths? {
+    guard let searchPaths, searchPaths.key == pathKey else { return nil }
+    return searchPaths
+  }
+  private var resultCount: Int? {
+    guard browser.query == request, let total = browser.total, total >= 0 else { return nil }
+    let extra = paths?.count ?? 0
+    return total <= Int.max - extra ? total + extra : nil
   }
   private var photoLibrary: Bool { page == .library && section == .photos }
   private var surface: Surface {
@@ -246,11 +277,13 @@ struct MediaResultsView: View {
     let surface = self.surface
     let refresh = browser.refreshToken
     let load = surface == .catalog ? MediaLoad(request: request, refresh: refresh) : nil
-    let showCredits = section == .books && page == .search && !request.filtered
+    let showCredits = section == .books && page == .search && !request.filtered && !space.offlineBooks
     let fetchDirectory = showCredits || (needsDirectory && surface != .bookmarks)
+    let fetchIndex = (surface == .index && (!discovering || section != .photos)) || (includePaths && section == .movies)
+    let key = pathKey
     return ScrollView {
-      if showCredits {
-        BookCreditLinks(space: space, text: request.text) { credit in
+      if showCredits && discovering {
+        BookCreditLinks(space: space) { credit in
           focused.wrappedValue = false
           space.searchText = ""
           space.configure(MediaQuery(library: request.library, credit: credit), on: page)
@@ -262,25 +295,47 @@ struct MediaResultsView: View {
           bookmarkSelection = $0
         }
       case .folders:
-        FolderLinks(space: space, artwork: artwork).pagePadding()
+        FolderLinks(space: space, artwork: artwork, allowsReordering: true).pagePadding()
       case .index:
         MediaIndexView(space: space, request: request, artwork: artwork, search: discovering) { query in
           focused.wrappedValue = false
           space.configure(query, on: page)
         }
-        .task(id: refresh) {
-          if !discovering || section != .photos { await space.loadIndex() }
-        }
       case .catalog:
-        if page == .search, section == .photos, !request.text.isEmpty {
-          FolderLinks(space: space, artwork: artwork, search: request.text).pagePadding()
+        if includePaths, section == .photos {
+          FolderLinks(space: space, artwork: artwork, matches: paths?.folders ?? []).pagePadding()
+        }
+        if includePaths, section == .books {
+          if let paths, paths.count > 0 { MediaSearchLinks(paths: paths, directory: space.bookDirectory) }
+          if space.directoryFailed {
+            RetryNotice(message: "Couldn’t load authors, narrators and series.") {
+              Task { await space.loadBookDirectory() }
+            }.pagePadding()
+          }
         }
         results
+        if includePaths, section == .movies {
+          if let paths, paths.count > 0 { MediaSearchLinks(paths: paths) }
+          if space.indexFailed {
+            RetryNotice(message: "Couldn’t load dates and genres.") {
+              Task { await space.loadIndex() }
+            }.pagePadding()
+          }
+        }
       }
     }
     .task(id: load) {
       guard let load else { return }
-      await browser.prepare(load.request, debounce: page == .search && !load.request.text.isEmpty)
+      await browser.prepare(load.request, debounce: searching)
+    }
+    .task(id: fetchIndex ? refresh : nil) {
+      if fetchIndex { await space.loadIndex() }
+    }
+    .task(id: key) {
+      guard let key else { searchPaths = nil; return }
+      if key != searchPaths?.key, let result = try? await MediaSearchPaths.matching(key, in: space) {
+        searchPaths = result
+      }
     }
     .task(id: request.library.id) {
       if section == .books {
@@ -386,7 +441,7 @@ struct MediaResultsView: View {
           } else {
             Text("Results").font(AppType.section)
           }
-          if surface == .catalog, browser.query == request, let total = browser.total, total > 0 {
+          if surface == .catalog, let total = resultCount, total > 0 {
             Text(total.formatted()).font(AppType.primary).changingCount(total).foregroundStyle(AppColor.supporting)
               .lineLimit(1)
           }
@@ -491,12 +546,20 @@ struct MediaResultsView: View {
         MediaGridPlaceholder(section: section, layout: gridLayout)
       }
     } else if browser.items.isEmpty && browser.phase == .ready {
-      if !failedFinished && !failedReading { emptyResults }
+      if includePaths, paths == nil {
+        if (section == .movies && !space.indexFailed) || (section == .books && !space.directoryFailed) {
+          Skeleton.rows("Searching", count: 2, height: AppSize.primaryAction, spacing: AppSpacing.group)
+            .pagePadding()
+        }
+      } else if !failedFinished && !failedReading && (!includePaths || (paths?.count == 0 && !space.folderError)) {
+        emptyResults
+      }
     } else if showingTimeline {
       FinishedTimeline(space: space, browser: browser, artwork: artwork, open: open)
         .padding(.bottom, AppSpacing.block)
     } else {
-      MediaPagedGrid(space: space, browser: browser, layout: gridLayout, artwork: artwork, open: open)
+      MediaPagedGrid(space: space, browser: browser, layout: gridLayout, artwork: artwork,
+        showKinds: searching, open: open)
         .padding(.bottom, AppSpacing.block)
     }
   }

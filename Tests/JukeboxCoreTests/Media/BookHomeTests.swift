@@ -676,13 +676,4 @@ extension BookHomeTests {
       XCTAssertEqual(page.shelves.first?.query.kind, .book)
     }
   }
-
-  func testReadingSelectionKeepsIDOrNearestSurvivorAcrossInsertionsAndRemovals() {
-    let old = ["a", "b", "c", "d", "e"]
-    XCTAssertEqual(BookHome.selection("c", from: old, to: ["e", "a", "c"]), "c")
-    XCTAssertEqual(BookHome.selection("c", from: old, to: ["a", "d", "b"]), "d")
-    XCTAssertEqual(BookHome.selection("c", from: old, to: ["a", "b", "e"]), "b")
-    XCTAssertEqual(BookHome.selection("c", from: old, to: ["new"]), "new")
-    XCTAssertNil(BookHome.selection("c", from: old, to: []))
-  }
 }

@@ -119,10 +119,8 @@ struct MovieHomeView: View {
         }
         .accessibilityIdentifier("movie-watching-cards")
         .pagePadding()
-        .onChange(of: items.map(\.id), initial: true) { before, ids in
-          if let selected, ids.contains(selected) { return }
-          let old = before.firstIndex { $0 == selected } ?? 0
-          selected = ids.isEmpty ? nil : ids[min(old, ids.count - 1)]
+        .onChange(of: items.map(\.id), initial: true) { old, new in
+          selected = HomePageSelection.retained(selected, from: old, to: new)
         }
       }
     case .links:

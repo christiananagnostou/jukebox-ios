@@ -3,6 +3,25 @@ import XCTest
 @testable import JukeboxCore
 
 final class HomeOrderTests: XCTestCase {
+  func testUnselectedResumeShelfFollowsMostRecentItemUntilAUserPicksAPage() {
+    let initial = ["fieldwork"]
+    let updated = ["signal", "fieldwork"]
+    let automatic = HomePageSelection.retained(nil, from: [], to: initial)
+    XCTAssertNil(automatic)
+    XCTAssertNil(HomePageSelection.retained(automatic, from: initial, to: updated))
+    XCTAssertEqual(HomePageSelection.retained("fieldwork", from: initial, to: updated), "fieldwork")
+    XCTAssertNil(HomePageSelection.retained("signal", from: updated, to: []))
+  }
+
+  func testExplicitResumeSelectionKeepsIDOrNearestSurvivorAcrossInsertionsAndRemovals() {
+    let old = ["a", "b", "c", "d", "e"]
+    XCTAssertEqual(HomePageSelection.retained("c", from: old, to: ["e", "a", "c"]), "c")
+    XCTAssertEqual(HomePageSelection.retained("c", from: old, to: ["a", "d", "b"]), "d")
+    XCTAssertEqual(HomePageSelection.retained("c", from: old, to: ["a", "b", "e"]), "b")
+    XCTAssertEqual(HomePageSelection.retained("c", from: old, to: ["new"]), "new")
+    XCTAssertNil(HomePageSelection.retained("c", from: old, to: []))
+  }
+
   func testEveryVisibilityMaskRoundTripsInDisplayOrder() throws {
     func check<ID: HomeShelfID>(_ type: ID.Type) throws {
       let order = Array(ID.allCases.reversed())

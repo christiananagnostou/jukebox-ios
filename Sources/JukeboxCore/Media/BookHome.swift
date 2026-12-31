@@ -125,19 +125,6 @@ struct BookHome: Equatable {
     shelves = result
   }
 
-  static func selection(_ current: String?, from old: [String], to new: [String]) -> String? {
-    guard let current, !new.isEmpty else { return new.first }
-    if new.contains(current) { return current }
-    guard let index = old.firstIndex(of: current) else { return new.first }
-    let surviving = Set(new)
-    for distance in 1..<old.count {
-      for neighbor in [index + distance, index - distance] where old.indices.contains(neighbor) {
-        if surviving.contains(old[neighbor]) { return old[neighbor] }
-      }
-    }
-    return new.first
-  }
-
   private static func canPair(_ current: LibraryMedia, _ next: LibraryMedia, in library: MediaLibrary) -> Bool {
     guard library.section == .books, current.libraryID == library.id, next.libraryID == library.id,
       current.kind == .book, next.kind == .book, !current.played, !next.played, next.resume == 0,

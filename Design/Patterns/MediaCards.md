@@ -25,6 +25,8 @@ Only feature illustrated pairs. A missing cover must leave the album browsable o
 
 ## Collection Home
 
+Resume shelves follow the newest item until the person swipes or chooses a dot. A missing selection means “follow the first item”. Rendering that item must never record an explicit selection. Preserve a chosen title through reordering and prefer its nearest surviving neighbor after removal. Check the full EPUB → comic → Home journey with `testReadEPUBAndComicInLibrary`.
+
 Use the shared section title and subtitle spacing, native paging dots and one action per target. Make the title tappable only when it has a destination. Keep the remaining row available for controls. Keep data and route ownership outside the card.
 
 | Preview | Interaction and visual check |

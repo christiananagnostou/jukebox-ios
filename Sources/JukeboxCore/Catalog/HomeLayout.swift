@@ -52,6 +52,21 @@ enum ShelfPull: Equatable, Sendable {
   }
 }
 
+enum HomePageSelection {
+  static func retained(_ current: String?, from old: [String], to new: [String]) -> String? {
+    guard let current, !new.isEmpty else { return nil }
+    if new.contains(current) { return current }
+    guard let index = old.firstIndex(of: current) else { return new.first }
+    let surviving = Set(new)
+    for distance in 1..<old.count {
+      for neighbor in [index + distance, index - distance] where old.indices.contains(neighbor) {
+        if surviving.contains(old[neighbor]) { return old[neighbor] }
+      }
+    }
+    return new.first
+  }
+}
+
 enum RecentAlbumPhase: Equatable, Sendable {
   static let homeLimit = 6
   static let historyLimit = 24

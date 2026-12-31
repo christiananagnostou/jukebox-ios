@@ -282,7 +282,7 @@ private struct BookResumePages<Content: View>: View {
         }
       }
       .onChange(of: items.map(\.id), initial: true) { old, new in
-        selected = BookHome.selection(selected, from: old, to: new)
+        selected = HomePageSelection.retained(selected, from: old, to: new)
       }
       .task(id: loadMore ? last.id : nil) {
         if loadMore { await space.moreBookProgress(after: last) }

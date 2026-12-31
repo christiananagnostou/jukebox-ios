@@ -864,6 +864,107 @@ import XCTest
     }
   #endif
 
+  func testFreshMoviePageInstallsOnlyTheMatchingCursorAndRefreshStillReplacesIt() async throws {
+    let http = ScriptedHTTP([
+      (200, page(["one"], total: 2)), (200, page(["two"], start: 1, total: 2)),
+      (200, page(["fresh"])), (200, page(["later"])),
+    ])
+    let library = MediaLibrary(id: "films", title: "Films", section: .movies)
+    let req = MediaQuery(library: library)
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await http.replaceRoots(HTTPReply(data: try JSONSerialization.data(withJSONObject: views), status: 200))
+    await space.open()
+    await space.library.prepare(req)
+    await space.search.prepare(req)
+    XCTAssertEqual(space.search.items.map(\.id), ["one"])
+    XCTAssertEqual(space.search.nextOffset, 1)
+    XCTAssertTrue(space.search.hasCurrentPage)
+    XCTAssertEqual(space.search.total, 2)
+    await space.search.more()
+    XCTAssertEqual(space.search.items.map(\.id), ["one", "two"])
+    XCTAssertEqual(space.library.items.map(\.id), ["one"])
+    await space.library.reload(req)
+    XCTAssertEqual(space.library.items.map(\.id), ["fresh"])
+    var changed = req
+    changed.year = 2001
+    await space.search.prepare(changed)
+    XCTAssertEqual(space.search.items.map(\.id), ["later"])
+    let calls = await http.requests.dropFirst().map(query)
+    XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "1", "0", "0"])
+    XCTAssertEqual(calls.compactMap { $0["Years"] }, ["2001"])
+  }
+
+  func testPhotoGridsFetchTheirVisibleCountAndContinueBeyondTheFirstRow() async throws {
+    let library = MediaLibrary(id: "pics", title: "Photos", section: .photos)
+    let http = ScriptedHTTP { request in
+      let fields = query(request)
+      let start = Int(fields["StartIndex"] ?? "") ?? -1
+      let batch = Int(fields["Limit"] ?? "") ?? 0
+      let type = fields["IncludeItemTypes"] == "Video" ? "Video" : "Photo"
+      let rows = (0..<batch).map { ["Type": type, "Id": "frame\(start + $0)"] }
+      let data = try! JSONSerialization.data(withJSONObject: ["Items": rows, "TotalRecordCount": 30])
+      return HTTPReply(data: data, status: 200)
+    }
+    for (shelf, count) in [(MediaShelf.favorites, 6), (.videos, 3)] {
+      let request = try XCTUnwrap(shelf.request(in: library, places: [MediaPlace]()))
+      let feed = MediaBrowser(section: .photos, service: try client(http))
+      feed.connect(library)
+      await feed.prepare(request)
+      XCTAssertEqual(feed.items.count, count)
+      XCTAssertEqual(feed.nextOffset, count)
+      if shelf == .favorites { XCTAssertEqual(feed.pendingPhotoPage(near: "frame5"), count) }
+      await feed.more()
+      XCTAssertEqual(feed.items.map(\.id), (0..<(count * 2)).map { "frame\($0)" })
+    }
+    let calls = await http.requests.map(query)
+    XCTAssertEqual(calls.compactMap { $0["Limit"] }, ["6", "6", "3", "3"])
+    XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "6", "0", "3"])
+    XCTAssertTrue(calls.prefix(2).allSatisfy { $0["IsFavorite"] == "true" })
+    XCTAssertTrue(calls.suffix(2).allSatisfy { $0["IncludeItemTypes"] == "Video" })
+  }
+
+  func testOnlyBookCreditsUseWidePagesAndOversizeRetriesTheSameOffsetOnce() async throws {
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let rows = (0..<61).map { ["Id": "b\($0)", "Type": "Book", "Container": "pdf"] }
+    let http = ScriptedHTTP([
+      (200, [:]), (200, ["Items": Array(rows.prefix(60))]),
+      (200, ["Items": Array(rows.suffix(1)), "StartIndex": 60]),
+    ])
+    let api = try client(http)
+    let reader = MediaPageReader(service: api, cache: .init())
+    await http.holdNext("Items")
+    let directory = Task { try await BookDirectory.load(library, from: reader) }
+    try await waitForCatalogHold(attempts: 100) { await http.waiting }
+    await http.release(error: URLError(.dataLengthExceedsMaximum))
+    let result = try await directory.value
+    XCTAssertEqual(result.formats[.pdf], (0..<61).map { "b\($0)" })
+    for projection in [MediaQuery.Projection.credits, .display, .progress, .sortKeys] {
+      let limit = projection == .credits ? 241 : 61
+      do {
+        _ = try await reader.mediaPage(.init(library: library, projection: projection, limit: limit), offset: 0)
+        XCTFail("Oversized request reached the transport")
+      } catch ClientError.invalidResponse {}
+    }
+    let calls = await http.requests.map(query)
+    XCTAssertEqual(calls.compactMap { $0["Limit"] }, ["240", "60", "60"])
+    XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "0", "60"])
+    XCTAssertTrue(calls.allSatisfy { $0["EnableUserData"] == "false" && $0["EnableImages"] == "false" })
+  }
+
+  func testBookDirectoryKeepsPagingWhenAnOlderServerCapsRowsAndOmitsTotals() async throws {
+    let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
+    let rows = (0..<61).map { ["Id": "b\($0)", "Type": "Book", "Container": "epub"] }
+    let http = ScriptedHTTP([
+      (200, ["Items": Array(rows.prefix(60))]),
+      (200, ["Items": Array(rows.suffix(1)), "StartIndex": 60]),
+    ])
+    let result = try await BookDirectory.load(library, from: client(http))
+    XCTAssertEqual(result.formats[.epub], (0..<61).map { "b\($0)" })
+    let calls = await http.requests.map(query)
+    XCTAssertEqual(calls.compactMap { $0["Limit"] }, ["240", "240"])
+    XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "60"])
+  }
+
   func testStaleFirstPageRemainsVisibleWithoutAnOldCursorWhileVerifying() async throws {
     let clock = Mutex(ContinuousClock.now)
     let pages = MediaPageReader.Cache(now: { clock.withLock { $0 } })
@@ -1715,7 +1816,7 @@ import XCTest
     let requests = await http.requests
     XCTAssertEqual(
       requests.compactMap { $0.url?.lastPathComponent },
-      ["UserViews", "Filters2", "Filters", "Items", "Items"])
+      ["UserViews", "Filters", "Filters2", "Items", "Items"])
     let url = try XCTUnwrap(requests.last?.url)
     let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
     XCTAssertEqual(params?.first { $0.name == "ParentId" }?.value, "child")
@@ -2263,7 +2364,10 @@ extension MediaCatalogTests {
     let calls = await http.requests.map(query)
     XCTAssertEqual(calls.compactMap { $0["Ids"] }, ["c,b,a", "c,b,a", "a,b", "a,b", "c"])
     XCTAssertEqual(calls.compactMap { $0["StartIndex"] }, ["0", "1", "0", "1", "0"])
-    XCTAssertTrue(calls.prefix(2).allSatisfy { $0["Fields"] == "SortName,DateCreated" && $0["EnableImages"] == "false" })
+    XCTAssertTrue(calls.prefix(2).allSatisfy {
+      $0["Fields"] == "SortName,DateCreated" && $0["EnableImages"] == "false" && $0["EnableUserData"] == "false"
+    })
+    XCTAssertTrue(calls.dropFirst(2).allSatisfy { $0["EnableUserData"] == "true" })
     XCTAssertTrue(calls.dropFirst(2).allSatisfy { $0["Fields"]?.contains("Chapters") == true })
   }
 

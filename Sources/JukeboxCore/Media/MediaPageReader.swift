@@ -25,7 +25,7 @@ struct MediaPageReader: MediaPageReading {
   var policy: QueryPolicy = .concurrent
 
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
-    guard offset >= 0, (1...MediaPage.size).contains(query.limit) else { throw ClientError.invalidResponse }
+    guard offset >= 0, (1...query.maximumLimit).contains(query.limit) else { throw ClientError.invalidResponse }
     let readPolicy: QueryPolicy = service is OfflineBooksCatalog || query.projection == .progress
       || (query.sort == .random && !query.isYearCollage) ? .direct : policy
     return try await cache.read(Key(query: query, offset: offset), policy: readPolicy) { [service] in

@@ -516,18 +516,13 @@ extension MusicCatalogServing {
       let request = CatalogQuery(library: library, category: category, ids: Array(ids))
       return try await catalog(request, sharing: queries)
     }
-    return try await withThrowingTaskGroup(of: (Int, [MusicItem]).self) { group in
-      for offset in stride(from: ids.startIndex, to: ids.endIndex, by: size) {
-        let batch = Array(ids[offset..<min(offset + size, ids.endIndex)])
-        group.addTask {
-          let query = CatalogQuery(library: library, category: category, ids: batch)
-          return (offset, try await self.catalog(query, sharing: queries))
-        }
-      }
-      var pages: [(Int, [MusicItem])] = []
-      for try await page in group { pages.append(page) }
-      return pages.sorted { $0.0 < $1.0 }.flatMap { $0.1 }
+    let offsets = Array(stride(from: ids.startIndex, to: ids.endIndex, by: size))
+    let pages = try await CatalogReads.map(offsets) { offset in
+      let batch = Array(ids[offset..<min(offset + size, ids.endIndex)])
+      let query = CatalogQuery(library: library, category: category, ids: batch)
+      return try await self.catalog(query, sharing: queries)
     }
+    return pages.flatMap { $0 }
   }
 
   func endSession() async throws {}

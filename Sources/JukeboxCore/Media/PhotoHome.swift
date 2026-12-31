@@ -3,6 +3,14 @@ import Foundation
 enum PhotoHomeSection: String, CaseIterable, Sendable {
   case timeline, links, folders, local, favorites, videos
 
+  var gridCount: Int {
+    switch self {
+    case .favorites: 6
+    case .videos: 3
+    case .timeline, .links, .folders, .local: 0
+    }
+  }
+
   var title: String {
     switch self {
     case .timeline: "Photo timeline"
@@ -33,9 +41,8 @@ struct PhotoYearIndex: Sendable {
     async throws -> Self
   {
     var sources: [Int: [MediaLibrary]] = [:]
-    for library in libraries {
-      try Task.checkCancellation()
-      let years = try await service.photoYears(in: library)
+    let lists = try await CatalogReads.map(libraries) { try await service.photoYears(in: $0) }
+    for (library, years) in zip(libraries, lists) {
       for year in Set(years) where (1...9999).contains(year) {
         sources[year, default: []].append(library)
       }

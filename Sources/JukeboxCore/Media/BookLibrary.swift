@@ -200,7 +200,8 @@ struct BookDirectory: Sendable {
   @concurrent static func load(_ library: MediaLibrary, from service: any MediaPageReading)
     async throws -> Self
   {
-    let request = MediaQuery(library: library, projection: .credits)
+    var request = MediaQuery(library: library, projection: .credits)
+    request.limit = request.maximumLimit
     var index = Self()
     var volumes: [String: Volume] = [:]
     var complete = true
@@ -209,7 +210,13 @@ struct BookDirectory: Sendable {
     var offset = 0
     while true {
       try Task.checkCancellation()
-      let page = try await service.mediaPage(request, offset: offset)
+      let page: MediaPage
+      do {
+        page = try await service.mediaPage(request, offset: offset)
+      } catch URLError.dataLengthExceedsMaximum where request.limit > MediaPage.size {
+        request.limit = MediaPage.size
+        continue
+      }
       let initial = seen.count
       for item in page.items where item.libraryID == library.id && seen.insert(item.id).inserted {
         if item.series != nil, let number = item.volume {
@@ -312,18 +319,15 @@ struct SelectedBooks {
   @concurrent private func ordered(
     _ ids: [String], query: MediaQuery, from service: any MediaPageReading
   ) async throws -> [String] {
-    var lookup = query
-    lookup.projection = .sortKeys
-    var matches: [MediaSortKey] = []
-    for start in stride(from: 0, to: ids.count, by: MediaPage.size) {
-      try Task.checkCancellation()
+    let offsets = Array(stride(from: 0, to: ids.count, by: MediaPage.size))
+    let chunks = try await CatalogReads.map(offsets) { start in
+      var lookup = query
+      lookup.projection = .sortKeys
       lookup.ids = Array(ids[start...].prefix(MediaPage.size))
       lookup.limit = lookup.ids.count
-      let chunk = try await Self.readBatch(lookup, from: service)
-      for item in chunk {
-        matches.append(MediaSortKey(item, by: query.sort))
-      }
+      return try await Self.readBatch(lookup, from: service).map { MediaSortKey($0, by: query.sort) }
     }
+    var matches = chunks.flatMap { $0 }
     try Task.checkCancellation()
     matches.sort()
     return matches.map(\.id)

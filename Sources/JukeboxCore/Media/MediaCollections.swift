@@ -46,13 +46,8 @@ struct PhotoFolders: Sendable {
   @concurrent static func load(_ libraries: [MediaLibrary], from service: any MediaCatalogServing)
     async throws -> PhotoFolders
   {
-    var entries: [MediaFolder] = []
-    for library in libraries {
-      try Task.checkCancellation()
-      entries += try await service.mediaFolders(library)
-    }
-    try Task.checkCancellation()
-    return PhotoFolders(entries)
+    let lists = try await CatalogReads.map(libraries) { try await service.mediaFolders($0) }
+    return PhotoFolders(lists.flatMap { $0 })
   }
 
   @concurrent func matching(_ term: String, in roots: [MediaLibrary] = []) async throws -> [MediaFolder] {
@@ -129,25 +124,16 @@ struct CombinedPhotoPage {
       roots.allSatisfy({ $0.section == .photos }), Set(roots.map(\.id)).count == roots.count
     else { throw ClientError.invalidResponse }
     let pending = roots.filter { buffers[$0.id] == nil && (offset == 0 || offsets[$0.id] != nil) }
-    var pages: [String: MediaPage] = [:]
-    for start in stride(from: 0, to: pending.count, by: 4) {
-      try Task.checkCancellation()
-      try await withThrowingTaskGroup(of: (String, MediaPage).self) { group in
-        for root in pending.dropFirst(start).prefix(4) {
-          let cursor = offsets[root.id] ?? 0
-          var scoped = query
-          scoped.sources = []
-          scoped.library = root
-          group.addTask { [scoped] in
-            let page = try await service.mediaPage(scoped, offset: cursor)
-            guard page.items.allSatisfy({ $0.libraryID == root.id }),
-              page.next.map({ $0 > cursor && !page.items.isEmpty }) ?? true
-            else { throw ClientError.invalidResponse }
-            return (root.id, page)
-          }
-        }
-        for try await (id, result) in group { pages[id] = result }
-      }
+    let pages = try await CatalogReads.map(pending) { [offsets] root in
+      let cursor = offsets[root.id] ?? 0
+      var scoped = query
+      scoped.sources = []
+      scoped.library = root
+      let page = try await service.mediaPage(scoped, offset: cursor)
+      guard page.items.allSatisfy({ $0.libraryID == root.id }),
+        page.next.map({ $0 > cursor && !page.items.isEmpty }) ?? true
+      else { throw ClientError.invalidResponse }
+      return (root.id, page)
     }
     for (id, page) in pages {
       offsets[id] = page.next

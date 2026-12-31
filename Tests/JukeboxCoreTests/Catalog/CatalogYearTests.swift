@@ -410,6 +410,58 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertTrue(CatalogYearRange(lower: 2000, upper: 2020)!.contains(soleYear))
     XCTAssertTrue(CatalogYearRange.all.contains(soleYear))
   }
+  #if DEBUG
+    func testOverlappingYearsShareOneReadAndOneConsumerCanLeave() async throws {
+      let http = YearHTTP()
+      let api = try client(http)
+      _ = try await api.musicLibraries(refresh: false)
+      await http.holdFacet()
+      addTeardownBlock { await http.releaseAll() }
+      let readers = (0..<16).map { _ in Task { try await api.catalogYears(library: "music") } }
+      try await waitForCatalogHold(attempts: 100) { await api.pendingMetadataReaders == 16 }
+      try await waitForCatalogHold(attempts: 100) { await http.heldCount() == 1 }
+      let held = await http.heldCount()
+      XCTAssertEqual(held, 1)
+      readers[0].cancel()
+      try await http.releaseFacet()
+      do {
+        _ = try await readers[0].value
+        XCTFail("Cancelled reader accepted a late year")
+      } catch is CancellationError {}
+      for task in readers.dropFirst() {
+        let value = try await task.value
+        XCTAssertEqual(value.bounds, 1900...1900)
+      }
+      let requests = await http.requests
+      XCTAssertEqual(requests.compactMap { $0.url?.lastPathComponent }, ["UserViews", "Filters"])
+    }
+
+    func testInFlightYearsCannotCrossTheEndOfAnAccessRefresh() async throws {
+      let http = YearHTTP()
+      let api = try client(http)
+      _ = try await api.musicLibraries(refresh: false)
+      await http.holdRootRefreshes()
+      addTeardownBlock { await http.releaseAll() }
+      let refresh = Task { try await api.musicLibraries(refresh: true) }
+      try await waitForCatalogHold(attempts: 100) { await http.rootRequestCount() == 1 }
+      await http.holdFacet()
+      let during = Task { try await api.catalogYears(library: "music") }
+      try await waitForCatalogHold(attempts: 100) { await http.heldCount() == 1 }
+      try await http.releaseRoots(0, ids: ["music"])
+      _ = try await refresh.value
+      let after = Task { try await api.catalogYears(library: "music") }
+      try await waitForCatalogHold(attempts: 100) { await http.heldCount() == 2 }
+      let held = await http.heldCount()
+      XCTAssertEqual(held, 2, "The new permission generation must start an independent read")
+      try await http.releaseFacet()
+      do {
+        _ = try await during.value
+        XCTFail("The old generation was accepted")
+      } catch is CancellationError {}
+      let current = try await after.value
+      XCTAssertEqual(current.bounds, 1900...1900)
+    }
+  #endif
   func testPermissionRefreshRejectsLateFacetBeforeItCanPopulateCache() async throws {
     let http = YearHTTP()
     let api = try client(http)

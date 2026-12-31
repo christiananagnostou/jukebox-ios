@@ -108,7 +108,7 @@ private struct PhotoHomeShelf: View {
             .accessibilityLabel("See all \(section.title.lowercased())")
             .accessibilityIdentifier("photo-" + section.rawValue)
             PhotoHomeGrid {
-              ForEach(rows.prefix(section == .videos ? 3 : 6)) { item in
+              ForEach(rows.prefix(section.gridCount)) { item in
                 MediaItemButton(item: item, space: space, source: feed, open: open) {
                   MediaCover(item: item, artwork: artwork, aspect: 1, radius: 0)
                     .overlay(alignment: .bottomTrailing) {
@@ -342,7 +342,7 @@ struct PhotoShelfLoading: View {
       case .favorites, .videos:
         HomeShelfHeading(title: section.title)
         PhotoHomeGrid {
-          ForEach(0..<(section == .videos ? 3 : 6), id: \.self) { _ in
+          ForEach(0..<section.gridCount, id: \.self) { _ in
             Skeleton(radius: 0).aspectRatio(1, contentMode: .fit)
           }
         }

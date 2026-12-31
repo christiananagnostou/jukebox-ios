@@ -242,6 +242,18 @@ enum MediaMark: Sendable {
 }
 
 struct MediaQuery: Hashable, Sendable {
+  var needsUserData: Bool {
+    switch projection {
+    case .credits: false
+    case .sortKeys: sort == .recent || favorites || playback != .any
+    case .display, .progress: true
+    }
+  }
+
+  var maximumLimit: Int {
+    projection == .credits && library.section == .books && ids.isEmpty ? MediaPage.size * 4 : MediaPage.size
+  }
+
   enum Projection: Sendable {
     case display, credits, sortKeys, progress
   }
@@ -511,11 +523,19 @@ struct PhotoSequence: Sendable {
       if query != request { resetItems() }
       query = request
       if !hasPage, request.sources.isEmpty, request.displayPolicy(offset: 0, refresh: refresh) == .browse,
-        let cached = pages.cached(.init(query: request, offset: 0)) {
-        items = cached.items.filter { seen.insert($0.id).inserted }
+        let snapshot = pages.snapshot(.init(query: request, offset: 0)) {
+        let page = snapshot.value
+        items = page.items.filter { seen.insert($0.id).inserted }
         if section == .photos { photos.append(items) }
-        total = cached.total
+        total = page.total
         hasPage = true
+        if snapshot.isFresh {
+          pageRead.cancel()
+          nextOffset = request.sort == .random ? nil : page.next
+          freshness = .current
+          phase = .ready
+          return
+        }
       }
     } else {
       phase = .loadingMore

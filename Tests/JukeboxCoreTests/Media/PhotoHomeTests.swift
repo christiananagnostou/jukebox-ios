@@ -207,14 +207,24 @@ import XCTest
     XCTAssertEqual(count, 6)
   }
 
+  private func timeline(
+    _ years: [String: Int], failing: Bool = false
+  ) -> @Sendable (URLRequest) -> HTTPReply {
+    let views = try! JSONSerialization.data(withJSONObject: views(years.keys.sorted()))
+    return { request in
+      if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: views, status: 200) }
+      guard let id = query(request)["ParentId"], let year = years[id] else {
+        return HTTPReply(data: Data(), status: 403)
+      }
+      if failing { return HTTPReply(data: Data(), status: 503) }
+      let body: [String: Any] = request.url?.lastPathComponent == "Filters"
+        ? ["Years": [year]] : ["Items": [["Id": "\(id)-\(year)", "Type": "Photo", "ProductionYear": year]]]
+      return HTTPReply(data: try! JSONSerialization.data(withJSONObject: body), status: 200)
+    }
+  }
+
   func testRefreshKeepsTheCollageWhenOnlyTwoOfThreeLibrariesHaveThatYear() async throws {
-    let all = views(["a", "b", "c"])
-    let http = ScriptedHTTP([
-      (200, all), (200, ["Years": [2022]]), (200, ["Years": [2021]]), (200, ["Years": [2022]]),
-      (200, ["Items": [["Id": "sky", "Type": "Photo", "ProductionYear": 2022]]]),
-      (200, ["Items": [["Id": "hill", "Type": "Photo", "ProductionYear": 2022]]]),
-      (200, all),
-    ])
+    let http = ScriptedHTTP(respond: timeline(["a": 2022, "b": 2021, "c": 2022]))
     let space = try photoSpace(http)
     await space.open()
     try await prepareTimeline(space)
@@ -227,46 +237,43 @@ import XCTest
   }
 
   func testTimelineRefreshDropsRemovedRootsAndKeepsWarmResultsThroughAnOutage() async throws {
-    let old: [String: Any] = ["Items": [["Id": "old", "Type": "Photo", "ProductionYear": 1995]]]
-    let new: [String: Any] = ["Items": [["Id": "new", "Type": "Photo", "ProductionYear": 2003]]]
-    let http = ScriptedHTTP([
-      (200, views(["a", "b"])), (200, ["Years": [2003]]), (200, ["Years": [1995]]), (200, new), (200, old),
-      (200, views(["a", "b"])), (503, [:]), (503, [:]),
-      (200, views(["a"])), (200, ["Years": [2003]]), (200, new),
-      (200, views(["a"])), (200, ["Years": [2003]]), (200, new),
-    ])
+    let years = ["a": 2003, "b": 1995]
+    let http = ScriptedHTTP(respond: timeline(years))
     let space = try photoSpace(http)
     await space.open()
     try await prepareTimeline(space)
     space.choosePhotoYear(1995)
     try await prepareTimeline(space)
     XCTAssertEqual(space.homeRows(.rediscover).first?.libraryID, "b")
+    await http.respond(with: timeline(years, failing: true))
     await space.open(refresh: true)
-    try await prepareTimeline(space)
+    let blocked = await hold("Filters", on: http) { try? await self.prepareTimeline(space) }
+    try await waitForCatalogHold(attempts: 100) { await http.requests.count == 8 }
+    await http.release()
+    await blocked.value
     XCTAssertTrue(space.photoYearsFailed)
-    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["old"])
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["b-1995"])
+    await http.respond(with: timeline(["a": 2003]))
     await space.open(refresh: true)
     XCTAssertTrue(space.homeRows(.rediscover).isEmpty)
     try await prepareTimeline(space)
     XCTAssertFalse(space.photoYearsFailed)
     XCTAssertNil(space.chosenPhotoYear)
     XCTAssertEqual(space.photoYears?.years, [2003])
-    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["new"])
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["a-2003"])
     let fresh = try photoSpace(http)
     await fresh.open()
     try await prepareTimeline(fresh)
-    XCTAssertEqual(fresh.homeRows(.rediscover).map(\.id), ["new"])
+    XCTAssertEqual(fresh.homeRows(.rediscover).map(\.id), ["a-2003"])
     let requests = await http.requests
-    XCTAssertEqual(requests.count, 14)
+    XCTAssertEqual(requests.count, 15)
+    XCTAssertEqual(requests[6...8].compactMap { $0.url?.lastPathComponent }, ["Filters", "Filters", "Items"])
+    XCTAssertEqual(query(requests[8])["Years"], "1995")
     XCTAssertTrue(requests.dropFirst(9).allSatisfy { query($0)["ParentId"] != "b" })
   }
 
   func testHiddenTimelineAvoidsTheIndexAndCancelledDiscoveryCannotRestoreIt() async throws {
-    let http = ScriptedHTTP([
-      (200, views(["first", "second"])), (200, ["Years": [1999]]),
-      (200, ["Years": [2004]]), (200, ["Years": [2012]]),
-      (200, ["Items": [["Id": "new", "Type": "Photo", "ProductionYear": 2012]]]),
-    ])
+    let http = ScriptedHTTP(respond: timeline(["first": 1999, "second": 1998]))
     let space = try photoSpace(http)
     await space.open()
     await space.prepareHome(space.homeRequests(for: []))
@@ -275,16 +282,18 @@ import XCTest
     let request = try XCTUnwrap(space.homeRequest(for: .rediscover))
     let key = space.photoLoad(for: request)
     let blocked = await hold("Filters", on: http) { await space.prepareShelf(request) }
+    try await waitForCatalogHold(attempts: 100) { await http.requests.count == 3 }
     space.select(try XCTUnwrap(space.libraries.last))
     await http.release()
     await blocked.value
     XCTAssertNil(space.photoYears)
     XCTAssertNotEqual(space.photoLoad(for: request), key)
     let afterSwitch = await http.paths
-    XCTAssertEqual(afterSwitch, ["/base/UserViews", "/base/Items/Filters"])
+    XCTAssertEqual(afterSwitch, ["/base/UserViews", "/base/Items/Filters", "/base/Items/Filters"])
+    await http.respond(with: timeline(["first": 2004, "second": 2012]))
     try await prepareTimeline(space)
     XCTAssertEqual(space.photoYears?.years, [2004, 2012])
-    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["new"])
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["second-2012"])
   }
 
   func testHomeRequiresBothZeroCountsBeforeCallingTheLibraryEmpty() async throws {

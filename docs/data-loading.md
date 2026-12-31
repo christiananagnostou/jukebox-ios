@@ -50,6 +50,15 @@ A cancelled query observer can leave immediately. Use [MediaRead](../Sources/Juk
 
 Ordinary requests use [LiveHTTP](../Sources/JukeboxCore/Networking/HTTPTransport.swift) with bounded bodies and an ephemeral session. The six reviewed session construction sites cover ordinary HTTP, pairing, media bridge, queued transcoding, file downloads and background music transfers. Protocol-specific owners handle streaming, authentication and writes. There is no blanket GET replay, credential cache or automatic retry of writes.
 
+## Keep related requests small
+
+Use `CatalogReads.map` for independent reads inside one catalog operation. It admits at most four calls per batch and returns values in input order. A child that follows a cursor must validate each continuation in sequence. Keep the account and permission generation checks around the result. The limit applies per batch. It does not replace the transport’s connection limits or override a server throttle.
+
+- Music years use one in-flight metadata read per client, library, filter and **year permission generation**. Refresh boundaries separate requests even if the library IDs stay identical. Genre previews only need primary artwork. Discovery waits for play counts before starting an optional history read.
+- Home requests six favorite tiles or three video tiles per photo library. The viewer still pages and the full Library uses normal page sizes. The timeline requests photo-only years. Library includes videos. Each requests the stock year filter first, with the other filter endpoint as the empty or unsupported fallback.
+- Only the Books credit index can request 240 rows instead of 60. It excludes images and playback state. A response above the transport byte limit retries the same offset with 60 rows. Sorted selections fetch independent batches of at most 60 IDs, reduce them to keys and keep all continuation and identity checks. Playback-sensitive filters retain user data.
+- When a fresh, verified first page is already in memory, a single-library browser can adopt the rows and cursor together. A stale page may seed visible rows, but its cursor stays unavailable until validation finishes. Explicit reload still goes to the service.
+
 ## Prove the behavior
 
 Use invented data, a held response and an injected clock. Count transport requests and bytes across cold, warm, explicit refresh, expired and new-owner reads. Include two observers, one cancellation, last cancellation, a late old result, a failed refresh and a removed library. Test the final visible rows and cursor as well as the call count. Keep terminal authorization failures distinct from a transient outage.

@@ -556,7 +556,11 @@ final class CatalogTests: XCTestCase {
     XCTAssertTrue(fields[2].contains(.init(name: "Limit", value: "6")))
     for index in [3, 4] {
       XCTAssertTrue(fields[index].contains(.init(name: "GenreIds", value: "jazz")))
+      XCTAssertTrue(fields[index].contains(.init(name: "EnableImageTypes", value: "Primary")))
+      XCTAssertTrue(fields[index].contains(.init(name: "ImageTypeLimit", value: "1")))
     }
+    XCTAssertTrue(fields[3].contains(.init(name: "EnableUserData", value: "false")))
+    XCTAssertFalse(fields[4].contains(.init(name: "EnableUserData", value: "false")))
     XCTAssertTrue(fields[3].contains(.init(name: "Limit", value: "4")))
     XCTAssertTrue(fields[4].contains(.init(name: "Limit", value: "41")))
     XCTAssertTrue(fields[4].contains(.init(name: "StartIndex", value: "40")))
@@ -1764,12 +1768,19 @@ final class CatalogTests: XCTestCase {
   func testArtistDirectoryBoundsAlternatingFullPagesWithoutNewIDs() async throws {
     let rows = (0..<40).map { ["Id": "artist-\($0)", "Type": "MusicArtist"] }
     let rotated = Array(rows.dropFirst()) + [rows[0]]
-    let http = ScriptedHTTP([
-      (200, ["Items": rows]), (200, ["Items": []]),
-      (200, ["Items": rotated]), (200, ["Items": rows]),
-      (200, ["Items": rotated]), (200, ["Items": rows]),
-      (200, ["Items": [["Id": "late", "Type": "MusicArtist"]]]),
-    ], musicRoot: true)
+    let http = ScriptedHTTP { request in
+      let reply: [String: Any]
+      switch request.url?.lastPathComponent {
+      case "UserViews": reply = musicViews("Music")
+      case "Artists": reply = ["Items": []]
+      default:
+        let offset = Int(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+          .first { $0.name == "StartIndex" }?.value ?? "") ?? -1
+        let page = (offset / 40).isMultiple(of: 2) ? rows : rotated
+        reply = ["Items": offset < 200 ? page : [["Id": "late", "Type": "MusicArtist"]]]
+      }
+      return HTTPReply(data: try! JSONSerialization.data(withJSONObject: reply), status: 200)
+    }
     let api = try client(http)
     var query = CatalogQuery(library: "music", category: .artists)
     let first = try await api.catalog(query)

@@ -37,7 +37,9 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       query.playback = .resume
     case .newest:
       if library.section == .books { query.kind = .book }
-    case .favorites: query.favorites = true
+    case .favorites:
+      query.favorites = true
+      if library.section == .photos { query.limit = PhotoHomeSection.favorites.gridCount }
     case .unwatched:
       guard library.section == .movies else { return nil }
       query.playback = .unplayed
@@ -52,6 +54,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       query.limit = 10
     case .videos:
       guard library.section == .photos else { return nil }
+      query.limit = PhotoHomeSection.videos.gridCount
       query.kind = .video
     }
     return query
@@ -589,12 +592,10 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       do {
         let result: MediaIndex
         if section == .photos {
-          var years: [Int] = []
-          for root in libraries {
-            try Task.checkCancellation()
-            years += try await service.mediaIndex(root).years
+          let lists = try await CatalogReads.map(libraries) { [service] in
+            try await service.mediaIndex($0).years
           }
-          result = MediaIndex(years: years, genres: [])
+          result = MediaIndex(years: lists.flatMap { $0 }, genres: [])
         } else {
           result = try await service.mediaIndex(selected)
         }

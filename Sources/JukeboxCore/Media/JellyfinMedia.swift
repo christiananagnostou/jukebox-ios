@@ -302,7 +302,10 @@ extension JellyfinClient: MediaCatalogServing {
 
   func photoYears(in library: MediaLibrary) async throws -> [Int] {
     guard library.section == .photos else { throw ClientError.invalidResponse }
-    let query = try filterQuery(library, kinds: [.photo])
+    return try await photoYears(matching: filterQuery(library, kinds: [.photo]))
+  }
+
+  private func photoYears(matching query: [URLQueryItem]) async throws -> [Int] {
     let years: [Int]
     do {
       years = try await catalogYears("Items/Filters", query: query)
@@ -320,6 +323,9 @@ extension JellyfinClient: MediaCatalogServing {
       let Genres: [MediaIndex.Genre]?
     }
     let query = try filterQuery(library, kinds: library.section.kinds)
+    if library.section == .photos {
+      return try await MediaIndex(years: photoYears(matching: query), genres: [])
+    }
     let data = try await request("Items/Filters2", query: query)
     let response = try JSONDecoder().decode(Filters.self, from: data)
     var years = response.Years ?? []
@@ -435,7 +441,7 @@ extension JellyfinClient: MediaCatalogServing {
       else { throw ClientError.invalidResponse }
     }
     let kinds = query.kinds
-    guard (1...MediaPage.size).contains(query.limit), query.ids.count <= MediaPage.size,
+    guard (1...query.maximumLimit).contains(query.limit), query.ids.count <= MediaPage.size,
       query.ids.allSatisfy(JellyfinID.valid), query.genre.map({ JellyfinID.valid($0.id) }) ?? true
     else { throw ClientError.invalidResponse }
     guard !kinds.isEmpty, JellyfinID.valid(query.library.id), (0...Int(Int32.max)).contains(offset)
@@ -459,7 +465,7 @@ extension JellyfinClient: MediaCatalogServing {
       .init(name: "ParentId", value: query.folder?.id ?? query.library.id),
       .init(name: "Recursive", value: "true"),
       .init(name: "IncludeItemTypes", value: kinds.map(\.rawValue).joined(separator: ",")),
-      .init(name: "EnableUserData", value: "true"),
+      .init(name: "EnableUserData", value: query.needsUserData ? "true" : "false"),
       .init(name: "StartIndex", value: String(offset)),
       .init(name: "Limit", value: String(query.limit)),
       .init(name: "SortBy", value: sort.map(\.name).joined(separator: ",")),
@@ -493,7 +499,8 @@ extension JellyfinClient: MediaCatalogServing {
       throw ClientError.invalidResponse
     }
     let end = offset + page.items.count
-    let hasMore = page.count.map { end < $0 } ?? (page.items.count == query.limit)
+    let full = page.items.count >= min(query.limit, MediaPage.size)
+    let hasMore = page.count.map { end < $0 } ?? full
     return MediaPage(
       items: try page.items.map { try $0.media.item(in: query, photoInfo: $0.photoInfo, movieStills: $0.movieStills) },
       next: hasMore ? end : nil,

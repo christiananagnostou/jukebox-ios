@@ -23,6 +23,10 @@ Music downloads can run in the background. For book downloads, keep Jukebox open
 
 [HomeGuide](../App/DesignSystem/HomeGuide.swift) distinguishes deliberate hiding, no matches, an empty source, no access and a disconnected account without downloads. An unknown total or a failed filtered page cannot establish an empty collection. Show no empty Recently played rail. Access to sign-in and the first-visit [sample library](../App/Features/Connection/WelcomePage.swift) belongs to separate sessions. The sample has its own in-memory storage and a silent clock. It cannot open downloads or contact a server.
 
+On a saved session, the first library request can fail after Jellyfin has accepted the identity. Music and the active media collection share a single startup decision. A transport failure can open Downloads even with an empty queue and no files. If a queue is already checking Music libraries, let it finish that decision. An access denial must never unlock offline files. After a successful discovery, keep later refresh failures on the current page.
+
+On Books Home, use the same visible shelf selection for entry and pull to refresh. A hidden Finished section should only sync when visible content depends on the result. Keep an available series during refresh and retire the directory on a change of library. Do not read the full directory just to construct a cold Home page. Only current unfiltered zero counts establish an empty library.
+
 ## Choose a loading layout
 
 Find the closest populated screen first. The [query owner](../docs/data-loading.md) supplies the state. A view draws the same layout on either side of the request. A placeholder must never start its own request or hide a valid value during refresh.

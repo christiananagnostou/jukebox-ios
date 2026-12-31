@@ -69,6 +69,39 @@ import XCTest
     XCTAssertEqual(known.movies[.newest], films)
   }
 
+  func testConfirmedMovieMarksUpdateWarmPicksBeforeShelfRefreshAndUndoWithoutExtraReads() async throws {
+    let short: [String: Any] = ["Id": "short", "Type": "Movie", "RunTimeTicks": 600_000_000]
+    let page: [String: Any] = ["Items": [short], "TotalRecordCount": 1]
+    let empty: [String: Any] = ["Items": [], "TotalRecordCount": 0]
+    let visible: [MovieHome.Shelf] = [.links, .shortFilms, .unwatched, .newest]
+    for mark in [MediaMark.played, .favorite] {
+      let field = mark == .played ? "Played" : "IsFavorite"
+      let http = ScriptedHTTP([
+        (200, movieRoots), (200, mark == .played ? page : empty), (200, page),
+        (200, page), (200, [field: true]), (200, page), (200, [field: false]),
+      ])
+      let space = MediaSpace(section: .movies, service: try client(http))
+      await space.open()
+      for request in space.movieRequests(visible: visible) { await space.prepareMovies([request]) }
+      func home() -> MovieHome? { space.movieHome(budget: .any, visible: visible) }
+      let item = try XCTUnwrap(home()?.movies[.shortFilms]?.first)
+      await space.toggle(mark, on: item)
+      let changed = try XCTUnwrap(home())
+      XCTAssertFalse(changed.fresh)
+      XCTAssertFalse(changed.shelves.contains(.shortFilms))
+      if mark == .played {
+        XCTAssertFalse(changed.shelves.contains(.unwatched))
+        XCTAssertEqual(changed.movies[.newest]?.first?.played, true)
+      } else {
+        XCTAssertEqual(changed.movies[.unwatched]?.first?.favorite, true)
+      }
+      await space.toggle(mark, on: item)
+      XCTAssertEqual(home()?.movies[.shortFilms], [item])
+      let requests = await http.requests
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "GET", "GET", "POST", "GET", "DELETE"])
+    }
+  }
+
   func testMovieEmptyRequiresAVisibleSuccessfulUnfilteredZeroCount() async throws {
     let zero: [String: Any] = ["Items": [], "TotalRecordCount": 0]
     let http = ScriptedHTTP([(200, movieRoots), (200, ["Items": []]), (200, zero), (200, zero), (500, [:])])

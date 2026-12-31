@@ -64,6 +64,7 @@ struct MovieHome {
     let unplayed = rows[.unwatched] ?? []
     let firstVisit = !hasPlaces && watching.isEmpty && favorites.isEmpty
       && !newest.contains { $0.played || $0.lastPlayed != nil || $0.resume > 0 || $0.favorite }
+      && !unplayed.contains { $0.played || $0.favorite }
     fresh = firstVisit
     if firstVisit && (visible.contains(.genres) || visible.contains(.shortFilms)) {
       let sample = (newest + unplayed).filter { seen.insert($0.id).inserted }
@@ -143,15 +144,23 @@ extension MediaSpace {
     for request in requests {
       guard let feed = shelves[request.shelf] else { return nil }
       let matches = feed.query == request.query
+      var items: [LibraryMedia]
       if matches, feed.hasPage {
-        rows[request.shelf] = shelfItems(request.shelf)
+        items = shelfItems(request.shelf)
       } else if request.shelf == .local, let cached = cachedTitles(for: request.query) {
-        rows[.local] = cached.filter { localPlace(for: $0) != nil }
+        items = cached.filter { localPlace(for: $0) != nil }
       } else if matches, case .failed = feed.phase {
         continue
       } else {
         return nil
       }
+      for index in items.indices {
+        let played = has(.played, on: items[index])
+        let favorite = has(.favorite, on: items[index])
+        if items[index].played != played { items[index].played = played }
+        if items[index].favorite != favorite { items[index].favorite = favorite }
+      }
+      rows[request.shelf] = items
     }
     let day = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
     let empty = rows[.newest] != nil && rows.count == requests.count

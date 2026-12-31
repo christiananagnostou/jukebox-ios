@@ -96,7 +96,10 @@ import XCTest
     }]
     let original = titles(["a", "b"])
     let initial: [(Int, [String: Any])] = [(200, views), (200, original), (200, original)]
-    let http = ScriptedHTTP(initial + replies)
+    let responses = try (initial + replies).map { status, body in
+      HTTPReply(data: try JSONSerialization.data(withJSONObject: body), status: status)
+    }
+    let http = ScriptedHTTP(replies: responses)
     let service = try JellyfinClient(
       connection: Connection(server: ServerAddress("https://fixture.test/base"), userID: "viewer", username: "Sample"),
       token: "test", deviceID: "fixture", transport: http)

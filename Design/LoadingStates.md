@@ -21,7 +21,11 @@ Music downloads can run in the background. For book downloads, keep Jukebox open
 
 [HomeLayout](../Sources/JukeboxCore/Catalog/HomeLayout.swift) supplies ordered visible IDs for both cold and populated content. Missing settings use current defaults. Preserve existing Music order and visibility on migration. A hidden shelf cannot consume another shelf’s only item. Use one request list to load and assemble the visible rows. Keep a valid warm page on a failed refresh and drop it on loss of access.
 
-[HomeGuide](../App/DesignSystem/HomeGuide.swift) distinguishes deliberate hiding, no matches, an empty source, no access and a disconnected account without downloads. An unknown total or a failed filtered page cannot establish an empty collection. Show no empty Recently played rail. Access to sign-in and the first-visit [sample library](../App/Features/Connection/WelcomePage.swift) belongs to separate sessions. The sample has its own in-memory storage and a silent clock. It cannot open downloads or contact a server.
+[HomeGuide](../App/DesignSystem/HomeGuide.swift) distinguishes deliberate hiding, no matches, an empty source, no access and a disconnected account without downloads. An unknown total or a failed filtered page cannot establish an empty collection. Omit Recently played when the listener has no history.
+
+Compare **Home — empty library and navigation hints** with **Offline — no downloads, large text and RTL**. Show hints only for available controls. Keep the bottom cues off when a player changes the tab positions or when text no longer fits. Preserve a single reconnect action in the offline status row.
+
+Use **Welcome — first visit, invented covers** to inspect the [sample entry](../App/Features/Connection/WelcomePage.swift). The sample runs in a separate session with in-memory storage and a silent clock. It cannot open downloads or contact a server. Never insert samples into a connected, empty or offline library.
 
 On a saved session, the first library request can fail after Jellyfin has accepted the identity. Music and the active media collection share a single startup decision. A transport failure can open Downloads even with an empty queue and no files. If a queue is already checking Music libraries, let it finish that decision. An access denial must never unlock offline files. After a successful discovery, keep later refresh failures on the current page.
 

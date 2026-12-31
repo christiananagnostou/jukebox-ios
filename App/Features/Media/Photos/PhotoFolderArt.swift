@@ -34,8 +34,10 @@ struct PhotoFolderArt<Print: View>: View {
           photo(max(1, printWidth - 4) / max(1, printHeight - 4))
             .padding(2)
             .frame(width: printWidth, height: printHeight)
-            .background(color.mix(with: .white, by: 0.82), in: .rect(cornerRadius: AppRadius.artwork))
-            .shadow(color: AppColor.scrim.opacity(0.26), radius: 9, y: 3)
+            .background {
+              RoundedRectangle(cornerRadius: AppRadius.artwork).fill(color.mix(with: .white, by: 0.82))
+                .shadow(color: AppColor.scrim.opacity(0.26), radius: 4.5, y: 3)
+            }
             .rotationEffect(.degrees(-3))
             .position(x: width * 0.505, y: height * 0.54)
           let pocket = UnevenRoundedRectangle(
@@ -43,16 +45,17 @@ struct PhotoFolderArt<Print: View>: View {
           pocket.fill(LinearGradient(
             colors: [color.mix(with: .white, by: scheme == .light ? 0.05 : 0.12, in: .device), color],
             startPoint: .top, endPoint: .bottom))
+            .shadow(color: AppColor.scrim.opacity(0.13), radius: 4, y: -3)
             .overlay {
               let edge = scheme == .light ? Color.black.opacity(0.10) : Color.white.opacity(0.18)
               pocket.strokeBorder(edge, lineWidth: 0.75)
               pocket.strokeBorder(Color.white.opacity(0.26)).mask(alignment: .top) { Color.white.frame(height: 1) }
             }
             .frame(height: 0.42 * height)
-            .shadow(color: AppColor.scrim.opacity(0.13), radius: 8, y: -3)
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
       }
+      .compositingGroup()
       .shadow(color: AppColor.scrim.opacity(0.13), radius: 4, y: 4)
       .accessibilityHidden(true)
   }

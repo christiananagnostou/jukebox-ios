@@ -56,7 +56,8 @@ struct BookReadingCard<Cover: View>: View {
           .accessibilityValue([title, progress?.accessibilityValue].compactMap { $0 }.joined(separator: ", "))
           .accessibilityIdentifier("book-continue")
       } else { details }
-      cover().frame(width: coverWidth).appShadow(.cover).padding(.leading, AppSpacing.block)
+      cover().frame(width: coverWidth).compositingGroup()
+        .appShadow(.subtle).padding(.leading, AppSpacing.block)
     }
     .overlay(alignment: .bottom) {
       if let fraction = progress?.fraction {
@@ -87,8 +88,8 @@ struct BookReadingCard<Cover: View>: View {
           BookPageLabel(progress: progress).font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
         Spacer(minLength: 0)
-        let read = HStack(spacing: 5) {
-          Image(systemName: "book").font(.body)
+        let read = HStack(spacing: AppSpacing.detail) {
+          Image(systemName: "book").font(AppType.primary)
           Text("Read").font(AppType.primary.weight(.semibold))
         }.foregroundStyle(AppColor.tint).fixedSize()
         if resume == nil {

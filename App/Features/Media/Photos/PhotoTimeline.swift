@@ -46,10 +46,10 @@ struct PhotoTimeline<Tile: View>: View {
             .allowsHitTesting(false)
         }
         .overlay(alignment: .bottomLeading) {
-          Text(String(collage.year)).font(.largeTitle.bold()).tracking(-1.1)
+          Text(String(collage.year)).font(.largeTitle.bold()).tracking(-0.8)
             .foregroundStyle(AppColor.onArtwork).shadow(color: AppColor.scrim.opacity(0.13), radius: 3, y: 1)
             .lineLimit(1).minimumScaleFactor(0.65)
-            .padding(.leading, 15).padding(.bottom, 11)
+            .padding(.leading, AppSpacing.block).padding(.bottom, 7)
             .allowsHitTesting(false).accessibilityHidden(true)
         }
         .clipShape(.rect(cornerRadius: AppRadius.feature))

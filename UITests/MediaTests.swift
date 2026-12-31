@@ -575,6 +575,65 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["photo-favorites"].appears(within: 5))
   }
 
+  @MainActor func testPhotoHomeDragsPinnedFolders() {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    openCollection("Photos", app: app)
+    tapControl(app.buttons["photo-show-folders"])
+    XCTAssertTrue(app.buttons["photo-tab-Folders"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    let trips = app.buttons["media-folder-trips"]
+    let paper = app.buttons["media-folder-paper"]
+    let edit = app.buttons["photo-reorder-pins"]
+    for folder in [paper, trips] {
+      XCTAssertTrue(waitForButton(folder, in: app, timeout: 5))
+      folder.press(forDuration: 0.85)
+      let pin = app.buttons["Pin to Home"]
+      tapControl(pin)
+      XCTAssertTrue(pin.waitForNonExistence(timeout: 5))
+    }
+    XCTAssertTrue(edit.appears(within: 5))
+    let home = app.browseTabButtons["Home"]
+    tapControl(home)
+    let shelf = app.buttons["See all pinned folders"]
+    XCTAssertTrue(shelf.appears(within: 5))
+    XCTAssertTrue(trips.appears(within: 5))
+    if trips.frame.maxY > app.browseTabs.frame.minY {
+      dragBrowsePage(app, points: -180)
+    }
+    XCTAssertTrue(waitForButton(trips, in: app, timeout: 5))
+    XCTAssertTrue(waitForButton(paper, in: app, timeout: 5))
+    let firstSlot = trips.frame
+    let secondSlot = paper.frame
+    XCTAssertFalse(firstSlot.intersects(secondSlot))
+    let leading: CGFloat = firstSlot.midX < secondSlot.midX ? 0.2 : 0.8
+    capture("photo-pins-before-drag", app: app)
+    let start = paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+    let end = trips.coordinate(withNormalizedOffset: CGVector(dx: leading, dy: 0.4))
+    start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+    XCTAssertTrue(paper.wait(for: \.frame, toEqual: firstSlot, timeout: 5))
+    XCTAssertEqual(trips.frame.midX, secondSlot.midX, accuracy: 1)
+    capture("photo-pins-after-drag", app: app)
+
+    tapControl(shelf)
+    tapControl(edit)
+    let later = app.buttons["photo-pin-later-paper"]
+    let earlier = app.buttons["photo-pin-earlier-trips"]
+    XCTAssertTrue(later.appears(within: 5))
+    XCTAssertTrue(earlier.appears(within: 5))
+    XCTAssertLessThan(later.frame.maxY, earlier.frame.minY)
+    capture("photo-pins-library-order", app: app)
+    tapControl(earlier)
+    XCTAssertTrue(earlier.wait(for: \.isEnabled, toEqual: false, timeout: 5))
+    tapControl(home)
+    XCTAssertTrue(shelf.appears(within: 5))
+    XCTAssertEqual(trips.frame.midX, firstSlot.midX, accuracy: 1)
+    XCTAssertEqual(paper.frame.midX, secondSlot.midX, accuracy: 1)
+    trips.press(forDuration: 0.85)
+    tapControl(app.buttons["Unpin folder"])
+    XCTAssertTrue(trips.waitForNonExistence(timeout: 5))
+    tapControl(paper)
+    XCTAssertTrue(app.buttons["photo-pin-paper"].appears(within: 5))
+  }
+
   @MainActor func testPhotoDashboardPinsFoldersAndOffersAnExplicitImport() async throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Photos", app: app)

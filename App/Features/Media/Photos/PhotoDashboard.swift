@@ -205,6 +205,38 @@ struct PhotoHomeLinks: View {
   }
 }
 
+#if DEBUG
+  #Preview("Photos — drag pinned folders on Home") {
+    PhotoPinPreview()
+  }
+
+  #Preview("Photos — pinned folders, large right-to-left text") {
+    PhotoPinPreview().environment(\.layoutDirection, .rightToLeft)
+      .environment(\.dynamicTypeSize, .accessibility1)
+  }
+
+  private struct PhotoPinPreview: View {
+    @State private var space = MediaSpace(section: .photos, service: FixtureCatalog.preview(longAlbum: true))
+
+    var body: some View {
+      NavigationStack {
+        VStack(alignment: .leading, spacing: 0) {
+          PhotoHomeFolders(space: space, artwork: MediaArtwork(service: space.service), showLibrary: {})
+        }
+      }.task {
+        guard space.folders == nil else { return }
+        await space.open()
+        await space.loadFolders()
+        for id in ["trips", "paper", "shore", "scan-coast"].reversed() {
+          if let folder = space.folders?.entries.first(where: { $0.id == id }) {
+            await space.togglePin(folder)
+          }
+        }
+      }
+    }
+  }
+#endif
+
 struct PhotoHomeFolders: View {
   let space: MediaSpace
   let artwork: MediaArtwork
@@ -215,6 +247,8 @@ struct PhotoHomeFolders: View {
     let pinned = space.pinnedFolders
     let cards = pinned.isEmpty ? space.photoFolderSuggestions : pinned
     if !cards.isEmpty {
+      let canMove = pinned.count > 1 && !space.savingPin
+      let revision = space.folderRevision
       HomeShelfHeading(title: pinned.isEmpty ? "Explore folders" : "Pinned folders", action: {
         space.photoTab = .folders
         showLibrary()
@@ -231,6 +265,25 @@ struct PhotoHomeFolders: View {
                 .truncationMode(.middle).frame(maxWidth: .infinity)
             }.frame(width: PhotoFolderFrame.side(width)).padding(.vertical, 3)
           }
+          .accessibilityActions {
+            if canMove, folder != pinned.first {
+              Button("Move earlier") { Task { await space.movePin(folder, .earlier) } }
+            }
+            if canMove, folder != pinned.last {
+              Button("Move later") { Task { await space.movePin(folder, .later) } }
+            }
+          }
+        }
+        .reorderable()
+      }
+      .reorderContainer(for: MediaFolder.self, isEnabled: canMove) { move in
+        let target: String? = switch move.destination.position {
+        case .before(let id): id
+        case .end: nil
+        }
+        Task {
+          guard space.folderRevision == revision else { return }
+          await space.movePins(move.sources, before: target, in: pinned)
         }
       }
       .padding(.bottom, AppSpacing.block)

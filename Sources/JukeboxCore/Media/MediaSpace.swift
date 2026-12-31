@@ -456,14 +456,32 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   enum PinMove { case earlier, later }
 
   func movePin(_ folder: MediaFolder, _ direction: PinMove) async {
-    guard section == .photos, !savingPin else { return }
     let ordered = pinnedFolders
     guard let index = ordered.firstIndex(of: folder) else { return }
     let next = index + (direction == .earlier ? -1 : 1)
+    guard ordered.indices.contains(next) else { return }
+    let target = direction == .earlier ? ordered[next].id : ordered.dropFirst(next + 1).first?.id
+    await movePins([folder.id], before: target, in: ordered)
+  }
+
+  func movePins(_ sources: [String], before target: String?, in displayed: [MediaFolder]) async {
+    guard section == .photos, !savingPin, !sources.isEmpty, displayed == pinnedFolders else { return }
+    let visible = displayed.map(\.id)
+    let selection = Set(sources)
+    let moving = visible.filter(selection.contains)
+    guard moving.count == sources.count else { return }
+    var order = visible.filter { !selection.contains($0) }
+    if let target {
+      guard let index = order.firstIndex(of: target) else { return }
+      order.insert(contentsOf: moving, at: index)
+    } else {
+      order.append(contentsOf: moving)
+    }
+    guard order != visible else { return }
+    let shown = Set(visible)
     var ids = pinnedFolderIDs
-    guard ordered.indices.contains(next), let source = ids.firstIndex(of: folder.id),
-      let target = ids.firstIndex(of: ordered[next].id) else { return }
-    ids.swapAt(source, target)
+    let slots = ids.indices.filter { shown.contains(ids[$0]) }
+    for (index, id) in zip(slots, order) { ids[index] = id }
     await savePins(ids)
   }
 

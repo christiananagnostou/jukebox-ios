@@ -155,26 +155,14 @@ extension MediaSpace {
     section == .books && confirmedEmpty(.newest) && confirmedEmpty(.recordings)
   }
 
-  func prepareBooks(_ requests: [HomeRequest]) async {
-    await withTaskGroup(of: Void.self) { group in
-      for request in requests {
-        group.addTask { await self.prepareBookShelf(request) }
-      }
-    }
-  }
-
-  private func prepareBookShelf(_ request: HomeRequest) async {
-    guard !Task.isCancelled, let feed = shelves[request.shelf],
-      feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query
-    else { return }
+  func prepareBookProgress(_ request: HomeRequest, in feed: MediaBrowser) async {
     if let pending = progressRequests[request.shelf], pending.request == request,
       feed.query == request.query, feed.nextOffset != nil {
       await advanceProgress(request, in: feed, kind: pending.kind)
     } else {
       progressRequests[request.shelf] = nil
       await feed.prepare(request.query)
-      if request.shelf == .resume || request.shelf == .local,
-        feed.phase == .ready, feed.nextOffset != nil,
+      if feed.phase == .ready, feed.nextOffset != nil,
         !feed.items.contains(where: { showsProgress($0, on: request.shelf) }) {
         await advanceProgress(request, in: feed, kind: nil)
       }

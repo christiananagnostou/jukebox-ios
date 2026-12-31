@@ -55,8 +55,8 @@ struct PhotoHomeView: View {
             PhotoHomeFolders(space: space, artwork: artwork, showLibrary: showLibrary)
           }
         default:
-          if let shelf = section.shelf, let request = space.homeQuery(shelf), let feed = space.shelves[shelf] {
-            PhotoHomeShelf(section: section, space: space, shelf: shelf, feed: feed, request: request,
+          if let shelf = section.shelf, let request = space.homeRequest(for: shelf), let feed = space.shelves[shelf] {
+            PhotoHomeShelf(section: section, space: space, feed: feed, load: request,
               artwork: artwork, open: open)
           }
         }
@@ -68,24 +68,23 @@ struct PhotoHomeView: View {
 private struct PhotoHomeShelf: View {
   let section: PhotoHomeSection
   let space: MediaSpace
-  let shelf: MediaShelf
   let feed: MediaBrowser
-  let request: MediaQuery
+  let load: MediaSpace.HomeRequest
   let artwork: MediaArtwork
   let open: (LibraryMedia) -> Void
   @State private var day = PhotoSample.today
 
   private var allQuery: MediaQuery {
-    var query = request
+    var query = load.query
     query.limit = MediaPage.size
     return query
   }
 
   var body: some View {
-    let rows = space.homeRows(shelf)
-    let waiting = feed.query != request || (!feed.hasPage && feed.phase == .opening)
+    let rows = space.homeRows(load.shelf)
+    let waiting = feed.query != load.query || (!feed.hasPage && feed.phase == .opening)
     VStack(alignment: .leading, spacing: 0) {
-      if feed.query == request, case .failed(let message) = feed.phase {
+      if feed.query == load.query, case .failed(let message) = feed.phase {
         RetryNotice(message: "\(section.title) · \(message)") {
           Task { await feed.retry() }
         }.pagePadding().padding(.bottom, AppSpacing.block)
@@ -133,9 +132,7 @@ private struct PhotoHomeShelf: View {
       }
     }
     .revealAfterLoading(waiting: waiting, populated: !rows.isEmpty)
-    .task(id: MediaLoad(request: request, refresh: feed.refreshToken)) {
-      await feed.prepare(request)
-    }
+    .task(id: load) { await space.prepareShelf(load) }
   }
 }
 
@@ -234,7 +231,6 @@ struct PhotoHomeLoading: View {
     } else {
       VStack(alignment: .leading, spacing: 0) {
         ForEach(visible) { section in
-          // Before positions arrive, reserve this optional shelf only if it is the entire Home.
           if section != .local || visible.count == 1 { PhotoShelfLoading(section: section) }
         }
       }.loadingPlaceholder("Loading photos")

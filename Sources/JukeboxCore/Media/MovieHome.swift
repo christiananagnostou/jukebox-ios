@@ -118,8 +118,6 @@ struct MovieHome {
 extension MediaSpace {
   private func hasMoviePlaces(_ visible: [MovieHome.Shelf]) -> Bool {
     guard !places.isEmpty else { return false }
-    // The saved titles may have left the library. Keep the fallback once both
-    // matching pages are empty, including while their cached rows refresh.
     guard visible.contains(.watching) else { return true }
     return ![MediaShelf.local, .resume].allSatisfy { shelf in
       guard let query = homeQuery(shelf), let feed = shelves[shelf], feed.query == query else { return false }
@@ -131,20 +129,6 @@ extension MediaSpace {
     guard section == .movies else { return [] }
     let hasPlaces = hasMoviePlaces(visible)
     return homeRequests(for: Set(visible.flatMap { $0.sources(hasPlaces: hasPlaces) }))
-  }
-
-  func prepareMovies(_ requests: [HomeRequest]) async {
-    await withTaskGroup(of: Void.self) { group in
-      for request in requests {
-        group.addTask { await self.prepareMovieShelf(request) }
-      }
-    }
-  }
-
-  func prepareMovieShelf(_ request: HomeRequest) async {
-    guard !Task.isCancelled, let feed = shelves[request.shelf],
-      feed.refreshToken == request.refresh, homeQuery(request.shelf) == request.query else { return }
-    await feed.prepare(request.query)
   }
 
   func movieHome(

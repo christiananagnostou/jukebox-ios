@@ -46,6 +46,17 @@ struct MediaHome: View {
   }
 }
 
+extension View {
+  func loadHomeShelves(_ requests: [MediaSpace.HomeRequest], in space: MediaSpace) -> some View {
+    background {
+      ForEach(requests) { request in
+        Color.clear.frame(width: 0, height: 0)
+          .task(id: request) { await space.prepareShelf(request) }
+      }
+    }
+  }
+}
+
 struct MediaCardPlaceholders: View {
   let width: CGFloat
   let aspect: CGFloat

@@ -19,7 +19,9 @@ Music downloads can run in the background. For book downloads, keep Jukebox open
 
 ## One layout per collection
 
-[HomeLayout](../Sources/JukeboxCore/Catalog/HomeLayout.swift) supplies ordered visible IDs for both cold and populated content. Missing settings use current defaults. Preserve existing Music order and visibility on migration. A hidden shelf cannot consume another shelf’s only item. Use one request list to load and assemble the visible rows. Keep a valid warm page on a failed refresh and drop it on loss of access.
+[HomeLayout](../Sources/JukeboxCore/Catalog/HomeLayout.swift) supplies ordered visible IDs for both cold and populated content. Missing settings use current defaults. Preserve existing Music order and visibility on migration. A hidden shelf cannot consume another shelf’s only item. Use the same request list to load and assemble the visible rows. Keep a valid warm page on a failed refresh and drop it on loss of access.
+
+Use [Home queries](../Sources/JukeboxCore/Media/MediaHomeQueries.swift) for Movies, Books and Photos. Each shelf has a stable identity. The query and refresh token determine whether its task needs to restart. Restoring a saved position must not cancel reads for unchanged shelves. Retry only failed requests for the current query. On Books, keep unfinished local pages ahead of server rows. An interrupted server continuation restarts from the first page.
 
 [HomeGuide](../App/DesignSystem/HomeGuide.swift) distinguishes deliberate hiding, no matches, an empty source, no access and a disconnected account without downloads. An unknown total or a failed filtered page cannot establish an empty collection. Omit Recently played when the listener has no history.
 

@@ -60,11 +60,7 @@ struct MovieHomeView: View {
   var body: some View {
     let visible = layout.visible
     let requests = space.movieRequests(visible: visible)
-    let failed = requests.filter { request in
-      guard let feed = space.shelves[request.shelf], feed.query == request.query,
-        case .failed = feed.phase else { return false }
-      return true
-    }
+    let failed = space.failedHomeRequests(requests)
     let page = space.movieHome(budget: budget, visible: visible)
     VStack(alignment: .leading, spacing: 0) {
       if visible.isEmpty {
@@ -73,7 +69,7 @@ struct MovieHomeView: View {
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           if !failed.isEmpty {
             RetryNotice(message: "Couldn’t refresh all movie shelves.") {
-              Task { await space.prepareMovies(failed) }
+              Task { await space.prepareHome(failed) }
             }.pagePadding()
           }
           if page.libraryEmpty, failed.isEmpty {
@@ -92,13 +88,7 @@ struct MovieHomeView: View {
       }
     }
     .revealAfterLoading(waiting: page == nil, populated: page != nil)
-    .background {
-      // Restoring local positions must not restart unrelated cold reads.
-      ForEach(requests, id: \.shelf) { request in
-        Color.clear.frame(width: 0, height: 0)
-          .task(id: request) { await space.prepareMovieShelf(request) }
-      }
-    }
+    .loadHomeShelves(requests, in: space)
     .task(id: genre) {
       guard let genre else { return }
       await space.loadIndex()

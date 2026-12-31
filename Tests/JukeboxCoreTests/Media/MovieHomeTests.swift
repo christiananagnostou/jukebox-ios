@@ -63,11 +63,11 @@ import XCTest
     let visible = MovieHome.Shelf.allCases
     let initial = space.movieRequests(visible: visible)
     XCTAssertEqual(initial.map(\.shelf), [.resume, .newest, .favorites, .unwatched])
-    let held = await hold("Items", on: http) { await space.prepareMovies(initial) }
+    let held = await hold("Items", on: http) { await space.prepareHome(initial) }
     space.setLocalPosition(20, for: film("progress"))
     let restored = space.movieRequests(visible: visible)
     XCTAssertEqual(restored.filter { $0.shelf != .local }, initial)
-    if let local = restored.first(where: { $0.shelf == .local }) { await space.prepareMovieShelf(local) }
+    if let local = restored.first(where: { $0.shelf == .local }) { await space.prepareShelf(local) }
     let stillWaiting = await http.waiting
     XCTAssertTrue(stillWaiting)
     await http.release()
@@ -93,10 +93,10 @@ import XCTest
       space.setLocalPosition(20, for: film("missing"))
       let initial = space.movieRequests(visible: visible)
       XCTAssertEqual(initial.map(\.shelf), [.local, .resume])
-      for request in initial { await space.prepareMovieShelf(request) }
+      for request in initial { await space.prepareShelf(request) }
       let fallback = space.movieRequests(visible: visible).filter { !initial.contains($0) }
       XCTAssertEqual(fallback.map(\.shelf), available ? [] : [.newest, .unwatched])
-      for request in fallback { await space.prepareMovieShelf(request) }
+      for request in fallback { await space.prepareShelf(request) }
       let page = try XCTUnwrap(space.movieHome(budget: .any, visible: visible))
       XCTAssertEqual(page.shelves, available ? [.watching] : [.shortFilms])
       XCTAssertEqual(page.movies[available ? .watching : .shortFilms]?.first?.id, available ? "remote" : "short")
@@ -134,7 +134,7 @@ import XCTest
       ])
       let space = MediaSpace(section: .movies, service: try client(http))
       await space.open()
-      for request in space.movieRequests(visible: visible) { await space.prepareMovies([request]) }
+      for request in space.movieRequests(visible: visible) { await space.prepareHome([request]) }
       func home() -> MovieHome? { space.movieHome(budget: .any, visible: visible) }
       let item = try XCTUnwrap(home()?.movies[.shortFilms]?.first)
       await space.toggle(mark, on: item)
@@ -159,13 +159,13 @@ import XCTest
     let http = ScriptedHTTP([(200, movieRoots), (200, ["Items": []]), (200, zero), (200, zero), (500, [:])])
     let space = MediaSpace(section: .movies, service: try client(http))
     await space.open()
-    await space.prepareMovies(space.movieRequests(visible: [.links]))
+    await space.prepareHome(space.movieRequests(visible: [.links]))
     XCTAssertEqual(space.movieHome(budget: .any, visible: [.links])?.shelves, [.links])
     let first = await http.requests.count
     XCTAssertEqual(first, 1)
     let newest = space.movieRequests(visible: [.newest])
     XCTAssertNil(space.movieHome(budget: .any, visible: [.newest]))
-    await space.prepareMovies(newest)
+    await space.prepareHome(newest)
     let unknown = try XCTUnwrap(space.movieHome(budget: .any, visible: [.newest]))
     XCTAssertFalse(unknown.libraryEmpty)
     XCTAssertTrue(unknown.shelves.isEmpty)
@@ -173,12 +173,12 @@ import XCTest
     await feed.reload(try XCTUnwrap(newest.first?.query))
     XCTAssertTrue(try XCTUnwrap(space.movieHome(budget: .any, visible: [.newest])).libraryEmpty)
     XCTAssertFalse(try XCTUnwrap(space.movieHome(budget: .any, visible: [.links])).libraryEmpty)
-    await space.prepareMovies(space.movieRequests(visible: [.favorites]))
+    await space.prepareHome(space.movieRequests(visible: [.favorites]))
     XCTAssertFalse(try XCTUnwrap(space.movieHome(budget: .any, visible: [.favorites])).libraryEmpty)
     await feed.reload(try XCTUnwrap(newest.first?.query))
     guard case .failed = feed.phase else { return XCTFail("Expected a failed refresh") }
     XCTAssertFalse(try XCTUnwrap(space.movieHome(budget: .any, visible: [.newest])).libraryEmpty)
-    await space.prepareMovies(space.movieRequests(visible: [.favorites]))
+    await space.prepareHome(space.movieRequests(visible: [.favorites]))
     let requests = await http.requests
     XCTAssertEqual(requests.count, 5)
     XCTAssertEqual(query(requests[3])["IsFavorite"], "true")
@@ -256,7 +256,7 @@ import XCTest
     let space = MediaSpace(section: .movies, service: try client(http))
     await space.open()
     XCTAssertNil(space.movieHome(budget: .any))
-    await space.prepareMovies(space.homeRequests)
+    await space.prepareHome(space.homeRequests)
     XCTAssertTrue(try XCTUnwrap(space.movieHome(budget: .any)).fresh)
     let cold = await http.requests
     XCTAssertEqual(cold.count, 5)
@@ -264,13 +264,13 @@ import XCTest
     for budget in MovieHome.Budget.allCases {
       let date = Date(timeIntervalSince1970: Double(budget.rawValue) * 86_400)
       _ = space.movieHome(budget: budget, now: date)
-      await space.prepareMovies(space.homeRequests)
+      await space.prepareHome(space.homeRequests)
     }
     let warmed = await http.requests.count
     XCTAssertEqual(warmed, 5)
     space.setLocalPosition(20, for: film("film", minutes: 1))
     XCTAssertEqual(space.movieHome(budget: .any)?.movies[.watching]?.map(\.id), ["film"])
-    await space.prepareMovies(space.homeRequests)
+    await space.prepareHome(space.homeRequests)
     let requests = await http.requests
     XCTAssertEqual(requests.count, 6)
     let local = try XCTUnwrap(requests.last)
@@ -290,7 +290,7 @@ import XCTest
     }
     let space = MediaSpace(section: .movies, service: try client(http))
     await space.open()
-    await space.prepareMovies(space.homeRequests)
+    await space.prepareHome(space.homeRequests)
     let failed = try XCTUnwrap(space.shelves[.resume])
     let request = try XCTUnwrap(space.homeQuery(.resume))
     let held = await hold("Items", on: http) { await failed.reload(request) }

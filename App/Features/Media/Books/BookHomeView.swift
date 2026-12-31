@@ -105,10 +105,7 @@ struct BookHomeView: View {
     let page = space.bookHome(in: library, selectedBook: selectedBook, visible: visible)
     let requests = page.requests
     let finishedFailed = page.syncFinished && space.finishedFailed
-    let failures = requests.filter {
-      if case .failed = space.shelves[$0.shelf]?.phase { return true }
-      return false
-    }
+    let failures = space.failedHomeRequests(requests)
     let remaining = requests.filter {
       space.progressRequests[$0.shelf]?.request == $0 && space.shelves[$0.shelf]?.phase == .ready
     }
@@ -150,13 +147,13 @@ struct BookHomeView: View {
             RetryNotice(message: "Couldn’t refresh all book shelves.") {
               Task {
                 if finishedFailed { await space.loadFinished() }
-                await space.prepareBooks(failures)
+                await space.prepareHome(failures)
               }
             }.pagePadding()
           }
           if !remaining.isEmpty {
             Button("Load more titles in progress") {
-              Task { await space.prepareBooks(remaining) }
+              Task { await space.prepareHome(remaining) }
             }.font(AppType.control).frame(minHeight: AppSize.target).pagePadding()
           } else if failures.isEmpty, !finishedFailed, page.isEmpty {
             if space.emptyBookLibrary {
@@ -186,10 +183,7 @@ struct BookHomeView: View {
       }
       if !Task.isCancelled { listLoad = .ready }
     }
-    .task(id: listLoad == .places ? [] : requests) {
-      guard listLoad != .places else { return }
-      await space.prepareBooks(requests)
-    }
+    .loadHomeShelves(listLoad == .places ? [] : requests, in: space)
   }
 
   private func browse(_ query: MediaQuery) {

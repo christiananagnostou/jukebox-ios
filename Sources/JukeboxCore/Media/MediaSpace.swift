@@ -377,49 +377,6 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     return value
   }
 
-  struct HomeRequest: Equatable, Sendable {
-    let shelf: MediaShelf
-    let query: MediaQuery
-    let refresh: Int
-  }
-
-  func confirmedEmpty(_ shelf: MediaShelf) -> Bool {
-    guard let feed = shelves[shelf], let query = homeQuery(shelf), feed.query == query else { return false }
-    return feed.phase == .ready && feed.hasCurrentPage && feed.items.isEmpty
-      && feed.total == 0 && feed.nextOffset == nil
-  }
-
-  var homeRequests: [HomeRequest] { homeRequests(for: Set(homeShelves)) }
-
-  func homeRequests(for visible: Set<MediaShelf>) -> [HomeRequest] {
-    homeShelves.compactMap { shelf in
-      guard visible.contains(shelf), let query = homeQuery(shelf), let feed = shelves[shelf] else { return nil }
-      return HomeRequest(shelf: shelf, query: query, refresh: feed.refreshToken)
-    }
-  }
-
-  func cachedTitles(for query: MediaQuery) -> [LibraryMedia]? {
-    let ids = query.selection?.prefix(query.limit) ?? query.ids[...]
-    guard !ids.isEmpty else { return nil }
-    var missing = Set(ids)
-    var found: [String: LibraryMedia] = [:]
-    for shelf in homeShelves {
-      guard let feed = shelves[shelf], feed.query?.library == query.library else { continue }
-      for item in feed.items where item.libraryID == query.library.id && missing.remove(item.id) != nil {
-        found[item.id] = item
-      }
-      if missing.isEmpty { return ids.compactMap { found[$0] } }
-    }
-    return nil
-  }
-
-  func homeQuery(_ shelf: MediaShelf) -> MediaQuery? {
-    guard let selected, let request = shelf.request(in: selected, places: places, lists: bookLists) else {
-      return nil
-    }
-    return shelf == .local ? request : acrossPhotos(request)
-  }
-
   private func invalidateFolders(clear: Bool) {
     folderRequest.cancel()
     folderRevision = UUID()
@@ -498,7 +455,6 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     let ordered = pinnedFolders
     guard let index = ordered.firstIndex(of: folder) else { return }
     let next = index + (direction == .earlier ? -1 : 1)
-    // Swap visible neighbors in place so a temporarily missing pin keeps its slot.
     var ids = pinnedFolderIDs
     guard ordered.indices.contains(next), let source = ids.firstIndex(of: folder.id),
       let target = ids.firstIndex(of: ordered[next].id) else { return }

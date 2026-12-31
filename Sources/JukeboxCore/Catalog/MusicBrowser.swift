@@ -40,12 +40,13 @@ import Observation
     }
   }
   var homeLayout: HomeLayout { preferenceRoot.browsePreferences.home ?? HomeLayout() }
-  func setHomeLayout(_ value: HomeLayout, scope expected: UUID) {
-    guard scope == expected, metadataIsCurrent, self === preferenceRoot, value != homeLayout else {
+  func setHomeLayout<Item: HomeShelfID>(_ value: ShelfLayout<Item>, scope expected: UUID) {
+    guard scope == expected, metadataIsCurrent, self === preferenceRoot,
+      value != (browsePreferences[keyPath: Item.preference] ?? ShelfLayout()) else {
       return
     }
     var updated = browsePreferences
-    updated.home = value == HomeLayout() ? nil : value
+    updated[keyPath: Item.preference] = value == ShelfLayout() ? nil : value
     applyPreferences(updated)
     preferencesChanged?(updated)
   }
@@ -199,6 +200,28 @@ import Observation
   }
   private(set) var recentPhase = RecentAlbumPhase.unread
   @ObservationIgnored var openingHome: HomeOpening?
+  func dashboardSections(recommendations: AlbumRecommendations?) -> [HomeSection] {
+    let count = recentPhase == .failed ? 1 : max(recentPlaceholderCount, recentAlbums.count)
+    return homeLayout.reserved(recentCount: count).filter { section in
+      switch section {
+      case .gems: recommendations?.shelfGems.isEmpty != true
+      case .rediscover: recommendations?.shelfRediscover.isEmpty != true
+      case .standalone: recommendations?.standalone.isEmpty != true
+      case .favorites: shelves[.favorites]?.settledEmpty != true
+      case .playlists: playlistIndex.error != nil || playlistIndex.items?.isEmpty != true
+      case .recent, .forYou, .discover, .artists, .genres, .listening: true
+      }
+    }
+  }
+
+  func hasEmptyMusicHome(_ music: MusicDiscovery) -> Bool {
+    guard homeLayout.visible.contains(.discover), music.daily.isEmpty, recentAlbums.isEmpty,
+      shelves[.discover]?.settledEmpty == true, shelves[.discover]?.loading == false,
+      recentPhase != .failed, homeGenres.items.isEmpty, homeGenres.error == nil,
+      playlistIndex.items?.isEmpty != false, playlistIndex.error == nil
+    else { return false }
+    return shelves.values.allSatisfy { $0.items.isEmpty && $0.error == nil }
+  }
   var recentPlaceholderCount: Int {
     if recentPhase == .unread, let openingHome {
       return openingHome.recentCount(in: libraryID)
@@ -275,7 +298,10 @@ import Observation
   @ObservationIgnored private(set) var listingTask: Task<Void, Never>?
   @ObservationIgnored private var dashboardTasks: [CatalogShelf: Task<Void, Never>] = [:]
   @ObservationIgnored private var dashboardRequests: [CatalogShelf: UUID] = [:]
+  private let dashboardRefresh = QueryCache<UUID, Void>(capacity: 0)
+
   private func retireDashboard() {
+    dashboardRefresh.clear()
     genreTask?.cancel()
     genreTask = nil
     genreRequest = UUID()
@@ -320,9 +346,7 @@ import Observation
     searchCategory == nil || searchCategory == category
   }
   private func searchIdentity(_ item: MusicItem, library: String) -> RecentSearchIdentity? {
-    guard let category = MusicCategory.allCases.first(where: { $0.itemType == item.kind }),
-      searchIncludes(category)
-    else { return nil }
+    guard let category = item.catalogCategory, searchIncludes(category) else { return nil }
     return RecentSearchIdentity(library: library, category: category, id: item.id)
   }
   private func cancelHistoryRead() {
@@ -476,6 +500,28 @@ import Observation
     libraryID = offline.libraries.first?.id
     started = true
   }
+  func startupDiscoveryHandler(for section: MediaSection) -> (@MainActor (Result<Void, Error>) -> Void)? {
+    guard initialOfflineFallback != nil, mediaMode == .collection(section) else { return nil }
+    let owner = scope
+    return { [weak self] result in
+      guard let self, self.metadataIsCurrent, self.scope == owner,
+        self.mediaMode == .collection(section) else { return }
+      self.finishInitialDiscovery(result)
+    }
+  }
+  @discardableResult
+  private func finishInitialDiscovery(_ result: Result<Void, Error>) -> Bool {
+    guard let fallback = initialOfflineFallback else { return false }
+    guard case .failure(let error) = result, OfflineCatalog.allowsFallback(error) else {
+      initialOfflineFallback = nil
+      return false
+    }
+    guard !loadingLibraries else { return false }
+    initialOfflineFallback = nil
+    guard let offline = fallback() else { return false }
+    useDownloads(offline)
+    return true
+  }
   func start() async {
     guard mediaMode == .music else { return }
     guard ownerIsCurrent() else {
@@ -522,7 +568,7 @@ import Observation
           return nil
         }
         let removed = Set(self.libraries.map(\.id)).subtracting(roots.map(\.id))
-        self.initialOfflineFallback = nil
+        self.finishInitialDiscovery(.success(()))
         let parentScope = self.scope
         if !removed.isEmpty {
           self.invalidateLibraryScope()
@@ -559,10 +605,7 @@ import Observation
           return nil
         }
         self.loadingLibraries = false
-        let fallback = self.initialOfflineFallback
-        self.initialOfflineFallback = nil
-        if OfflineCatalog.allowsFallback(error), let offline = fallback?() {
-          self.useDownloads(offline)
+        if self.finishInitialDiscovery(.failure(error)) {
           return RootAdmission(parentScope: self.scope, acceptedScope: self.scope, removed: [])
         }
         if !self.rejectAuthorization(error) {
@@ -1054,6 +1097,15 @@ import Observation
     return success && owner == scope && metadataIsCurrent && !Task.isCancelled
   }
 
+  func refreshDashboard(scope owner: UUID, visibleShelves: @escaping @MainActor () async -> Void) async {
+    guard scope == owner, metadataIsCurrent, authorizedLibrary != nil else { return }
+    try? await dashboardRefresh.read(owner, policy: .finishInBackground) { @MainActor [weak self] in
+      guard let self, self.scope == owner, self.metadataIsCurrent, self.authorizedLibrary != nil else { return }
+      self.loadDashboard(force: true)
+      await visibleShelves()
+    }
+  }
+
   func loadDashboard(force: Bool = false) {
     if force {
       queries.albums.invalidate(libraryID)
@@ -1521,7 +1573,7 @@ import Observation
     let owner = scope
     let root = preferenceRoot
     let favorite = root.favorite(for: album, library: libraryID)
-    let query = album.kind == "MusicAlbum"
+    let query = album.catalogCategory == .albums
       ? queries.albums.query(library: libraryID, album: album, favorite: favorite) : nil
     return AlbumContent(
       album: album, library: libraryID, service: service,
@@ -1600,7 +1652,7 @@ import Observation
 
   func loadArtistMetadata(_ artist: MusicItem) async {
     guard !Task.isCancelled, ownerIsCurrent(), let service, let libraryID = authorizedLibrary,
-      artist.kind == "MusicArtist", artistID == artist.id
+      artist.catalogCategory == .artists, artistID == artist.id
     else { return }
     let owner = scope
     let key = MusicQueries.Artist(library: libraryID, item: artist)
@@ -1624,7 +1676,7 @@ import Observation
     }
   }
   func artistBrowser(_ artist: MusicItem, category: MusicCategory = .albums) -> MusicBrowser? {
-    guard artist.kind == "MusicArtist", category != .artists, ownerIsCurrent(),
+    guard artist.catalogCategory == .artists, category != .artists, ownerIsCurrent(),
       authorizedLibrary != nil
     else { return nil }
     return scopedBrowser(artist: artist.id, category: category)
@@ -1676,7 +1728,7 @@ import Observation
     }
   }
   func songsForArtist(_ artist: MusicItem) -> ArtistSongs? {
-    guard artist.kind == "MusicArtist", artistID == artist.id, let service,
+    guard artist.catalogCategory == .artists, artistID == artist.id, let service,
       let library = authorizedLibrary
     else { return nil }
     let owner = scope
@@ -1687,7 +1739,7 @@ import Observation
   }
   func similarArtists() async -> [MusicItem] {
     guard let service = service as? any SimilarArtistServing, let library = authorizedLibrary,
-      let artist = artistMetadata, artist.kind == "MusicArtist", artist.id == artistID,
+      let artist = artistMetadata, artist.catalogCategory == .artists, artist.id == artistID,
       !Task.isCancelled
     else { return [] }
     let owner = scope

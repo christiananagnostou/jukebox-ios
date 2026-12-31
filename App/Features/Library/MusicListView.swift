@@ -97,6 +97,7 @@ struct MusicListView: View {
         ActiveMusicFilters(browser: browser, timeline: showingTimeline, show: present)
       }
     }
+    .scrollEdgeEffectHidden(artist, for: .top)
     .themeCanvas()
     .navigationTitle(artistTitle ?? "").pageHeader()
     .task(id: artist && browser.category == .albums ? browser.scope : nil) {
@@ -257,7 +258,7 @@ struct MusicListView: View {
         } else if entries.isEmpty && browser.recentPhase == .ready {
           MusicEmptyState(
             title: "No recent albums", systemImage: "clock",
-            message: EmptyRecentAlbums.message)
+            message: "Albums you play on this \(LocalPlaybackDevice.model) appear here.")
         } else {
           LazyVGrid(columns: [column], alignment: .leading, spacing: layout == .list ? 0 : metrics.rowGap) {
             ForEach(entries) { item in

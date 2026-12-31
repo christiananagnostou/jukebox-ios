@@ -3,31 +3,44 @@ import XCTest
 @testable import Jukebox
 
 final class DiscoveryAlbumStackTests: XCTestCase {
-  @MainActor private func render(
-    artist: String, title: String = "Tide", type: DynamicTypeSize = .large, rtl: Bool = false
-  ) throws -> UIImage {
-    let album = MusicItem(
-      id: "tide", title: title, artist: artist, album: title, duration: 200,
-      number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
-    let stack = DiscoveryAlbumStack(feature: .pair(album, .fixtureAlbum, title: "Focus")) { item in
-      CoverArt(data: nil, demo: true, fallbackTitle: item?.title, cornerRadius: AppRadius.tile)
+  @MainActor private func pair(_ artist: String, _ next: String, title: String = "Tide") -> AlbumFeature {
+    func album(_ title: String, _ artist: String) -> MusicItem {
+      MusicItem(
+        id: title, title: title, artist: artist, album: title, duration: 200,
+        number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
     }
-    .frame(width: 320)
+    return .pair(album(title, artist), album("The quiet hours", next), title: "Focus")
+  }
+
+  @MainActor private func render(
+    _ feature: AlbumFeature?, type: DynamicTypeSize = .large, narrowRTL: Bool = false
+  ) throws -> UIImage {
+    let stack = DiscoveryAlbumStack(feature: feature) { item in
+      if let item {
+        CoverArt(data: nil, demo: true, fallbackTitle: item.title, cornerRadius: AppRadius.artwork)
+      } else {
+        Skeleton(radius: AppRadius.artwork)
+      }
+    }
+    .frame(width: narrowRTL ? 288 : 370)
     .background(AppColor.canvas)
     .environment(\.colorScheme, .dark)
     .environment(\.dynamicTypeSize, type)
-    .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+    .environment(\.layoutDirection, narrowRTL ? .rightToLeft : .leftToRight)
     let renderer = ImageRenderer(content: stack)
     renderer.scale = 3
     return try XCTUnwrap(renderer.uiImage)
   }
 
-  @MainActor func testFirstArtistAppearsWithoutChangingTheStackHeight() throws {
-    let titleOnly = try render(artist: "")
-    let credited = try render(artist: "Mira Sol")
-    XCTAssertEqual(credited.size, titleOnly.size)
-    XCTAssertEqual(credited.size.height, 88)
-    XCTAssertNotEqual(credited.pngData(), titleOnly.pngData())
+  @MainActor func testBothArtistsAppearWithoutChangingTheReservedHeight() throws {
+    let credited = try render(pair("Mira Sol", "North Window"))
+    XCTAssertEqual(credited.size, CGSize(width: 370, height: 112))
+    XCTAssertEqual(try render(nil).size, credited.size)
+    for partial in [pair("", "North Window"), pair("Mira Sol", "")] {
+      let image = try render(partial)
+      XCTAssertEqual(image.size, credited.size)
+      XCTAssertNotEqual(image.pngData(), credited.pngData())
+    }
     #if !JUKEBOX_CI
       let attachment = XCTAttachment(image: credited)
       attachment.name = "pair-order"
@@ -35,20 +48,24 @@ final class DiscoveryAlbumStackTests: XCTestCase {
       add(attachment)
     #endif
     let longTitle = "A field guide to distant weather"
-    for type in [DynamicTypeSize.large, .accessibility2] {
-      let baseline = try render(artist: "", title: longTitle, type: type, rtl: true)
-      let fallback = try render(artist: "Mira Sol", title: longTitle, type: type, rtl: true)
+    for type in [DynamicTypeSize.large, .xxLarge, .accessibility2] {
+      let baseline = try render(pair("", "North Window", title: longTitle), type: type, narrowRTL: true)
+      let fallback = try render(
+        pair("Mira Sol and the Satellites", "North Window", title: longTitle), type: type, narrowRTL: true)
       XCTAssertEqual(baseline.size, fallback.size)
+      XCTAssertEqual(try render(nil, type: type, narrowRTL: true).size, fallback.size)
+      if type > .large { XCTAssertGreaterThan(fallback.size.height, credited.size.height) }
       XCTAssertNotEqual(fallback.pngData(), baseline.pngData())
     }
   }
 
-  @MainActor func testFirstCoverOwnsTheOverlap() throws {
+  @MainActor func testBothCoversAlignInPlaybackOrderWithAnEightPointGap() throws {
     let pair = AlbumFeature.pair(CatalogFixtures.album(0), CatalogFixtures.album(1), title: "Focus")
     for direction in [LayoutDirection.leftToRight, .rightToLeft] {
       let stack = DiscoveryAlbumStack(feature: pair) { album in
         album?.id == pair.albums.first?.id ? Color.red : Color.blue
-      }.frame(width: 320).environment(\.layoutDirection, direction).environment(\.colorScheme, .dark)
+      }.frame(width: 288).environment(\.layoutDirection, direction).environment(\.colorScheme, .dark)
+        .environment(\.dynamicTypeSize, .large)
       let image = try XCTUnwrap(ImageRenderer(content: stack).cgImage)
       let context = try XCTUnwrap(CGContext(
         data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
@@ -60,17 +77,21 @@ final class DiscoveryAlbumStackTests: XCTestCase {
         let x = direction == .leftToRight ? leading : image.width - 1 - leading
         return (y * image.width + x) * 4
       }
-      func redMinusBlue(_ y: Int) -> Int {
-        let i = offset(42, y)
+      func redMinusBlue(_ leading: Int, _ y: Int) -> Int {
+        let i = offset(leading, y)
         return Int(bytes[i]) - Int(bytes[i + 2])
       }
-      XCTAssertGreaterThan(redMinusBlue(32), 0)
-      XCTAssertGreaterThan(redMinusBlue(50), 0, "The first cover owns the overlap")
-      XCTAssertLessThan(redMinusBlue(68), 0)
-      let background = bytes[offset(14, 66)]
-      XCTAssertGreaterThan(bytes[offset(17, 61)], background)
-      XCTAssertGreaterThan(bytes[offset(22, 68)], background)
-      XCTAssertLessThan(bytes[offset(22, 64)], bytes[offset(22, 68)])
+      let ys = 0..<image.height
+      XCTAssertEqual(ys.filter { redMinusBlue(60, $0) > 100 }, Array(8..<52))
+      XCTAssertEqual(ys.filter { redMinusBlue(60, $0) < -100 }, Array(60..<104))
+      for center in [30, 82] {
+        let xs = (0..<image.width).filter { abs(redMinusBlue($0, center)) > 100 }
+        XCTAssertEqual(xs, Array(38..<82))
+        let numeral = (12..<28).contains { x in
+          ((center - 6)...(center + 6)).contains { y in bytes[offset(x, y)] > 100 }
+        }
+        XCTAssertTrue(numeral, "Each album should have a visible number before its cover")
+      }
     }
   }
 }

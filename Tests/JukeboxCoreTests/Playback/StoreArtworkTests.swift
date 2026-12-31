@@ -703,6 +703,11 @@ extension StoreTests {
   }
 }
 
+private func isCoverRefresh(_ fields: [String: String]) -> Bool {
+  fields["IncludeItemTypes"] == "MusicAlbum" && fields["EnableImageTypes"] == "Primary"
+    && fields["Fields"] == nil && fields["EnableUserData"] == "false"
+}
+
 extension StoreTests {
   private func albumCoverPlayer(_ http: ScriptedHTTP, directory: URL? = nil) async throws -> PlayerStore {
     let api = try JellyfinClient(
@@ -725,7 +730,7 @@ extension StoreTests {
       if request.url?.lastPathComponent == "Primary" {
         return HTTPReply(data: params["tag"] == "fresh" ? image : Data([1]), status: 200)
       }
-      guard params["EnableImageTypes"] == "Primary", let start = Int(params["StartIndex"] ?? ""),
+      guard isCoverRefresh(params), let start = Int(params["StartIndex"] ?? ""),
         let limit = Int(params["Limit"] ?? ""), start < count
       else { return HTTPReply(data: Data(#"{"Items":[]}"#.utf8), status: 200) }
       let items = (start..<min(count, start + limit)).map { index -> [String: Any] in
@@ -775,7 +780,7 @@ extension StoreTests {
     XCTAssertEqual(store.cover(last), image)
     XCTAssertEqual(store.cover(unchanged), Data([1]))
     let cold = await http.requests.dropFirst(initial)
-    let lookups = cold.filter { query($0)["EnableImageTypes"] == "Primary" }.map(query)
+    let lookups = cold.filter { isCoverRefresh(query($0)) }.map(query)
     XCTAssertEqual(lookups.compactMap { $0["StartIndex"].flatMap(Int.init) },
       [0, CatalogQuery.windowSize, 2 * CatalogQuery.windowSize])
     XCTAssertEqual(lookups.compactMap { $0["EnableTotalRecordCount"] }, ["true", "false", "false"])
@@ -801,7 +806,10 @@ extension StoreTests {
     XCTAssertEqual(relaunched.cover(album(0, tag: "fresh")), image)
     let final = await http.requests
     XCTAssertEqual(final.filter { $0.url?.lastPathComponent == "Primary" }.count, 4)
-    XCTAssertEqual(final.filter { query($0)["EnableImageTypes"] == "Primary" }.count, 9)
+    XCTAssertEqual(final.filter { isCoverRefresh(query($0)) }.count, 9)
+    let listings = final.map(query).filter { $0["EnableImageTypes"] == "Primary" && !isCoverRefresh($0) }
+    XCTAssertFalse(listings.isEmpty)
+    XCTAssertTrue(listings.allSatisfy { $0["Fields"]?.contains("Artists") == true })
   }
 
   func testRefreshAlbumCoversRepairsFailedImageWithSameTagAndSkipsItOnRepeat() async throws {
@@ -847,7 +855,7 @@ extension StoreTests {
         if request.url?.lastPathComponent == "Primary" { return HTTPReply(data: Data([7]), status: 200) }
         let params = query(request)
         let empty = HTTPReply(data: Data(#"{"Items":[]}"#.utf8), status: 200)
-        guard params["EnableImageTypes"] == "Primary" else { return empty }
+        guard isCoverRefresh(params) else { return empty }
         if failure == "outage" || (params["StartIndex"] == "1" && failure == "interrupted") {
           return HTTPReply(data: Data(), status: 503)
         }
@@ -882,7 +890,7 @@ extension StoreTests {
     let http = ScriptedHTTP { request in
       if request.url?.lastPathComponent == "UserViews" { return HTTPReply(data: roots, status: 200) }
       let params = query(request)
-      guard params["EnableImageTypes"] == "Primary" else {
+      guard isCoverRefresh(params) else {
         return HTTPReply(data: Data(#"{"Items":[]}"#.utf8), status: 200)
       }
       let id = params["StartIndex"] == "0" ? "first" : "fixture-album"
@@ -926,7 +934,7 @@ extension StoreTests {
           let first = request.url?.path == "/Items/first/Images/Primary"
           return HTTPReply(data: Data([9]), status: first ? status : 200)
         }
-        let data = query(request)["EnableImageTypes"] == "Primary" ? metadata : Data(#"{"Items":[]}"#.utf8)
+        let data = isCoverRefresh(query(request)) ? metadata : Data(#"{"Items":[]}"#.utf8)
         return HTTPReply(data: data, status: 200)
       }
       let store = try await albumCoverPlayer(http)

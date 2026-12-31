@@ -28,21 +28,21 @@ struct LibraryGenreLabel: View {
   }
 }
 
-struct BrowseToolbar<Center: View>: View {
-  @Environment(\.browseActions) private var actions
-  @ViewBuilder let center: Center
+struct BrowseIdentity<Settings: View>: ToolbarContent {
+  let title: String?
+  @ViewBuilder let settings: Settings
 
-  var body: some View {
-    GlassEffectContainer(spacing: AppSpacing.group) {
+  var body: some ToolbarContent {
+    ToolbarItem(placement: .topBarLeading) {
       HStack(spacing: AppSpacing.group) {
-        if let actions { actions.settings.button.pageIcon() }
-        center.frame(maxWidth: .infinity)
-        if let trailing = actions?.trailing { trailing.pageIcon() }
+        settings.pageIcon()
+        if let title {
+          Text(title).font(AppType.primary.weight(.semibold))
+            .foregroundStyle(AppColor.foreground).lineLimit(1).fixedSize()
+            .accessibilityAddTraits(.isHeader).accessibilityIdentifier("home-collection-title")
+        }
       }
-    }
-    .padding(.horizontal, AppSpacing.roomy)
-    .padding(.vertical, AppSpacing.inset)
-    .frame(minHeight: AppSize.target)
+    }.sharedBackgroundVisibility(.hidden)
   }
 }
 

@@ -6,6 +6,46 @@ import XCTest
 @MainActor final class QueryCacheTests: XCTestCase, StoreTestSupport {
   private typealias Cache = QueryCache<String, Int>
 
+  func testCatalogReadsBoundOutstandingWorkAndReturnSourceOrder() async throws {
+    try await checkCatalogReads(cancel: false)
+  }
+
+  func testCancellingCatalogReadsStopsBeforeQueuedInputs() async throws {
+    try await checkCatalogReads(cancel: true)
+  }
+
+  private func checkCatalogReads(cancel: Bool) async throws {
+    let entered = Mutex<[Int]>([])
+    let gates = (0..<9).map { _ in AsyncStream<Void>.makeStream() }
+    defer { gates.forEach { $0.continuation.finish() } }
+    let read = Task {
+      try await CatalogReads.map(Array(gates.indices)) { index in
+        entered.withLock { $0.append(index) }
+        for await _ in gates[index].stream { break }
+        return index
+      }
+    }
+    try await wait { entered.withLock { $0.count >= 4 } }
+    XCTAssertEqual(entered.withLock { $0.sorted() }, [0, 1, 2, 3])
+    if cancel {
+      read.cancel()
+      do {
+        _ = try await read.value
+        XCTFail("Cancelled batch returned a page")
+      } catch is CancellationError {}
+      XCTAssertEqual(entered.withLock { $0.sorted() }, [0, 1, 2, 3])
+      return
+    }
+    for i in 3...7 {
+      gates[i].continuation.finish()
+      try await wait { entered.withLock { $0.count >= i + 2 } }
+      XCTAssertEqual(entered.withLock { $0.count }, i + 2)
+    }
+    gates.forEach { $0.continuation.finish() }
+    let results = try await read.value
+    XCTAssertEqual(results, Array(0..<9))
+  }
+
   func testFreshnessRetentionAndExplicitRetryUseVerificationTime() async throws {
     let clock = Mutex(ContinuousClock.now)
     let cache = Cache(now: { clock.withLock { $0 } })

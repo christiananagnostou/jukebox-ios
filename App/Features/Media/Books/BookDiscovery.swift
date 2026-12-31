@@ -53,7 +53,6 @@ struct BookListAction: View {
 
 struct BookCreditLinks: View {
   let space: MediaSpace
-  let text: String
   let choose: (BookCredit) -> Void
 
   var body: some View {
@@ -61,24 +60,16 @@ struct BookCreditLinks: View {
       if let directory = space.bookDirectory {
         ForEach(BookCredit.Role.allCases, id: \.self) { role in
           if let all = directory.groups[role] {
-            if text.isEmpty {
-              DisclosureGroup(role.rawValue) {
-                LazyVStack(spacing: 0) { rows(all) }
-              }.font(AppType.section).padding(.vertical, AppSpacing.compact)
-            } else {
-              let matches = all.lazy.filter { $0.name.localizedStandardContains(text) }.prefix(5)
-              if !matches.isEmpty {
-                Text(role.rawValue).font(AppType.section).accessibilityAddTraits(.isHeader)
-                rows(Array(matches))
-              }
-            }
+            DisclosureGroup(role.rawValue) {
+              LazyVStack(spacing: 0) { rows(all) }
+            }.font(AppType.section).padding(.vertical, AppSpacing.compact)
           }
         }
       } else if space.directoryFailed {
         RetryNotice(message: "Couldn’t load authors, narrators and series.") {
           Task { await space.loadBookDirectory() }
         }
-      } else if text.isEmpty {
+      } else {
         ForEach(BookCredit.Role.allCases, id: \.self) { _ in
           Skeleton().frame(height: AppSize.target)
         }

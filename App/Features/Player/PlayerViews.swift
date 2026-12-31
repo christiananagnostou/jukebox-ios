@@ -208,7 +208,7 @@ struct PlayerScreen: View {
       .buttonStyle(.plain).accessibilityLabel("Playback devices")
       .accessibilityValue(store.macSelected ? store.outputName : LocalPlaybackDevice.name)
       .accessibilityIdentifier("player-devices")
-    } else {
+    } else if !store.isSample {
       PlayerRoute(style: .icon)
     }
   }
@@ -688,7 +688,7 @@ private struct PlayerMore: View {
 
   var body: some View {
     Menu {
-      PlayerAppearancePicker(selection: $appearance)
+      if !store.isSample { PlayerAppearancePicker(selection: $appearance) }
       if let presentation {
         if let library = entry.libraryID, store.downloads?.contains(entry.track, library: library) == true {
           Label("Downloaded original", systemImage: "checkmark.circle.fill")

@@ -360,6 +360,9 @@ import SwiftUI
                 }
                 await store.bootstrap(autoConnect: false)
               } else {
+                if arguments.contains("--home-history") {
+                  try? await FixtureCatalog.saveHomeHistory(in: storageForAcceptance)
+                }
                 if arguments.contains("--paused-album") {
                   try? await FixtureCatalog.savePausedAlbum(in: storageForAcceptance)
                 }

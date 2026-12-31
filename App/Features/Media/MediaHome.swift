@@ -8,40 +8,37 @@ struct MediaHome: View {
   let showLibrary: () -> Void
   let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
+  @Environment(\.bookHomeLayout) private var bookLayout
 
   var body: some View {
-    ScrollView {
+    MediaScrollView {
       VStack(alignment: .leading, spacing: 0) {
         if space.section != .photos, space.libraries.count > 1 {
           MediaLibraryName(space: space, title: library.title).pagePadding()
         }
         if space.section == .movies {
-          MediaShortcuts(space: space, library: library).padding(.bottom, AppSpacing.block)
-        }
-        if space.section == .books {
+          MovieHomeView(
+            space: space, library: library, artwork: artwork,
+            showLibrary: showLibrary, resume: resume, open: open)
+        } else if space.section == .books {
           BookHomeView(
             space: space, library: library, artwork: artwork,
             showLibrary: showLibrary, resume: resume, open: open)
         } else {
-          ForEach(space.homeShelves) { shelf in
-            if let request = space.homeQuery(shelf), let feed = space.shelves[shelf] {
-              MediaHomeShelf(
-                space: space, shelf: shelf, feed: feed, request: request,
-                artwork: artwork, showLibrary: showLibrary, open: open)
-              if space.section == .photos, shelf == .rediscover {
-                PhotoHomeLinks(space: space, library: library, artwork: artwork, showLibrary: showLibrary)
-              }
-            }
-          }
+          PhotoHomeView(space: space, library: library, artwork: artwork,
+            showLibrary: showLibrary, open: open)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.top, AppSpacing.detail)
     }
     .modifier(HomeScroll())
-    .pageScrollEdges()
     .task { if space.section != .books { await space.loadPlaces(access) } }
     .refreshable {
+      if space.section == .books {
+        await space.refreshBookHome(in: library, visible: bookLayout.visible)
+        return
+      }
       await space.open(refresh: true)
       guard space.selected == library else { return }
       await space.loadPlaces(access)
@@ -49,30 +46,14 @@ struct MediaHome: View {
   }
 }
 
-struct MediaShelfPlaceholder: View {
-  let section: MediaSection
-  let featured: Bool
-  private var title: String {
-    featured && section == .photos ? "Rediscover" : "Recently added"
-  }
-  @Environment(\.dynamicTypeSize) private var type
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ShelfTitle(title: title, showsChevron: false).redacted(reason: .placeholder).pagePadding()
-      if featured && section == .photos {
-        Skeleton(radius: AppRadius.feature).aspectRatio(PhotoHighlights.aspect, contentMode: .fit)
-          .pagePadding()
-      } else {
-        if featured {
-          MediaHighlightPlaceholder().pagePadding()
-        }
-        MediaCardPlaceholders(
-          width: section.shelfWidth(type), aspect: section.aspect,
-          radius: section.coverRadius(in: .grid), captions: section != .photos)
-          .padding(.top, featured ? AppSpacing.group : 0)
+extension View {
+  func loadHomeShelves(_ requests: [MediaSpace.HomeRequest], in space: MediaSpace) -> some View {
+    background {
+      ForEach(requests) { request in
+        Color.clear.frame(width: 0, height: 0)
+          .task(id: request) { await space.prepareShelf(request) }
       }
-    }.accessibilityElement(children: .ignore).accessibilityLabel("Loading \(section.rawValue)")
+    }
   }
 }
 
@@ -88,109 +69,6 @@ struct MediaCardPlaceholders: View {
         MediaCardPlaceholder(aspect: aspect, radius: radius, captions: captions).frame(width: width)
       }
     }.allowsHitTesting(false).accessibilityHidden(true)
-  }
-}
-
-private struct MediaHomeShelf: View {
-  let space: MediaSpace
-  let shelf: MediaShelf
-  let feed: MediaBrowser
-  let request: MediaQuery
-  let artwork: MediaArtwork
-  let showLibrary: () -> Void
-  let open: (LibraryMedia) -> Void
-
-  private var allQuery: MediaQuery {
-    var query = request
-    query.limit = MediaPage.size
-    return query
-  }
-
-  private var title: String {
-    switch shelf {
-    case .local: "Continue here"
-    case .resume: "In progress"
-    case .newest: "Recently added"
-    case .favorites: "Favorites"
-    case .wanted: BookTab.wanted.rawValue
-    case .finished: BookTab.finished.rawValue
-    case .unwatched: "Unwatched"
-    case .recordings: "Audiobooks"
-    case .videos: "Videos"
-    case .rediscover: "Rediscover"
-    }
-  }
-
-  @ViewBuilder private var heading: some View {
-    let label = ShelfTitle(title: title).accessibilityIdentifier("media-shelf-\(shelf)")
-    let seeAll = "See all \(title.lowercased())"
-    if shelf == .rediscover {
-      HStack(spacing: AppSpacing.compact) {
-        ShelfTitle(title: title, showsChevron: false)
-          .accessibilityIdentifier("media-shelf-\(shelf)")
-        Button {
-          Task { await feed.reload(request) }
-        } label: {
-          PageActionLabel(title: "Shuffle photos", symbol: "shuffle")
-        }.disabled(feed.phase == .opening).accessibilityIdentifier("media-reshuffle")
-      }
-    } else if !request.sources.isEmpty || space.section == .photos && shelf != .local {
-      NavigationLink(value: BrowseStep.group(title: title, request: allQuery)) { label }
-        .accessibilityLabel(seeAll).accessibilityIdentifier("media-all-\(shelf)")
-    } else if shelf != .local && (shelf != .resume || space.places.isEmpty) {
-      Button {
-        space.configure(allQuery, on: .library)
-        showLibrary()
-      } label: { label }
-      .accessibilityLabel(seeAll).accessibilityIdentifier("media-all-\(shelf)")
-    } else {
-      ShelfTitle(title: title, showsChevron: false).accessibilityIdentifier("media-shelf-\(shelf)")
-    }
-  }
-
-  var body: some View {
-    let rows = space.homeRows(shelf)
-    let collage = space.section == .photos && shelf == .rediscover
-    let featuredShelf = space.section == .movies ? shelf == .newest : shelf == .rediscover
-    let waiting = (featuredShelf || shelf == .newest) && rows.isEmpty && feed.phase == .opening
-    VStack(alignment: .leading, spacing: 0) {
-      if case .failed(let message) = feed.phase {
-        RetryNotice(message: "\(title) · \(message)") {
-          Task { await feed.retry() }
-        }.pagePadding().padding(.bottom, AppSpacing.block)
-      }
-      if rows.isEmpty {
-        if waiting {
-          MediaShelfPlaceholder(section: space.section, featured: featuredShelf)
-        } else if collage, feed.phase == .ready {
-          PhotoEmptyState()
-        } else if shelf == .newest, feed.phase == .ready, feed.items.isEmpty {
-          ContentUnavailableView(
-            "Library empty", systemImage: space.section.symbol,
-            description: Text("Pull down to refresh."))
-        }
-      } else {
-        heading.buttonStyle(.plain).pagePadding()
-        if collage {
-          PhotoHighlights(items: rows, space: space, feed: feed, artwork: artwork, open: open)
-            .pagePadding()
-        } else if featuredShelf, let featured = rows.first {
-          MediaItemButton(item: featured, space: space, source: feed, open: open) {
-            MediaHighlight(item: featured, artwork: artwork)
-          }.pagePadding()
-        }
-        let rest = rows.dropFirst(featuredShelf ? 1 : 0)
-        if !collage && !rest.isEmpty {
-          MediaShelfCards(items: rest, space: space, feed: feed, artwork: artwork, open: open)
-            .padding(.top, featuredShelf ? AppSpacing.group : 0)
-        }
-      }
-    }
-    .padding(.bottom, waiting || !rows.isEmpty ? AppSpacing.block : 0)
-    .revealAfterLoading(waiting: waiting, populated: !rows.isEmpty)
-    .task(id: MediaLoad(request: request, refresh: feed.refreshToken)) {
-      await feed.prepare(request)
-    }
   }
 }
 
@@ -214,61 +92,5 @@ struct MediaShelfCards: View {
         }.frame(width: space.section.shelfWidth(type))
       }
     }
-  }
-}
-
-struct MediaHighlightLayout<Cover: View, Details: View>: View {
-  var coverWidth: CGFloat = 112
-  @ViewBuilder let cover: () -> Cover
-  @ViewBuilder let details: () -> Details
-  @Environment(\.dynamicTypeSize) private var type
-
-  var body: some View {
-    let vertical = type.isAccessibilitySize
-    let layout = vertical
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.block))
-      : AnyLayout(HStackLayout(spacing: AppSpacing.block))
-    layout {
-      cover().frame(width: vertical ? 124 : coverWidth)
-      VStack(alignment: .leading, spacing: AppSpacing.compact, content: details)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }.padding(AppSpacing.block)
-  }
-}
-
-private struct MediaHighlightPlaceholder: View {
-  var body: some View {
-    MediaHighlightLayout {
-      Skeleton(radius: AppRadius.panel).aspectRatio(MediaHighlight.aspect, contentMode: .fit)
-    } details: {
-      Text("Featured title").font(AppType.identity)
-      Text("Details").font(AppType.primary)
-    }.redacted(reason: .placeholder).themePanel(radius: AppRadius.feature)
-  }
-}
-
-private struct MediaHighlight: View {
-  let item: LibraryMedia
-  let artwork: MediaArtwork
-  @State private var tone: ArtworkTone?
-  static let aspect: CGFloat = 0.69
-
-  var body: some View {
-    MediaHighlightLayout {
-      MediaCover(item: item, artwork: artwork, aspect: Self.aspect, radius: AppRadius.panel) { tone = $0 }
-    } details: {
-      if let genre = item.genres.first {
-        Text(genre.genreTitle).font(AppType.secondary).foregroundStyle(AppColor.supporting)
-      }
-      Text(item.title).font(AppType.identity).lineLimit(3)
-      Text(item.subtitle).font(AppType.primary).foregroundStyle(AppColor.supporting).lineLimit(2)
-      if let rating = item.rating, rating > 0 { MediaRating(rating: rating) }
-      if let overview = item.overview {
-        Text(overview).font(AppType.notice).foregroundStyle(AppColor.supporting).lineLimit(3)
-      }
-    }
-    .background {
-      ArtworkToneGradient(tone: tone).background(AppColor.panel)
-    }.clipShape(.rect(cornerRadius: AppRadius.feature))
   }
 }

@@ -562,6 +562,20 @@ extension JukeboxUITests {
     }
   }
 
+  @MainActor func assertHomeTitle(_ name: String, in app: XCUIApplication) throws -> CGRect {
+    let title = app.staticTexts["home-collection-title"]
+    let box = try visibleFrame(title, timeout: 3)
+    XCTAssertEqual(title.label, name)
+    let screen = app.frame
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let samples = try stride(from: box.minX + 1, through: box.maxX - 1, by: 2).map { x in
+      try screenColor(image, screen: screen, xOffset: x - screen.minX, y: box.midY).reduce(0, +)
+    }
+    let range = try XCTUnwrap(samples.max()) - XCTUnwrap(samples.min())
+    XCTAssertGreaterThan(range, 3 * 48, "The collection name must be visible against the Home background")
+    return box
+  }
+
   @MainActor func testRootHeaderNativeEdgesAndMenus() throws {
     let app = launchPlaybackFixture()
     let tabs = app.browseTabButtons
@@ -598,12 +612,18 @@ extension JukeboxUITests {
       XCTAssertEqual(picker.frame.midY, tab.frame.midY, accuracy: 2)
       if destination == "Home" {
         let frame = checkedControl(customize).frame
+        let title = try assertHomeTitle("Music", in: app)
+        XCTAssertGreaterThan(title.minX, profile.frame.maxX)
+        XCTAssertLessThan(title.maxX, frame.minX)
+        XCTAssertEqual(title.midY, profile.frame.midY, accuracy: 2)
         XCTAssertEqual(profile.frame.midX - window.minX, window.maxX - frame.midX, accuracy: 2)
         XCTAssertLessThanOrEqual(profile.frame.maxX, frame.minX + 2)
         XCTAssertLessThanOrEqual(window.maxX - frame.maxX, 24)
         XCTAssertEqual(frame.midY, profile.frame.midY, accuracy: 2)
       } else {
         XCTAssertFalse(customize.exists)
+        XCTAssertFalse(app.staticTexts["home-collection-title"].exists)
+        XCTAssertFalse(app.staticTexts[destination].exists)
       }
       let bounds: [String: Any] = [
         "destination": destination, "appWidth": window.width,
@@ -656,7 +676,7 @@ extension JukeboxUITests {
         XCTAssertTrue(selectedLibrary.waitForNonExistence(timeout: 3))
         XCTAssertEqual(field.value as? String, query)
         XCTAssertEqual(media.value as? String, root)
-        if !searchKeyboard(app).exists { field.tap() }
+        if !app.isKeyboardVisible { field.tap() }
         tapVisibleSearchGap(app, anchor: empty, trailing: true)
         assertSearchKeyboardDismissed(app)
         XCTAssertEqual(field.value as? String, query)

@@ -35,7 +35,7 @@ enum MusicCoverThumbnail {
     return Task.isCancelled ? nil : result
   }
 
-  nonisolated static func make(_ data: Data) -> Data? {
+  nonisolated static func make(_ data: Data, edge: Int = 600) -> Data? {
     guard data.count <= 3_000_000, let source = imageSource(data),
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
       let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
@@ -45,12 +45,12 @@ enum MusicCoverThumbnail {
     else { return nil }
     let type = CGImageSourceGetType(source) as String?
     if [UTType.jpeg.identifier, UTType.png.identifier].contains(type ?? ""),
-      CGImageSourceGetCount(source) == 1, max(width.doubleValue, height.doubleValue) <= 600,
+      CGImageSourceGetCount(source) == 1, max(width.doubleValue, height.doubleValue) <= Double(edge),
       CGImageSourceGetStatus(source) == .statusComplete
     {
       return data
     }
-    guard let image = artworkThumbnail(source, edge: 600), !Task.isCancelled else { return nil }
+    guard let image = artworkThumbnail(source, edge: edge), !Task.isCancelled else { return nil }
     return artworkPNG(image)
   }
 }

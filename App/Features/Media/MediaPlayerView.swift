@@ -14,13 +14,16 @@ struct MediaDetail: View {
   @State private var clearFailed = false
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @Environment(\.scenePhase) private var scene
 
   var body: some View {
     ScrollView {
       MediaDetailColumn {
         MediaDetailHero(item: item, artwork: artwork, progress: point.fraction) {
-          controls
+          if store.isSample {
+            SampleMediaNote()
+          } else {
+            controls
+          }
           if film?.state == .failed {
             Text("The video couldn’t start. Check the connection to your server and try again.")
               .font(AppType.primary).foregroundStyle(AppColor.supporting)
@@ -55,21 +58,9 @@ struct MediaDetail: View {
         }
       }
     }
-    .background {
-      if let film, film.state == .ready {
-        FullScreenFilm(session: film) {
-          if self.film === film { closeFilm() }
-        }
-      }
-    }
-    .onChange(of: scene) { _, phase in
-      if phase == .background { film?.recordPosition(item, access: access) }
-    }
-    .onChange(of: store.playbackRequested) { _, requested in
-      if requested { closeFilm() }
-    }
-    .onDisappear { if film?.state != .ready { closeFilm() } }
-
+    .modifier(FilmPresentation(item: item, film: film, store: store) { ending in
+      if film === ending { closeFilm() }
+    })
     .confirmationDialog(
       "Clear progress on this device?", isPresented: $confirmClear, titleVisibility: .visible
     ) {
@@ -150,6 +141,30 @@ struct MediaDetail: View {
   }
 }
 
+struct FilmPresentation: ViewModifier {
+  let item: LibraryMedia?
+  let film: ViewingSession?
+  let store: PlayerStore
+  let close: (ViewingSession) -> Void
+  @Environment(\.scenePhase) private var scene
+
+  func body(content: Content) -> some View {
+    content
+      .background {
+        if let film, film.state == .ready {
+          FullScreenFilm(session: film) { close(film) }
+        }
+      }
+      .onChange(of: scene) { _, phase in
+        if phase == .background, let item { film?.recordPosition(item, access: store.mediaStorage) }
+      }
+      .onChange(of: store.playbackRequested) { _, requested in
+        if requested, let film { close(film) }
+      }
+      .onDisappear { if let film, film.state != .ready { close(film) } }
+  }
+}
+
 private struct FullScreenFilm: UIViewControllerRepresentable {
   let session: ViewingSession
   let finish: () -> Void
@@ -214,6 +229,14 @@ private struct FullScreenFilm: UIViewControllerRepresentable {
       }
       finish()
     }
+  }
+}
+
+struct SampleMediaNote: View {
+  var body: some View {
+    Text("Connect to your own library to play videos and audiobooks.")
+      .font(AppType.primary).foregroundStyle(AppColor.supporting)
+      .multilineTextAlignment(.center).padding(.horizontal, AppSpacing.block)
   }
 }
 

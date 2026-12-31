@@ -11,6 +11,7 @@ struct AppRoot: View {
       case .reconnecting(_, let home):
         OpeningLibrary(mode: home.preferences.mediaMode,
           layout: home.preferences.home ?? HomeLayout(), recentCount: home.recentCount())
+          .homeOrder(home.preferences.mediaMode, preferences: home.preferences)
       case .ending:
         if store.busy {
           Text("Signing out…").font(AppType.notice).foregroundStyle(AppColor.supporting)

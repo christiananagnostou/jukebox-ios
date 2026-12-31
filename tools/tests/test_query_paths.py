@@ -17,7 +17,7 @@ SESSION = re.compile(r"\bURLSession\s*(?:\(|\.\s*(?:init|shared)\b)")
 RAW_READ = re.compile(
     r"\b(?:URLRequest|URLCache|AsyncImage)\s*\(|"
     r"\.\s*(?:catalogPage|catalogWindow|mediaPage|mediaImage|artistDetail|albumDetail|libraryGenres|"
-    r"homeGenres|mediaLibraries|musicLibraries|mediaFolders|mediaIndex|userViews|verifiedItem|"
+    r"homeGenres|mediaLibraries|musicLibraries|mediaFolders|mediaIndex|photoYears|userViews|verifiedItem|"
     r"albumTracks|catalogYears|playlistTracks|discoveryAlbums|discoverySongs|spotlightAlbums|"
     r"document|originalBook)\s*\(|"
     r"\.\s*(?:similarArtists|playlists|trackInformation|lyrics)\s*\(\s*library\s*:|"
@@ -52,6 +52,7 @@ class QueryPathTests(unittest.TestCase):
         for call in ("URLSession.shared.data(for: x)", "URLSession(configuration: c)",
                      "client.catalogPage(q)", "client.\n  mediaPage(q, offset: 0)", "AsyncImage(url: u)",
                      "service.catalog(query)", "service.document(item)", "source.service.verifiedItem(id)",
+                     "api.catalogYears(library: root)", "client.photoYears(in: library)",
                      "api.albumTracks(library: id, album: record)", "service.artwork(item: row)",
                      "api.lyrics(\n  library: id, track: row)", "let local = QueryCache<String, Data>()"):
             with self.subTest(call=call):

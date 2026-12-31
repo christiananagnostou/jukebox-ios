@@ -330,10 +330,10 @@ final class CatalogYearTests: XCTestCase {
           }), 9)
     }
   #endif
-  private func client(_ http: YearHTTP) throws -> JellyfinClient {
+  private func client(_ http: YearHTTP, base: String = "https://invented.test/base") throws -> JellyfinClient {
     try JellyfinClient(
       connection: Connection(
-        server: ServerAddress("https://invented.test/base"),
+        server: ServerAddress(base),
         userID: "listener", username: "Invented"), token: "invented-token", deviceID: "invented",
       transport: http)
   }
@@ -382,10 +382,41 @@ final class CatalogYearTests: XCTestCase {
       CatalogQuery(library: "music", category: .artists, options: options))
     let artistRequests = await artistHTTP.requests
     XCTAssertEqual(artistRequests.count, 3)
-    XCTAssertTrue(artistRequests[1].url!.path.hasSuffix("/Artists/AlbumArtists"))
-    XCTAssertTrue(artistRequests[2].url!.path.hasSuffix("/Artists"))
-    XCTAssertNil(fields(artistRequests.last!)["Years"])
+    XCTAssertEqual(artistRequests.first?.url?.path, "/base/UserViews")
+    let endpoints = artistRequests.dropFirst()
+    XCTAssertEqual(endpoints.compactMap { $0.url?.path }.sorted(), ["/base/Artists", "/base/Artists/AlbumArtists"])
+    for request in endpoints { XCTAssertNil(fields(request)["Years"]) }
   }
+  func testMatchingUserAndLibraryIDsNeverShareYearsAcrossServerRoutes() async throws {
+    let routes = [
+      "https://media.example.ts.net:8920/jellyfin",
+      "https://media.example.ts.net:8920/other",
+      "https://second.example.ts.net:8920/jellyfin",
+    ]
+    let clients = try routes.map { base in
+      let http = YearHTTP()
+      return (http, try client(http, base: base))
+    }
+    for (index, (http, _)) in clients.enumerated() { await http.setYears([2000 + index]) }
+    for _ in 0..<2 {
+      for (index, (_, api)) in clients.enumerated() {
+        let years = try await api.catalogYears(library: "music")
+        let year = 2000 + index
+        XCTAssertEqual(years.bounds, year...year)
+      }
+    }
+    for (base, pair) in zip(routes, clients) {
+      let requests = await pair.0.requests
+      XCTAssertEqual(requests.count, 2)
+      for (request, path) in zip(requests, ["/UserViews", "/Items/Filters"]) {
+        let url = try XCTUnwrap(request.url)
+        XCTAssertEqual(url.absoluteString.split(separator: "?").first.map(String.init), base + path)
+        XCTAssertNotNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertFalse(url.absoluteString.contains("invented-token"))
+      }
+    }
+  }
+
   func testEmptyNumericSelectionCannotBecomeAllAndOversizedQueriesFailClosed() async throws {
     let http = YearHTTP()
     let api = try client(http)
@@ -410,6 +441,58 @@ final class CatalogYearTests: XCTestCase {
     XCTAssertTrue(CatalogYearRange(lower: 2000, upper: 2020)!.contains(soleYear))
     XCTAssertTrue(CatalogYearRange.all.contains(soleYear))
   }
+  #if DEBUG
+    func testOverlappingYearsShareOneReadAndOneConsumerCanLeave() async throws {
+      let http = YearHTTP()
+      let api = try client(http)
+      _ = try await api.musicLibraries(refresh: false)
+      await http.holdFacet()
+      addTeardownBlock { await http.releaseAll() }
+      let readers = (0..<16).map { _ in Task { try await api.catalogYears(library: "music") } }
+      try await waitForCatalogHold(attempts: 100) { await api.pendingMetadataReaders == 16 }
+      try await waitForCatalogHold(attempts: 100) { await http.heldCount() == 1 }
+      let held = await http.heldCount()
+      XCTAssertEqual(held, 1)
+      readers[0].cancel()
+      try await http.releaseFacet()
+      do {
+        _ = try await readers[0].value
+        XCTFail("Cancelled reader accepted a late year")
+      } catch is CancellationError {}
+      for task in readers.dropFirst() {
+        let value = try await task.value
+        XCTAssertEqual(value.bounds, 1900...1900)
+      }
+      let requests = await http.requests
+      XCTAssertEqual(requests.compactMap { $0.url?.lastPathComponent }, ["UserViews", "Filters"])
+    }
+
+    func testInFlightYearsCannotCrossTheEndOfAnAccessRefresh() async throws {
+      let http = YearHTTP()
+      let api = try client(http)
+      _ = try await api.musicLibraries(refresh: false)
+      await http.holdRootRefreshes()
+      addTeardownBlock { await http.releaseAll() }
+      let refresh = Task { try await api.musicLibraries(refresh: true) }
+      try await waitForCatalogHold(attempts: 100) { await http.rootRequestCount() == 1 }
+      await http.holdFacet()
+      let during = Task { try await api.catalogYears(library: "music") }
+      try await waitForCatalogHold(attempts: 100) { await http.heldCount() == 1 }
+      try await http.releaseRoots(0, ids: ["music"])
+      _ = try await refresh.value
+      let after = Task { try await api.catalogYears(library: "music") }
+      try await waitForCatalogHold(attempts: 100) { await http.heldCount() == 2 }
+      let held = await http.heldCount()
+      XCTAssertEqual(held, 2, "The new permission generation must start an independent read")
+      try await http.releaseFacet()
+      do {
+        _ = try await during.value
+        XCTFail("The old generation was accepted")
+      } catch is CancellationError {}
+      let current = try await after.value
+      XCTAssertEqual(current.bounds, 1900...1900)
+    }
+  #endif
   func testPermissionRefreshRejectsLateFacetBeforeItCanPopulateCache() async throws {
     let http = YearHTTP()
     let api = try client(http)

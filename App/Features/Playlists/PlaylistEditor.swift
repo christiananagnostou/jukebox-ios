@@ -144,10 +144,12 @@ struct PlaylistEditorView: View {
               PlaylistCover(
                 store: store, playlist: model.playlist, library: model.browser.authorizedLibrary
               ).frame(width: AppSize.thumbnail, height: AppSize.thumbnail)
-              PhotosPicker(selection: $photo, matching: .images) {
-                Label("Choose photo", systemImage: "photo")
+              if !store.isSample {
+                PhotosPicker(selection: $photo, matching: .images) {
+                  Label("Choose photo", systemImage: "photo")
+                }
+                .accessibilityIdentifier("playlist-choose-cover")
               }
-              .accessibilityIdentifier("playlist-choose-cover")
             }
             if let first = model.contents?.tracks.first, first.imageID != nil {
               Button("Use first song’s artwork") { Task { await useArtwork(first) } }

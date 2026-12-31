@@ -16,6 +16,7 @@ private enum SignInDestination: Hashable {
 struct LoginScreen: View {
   let store: PlayerStore
   let fixture: FixtureCatalog
+  @State private var sampling = false
   @State private var address = ""
   @State private var username = ""
   @State private var checking: ServerAddress?
@@ -32,15 +33,17 @@ struct LoginScreen: View {
   }
 
   private var server: ServerAddress? { try? ServerAddress(address) }
+  private var offersSample: Bool {
+    guard case .signedOut(nil) = store.session else { return false }
+    return store.connections.isEmpty && store.pendingSignOut == nil
+  }
   private var mayContinue: Bool {
     server?.url.scheme == "https" && checking == nil && !store.busy && store.pendingSignOut == nil
   }
 
   var body: some View {
     NavigationStack(path: $path) {
-      SignInPage("Connect to Jellyfin") {
-        Text("Enter your Jellyfin server’s HTTPS address to open your libraries.")
-          .foregroundStyle(AppColor.supporting)
+      WelcomePage(firstVisit: offersSample) {
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           Text("Server address").font(AppType.control)
           HStack(spacing: AppSpacing.detail) {
@@ -48,7 +51,7 @@ struct LoginScreen: View {
               .textContentType(.URL).keyboardType(.URL).autocorrectionDisabled()
               .textInputAutocapitalization(.never).focused($editingAddress)
               .submitLabel(.continue).onSubmit(beginCheck)
-              .signInField(focused: editingAddress) { editingAddress = true }
+              .signInInput { editingAddress = true }
               .accessibilityIdentifier("sign-in-server")
             SignInForward(
               title: checking == nil ? "Continue" : "Checking server…", busy: checking != nil,
@@ -56,6 +59,8 @@ struct LoginScreen: View {
             )
             .disabled(!mayContinue).accessibilityIdentifier("sign-in-continue")
           }
+          .padding(.trailing, AppSpacing.inset).padding(.vertical, 3)
+          .signInFieldSurface(focused: editingAddress)
           if let problem {
             Text(problem).foregroundStyle(AppColor.supporting).accessibilityIdentifier(
               "sign-in-server-error")
@@ -67,16 +72,34 @@ struct LoginScreen: View {
               .foregroundStyle(AppColor.supporting)
           }
         }
-        DisclosureGroup("Where do I find this address?") {
+        DisclosureGroup("Where do I find this?") {
           Text(
             "In Jukebox on a signed-in device, tap your profile and choose Connection details in Settings. In a browser, use the HTTPS address before /web, including any path such as /jellyfin. If someone invited you, ask them for the address."
           )
           .signInHelp()
         }
+        .font(.subheadline.weight(.medium)).frame(minHeight: AppSize.target)
         if !store.connections.isEmpty { savedAccounts }
-        Button("Try invented music") { Task { await store.enterFixture(service: fixture) } }
-          .font(AppType.primary).frame(minHeight: AppSize.target)
+        if offersSample {
+          VStack(alignment: .leading, spacing: 0) {
+            Divider().padding(.bottom, AppSpacing.block)
+            Button {
+              editingAddress = false
+              sampling = true
+            } label: {
+              HStack(spacing: AppSpacing.inset) {
+                Text("Explore a sample library")
+                Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
+              }.font(AppType.section).frame(minHeight: AppSize.target)
+            }.accessibilityIdentifier("sign-in-sample")
+            Text("Try the controls without an account. Sample music is muted.").signInHelp()
+          }
+          .padding(.top, AppSpacing.roomy)
           .disabled(store.busy || checking != nil || store.pendingSignOut != nil)
+        }
+      }
+      .fullScreenCover(isPresented: $sampling) {
+        SampleLibrary(source: fixture.source)
       }
       .onChange(of: address) {
         checking = nil

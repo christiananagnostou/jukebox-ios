@@ -878,19 +878,28 @@ extension JellyfinClient: MusicCatalogServing {
     guard try await musicLibraries(refresh: false).contains(where: { $0.id == library })
     else { throw ClientError.forbidden }
     let generation = yearGeneration
-    if let cached = yearFacet, cached.library == library, cached.generation == generation {
-      return cached.value
+    func cachedYears() -> CatalogYearFacet? {
+      guard let yearFacet, yearFacet.library == library, yearFacet.generation == generation else { return nil }
+      return yearFacet.value
     }
-    let data = try await request(
-      "Items/Filters",
+    if let value = cachedYears() { return value }
+    let key = MetadataKey(library: library, generation: generation, path: "Items/Filters",
       query: [
         .init(name: "UserId", value: connection.userID),
         .init(name: "ParentId", value: library),
         .init(name: "IncludeItemTypes", value: "MusicAlbum,Audio"),
-      ])
+      ], allowMissing: false)
+    let data: Data
+    do {
+      data = try await metadata(key)
+    } catch {
+      guard generation == yearGeneration else { throw CancellationError() }
+      throw error
+    }
     guard !Task.isCancelled, generation == yearGeneration,
       musicRoots?.contains(where: { $0.id == library }) == true
     else { throw CancellationError() }
+    if let value = cachedYears() { return value }
     struct Facets: Decodable {
       let years: [Int]?
       enum CodingKeys: String, CodingKey { case years = "Years" }
@@ -929,23 +938,29 @@ extension JellyfinClient: MusicCatalogServing {
   func homeGenres(library: String) async throws -> [HomeGenre] {
     let page = try await readGenres(library: library, offset: 0, limit: 6, sort: "Random")
     let generation = musicRootRequest
-    var result: [HomeGenre] = []
-    for var genre in page.items {
-      try Task.checkCancellation()
-      guard generation == musicRootRequest else { throw CancellationError() }
-      do {
-        genre.covers = try await readCatalogPage(
-          CatalogQuery(library: library, shelf: .discover, genreID: genre.id), limit: 4
-        ).items
-      } catch let error as ClientError where error == .forbidden || error == .unauthorized {
-        throw error
-      } catch {
-        try Task.checkCancellation()
-      }
-      result.append(genre)
+    let result = try await CatalogReads.map(page.items) { input in
+      try await self.genrePreview(input, library: library, generation: generation)
     }
     guard generation == musicRootRequest else { throw CancellationError() }
     return result
+  }
+  private func genrePreview(_ input: HomeGenre, library: String, generation: UUID) async throws -> HomeGenre {
+    try Task.checkCancellation()
+    guard generation == musicRootRequest else { throw CancellationError() }
+    var genre = input
+    do {
+      genre.covers = try await readCatalogPage(
+        CatalogQuery(library: library, shelf: .discover, genreID: genre.id), limit: 4
+      ).items
+    } catch let error as ClientError where error == .forbidden || error == .unauthorized {
+      throw error
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      try Task.checkCancellation()
+    }
+    guard generation == musicRootRequest else { throw CancellationError() }
+    return genre
   }
   func catalog(_ input: CatalogQuery) async throws -> [MusicItem] {
     try await catalogPage(input).items
@@ -995,6 +1010,10 @@ extension JellyfinClient: MusicCatalogServing {
       .init(name: "Fields", value: "Artists,AlbumArtist,AlbumId,PrimaryImageAspectRatio"),
       .init(name: "EnableTotalRecordCount", value: "false"),
     ]
+    if input.category == .albums {
+      query.append(.init(name: "EnableImageTypes", value: "Primary"))
+      query.append(.init(name: "ImageTypeLimit", value: "1"))
+    }
     if input.albumCoverTagsOnly {
       guard input == CatalogQuery(library: input.library, offset: input.offset, albumCoverTagsOnly: true)
       else { throw ClientError.invalidResponse }
@@ -1002,8 +1021,6 @@ extension JellyfinClient: MusicCatalogServing {
       query += [
         .init(name: "EnableTotalRecordCount", value: input.offset == 0 ? "true" : "false"),
         .init(name: "EnableUserData", value: "false"),
-        .init(name: "EnableImageTypes", value: "Primary"),
-        .init(name: "ImageTypeLimit", value: "1"),
       ]
       let data = try await request("Items", query: query)
       try Task.checkCancellation()
@@ -1049,7 +1066,10 @@ extension JellyfinClient: MusicCatalogServing {
         .init(name: "EnableUserData", value: "true"),
       ]
     }
-    if let genre = input.genreID { query.append(.init(name: "GenreIds", value: genre)) }
+    if let genre = input.genreID {
+      query.append(.init(name: "GenreIds", value: genre))
+      if input.shelf == .discover { query.append(.init(name: "EnableUserData", value: "false")) }
+    }
     if let shelf = input.shelf {
       query.removeAll { $0.name == "SortBy" || $0.name == "SortOrder" }
       query += [
@@ -1095,28 +1115,33 @@ extension JellyfinClient: MusicCatalogServing {
     let generation = yearGeneration
     var result: [MusicItem] = []
     while result.count < limit {
-      for index in cursor.streams.indices where cursor.streams[index].needsPage {
-        try Task.checkCancellation()
-        let performers = index == 1
-        var fields = query.filter {
-          !["StartIndex", "IncludeItemTypes", "Fields"].contains($0.name)
-        }
-        let requested = query.first { $0.name == "Fields" }?.value ?? ""
-        fields += [
-          .init(name: "StartIndex", value: String(cursor.streams[index].offset)),
-          .init(name: "IncludeItemTypes", value: performers ? "Audio" : "MusicAlbum"),
-          .init(name: "Fields", value: requested + ",SortName"),
-        ]
-        let data = try await request(performers ? "Artists" : "Artists/AlbumArtists", query: fields)
-        try Task.checkCancellation()
-        guard generation == yearGeneration else { throw CancellationError() }
-        let decoder = JSONDecoder()
-        decoder.userInfo[musicDetailKey] = input.includeDetails
-        let rows = try decoder.decode(ItemPage.self, from: data).items
-        guard rows.count <= limit else { throw ClientError.invalidResponse }
-        try cursor.streams[index].accept(rows, limit: limit)
+      let pending = cursor.streams.indices.compactMap { index in
+        cursor.streams[index].needsPage ? (index, cursor.streams[index].offset) : nil
       }
-      if cursor.streams.contains(where: \.needsPage) { continue }
+      if !pending.isEmpty {
+        let pages = try await CatalogReads.map(pending) { index, offset in
+          let performers = index == 1
+          var fields = query.filter {
+            !["StartIndex", "IncludeItemTypes", "Fields"].contains($0.name)
+          }
+          let requested = query.first { $0.name == "Fields" }?.value ?? ""
+          fields += [
+            .init(name: "StartIndex", value: String(offset)),
+            .init(name: "IncludeItemTypes", value: performers ? "Audio" : "MusicAlbum"),
+            .init(name: "Fields", value: requested + ",SortName"),
+          ]
+          return try await self.request(performers ? "Artists" : "Artists/AlbumArtists", query: fields)
+        }
+        guard generation == yearGeneration else { throw CancellationError() }
+        for ((index, _), data) in zip(pending, pages) {
+          let decoder = JSONDecoder()
+          decoder.userInfo[musicDetailKey] = input.includeDetails
+          let rows = try decoder.decode(ItemPage.self, from: data).items
+          guard rows.count <= limit else { throw ClientError.invalidResponse }
+          try cursor.streams[index].accept(rows, limit: limit)
+        }
+        continue
+      }
       guard let artist = cursor.pop(descending: input.options.sort == .titleDescending) else {
         break
       }
@@ -2148,10 +2173,12 @@ private extension JellyfinClient {
     let read = PlaylistRead(library: library, generation: generation, isCurrent: isCurrent)
     let key = MetadataKey(
       library: library, generation: generation, path: path, query: query, allowMissing: allowMissing)
-    return try await readPlaylistValue(read) {
-      try await metadataReads.read(key, policy: .concurrent) {
-        try await self.request(path, query: query, allowMissing: allowMissing)
-      }
+    return try await readPlaylistValue(read) { try await metadata(key) }
+  }
+
+  private func metadata(_ key: MetadataKey) async throws -> Data {
+    try await metadataReads.read(key, policy: .concurrent) {
+      try await self.request(key.path, query: key.query, allowMissing: key.allowMissing)
     }
   }
 }
@@ -2327,12 +2354,10 @@ extension JellyfinClient: DiscoveryServing {
     if total > limit {
       let pages = 1 + (total - 1) / limit
       let offset = min(day % pages * limit, total - limit)
-      let slice = try await read("SortName", offset: offset)
-      songs += slice.Items.compactMap(\.song)
-      if top.Items.last?.song?.plays ?? 0 > 0 {
-        let early = try await read("DatePlayed", played: true)
-        songs += early.Items.compactMap(\.song)
-      }
+      async let slice = read("SortName", offset: offset)
+      let early = top.Items.last?.song?.plays ?? 0 > 0 ? try await read("DatePlayed", played: true) : nil
+      songs += try await slice.Items.compactMap(\.song)
+      if let early { songs += early.Items.compactMap(\.song) }
     }
     return songs
   }

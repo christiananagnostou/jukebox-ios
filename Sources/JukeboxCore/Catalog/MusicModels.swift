@@ -251,6 +251,9 @@ struct MusicItem: Identifiable, Codable, Hashable, Sendable {
   var favorite: Bool? = nil
   var hasLyrics: Bool? = nil
   var trackCount: Int? = nil
+
+  var catalogCategory: MusicCategory? { MusicCategory.byItemType[kind] }
+
   func inheritingArtwork(from album: MusicItem) -> MusicItem {
     return MusicItem(
       id: id, title: title, artist: artist, album: self.album, duration: duration,
@@ -278,6 +281,9 @@ enum MusicCategory: String, CaseIterable, Identifiable, Codable, Sendable {
   case albums = "Albums"
   case artists = "Artists"
   case songs = "Songs"
+
+  fileprivate static let byItemType = Dictionary(uniqueKeysWithValues: allCases.map { ($0.itemType, $0) })
+
   var id: Self { self }
   var itemType: String {
     switch self {
@@ -304,7 +310,7 @@ enum CatalogShelf: CaseIterable, Sendable {
   }
   var category: MusicCategory { self == .artists ? .artists : .albums }
   func accepts(_ kind: String?) -> Bool {
-    kind == category.itemType || (self == .favorites && kind == "Audio")
+    kind == category.itemType || (self == .favorites && kind == MusicCategory.songs.itemType)
   }
 }
 enum CatalogSort: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -510,18 +516,13 @@ extension MusicCatalogServing {
       let request = CatalogQuery(library: library, category: category, ids: Array(ids))
       return try await catalog(request, sharing: queries)
     }
-    return try await withThrowingTaskGroup(of: (Int, [MusicItem]).self) { group in
-      for offset in stride(from: ids.startIndex, to: ids.endIndex, by: size) {
-        let batch = Array(ids[offset..<min(offset + size, ids.endIndex)])
-        group.addTask {
-          let query = CatalogQuery(library: library, category: category, ids: batch)
-          return (offset, try await self.catalog(query, sharing: queries))
-        }
-      }
-      var pages: [(Int, [MusicItem])] = []
-      for try await page in group { pages.append(page) }
-      return pages.sorted { $0.0 < $1.0 }.flatMap { $0.1 }
+    let offsets = Array(stride(from: ids.startIndex, to: ids.endIndex, by: size))
+    let pages = try await CatalogReads.map(offsets) { offset in
+      let batch = Array(ids[offset..<min(offset + size, ids.endIndex)])
+      let query = CatalogQuery(library: library, category: category, ids: batch)
+      return try await self.catalog(query, sharing: queries)
     }
+    return pages.flatMap { $0 }
   }
 
   func endSession() async throws {}
@@ -835,6 +836,7 @@ struct CatalogReflowAnchor: Sendable {
   }
 }
 struct HomeShelfState<Item: Sendable>: Sendable {
+  var settledEmpty: Bool { loaded && items.isEmpty && error == nil }
   var items: [Item] = []
   var loading = true
   var error: String?

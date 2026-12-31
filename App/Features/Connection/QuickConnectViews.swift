@@ -19,6 +19,13 @@ struct QuickConnectSignIn: View {
   let usePassword: (Bool) -> Void
   @State private var attempt = UUID()
   @State private var phase = Phase.starting
+  @ScaledMetric(relativeTo: .largeTitle) private var codeSize: CGFloat = 47
+
+  private func digits(_ code: String) -> some View {
+    Text(verbatim: code)
+      .font(.system(size: codeSize, weight: .semibold).monospacedDigit()).tracking(2.8)
+      .lineLimit(1).minimumScaleFactor(0.52)
+  }
 
   private enum Phase {
     case starting
@@ -27,32 +34,33 @@ struct QuickConnectSignIn: View {
   }
 
   var body: some View {
-    SignInPage("Use your other device") {
+    SignInPage("Quick Connect", server: server) {
       switch phase {
       case .starting, .waiting:
         Text(
-          "In a browser already signed in to this Jellyfin server, open **Settings → Quick Connect** and enter this code."
+          "On your signed-in device, open **Jellyfin Settings**, choose **Quick Connect** and enter this code."
         )
         .foregroundStyle(AppColor.supporting)
         VStack(spacing: AppSpacing.compact) {
           Text("Sign-in code").font(AppType.primary).foregroundStyle(AppColor.supporting)
           if case .waiting(let code) = phase {
-            Text(verbatim: "\(code.digits.prefix(3)) \(code.digits.suffix(3))")
-              .font(.largeTitle.weight(.semibold).monospacedDigit())
+            digits("\(code.digits.prefix(3)) \(code.digits.suffix(3))")
               .accessibilityLabel("Sign-in code")
               .accessibilityValue(code.digits.map(String.init).joined(separator: " "))
               .accessibilityIdentifier("quick-connect-code").privacySensitive()
             Label("Waiting for approval", systemImage: "clock").font(AppType.notice)
               .foregroundStyle(AppColor.supporting)
           } else {
-            Text("000 000").font(.largeTitle.weight(.semibold).monospacedDigit())
+            digits("000 000")
               .hidden().overlay { Skeleton(radius: AppRadius.tile) }.accessibilityHidden(true)
             Text("Getting a sign-in code…").font(AppType.notice).foregroundStyle(AppColor.supporting)
           }
         }
-        .padding(AppSpacing.block).frame(maxWidth: .infinity)
+        .padding(.vertical, AppSpacing.section).padding(.horizontal, AppSpacing.edge)
+        .frame(maxWidth: .infinity)
         .themePanel(radius: AppRadius.feature)
-        Text("Keep this screen open. Jukebox signs in automatically after approval.").signInHelp()
+        .padding(.top, AppSpacing.section)
+        Text("Keep this screen open until you approve.").signInHelp()
         DisclosureGroup("Approving from Jukebox?") {
           Text(
             "On the signed-in device, tap your profile and choose Quick Connect in Settings. Enter this code there."

@@ -17,6 +17,22 @@ For a loading change, record cold open, warm return and fresh-process relaunch s
 
 Music downloads can run in the background. For book downloads, keep Jukebox open until the transfer finishes. Use the status and recovery options for the actual transfer owner. Removing a download, editing a queue and deleting a server item have different consequences.
 
+## One layout per collection
+
+[HomeLayout](../Sources/JukeboxCore/Catalog/HomeLayout.swift) supplies ordered visible IDs for both cold and populated content. Missing settings use current defaults. Preserve existing Music order and visibility on migration. A hidden shelf cannot consume another shelf’s only item. Use the same request list to load and assemble the visible rows. Keep a valid warm page on a failed refresh and drop it on loss of access.
+
+Use [Home queries](../Sources/JukeboxCore/Media/MediaHomeQueries.swift) for Movies, Books and Photos. Each shelf has a stable identity. The query and refresh token determine whether its task needs to restart. Restoring a saved position must not cancel reads for unchanged shelves. Retry only failed requests for the current query. On Books, keep unfinished local pages ahead of server rows. An interrupted server continuation restarts from the first page.
+
+[HomeGuide](../App/DesignSystem/HomeGuide.swift) distinguishes deliberate hiding, no matches, an empty source, no access and a disconnected account without downloads. An unknown total or a failed filtered page cannot establish an empty collection. Omit Recently played when the listener has no history.
+
+Compare **Home — empty library and navigation hints** with **Offline — no downloads, large text and RTL**. Show hints only for available controls. Keep the bottom cues off when a player changes the tab positions or when text no longer fits. Preserve a single reconnect action in the offline status row.
+
+Use **Welcome — first visit, invented covers** to inspect the [sample entry](../App/Features/Connection/WelcomePage.swift). The sample runs in a separate session with in-memory storage and a silent clock. It cannot open downloads or contact a server. Never insert samples into a connected, empty or offline library.
+
+On a saved session, the first library request can fail after Jellyfin has accepted the identity. Music and the active media collection share a single startup decision. A transport failure can open Downloads even with an empty queue and no files. If a queue is already checking Music libraries, let it finish that decision. An access denial must never unlock offline files. After a successful discovery, keep later refresh failures on the current page.
+
+On Books Home, use the same visible shelf selection for entry and pull to refresh. A hidden Finished section should only sync when visible content depends on the result. Keep an available series during refresh and retire the directory on a change of library. Do not read the full directory just to construct a cold Home page. Only current unfiltered zero counts establish an empty library.
+
 ## Choose a loading layout
 
 Find the closest populated screen first. The [query owner](../docs/data-loading.md) supplies the state. A view draws the same layout on either side of the request. A placeholder must never start its own request or hide a valid value during refresh.

@@ -123,6 +123,23 @@ private actor RecentArtistHTTP: HTTPTransport {
       try await Task.sleep(for: .milliseconds(2))
     }
   }
+  func testCatalogCategoryPreservesWireKindsAndLeavesUnknownKindsUnclassified() throws {
+    let expected: [MusicCategory: String] = [.albums: "MusicAlbum", .artists: "MusicArtist", .songs: "Audio"]
+    XCTAssertEqual(Set(expected.keys), Set(MusicCategory.allCases))
+    for kind in Array(expected.values) + ["", "audio", "AudioBook", "MusicVideo", "Playlist", "FutureKind"] {
+      let item = MusicItem(
+        id: "sample", title: "Song", artist: "Artist", album: "Album",
+        duration: 8, number: 1, kind: kind, imageID: nil, imageTag: nil)
+      let data = try JSONEncoder().encode(item)
+      let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      XCTAssertNil(fields["catalogCategory"])
+      XCTAssertEqual(fields["kind"] as? String, kind)
+      let decoded = try JSONDecoder().decode(MusicItem.self, from: data)
+      XCTAssertEqual(decoded, item)
+      XCTAssertEqual(decoded.catalogCategory, expected.first(where: { $0.value == kind })?.key)
+    }
+  }
+
   func testDiskHistoryIsBoundedScopedOrderedPrivateAndLeaseOwned() async throws {
     let directory = temporaryFixtureURL()
     let account = String(repeating: "a", count: 64)

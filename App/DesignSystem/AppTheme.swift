@@ -15,6 +15,7 @@ enum AppColor {
   static let onArtwork = Color.white
   static let artworkBadge = scrim.opacity(0.65)
   static let artworkFade = scrim.opacity(0.85)
+  static let cinemaShade = Color(rgb: 0x070816).opacity(0.90)
   static let artworkFallback = Color(white: 0.16)
   static let progressTrack = foreground.opacity(0.21)
   static let artworkTrack = scrim.opacity(0.55)
@@ -30,6 +31,7 @@ enum AppColor {
       .init(color: artworkFade, location: 1),
     ], startPoint: .top, endPoint: .bottom)
   static let highlight = tint.opacity(0.12)
+  static let homeGuideWash = Color(rgb: 0x74BABA).opacity(0.09)
   static let danger = Color.red
   static let warning = Color.orange
   static let document = adaptive(0xFAFAFA, 0x121212)
@@ -140,7 +142,6 @@ enum AppSize {
   static let captionPlaceholder = CGSize(width: 72, height: 10)
   static let progressBar: CGFloat = 4
   static let summaryBar: CGFloat = 6
-  static let artworkTile: CGFloat = 120
   static let musicShelfItem: CGFloat = 146
   static let chartHeight: CGFloat = 162
   static let featuredCover: CGFloat = 168

@@ -5,7 +5,7 @@ extension JukeboxUITests {
   @MainActor private var localDevice: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
   @MainActor func testMusicHomeTitlesOpenTheirShelfDestinations() throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let app = launchFixture(transportArgument, "--long-album", "--appearance-dark", "--home-history")
     let home = app.scrollViews["home-scroll"]
     let recent = home.buttons["home-heading-recent"]
     let gems = home.buttons["home-gems"]
@@ -60,7 +60,7 @@ extension JukeboxUITests {
   }
 
   @MainActor func testHomeReselectionScrollsToTop() throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let app = launchFixture(transportArgument, "--long-album", "--appearance-dark", "--home-history")
     let home = app.scrollViews["home-scroll"]
     let overview = app.browseTabButtons["Home"]
     let recent = home.buttons["home-heading-recent"]
@@ -139,9 +139,12 @@ extension JukeboxUITests {
   }
 
   @MainActor func testForYouMixAndListeningStayInHome() throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--long-album", "--appearance-dark", "--home-history")
     let home = app.scrollViews["home-scroll"]
     XCTAssertTrue(home.appears(within: 8))
+    let recent = home.buttons["home-heading-recent"]
+    let top = try visibleFrame(recent, timeout: 8).minY
     let entry = home.buttons["music-discovery"].firstMatch
     XCTAssertTrue(entry.appears(within: 8))
     revealInBrowse(entry, app: app)
@@ -209,6 +212,7 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(entry.appears(within: 6))
     capture("page-discovery-return", app: app)
+    XCTAssertEqual(try visibleFrame(recent, timeout: 5).minY, top, accuracy: 2)
     XCTAssertEqual(entry.frame.minY, start, accuracy: 2)
     let listening = home.buttons["home-listening"]
     XCTAssertTrue(listening.appears(within: 5))
@@ -216,7 +220,7 @@ extension JukeboxUITests {
     XCTAssertTrue(listening.isHittable)
     let listeningFrame = listening.frame
     XCTAssertGreaterThanOrEqual(listeningFrame.height + 0.01, 44)
-    XCTAssertGreaterThan(listeningFrame.minY, home.buttons["home-heading-recent"].frame.maxY)
+    XCTAssertGreaterThan(listeningFrame.minY, recent.frame.maxY)
     XCTAssertGreaterThan(listeningFrame.minY, home.buttons["home-heading-genres"].frame.maxY)
     capture("home-listening", app: app)
     listening.tap()
@@ -269,7 +273,7 @@ extension JukeboxUITests {
     let bar = home.buttons["discovery-pair"]
     let frame = try visibleFrame(bar, timeout: 5)
     XCTAssertGreaterThan(frame.width, home.frame.width * 0.8)
-    XCTAssertEqual(frame.height, 88, accuracy: 1)
+    XCTAssertEqual(frame.height, 112, accuracy: 1)
     XCTAssertTrue(home.frame.contains(frame))
     XCTAssertLessThanOrEqual(frame.maxY, artist.frame.minY)
     XCTAssertEqual(frame.minX, entry.frame.minX, accuracy: 1)
@@ -508,10 +512,13 @@ extension JukeboxUITests {
     XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 8))
     let frame = try visibleFrame(pair, timeout: 6)
     XCTAssertTrue(home.frame.contains(frame))
-    XCTAssertGreaterThan(frame.height, 88)
+    XCTAssertGreaterThan(frame.height, 112)
     XCTAssertLessThanOrEqual(play.frame.maxY, frame.minY)
     XCTAssertLessThanOrEqual(heading.frame.maxY, frame.minY)
     XCTAssertLessThanOrEqual(frame.maxY, home.buttons["discovery-topic-time"].frame.minY)
+    let mediaTitle = try assertHomeTitle("Music", in: app)
+    XCTAssertGreaterThan(mediaTitle.minX, app.buttons["Accounts"].frame.maxX)
+    XCTAssertLessThan(mediaTitle.maxX, app.buttons["home-customize"].frame.minX)
     capture("home-pair-accessibility", app: app)
     pair.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.50)).tap()
     XCTAssertTrue(app.buttons["next-album-close"].wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -942,9 +949,10 @@ extension JukeboxUITests {
       capture(name + "-after", app: app)
     }
     let home = app.scrollViews["home-scroll"].firstMatch
-    try pull(home.buttons["home-heading-recent"].firstMatch, in: home,
-      below: app.buttons["Accounts"], name: "home",
-      from: home.staticTexts["Albums you play on this \(localDevice) appear here."].firstMatch)
+    let greeting = home.buttons["music-discovery"].firstMatch
+    XCTAssertTrue(greeting.appears(within: 8))
+    XCTAssertFalse(home.buttons["home-heading-recent"].exists)
+    try pull(greeting, in: home, below: app.buttons["Accounts"], name: "home")
     app.browseTabButtons["Library"].tap()
     let category = app.buttons["music-category-Playlists"]
     category.tap()
@@ -1284,12 +1292,14 @@ extension JukeboxUITests {
     let scroll = app.scrollViews["home-scroll"]
     XCTAssertTrue(scroll.appears(within: 8))
     let play = scroll.buttons["Play The quiet hours"]
-    XCTAssertTrue(scroll.buttons["home-heading-recent"].appears(within: 5))
+    XCTAssertTrue(scroll.buttons["music-discovery"].appears(within: 5))
+    XCTAssertFalse(scroll.buttons["home-heading-recent"].exists)
     capture("home-glass-overview", app: app)
     revealInBrowse(play, app: app)
     play.tap()
     let mini = app.buttons["Open now playing"]
     XCTAssertTrue(mini.appears(within: 6))
+    XCTAssertTrue(scroll.buttons["home-heading-recent"].appears(within: 5))
     let toggle = app.buttons["mini-toggle"]
     if toggle.label == "Pause" { toggle.tap() }
     let rail = scroll.scrollViews["home-rail-discover"]
@@ -1456,7 +1466,8 @@ extension JukeboxUITests {
       app.launchArguments = heldHomeArguments + (large ? ["--large-text", "--appearance-dark"] : [])
       app.launch()
       XCTAssertTrue(app.buttons["music-discovery"].appears(within: 8))
-      let headings = ["recent", "favorites", "playlists"].map { app.buttons["home-heading-" + $0] }
+      XCTAssertFalse(app.buttons["home-heading-recent"].exists)
+      let headings = ["music-discovery", "home-heading-favorites", "home-heading-playlists"].map { app.buttons[$0] }
       let before = try headings.map { try visibleFrame($0, timeout: 5) }
       let listening = app.buttons["home-listening"]
       let placeholder = try visibleFrame(listening, timeout: 5)

@@ -42,12 +42,13 @@ struct MediaItemButton<Content: View>: View {
   let source: MediaBrowser
   let open: (LibraryMedia) -> Void
   var bookProgress: BookProgress?
+  var collage: PhotoCollage?
   @ViewBuilder let content: () -> Content
   @Environment(\.photoViewer) private var viewer
 
   private func select() {
     if item.kind == .photo {
-      viewer?.open(item, in: source, space: space)
+      viewer?.open(item, in: source, space: space, collage: collage)
     } else {
       open(item)
     }
@@ -77,7 +78,7 @@ struct MediaItemButton<Content: View>: View {
       if item.kind == .photo, let viewer {
         Button("View photo", systemImage: "photo", action: select)
         Button("Photo information", systemImage: AppSymbol.information) {
-          viewer.open(item, in: source, space: space, showInformation: true)
+          viewer.open(item, in: source, space: space, collage: collage, showInformation: true)
         }
         PhotoFolderButton(item: item, source: source)
       } else {
@@ -111,7 +112,7 @@ extension MediaSection {
   }
 
   func shelfWidth(_ type: DynamicTypeSize) -> CGFloat {
-    type.isAccessibilitySize ? 188 : self == .photos ? 154 : 130
+    type.isAccessibilitySize ? 188 : self == .photos ? 154 : 124
   }
 }
 
@@ -322,7 +323,12 @@ struct MediaPlaceholders: View {
   let layout: MediaLayout
 
   var body: some View {
-    if section == .books, page == .home {
+    if section == .movies, page == .home {
+      ScrollView {
+        MovieHomeLoading().padding(.top, AppSpacing.detail)
+      }
+      .scrollDisabled(true)
+    } else if section == .books, page == .home {
       ScrollView {
         BookHomeLoading().padding(.top, AppSpacing.detail)
       }
@@ -335,14 +341,7 @@ struct MediaPlaceholders: View {
   private var library: some View {
     VStack(alignment: .leading, spacing: 0) {
       if page == .home {
-        if section == .movies {
-          HStack(spacing: AppSpacing.compact) {
-            ForEach(0..<3) { _ in
-              Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)
-            }
-          }.pagePadding().padding(.bottom, AppSpacing.block)
-        }
-        MediaShelfPlaceholder(section: section, featured: true)
+        PhotoHomeLoading()
       } else {
         Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)
           .pagePadding().padding(.bottom, AppSpacing.compact)

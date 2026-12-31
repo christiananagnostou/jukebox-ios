@@ -89,12 +89,17 @@ import XCTest
     XCTAssertEqual(songs.first?.lastPlayed, mediaDate("2026-01-01T01:02:03Z"))
     let requests = await http.requests
     let queries = requests.dropFirst().map(query)
-    XCTAssertEqual(queries.compactMap { $0["StartIndex"] }, ["0", "6480", "0"])
-    XCTAssertEqual(queries.compactMap { $0["SortBy"] }, ["PlayCount,SortName", "SortName", "DatePlayed"])
+    XCTAssertEqual(queries.count, 3)
+    XCTAssertEqual(queries.first?["SortBy"], "PlayCount,SortName")
+    XCTAssertEqual(queries.first?["StartIndex"], "0")
+    let slice = try XCTUnwrap(queries.first { $0["SortBy"] == "SortName" })
+    XCTAssertEqual(slice["StartIndex"], "6480")
+    let history = try XCTUnwrap(queries.first { $0["SortBy"] == "DatePlayed" })
+    XCTAssertEqual(history["StartIndex"], "0")
+    XCTAssertEqual(history["Filters"], "IsPlayed")
     XCTAssertTrue(queries.allSatisfy {
       $0["Limit"] == "40" && $0["ParentId"] == "music" && $0["UserId"] == "listener"
     })
-    XCTAssertEqual(queries.last?["Filters"], "IsPlayed")
   }
 
   func testOneScopedAlbumLookupReservesSpaceForOldRecordsAndSingles() async throws {
@@ -111,12 +116,25 @@ import XCTest
       ["Id": "outside", "Type": "MusicAlbum", "ChildCount": 7],
       ["Id": "slice-album-39", "Type": "MusicAlbum", "ChildCount": 5],
     ]
-    let http = ScriptedHTTP([
-      (200, ["Items": songs("top", plays: 7, date: "2026-12-19T10:00:00Z"), "TotalRecordCount": 10_000]),
-      (200, ["Items": songs("slice", plays: 0, date: "")]),
-      (200, ["Items": songs("old", plays: 2, date: "2026-06-01T10:00:00Z")]),
-      (200, ["Items": albums]),
-    ], musicRoot: true)
+    func reply(_ body: [String: Any]) throws -> HTTPReply {
+      HTTPReply(data: try JSONSerialization.data(withJSONObject: body), status: 200)
+    }
+    let roots = try reply(musicViews("Music"))
+    let top = try reply(["Items": songs("top", plays: 7, date: "2026-12-19T10:00:00Z"), "TotalRecordCount": 10_000])
+    let slice = try reply(["Items": songs("slice", plays: 0, date: "")])
+    let early = try reply(["Items": songs("old", plays: 2, date: "2026-06-01T10:00:00Z")])
+    let details = try reply(["Items": albums])
+    let http = ScriptedHTTP { request in
+      if request.url?.lastPathComponent == "UserViews" { return roots }
+      let fields = query(request)
+      if fields["IncludeItemTypes"] == "MusicAlbum" { return details }
+      switch fields["SortBy"] {
+      case "PlayCount,SortName": return top
+      case "SortName": return slice
+      case "DatePlayed": return early
+      default: return HTTPReply(data: Data(), status: 400)
+      }
+    }
     let result = try await MusicDiscovery.load(from: client(http), library: "music",
       history: nil, recentAlbums: [], now: now, isCurrent: { true })
     let requests = await http.requests

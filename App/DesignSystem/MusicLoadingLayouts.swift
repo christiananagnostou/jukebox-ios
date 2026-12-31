@@ -151,14 +151,14 @@ struct OpeningLibrary: View {
         } else {
           ScrollView {
             HomeShelfStack {
-              ForEach(layout.visible.prefix(4)) { section in
+              ForEach(layout.reserved(recentCount: recentCount).prefix(4)) { section in
                 if let anchor = section.discoveryAnchor {
                   DiscoveryLoading(home: anchor)
                 } else if section == .listening {
                   HomeListeningLabel().redacted(reason: .placeholder).pagePadding()
                 } else {
                   VStack(alignment: .leading, spacing: 0) {
-                    HomeShelfHeading(section: section, loading: true, enabled: false, action: {})
+                    MusicShelfHeading(section: section, loading: true, enabled: false, action: {})
                       .redacted(reason: .placeholder)
                     HomeShelfSkeleton(section: section, recentCount: recentCount)
                   }
@@ -173,17 +173,16 @@ struct OpeningLibrary: View {
       .themeCanvas()
       .pageHeader()
       .toolbar {
-        PageIconItem(placement: .topBarLeading) {
-          PageActionLabel.settings
-        }
+        BrowseIdentity(title: mode.title) { PageActionLabel.settings }
         PageIconItem(placement: .topBarTrailing) {
           switch mode {
-          case .music: PageActionLabel.customize
+          case .music: PageActionLabel.downloads
           case .collection(.photos): PageActionLabel.addPhotos
           case .collection(.books): PageActionLabel.downloads
           case .collection(.movies): EmptyView()
           }
         }
+        PageIconItem(placement: .topBarTrailing) { PageActionLabel.customize }
       }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(mode == .music ? "Opening your music" : "Opening your library")

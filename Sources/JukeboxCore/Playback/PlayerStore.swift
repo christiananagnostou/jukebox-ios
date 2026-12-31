@@ -186,6 +186,21 @@ struct PlaybackClock: Sendable {
     showPlayer = true
   }
   private(set) var isFixture = false
+  private(set) var isSample = false
+
+  private struct SampleTransport: HTTPTransport {
+    func send(_ request: URLRequest) async throws -> HTTPReply { throw ClientError.forbidden }
+  }
+
+  static func sample() -> PlayerStore {
+    let sample = PlayerStore(
+      storage: LibraryStorage(), vault: MemoryVault(), driver: SamplePlaybackDriver(), deviceID: "sample",
+      authenticationTransport: SampleTransport(),
+      factory: { _, _ in throw ClientError.forbidden })
+    sample.isSample = true
+    return sample
+  }
+
   @ObservationIgnored private let diagnostics: DiagnosticSession
   @ObservationIgnored private var playbackDiagnostic: DiagnosticContext?
   @ObservationIgnored private var seekDiagnostic: DiagnosticContext?
@@ -1056,7 +1071,7 @@ struct PlaybackClock: Sendable {
     } else if inventory?.blockedMusic != nil || inventory?.blockedBooks != nil {
       error = "Some downloads couldn’t open on this device. Refresh your libraries to try again."
     }
-    if let snapshot = catalogAccess(connection), let inventory,
+    if !isSample, let snapshot = catalogAccess(connection), let inventory,
       service is any OriginalSongDownloading || service is OfflineCatalog
     {
       let expired: @MainActor () -> Void = { [weak self] in
@@ -1242,7 +1257,7 @@ struct PlaybackClock: Sendable {
     }
   #endif
   var canDownloadOriginal: Bool {
-    guard let entry = current, entry.track.kind == "Audio", JellyfinID.valid(entry.track.id),
+    guard !isSample, let entry = current, entry.track.kind == "Audio", JellyfinID.valid(entry.track.id),
       let library = entry.libraryID, service is any OriginalSongDownloading
     else { return false }
     return browser?.libraries.contains { $0.id == library } == true

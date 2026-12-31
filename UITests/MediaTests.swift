@@ -159,14 +159,14 @@ extension JukeboxUITests {
     try await enterText("Orchard lights\n", into: field, in: app, expecting: "Orchard lights", verticalOffset: 0)
     XCTAssertTrue(recovery.wait(for: \.isHittable, toEqual: true, timeout: 6))
     recovery.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertNotEqual(field.value as? String, "Orchard lights")
     dismissSearchKeyboard(app)
     chooseCollection("Music", from: "Photos", page: "Search", in: app)
     XCTAssertEqual(field.value as? String, "Orchard lights")
     XCTAssertTrue(recovery.wait(for: \.isHittable, toEqual: true, timeout: 6))
     recovery.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertNotEqual(field.value as? String, "Orchard lights")
   }
 
@@ -285,7 +285,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["player-toggle"].exists)
   }
 
-  @MainActor func testSplitBarKeepsPlaybackAndMediaGesturesIndependent() throws {
+  @MainActor func testSplitBarKeepsPlaybackAndMediaGesturesIndependent() async throws {
     continueAfterFailure = false
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let picker = app.buttons["media-picker"]
@@ -298,11 +298,11 @@ extension JukeboxUITests {
     button.press(forDuration: 0.65)
     let initialChoice = app.buttons["collection-movies"]
     XCTAssertTrue(initialChoice.wait(for: \.isHittable, toEqual: true, timeout: 3))
-    let movies = try visibleFrame(initialChoice, timeout: 3)
+    let movies = try await settledControlFrame(initialChoice, in: app, timeout: 3)
     button.tap()
     XCTAssertTrue(initialChoice.waitForNonExistence(timeout: 3))
     XCTAssertTrue(picker.wait(for: \.isSelected, toEqual: false, timeout: 3))
-    let origin = try visibleFrame(picker, timeout: 3)
+    let origin = try await settledControlFrame(picker, in: app, timeout: 3)
     XCTAssertTrue(app.frame.contains(movies) && app.frame.contains(origin))
     button.press(forDuration: 0.4, thenDragTo: button.withOffset(CGVector(
       dx: movies.midX - origin.midX, dy: movies.midY - origin.midY)),
@@ -478,7 +478,8 @@ extension JukeboxUITests {
     next.tap()
     let advanced = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "value BEGINSWITH %@", "A place to return,"), object: open)
-    XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 5), .completed)
+    let outcome = await XCTWaiter.fulfillment(of: [advanced], timeout: 5)
+    XCTAssertEqual(outcome, .completed)
     let title = app.staticTexts["mini-title"]
     XCTAssertTrue(title.wait(for: \.label, toEqual: "A place to return", timeout: 5))
     open.tap()
@@ -520,12 +521,138 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["home-customize"].waitForExistence(timeout: 4))
   }
 
+  @MainActor func testHomeShelvesStayWithTheirCollectionAndPhotosOpenFromTheTimeline() throws {
+    continueAfterFailure = false
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    let editor = app.buttons["home-customize"]
+    let done = app.buttons["Done"]
+    XCTAssertTrue(waitForButton(editor, in: app, timeout: 10))
+    XCTAssertTrue(app.buttons["music-discovery"].appears(within: 8))
+    capture("home-music", app: app)
+    openCollection("Photos", app: app)
+    let picker = app.descendants(matching: .any)["photo-year-picker"].firstMatch
+    XCTAssertTrue(picker.appears(within: 6))
+    XCTAssertEqual(picker.value as? String, "2025")
+    let folders = app.buttons["photo-show-folders"]
+    XCTAssertLessThan(picker.frame.maxY, folders.frame.midY)
+    capture("home-photos", app: app)
+    let startYear = picker.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.35))
+    let middleYear = picker.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35))
+    startYear.press(forDuration: 0.08, thenDragTo: middleYear, withVelocity: .slow, thenHoldForDuration: 0)
+    XCTAssertTrue(hasValue("2023", in: picker))
+    XCTAssertTrue(app.buttons["media-item-sunrise"].firstMatch.appears(within: 5))
+    capture("photo-year-scrub", app: app)
+    picker.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.35)).tap()
+    XCTAssertTrue(hasValue("1998", in: picker))
+    let print = app.buttons["media-item-print"].firstMatch
+    XCTAssertTrue(waitForButton(print, in: app, timeout: 5))
+    XCTAssertLessThanOrEqual(print.frame.maxY, picker.frame.minY + 1)
+    print.tap()
+    let close = app.buttons["photo-close"]
+    XCTAssertTrue(waitForButton(close, in: app, timeout: 5))
+    close.tap()
+    XCTAssertTrue(hasValue("1998", in: picker))
+    tapControl(editor)
+    tapControl(app.buttons["Move Library shortcuts"])
+    tapControl(app.buttons["Move earlier"])
+    tapControl(app.buttons["Hide Favorites"])
+    tapControl(done)
+    XCTAssertTrue(waitForButton(folders, in: app, timeout: 5))
+    XCTAssertLessThan(folders.frame.maxY, picker.frame.minY)
+    XCTAssertFalse(app.buttons["photo-favorites"].exists)
+    openCollection("Movies", app: app)
+    XCTAssertTrue(app.buttons["media-all-newest"].appears(within: 6))
+    capture("home-movies", app: app)
+    tapControl(editor)
+    XCTAssertTrue(app.buttons["Hide Favorites"].appears(within: 5))
+    XCTAssertFalse(app.buttons["Move Photo timeline"].exists)
+    tapControl(done)
+    openCollection("Books", app: app)
+    XCTAssertTrue(app.buttons["book-continue"].appears(within: 8))
+    capture("home-books", app: app)
+    openCollection("Photos", app: app)
+    XCTAssertTrue(waitForButton(folders, in: app, timeout: 6))
+    XCTAssertLessThan(folders.frame.maxY, picker.frame.minY)
+    tapControl(editor)
+    XCTAssertTrue(app.buttons["Show Favorites"].appears(within: 5))
+    tapControl(app.buttons["Restore default layout"])
+    tapControl(done)
+    XCTAssertTrue(waitForButton(folders, in: app, timeout: 5))
+    XCTAssertLessThan(picker.frame.maxY, folders.frame.midY)
+    XCTAssertTrue(app.buttons["photo-favorites"].appears(within: 5))
+  }
+
+  @MainActor func testPhotoHomeDragsPinnedFolders() {
+    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    openCollection("Photos", app: app)
+    tapControl(app.buttons["photo-show-folders"])
+    XCTAssertTrue(app.buttons["photo-tab-Folders"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    let trips = app.buttons["media-folder-trips"]
+    let paper = app.buttons["media-folder-paper"]
+    let edit = app.buttons["photo-reorder-pins"]
+    for folder in [paper, trips] {
+      XCTAssertTrue(waitForButton(folder, in: app, timeout: 5))
+      folder.press(forDuration: 0.85)
+      let pin = app.buttons["Pin to Home"]
+      tapControl(pin)
+      XCTAssertTrue(pin.waitForNonExistence(timeout: 5))
+    }
+    XCTAssertTrue(edit.appears(within: 5))
+    let home = app.browseTabButtons["Home"]
+    tapControl(home)
+    let shelf = app.buttons["See all pinned folders"]
+    XCTAssertTrue(shelf.appears(within: 5))
+    XCTAssertTrue(trips.appears(within: 5))
+    if trips.frame.maxY > app.browseTabs.frame.minY {
+      dragBrowsePage(app, points: -180)
+    }
+    XCTAssertTrue(waitForButton(trips, in: app, timeout: 5))
+    XCTAssertTrue(waitForButton(paper, in: app, timeout: 5))
+    let firstSlot = trips.frame
+    let secondSlot = paper.frame
+    XCTAssertFalse(firstSlot.intersects(secondSlot))
+    let leading: CGFloat = firstSlot.midX < secondSlot.midX ? 0.2 : 0.8
+    capture("photo-pins-before-drag", app: app)
+    let start = paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+    let end = trips.coordinate(withNormalizedOffset: CGVector(dx: leading, dy: 0.4))
+    start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+    XCTAssertTrue(paper.wait(for: \.frame, toEqual: firstSlot, timeout: 5))
+    XCTAssertEqual(trips.frame.midX, secondSlot.midX, accuracy: 1)
+    capture("photo-pins-after-drag", app: app)
+
+    tapControl(shelf)
+    tapControl(edit)
+    let later = app.buttons["photo-pin-later-paper"]
+    let earlier = app.buttons["photo-pin-earlier-trips"]
+    XCTAssertTrue(later.appears(within: 5))
+    XCTAssertTrue(earlier.appears(within: 5))
+    XCTAssertLessThan(later.frame.maxY, earlier.frame.minY)
+    capture("photo-pins-library-order", app: app)
+    tapControl(earlier)
+    XCTAssertTrue(earlier.wait(for: \.isEnabled, toEqual: false, timeout: 5))
+    tapControl(home)
+    XCTAssertTrue(shelf.appears(within: 5))
+    XCTAssertEqual(trips.frame.midX, firstSlot.midX, accuracy: 1)
+    XCTAssertEqual(paper.frame.midX, secondSlot.midX, accuracy: 1)
+    trips.press(forDuration: 0.85)
+    tapControl(app.buttons["Unpin folder"])
+    XCTAssertTrue(trips.waitForNonExistence(timeout: 5))
+    tapControl(paper)
+    XCTAssertTrue(app.buttons["photo-pin-paper"].appears(within: 5))
+  }
+
   @MainActor func testPhotoDashboardPinsFoldersAndOffersAnExplicitImport() async throws {
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     openCollection("Photos", app: app)
     let add = app.buttons["photo-add"]
     XCTAssertTrue(add.waitForExistence(timeout: 6))
-    assertOppositeSettings(add, in: app)
+    let customize = app.buttons["home-customize"]
+    assertOppositeSettings(customize, in: app)
+    XCTAssertTrue(add.isHittable)
+    XCTAssertGreaterThanOrEqual(add.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(add.frame.height, 44)
+    XCTAssertEqual(add.frame.midY, customize.frame.midY, accuracy: 2)
+    XCTAssertTrue((0...12).contains(customize.frame.minX - add.frame.maxX))
     XCTAssertEqual(add.value as? String, "Default photo library")
 
     let folders = app.buttons["photo-show-folders"]
@@ -584,7 +711,7 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "print")
     assertSearchKeyboardDismissed(app)
     search.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertEqual(field.value as? String, "print")
   }
 
@@ -599,6 +726,14 @@ extension JukeboxUITests {
     let sea = app.buttons["media-item-sea"]
     app.scrollViews["media-results"].swipeUp(velocity: .fast)
     XCTAssertTrue(waitForButton(scan, in: app, timeout: 5))
+    let bottom = app.browseTabs.frame.minY
+    if sea.frame.maxY > bottom {
+      app.scrollViews["media-results"].swipeUp()
+    }
+    guard waitForButton(sea, in: app, timeout: 5) else {
+      return XCTFail("Photo did not clear the tab bar. Photo \(sea.frame), tabs \(app.browseTabs.frame)")
+    }
+    XCTAssertLessThanOrEqual(sea.frame.maxY, bottom + 1)
     let before = scan.frame
     capture("photo-search-results", app: app)
     scan.press(forDuration: 0.85)
@@ -620,17 +755,22 @@ extension JukeboxUITests {
     capture("photo-search-return", app: app)
     let search = app.textFields["global-search-field"]
     let frame = search.frame
+    let restingTabY = app.browseTabs.frame.minY
     let window = app.frame
     XCTAssertTrue(window.contains(frame))
     XCTAssertFalse(frame.isEmpty)
     app.coordinate(withNormalizedOffset: .zero).withOffset(
       CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)
     ).tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+    XCTAssertTrue(app.waitForKeyboard(visible: true))
     XCTAssertEqual(search.value as? String, "r")
     dismissSearchKeyboard(app)
+    capture("photo-search-refocused", app: app)
+    XCTAssertEqual(search.value as? String, "r")
+    XCTAssertEqual(app.browseTabs.frame.minY, restingTabY, accuracy: 2)
+    XCTAssertEqual(scan.frame.midY, before.midY, accuracy: 2)
 
-    tapControl(sea)
+    tapControl(sea, "Photo \(sea.frame) after keyboard dismissal. Tabs \(app.browseTabs.frame)")
     tapControl(app.buttons["photo-info"])
     XCTAssertTrue(show.appears(within: 4))
     capture("photo-search-information", app: app)
@@ -1271,7 +1411,7 @@ extension JukeboxUITests {
     XCTAssertEqual(field.value as? String, "Tide")
     XCTAssertEqual(app.buttons.matching(identifier: "media-picker").count, 1)
     field.tap()
-    XCTAssertTrue(searchKeyboard(app, wait: true).waitForExistence(timeout: 3))
+    XCTAssertTrue(app.waitForKeyboard(visible: true, timeout: 6))
     openCollection("Music", app: app)
     assertSearchKeyboardDismissed(app)
     XCTAssertTrue(app.browseTabButtons["Search"].isSelected)

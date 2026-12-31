@@ -92,6 +92,7 @@ struct LibraryMedia: Identifiable, Hashable, Codable, Sendable {
   var duration: Double?
   var overview: String?
   var imageTag: String?
+  var movieStills: [MovieStill]?
   var format: String?
   var authors: [String] = []
   var resume: Double = 0
@@ -241,6 +242,18 @@ enum MediaMark: Sendable {
 }
 
 struct MediaQuery: Hashable, Sendable {
+  var needsUserData: Bool {
+    switch projection {
+    case .credits: false
+    case .sortKeys: sort == .recent || favorites || playback != .any
+    case .display, .progress: true
+    }
+  }
+
+  var maximumLimit: Int {
+    projection == .credits && library.section == .books && ids.isEmpty ? MediaPage.size * 4 : MediaPage.size
+  }
+
   enum Projection: Sendable {
     case display, credits, sortKeys, progress
   }
@@ -317,17 +330,27 @@ protocol MediaCatalogServing: MediaPageReading {
   func mediaLibraries(for section: MediaSection, refresh: Bool) async throws -> [MediaLibrary]
   func mediaFolders(_ library: MediaLibrary) async throws -> [MediaFolder]
   func mediaIndex(_ library: MediaLibrary) async throws -> MediaIndex
+  func photoYears(in library: MediaLibrary) async throws -> [Int]
   func setMediaMark(_ mark: MediaMark, item: LibraryMedia, in library: MediaLibrary, value: Bool)
     async throws
   func setBookFinished(id: String, kind: LibraryMedia.Kind?, in library: MediaLibrary, value: Bool, at date: Date?)
     async throws -> Date?
   func mediaImage(_ item: LibraryMedia, fullSize: Bool) async throws -> Data
+  func mediaImage(_ item: LibraryMedia, still: MovieStill) async throws -> Data
   func stream(_ item: LibraryMedia, transcode: Bool) async throws -> MediaSource
   func document(_ item: LibraryMedia) async throws -> URL
   func pdfCover(_ item: LibraryMedia) async throws -> CGImage
 }
 
 extension MediaCatalogServing {
+  func photoYears(in library: MediaLibrary) async throws -> [Int] {
+    try await mediaIndex(library).years
+  }
+
+  func mediaImage(_ item: LibraryMedia, still: MovieStill) async throws -> Data {
+    throw ClientError.unavailable
+  }
+
   func mediaLibraries(for section: MediaSection, refresh: Bool) async throws -> [MediaLibrary] {
     try await mediaLibraries(for: section)
   }
@@ -392,7 +415,9 @@ struct PhotoSequence: Sendable {
   private(set) var nextOffset: Int?
   private(set) var total: Int?
   @ObservationIgnored var revoked: (() -> Void)?
-  @ObservationIgnored private var needsRefresh = true
+  private enum Freshness { case stale, current, pagingInterrupted }
+  private var freshness = Freshness.stale
+  var hasCurrentPage: Bool { hasPage && freshness == .current }
   @ObservationIgnored private var generation = UUID()
   @ObservationIgnored private var seen = Set<String>()
   @ObservationIgnored private var combined = CombinedPhotoPage()
@@ -451,7 +476,7 @@ struct PhotoSequence: Sendable {
     query = nil
     resetItems()
     phase = .opening
-    needsRefresh = true
+    freshness = .stale
   }
 
   func stopPaging() {
@@ -459,20 +484,25 @@ struct PhotoSequence: Sendable {
     pageRead.cancel()
     generation = UUID()
     nextOffset = nil
-    needsRefresh = true
+    freshness = .pagingInterrupted
     phase = .ready
+  }
+
+  func offerInterruptedPageRetry() {
+    guard freshness == .pagingInterrupted else { return }
+    phase = .failed("Couldn’t refresh this list. Retry to load it from the start.")
   }
 
   func markForRefresh() {
     pageRead.cancel()
     generation = UUID()
-    needsRefresh = true
+    freshness = .stale
     refreshToken &+= 1
   }
 
   func prepare(_ request: MediaQuery, debounce: Bool = false) async {
     if query == request {
-      guard needsRefresh else { return }
+      guard freshness != .current else { return }
       if await pageRead.join() { return }
     }
     await load(request, offset: 0, refresh: false, debounce: debounce)
@@ -488,16 +518,24 @@ struct PhotoSequence: Sendable {
     generation = ticket
     if offset == 0 {
       phase = .opening
-      needsRefresh = true
+      freshness = .stale
       nextOffset = nil
       if query != request { resetItems() }
       query = request
       if !hasPage, request.sources.isEmpty, request.displayPolicy(offset: 0, refresh: refresh) == .browse,
-        let cached = pages.cached(.init(query: request, offset: 0)) {
-        items = cached.items.filter { seen.insert($0.id).inserted }
+        let snapshot = pages.snapshot(.init(query: request, offset: 0)) {
+        let page = snapshot.value
+        items = page.items.filter { seen.insert($0.id).inserted }
         if section == .photos { photos.append(items) }
-        total = cached.total
+        total = page.total
         hasPage = true
+        if snapshot.isFresh {
+          pageRead.cancel()
+          nextOffset = request.sort == .random ? nil : page.next
+          freshness = .current
+          phase = .ready
+          return
+        }
       }
     } else {
       phase = .loadingMore
@@ -593,7 +631,7 @@ struct PhotoSequence: Sendable {
     nextOffset = request.sort == .random ? nil : result.next
     total = result.total
     hasPage = true
-    needsRefresh = false
+    freshness = .current
     phase = .ready
   }
 

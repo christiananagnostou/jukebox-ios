@@ -499,7 +499,7 @@ extension JukeboxUITests {
     let query = app.textFields["queue-search-field"]
     for track in ["First light", "A place to return", "Slow current", "Still here"] {
       XCTAssertTrue(query.wait(for: \.isHittable, toEqual: true, timeout: 4))
-      XCTAssertTrue(searchKeyboard(app, wait: true).exists)
+      XCTAssertTrue(app.waitForKeyboard(visible: true))
       query.typeText(track + "\n")
       XCTAssertTrue(summary.wait(for: \.label, toEqual: "2 matches", timeout: 5), track)
       let copies = queue.buttons.matching(NSPredicate(format: "label CONTAINS %@", track))

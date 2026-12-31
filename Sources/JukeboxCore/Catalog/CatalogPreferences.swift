@@ -106,6 +106,9 @@ struct CatalogBrowsePreferences: Equatable, Codable, Sendable {
   var years = CatalogYearRange.all
   var sorts: [MusicCategory: CatalogSort] = [:]
   var home: HomeLayout?
+  var movies: ShelfLayout<MovieHome.Shelf>?
+  var photos: ShelfLayout<PhotoHomeSection>?
+  var books: ShelfLayout<BookHome.Shelf.ID>?
   var lastSection: String?
   var selectionHaptics: Bool?
   var favoriteCategories: FavoriteCategories?

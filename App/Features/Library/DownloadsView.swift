@@ -132,10 +132,43 @@ struct DownloadsView: View {
   }
 
   var body: some View {
-    if downloads.collections.isEmpty {
+    if store.isOffline && downloads.collections.isEmpty && offlineBooks == nil {
+      ScrollView {
+        VStack(spacing: AppSpacing.compact) {
+          VStack(spacing: 0) {
+            connectionStatus
+            Divider()
+          }.pagePadding()
+          HomeGuide(.offline, mode: .music)
+        }
+      }
+      .navigationTitle("Downloads").pageHeader().themeCanvas()
+    } else if downloads.collections.isEmpty {
       inventory
     } else {
       inventory.searchable(text: $search, prompt: "Search downloads")
+    }
+  }
+
+  private var connectionStatus: some View {
+    HStack(spacing: AppSpacing.compact) {
+      Label("Offline", systemImage: "wifi.slash").foregroundStyle(AppColor.supporting)
+      Spacer(minLength: 0)
+      Button(action: reconnect) {
+        Text(store.busy ? "Connecting…" : "Reconnect")
+          .fontWeight(.semibold)
+          .frame(minHeight: AppSize.target).contentShape(.rect)
+      }
+      .disabled(store.busy).buttonStyle(.borderless)
+    }
+    .font(.callout)
+    .frame(minHeight: AppSize.target + AppSpacing.inset)
+  }
+
+  private func reconnect() {
+    Task {
+      guard store.downloads === downloads, store.isOffline, let account = store.active else { return }
+      await store.activate(account)
     }
   }
 
@@ -143,19 +176,7 @@ struct DownloadsView: View {
     List {
       if store.isOffline {
         Section {
-          HStack {
-            Label("Offline", systemImage: "wifi.slash").foregroundStyle(AppColor.supporting)
-            Spacer()
-            Button {
-              Task {
-                guard store.downloads === downloads, store.isOffline, let account = store.active else { return }
-                await store.activate(account)
-              }
-            } label: {
-              Text(store.busy ? "Connecting…" : "Reconnect")
-                .frame(minHeight: AppSize.target).contentShape(.rect)
-            }.disabled(store.busy).buttonStyle(.borderless)
-          }
+          connectionStatus
           if let books = offlineBooks {
             NavigationLink {
               BookDownloadsView(store: store, downloads: books)
@@ -170,11 +191,7 @@ struct DownloadsView: View {
           ContentUnavailableView {
             Label("No downloads yet", systemImage: AppSymbol.downloads)
           } description: {
-            if store.isOffline {
-              Text("Your account is still saved. Reconnect when your server is back to browse and download music, books and audiobooks.")
-            } else {
-              Text("Choose Download on a song, album or playlist. For books and audiobooks, open Downloads in Books.")
-            }
+            Text("Choose Download on a song, album or playlist. For books and audiobooks, open Downloads in Books.")
           }.listRowBackground(Color.clear)
         }
       } else if let browser = store.browser, browser.libraries.isEmpty {

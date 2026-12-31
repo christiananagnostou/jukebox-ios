@@ -1,6 +1,34 @@
 import Foundation
 import Synchronization
 
+enum CatalogReads {
+  private static let maximumInFlight = 4
+
+  @concurrent static func map<Input: Sendable, Output: Sendable>(
+    _ inputs: [Input], read: @escaping @Sendable (Input) async throws -> Output
+  ) async throws -> [Output] {
+    try Task.checkCancellation()
+    if inputs.count == 1 {
+      let value = try await read(inputs[0])
+      try Task.checkCancellation()
+      return [value]
+    }
+    return try await withThrowingTaskGroup(of: (Int, Output).self) { group in
+      var results = [Output?](repeating: nil, count: inputs.count)
+      for index in inputs.indices {
+        if index >= maximumInFlight, let (finished, value) = try await group.next() {
+          results[finished] = value
+        }
+        try Task.checkCancellation()
+        group.addTask { (index, try await read(inputs[index])) }
+      }
+      for try await (index, value) in group { results[index] = value }
+      try Task.checkCancellation()
+      return results.compactMap { $0 }
+    }
+  }
+}
+
 enum QueryPolicy {
   case browse, reload, concurrent, finishInBackground, direct
 
@@ -83,15 +111,16 @@ enum QueryLifetime {
   }
 
   func cached(_ key: Key) -> Value? {
-    entry(key)?.value
+    snapshot(key)?.value
   }
 
-  private func entry(_ key: Key) -> Entry? {
+  func snapshot(_ key: Key) -> (value: Value, isFresh: Bool)? {
     guard let index = entries.firstIndex(where: { $0.key == key }) else { return nil }
     let hit = entries.remove(at: index)
-    guard hit.verified.duration(to: now()) < QueryLifetime.retention else { return nil }
+    let age = hit.verified.duration(to: now())
+    guard age < QueryLifetime.retention else { return nil }
     entries.insert(hit, at: 0)
-    return hit
+    return (hit.value, age < QueryLifetime.fresh)
   }
 
   func read(
@@ -99,7 +128,7 @@ enum QueryLifetime {
     load: @escaping @Sendable () async throws -> Value
   ) async throws -> Value {
     try Task.checkCancellation()
-    if policy == .browse, let hit = entry(key), hit.verified.duration(to: now()) < QueryLifetime.fresh {
+    if policy == .browse, let hit = snapshot(key), hit.isFresh {
       return hit.value
     }
     let owner = scope

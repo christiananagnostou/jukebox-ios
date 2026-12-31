@@ -2,7 +2,7 @@ import SwiftUI
 
 enum ShellSheet: Hashable, Identifiable {
   case settings(Connection)
-  case homeEditor(UUID)
+  case homeEditor(UUID, MediaMode)
 
   var id: Self { self }
 }
@@ -54,39 +54,6 @@ private struct CatalogResultRoute: Hashable {
     hasher.combine(scope)
     hasher.combine(item)
     hasher.combine(ObjectIdentifier(browser))
-  }
-}
-
-extension EnvironmentValues {
-  @Entry var browseActions: BrowseActions? = nil
-}
-
-struct BrowseActions {
-  let settings: PageSettings
-  let trailing: Action?
-
-  enum Action: View {
-    case customize(() -> Void)
-    case downloads(() -> Void)
-    case books(PlayerStore, BookDownloads, MediaSpace?, MediaArtwork?)
-    case photos(MediaSpace)
-
-    var body: some View {
-      switch self {
-      case .customize(let show):
-        Button(action: show) { PageActionLabel.customize }.accessibilityIdentifier("home-customize")
-      case .downloads(let open):
-        Button(action: open) { PageActionLabel.downloads }.accessibilityIdentifier("music-downloads")
-      case .books(let store, let downloads, let space, let artwork):
-        NavigationLink {
-          BookDownloadsView(store: store, downloads: downloads, space: space, artwork: artwork)
-        } label: {
-          PageActionLabel.downloads
-        }.accessibilityIdentifier("book-downloads")
-      case .photos(let space):
-        PhotoImportButton(space: space)
-      }
-    }
   }
 }
 
@@ -209,12 +176,12 @@ struct BrowserShell: View {
     else { return nil }
     if mode == .music, let step = activePath.wrappedValue.last {
       switch step.route {
-      case .item(let item) where item.kind == "MusicAlbum": return .album
-      case .scopedItem(let source) where source.isCurrent && source.item.kind == "MusicAlbum": return .album
+      case .item(let item) where item.catalogCategory == .albums: return .album
+      case .scopedItem(let source) where source.isCurrent && source.item.catalogCategory == .albums: return .album
       default: return nil
       }
     }
-    return tab == .home && mediaRoutes[.home] == nil ? .home : nil
+    return tab == .home && homeRootIsVisible ? .home : nil
   }
 
   private var headerNotice: some ToolbarContent {
@@ -266,8 +233,7 @@ struct BrowserShell: View {
                 musicPath = []
                 tab = .library
               },
-              openDiscovery: { append(.discovery(scope: owner, page: $0)) },
-              customize: { shellSheet = .homeEditor(owner) }
+              openDiscovery: { append(.discovery(scope: owner, page: $0)) }
             )
             .id(owner)
           }
@@ -389,9 +355,9 @@ struct BrowserShell: View {
     }
     .sheet(item: $shellSheet) { sheet in
       switch sheet {
-      case .homeEditor(let owner):
-        if owner == browser.scope {
-          SettingsDetailSheet { HomeLayoutEditor(browser: browser, scope: owner) }
+      case .homeEditor(let owner, let active):
+        if owner == browser.scope, active == mode {
+          SettingsDetailSheet { HomeLayoutEditor(browser: browser, scope: owner, mode: active) }
         }
       case .settings(let account):
         if store.active?.id == account.id {
@@ -417,6 +383,9 @@ struct BrowserShell: View {
       .modifier(NowPlayingTransition(source: playerSource))
     }
   }
+  private var homeRootIsVisible: Bool {
+    dashboardPath.isEmpty && mediaRoutes[.home] == nil
+  }
   private var searchRootIsVisible: Bool {
     if mode == .music { return sizeClass == .regular || searchPath.isEmpty }
     return searchPath.isEmpty && mediaRoutes[.search] == nil
@@ -433,7 +402,7 @@ struct BrowserShell: View {
     if value != tab {
       headerSearchFocused = false
       tab = value
-    } else if value == .home, dashboardPath.isEmpty, mediaRoutes[.home] == nil {
+    } else if value == .home, homeRootIsVisible {
       homeReselection &+= 1
     } else if value == .search, searchRootIsVisible, mode != .music || searchModel != nil {
       headerSearchFocused = true
@@ -513,17 +482,28 @@ struct BrowserShell: View {
       await settle()
     }
   }
+  private func browseRoot<Content: View>(
+    _ page: MediaTab, @ViewBuilder content: () -> Content
+  ) -> some View {
+    let header = browseHeader(for: page)
+    let hasNotice = page == .home && noticeSlot == .home
+    return content()
+      .environment(\.browseHeader, header)
+      .toolbar {
+        header.navigation(title: page == .home && !hasNotice ? mode.title : nil)
+        if hasNotice { headerNotice }
+      }
+      .modifier(PageNavigation.scrolling)
+  }
+
   private func navigation<Content: View>(
     _ page: MediaTab, path: Binding<[BrowseStep]>, canvas: CGRect, @ViewBuilder content: () -> Content
   ) -> some View {
-    let actions = browseActions(for: page)
-    return Group {
+    Group {
       if sizeClass == .regular, mode == .music {
         NavigationSplitView {
-          content().environment(\.browseActions, actions).toolbar { controls(actions, on: page) }
-            .modifier(PageNavigation.scrolling)
-            .navigationSplitViewColumnWidth(
-              min: 360, ideal: 460, max: 600)
+          browseRoot(page, content: content)
+            .navigationSplitViewColumnWidth(min: 360, ideal: 460, max: 600)
         } detail: {
           NavigationStack(path: path) {
             VStack(spacing: AppSpacing.block) {
@@ -540,17 +520,15 @@ struct BrowserShell: View {
         }
       } else {
         NavigationStack(path: path) {
-          Group {
+          browseRoot(page) {
             if case .collection(let section) = mode {
               collection(section, page: page)
+                .environment(\.mediaCanvas, canvas)
                 .id(section)
             } else {
               content().navigationDestination(for: BrowseStep.self) { destination($0, on: page, canvas: canvas) }
             }
           }
-          .environment(\.browseActions, actions)
-          .toolbar { controls(actions, on: page) }
-          .modifier(PageNavigation.scrolling)
         }
       }
     }
@@ -592,28 +570,16 @@ struct BrowserShell: View {
   private var menuIdentity: ShellMenuIdentity {
     ShellMenuIdentity(account: store.active?.id, scope: representedBrowser?.scope, tab: tab, mode: mode)
   }
-  @ToolbarContentBuilder private func controls(_ actions: BrowseActions, on page: MediaTab) -> some ToolbarContent {
-    actions.settings
-    if page == .home && noticeSlot == .home { headerNotice }
-    if let trailing = actions.trailing {
-      PageIconItem(placement: .topBarTrailing) { trailing }
-    }
-  }
 
-  private func browseActions(for page: MediaTab) -> BrowseActions {
+  private func browseHeader(for page: MediaTab) -> BrowseHeader {
     let context = menuIdentity
     let source = representedBrowser
     let settings = PageSettings(
       store: store, browser: source,
       isCurrent: { barMenu.active == nil && menuIdentity == context && representedBrowser === source },
       shellSheet: $shellSheet)
-    let trailing: BrowseActions.Action?
-    if let source, page == .home {
-      trailing = .customize {
-        guard menuIdentity == context, dashboardPath.isEmpty || sizeClass == .regular else { return }
-        shellSheet = .homeEditor(source.scope)
-      }
-    } else if mode == .music, page != .home, store.downloads != nil {
+    let trailing: BrowseHeader.Action?
+    if mode == .music, store.downloads != nil {
       trailing = .downloads {
         guard menuIdentity == context else { return }
         headerSearchFocused = false
@@ -621,14 +587,26 @@ struct BrowserShell: View {
       }
     } else if mode == .collection(.books), let downloads = store.bookDownloads {
       trailing = .books(store, downloads, spaces[.books], artwork)
-    } else if mode == .collection(.photos), page != .search,
+    } else if mode == .collection(.photos), page != .search, !store.isSample,
       let photos = spaces[.photos], photos.phase == .ready
     {
       trailing = .photos(photos)
     } else {
       trailing = nil
     }
-    return BrowseActions(settings: settings, trailing: trailing)
+    let owner = browser.scope
+    let customize: BrowseHeader.Action? = page == .home ? .customize {
+      guard menuIdentity == context, owner == browser.scope,
+        homeRootIsVisible || sizeClass == .regular else { return }
+      shellSheet = .homeEditor(owner, context.mode)
+    } : nil
+    return BrowseHeader(
+      settings: settings, trailing: trailing, customize: customize, showsTabHints: !hasPlayback || playerHidden
+    ) {
+      guard menuIdentity == context, barMenu.active == nil else { return }
+      headerSearchFocused = false
+      barMenu.show(.media)
+    }
   }
 
   @ViewBuilder private func destination(_ step: BrowseStep, on ownerTab: MediaTab, canvas: CGRect) -> some View {
@@ -705,7 +683,7 @@ struct BrowserShell: View {
     openItem: @escaping (MusicItem) -> Void,
     isCurrent: @escaping () -> Bool
   ) -> some View {
-    if item.kind == "MusicArtist" {
+    if item.catalogCategory == .artists {
       ArtistDetailView(
         store: store, parent: source, artist: item, canvas: canvas, open: openScopedItem,
         page: .profile { category, child in
@@ -785,6 +763,7 @@ struct BrowserShell: View {
         spaces[section] = MediaSpace(
           section: section, service: service, access: store.mediaStorage,
           bookDownloads: section == .books ? store.bookDownloads : nil)
+        spaces[section]?.onInitialDiscovery = browser.startupDiscoveryHandler(for: section)
       }
       if artwork == nil { artwork = MediaArtwork(service: service, access: store.mediaStorage) }
       spaces[section]?.onArtworkRevoked = { [weak artwork] in artwork?.retire($0, in: section) }
@@ -823,15 +802,15 @@ struct BrowserShell: View {
   }
   private func openRelated(_ item: MusicItem) {
     let target: MusicItem
-    if item.kind == "Audio" {
+    if item.catalogCategory == .songs {
       guard let id = item.albumID else {
         find(item.album, .albums)
         return
       }
       target = MusicItem(
         id: id, title: item.album, artist: item.artist, album: item.album,
-        duration: 0, number: 0, kind: "MusicAlbum", imageID: nil, imageTag: nil)
-    } else if item.kind == "MusicArtist", item.id.isEmpty {
+        duration: 0, number: 0, kind: MusicCategory.albums.itemType, imageID: nil, imageTag: nil)
+    } else if item.catalogCategory == .artists, item.id.isEmpty {
       find(item.artist, .artists)
       return
     } else {

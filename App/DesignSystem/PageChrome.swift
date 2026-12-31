@@ -29,7 +29,6 @@ extension View {
           .contentShape(.rect)
           .anchorPreference(key: PageBarBottom.self, value: .bottom) { $0 }
       }
-      .scrollEdgeEffectHidden(true, for: .top)
     } else {
       safeAreaBar(edge: .bottom, spacing: 0) { content() }
     }

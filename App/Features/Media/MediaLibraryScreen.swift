@@ -1,6 +1,33 @@
 import SwiftUI
 
+#if DEBUG
+  #Preview("Books — library changed while Search was open") {
+    NavigationStack {
+      ScrollView { HomeGuide(.libraryChanged("Fiction"), mode: .collection(.books)) }.themeCanvas()
+    }
+  }
+#endif
+
+extension EnvironmentValues {
+  @Entry var mediaCanvas: CGRect? = nil
+}
+
+struct MediaScrollView<Content: View>: View {
+  @Environment(\.mediaCanvas) private var canvas
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    BrowseScrollViewport(canvas: canvas) { insets, _ in
+      ScrollView {
+        VStack(spacing: 0, content: content)
+          .padding(.top, insets.top).padding(.bottom, insets.bottom)
+      }.browseScrollMargins(insets)
+    }
+  }
+}
+
 struct MediaLibraryScreen: View {
+  @Environment(\.browseHeader) private var header
   @Bindable var space: MediaSpace
   let page: MediaTab
   let store: PlayerStore
@@ -10,6 +37,7 @@ struct MediaLibraryScreen: View {
   @Binding var route: LibraryMedia?
   @State private var continuation: LibraryMedia?
   @State private var recording: LibraryMedia?
+  @State private var movie: (item: LibraryMedia, session: ViewingSession)?
 
   private var browser: MediaBrowser { page == .search ? space.search : space.library }
 
@@ -29,14 +57,9 @@ struct MediaLibraryScreen: View {
           Button("Retry") { Task { await space.open(refresh: true) } }
         }
       case .empty:
-        ContentUnavailableView {
-          Label(
-            "No \(space.section.rawValue.lowercased()) library", systemImage: space.section.symbol)
-        } description: {
-          Text("This account has no matching library on Jellyfin.")
-        } actions: {
-          Button("Refresh") { Task { await space.open(refresh: true) } }
-        }
+        ScrollView {
+          HomeGuide(.unavailable, mode: .collection(space.section), action: header?.chooseCollection)
+        }.refreshable { await space.open(refresh: true) }
       case .ready:
         if let library = space.selected {
           Group {
@@ -44,10 +67,36 @@ struct MediaLibraryScreen: View {
               MediaHome(
                 space: space, library: library, artwork: artwork, access: store.mediaStorage,
                 showLibrary: showLibrary, resume: { item in
-                  if item.kind == .audioBook { recording = item }
-                  else { continuation = item }
+                  guard item.libraryID == space.selected?.id else { return }
+                  if store.isSample && (item.kind == .movie || item.kind == .audioBook) {
+                    route = item
+                    return
+                  }
+                  switch item.kind {
+                  case .movie: playMovie(item)
+                  case .audioBook: recording = item
+                  case .book: continuation = item
+                  case .photo, .video: break
+                  }
                 }
               ) { route = $0 }
+              .disabled(movie?.session.state == .preparing)
+              .overlay {
+                if movie?.session.state == .preparing {
+                  HStack {
+                    ProgressView("Opening movie")
+                    Button("Cancel", action: closeMovie).frame(minHeight: AppSize.target)
+                  }.padding(AppSpacing.group).themePanel()
+                }
+              }
+              .modifier(FilmPresentation(item: movie?.item, film: movie?.session, store: store) { ending in
+                if movie?.session === ending { closeMovie() }
+              })
+              .onChange(of: movie?.session.state) { _, state in
+                guard state == .failed else { return }
+                closeMovie()
+                space.notice = "The video couldn’t start. Check the connection to your server and try again."
+              }
             } else if let request = space.request(for: page) {
               MediaResultsView(
                 space: space, browser: browser, page: page, request: request, artwork: artwork,
@@ -63,6 +112,7 @@ struct MediaLibraryScreen: View {
         }
       }
     }
+    .homeOrder(.collection(space.section), preferences: store.browser?.browsePreferences ?? .init())
     .themeCanvas()
     .pageHeader()
     .task { await space.open() }
@@ -70,6 +120,7 @@ struct MediaLibraryScreen: View {
       route = nil
       continuation = nil
       recording = nil
+      closeMovie()
     }
     .fullScreenCover(item: $recording) { item in
       if item.libraryID == space.selected?.id {
@@ -85,23 +136,51 @@ struct MediaLibraryScreen: View {
     .navigationDestination(item: $route) { item in
       if space.libraries.contains(where: { $0.id == item.libraryID }) {
         detail(item)
+      } else {
+        unavailable()
       }
     }
     .navigationDestination(for: BrowseStep.self) { step in
-      if let group = step.group, space.libraries.contains(group.request.library),
+      if let group = step.group, let selected = space.selected, space.libraries.contains(group.request.library),
         group.request.sources.isEmpty || group.request.sources == space.libraries
       {
-        MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
-      } else if space.section == .photos, step.group != nil {
-        ContentUnavailableView("Photos unavailable", systemImage: space.section.symbol,
-          description: Text("Go back and check your library access."))
-          .themeCanvas()
-          .navigationTitle("Photos").pageHeader()
-          .toolbarVisibility(.visible, for: .navigationBar)
+        if space.section == .photos || group.request.library == selected {
+          MediaGroupView(group: group, space: space, artwork: artwork, detail: detail)
+        } else {
+          unavailable(selected)
+        }
+      } else if step.group != nil {
+        unavailable()
       }
     }
     .modifier(MediaNotice(space: space))
   }
+
+  private func unavailable(_ next: MediaLibrary? = nil) -> some View {
+    ScrollView {
+      HomeGuide(.libraryChanged(next?.title), mode: .collection(space.section))
+    }
+    .themeCanvas()
+    .navigationTitle(space.section.rawValue).pageHeader()
+    .toolbarVisibility(.visible, for: .navigationBar)
+  }
+
+  private func playMovie(_ item: LibraryMedia) {
+    guard movie == nil, route == nil else { return }
+    let session = ViewingSession()
+    movie = (item, session)
+    let point = MediaResumePoint(space.localPlace(for: item)?.position ?? item.resume, duration: item.duration)
+    session.start(item, at: point, service: artwork.service, store: store, space: space)
+  }
+
+  private func closeMovie() {
+    guard let movie else { return }
+    self.movie = nil
+    movie.session.close(movie.item, store: store, space: space) {
+      space.setLocalPosition($0, for: movie.item)
+    }
+  }
+
   @ViewBuilder private func detail(_ item: LibraryMedia) -> some View {
     if item.isBook {
       BookDetail(item: item, artwork: artwork, store: store, space: space, showLibrary: showLibrary)
@@ -137,12 +216,16 @@ private struct MediaGroupView<Detail: View>: View {
   @State private var selected: LibraryMedia?
 
   var body: some View {
-    ScrollView {
+    MediaScrollView {
       if let folder = group.request.folder {
         FolderLinks(space: space, artwork: artwork, parent: folder.id).pagePadding()
       }
       if let feed {
-        if feed.phase == .opening && feed.items.isEmpty {
+        if group.request.credit != nil, space.directoryFailed {
+          RetryNotice(message: "Couldn’t load book details.") {
+            Task { await space.refreshGroup(group.request, in: feed) }
+          }.pagePadding()
+        } else if feed.phase == .opening && feed.items.isEmpty {
           MediaGridPlaceholder(section: space.section, layout: .grid)
         } else if feed.phase == .ready && feed.items.isEmpty && !hasChildren {
           ContentUnavailableView("No matches", systemImage: space.section.symbol)
@@ -156,7 +239,6 @@ private struct MediaGroupView<Detail: View>: View {
     .refreshable {
       if let feed { await space.refreshGroup(group.request, in: feed) }
     }
-    .pageScrollEdges()
     .themeCanvas()
     .navigationTitle(group.title).pageHeader()
     .toolbar {
@@ -170,9 +252,14 @@ private struct MediaGroupView<Detail: View>: View {
       }
     }
     .task(id: MediaLoad(request: group.request, refresh: feed?.refreshToken ?? 0)) {
-      let source = feed ?? space.groupBrowser(for: group.request.library)
-      if feed == nil { feed = source }
-      await source.prepare(group.request)
+      let source: MediaBrowser
+      if let feed, feed.query != nil {
+        source = feed
+      } else {
+        source = space.groupBrowser(for: group.request.library)
+        feed = source
+      }
+      await space.prepareGroup(group.request, in: source)
     }
     .navigationDestination(item: $selected, destination: detail)
   }

@@ -101,17 +101,52 @@ private extension ArtworkCache.Key {
         return UIImage(cgImage: bitmap)
       }
     }
+    return try await thumbnail(item, still: nil)
+  }
+
+  struct MoviePicture {
+    let image: UIImage
+    let wide: Bool
+  }
+
+  func cachedMoviePicture(_ item: LibraryMedia) -> MoviePicture? {
+    for still in item.movieStills ?? [] {
+      guard let image = cache.object(forKey: item.thumbnailKey(still: still).memoryKey) else { return nil }
+      if image.size.width > image.size.height { return MoviePicture(image: image, wide: true) }
+    }
+    return thumbnail(for: item).map { MoviePicture(image: $0, wide: false) }
+  }
+
+  func moviePicture(_ item: LibraryMedia) async throws -> MoviePicture? {
+    for still in item.movieStills ?? [] {
+      try Task.checkCancellation()
+      do {
+        let image = try await thumbnail(item, still: still)
+        if image.size.width > image.size.height { return MoviePicture(image: image, wide: true) }
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch let error as ClientError where error == .forbidden || error == .unauthorized {
+        throw error
+      } catch { continue }
+    }
+    guard item.imageTag?.isEmpty == false else { return nil }
+    return try await MoviePicture(image: image(for: item), wide: false)
+  }
+
+  private func thumbnail(_ item: LibraryMedia, still: MovieStill?) async throws -> UIImage {
+    try Task.checkCancellation()
+    let key = item.thumbnailKey(still: still)
     if let image = cache.object(forKey: key.memoryKey) { return image }
     return try await thumbnails.read(key, policy: .concurrent) { [self] in
-      try await loadThumbnail(item)
+      try await loadThumbnail(item, still: still)
     }
   }
 
-  private func loadThumbnail(_ item: LibraryMedia) async throws -> UIImage {
-    let key = item.thumbnailKey.memoryKey
+  private func loadThumbnail(_ item: LibraryMedia, still: MovieStill?) async throws -> UIImage {
+    let key = item.thumbnailKey(still: still).memoryKey
     let remote = (retryAfter.object(forKey: key)?.timeIntervalSinceNow ?? 0) <= 0
     do {
-      let request = MediaThumbnail(item: item, access: access)
+      let request = MediaThumbnail(item: item, access: access, still: still)
       let bitmap = try await request.load(from: service, remotePDF: remote)
       try Task.checkCancellation()
       return store(bitmap, for: key)
@@ -144,6 +179,7 @@ struct MediaCover: View {
   var allowsDocumentFallback = true
   var onTone: ((ArtworkTone?) -> Void)?
   @State private var displayed: (slot: MediaArtwork.Slot, image: UIImage)?
+  @Environment(\.bindHomeBooks) private var bindHomeBooks
   @Environment(\.photoViewer) private var viewer
   @Environment(\.photoFeed) private var feed
   @Environment(\.accessibilityReduceMotion) private var reduced
@@ -158,23 +194,8 @@ struct MediaCover: View {
 
   private var cover: some View {
     let slot = artwork.slot(for: item)
-    return Rectangle().fill(AppColor.quiet)
-      .aspectRatio(aspect, contentMode: .fit)
-      .overlay {
-        if let image = displayed?.slot == slot ? displayed?.image : artwork.thumbnail(for: item) {
-          GeometryReader { proxy in
-            Image(uiImage: image).resizable().scaledToFill()
-              .frame(width: proxy.size.width, height: proxy.size.height)
-          }
-          .transition(.opacity)
-        } else {
-          Skeleton(radius: 0).overlay {
-            Image(systemName: item.kind.symbol).font(.title).foregroundStyle(AppColor.supporting)
-          }
-        }
-      }
-      .clipShape(.rect(cornerRadius: radius))
-      .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(AppColor.subdued) }
+    let image = displayed?.slot == slot ? displayed?.image : artwork.thumbnail(for: item)
+    return surface(image)
       .accessibilityHidden(true)
       .onDisappear { displayed = nil }
       .task(id: slot) {
@@ -196,5 +217,29 @@ struct MediaCover: View {
           }
         }
       }
+  }
+
+  @ViewBuilder private func surface(_ image: UIImage?) -> some View {
+    if bindHomeBooks && item.kind == .book {
+      BookJacket(title: item.title, image: image)
+    } else {
+      Rectangle().fill(AppColor.quiet)
+        .aspectRatio(aspect, contentMode: .fit)
+        .overlay {
+          if let image {
+            GeometryReader { proxy in
+              Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .transition(.opacity)
+          } else {
+            Skeleton(radius: 0).overlay {
+              Image(systemName: item.kind.symbol).font(.title).foregroundStyle(AppColor.supporting)
+            }
+          }
+        }
+        .clipShape(.rect(cornerRadius: radius))
+        .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(AppColor.subdued) }
+    }
   }
 }

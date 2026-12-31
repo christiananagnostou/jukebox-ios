@@ -152,6 +152,14 @@
         source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"),
         singleLibrary: singleLibrary, longAlbum: longAlbum)
     }
+    static func saveHomeHistory(in storage: LibraryStorage) async throws {
+      let listener = Connection(
+        server: try ServerAddress("https://fixture.invalid"), userID: "invented-listener",
+        username: "Demo listener")
+      try await storage.acceptRecentAlbum(
+        account: listener.id, lease: storage.lease(account: listener.id), library: "fixture-music",
+        album: CatalogFixtures.album(0).id)
+    }
     static func savePausedAlbum(in storage: LibraryStorage) async throws {
       let listener = Connection(
         server: try ServerAddress("https://fixture.invalid"), userID: "invented-listener",
@@ -201,7 +209,7 @@
       let origin = store.playbackOrigin(library: store.browser?.authorizedLibrary)
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          HomeShelfHeading(section: .recent, loading: false, enabled: false, action: {})
+          MusicShelfHeading(section: .recent, loading: false, enabled: false, action: {})
           HomeRecentGrid {
             ForEach([3, 7], id: \.self) { index in
               let album = CatalogFixtures.album(index)
@@ -210,7 +218,7 @@
               }
             }
           }
-          HomeShelfHeading(section: .playlists, loading: false, enabled: false, action: {})
+          MusicShelfHeading(section: .playlists, loading: false, enabled: false, action: {})
           ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 12) {
               ForEach(stacks, id: \.title) { stack in
@@ -843,9 +851,9 @@
   #Preview("Home — opening featured and regular shelves") {
     ScrollView {
       VStack(spacing: 20) {
-        MediaShelfPlaceholder(section: .photos, featured: true)
-        MediaShelfPlaceholder(section: .photos, featured: false)
-        MediaShelfPlaceholder(section: .books, featured: false)
+        PhotoShelfLoading(section: .timeline)
+        PhotoShelfLoading(section: .favorites)
+        BookShelfLoading(title: "Discover books")
       }
     }
   }
@@ -955,7 +963,7 @@
             }.frame(width: AppSize.musicShelfItem)
           }
         }
-        MediaShelfPlaceholder(section: .books, featured: false)
+        BookShelfLoading(title: "Discover books")
         ScrollView(.horizontal) {
           LazyHStack(alignment: .top, spacing: 12) {
             ForEach([

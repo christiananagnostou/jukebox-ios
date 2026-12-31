@@ -1,12 +1,36 @@
 import Foundation
 import ImageIO
 
+struct MovieStill: Hashable, Codable, Sendable {
+  enum Source: String, Codable, Sendable {
+    case backdrop = "Backdrop/0", thumb = "Thumb"
+  }
+
+  static let edge = 960
+  let source: Source
+  let tag: String
+
+  static func candidates(backdrop: String?, thumb: String?) -> [Self]? {
+    let values = [(Source.backdrop, backdrop), (.thumb, thumb)].compactMap { source, tag -> Self? in
+      guard let tag, !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+      return Self(source: source, tag: tag)
+    }
+    return values.isEmpty ? nil : values
+  }
+}
+
 extension LibraryMedia {
   var needsComicCover: Bool {
     kind == .book && imageTag == nil && ["cbz", "zip"].contains(format?.lowercased() ?? "")
   }
 
-  var thumbnailKey: ArtworkCache.Key {
+  var thumbnailKey: ArtworkCache.Key { thumbnailKey(still: nil) }
+
+  func thumbnailKey(still: MovieStill?) -> ArtworkCache.Key {
+    if let still {
+      return ArtworkCache.Key(library: libraryID,
+        image: "movie:\(still.source.rawValue):\(MovieStill.edge):\(id)", tag: still.tag, section: .movies)
+    }
     let section: MediaSection = switch kind {
     case .movie: .movies
     case .video, .photo: .photos
@@ -23,7 +47,9 @@ struct MediaThumbnail: Sendable {
   let item: LibraryMedia
   let access: CatalogSnapshotAccess?
 
-  private var key: ArtworkCache.Key { item.thumbnailKey }
+  var still: MovieStill?
+  private var key: ArtworkCache.Key { item.thumbnailKey(still: still) }
+  private var edge: Int { still == nil ? 480 : MovieStill.edge }
 
   private func checkAccess() async throws {
     try Task.checkCancellation()
@@ -54,7 +80,14 @@ struct MediaThumbnail: Sendable {
 
   private func imageData(from service: any MediaCatalogServing, fullSize: Bool) async throws -> Data {
     try await checkAccess()
-    let data = try await service.mediaImage(item, fullSize: fullSize)
+    let data: Data
+    if let still {
+      guard item.kind == .movie, !fullSize, item.movieStills?.contains(still) == true
+      else { throw ClientError.invalidResponse }
+      data = try await service.mediaImage(item, still: still)
+    } else {
+      data = try await service.mediaImage(item, fullSize: fullSize)
+    }
     try await checkAccess()
     return data
   }
@@ -66,7 +99,7 @@ struct MediaThumbnail: Sendable {
         let image = try? await Self.decode(saved) { return image }
       if key.tag != nil,
         let cached = try? await access.storage.cachedArtwork(key, access: access),
-        let image = try? await Self.decode(cached) { return image }
+        let image = try? await Self.decode(cached, edge: edge) { return image }
     }
     try Task.checkCancellation()
     if item.needsPDFCover || item.needsComicCover {
@@ -89,8 +122,9 @@ struct MediaThumbnail: Sendable {
       return bitmap
     }
     let data = try await imageData(from: service, fullSize: false)
-    let bitmap = try await Self.decode(data)
-    if let access, key.tag != nil, let bytes = MusicCoverThumbnail.make(data) {
+    let bitmap = try await Self.decode(data, edge: edge)
+    if let access, key.tag != nil,
+      let bytes = MusicCoverThumbnail.make(data, edge: still == nil ? 600 : MovieStill.edge) {
       try? await access.storage.cacheArtwork(bytes, key: key, access: access)
     }
     return bitmap

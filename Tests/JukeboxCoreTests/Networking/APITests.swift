@@ -12,6 +12,7 @@ actor ScriptedHTTP: HTTPTransport {
   var waiting: Bool { pending != nil }
   func holdNext(_ path: String, at offset: Int? = nil) { heldRequest = (path, offset) }
   func replaceRoots(_ reply: HTTPReply) { rootsOverride = reply }
+  func respond(with handler: @escaping @Sendable (URLRequest) -> HTTPReply) { respond = handler }
   func release(error: (any Error)? = nil) {
     heldRequest = nil
     guard let (reply, continuation) = pending else { return }

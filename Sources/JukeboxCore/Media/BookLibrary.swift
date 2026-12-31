@@ -173,36 +173,79 @@ extension LibraryMedia {
 }
 
 struct BookDirectory: Sendable {
+  let id = UUID()
   private(set) var formats: [BookFormat: [String]] = [:]
   private var members: [BookCredit: [String]] = [:]
   private(set) var groups: [BookCredit.Role: [BookCredit]] = [:]
+  private var libraryID: String?
+  private typealias Volume = (number: Int, readable: Bool)
+  private var volumes: [String: Volume] = [:]
 
   func ids(for credit: BookCredit) -> [String] { members[credit] ?? [] }
+
+  func nextID(after book: LibraryMedia, in credit: BookCredit) -> String? {
+    guard let libraryID, book.libraryID == libraryID, book.kind == .book,
+      credit.role == .series, credit.name == book.series,
+      let volume = book.volume, volume > 0, volume < .max,
+      let current = volumes[book.id], current.readable, current.number == volume,
+      let ids = members[credit], let last = ids.last, volumes[last] != nil,
+      let index = ids.firstIndex(of: book.id), index + 1 < ids.count,
+      index == 0 || volumes[ids[index - 1]]?.number != volume,
+      let next = volumes[ids[index + 1]], next.readable, next.number == volume + 1,
+      index + 2 == ids.count || volumes[ids[index + 2]]?.number != volume + 1
+    else { return nil }
+    return ids[index + 1]
+  }
 
   @concurrent static func load(_ library: MediaLibrary, from service: any MediaPageReading)
     async throws -> Self
   {
-    let request = MediaQuery(library: library, projection: .credits)
+    var request = MediaQuery(library: library, projection: .credits)
+    request.limit = request.maximumLimit
     var index = Self()
-    var volumes: [String: Int] = [:]
+    var volumes: [String: Volume] = [:]
+    var complete = true
+    var expected: Int?
     var seen = Set<String>()
     var offset = 0
     while true {
       try Task.checkCancellation()
-      let page = try await service.mediaPage(request, offset: offset)
+      let page: MediaPage
+      do {
+        page = try await service.mediaPage(request, offset: offset)
+      } catch URLError.dataLengthExceedsMaximum where request.limit > MediaPage.size {
+        request.limit = MediaPage.size
+        continue
+      }
       let initial = seen.count
       for item in page.items where item.libraryID == library.id && seen.insert(item.id).inserted {
-        volumes[item.id] = item.volume
+        if item.series != nil, let number = item.volume {
+          volumes[item.id] = (number, item.kind == .book && item.canDownload != false)
+        }
         if let format = BookFormat(item) { index.formats[format, default: []].append(item.id) }
         for credit in item.bookCredits { index.members[credit, default: []].append(item.id) }
       }
+      if let total = page.total {
+        if let expected, total != expected { complete = false }
+        expected = total
+      }
+      if seen.count - initial != page.items.count { complete = false }
       guard let next = page.next else { break }
+      if next != seen.count { complete = false }
       guard next > offset, seen.count > initial else { throw ClientError.invalidResponse }
       offset = next
     }
     try Task.checkCancellation()
     for credit in index.members.keys where credit.role == .series {
-      index.members[credit]?.sort { (volumes[$0] ?? .max) < (volumes[$1] ?? .max) }
+      index.members[credit]?.sort { first, second in
+        guard let a = volumes[first] else { return false }
+        guard let b = volumes[second] else { return true }
+        return a.number < b.number
+      }
+    }
+    if complete, expected == nil || expected == seen.count {
+      index.libraryID = library.id
+      index.volumes = volumes
     }
     index.groups = Dictionary(grouping: index.members.keys.sorted {
       $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -276,18 +319,15 @@ struct SelectedBooks {
   @concurrent private func ordered(
     _ ids: [String], query: MediaQuery, from service: any MediaPageReading
   ) async throws -> [String] {
-    var lookup = query
-    lookup.projection = .sortKeys
-    var matches: [MediaSortKey] = []
-    for start in stride(from: 0, to: ids.count, by: MediaPage.size) {
-      try Task.checkCancellation()
+    let offsets = Array(stride(from: 0, to: ids.count, by: MediaPage.size))
+    let chunks = try await CatalogReads.map(offsets) { start in
+      var lookup = query
+      lookup.projection = .sortKeys
       lookup.ids = Array(ids[start...].prefix(MediaPage.size))
       lookup.limit = lookup.ids.count
-      let chunk = try await Self.readBatch(lookup, from: service)
-      for item in chunk {
-        matches.append(MediaSortKey(item, by: query.sort))
-      }
+      return try await Self.readBatch(lookup, from: service).map { MediaSortKey($0, by: query.sort) }
     }
+    var matches = chunks.flatMap { $0 }
     try Task.checkCancellation()
     matches.sort()
     return matches.map(\.id)

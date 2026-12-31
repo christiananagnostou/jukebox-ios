@@ -517,6 +517,15 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["Accounts"].exists)
   }
 
+  @MainActor private func assertSignInWordmark(
+    in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let bar = app.navigationBars.firstMatch
+    let titles = bar.staticTexts.matching(NSPredicate(format: "label == 'Jukebox'"))
+    XCTAssertEqual(titles.count, 1, bar.debugDescription, file: file, line: line)
+    XCTAssertFalse(app.navigationBars["Jukebox"].exists, "Duplicate navigation title", file: file, line: line)
+  }
+
   @MainActor func testQuickConnectSignInCancellationAndDeviceApproval() async throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--quick-connect-fixture")
@@ -535,18 +544,16 @@ extension JukeboxUITests {
     next.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 8))
     XCTAssertEqual(start.label, "Quick Connect")
-    XCTAssertEqual(app.navigationBars.descendants(matching: .any)
-      .matching(NSPredicate(format: "label == 'Jukebox'")).count, 1)
     capture("sign-in-methods", app: app)
+    assertSignInWordmark(in: app)
     XCTAssertGreaterThanOrEqual(start.frame.height, 44)
     XCTAssertTrue(app.buttons["sign-in-password-method"].exists)
     start.tap()
     let code = app.staticTexts["quick-connect-code"]
     XCTAssertTrue(code.waitForExistence(timeout: 5))
     XCTAssertEqual(code.value as? String, "1 2 0 0 0 1")
-    XCTAssertEqual(app.navigationBars.descendants(matching: .any)
-      .matching(NSPredicate(format: "label == 'Jukebox'")).count, 1)
     capture("sign-in-code", app: app)
+    assertSignInWordmark(in: app)
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 5))
     XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 5))

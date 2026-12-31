@@ -50,6 +50,8 @@ Search groups results in the current collection. [Result paths](../App/Features/
 
 Use the shared media viewport for the Home, Library and Search scroll views and their grouped results. The visible footer begins at the top of the tabs or the player, whichever comes first. Do not derive that height from the iPhone model. Verify the last result clears the footer, then reopen Search and dismiss the keyboard. The photo must remain at the same scroll position. The regression in `testPhotoSearchShowsContainingFolderAndReturns` checks both returns.
 
+On Movies, Photos and Books, use `MediaScrollView` for Home, Library, Search and their result groups. It measures the visible area above the controls and gives the content the resulting padding once. As in Music Search, keep scroll indicator margins separate. Applying content margins to the scroll view itself made Search lose its position after dismissing the keyboard. Exercise both routes in `testPhotoSearchShowsContainingFolderAndReturns` with the software keyboard enabled. The last row must clear the tab bar. The selected result must stay within 2 pt on return and after refocusing.
+
 The folder action must work on a direct Library visit, independent of Home shelf visibility. `photoFolderAccess` uses the current folder revision and joins the same scoped read. A retained group for another book or movie library shows the library change and keeps Back available. A failed library refresh keeps existing results, retires any incomplete cursor and offers a first-page retry. Exercise these paths in `MixedMediaSearchUITests.swift`, `MediaCatalogTests` and `MediaSearchTests`.
 
 ## Page headers

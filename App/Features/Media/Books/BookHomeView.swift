@@ -1,6 +1,14 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — Home, saved page and cover details") {
+    BookHomePreview(reading: ["coast"], pageCount: 314)
+  }
+
+  #Preview("Books — Home, new reader without played titles") {
+    BookHomePreview(reading: [], firstVisit: true)
+  }
+
   #Preview("Books — Home, first book at large type") {
     BookHomePreview(reading: []).environment(\.dynamicTypeSize, .accessibility3)
   }
@@ -27,6 +35,8 @@ import SwiftUI
 
   private struct BookHomePreview: View {
     let reading: [String]
+    var pageCount = 3
+    var firstVisit = false
     @State private var space = MediaSpace(section: .books, service: FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true))
     var body: some View {
@@ -41,9 +51,13 @@ import SwiftUI
       }.tint(AppColor.tint).task {
         await space.open()
         guard let library = space.selected else { return }
+        if firstVisit {
+          let audio = LibraryMedia(id: "sound", title: "A field recording", kind: .audioBook, libraryID: library.id)
+          space.setLocalPosition(0, for: audio)
+        }
         for id in reading.reversed() {
           let book = LibraryMedia(id: id, title: id, kind: .book, libraryID: library.id)
-          space.setLocalPosition(1, for: book, pageCount: 3)
+          space.setLocalPosition(Double(pageCount / 3), for: book, pageCount: pageCount)
         }
       }
     }
@@ -64,6 +78,8 @@ struct BookHomeView: View {
   let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
   @State private var placesLoaded = false
+  @State private var selectedBook: String?
+  @State private var selectedAudio: String?
 
   var body: some View {
     let requests = space.bookRequests
@@ -74,17 +90,21 @@ struct BookHomeView: View {
     let remaining = requests.filter {
       space.progressRequests[$0.shelf]?.request == $0 && space.shelves[$0.shelf]?.phase == .ready
     }
-    let page = space.bookHome(in: library)
-    VStack(alignment: .leading, spacing: AppSpacing.block) {
+    let page = space.bookHome(in: library, selectedBook: selectedBook)
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
       if page.loading.contains(.reader) {
-        BookHomeLoading.reader
-      } else {
-        BookResumePages(items: page.books, space: space, content: reading)
+        BookHomeLoading.reader(continuing: requests.contains { $0.shelf == .local })
+      } else if let first = page.books.first {
+        let shelf = readingShelf(for: first)
+        BookResumePages(items: page.books, space: space, selected: $selectedBook,
+          title: shelf.title, identifier: shelf.identifier, browse: { browse(shelf.query) }, content: reading)
       }
       if page.loading.contains(.audio) {
         BookHomeLoading.audio
-      } else {
-        BookResumePages(items: page.audiobooks, space: space, content: listening)
+      } else if !page.audiobooks.isEmpty {
+        BookResumePages(items: page.audiobooks, space: space, selected: $selectedAudio,
+          title: "Continue listening", identifier: "media-all-listening",
+          browse: { browse(MediaQuery(library: library, bookTab: .reading)) }, content: listening)
       }
       if page.loading.contains(.shelves) {
         BookShelfLoading()
@@ -106,18 +126,11 @@ struct BookHomeView: View {
             description: Text("Pull down to refresh."))
         }
         ForEach(page.shelves) { shelf in
-          VStack(alignment: .leading, spacing: 0) {
-            Button { browse(shelf.query) } label: {
-              ShelfTitle(title: shelf.title)
-            }.buttonStyle(.plain).pagePadding()
-              .accessibilityLabel("See all \(shelf.title.lowercased())")
-              .accessibilityIdentifier("media-all-\(shelf.id.rawValue)")
-            MediaShelfCards(
-              items: shelf.items[...], space: space, feed: space.library, artwork: artwork, open: open)
-          }
+          section(shelf)
         }
       }
     }
+    .environment(\.bindHomeBooks, true)
     .padding(.bottom, AppSpacing.block)
     .revealAfterLoading(waiting: page.loading.contains(.reader), populated: !page.books.isEmpty)
     .task {
@@ -136,53 +149,47 @@ struct BookHomeView: View {
     showLibrary()
   }
 
+  private func section(_ shelf: BookHome.Shelf) -> some View {
+    let credit = shelf.query.credit
+    let subtitle = credit.flatMap { series in
+      space.bookDirectory.map { "Book series · \($0.ids(for: series).count) volumes" }
+    }
+    return VStack(alignment: .leading, spacing: 0) {
+      HomeShelfHeading(title: shelf.title, subtitle: subtitle, identifier: "media-all-\(shelf.id.rawValue)",
+        action: { browse(shelf.query) })
+      if shelf.id == .series {
+        BookSeriesPair(items: shelf.items, space: space, artwork: artwork, open: open).pagePadding()
+      } else {
+        MediaShelfCards(
+          items: shelf.items[...], space: space, feed: space.library, artwork: artwork, open: open)
+      }
+    }
+  }
+
+  private func readingShelf(for item: LibraryMedia) -> (title: String, identifier: String, query: MediaQuery) {
+    if space.localPlace(for: item)?.bookProgress != nil {
+      return ("Continue reading", "media-all-local", MediaQuery(library: library, bookTab: .reading))
+    }
+    if space.bookLists.wanted == [item.id] {
+      return (BookTab.wanted.rawValue, "media-all-wanted", MediaQuery(library: library, bookTab: .wanted))
+    }
+    return ("Discover books", "media-all-explore", MediaQuery(library: library, kind: .book))
+  }
+
   private func reading(_ item: LibraryMedia) -> some View {
     let progress = space.localPlace(for: item)?.bookProgress
-    let wanted = space.bookLists.wanted == [item.id]
-    return BookReadingCard { tone in
+    return BookReadingCard(title: item.title, authors: item.authors, progress: progress, resume: { resume(item) }) {
       MediaItemButton(item: item, space: space, source: space.library, open: open, bookProgress: progress) {
-        MediaCover(item: item, artwork: artwork, aspect: MediaSection.books.aspect, radius: AppRadius.tile) {
-          tone.wrappedValue = $0
-        }
+        MediaCover(item: item, artwork: artwork, aspect: MediaSection.books.aspect)
       }
-    } details: {
-      if progress != nil || wanted {
-        let label = progress == nil ? BookTab.wanted.rawValue : "Continue reading"
-        Button { browse(MediaQuery(library: library, bookTab: progress == nil ? .wanted : .reading)) } label: {
-          HStack(spacing: AppSpacing.detail) {
-            Text(label).lineLimit(1).minimumScaleFactor(0.85)
-            Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).accessibilityHidden(true)
-          }.frame(minHeight: AppSize.target, alignment: .center).contentShape(.rect)
-        }.buttonStyle(.plain).font(AppType.notice).foregroundStyle(AppColor.supporting)
-          .padding(.vertical, -AppSpacing.compact)
-          .accessibilityLabel("See all \(label.lowercased())")
-          .accessibilityIdentifier(progress == nil ? "media-all-wanted" : "media-all-local")
-      } else {
-        Text("Up next").font(AppType.notice).foregroundStyle(AppColor.supporting)
-      }
-      BookReadingTitle(title: item.title)
-        .accessibilityAddTraits(.isHeader)
-      if !item.authors.isEmpty {
-        Text(item.authors.joined(separator: ", ")).font(AppType.primary).lineLimit(1).foregroundStyle(AppColor.supporting)
-      }
-      if let progress {
-        VStack(alignment: .leading, spacing: AppSpacing.detail) {
-          if let fraction = progress.fraction {
-            ProgressView(value: fraction).tint(AppColor.tint).accessibilityHidden(true)
-          }
-          BookPageLabel(progress: progress).font(AppType.secondary).foregroundStyle(AppColor.supporting)
-        }
-      }
-      MediaStartButton(title: progress == nil ? "Read" : "Resume", reading: true, identifier: "book-continue") {
-        resume(item)
-      }
+      .accessibilityHint("Opens book details")
     }
   }
 
   private func listening(_ item: LibraryMedia) -> some View {
     let position = space.listeningPoint(for: item).seconds
     let subtitle = audioDescription(item, at: position)
-    return HStack(spacing: AppSpacing.group) {
+    return BookListeningRow(title: item.title, resume: { resume(item) }) {
       MediaItemButton(item: item, space: space, source: space.library, open: open) {
         HStack(spacing: AppSpacing.group) {
           MediaCover(item: item, artwork: artwork, aspect: 1, radius: AppRadius.tile)
@@ -190,13 +197,6 @@ struct BookHomeView: View {
           BookAudioLabel(title: item.title, subtitle: subtitle)
         }.multilineTextAlignment(.leading)
       }.accessibilityValue(subtitle)
-      Button { resume(item) } label: {
-        Image(systemName: "play.fill").font(AppType.section)
-          .frame(width: AppSize.target, height: AppSize.target)
-          .background(AppColor.panel, in: .circle)
-      }.buttonStyle(.plain)
-        .accessibilityLabel("Resume \(item.title)")
-        .accessibilityIdentifier("book-continue-audio")
     }
   }
 
@@ -215,97 +215,44 @@ struct BookHomeView: View {
 private struct BookResumePages<Content: View>: View {
   let items: [LibraryMedia]
   let space: MediaSpace
+  @Binding var selected: String?
+  let title: String
+  let identifier: String
+  let browse: () -> Void
   @ViewBuilder let content: (LibraryMedia) -> Content
-  @State private var selected: String?
 
   var body: some View {
     if let first = items.first, let last = items.last {
       let index = items.firstIndex { $0.id == selected } ?? 0
       let nearEnd = items.count - index <= 2
-      Group {
+      VStack(alignment: .leading, spacing: 0) {
+        HomeShelfHeading(title: title, identifier: identifier, action: browse) {
+          if items.count > 1 {
+            HomePageDots(items: items, selection: $selected, label: first.kind == .book ? "Reading" : "Listening")
+          }
+        }
         if items.count == 1 {
-          content(first)
+          content(first).pagePadding()
         } else {
           FeaturePager(items: items, selection: $selected, content: content)
             .accessibilityIdentifier(first.kind == .book ? "book-reading-cards" : "book-listening-cards")
-            .overlay(alignment: .bottom) {
-              indicators(index: index)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(first.kind == .book ? "Reading" : "Listening")
-                .accessibilityValue("\(index + 1) of \(items.count)")
-                .accessibilityAdjustableAction { direction in
-                  let next = index + (direction == .increment ? 1 : -1)
-                  if items.indices.contains(next) { selected = items[next].id }
-                }
-            }
+            .pagePadding()
         }
       }
-      .pagePadding()
+      .onChange(of: items.map(\.id), initial: true) { old, new in
+        selected = BookHome.selection(selected, from: old, to: new)
+      }
       .task(id: nearEnd ? last.id : nil) {
         if nearEnd { await space.moreBookProgress(after: last) }
       }
     }
   }
-
-  private func indicators(index: Int) -> some View {
-    let start = max(0, min(index - 3, items.count - 7))
-    let end = min(items.count, start + 7)
-    return HStack(spacing: AppSpacing.detail) {
-      ForEach(start..<end, id: \.self) { page in
-        let edge = (page == start && start > 0) || (page == end - 1 && end < items.count)
-        Capsule().fill(.primary.opacity(page == index ? 0.85 : 0.28))
-          .frame(width: page == index ? AppSpacing.group : AppSpacing.detail, height: AppSpacing.detail)
-          .scaleEffect(edge ? 0.65 : 1)
-      }
-    }
-    .offset(y: (AppSpacing.block + AppSpacing.detail) / 2)
-  }
-}
-
-private struct BookReadingCard<Cover: View, Details: View>: View {
-  @ViewBuilder let cover: (Binding<ArtworkTone?>) -> Cover
-  @ViewBuilder let details: () -> Details
-  @State private var tone: ArtworkTone?
-
-  var body: some View {
-    MediaHighlightLayout(coverWidth: 124) {
-      cover($tone).appShadow(.cover)
-    } details: {
-      VStack(alignment: .leading, spacing: AppSpacing.detail, content: details)
-    }
-    .background { ArtworkToneGradient(tone: tone).background(AppColor.panel) }
-    .clipShape(.rect(cornerRadius: AppRadius.feature))
-  }
-}
-
-private struct BookReadingTitle: View {
-  @Environment(\.dynamicTypeSize) private var type
-  let title: String?
-
-  var body: some View {
-    Text(title ?? (type.isAccessibilitySize ? "Featured\nbook" : "Featured book"))
-      .font(AppType.identity).lineLimit(2, reservesSpace: type.isAccessibilitySize)
-  }
-}
-
-private struct BookAudioLabel: View {
-  static let side = AppSize.thumbnail
-  let title: String
-  let subtitle: String
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.detail) {
-      Text(title).font(AppType.section).lineLimit(1)
-      Label(subtitle, systemImage: "headphones").font(AppType.notice).foregroundStyle(AppColor.supporting)
-        .lineLimit(2)
-    }.frame(maxWidth: .infinity, alignment: .leading)
-  }
 }
 
 struct BookHomeLoading: View {
   var body: some View {
-    VStack(alignment: .leading, spacing: AppSpacing.block) {
-      Self.reader
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      Self.reader(continuing: true)
       Self.audio
       BookShelfLoading()
     }
@@ -313,32 +260,29 @@ struct BookHomeLoading: View {
     .accessibilityIdentifier("book-home-loading")
   }
 
-  static var reader: some View {
-    BookReadingCard { _ in
-      Skeleton(radius: AppRadius.tile).aspectRatio(MediaSection.books.aspect, contentMode: .fit)
-    } details: {
-      Text("Continue reading").font(AppType.notice)
-      BookReadingTitle(title: nil)
-      Text("Author").font(AppType.primary)
-      MediaStartButton(title: "Read", reading: true) {}
-        .hidden().overlay { Capsule().fill(AppColor.placeholder) }
+  static func reader(continuing: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HomeShelfHeading(title: continuing ? "Continue reading" : "Discover books")
+      BookReadingCard(title: "Featured book", authors: ["Author"], progress: nil, resume: nil) {
+        Skeleton(radius: AppRadius.artwork).aspectRatio(MediaSection.books.aspect, contentMode: .fit)
+      }
+      .pagePadding()
+      .accessibilityElement(children: .ignore).accessibilityLabel("Loading book")
+      .accessibilityIdentifier("book-feature-loading")
     }
-    .pagePadding()
-    .redacted(reason: .placeholder)
-    .accessibilityElement(children: .ignore).accessibilityLabel("Loading book")
-    .accessibilityIdentifier("book-feature-loading")
   }
 
   static var audio: some View {
-    HStack(spacing: AppSpacing.group) {
-      Skeleton(radius: AppRadius.tile).frame(width: BookAudioLabel.side, height: BookAudioLabel.side)
-      BookAudioLabel(title: "Continue listening", subtitle: "Chapter and time left")
-      Skeleton(radius: AppSize.target / 2).frame(width: AppSize.target, height: AppSize.target)
+    VStack(alignment: .leading, spacing: 0) {
+      HomeShelfHeading(title: "Continue listening")
+      BookListeningRow(title: "", resume: nil) {
+        Skeleton(radius: AppRadius.tile).frame(width: BookAudioLabel.side, height: BookAudioLabel.side)
+        BookAudioLabel(title: "Audiobook", subtitle: "Chapter and time left").redacted(reason: .placeholder)
+      }
+      .pagePadding()
+      .accessibilityElement(children: .ignore).accessibilityLabel("Loading audiobook")
+      .accessibilityIdentifier("book-audio-loading")
     }
-    .pagePadding()
-    .redacted(reason: .placeholder)
-    .accessibilityElement(children: .ignore).accessibilityLabel("Loading audiobook")
-    .accessibilityIdentifier("book-audio-loading")
   }
 }
 
@@ -347,11 +291,10 @@ private struct BookShelfLoading: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      ShelfTitle(title: BookTab.wanted.rawValue).pagePadding()
+      HomeShelfHeading(title: "Book shelf").redacted(reason: .placeholder)
       MediaCardPlaceholders(width: MediaSection.books.shelfWidth(type),
-        aspect: MediaSection.books.aspect, radius: AppRadius.tile)
+        aspect: MediaSection.books.aspect, radius: AppRadius.artwork)
     }
-    .redacted(reason: .placeholder)
     .accessibilityElement(children: .ignore).accessibilityLabel("Loading books")
     .accessibilityIdentifier("book-home-loading")
   }

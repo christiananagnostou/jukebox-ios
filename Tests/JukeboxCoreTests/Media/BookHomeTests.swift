@@ -41,11 +41,11 @@ import XCTest
     let page = BookHome(library: library, rows: rows, lists: lists)
     XCTAssertEqual(page.books, [reader, second])
     XCTAssertEqual(page.audiobooks, [sound])
-    XCTAssertEqual(page.shelves.map(\.id), [.wanted, .favorites, .recordings, .series, .finished])
-    XCTAssertEqual(page.shelves.map(\.items), [[wanted], [reader], [more], [first, reader], [finished]])
-    XCTAssertEqual(page.shelves.map(\.query.bookTab), [.wanted, .all, .audio, .all, .finished])
+    XCTAssertEqual(page.shelves.map(\.id), [.wanted, .recordings, .favorites, .newest, .finished])
+    XCTAssertEqual(page.shelves.map(\.items), [[wanted], [more], [reader], [first], [finished]])
+    XCTAssertEqual(page.shelves.map(\.query.bookTab), [.wanted, .audio, .all, .all, .finished])
     XCTAssertEqual(page.shelves.first { $0.id == .favorites }?.query.favorites, true)
-    XCTAssertEqual(page.shelves.first { $0.id == .series }?.query.credit, BookCredit(role: .series, name: "Estuary"))
+    XCTAssertFalse(page.shelves.contains { $0.id == .series })
   }
 
   func testSavedBookBeatsLatestAndCompletedTitlesNeverReplaceIt() {
@@ -346,5 +346,131 @@ import XCTest
     await delayed.value
     XCTAssertTrue(space.bookHome(in: first).isEmpty)
     XCTAssertEqual(space.bookHome(in: second).books.first?.id, "new")
+  }
+}
+
+extension BookHomeTests {
+  private struct Credits: MediaPageReading {
+    let items: [LibraryMedia]
+    var total: Int?
+
+    func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
+      guard query.projection == .credits, offset < items.count else { throw ClientError.invalidResponse }
+      let end = offset + 1
+      return MediaPage(items: [items[offset]], next: end < items.count ? end : nil, total: total ?? items.count)
+    }
+  }
+
+  private func volume(_ id: String, _ number: Int, kind: LibraryMedia.Kind = .book) -> LibraryMedia {
+    LibraryMedia(id: id, title: id, kind: kind, format: kind == .book ? "epub" : "m4b",
+      authors: ["A. Rowan"], libraryID: library.id, series: "Estuary", volume: number)
+  }
+
+  func testSeriesFollowsSelectionUsesKnownBooksAndLinksToTheCompleteDirectory() async throws {
+    let current = volume("one", 1)
+    let next = volume("two", 2)
+    let later = volume("three", 3)
+    let other = LibraryMedia(id: "other", title: "Other", kind: .book)
+    let index = try await BookDirectory.load(library, from: Credits(items: [later, current, next]))
+    let rows: [MediaShelf: [LibraryMedia]] = [.local: [other, current], .newest: [later, current, next]]
+    let page = BookHome(library: library, rows: rows, lists: .init(), directory: index, selectedBook: current.id)
+    let series = try XCTUnwrap(page.shelves.first { $0.id == .series })
+    XCTAssertEqual(series.items, [current, next])
+    XCTAssertEqual(series.title, "Estuary")
+    let credit = try XCTUnwrap(series.query.credit)
+    XCTAssertEqual(credit, BookCredit(role: .series, name: "Estuary"))
+    XCTAssertEqual(index.ids(for: credit), [current.id, next.id, later.id])
+    XCTAssertEqual(series.query.library, library)
+    XCTAssertEqual(page.shelves.first { $0.id == .newest }?.items, [later])
+    let changed = BookHome(library: library, rows: rows, lists: .init(), directory: index, selectedBook: other.id)
+    XCTAssertFalse(changed.shelves.contains { $0.id == .series })
+    let missing = BookHome(library: library, rows: [.local: [current]], lists: .init(), directory: index)
+    XCTAssertFalse(missing.shelves.contains { $0.id == .series })
+    let final = BookHome(library: library, rows: [.local: [later], .newest: [next]], lists: .init(), directory: index)
+    XCTAssertFalse(final.shelves.contains { $0.id == .series })
+  }
+
+  func testIncompleteDuplicateGappedOrOutOfScopeVolumeNumbersNeverSuggestASuccessor() async throws {
+    let one = volume("one", 1)
+    let two = volume("two", 2)
+    var unknown = volume("unlisted", 3)
+    unknown.volume = nil
+    var denied = two
+    denied.canDownload = false
+    let cases = [
+      Credits(items: [one, denied]),
+      Credits(items: [one, volume("two", 2, kind: .audioBook)]),
+      Credits(items: [one, two], total: 3),
+      Credits(items: [one, two, unknown]),
+      Credits(items: [one, two, unknown, volume("largest", .max)]),
+      Credits(items: [one, two, one]),
+      Credits(items: [one, two, volume("duplicate", 1)]),
+      Credits(items: [one, two, volume("duplicate", 2)]),
+      Credits(items: [one, volume("two", 3)]),
+      Credits(items: [one, volume("three", 3)]),
+      Credits(items: [one, two, volume("audio", 2, kind: .audioBook)]),
+    ]
+    let rows: [MediaShelf: [LibraryMedia]] = [.local: [one], .newest: [two]]
+    for input in cases {
+      let directory = try await BookDirectory.load(library, from: input)
+      let page = BookHome(library: library, rows: rows, lists: .init(), directory: directory)
+      XCTAssertFalse(page.shelves.contains { $0.id == .series })
+    }
+    let extreme = volume("large", .max)
+    let directory = try await BookDirectory.load(library, from: Credits(items: [one, two, extreme]))
+    let series = BookCredit(role: .series, name: "Estuary")
+    XCTAssertNil(directory.nextID(after: extreme, in: series))
+    let other = MediaLibrary(id: "other", title: "Other", section: .books)
+    let wrong = BookHome(library: other, rows: rows, lists: .init(), directory: directory)
+    XCTAssertFalse(wrong.shelves.contains { $0.id == .series })
+  }
+
+  func testUnstartedReadableBooksOnlyAndNeverAnAudioTrackOrFinishedVolume() async throws {
+    let one = volume("one", 1)
+    let two = volume("two", 2)
+    let directory = try await BookDirectory.load(library, from: Credits(items: [one, two]))
+    func hasPair(_ next: LibraryMedia, lists: BookLists = .init(), started: [String] = []) -> Bool {
+      let rows: [MediaShelf: [LibraryMedia]] = [.local: [one], .newest: [next]]
+      let page = BookHome(library: library, rows: rows, lists: lists, directory: directory, started: started)
+      return page.shelves.contains { $0.id == .series }
+    }
+    XCTAssertTrue(hasPair(two))
+    XCTAssertFalse(hasPair(volume("two", 2, kind: .audioBook)))
+    XCTAssertFalse(hasPair(two, started: [two.id]))
+    var finished = BookLists()
+    finished.toggle(two.id, in: .finished)
+    XCTAssertFalse(hasPair(two, lists: finished))
+    let exclusions: [(inout LibraryMedia) -> Void] = [
+      { $0.played = true }, { $0.resume = 4 }, { $0.canDownload = false }, { $0.libraryID = "other" },
+      { $0.volume = nil }, { $0.series = nil }, { $0.format = nil }, { $0.format = "mobi" },
+      { $0.authors = [] }, { $0.authors = ["Unrelated"] },
+    ]
+    for exclude in exclusions {
+      var candidate = two
+      exclude(&candidate)
+      XCTAssertFalse(hasPair(candidate))
+    }
+  }
+
+  func testDiscoveryNeverFabricatesProgressAndDoesNotRepeatRecentBooks() {
+    for count in 2...12 {
+      let books = (1...count).map { volume("title-\($0)", $0) }
+      let page = BookHome(library: library, rows: [.newest: books], lists: .init())
+      XCTAssertTrue(page.books.isEmpty)
+      XCTAssertTrue(page.audiobooks.isEmpty)
+      XCTAssertEqual(page.shelves.map(\.id), count >= 6 ? [.explore, .newest] : [.explore])
+      XCTAssertEqual(page.shelves.flatMap(\.items).count, count)
+      XCTAssertEqual(Set(page.shelves.flatMap(\.items)), Set(books))
+      XCTAssertEqual(page.shelves.first?.query.kind, .book)
+    }
+  }
+
+  func testReadingSelectionKeepsIDOrNearestSurvivorAcrossInsertionsAndRemovals() {
+    let old = ["a", "b", "c", "d", "e"]
+    XCTAssertEqual(BookHome.selection("c", from: old, to: ["e", "a", "c"]), "c")
+    XCTAssertEqual(BookHome.selection("c", from: old, to: ["a", "d", "b"]), "d")
+    XCTAssertEqual(BookHome.selection("c", from: old, to: ["a", "b", "e"]), "b")
+    XCTAssertEqual(BookHome.selection("c", from: old, to: ["new"]), "new")
+    XCTAssertNil(BookHome.selection("c", from: old, to: []))
   }
 }

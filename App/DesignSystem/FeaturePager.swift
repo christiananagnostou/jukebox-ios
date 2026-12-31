@@ -22,11 +22,11 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
   @Binding var selection: Item.ID?
   var canSwipe: (() -> Bool)? = nil
   var prioritizeHorizontalSwipe = false
+  var commit: PagerCommit = .onRelease
   @ViewBuilder let content: (Item) -> Content
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.layoutDirection) private var direction
   @State private var width: CGFloat = 0
-  @State private var translation: CGFloat = 0
 
   var body: some View {
     let index = items.firstIndex { $0.id == selection } ?? 0
@@ -38,7 +38,7 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
         let current = page == index
         content(item)
           .frame(maxWidth: .infinity)
-          .offset(x: CGFloat(page - index) * width * sign + translation)
+          .offset(x: CGFloat(page - index) * width * sign)
           .opacity(current || (!reduced && width > 0) ? 1 : 0)
           .accessibilityElement(children: .contain)
           .accessibilityHidden(!current)
@@ -47,35 +47,103 @@ struct FeaturePager<Item: Identifiable, Content: View>: View {
       }
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    .clipped()
-    .contentShape(.rect)
-    .accessibilityElement(children: .contain)
-    .accessibilityScrollAction { edge in
-      guard edge == .trailing || edge == .leading else { return }
-      settle(at: index + (edge == .trailing ? 1 : -1))
-    }
-    .gesture(FeatureSwipe(canSwipe: canSwipe, prioritize: prioritizeHorizontalSwipe) { pan in
-      let delta = pan.translation(in: pan.view).x
-      let target = index + (delta * sign < 0 ? 1 : -1)
-      switch pan.state {
-      case .changed:
-        if !reduced {
-          translation = min(width, max(-width, delta)) * (items.indices.contains(target) ? 1 : 0.2)
-        }
-      case .ended:
-        let projected = delta + 0.14 * pan.velocity(in: pan.view).x
-        let advance = abs(projected) >= width * 0.25 && projected * delta > 0
-        settle(at: advance ? target : index)
-      case .cancelled, .failed: settle(at: index)
-      default: break
-      }
-    })
+    .modifier(PagerDrag(pages: pages, index: index, width: width, sign: sign, selection: $selection,
+      canSwipe: canSwipe, prioritize: prioritizeHorizontalSwipe, commit: commit))
+  }
+}
+
+enum PagerCommit { case onRelease, afterSlide }
+
+struct PageLanding<ID: Equatable> {
+  enum Result: Equatable {
+    case obsolete, reset, select(ID)
   }
 
-  private func settle(at index: Int) {
-    withAnimation(reduced ? nil : AppMotion.selection) {
+  private var pending: (token: UUID, origin: ID, target: ID)?
+
+  mutating func begin(from origin: ID, to target: ID) -> UUID {
+    let token = UUID()
+    pending = (token, origin, target)
+    return token
+  }
+
+  mutating func finish(_ token: UUID? = nil, selected: ID?) -> Result {
+    guard let turn = pending, token == nil || token == turn.token else { return .obsolete }
+    pending = nil
+    return selected == turn.origin ? .select(turn.target) : .reset
+  }
+}
+
+private struct PagerDrag<Item: Identifiable>: ViewModifier {
+  let pages: ArraySlice<Item>
+  let index: Int
+  let width: CGFloat
+  let sign: CGFloat
+  @Binding var selection: Item.ID?
+  let canSwipe: (() -> Bool)?
+  let prioritize: Bool
+  let commit: PagerCommit
+  @State private var landing = PageLanding<Item.ID>()
+  @Environment(\.scenePhase) private var scene
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var translation: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content
+      .offset(x: translation)
+      .clipped()
+      .contentShape(.rect)
+      .accessibilityElement(children: .contain)
+      .accessibilityScrollAction { edge in
+        guard edge == .trailing || edge == .leading else { return }
+        settle(at: index + (edge == .trailing ? 1 : -1), swipe: false)
+      }
+      .onChange(of: index) { finish() }
+      .onChange(of: scene) { if scene != .active { finish() } }
+      .onDisappear { finish() }
+      .gesture(FeatureSwipe(canSwipe: canSwipe, prioritize: prioritize) { pan in
+        let delta = pan.translation(in: pan.view).x
+        let target = index + (delta * sign < 0 ? 1 : -1)
+        switch pan.state {
+        case .began: finish()
+        case .changed:
+          if !reduced {
+            translation = min(width, max(-width, delta)) * (pages.indices.contains(target) ? 1 : 0.2)
+          }
+        case .ended:
+          let projected = delta + 0.14 * pan.velocity(in: pan.view).x
+          let advance = abs(projected) >= width * 0.25 && projected * delta > 0
+          settle(at: advance ? target : index)
+        case .cancelled, .failed: settle(at: index)
+        default: break
+        }
+      })
+  }
+
+  private func settle(at target: Int, swipe: Bool = true) {
+    guard swipe, commit == .afterSlide, !reduced, width > 0, target != index,
+      pages.indices.contains(target), let origin = selection else {
+      withAnimation(reduced ? nil : AppMotion.selection) {
+        translation = 0
+        if pages.indices.contains(target) { selection = pages[target].id }
+      }
+      return
+    }
+    let token = landing.begin(from: origin, to: pages[target].id)
+    withAnimation(AppMotion.selection, completionCriteria: .logicallyComplete) {
+      translation = CGFloat(index - target) * width * sign
+    } completion: {
+      finish(token)
+    }
+  }
+
+  private func finish(_ token: UUID? = nil) {
+    switch landing.finish(token, selected: selection) {
+    case .obsolete: break
+    case .reset: translation = 0
+    case .select(let target):
       translation = 0
-      if items.indices.contains(index) { selection = items[index].id }
+      selection = target
     }
   }
 }

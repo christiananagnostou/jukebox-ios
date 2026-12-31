@@ -6,7 +6,7 @@ import SwiftUI
       .frame(maxHeight: .infinity).themeCanvas()
   }
   #Preview("Offline — no downloads, large text and RTL") {
-    ScrollView { HomeGuide(.offline, mode: .music) {} }.themeCanvas()
+    ScrollView { HomeGuide(.offline, mode: .music) }.themeCanvas()
       .environment(\.dynamicTypeSize, .accessibility2).environment(\.layoutDirection, .rightToLeft)
   }
 #endif
@@ -82,8 +82,8 @@ struct HomeGuide: View {
         .accessibilityHidden(true)
       }
       VStack(alignment: .leading, spacing: AppSpacing.group) {
-        Label(reason == .offline ? "Offline" : mode.title,
-          systemImage: reason == .offline ? "wifi.slash" : mode.symbol)
+        Label(reason == .offline ? "On this device" : mode.title,
+          systemImage: reason == .offline ? AppSymbol.downloads : mode.symbol)
           .font(AppType.control).foregroundStyle(AppColor.tint)
         Text(reason.title(mode)).font(.largeTitle.weight(.semibold)).tracking(-1.1)
           .accessibilityAddTraits(.isHeader)

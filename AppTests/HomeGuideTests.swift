@@ -12,7 +12,7 @@ final class HomeGuideTests: XCTestCase {
           let width: CGFloat = size.isAccessibilitySize ? 320 : 402
           let action: (() -> Void)?
           switch state {
-          case .hidden, .libraryChanged: action = nil
+          case .hidden, .libraryChanged, .offline: action = nil
           default: action = {}
           }
           var heights: [CGFloat] = []

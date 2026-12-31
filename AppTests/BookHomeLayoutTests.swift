@@ -53,6 +53,10 @@ final class BookHomeLayoutTests: XCTestCase {
         let loadedBook = try render(book, width: width, size: size, direction: direction)
         let coldAudio = try render(BookHomeLoading.audio, width: width, size: size, direction: direction)
         let loadedAudio = try render(audio, width: width, size: size, direction: direction)
+        if abs(coldBook.size.height - loadedBook.size.height) > 1 / 3 {
+          add(XCTAttachment(image: coldBook))
+          add(XCTAttachment(image: loadedBook))
+        }
         XCTAssertEqual(coldBook.size.height, loadedBook.size.height, accuracy: 1 / 3, "Reading \(size) \(direction)")
         XCTAssertEqual(coldAudio.size.height, loadedAudio.size.height, accuracy: 1 / 3, "Listening \(size) \(direction)")
         if size.isAccessibilitySize {

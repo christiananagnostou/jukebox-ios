@@ -26,7 +26,6 @@ extension EnvironmentValues {
 struct BookJacket: View {
   let title: String
   let image: UIImage?
-  @Environment(\.layoutDirection) private var direction
   @State private var edge: ArtworkTone?
 
   private var spine: Color {
@@ -49,7 +48,7 @@ struct BookJacket: View {
         }
       }
       .clipShape(corners)
-      .background { corners.fill(spine).offset(x: direction == .rightToLeft ? 3 : -3) }
+      .background { corners.fill(spine).padding(.leading, -3) }
       .task(id: image) {
         edge = nil
         guard let bitmap = image?.cgImage, let strip = bitmap.cropping(to: CGRect(

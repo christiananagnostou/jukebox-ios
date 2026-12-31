@@ -1,6 +1,20 @@
 import SwiftUI
 
 #if DEBUG
+  #Preview("Books — Home, cold and ready at large type, RTL") {
+    ScrollView {
+      BookHomeLoading.reader(continuing: true)
+      HomeShelfHeading(title: "Continue reading", action: {})
+      BookReadingCard(title: "Coastal Atlas", authors: ["Jules Park"],
+        progress: .init(page: 138, pageCount: 324), resume: {}) {
+        BookJacket(title: "Coastal Atlas", image: nil)
+      }.pagePadding()
+    }
+    .frame(width: 320)
+    .environment(\.dynamicTypeSize, .accessibility2)
+    .environment(\.layoutDirection, .rightToLeft)
+  }
+
   #Preview("Books — Home, numbered volumes and reading targets") {
     let catalog = FixtureCatalog(
       source: Bundle.main.resourceURL!.appendingPathComponent("Fixtures/tone.wav"), singleLibrary: true)
@@ -41,9 +55,7 @@ struct BookReadingCard<Cover: View>: View {
           .accessibilityLabel(progress == nil ? "Read" : "Resume")
           .accessibilityValue([title, progress?.accessibilityValue].compactMap { $0 }.joined(separator: ", "))
           .accessibilityIdentifier("book-continue")
-      } else {
-        details.redacted(reason: .placeholder)
-      }
+      } else { details }
       cover().frame(width: coverWidth).appShadow(.cover).padding(.leading, AppSpacing.block)
     }
     .overlay(alignment: .bottom) {
@@ -64,8 +76,10 @@ struct BookReadingCard<Cover: View>: View {
     VStack(alignment: .leading, spacing: 0) {
       Text(title).font(AppType.identity)
         .lineLimit(2, reservesSpace: type.isAccessibilitySize)
+        .redacted(reason: resume == nil ? .placeholder : [])
       Text(authors.joined(separator: ", ")).font(AppType.primary)
         .lineLimit(1, reservesSpace: true).foregroundStyle(AppColor.supporting)
+        .redacted(reason: resume == nil ? .placeholder : [])
         .padding(.top, 5)
       Spacer(minLength: AppSpacing.compact)
       HStack(spacing: AppSpacing.detail) {
@@ -73,10 +87,15 @@ struct BookReadingCard<Cover: View>: View {
           BookPageLabel(progress: progress).font(AppType.notice).foregroundStyle(AppColor.supporting)
         }
         Spacer(minLength: 0)
-        HStack(spacing: 5) {
+        let read = HStack(spacing: 5) {
           Image(systemName: "book").font(.body)
           Text("Read").font(AppType.primary.weight(.semibold))
-        }.foregroundStyle(AppColor.tint).fixedSize().layoutPriority(1)
+        }.foregroundStyle(AppColor.tint).fixedSize()
+        if resume == nil {
+          read.hidden().overlay { Skeleton().padding(.vertical, AppSpacing.detail) }
+        } else {
+          read.layoutPriority(1)
+        }
       }.frame(minHeight: AppSize.badge)
     }
     .padding(.top, AppSpacing.compact)

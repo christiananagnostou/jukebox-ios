@@ -90,13 +90,51 @@ enum HomeSection: String, CaseIterable, Identifiable, Sendable {
   }
 }
 
-struct HomeLayout: Equatable, Codable, Sendable {
-  private(set) var order = HomeSection.allCases
-  private(set) var hidden = Set<HomeSection>()
-  var visible: [HomeSection] { order.filter { !hidden.contains($0) } }
+protocol HomeShelfID: RawRepresentable, CaseIterable, Hashable, Identifiable, Sendable
+where RawValue == String, ID == Self, AllCases == [Self] {
+  var title: String { get }
+  static func restore(order: inout [Self], hidden: inout Set<Self>)
+}
+
+extension HomeShelfID {
+  var id: Self { self }
+  static func restore(order: inout [Self], hidden: inout Set<Self>) {
+    order.append(contentsOf: allCases.filter { !order.contains($0) })
+  }
+}
+
+extension HomeSection: HomeShelfID {
+  static func restore(order: inout [Self], hidden: inout Set<Self>) {
+    let seen = Set(order)
+    let legacy: [HomeSection] = [.recent, .listening, .favorites, .playlists, .discover, .artists, .genres]
+    if order.isEmpty || order == legacy || order == legacy.filter({ $0 != .listening }) {
+      order = HomeSection.allCases
+    } else {
+      for section in HomeSection.allCases where !seen.contains(section) {
+        switch section {
+        case .forYou, .gems, .rediscover:
+          let previous: HomeSection = section == .forYou ? .recent : section == .gems ? .forYou : .gems
+          order.insert(section, at: (order.firstIndex(of: previous) ?? -1) + 1)
+        case .standalone: order.insert(section, at: order.firstIndex(of: .listening) ?? order.count)
+        default: order.append(section)
+        }
+      }
+    }
+    if !seen.contains(.forYou), hidden.contains(.discover) {
+      hidden.formUnion([.forYou, .gems, .rediscover, .standalone])
+    }
+  }
+}
+
+typealias HomeLayout = ShelfLayout<HomeSection>
+
+struct ShelfLayout<Section: HomeShelfID>: Equatable, Codable, Sendable {
+  private(set) var order = Section.allCases
+  private(set) var hidden = Set<Section>()
+  var visible: [Section] { order.filter { !hidden.contains($0) } }
 
   init() {}
-  mutating func setVisible(_ visible: Bool, section: HomeSection) {
+  mutating func setVisible(_ visible: Bool, section: Section) {
     if visible { hidden.remove(section) } else { hidden.insert(section) }
   }
   mutating func move(from offsets: IndexSet, to destination: Int) {
@@ -112,29 +150,14 @@ struct HomeLayout: Equatable, Codable, Sendable {
   init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     let saved = try values.decodeIfPresent([String].self, forKey: .order) ?? []
-    var seen = Set<HomeSection>()
-    let sections = saved.compactMap(HomeSection.init(rawValue:)).filter { seen.insert($0).inserted }
-    let legacy: [HomeSection] = [.recent, .listening, .favorites, .playlists, .discover, .artists, .genres]
-    if sections.isEmpty || sections == legacy || sections == legacy.filter({ $0 != .listening }) {
-      order = HomeSection.allCases
-    } else {
-      order = sections
-      for section in HomeSection.allCases where !seen.contains(section) {
-        switch section {
-        case .forYou, .gems, .rediscover:
-          let previous: HomeSection = section == .forYou ? .recent : section == .gems ? .forYou : .gems
-          order.insert(section, at: (order.firstIndex(of: previous) ?? -1) + 1)
-        case .standalone: order.insert(section, at: order.firstIndex(of: .listening) ?? order.count)
-        default: order.append(section)
-        }
-      }
-    }
-    hidden = Set(
+    var seen = Set<Section>()
+    var sections = saved.compactMap(Section.init(rawValue:)).filter { seen.insert($0).inserted }
+    var excluded = Set(
       (try values.decodeIfPresent([String].self, forKey: .hidden) ?? [])
-        .compactMap(HomeSection.init(rawValue:)))
-    if !seen.contains(.forYou), hidden.contains(.discover) {
-      hidden.formUnion([.forYou, .gems, .rediscover, .standalone])
-    }
+        .compactMap(Section.init(rawValue:)))
+    Section.restore(order: &sections, hidden: &excluded)
+    order = sections
+    hidden = excluded
   }
   func encode(to encoder: any Encoder) throws {
     var values = encoder.container(keyedBy: CodingKeys.self)

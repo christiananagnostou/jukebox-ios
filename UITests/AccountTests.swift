@@ -497,6 +497,26 @@ extension JukeboxUITests {
     }
   }
 
+  @MainActor func testSampleLibraryIsSeparateFromSignIn() {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--quick-connect-fixture")
+    let explore = app.buttons["sign-in-sample"]
+    XCTAssertTrue(explore.waitForExistence(timeout: 10))
+    if !explore.isHittable { app.swipeUp() }
+    tapControl(explore)
+    let exit = app.buttons["sample-exit"]
+    XCTAssertTrue(exit.appears(within: 10))
+    XCTAssertFalse(app.buttons["music-downloads"].exists)
+    openCollection("Photos", app: app)
+    XCTAssertTrue(app.buttons["photo-show-folders"].appears(within: 8))
+    XCTAssertFalse(app.buttons["photo-add"].exists)
+    capture("sample-photos", app: app)
+    tapControl(exit)
+    XCTAssertTrue(app.textFields["sign-in-server"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.staticTexts["Saved accounts"].exists)
+    XCTAssertFalse(app.buttons["Accounts"].exists)
+  }
+
   @MainActor func testQuickConnectSignInCancellationAndDeviceApproval() async throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--quick-connect-fixture")
@@ -504,7 +524,7 @@ extension JukeboxUITests {
     let next = app.buttons["sign-in-continue"]
     let start = app.buttons["sign-in-show-code"]
     XCTAssertTrue(address.waitForExistence(timeout: 8))
-    XCTAssertTrue(app.staticTexts["Enter your Jellyfin server’s HTTPS address to open your libraries."].exists)
+    XCTAssertTrue(app.staticTexts["One place for your music, movies, photos and books."].exists)
     capture("sign-in-libraries", app: app)
     XCTAssertFalse(next.isEnabled)
     XCTAssertFalse(start.exists)
@@ -514,13 +534,15 @@ extension JukeboxUITests {
     try await enterText(url, into: address, in: app, expecting: url, verticalOffset: -22, requiredKey: "/")
     next.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 8))
-    XCTAssertEqual(start.label, "Show a sign-in code")
+    XCTAssertEqual(start.label, "Quick Connect")
+    capture("sign-in-methods", app: app)
     XCTAssertGreaterThanOrEqual(start.frame.height, 44)
     XCTAssertTrue(app.buttons["sign-in-password-method"].exists)
     start.tap()
     let code = app.staticTexts["quick-connect-code"]
     XCTAssertTrue(code.waitForExistence(timeout: 5))
     XCTAssertEqual(code.value as? String, "1 2 0 0 0 1")
+    capture("sign-in-code", app: app)
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(start.waitForExistence(timeout: 5))
     XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 5))
@@ -572,7 +594,7 @@ extension JukeboxUITests {
     let address = app.textFields["sign-in-server"]
     XCTAssertTrue(address.waitForExistence(timeout: 8))
     XCTAssertFalse(app.textFields["Username"].exists)
-    XCTAssertTrue(app.staticTexts["Enter your Jellyfin server’s HTTPS address to open your libraries."].exists)
+    XCTAssertTrue(app.staticTexts["One place for your music, movies, photos and books."].exists)
     try await enterText(url, into: address, in: app, expecting: url, verticalOffset: 22, requiredKey: "/")
     app.buttons["sign-in-continue"].tap()
     XCTAssertTrue(app.staticTexts["sign-in-codes-disabled"].waitForExistence(timeout: 6))

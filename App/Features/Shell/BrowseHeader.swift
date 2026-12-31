@@ -84,7 +84,15 @@ struct PageSettings: ToolbarContent {
     PageIconItem(placement: placement) { button }
   }
 
-  var button: some View {
+  @ViewBuilder var button: some View {
+    if store.isSample {
+      LeaveSampleButton()
+    } else {
+      settingsButton
+    }
+  }
+
+  private var settingsButton: some View {
     let owner = identity
     return Button {
       if isCurrent(), identity == owner, let account = store.active { shellSheet = .settings(account) }
@@ -92,5 +100,15 @@ struct PageSettings: ToolbarContent {
       PageActionLabel.settings
     }
     .accessibilityLabel("Settings").accessibilityIdentifier("Accounts")
+  }
+}
+
+private struct LeaveSampleButton: View {
+  @Environment(\.leaveSample) private var leave
+
+  var body: some View {
+    Button { leave?() } label: {
+      PageActionLabel(title: "Leave sample library", symbol: "xmark")
+    }.accessibilityIdentifier("sample-exit")
   }
 }

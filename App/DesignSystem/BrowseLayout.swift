@@ -48,6 +48,104 @@ struct CardShelf<Cards: View>: View {
   }
 }
 
+#if DEBUG
+  #Preview("Home shelves — three reading choices and a linked title") {
+    @Previewable @State var page: MediaSection? = .photos
+    HomeShelfStack {
+      HomeShelfHeading(title: "Continue reading", action: {}) {
+        HomePageDots(items: MediaSection.allCases, selection: $page, label: "Reading")
+      }
+      HomeShelfHeading(title: "In this series", subtitle: "Three books · Tidewater")
+    }.themeCanvas()
+  }
+#endif
+
+struct HomeHeadingRow<Title: View, Trailing: View>: View {
+  @ViewBuilder let title: () -> Title
+  @ViewBuilder let trailing: () -> Trailing
+
+  var body: some View {
+    HStack(spacing: AppSpacing.compact) {
+      title()
+      Spacer(minLength: 0)
+      trailing()
+    }.pagePadding()
+  }
+}
+
+struct HomeShelfHeading<Trailing: View>: View {
+  let title: String
+  let subtitle: String?
+  let identifier: String?
+  let action: (() -> Void)?
+  let trailing: Trailing
+
+  init(
+    title: String, subtitle: String? = nil, identifier: String? = nil, action: (() -> Void)? = nil,
+    @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+  ) {
+    self.title = title
+    self.subtitle = subtitle
+    self.identifier = identifier
+    self.action = action
+    self.trailing = trailing()
+  }
+
+  var body: some View {
+    HomeHeadingRow {
+      VStack(alignment: .leading, spacing: 0) {
+        let heading = HomeSectionTitle(title: title, hasSubtitle: subtitle != nil)
+        if let action {
+          let button = Button(action: action) { heading }.buttonStyle(.plain)
+            .accessibilityLabel("See all \(title.lowercased())")
+          if let identifier { button.accessibilityIdentifier(identifier) } else { button }
+        } else {
+          heading
+        }
+        if let subtitle { HomeSectionSubtitle(text: subtitle) }
+      }
+    } trailing: {
+      trailing
+    }
+  }
+}
+
+struct HomePageDots<Item: Identifiable>: View {
+  let items: [Item]
+  @Binding var selection: Item.ID?
+  let label: String
+
+  var body: some View {
+    if items.count > 1 {
+      let index = items.firstIndex { $0.id == selection } ?? 0
+      let first = max(0, min(index - 1, items.count - 3))
+      let last = min(items.count - 1, first + 2)
+      HStack(spacing: 0) {
+        ForEach(first...last, id: \.self) { offset in
+          Button {
+            selection = items[offset].id
+          } label: {
+            Capsule()
+              .fill(AppColor.foreground.opacity(index == offset ? 0.93 : 0.28))
+              .frame(width: index == offset ? 17 : 6, height: 6)
+              .padding(.horizontal, last - first == 1 ? 5 : 0)
+              .frame(width: AppSize.target, height: AppSize.target,
+                alignment: offset == first ? .trailing : offset == last ? .leading : .center)
+              .contentShape(.rect)
+          }.buttonStyle(.plain)
+        }
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(label))
+      .accessibilityValue("Page \(index + 1) of \(items.count)")
+      .accessibilityAdjustableAction { direction in
+        let next = index + (direction == .increment ? 1 : -1)
+        if items.indices.contains(next) { selection = items[next].id }
+      }
+    }
+  }
+}
+
 struct HomeShelfStack<Content: View>: View {
   @ViewBuilder let content: () -> Content
 

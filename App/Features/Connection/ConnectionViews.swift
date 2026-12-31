@@ -16,6 +16,7 @@ private enum SignInDestination: Hashable {
 struct LoginScreen: View {
   let store: PlayerStore
   let fixture: FixtureCatalog
+  @State private var sampling = false
   @State private var address = ""
   @State private var username = ""
   @State private var checking: ServerAddress?
@@ -32,15 +33,17 @@ struct LoginScreen: View {
   }
 
   private var server: ServerAddress? { try? ServerAddress(address) }
+  private var offersSample: Bool {
+    guard case .signedOut(nil) = store.session else { return false }
+    return store.connections.isEmpty && store.pendingSignOut == nil
+  }
   private var mayContinue: Bool {
     server?.url.scheme == "https" && checking == nil && !store.busy && store.pendingSignOut == nil
   }
 
   var body: some View {
     NavigationStack(path: $path) {
-      SignInPage("Connect to Jellyfin") {
-        Text("Enter your Jellyfin server’s HTTPS address to open your libraries.")
-          .foregroundStyle(AppColor.supporting)
+      WelcomePage(firstVisit: offersSample) {
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
           Text("Server address").font(AppType.control)
           HStack(spacing: AppSpacing.detail) {
@@ -74,9 +77,26 @@ struct LoginScreen: View {
           .signInHelp()
         }
         if !store.connections.isEmpty { savedAccounts }
-        Button("Try invented music") { Task { await store.enterFixture(service: fixture) } }
-          .font(AppType.primary).frame(minHeight: AppSize.target)
+        if offersSample {
+          VStack(alignment: .leading, spacing: 0) {
+            Divider().padding(.bottom, AppSpacing.block)
+            Button {
+              editingAddress = false
+              sampling = true
+            } label: {
+              HStack(spacing: AppSpacing.inset) {
+                Text("Explore a sample library")
+                Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure)
+              }.font(AppType.section).frame(minHeight: AppSize.target)
+            }.accessibilityIdentifier("sign-in-sample")
+            Text("Try the controls without an account. Sample music is muted.").signInHelp()
+          }
+          .padding(.top, AppSpacing.roomy)
           .disabled(store.busy || checking != nil || store.pendingSignOut != nil)
+        }
+      }
+      .fullScreenCover(isPresented: $sampling) {
+        SampleLibrary(source: fixture.source)
       }
       .onChange(of: address) {
         checking = nil

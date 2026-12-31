@@ -157,7 +157,7 @@ struct DashboardView: View {
     let library = browser.authorizedLibrary
     let state = presentation(section)
     return VStack(alignment: .leading, spacing: 0) {
-      HomeShelfHeading(
+      MusicShelfHeading(
         section: section, loading: state == .loading, enabled: library != nil,
         refreshError: state.refreshError,
         refresh: { if current() { refresh(section, scope: owner) } }

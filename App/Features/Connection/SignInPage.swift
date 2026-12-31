@@ -11,9 +11,11 @@ import SwiftUI
 
 struct SignInPage<Content: View>: View {
   let title: LocalizedStringKey
+  let server: ServerAddress?
   let content: Content
 
-  init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+  init(_ title: LocalizedStringKey, server: ServerAddress? = nil, @ViewBuilder content: () -> Content) {
+    self.server = server
     self.title = title
     self.content = content()
   }
@@ -21,14 +23,25 @@ struct SignInPage<Content: View>: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: AppSpacing.group) {
-        Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+        if let server {
+          Text(verbatim: server.url.absoluteString).font(AppType.primary).foregroundStyle(AppColor.tint)
+            .privacySensitive().accessibilityIdentifier("sign-in-method-server")
+        }
+        Text(title).font(.largeTitle.weight(.semibold)).tracking(-1).accessibilityAddTraits(.isHeader)
         content.font(AppType.body)
       }
-      .pagePadding().padding(.vertical, AppSpacing.block)
+      .padding(.horizontal, server == nil ? AppSpacing.block : 28)
+      .padding(.top, server == nil ? AppSpacing.block : AppSpacing.wide)
+      .padding(.bottom, AppSpacing.block)
       .frame(maxWidth: AppSize.formWidth, alignment: .leading).frame(maxWidth: .infinity)
     }
     .scrollDismissesKeyboard(.interactively).themeCanvas()
     .navigationTitle("Jukebox").pageHeader()
+    .toolbar {
+      if server != nil {
+        ToolbarItem(placement: .principal) { SignInBrand() }.sharedBackgroundVisibility(.hidden)
+      }
+    }
   }
 }
 
@@ -220,26 +233,36 @@ struct SignInMethods: View {
   let usePassword: () -> Void
 
   var body: some View {
-    SignInPage(
-      UIDevice.current.userInterfaceIdiom == .pad
-        ? "Sign in on this iPad" : "Sign in on this iPhone"
-    ) {
-      Label(server.url.absoluteString, systemImage: "server.rack")
-        .font(AppType.primary).foregroundStyle(AppColor.supporting)
-        .accessibilityIdentifier("sign-in-method-server")
-      VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text("Already signed in elsewhere?").font(AppType.section)
-        Text("Use that browser or device to approve this sign-in.").foregroundStyle(AppColor.supporting)
-        SignInActionRow(title: "Show a sign-in code", action: showCode)
+    SignInPage("Sign in", server: server) {
+      Text("Use the same account you use on Jellyfin.").foregroundStyle(AppColor.supporting)
+      VStack(spacing: 0) {
+        Divider()
+        choice("Quick Connect", "Approve on another device.", symbol: "qrcode", action: showCode)
           .accessibilityIdentifier("sign-in-show-code")
-      }
-      Divider()
-      VStack(alignment: .leading, spacing: AppSpacing.detail) {
-        Text("First device?").font(AppType.section)
-        SignInActionRow(title: "Use username and password", action: usePassword)
+        Divider()
+        choice("Username and password", "Use your Jellyfin credentials.", symbol: "key", action: usePassword)
           .accessibilityIdentifier("sign-in-password-method")
-      }
+        Divider()
+      }.padding(.top, AppSpacing.roomy)
     }
+  }
+
+  private func choice(
+    _ title: LocalizedStringKey, _ hint: LocalizedStringKey, symbol: String, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      HStack(spacing: AppSpacing.edge) {
+        Image(systemName: symbol).font(.title2).foregroundStyle(AppColor.tint).frame(width: 26)
+        VStack(alignment: .leading, spacing: AppSpacing.detail) {
+          Text(title).font(AppType.section)
+          Text(hint).font(AppType.notice).foregroundStyle(AppColor.supporting)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        Image(systemName: AppSymbol.forward).font(AppSymbol.disclosure).foregroundStyle(AppColor.supporting)
+      }
+      .padding(.vertical, AppSpacing.roomy)
+      .multilineTextAlignment(.leading).contentShape(.rect)
+    }
+    .buttonStyle(.plain).accessibilityLabel(Text(title)).accessibilityHint(Text(hint))
   }
 }
 
@@ -257,12 +280,11 @@ struct PasswordSignIn: View {
   private var submitting: Bool { submission != nil }
 
   var body: some View {
-    SignInPage("Sign in with a password") {
+    SignInPage("Sign in with a password", server: server) {
       if codesDisabled {
         Text("This server has sign-in codes turned off.").foregroundStyle(AppColor.supporting)
           .accessibilityIdentifier("sign-in-codes-disabled")
       }
-      Text("Use your Jellyfin account on \(server.url.absoluteString).").foregroundStyle(AppColor.supporting)
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
         Text("Username").font(AppType.control)
         CredentialInput(.username($username), fields: fields, submit: submit)

@@ -32,6 +32,7 @@ private final class PhotoFile: Transferable, Sendable {
 }
 
 struct PhotoImportButton: View {
+  @Environment(\.leaveSample) private var leaveSample
   let space: MediaSpace
   var folder: MediaFolder?
   @State private var items: [PhotosPickerItem] = []
@@ -39,6 +40,10 @@ struct PhotoImportButton: View {
   @State private var reviewing = false
 
   var body: some View {
+    if leaveSample == nil { importAction }
+  }
+
+  private var importAction: some View {
     Button { picking = true } label: {
       PageActionLabel.addPhotos
     }

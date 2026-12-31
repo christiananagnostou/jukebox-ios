@@ -31,6 +31,7 @@ enum AppColor {
       .init(color: artworkFade, location: 1),
     ], startPoint: .top, endPoint: .bottom)
   static let highlight = tint.opacity(0.12)
+  static let homeGuideWash = Color(rgb: 0x74BABA).opacity(0.09)
   static let danger = Color.red
   static let warning = Color.orange
   static let document = adaptive(0xFAFAFA, 0x121212)

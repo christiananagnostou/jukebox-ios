@@ -600,7 +600,9 @@ struct BrowserShell: View {
         homeRootIsVisible || sizeClass == .regular else { return }
       shellSheet = .homeEditor(owner, context.mode)
     } : nil
-    return BrowseHeader(settings: settings, trailing: trailing, customize: customize) {
+    return BrowseHeader(
+      settings: settings, trailing: trailing, customize: customize, showsTabHints: !hasPlayback || playerHidden
+    ) {
       guard menuIdentity == context, barMenu.active == nil else { return }
       headerSearchFocused = false
       barMenu.show(.media)

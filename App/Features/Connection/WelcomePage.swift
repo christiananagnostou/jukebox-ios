@@ -18,7 +18,7 @@ struct SignInBrand: View {
       Text("Jukebox").font(.system(size: size, weight: .bold)).tracking(-size * 0.037)
     }
     .foregroundStyle(AppColor.foreground)
-    .fixedSize().accessibilityElement(children: .combine)
+    .fixedSize()
   }
 }
 

@@ -8,6 +8,7 @@ struct BrowseHeader {
   let settings: PageSettings
   let trailing: Action?
   var customize: Action?
+  var showsTabHints = true
   var chooseCollection: (() -> Void)?
 
   @MainActor @ToolbarContentBuilder func navigation(title: String?) -> some ToolbarContent {

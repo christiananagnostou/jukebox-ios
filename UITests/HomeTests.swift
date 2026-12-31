@@ -139,9 +139,12 @@ extension JukeboxUITests {
   }
 
   @MainActor func testForYouMixAndListeningStayInHome() throws {
-    let app = launchPlaybackFixture(longAlbum: true, dark: true)
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--long-album", "--appearance-dark", "--home-history")
     let home = app.scrollViews["home-scroll"]
     XCTAssertTrue(home.appears(within: 8))
+    let recent = home.buttons["home-heading-recent"]
+    let top = try visibleFrame(recent, timeout: 8).minY
     let entry = home.buttons["music-discovery"].firstMatch
     XCTAssertTrue(entry.appears(within: 8))
     revealInBrowse(entry, app: app)
@@ -209,6 +212,7 @@ extension JukeboxUITests {
     app.navigationBars.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(entry.appears(within: 6))
     capture("page-discovery-return", app: app)
+    XCTAssertEqual(try visibleFrame(recent, timeout: 5).minY, top, accuracy: 2)
     XCTAssertEqual(entry.frame.minY, start, accuracy: 2)
     let listening = home.buttons["home-listening"]
     XCTAssertTrue(listening.appears(within: 5))
@@ -216,7 +220,7 @@ extension JukeboxUITests {
     XCTAssertTrue(listening.isHittable)
     let listeningFrame = listening.frame
     XCTAssertGreaterThanOrEqual(listeningFrame.height + 0.01, 44)
-    XCTAssertGreaterThan(listeningFrame.minY, home.buttons["home-heading-recent"].frame.maxY)
+    XCTAssertGreaterThan(listeningFrame.minY, recent.frame.maxY)
     XCTAssertGreaterThan(listeningFrame.minY, home.buttons["home-heading-genres"].frame.maxY)
     capture("home-listening", app: app)
     listening.tap()

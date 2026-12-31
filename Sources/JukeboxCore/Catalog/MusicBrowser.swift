@@ -497,6 +497,28 @@ import Observation
     libraryID = offline.libraries.first?.id
     started = true
   }
+  func startupDiscoveryHandler(for section: MediaSection) -> (@MainActor (Result<Void, Error>) -> Void)? {
+    guard initialOfflineFallback != nil, mediaMode == .collection(section) else { return nil }
+    let owner = scope
+    return { [weak self] result in
+      guard let self, self.metadataIsCurrent, self.scope == owner,
+        self.mediaMode == .collection(section) else { return }
+      self.finishInitialDiscovery(result)
+    }
+  }
+  @discardableResult
+  private func finishInitialDiscovery(_ result: Result<Void, Error>) -> Bool {
+    guard let fallback = initialOfflineFallback else { return false }
+    guard case .failure(let error) = result, OfflineCatalog.allowsFallback(error) else {
+      initialOfflineFallback = nil
+      return false
+    }
+    guard !loadingLibraries else { return false }
+    initialOfflineFallback = nil
+    guard let offline = fallback() else { return false }
+    useDownloads(offline)
+    return true
+  }
   func start() async {
     guard mediaMode == .music else { return }
     guard ownerIsCurrent() else {
@@ -543,7 +565,7 @@ import Observation
           return nil
         }
         let removed = Set(self.libraries.map(\.id)).subtracting(roots.map(\.id))
-        self.initialOfflineFallback = nil
+        self.finishInitialDiscovery(.success(()))
         let parentScope = self.scope
         if !removed.isEmpty {
           self.invalidateLibraryScope()
@@ -580,10 +602,7 @@ import Observation
           return nil
         }
         self.loadingLibraries = false
-        let fallback = self.initialOfflineFallback
-        self.initialOfflineFallback = nil
-        if OfflineCatalog.allowsFallback(error), let offline = fallback?() {
-          self.useDownloads(offline)
+        if self.finishInitialDiscovery(.failure(error)) {
           return RootAdmission(parentScope: self.scope, acceptedScope: self.scope, removed: [])
         }
         if !self.rejectAuthorization(error) {

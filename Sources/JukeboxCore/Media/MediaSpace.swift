@@ -143,6 +143,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   @ObservationIgnored private var listRequest: UUID?
   @ObservationIgnored var pendingPositionSave: Task<Void, Never>?
   @ObservationIgnored var onArtworkRevoked: ((Set<String>) -> Void)?
+  @ObservationIgnored var onInitialDiscovery: (@MainActor (Result<Void, Error>) -> Void)?
 
   init(
     section: MediaSection, service: any MediaCatalogServing, access: CatalogSnapshotAccess? = nil,
@@ -239,6 +240,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     do {
       let available = try await service.mediaLibraries(for: section, refresh: refresh)
       guard !Task.isCancelled else { return }
+      reportInitialDiscovery(.success(()))
       let roots = available.filter { $0.section == section }
       let previous = selected
       let previousRoots = libraries
@@ -275,6 +277,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       }
     } catch {
       guard !Task.isCancelled else { return }
+      reportInitialDiscovery(.failure(error))
       if denied(error) {
         revoke()
       } else if selected == nil {
@@ -285,6 +288,14 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
         notice = "Couldn’t refresh. Your previous results are still here."
       }
     }
+  }
+
+  private func reportInitialDiscovery(_ result: Result<Void, Error>) {
+    guard let onInitialDiscovery else { return }
+    if case .failure(let error) = result,
+      error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+    self.onInitialDiscovery = nil
+    onInitialDiscovery(result)
   }
 
   func select(_ target: MediaLibrary) {

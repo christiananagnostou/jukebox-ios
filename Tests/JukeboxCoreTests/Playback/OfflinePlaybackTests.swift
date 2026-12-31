@@ -804,6 +804,119 @@ private actor InterruptedDenialVault: TokenVault {
     XCTAssertEqual(store.active, listener)
   }
 
+  private func savedCollection(_ section: MediaSection, wire: ScriptedHTTP) async throws
+    -> (PlayerStore, MediaSpace)
+  {
+    let (storage, vault, driver) = memoryStoreContext()
+    let listener = try account
+    try await storage.saveConnections([listener])
+    await vault.write("saved", account: listener.id)
+    let lease = await storage.lease(account: listener.id)
+    try await storage.saveCatalogPreferencesIfCurrent(
+      CatalogBrowsePreferences(lastSection: section.rawValue),
+      account: listener.id, lease: lease, revision: 1)
+    let store = makeStore(storage, vault, driver, http: wire)
+    addTeardownBlock { await wire.release() }
+    await store.bootstrap()
+    let browser = try XCTUnwrap(store.browser)
+    XCTAssertEqual(browser.mediaMode, .collection(section))
+    await browser.start()
+    let space = MediaSpace(section: section, service: try XCTUnwrap(store.mediaCatalog))
+    space.onInitialDiscovery = browser.startupDiscoveryHandler(for: section)
+    return (store, space)
+  }
+
+  func testSavedCollectionDiscoversOfflineAndReconnectsWithoutProbingMusic() async throws {
+    let listener = try account
+    let identity = ["Id": listener.userID]
+    for section in MediaSection.allCases {
+      let wire = ScriptedHTTP([(200, identity), (503, [:]), (200, identity)])
+      let (store, space) = try await savedCollection(section, wire: wire)
+      await space.open()
+      XCTAssertTrue(store.isOffline)
+      XCTAssertEqual(store.active, listener)
+      XCTAssertEqual(store.browser?.mediaMode, .collection(section))
+      XCTAssertFalse(try XCTUnwrap(store.downloads).canDownload)
+      XCTAssertNil(store.mediaCatalog)
+      await store.activate(listener)
+      XCTAssertFalse(store.isOffline)
+      XCTAssertEqual(store.browser?.mediaMode, .collection(section))
+      XCTAssertNotNil(store.mediaCatalog)
+      XCTAssertNil(store.browser?.startupDiscoveryHandler(for: section))
+      let paths = await wire.paths
+      XCTAssertEqual(paths, ["/Users/Me", "/UserViews", "/Users/Me"])
+    }
+  }
+
+  func testSavedCollectionAdmissionOrDenialEndsStartupFallback() async throws {
+    let view = ["Id": "b", "Name": "Books", "Type": "CollectionFolder", "CollectionType": "books"]
+    for status in [200, 401, 403] {
+      let wire = ScriptedHTTP([(200, ["Id": "a"]), (status, ["Items": [view]]), (503, [:])])
+      let (store, space) = try await savedCollection(.books, wire: wire)
+      await space.open()
+      XCTAssertFalse(store.isOffline)
+      XCTAssertNil(store.browser?.initialOfflineFallback)
+      if status == 200 {
+        XCTAssertEqual(space.phase, .ready)
+      } else {
+        guard case .failed = space.phase else { return XCTFail("Expected access denial") }
+        XCTAssertNil(space.selected)
+      }
+      await space.open(refresh: true)
+      XCTAssertFalse(store.isOffline)
+      XCTAssertEqual(space.selected?.id, status == 200 ? "b" : nil)
+      let paths = await wire.paths
+      XCTAssertEqual(paths, ["/Users/Me", "/UserViews", "/UserViews"])
+    }
+  }
+
+  func testCancelledCollectionDiscoveryLeavesStartupDecisionToRetry() async throws {
+    let wire = ScriptedHTTP([(200, ["Id": "a"]), (503, [:]), (503, [:])])
+    let (store, space) = try await savedCollection(.photos, wire: wire)
+    await wire.holdNext("UserViews")
+    let request = Task { await space.open() }
+    try await wait { await wire.waiting }
+    request.cancel()
+    await wire.release()
+    await request.value
+    XCTAssertFalse(store.isOffline)
+    XCTAssertNotNil(space.onInitialDiscovery)
+    await space.open(refresh: true)
+    XCTAssertTrue(store.isOffline)
+  }
+
+  func testDepartedCollectionCannotMoveCurrentSessionOffline() async throws {
+    let wire = ScriptedHTTP([(200, ["Id": "a"]), (503, [:])])
+    let (store, space) = try await savedCollection(.movies, wire: wire)
+    await wire.holdNext("UserViews")
+    let request = Task { await space.open() }
+    try await wait { await wire.waiting }
+    store.browser?.mediaMode = .collection(.books)
+    await wire.release()
+    await request.value
+    XCTAssertFalse(store.isOffline)
+    XCTAssertEqual(store.browser?.mediaMode, .collection(.books))
+    XCTAssertNotNil(store.mediaCatalog)
+  }
+
+  func testPendingMusicAdmissionOwnsStartupFallback() async throws {
+    let wire = ScriptedHTTP([(200, ["Id": "a"]), (200, ["Items": []]), (503, [:])])
+    let (store, space) = try await savedCollection(.books, wire: wire)
+    let browser = try XCTUnwrap(store.browser)
+    await wire.holdNext("UserViews")
+    let request = Task { try await browser.prepareSavedQueueLibraries() }
+    try await wait { await wire.waiting }
+    let media = Task { await space.open() }
+    try await wait { space.phase != .opening && space.phase != .idle }
+    await media.value
+    guard case .failed = space.phase else { return XCTFail("Expected media discovery to fail") }
+    XCTAssertFalse(store.isOffline)
+    await wire.release()
+    try await request.value
+    XCTAssertFalse(store.isOffline)
+    XCTAssertNil(browser.initialOfflineFallback)
+  }
+
   func testInterruptedDownloadWithoutAudioStaysPausedOffline() async throws {
     let (storage, vault, driver) = try diskStoreContext()
     let first = try await signedIn(storage, vault, driver)

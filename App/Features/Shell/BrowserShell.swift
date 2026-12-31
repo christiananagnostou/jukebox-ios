@@ -761,6 +761,7 @@ struct BrowserShell: View {
         spaces[section] = MediaSpace(
           section: section, service: service, access: store.mediaStorage,
           bookDownloads: section == .books ? store.bookDownloads : nil)
+        spaces[section]?.onInitialDiscovery = browser.startupDiscoveryHandler(for: section)
       }
       if artwork == nil { artwork = MediaArtwork(service: service, access: store.mediaStorage) }
       spaces[section]?.onArtworkRevoked = { [weak artwork] in artwork?.retire($0, in: section) }

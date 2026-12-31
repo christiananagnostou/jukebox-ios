@@ -660,6 +660,14 @@ extension JukeboxUITests {
     let sea = app.buttons["media-item-sea"]
     app.scrollViews["media-results"].swipeUp(velocity: .fast)
     XCTAssertTrue(waitForButton(scan, in: app, timeout: 5))
+    let bottom = app.browseTabs.frame.minY
+    if sea.frame.maxY > bottom {
+      app.scrollViews["media-results"].swipeUp()
+    }
+    guard waitForButton(sea, in: app, timeout: 5) else {
+      return XCTFail("Photo did not clear the tab bar. Photo \(sea.frame), tabs \(app.browseTabs.frame)")
+    }
+    XCTAssertLessThanOrEqual(sea.frame.maxY, bottom + 1)
     let before = scan.frame
     capture("photo-search-results", app: app)
     scan.press(forDuration: 0.85)
@@ -690,8 +698,10 @@ extension JukeboxUITests {
     XCTAssertTrue(searchKeyboard(app, wait: true).exists)
     XCTAssertEqual(search.value as? String, "r")
     dismissSearchKeyboard(app)
+    capture("photo-search-refocused", app: app)
+    XCTAssertEqual(scan.frame.midY, before.midY, accuracy: 2)
 
-    tapControl(sea)
+    tapControl(sea, "Photo \(sea.frame) after keyboard dismissal. Tabs \(app.browseTabs.frame)")
     tapControl(app.buttons["photo-info"])
     XCTAssertTrue(show.appears(within: 4))
     capture("photo-search-information", app: app)

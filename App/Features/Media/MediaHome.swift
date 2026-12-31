@@ -8,6 +8,7 @@ struct MediaHome: View {
   let showLibrary: () -> Void
   let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
+  @Environment(\.bookHomeLayout) private var bookLayout
 
   var body: some View {
     MediaScrollView {
@@ -34,6 +35,10 @@ struct MediaHome: View {
     .modifier(HomeScroll())
     .task { if space.section != .books { await space.loadPlaces(access) } }
     .refreshable {
+      if space.section == .books {
+        await space.refreshBookHome(in: library, visible: bookLayout.visible)
+        return
+      }
       await space.open(refresh: true)
       guard space.selected == library else { return }
       await space.loadPlaces(access)

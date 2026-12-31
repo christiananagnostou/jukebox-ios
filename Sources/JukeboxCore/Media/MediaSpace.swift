@@ -212,7 +212,24 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     if phase == .opening, !discovery.isPending { phase = .idle }
   }
 
-  private func discoverLibraries(refresh: Bool) async {
+  func refreshBookHome(in root: MediaLibrary, visible: [BookHome.Shelf.ID]) async {
+    guard section == .books, root == selected else { return }
+    let owner = scope
+    await discovery.run(replacing: true) { [self] in
+      guard owner == scope else { return }
+      let revision = library.refreshToken
+      let refreshSeries = visible.contains(.series) && bookDirectory != nil
+        && [MediaShelf.local, .resume].contains { shelf in
+          shelfItems(shelf).contains { $0.kind == .book && $0.series != nil }
+        }
+      await discoverLibraries(refresh: true, keepingDirectory: refreshSeries)
+      guard !Task.isCancelled, owner == scope, library.refreshToken != revision, !visible.isEmpty else { return }
+      await loadPlaces(access, sync: bookHome(in: root, visible: visible).syncFinished)
+      if refreshSeries, owner == scope, !Task.isCancelled { await loadBookDirectory(refresh: true) }
+    }
+  }
+
+  private func discoverLibraries(refresh: Bool, keepingDirectory: Bool = false) async {
     if selected == nil {
       phase = .opening
     } else {
@@ -236,7 +253,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
           for feed in feeds + groups.allObjects { feed.preserveMarks(changes) }
         }
         changes.removeAll()
-        invalidateBooks()
+        invalidateBooks(keepingDirectory: keepingDirectory)
         invalidateFolders(clear: previousRoots != libraries)
         for feed in feeds + groups.allObjects {
           if let query = feed.query,
@@ -352,7 +369,8 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 
   func confirmedEmpty(_ shelf: MediaShelf) -> Bool {
     guard let feed = shelves[shelf], let query = homeQuery(shelf), feed.query == query else { return false }
-    return feed.phase == .ready && feed.hasPage && feed.items.isEmpty && feed.total == 0 && feed.nextOffset == nil
+    return feed.phase == .ready && feed.hasCurrentPage && feed.items.isEmpty
+      && feed.total == 0 && feed.nextOffset == nil
   }
 
   var homeRequests: [HomeRequest] { homeRequests(for: Set(homeShelves)) }
@@ -673,14 +691,14 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
 }
 
 extension MediaSpace {
-  private func invalidateBooks() {
+  private func invalidateBooks(keepingDirectory: Bool = false) {
     progressRequests.removeAll()
     readingFiles.invalidate()
     directoryRequest.cancel()
     readingRequest.cancel()
     finishedRequest.cancel()
     finishedSync = .stale
-    bookDirectory = nil
+    if !keepingDirectory { bookDirectory = nil }
     directoryFailed = false
     reading = .pending
   }

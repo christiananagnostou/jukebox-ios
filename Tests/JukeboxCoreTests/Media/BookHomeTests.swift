@@ -155,7 +155,7 @@ import XCTest
   }
 
   func testVisibleBooksDistinguishNoMatchesFromTwoConfirmedEmptyCatalogs() async throws {
-    let http = ScriptedHTTP([(200, roots()), (200, books([])), (503, [:]), (200, books([]))])
+    let http = ScriptedHTTP([(200, roots()), (200, books([])), (503, [:]), (200, books([])), (200, books([]))])
     let space = try await opened(http)
     let root = try XCTUnwrap(space.selected)
     XCTAssertTrue(space.bookHome(in: root, visible: [.wanted]).isEmpty)
@@ -170,6 +170,76 @@ import XCTest
     XCTAssertFalse(space.emptyBookLibrary)
     await space.prepareBooks(audio.requests)
     XCTAssertTrue(space.emptyBookLibrary)
+    let feed = try XCTUnwrap(space.shelves[.recordings])
+    feed.markForRefresh()
+    XCTAssertTrue(feed.hasPage)
+    XCTAssertFalse(space.emptyBookLibrary)
+    await space.prepareBooks(space.bookHome(in: root, visible: [.recordings]).requests)
+    XCTAssertTrue(space.emptyBookLibrary)
+  }
+
+  func testHomePullSkipsHiddenFinishedAndNeverStartsAColdSeriesScan() async throws {
+    let http = ScriptedHTTP([
+      (200, roots()), (200, roots()), (200, roots()), (200, roots()), (200, books(["one"])),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    await space.toggleBook(volume("one", 1), in: .wanted)
+    await space.refreshBookHome(in: root, visible: [])
+    await space.refreshBookHome(in: root, visible: [.series])
+    await space.refreshBookHome(in: root, visible: [.wanted])
+    await space.prepareBooks(space.bookHome(in: root, visible: [.wanted]).requests)
+    let requests = await http.requests
+    XCTAssertEqual(requests.map { $0.url?.lastPathComponent },
+      ["UserViews", "UserViews", "UserViews", "UserViews", "Items"])
+    XCTAssertEqual(query(try XCTUnwrap(requests.last))["Ids"], "one")
+    XCTAssertNil(space.bookDirectory)
+  }
+
+  func testHomePullKeepsAWarmSeriesDuringRefreshAndRetiresItOnLibrarySwitch() async throws {
+    let views = roots(["shelf", "other"])
+    let volumes: [[String: Any]] = ["one", "two"].enumerated().map { offset, id in
+      ["Id": id, "Name": id, "Type": "Book", "Container": "epub", "Artists": ["A. Rowan"],
+        "SeriesName": "Estuary", "IndexNumber": offset + 1]
+    }
+    let directory: [String: Any] = ["Items": volumes, "TotalRecordCount": 2]
+    let first: [String: Any] = ["Items": [volumes[0]], "TotalRecordCount": 1]
+    let http = ScriptedHTTP([
+      (200, views), (200, directory), (200, first), (200, books([])), (200, directory), (200, books([])),
+      (200, views), (200, books([])), (200, directory),
+      (200, views), (200, books([])), (503, [:]),
+      (200, views), (200, books([])),
+    ])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    let other = try XCTUnwrap(space.libraries.first { $0 != root })
+    space.setLocalPosition(1, for: volume("one", 1))
+    await space.loadBookDirectory()
+    func page() -> BookHome { space.bookHome(in: root, visible: [.series]) }
+    for request in page().requests { await space.prepareBooks([request]) }
+    let pair = try XCTUnwrap(page().shelves.first)
+    XCTAssertEqual(pair.items.map(\.id), ["one", "two"])
+    let original = try XCTUnwrap(space.bookDirectory?.id)
+    let pull = await hold("Items", on: http) { await space.refreshBookHome(in: root, visible: [.series]) }
+    XCTAssertEqual(page().shelves, [pair])
+    await http.release()
+    await pull.value
+    let renewed = try XCTUnwrap(space.bookDirectory?.id)
+    XCTAssertNotEqual(original, renewed)
+    XCTAssertEqual(page().shelves, [pair])
+    await space.refreshBookHome(in: root, visible: [.series])
+    XCTAssertEqual(space.bookDirectory?.id, renewed)
+    XCTAssertEqual(page().shelves, [pair])
+    XCTAssertNotNil(space.notice)
+    let stale = await hold("Items", on: http) { await space.refreshBookHome(in: root, visible: [.series]) }
+    space.select(other)
+    await http.release()
+    await stale.value
+    XCTAssertNil(space.bookDirectory)
+    XCTAssertTrue(page().shelves.isEmpty)
+    let requests = await http.requests
+    XCTAssertEqual(requests.filter { query($0)["Fields"] == "People,Tags" }.count, 3)
+    XCTAssertEqual(requests.filter { query($0)["IsPlayed"] == "true" }.count, 3)
   }
 
   func testHiddenShelvesNeverReserveTheirBooksOrAudio() {

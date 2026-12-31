@@ -160,7 +160,9 @@ struct BookHomeView: View {
             }.font(AppType.control).frame(minHeight: AppSize.target).pagePadding()
           } else if failures.isEmpty, !finishedFailed, page.isEmpty {
             if space.emptyBookLibrary {
-              HomeGuide(.empty, mode: .collection(.books)) { Task { await space.open(refresh: true) } }
+              HomeGuide(.empty, mode: .collection(.books)) {
+                Task { await space.refreshBookHome(in: library, visible: visible) }
+              }
             } else {
               HomeGuide(.sparse, mode: .collection(.books), action: showLibrary)
             }

@@ -399,7 +399,8 @@ struct PhotoSequence: Sendable {
   private(set) var total: Int?
   @ObservationIgnored var revoked: (() -> Void)?
   private enum Freshness { case stale, current, pagingInterrupted }
-  @ObservationIgnored private var freshness = Freshness.stale
+  private var freshness = Freshness.stale
+  var hasCurrentPage: Bool { hasPage && freshness == .current }
   @ObservationIgnored private var generation = UUID()
   @ObservationIgnored private var seen = Set<String>()
   @ObservationIgnored private var combined = CombinedPhotoPage()

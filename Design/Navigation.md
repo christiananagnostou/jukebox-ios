@@ -48,6 +48,10 @@ Check an ordinary tap, a hold followed by a tap, a continuous slide and release,
 
 Search groups results in the current collection. [Result paths](../App/Features/Media/MediaSearchResults.swift) use scoped indexes for years, genres, folders and credits. Keep one paging cursor for titles. A credit link carries its role and name so refresh can resolve the current members. Returning from a hit preserves the query, scroll position and keyboard dismissal.
 
+Use the shared media viewport for the Home, Library and Search scroll views and their grouped results. The visible footer begins at the top of the tabs or the player, whichever comes first. Do not derive that height from the iPhone model. Verify the last result clears the footer, then reopen Search and dismiss the keyboard. The photo must remain at the same scroll position. The regression in `testPhotoSearchShowsContainingFolderAndReturns` checks both returns.
+
+The folder action must work on a direct Library visit, independent of Home shelf visibility. `photoFolderAccess` uses the current folder revision and joins the same scoped read. A retained group for another book or movie library shows the library change and keeps Back available. A failed library refresh keeps existing results, retires any incomplete cursor and offers a first-page retry. Exercise these paths in `MixedMediaSearchUITests.swift`, `MediaCatalogTests` and `MediaSearchTests`.
+
 ## Page headers
 
 **Full-height scrolling is a Jukebox invariant.** Every browsing surface, including Library, Search, Books and Photos, scrolls visibly behind the top controls and down to the bottom edge. Keep the first item clear at rest using content margins. Give controls their own legible backing. Leave space between them transparent. Never paint a full-width bar, tint or gradient across the header. Verify the scrolled content in the gaps, since a full-height frame alone can still hide a cover behind an opaque rectangle. The Original PDF viewport owns its own document layout.

@@ -78,22 +78,3 @@ struct MediaShelfCards: View {
     }
   }
 }
-
-struct MediaHighlightLayout<Cover: View, Details: View>: View {
-  var coverWidth: CGFloat = 112
-  @ViewBuilder let cover: () -> Cover
-  @ViewBuilder let details: () -> Details
-  @Environment(\.dynamicTypeSize) private var type
-
-  var body: some View {
-    let vertical = type.isAccessibilitySize
-    let layout = vertical
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.block))
-      : AnyLayout(HStackLayout(spacing: AppSpacing.block))
-    layout {
-      cover().frame(width: vertical ? 124 : coverWidth)
-      VStack(alignment: .leading, spacing: AppSpacing.compact, content: details)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }.padding(AppSpacing.block)
-  }
-}

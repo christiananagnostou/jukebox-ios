@@ -141,7 +141,6 @@ enum AppSize {
   static let captionPlaceholder = CGSize(width: 72, height: 10)
   static let progressBar: CGFloat = 4
   static let summaryBar: CGFloat = 6
-  static let artworkTile: CGFloat = 120
   static let musicShelfItem: CGFloat = 146
   static let chartHeight: CGFloat = 162
   static let featuredCover: CGFloat = 168

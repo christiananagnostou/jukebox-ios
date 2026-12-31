@@ -382,9 +382,10 @@ final class CatalogYearTests: XCTestCase {
       CatalogQuery(library: "music", category: .artists, options: options))
     let artistRequests = await artistHTTP.requests
     XCTAssertEqual(artistRequests.count, 3)
-    XCTAssertTrue(artistRequests[1].url!.path.hasSuffix("/Artists/AlbumArtists"))
-    XCTAssertTrue(artistRequests[2].url!.path.hasSuffix("/Artists"))
-    XCTAssertNil(fields(artistRequests.last!)["Years"])
+    XCTAssertEqual(artistRequests.first?.url?.path, "/base/UserViews")
+    let endpoints = artistRequests.dropFirst()
+    XCTAssertEqual(endpoints.compactMap { $0.url?.path }.sorted(), ["/base/Artists", "/base/Artists/AlbumArtists"])
+    for request in endpoints { XCTAssertNil(fields(request)["Years"]) }
   }
   func testMatchingUserAndLibraryIDsNeverShareYearsAcrossServerRoutes() async throws {
     let routes = [

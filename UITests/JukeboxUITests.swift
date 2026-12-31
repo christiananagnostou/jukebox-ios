@@ -211,7 +211,7 @@ final class JukeboxUITests: XCTestCase {
       return XCTFail("Keyboard appeared but its \(requiredKey) key is blocked", file: file, line: line)
     }
     if verticalOffset != nil {
-      _ = try await settledFieldFrame(field, in: app)
+      _ = try await settledControlFrame(field, in: app)
     }
     field.typeText(text)
     if let value, !hasValue(value, in: field) {
@@ -226,7 +226,7 @@ final class JukeboxUITests: XCTestCase {
   @MainActor func tapSettledField(
     _ field: XCUIElement, in app: XCUIApplication, verticalOffset: CGFloat
   ) async throws {
-    let frame = try await settledFieldFrame(field, in: app)
+    let frame = try await settledControlFrame(field, in: app)
     let point = CGPoint(x: frame.midX, y: frame.midY + verticalOffset)
     guard frame.contains(point) else {
       return XCTFail("Tap outside the text field. Point: \(point), field: \(frame)")
@@ -237,23 +237,23 @@ final class JukeboxUITests: XCTestCase {
     ).tap()
   }
 
-  @MainActor private func settledFieldFrame(
-    _ field: XCUIElement, in app: XCUIApplication
+  @MainActor func settledControlFrame(
+    _ control: XCUIElement, in app: XCUIApplication, timeout: TimeInterval = 15
   ) async throws -> CGRect {
     let window = app.frame
-    var previousFrame = (try? field.snapshot().frame) ?? .null
+    var previousFrame = (try? control.snapshot().frame) ?? .null
     let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: .seconds(15))
+    let deadline = clock.now.advanced(by: .seconds(timeout))
     repeat {
       try await Task.sleep(for: .milliseconds(100))
-      let frame = (try? field.snapshot().frame) ?? .null
-      if !frame.isEmpty, window.contains(frame), frame == previousFrame, field.isHittable {
+      let frame = (try? control.snapshot().frame) ?? .null
+      if !frame.isEmpty, window.contains(frame), frame == previousFrame, control.isHittable {
         return frame
       }
       previousFrame = frame
     } while clock.now < deadline
-    XCTContext.runActivity(named: "Last text field frame: \(previousFrame), window: \(window)") { _ in
-      XCTFail("The text field did not settle inside the app window")
+    XCTContext.runActivity(named: "Last control frame: \(previousFrame), window: \(window)") { _ in
+      XCTFail("The control did not settle inside the app window")
     }
     throw URLError(.timedOut)
   }
@@ -557,19 +557,23 @@ final class JukeboxUITests: XCTestCase {
 }
 
 extension XCUIApplication {
-  @MainActor var isKeyboardVisible: Bool {
-    keyboards.firstMatch.exists || keys.count > 0 || buttons["Next keyboard"].firstMatch.exists
+  @MainActor private var keyboardSignal: XCUIElement {
+    let signal = NSPredicate(
+      format: "elementType IN %@ OR (elementType == %d AND (identifier == %@ OR label == %@))",
+      [XCUIElement.ElementType.keyboard.rawValue, XCUIElement.ElementType.key.rawValue],
+      XCUIElement.ElementType.button.rawValue, "Next keyboard", "Next keyboard")
+    return descendants(matching: .any).matching(signal).firstMatch
   }
+
+  @MainActor var isKeyboardVisible: Bool { keyboardSignal.exists }
 
   @MainActor func waitForKeyboard(visible: Bool, timeout: TimeInterval = 3) -> Bool {
     let deadline = ProcessInfo.processInfo.systemUptime + timeout
-    if isKeyboardVisible == visible { return true }
-    let matches = NSPredicate { _, _ in
-      MainActor.assumeIsolated { self.isKeyboardVisible == visible }
-    }
-    let ready = XCTNSPredicateExpectation(predicate: matches, object: nil)
+    let signal = keyboardSignal
+    if signal.exists == visible { return true }
     let remaining = deadline - ProcessInfo.processInfo.systemUptime
-    return remaining > 0 && XCTWaiter.wait(for: [ready], timeout: remaining) == .completed
+    guard remaining > 0 else { return false }
+    return visible ? signal.waitForExistence(timeout: remaining) : signal.waitForNonExistence(timeout: remaining)
   }
 
   @MainActor var keyboardFrame: CGRect? {

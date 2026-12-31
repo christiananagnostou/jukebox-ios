@@ -317,7 +317,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["Open The quiet hours"].waitForExistence(timeout: 8))
     capture("dashboard", app: app)
     let header = app.browseTabButtons["Search"]
-    XCTAssertTrue(header.isHittable)
+    XCTAssertTrue(waitForButton(header, in: app, timeout: 5))
     openSearch(app)
     XCTAssertTrue(app.waitForKeyboard(visible: true))
     let songs = app.buttons["search-filter-Songs"]

@@ -608,6 +608,7 @@ extension JukeboxUITests {
     XCTAssertTrue(empty.waitForExistence(timeout: 5))
     XCTAssertFalse(empty.isEnabled)
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.75)).tap()
+    XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
     XCTAssertTrue(ribbon.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(ribbon.label, "Bookmark page", "Opening an empty menu must not toggle the bookmark")
 

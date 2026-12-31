@@ -65,7 +65,7 @@ swift test --jobs 1 -Xswiftc -DMEASURE_ACCOUNT_STARTUP --filter AccountStartupTi
 
 ### Check the onscreen keyboard
 
-On a physical iPhone, XCTest can expose individual keys while both the keyboard container and “Next keyboard” are absent. Use `enterText` for a real field tap and expected value. Use `app.waitForKeyboard(visible:)` for transitions and `app.isKeyboardVisible` for immediate checks. Dismissal requires all three signals to disappear. For geometry, unwrap `app.keyboardFrame` to use the panel or the combined key frames.
+On a physical iPhone, XCTest can expose individual keys while both the keyboard container and “Next keyboard” are absent. Use `enterText` for a real field tap and expected value. Use `app.waitForKeyboard(visible:)` for transitions and `app.isKeyboardVisible` for immediate checks. Keep the container, individual keys and “Next keyboard” button in a single accessibility query. Dismissal requires all three signals to disappear together. For geometry, unwrap `app.keyboardFrame` to use the panel or the combined key frames.
 
 Run `testPhotoSearchShowsContainingFolderAndReturns` on the affected device with the invented catalog. Verify that Return dismisses the keyboard, tapping the field reopens it with the query intact, and a second Return restores the tab bar and photo row positions.
 

@@ -55,6 +55,7 @@ extension JukeboxUITests {
     chooseQueueAction("Save to playlist", in: app)
     XCTAssertTrue(app.navigationBars["Add to playlist"].appears(within: 5))
     tapControl(app.buttons["Cancel"])
+    XCTAssertTrue(app.navigationBars["Add to playlist"].waitForNonExistence(timeout: 5))
     XCTAssertTrue(app.buttons["queue-actions"].wait(for: \.label, toEqual: "All songs", timeout: 5))
     let successor = app.buttons["queue-song-fixture-track-1"]
     let later = app.buttons["queue-song-fixture-track-2"]
@@ -115,7 +116,7 @@ extension JukeboxUITests {
     XCTAssertEqual(currentPlayerTitle(app), "A place to return")
   }
 
-  @MainActor func testAlbumPlayerQueue() throws {
+  @MainActor func testAlbumPlayerQueue() async throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--hold-album")
     let open = app.buttons["Open The quiet hours"]
@@ -143,8 +144,9 @@ extension JukeboxUITests {
     let mini = app.buttons["Open now playing"]
     XCTAssertTrue(mini.waitForExistence(timeout: 8))
     XCTAssertEqual(app.staticTexts["mini-title"].label, "First light")
-    XCTAssertTrue(waitForButton(app.buttons["mini-toggle"], in: app, timeout: 5),
-      "The mini player needs a visible, hittable 44-point playback target")
+    let target = try await settledControlFrame(app.buttons["mini-toggle"], in: app, timeout: 5)
+    XCTAssertGreaterThanOrEqual(target.width, 44)
+    XCTAssertGreaterThanOrEqual(target.height, 44)
     capture("mini-player-ready", app: app)
     mini.tap()
     let pause = app.buttons["player-toggle"]
@@ -323,6 +325,7 @@ extension JukeboxUITests {
     app.buttons["album-play"].tap()
     let toggle = app.buttons["mini-toggle"]
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+    _ = try await settledControlFrame(toggle, in: app, timeout: 5)
     toggle.tap()
     XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
     app.buttons["Open now playing"].tap()

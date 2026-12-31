@@ -285,7 +285,7 @@ extension JukeboxUITests {
     XCTAssertFalse(app.buttons["player-toggle"].exists)
   }
 
-  @MainActor func testSplitBarKeepsPlaybackAndMediaGesturesIndependent() throws {
+  @MainActor func testSplitBarKeepsPlaybackAndMediaGesturesIndependent() async throws {
     continueAfterFailure = false
     let app = launchPlaybackFixture(longAlbum: true, dark: true)
     let picker = app.buttons["media-picker"]
@@ -298,11 +298,11 @@ extension JukeboxUITests {
     button.press(forDuration: 0.65)
     let initialChoice = app.buttons["collection-movies"]
     XCTAssertTrue(initialChoice.wait(for: \.isHittable, toEqual: true, timeout: 3))
-    let movies = try visibleFrame(initialChoice, timeout: 3)
+    let movies = try await settledControlFrame(initialChoice, in: app, timeout: 3)
     button.tap()
     XCTAssertTrue(initialChoice.waitForNonExistence(timeout: 3))
     XCTAssertTrue(picker.wait(for: \.isSelected, toEqual: false, timeout: 3))
-    let origin = try visibleFrame(picker, timeout: 3)
+    let origin = try await settledControlFrame(picker, in: app, timeout: 3)
     XCTAssertTrue(app.frame.contains(movies) && app.frame.contains(origin))
     button.press(forDuration: 0.4, thenDragTo: button.withOffset(CGVector(
       dx: movies.midX - origin.midX, dy: movies.midY - origin.midY)),
@@ -478,7 +478,8 @@ extension JukeboxUITests {
     next.tap()
     let advanced = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "value BEGINSWITH %@", "A place to return,"), object: open)
-    XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 5), .completed)
+    let outcome = await XCTWaiter.fulfillment(of: [advanced], timeout: 5)
+    XCTAssertEqual(outcome, .completed)
     let title = app.staticTexts["mini-title"]
     XCTAssertTrue(title.wait(for: \.label, toEqual: "A place to return", timeout: 5))
     open.tap()

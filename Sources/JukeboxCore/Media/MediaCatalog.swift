@@ -303,6 +303,11 @@ struct MediaQuery: Hashable, Sendable {
 
   var filtered: Bool { favorites || hasFacetFilters }
 
+  var canMatchBookTitles: Bool {
+    library.section == .books && !text.isEmpty && !filtered && bookTab == .all
+      && ids.isEmpty && selection == nil && sources.isEmpty && folder == nil && projection == .display
+  }
+
   var supportsPlaybackFilter: Bool {
     library.section == .movies || bookTab == .audio || kind == .audioBook || kind == .video
   }
@@ -422,6 +427,7 @@ struct PhotoSequence: Sendable {
   @ObservationIgnored private var seen = Set<String>()
   @ObservationIgnored private var combined = CombinedPhotoPage()
   @ObservationIgnored private var selectionCursor = SelectedBooks()
+  @ObservationIgnored var bookMatches: (@MainActor @Sendable (MediaQuery) async throws -> [String])?
   private let pageRead = MediaRead()
   private let pages: MediaPageReader.Cache
   private(set) var refreshToken = 0
@@ -589,6 +595,8 @@ struct PhotoSequence: Sendable {
     let result: MediaPage
     if let selection = request.selection {
       result = try await books.load(selection, matching: request, offset: offset, from: reader)
+    } else if let bookMatches, request.canMatchBookTitles {
+      result = try await books.search(request, offset: offset, from: reader, fallback: bookMatches)
     } else if request.sources.isEmpty {
       result = try await reader.mediaPage(request, offset: offset)
     } else {

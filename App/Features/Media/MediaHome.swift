@@ -8,10 +8,18 @@ struct MediaHome: View {
   let showLibrary: () -> Void
   let resume: (LibraryMedia) -> Void
   let open: (LibraryMedia) -> Void
+  @Environment(\.mediaCanvas) private var canvas
+  @Environment(\.movieHomeLayout) private var movieLayout
+  @Environment(\.photoHomeLayout) private var photoLayout
   @Environment(\.bookHomeLayout) private var bookLayout
 
   var body: some View {
-    MediaScrollView {
+    let visible: MediaSpace.HomeShelves = switch space.section {
+    case .movies: .movies(movieLayout.visible)
+    case .photos: .photos(photoLayout.visible)
+    case .books: .books(bookLayout.visible)
+    }
+    HomeViewport(canvas: canvas, refresh: { await space.refreshHome(in: library, visible: visible) }) {
       VStack(alignment: .leading, spacing: 0) {
         if space.section != .photos, space.libraries.count > 1 {
           MediaLibraryName(space: space, title: library.title).pagePadding()
@@ -29,20 +37,8 @@ struct MediaHome: View {
             showLibrary: showLibrary, open: open)
         }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.top, AppSpacing.detail)
     }
-    .modifier(HomeScroll())
     .task { if space.section != .books { await space.loadPlaces(access) } }
-    .refreshable {
-      if space.section == .books {
-        await space.refreshBookHome(in: library, visible: bookLayout.visible)
-        return
-      }
-      await space.open(refresh: true)
-      guard space.selected == library else { return }
-      await space.loadPlaces(access)
-    }
   }
 }
 

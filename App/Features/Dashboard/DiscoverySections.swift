@@ -139,11 +139,13 @@ enum DiscoveryAnchor: String, Hashable {
 
   var similar: some View { RelatedShelf(discovery: self) }
 
+  static let shelfColumns = 3
+
   @ViewBuilder var gems: some View {
     let albums = recommendations.shelfGems
     if !albums.isEmpty {
       shelf(.gems) {
-        DiscoveryCovers(discovery: self, albums: show == nil ? albums : Array(albums.prefix(3)))
+        DiscoveryCovers(discovery: self, albums: show == nil ? albums : Array(albums.prefix(Self.shelfColumns)))
       }
     }
   }
@@ -259,8 +261,8 @@ struct DiscoveryShelfSkeleton: View {
         anchor.subtitle
         switch anchor {
         case .gems:
-          DiscoveryGrid(total: 3) {
-            ForEach(0..<3) { _ in AlbumCardSkeleton() }
+          DiscoveryGrid {
+            ForEach(0..<DiscoverySections.shelfColumns, id: \.self) { _ in AlbumCardSkeleton() }
           }
         case .rediscover:
           Skeleton(radius: AppRadius.panel).frame(height: AppSize.trackCover + AppSpacing.block + 2 * AppSpacing.group)
@@ -277,14 +279,13 @@ struct DiscoveryShelfSkeleton: View {
 }
 
 struct DiscoveryGrid<Content: View>: View {
-  let total: Int
   @ViewBuilder let content: () -> Content
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let count = type.isAccessibilitySize ? 1 : min(total, type >= .xxLarge ? 2 : 3)
+    let count = type.isAccessibilitySize ? 1 : (type >= .xxLarge ? 2 : DiscoverySections.shelfColumns)
     let column = GridItem(.flexible(), spacing: AppSpacing.group, alignment: .topLeading)
-    LazyVGrid(columns: Array(repeating: column, count: max(1, count)), spacing: AppSpacing.block, content: content)
+    LazyVGrid(columns: Array(repeating: column, count: count), spacing: AppSpacing.block, content: content)
   }
 }
 
@@ -294,7 +295,7 @@ struct DiscoveryCovers: View {
   @Namespace private var artwork
 
   var body: some View {
-    DiscoveryGrid(total: albums.count) {
+    DiscoveryGrid {
       ForEach(albums) { album in
         AlbumCard(
           store: discovery.store, album: album, browser: discovery.browser, artwork: artwork,

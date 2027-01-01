@@ -567,6 +567,9 @@
   #Preview("Album artwork — open and return with a paused song") {
     QueuePreview(.home).preferredColorScheme(.dark)
   }
+  #Preview("Photos Home — pull to refresh below the glass header") {
+    QueuePreview(.photos).preferredColorScheme(.light)
+  }
   #Preview("Home — pull to refresh below the glass header") {
     QueuePreview(.home).preferredColorScheme(.light)
   }
@@ -981,8 +984,20 @@
       }
     }.background(AppColor.canvas)
   }
+  #Preview("Home — native pull below the pinned controls") {
+    CatalogPreview().preferredColorScheme(.dark)
+  }
   #Preview("Home waiting for music") {
     OpeningLibrary()
+  }
+  #Preview("Photos Home — returning account before folders load") {
+    OpeningLibrary(mode: .collection(.photos))
+  }
+  #Preview("Movies Home — returning account before playback history") {
+    OpeningLibrary(mode: .collection(.movies))
+  }
+  #Preview("Books Home — returning account before reading history") {
+    OpeningLibrary(mode: .collection(.books))
   }
   #Preview("Playlist songs arriving") {
     VStack(spacing: 0) {

@@ -48,7 +48,28 @@ extension EnvironmentValues {
   @Entry var homeReselection = 0
 }
 
-struct HomeScroll: ViewModifier {
+struct HomeViewport<Content: View>: View {
+  var canvas: CGRect?
+  var positions: HomeScrollPositions?
+  var isCurrent: () -> Bool = { true }
+  var refresh: (@MainActor @Sendable () async -> Void)?
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    BrowseScrollViewport(canvas: canvas) { insets, _ in
+      BrowseRefreshScroll(refresh: refresh) {
+        content
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.top, AppSpacing.detail)
+      }
+      .pageMargins(insets)
+      .modifier(HomeScroll(positions: positions, isCurrent: isCurrent))
+      .accessibilityIdentifier("home-scroll")
+    }
+  }
+}
+
+private struct HomeScroll: ViewModifier {
   var positions: HomeScrollPositions?
   var isCurrent: () -> Bool = { true }
   @Environment(\.homeReselection) private var reselection
@@ -79,18 +100,7 @@ struct HomeShelfScroll: ViewModifier {
   let section: HomeSection
   let isCurrent: () -> Bool
   var favoriteAddition: UUID?
-  let refresh: () async -> Bool
   @State private var position = ScrollPosition()
-  @State private var pull = ShelfPull.idle
-  @Environment(\.layoutDirection) private var direction
-  @Environment(\.selectionHapticsEnabled) private var haptics
-
-  private func distance(_ bounds: ScrollGeometry) -> ShelfPull.Distance {
-    let leading = bounds.contentOffset.x + bounds.contentInsets.leading
-    let extent = max(0, bounds.contentSize.width + bounds.contentInsets.leading
-      + bounds.contentInsets.trailing - bounds.containerSize.width)
-    return .init(direction == .rightToLeft ? -leading : leading - extent)
-  }
 
   func body(content: Content) -> some View {
     content.scrollPosition($position)
@@ -109,65 +119,11 @@ struct HomeShelfScroll: ViewModifier {
         }
       }
       .onScrollPhaseChange { old, new, change in
-        if new == .interacting {
-          positions.permitsColdReveal = false
-          pull.begin()
-          pull.drag(distance(change.geometry))
-        } else if old == .interacting {
-          pull.drag(distance(change.geometry))
-          pull.release()
-        }
-        if new == .idle { pull.settle() }
+        if new == .interacting { positions.permitsColdReveal = false }
         guard new == .idle, old != .tracking, isCurrent() else { return }
         let distance = change.geometry.contentOffset.x + change.geometry.contentInsets.leading
         if distance.isFinite { positions.offsets[section] = max(0, distance) }
       }
-      .onScrollGeometryChange(for: ShelfPull.Distance.self) { geometry in
-        distance(geometry)
-      } action: { _, value in
-        pull.drag(value)
-      }
-      .overlay(alignment: .trailing) { ShelfPullHint(state: pull) }
-      .sensoryFeedback(.selection, trigger: pull) { old, next in
-        haptics && next == .armed && old != .armed
-      }
-      .accessibilityValue(pullHint)
-      .task(id: pull == .refreshing) {
-        guard pull == .refreshing else { return }
-        let completed = await refresh()
-        guard !Task.isCancelled else { return }
-        pull = completed ? .refreshed : .idle
-      }
-      .onDisappear { pull = .idle }
-  }
-
-  private var pullHint: LocalizedStringKey {
-    switch pull {
-    case .armed: "Release to refresh"
-    case .settling, .refreshing: "Refreshing"
-    case .refreshed: "Refreshed"
-    default: ""
-    }
-  }
-}
-
-struct ShelfPullHint: View {
-  let state: ShelfPull
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  var body: some View {
-    let visible = state != .idle && state != .tracking
-    let complete = state == .refreshed
-    Image(systemName: complete ? "checkmark" : "arrow.clockwise")
-      .font(AppType.section)
-      .contentTransition(.identity)
-      .rotationEffect(.degrees(!reduceMotion && state == .pulling ? -75 : 0))
-      .frame(width: AppSize.control, height: AppSize.control)
-      .background(.regularMaterial, in: .circle)
-      .opacity(visible && !complete ? (state == .pulling ? 0.55 : 1) : 0)
-      .padding(.trailing, AppSpacing.compact)
-      .animation(complete ? AppMotion.feedback.delay(AppMotion.refreshDelay) : AppMotion.feedback, value: state)
-      .allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 

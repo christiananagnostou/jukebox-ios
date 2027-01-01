@@ -136,6 +136,21 @@ private struct PageLayout: Equatable {
   }
 }
 
+struct BrowseRefreshScroll<Content: View>: View {
+  let refresh: (@MainActor @Sendable () async -> Void)?
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    ScrollView { content }
+      .scrollBounceBehavior(.always, axes: .vertical)
+      .scrollDisabled(refresh == nil)
+      .refreshable {
+        guard let refresh else { return }
+        await Task { @MainActor in await refresh() }.value
+      }
+  }
+}
+
 struct BrowseScrollViewport<Content: View>: View {
   var canvas: CGRect?
   @ViewBuilder let content: (EdgeInsets, CGFloat) -> Content

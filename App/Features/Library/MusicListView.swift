@@ -46,9 +46,13 @@ struct MusicListView: View {
           PageActionLabel(title: "New playlist", symbol: AppSymbol.add)
         }
         .accessibilityIdentifier("playlist-create").disabled(browser.authorizedLibrary == nil)
-      } else if showingCatalog, browser.authorizedLibrary != nil {
-        favoriteButton
-        if !showingTimeline || browser.category != .artists { filterButton }
+      } else if showingCatalog, browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
+        Group {
+          favoriteButton
+          if !showingTimeline || browser.category != .artists { filterButton }
+        }
+        .disabled(browser.authorizedLibrary == nil)
+        .accessibilityHidden(browser.authorizedLibrary == nil)
       }
       LibraryLayoutMenu(store: store, browser: browser, supportsTimeline: supportsTimeline)
     }

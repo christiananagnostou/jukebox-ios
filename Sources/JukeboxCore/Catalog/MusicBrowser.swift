@@ -1102,7 +1102,11 @@ import Observation
     try? await dashboardRefresh.read(owner, policy: .finishInBackground) { @MainActor [weak self] in
       guard let self, self.scope == owner, self.metadataIsCurrent, self.authorizedLibrary != nil else { return }
       self.loadDashboard(force: true)
+      let shelves = Array(self.dashboardTasks.values)
+      let genres = self.genreTask
       await visibleShelves()
+      for task in shelves { await task.value }
+      await genres?.value
     }
   }
 

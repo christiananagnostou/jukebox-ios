@@ -83,9 +83,140 @@ import XCTest
 
   private func titles(_ ids: [String], by author: String = "A. Rowan") -> [String: Any] {
     let rows: [[String: Any]] = ids.map { id in
-      ["Id": id, "Type": "Book", "Name": id, "People": [["Type": "Author", "Name": author]]]
+      ["Id": id.replacingOccurrences(of: " ", with: "-"), "Type": "Book", "Name": id, "People": [["Type": "Author", "Name": author]]]
     }
     return ["Items": rows, "TotalRecordCount": ids.count]
+  }
+
+  func testBookTitleRankingPrefersPhrasesAndRequiresEveryTerm() async throws {
+    let items = ["Fog Wind", "Looking for Wind", "Windigo", "Wínd", "Wind River", "Wide", "Tide 2"]
+      .map { LibraryMedia(id: $0, title: $0, kind: .book) }
+    let ranked = try await BookTitleIndex.matches("wind", in: items)
+    XCTAssertEqual(ranked, ["Wínd", "Windigo", "Wind River", "Fog Wind", "Looking for Wind"])
+    let mixed = try await BookTitleIndex.matches("river, wínd", in: items)
+    XCTAssertEqual(mixed, ["Wind River"])
+    for text in ["Wnid", "WindS", "WIndd", "wund"] {
+      let result = try await BookTitleIndex.matches(text, in: [items[3]])
+      XCTAssertEqual(result, ["Wínd"])
+    }
+    for text in ["", "--", "wind moon", "wond rvier", "tide 3", "wzzd", "wid"] {
+      let result = try await BookTitleIndex.matches(text, in: [items[3], items[4], items[6]])
+      XCTAssertTrue(result.isEmpty, text)
+    }
+  }
+
+  private func bookSearch(_ replies: [(Int, [String: Any])], directoryStatus: Int = 200) async throws
+    -> (MediaSpace, ScriptedHTTP)
+  {
+    let views = ["Items": ["shelf", "other"].map {
+      ["Type": "CollectionFolder", "Name": $0, "CollectionType": "books", "Id": $0]
+    }]
+    let rows = ["The Origin and Principles of the Blue Coast", "Origin of the Sea", "Origins of Winter"]
+    let initial: [(Int, [String: Any])] = [(200, views), (directoryStatus, titles(rows))]
+    let responses = try (initial + replies).map { status, body in
+      HTTPReply(data: try JSONSerialization.data(withJSONObject: body), status: status)
+    }
+    let http = ScriptedHTTP(replies: responses)
+    let service = try JellyfinClient(
+      connection: Connection(server: ServerAddress("https://fixture.test/base"), userID: "viewer", username: "Sample"),
+      token: "test", deviceID: "fixture", transport: http)
+    let space = MediaSpace(section: .books, service: service)
+    await space.open()
+    await space.loadBookDirectory()
+    return (space, http)
+  }
+
+  func testBookSearchRecoversOnePluralAndAuthorWithoutResendingTextForIDs() async throws {
+    let title = "The Origin and Principles of the Blue Coast"
+    let (space, http) = try await bookSearch([
+      (200, titles([])), (200, titles([title])), (200, titles([])), (200, titles([title])),
+    ])
+    for term in ["The origins and principles of the blue coast", "rowan blue coast"] {
+      space.searchText = term
+      await space.search.prepare(try XCTUnwrap(space.request(for: .search)))
+      XCTAssertEqual(space.search.items.map(\.title), [title])
+      XCTAssertEqual(space.search.query?.text, term)
+      XCTAssertNil(space.search.nextOffset)
+    }
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 6)
+    for i in [3, 5] {
+      let fields = query(requests[i])
+      XCTAssertEqual(fields["Ids"], title.replacingOccurrences(of: " ", with: "-"))
+      XCTAssertNil(fields["SearchTerm"])
+      XCTAssertEqual(fields["Limit"], "1")
+      XCTAssertEqual(fields["ParentId"], space.selected?.id)
+    }
+  }
+
+  func testBookSearchPagesRankedIDsAndPreservesServerHitsAndFilters() async throws {
+    let first = "Origin of the Sea"
+    let second = "Origins of Winter"
+    let last = "The Origin and Principles of the Blue Coast"
+    let (space, http) = try await bookSearch([
+      (200, titles([])), (200, titles([second, first])), (200, titles([last])),
+      (200, titles(["server"])), (200, titles([])), (500, [:]), (403, [:]),
+    ])
+    space.searchText = "origin"
+    var request = try XCTUnwrap(space.request(for: .search))
+    request.limit = 2
+    await space.search.prepare(request)
+    XCTAssertEqual(space.search.items.map(\.title), [first, second])
+    XCTAssertEqual(space.search.nextOffset, 2)
+    await space.search.more()
+    XCTAssertEqual(space.search.items.map(\.title), [first, second, last])
+    XCTAssertNil(space.search.nextOffset)
+    await space.search.reload(request)
+    XCTAssertEqual(space.search.items.map(\.title), ["server"])
+    request.favorites = true
+    await space.search.prepare(request)
+    XCTAssertTrue(space.search.items.isEmpty)
+    request.favorites = false
+    await space.search.prepare(request)
+    guard case .failed = space.search.phase else { return XCTFail("Server failure must stay visible") }
+    await space.search.retry()
+    XCTAssertNil(space.selected)
+    XCTAssertNil(space.bookDirectory)
+    XCTAssertTrue(space.search.items.isEmpty)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 9)
+  }
+
+  func testDirectoryRetryRecoversAnEmptyBookSearchWithoutEditingTheQuery() async throws {
+    let page = titles(["Blue Coast"])
+    let (space, http) = try await bookSearch([
+      (200, titles([])), (200, page), (200, titles([])), (200, page),
+    ], directoryStatus: 500)
+    XCTAssertTrue(space.directoryFailed)
+    space.searchText = "cost blue"
+    let request = try XCTUnwrap(space.request(for: .search))
+    await space.search.prepare(request)
+    XCTAssertTrue(space.search.hasCurrentPage)
+    XCTAssertTrue(space.search.items.isEmpty)
+    let revision = space.search.refreshToken
+    await space.loadBookDirectory()
+    XCTAssertFalse(space.directoryFailed)
+    XCTAssertNotEqual(space.search.refreshToken, revision)
+    await space.search.prepare(request)
+    XCTAssertEqual(space.search.items.map(\.title), ["Blue Coast"])
+    XCTAssertEqual(space.searchText, request.text)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 6)
+  }
+
+  func testSwitchingLibrariesDiscardsAnUnfinishedTitleSearch() async throws {
+    let (space, http) = try await bookSearch([(200, titles([]))])
+    space.searchText = "blue cost"
+    let old = try XCTUnwrap(space.request(for: .search))
+    let other = try XCTUnwrap(space.libraries.first { $0 != old.library })
+    let task = await hold("Items", on: http) { await space.search.prepare(old) }
+    space.select(other)
+    await http.release()
+    await task.value
+    XCTAssertTrue(space.search.items.isEmpty)
+    XCTAssertNil(space.bookDirectory)
+    let requests = await http.requests
+    XCTAssertEqual(requests.count, 3)
   }
 
   private func authorGroup(_ replies: [(Int, [String: Any])]) async throws

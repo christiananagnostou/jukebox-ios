@@ -73,7 +73,9 @@ struct MovieHomeView: View {
             }.pagePadding()
           }
           if page.libraryEmpty, failed.isEmpty {
-            HomeGuide(.empty, mode: .collection(.movies)) { Task { await space.open(refresh: true) } }
+            HomeGuide(.empty, mode: .collection(.movies)) {
+              Task { await space.refreshHome(in: library, visible: .movies(visible)) }
+            }
           } else if page.shelves.isEmpty, failed.isEmpty {
             HomeGuide(.sparse, mode: .collection(.movies), action: showLibrary)
           } else {
@@ -245,7 +247,7 @@ struct MovieHomeLoading: View {
       HomeGuide(.hidden, mode: .collection(.movies))
     } else {
       VStack(alignment: .leading, spacing: AppSpacing.compact) {
-        ForEach(layout.visible) { shelf in
+        ForEach(MovieHome.Shelf.reserved(layout.visible)) { shelf in
           switch shelf {
           case .watching:
             VStack(alignment: .leading, spacing: 0) {

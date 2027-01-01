@@ -7,6 +7,29 @@ import XCTest
     LibraryMedia(id: id, title: id, kind: .photo, year: year, libraryID: library)
   }
 
+  func testPullWaitsForYearDiscoveryAndTheUpdatedCollage() async throws {
+    let http = ScriptedHTTP(respond: timeline(["a": 2003]))
+    let space = try photoSpace(http)
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    try await prepareTimeline(space)
+    await http.respond(with: timeline(["a": 2009]))
+    var finished = false
+    let pull = await hold("Filters", on: http) {
+      await space.refreshHome(in: root, visible: .photos([.timeline]))
+      finished = true
+    }
+    XCTAssertFalse(finished)
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["a-2003"])
+    await http.release()
+    await pull.value
+    XCTAssertEqual(space.photoYears?.years, [2009])
+    XCTAssertEqual(space.homeRows(.rediscover).map(\.id), ["a-2009"])
+    let requests = await http.requests
+    XCTAssertEqual(requests.filter { $0.url?.lastPathComponent == "Filters" }.count, 2)
+    XCTAssertNil(space.shelves[.favorites]?.query)
+  }
+
   func testTimelineOnlyUsesDistinctPhotosWithCatalogYears() {
     let single = [picture("one", 2025), picture("one", 2012), picture("undated", nil),
       picture("zero", 0), picture("invalid", 10000),

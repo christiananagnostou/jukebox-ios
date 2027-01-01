@@ -196,39 +196,6 @@ final class CatalogTests: XCTestCase {
     return (service, browser)
   }
 
-  func testShelfRefreshRequiresACommittedPullAndIgnoresMomentum() {
-    var state = ShelfPull.idle
-    state.drag(.threshold)
-    XCTAssertEqual(state, .idle)
-    for distance: CGFloat in [-100, 0, 13, 14, 55, .nan, .infinity] {
-      state.begin()
-      state.drag(.init(distance))
-      state.release()
-      XCTAssertEqual(state, .idle)
-    }
-    state.begin()
-    state.drag(.init(56))
-    XCTAssertEqual(state, .armed)
-    state.drag(.init(28))
-    state.release()
-    XCTAssertEqual(state, .idle)
-    state.begin()
-    state.drag(.threshold)
-    state.release()
-    XCTAssertEqual(state, .settling)
-    state.drag(.inside)
-    state.begin()
-    state.release()
-    XCTAssertEqual(state, .settling, "Stopping the bounce cannot drop an accepted pull")
-    state.settle()
-    XCTAssertEqual(state, .refreshing)
-    state.begin()
-    state.drag(.inside)
-    state.release()
-    state.settle()
-    XCTAssertEqual(state, .refreshing)
-  }
-
   @MainActor func testHomePullSurvivesViewCancellationButStopsAtLibraryChange() async throws {
     let (_, browser) = await startedBrowser()
     let owner = browser.scope
@@ -259,7 +226,9 @@ final class CatalogTests: XCTestCase {
 
   @MainActor func testOnlyTheRequestedHomeShelfRefreshesWithinItsScope() async throws {
     let (api, browser) = await startedBrowser()
-    try await settle { browser.window.loaded && browser.shelves.values.filter(\.loaded).count == 2 }
+    try await settle {
+      browser.window.loaded && !browser.homeGenres.loading && browser.shelves.values.filter(\.loaded).count == 2
+    }
     let owner = browser.scope
     let previous = await api.queries.count
     let genres = await api.genreCalls
@@ -271,6 +240,15 @@ final class CatalogTests: XCTestCase {
     let genreCalls = await api.genreCalls
     XCTAssertEqual(genreCalls, genres)
     XCTAssertEqual(browser.shelves[.artists]?.loading, false)
+    let refreshedGenres = await browser.refreshHomeShelf(.genres, scope: owner)
+    XCTAssertFalse(refreshedGenres)
+    XCTAssertNotNil(browser.homeGenres.error)
+    XCTAssertFalse(browser.homeGenres.loading)
+    XCTAssertNil(browser.shelves[.artists]?.error)
+    let updatedGenres = await api.genreCalls
+    XCTAssertEqual(updatedGenres, genres + 1)
+    let afterGenres = await api.queries
+    XCTAssertEqual(afterGenres.dropFirst(previous).map(\.shelf), [.artists])
     browser.selectLibrary("live")
     let stale = await browser.refreshHomeShelf(.artists, scope: owner)
     XCTAssertFalse(stale)

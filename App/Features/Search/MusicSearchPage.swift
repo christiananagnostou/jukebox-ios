@@ -44,6 +44,48 @@ import SwiftUI
   }
 #endif
 
+private struct MusicSearchOpening: View {
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    ScrollView {
+      CatalogLoadingRows().pagePadding().padding(.top, AppSpacing.compact)
+    }
+    .scrollDisabled(true)
+    .browseBar {
+      MusicSearchHeader(model: nil, focused: $focused, isCurrent: { false })
+        .disabled(true).accessibilityHidden(true)
+    }
+    .themeCanvas().navigationTitle("").pageHeader()
+  }
+}
+
+private struct MusicSearchHeader: View {
+  let model: MusicBrowser?
+  let focused: FocusState<Bool>.Binding
+  let isCurrent: () -> Bool
+
+  var body: some View {
+    MediaSearchField(
+      title: "Search music",
+      text: Binding(get: { model?.searchText ?? "" }, set: { if isCurrent() { model?.updateSearchText($0) } }),
+      focused: focused, isCurrent: isCurrent
+    ).browseToolbar
+    LibraryControlRow {
+      LibraryCategoryTabs(
+        choices: [nil, .songs, .artists, .albums], selection: model?.searchCategory,
+        idPrefix: "search-filter-", title: { $0?.rawValue ?? "All" }
+      ) { category in
+        guard isCurrent() else { return }
+        focused.wrappedValue = false
+        model?.selectSearchCategory(category)
+      }
+    }
+    .modifier(MusicFocusDismissal(focused: focused, isCurrent: isCurrent))
+    .accessibilityElement(children: .contain).accessibilityIdentifier("search-browse-controls")
+  }
+}
+
 struct MusicSearchPage: View {
   @ViewBuilder static func placeholder(_ browser: MusicBrowser, start: @escaping @MainActor () -> Void)
     -> some View
@@ -51,7 +93,7 @@ struct MusicSearchPage: View {
     if browser.authorizedLibrary == nil && !browser.awaitingMusicLibrary {
       LibraryStatus(browser: browser).pagePadding()
     } else {
-      CatalogLoadingRows().task(id: browser.scope) { start() }
+      MusicSearchOpening().task(id: browser.scope) { start() }
     }
   }
 
@@ -164,26 +206,7 @@ struct MusicSearchPage: View {
     .revealAfterLoading(
       waiting: !hasResults && categories.contains { model.needsSearchSkeleton($0) },
       populated: hasResults)
-    .toolbarVisibility(.hidden, for: .navigationBar)
-    .pageBar(.top) {
-      MediaSearchField(
-        title: "Search music",
-        text: Binding(get: { model.searchText }, set: { if focusIsCurrent() { model.updateSearchText($0) } }),
-        focused: focused, isCurrent: focusIsCurrent
-      ).browseToolbar
-      LibraryControlRow {
-        LibraryCategoryTabs(
-          choices: [nil, .songs, .artists, .albums], selection: model.searchCategory,
-          idPrefix: "search-filter-", title: { $0?.rawValue ?? "All" }
-        ) { category in
-          guard focusIsCurrent() else { return }
-          focused.wrappedValue = false
-          model.selectSearchCategory(category)
-        }
-      }
-      .modifier(MusicFocusDismissal(focused: focused, isCurrent: focusIsCurrent))
-      .accessibilityElement(children: .contain).accessibilityIdentifier("search-browse-controls")
-    }
+    .browseBar { MusicSearchHeader(model: model, focused: focused, isCurrent: focusIsCurrent) }
     .themeCanvas()
     .navigationTitle("").pageHeader()
     .task(id: model.scope) { _ = model.loadSearchRecents() }

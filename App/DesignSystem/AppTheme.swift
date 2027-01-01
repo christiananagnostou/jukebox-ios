@@ -175,7 +175,6 @@ enum AppMotion {
   static let lyric = Animation.easeInOut(duration: 0.25)
   static let textPause: TimeInterval = 1.6
   static let textPointsPerSecond: Double = 24
-  static let refreshDelay: TimeInterval = 0.55
   static let selection = Animation.easeOut(duration: 0.10)
   static let feedback = Animation.easeOut(duration: 0.16)
   static let reveal = Animation.easeOut(duration: 0.22)

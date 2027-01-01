@@ -10,52 +10,6 @@ struct HomeOpening: Sendable {
   }
 }
 
-enum ShelfPull: Equatable, Sendable {
-  case idle, tracking, pulling, armed, settling, refreshing, refreshed
-
-  enum Distance: Equatable, Sendable {
-    case inside, beyond, threshold
-
-    static func page(offset: CGFloat, topInset: CGFloat) -> Self {
-      Self(-offset - topInset, threshold: 72)
-    }
-
-    init(_ overshoot: CGFloat, threshold: CGFloat = 56) {
-      if !overshoot.isFinite || overshoot < 14 { self = .inside }
-      else if overshoot < threshold { self = .beyond }
-      else { self = .threshold }
-    }
-  }
-
-  mutating func begin() {
-    if self != .settling && self != .refreshing { self = .tracking }
-  }
-
-  mutating func drag(_ distance: Distance) {
-    switch self {
-    case .tracking, .pulling, .armed:
-      switch distance {
-      case .inside: self = .tracking
-      case .beyond: self = .pulling
-      case .threshold: self = .armed
-      }
-    default: break
-    }
-  }
-
-  mutating func release() {
-    switch self {
-    case .armed: self = .settling
-    case .tracking, .pulling: self = .idle
-    default: break
-    }
-  }
-
-  mutating func settle() {
-    if self == .settling { self = .refreshing }
-  }
-}
-
 enum HomePageSelection {
   static func retained(_ current: String?, from old: [String], to new: [String]) -> String? {
     guard let current, !new.isEmpty else { return nil }

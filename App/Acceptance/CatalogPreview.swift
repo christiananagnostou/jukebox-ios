@@ -984,6 +984,9 @@
       }
     }.background(AppColor.canvas)
   }
+  #Preview("Home — native pull below the pinned controls") {
+    CatalogPreview().preferredColorScheme(.dark)
+  }
   #Preview("Home waiting for music") {
     OpeningLibrary()
   }

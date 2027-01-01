@@ -11,7 +11,7 @@ import SwiftUI
       .environment(\.appTheme, ThemeChoice(preset: .gruvbox))
       .preferredColorScheme(.dark)
   }
-  #Preview("Home — pull beyond paged Favorites and short playlists") {
+  #Preview("Home — scroll to the end and refresh from a shelf heading") {
     @Previewable @State var store = PlayerStore.preview()
     @Previewable @State var fixture = FixtureCatalog.preview(singleLibrary: true)
     AppRoot(store: store, fixture: fixture).task {
@@ -38,6 +38,9 @@ struct DashboardView: View {
   @Environment(\.playlistPicker) private var playlistPicker
   @Environment(\.browseHeader) private var header
   @State private var confirmDiscard = false
+  #if DEBUG
+    @State private var shelfRevisions: [HomeSection: Int] = [:]
+  #endif
   @Namespace private var recentArtwork
   @Namespace private var favoriteArtwork
   @Namespace private var discoveryArtwork
@@ -256,7 +259,12 @@ struct DashboardView: View {
     Task {
       guard isCurrent(), browser.scope == owner else { return }
       if section == .recent { await store.loadRecentAlbums() }
-      else { _ = await browser.refreshHomeShelf(section, scope: owner) }
+      else {
+        guard await browser.refreshHomeShelf(section, scope: owner) else { return }
+        #if DEBUG
+          if store.isFixture, isCurrent(), browser.scope == owner { shelfRevisions[section, default: 0] += 1 }
+        #endif
+      }
     }
   }
 
@@ -386,15 +394,13 @@ struct DashboardView: View {
         }
       }
       .frame(maxWidth: .infinity)
-      .scrollBounceBehavior(.always, axes: .horizontal)
       .modifier(HomeShelfScroll(
         positions: positions, section: section, isCurrent: current,
-        favoriteAddition: section == .favorites ? browser.favoriteAddition : nil,
-        refresh: {
-          guard current() else { return false }
-          return await browser.refreshHomeShelf(section, scope: owner)
-        }))
+        favoriteAddition: section == .favorites ? browser.favoriteAddition : nil))
       .accessibilityIdentifier("home-rail-" + section.rawValue)
+      #if DEBUG
+        .accessibilityValue("Revision \(shelfRevisions[section, default: 0])", isEnabled: store.isFixture)
+      #endif
     } else if error == nil {
       HomeShelfNote(text: empty)
     }

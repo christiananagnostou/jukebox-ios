@@ -521,7 +521,7 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["home-customize"].waitForExistence(timeout: 4))
   }
 
-  @MainActor func testShortHomePullRefreshesEachCollectionOnce() throws {
+  @MainActor func testNativeHomePullRefreshesEachCollectionOnce() throws {
     continueAfterFailure = false
     let app = launchFixture(transportArgument, "--single-library", "--appearance-dark")
     for (title, marker) in [
@@ -540,7 +540,8 @@ extension JukeboxUITests {
       let y = item.frame.minY
       let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
         CGVector(dx: app.frame.width * 0.43, dy: header.frame.maxY + 21))
-      start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 178)),
+      let distance = min(app.frame.height * 0.5, app.frame.height - header.frame.maxY - 65)
+      start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
         withVelocity: XCUIGestureVelocity(rawValue: 350), thenHoldForDuration: 0.2)
       XCTAssertTrue(hasValue("Revision \(before + 1)", in: home), title)
       XCTAssertEqual(item.frame.minY, y, accuracy: 2, title)

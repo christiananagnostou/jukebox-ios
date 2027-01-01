@@ -3,6 +3,10 @@ import Foundation
 enum PhotoHomeSection: String, CaseIterable, Sendable {
   case timeline, links, folders, local, favorites, videos
 
+  static func needsFolders(_ visible: [Self]) -> Bool {
+    visible.contains { $0 == .timeline || $0 == .folders || $0 == .favorites }
+  }
+
   var gridCount: Int {
     switch self {
     case .favorites: 6

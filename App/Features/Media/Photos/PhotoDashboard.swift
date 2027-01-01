@@ -34,13 +34,15 @@ struct PhotoHomeView: View {
   var body: some View {
     let visible = layout.visible
     let state = space.photoHomeContent(visible: visible)
-    let needsFolders = visible.contains { $0 == .timeline || $0 == .folders || $0 == .favorites }
+    let needsFolders = PhotoHomeSection.needsFolders(visible)
     VStack(alignment: .leading, spacing: 0) {
       switch state {
       case .hidden: HomeGuide(.hidden, mode: .collection(.photos))
       case .sparse: HomeGuide(.sparse, mode: .collection(.photos), action: showLibrary)
       case .empty:
-        HomeGuide(.empty, mode: .collection(.photos)) { Task { await space.open(refresh: true) } }
+        HomeGuide(.empty, mode: .collection(.photos)) {
+          Task { await space.refreshHome(in: library, visible: .photos(visible)) }
+        }
       case .shelves: EmptyView()
       }
       ForEach(visible) { section in

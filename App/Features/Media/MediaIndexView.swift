@@ -78,7 +78,7 @@ struct MediaIndexView: View {
     LazyVStack(alignment: .leading, spacing: AppSpacing.block) {
       if search {
         if space.section == .photos {
-          Text("Search photos and folders across all libraries").foregroundStyle(AppColor.supporting)
+          SearchIndexLoading(section: .photos)
           FolderLinks(space: space, artwork: artwork)
         } else if let index = space.index, !index.genres.isEmpty {
           VStack(alignment: .leading, spacing: 0) {
@@ -142,9 +142,7 @@ struct MediaIndexView: View {
             Task { await space.loadIndex() }
           }
         } else if space.index == nil {
-          LibraryGenreGrid {
-            ForEach(0..<6) { _ in Skeleton().frame(height: AppSize.sheetTarget) }
-          }.loadingPlaceholder("Loading filters")
+          SearchIndexLoading(section: space.section, search: search)
         }
       }
     }
@@ -169,6 +167,25 @@ struct MediaIndexView: View {
           }
         }.buttonStyle(.plain).accessibilityIdentifier("media-genre-" + genre.id)
       }
+    }
+  }
+}
+
+struct SearchIndexLoading: View {
+  let section: MediaSection
+  var search = true
+
+  var body: some View {
+    if search && section == .photos {
+      Text("Search photos and folders across all libraries")
+        .foregroundStyle(AppColor.supporting).frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      VStack(alignment: .leading, spacing: 0) {
+        if search { ShelfTitle(title: "Search by genre", showsChevron: false).redacted(reason: .placeholder) }
+        LibraryGenreGrid {
+          ForEach(0..<6) { _ in Skeleton().frame(height: AppSize.sheetTarget) }
+        }
+      }.loadingPlaceholder("Loading filters")
     }
   }
 }

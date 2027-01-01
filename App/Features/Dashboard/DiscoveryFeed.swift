@@ -13,6 +13,7 @@ import SwiftUI
   private(set) var refresh = 0
   private(set) var loaded: Request?
   private var finished = -1
+  fileprivate var sourceActive = false
   #if DEBUG
     var completedPull = 0
     var refreshStatus: String {
@@ -38,8 +39,11 @@ import SwiftUI
 
   func refreshAndWait() async {
     reload()
-    let requested = refresh
-    let progress = Observations { self.finished >= requested || self.refresh != requested }
+    await waitForRefresh(refresh)
+  }
+
+  func waitForRefresh(_ requested: Int) async {
+    let progress = Observations { !self.sourceActive || self.finished >= requested || self.refresh != requested }
     for await done in progress where done { break }
   }
 
@@ -90,14 +94,18 @@ struct DiscoverySource: ViewModifier {
 
   func body(content: Content) -> some View {
     let key = request
-    content.task(id: key) {
-      guard let key else { return }
-      await feed.load(key, store: store, browser: browser)
-      let remaining = key.until.timeIntervalSinceNow
-      if remaining > 0 {
-        do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+    content
+      .onAppear { feed.sourceActive = key != nil }
+      .onChange(of: key?.owner) { feed.sourceActive = key != nil }
+      .onDisappear { feed.sourceActive = false }
+      .task(id: key) {
+        guard let key else { return }
+        await feed.load(key, store: store, browser: browser)
+        let remaining = key.until.timeIntervalSinceNow
+        if remaining > 0 {
+          do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+        }
+        if !Task.isCancelled { feed.reload() }
       }
-      if !Task.isCancelled { feed.reload() }
-    }
   }
 }

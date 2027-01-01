@@ -1,4 +1,33 @@
 extension MediaSpace {
+  enum HomeShelves: Sendable {
+    case movies([MovieHome.Shelf])
+    case photos([PhotoHomeSection])
+    case books([BookHome.Shelf.ID])
+
+    var section: MediaSection {
+      switch self {
+      case .movies: .movies
+      case .books: .books
+      case .photos: .photos
+      }
+    }
+  }
+
+  func prepareVisibleHome(_ visible: HomeShelves, in root: MediaLibrary) async {
+    guard selected == root, !Task.isCancelled else { return }
+    switch visible {
+    case .movies(let shelves):
+      await prepareHome(movieRequests(visible: shelves))
+    case .books(let shelves):
+      await prepareHome(bookHome(in: root, visible: shelves).requests)
+    case .photos(let shelves):
+      let requests = homeRequests(for: Set(shelves.compactMap(\.shelf)))
+      async let photos: Void = prepareHome(requests)
+      if PhotoHomeSection.needsFolders(shelves) { await loadFolders() }
+      await photos
+    }
+  }
+
   struct HomeRequest: Identifiable, Equatable, Sendable {
     var id: MediaShelf { shelf }
 

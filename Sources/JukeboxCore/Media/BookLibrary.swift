@@ -178,6 +178,7 @@ struct BookDirectory: Sendable {
   private var members: [BookCredit: [String]] = [:]
   private(set) var groups: [BookCredit.Role: [BookCredit]] = [:]
   private var libraryID: String?
+  private(set) var titles = BookTitleIndex()
   private typealias Volume = (number: Int, readable: Bool)
   private var volumes: [String: Volume] = [:]
 
@@ -219,6 +220,7 @@ struct BookDirectory: Sendable {
       }
       let initial = seen.count
       for item in page.items where item.libraryID == library.id && seen.insert(item.id).inserted {
+        index.titles.insert(item)
         if item.series != nil, let number = item.volume {
           volumes[item.id] = (number, item.kind == .book && item.canDownload != false)
         }
@@ -256,6 +258,24 @@ struct BookDirectory: Sendable {
 
 struct SelectedBooks {
   private var sorted: [String]?
+
+  mutating func search(
+    _ request: MediaQuery, offset: Int, from service: any MediaPageReading,
+    fallback: @MainActor @Sendable (MediaQuery) async throws -> [String]
+  ) async throws -> MediaPage {
+    if sorted == nil {
+      let page = try await service.mediaPage(request, offset: offset)
+      guard offset == 0, page.items.isEmpty, page.next == nil, (page.total ?? 0) == 0 else { return page }
+      try Task.checkCancellation()
+      let matches = try await fallback(request)
+      try Task.checkCancellation()
+      guard !matches.isEmpty else { return page }
+      sorted = matches
+    }
+    var lookup = request
+    lookup.text = ""
+    return try await load(sorted ?? [], matching: lookup, offset: offset, from: service)
+  }
 
   mutating func load(
     _ selection: [String], matching query: MediaQuery, offset: Int, from service: any MediaPageReading

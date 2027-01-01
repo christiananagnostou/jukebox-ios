@@ -25,7 +25,7 @@ struct BrowseHeader {
     case customize(() -> Void)
     case downloads(() -> Void)
     case books(PlayerStore, BookDownloads, MediaSpace?, MediaArtwork?)
-    case photos(MediaSpace)
+    case photos(MediaSpace?)
 
     var body: some View {
       switch self {
@@ -40,9 +40,19 @@ struct BrowseHeader {
           PageActionLabel.downloads
         }.accessibilityIdentifier("book-downloads")
       case .photos(let space):
-        PhotoImportButton(space: space)
+        if let space {
+          PhotoImportButton(space: space)
+        } else {
+          PageActionLabel.addPhotos.accessibilityHidden(true)
+        }
       }
     }
+  }
+}
+
+extension View {
+  func browseBar<Bar: View>(@ViewBuilder bar: () -> Bar) -> some View {
+    toolbarVisibility(.hidden, for: .navigationBar).pageBar(.top, content: bar)
   }
 }
 

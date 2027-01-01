@@ -19,6 +19,14 @@ Music downloads can run in the background. For book downloads, keep Jukebox open
 
 ## One layout per collection
 
+Use [HomeViewport](../App/Features/Dashboard/HomeShelfComponents.swift) for both sides of the Home reveal. Its scroll margins reserve the pinned bar and player. A short page can still bounce. Use [BrowseRefreshScroll](../App/DesignSystem/PageChrome.swift) and SwiftUI’s native refresh control. iOS owns the pull distance, resistance, feedback and indicator. Use the **Home — native pull below the pinned controls** preview. An accepted pull waits for the scoped read even if SwiftUI cancels the callback while rebuilding the view. Stay with the same in-flight requests as the shelves, including discovery and folders, and release the wait when the owner changes. Keep retries scoped to the visible collection.
+
+Horizontal shelves scroll and page. Reaching either end must never trigger a refresh. On Music Home, long-press a shelf heading or use its accessibility action to refresh just that shelf. Pull down anywhere on the page to refresh the visible collection. Check **Home — scroll to the end and refresh from a shelf heading** with both a short and a paged shelf.
+
+Check **Photos Home — returning account before folders load**, **Movies Home — returning account before playback history** and **Books Home — returning account before reading history** beside Music. Reserve one movie layout in saved order. Keep the same column widths when a recommendation row has fewer albums. Show only the eligible shelves once the history arrives.
+
+On Library and Search, reserve the real control rows while waiting for access. On Search, apply the keyboard inset inside the content and set the top scroll margin explicitly. Check the first row with the keyboard open and closed. Inspect the indicator and content insets independently in [MediaScrollTests](../AppTests/MediaScrollTests.swift).
+
 [HomeLayout](../Sources/JukeboxCore/Catalog/HomeLayout.swift) supplies ordered visible IDs for both cold and populated content. Missing settings use current defaults. Preserve existing Music order and visibility on migration. A hidden shelf cannot consume another shelf’s only item. Use the same request list to load and assemble the visible rows. Keep a valid warm page on a failed refresh and drop it on loss of access.
 
 Use [Home queries](../Sources/JukeboxCore/Media/MediaHomeQueries.swift) for Movies, Books and Photos. Each shelf has a stable identity. The query and refresh token determine whether its task needs to restart. Restoring a saved position must not cancel reads for unchanged shelves. Retry only failed requests for the current query. On Books, keep unfinished local pages ahead of server rows. An interrupted server continuation restarts from the first page.

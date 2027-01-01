@@ -158,7 +158,7 @@ struct BookHomeView: View {
           } else if failures.isEmpty, !finishedFailed, page.isEmpty {
             if space.emptyBookLibrary {
               HomeGuide(.empty, mode: .collection(.books)) {
-                Task { await space.refreshBookHome(in: library, visible: visible) }
+                Task { await space.refreshHome(in: library, visible: .books(visible)) }
               }
             } else {
               HomeGuide(.sparse, mode: .collection(.books), action: showLibrary)

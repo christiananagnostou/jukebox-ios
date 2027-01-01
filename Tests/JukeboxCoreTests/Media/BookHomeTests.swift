@@ -5,6 +5,24 @@ import XCTest
 @MainActor final class BookHomeTests: XCTestCase {
   private let library = MediaLibrary(id: "shelf", title: "Books", section: .books)
 
+  func testPullFinishesTheVisibleShelfAfterTheRefreshControlDetaches() async throws {
+    let http = ScriptedHTTP([(200, roots()), (200, roots()), (200, books(["new"]))])
+    let space = try await opened(http)
+    let root = try XCTUnwrap(space.selected)
+    let gesture = await hold("Items", on: http) {
+      await space.refreshHome(in: root, visible: .books([.newest]))
+    }
+    gesture.cancel()
+    await gesture.value
+    let feed = try XCTUnwrap(space.shelves[.newest])
+    await http.release()
+    for _ in 0..<1_000 where !feed.hasCurrentPage { await Task.yield() }
+    XCTAssertTrue(feed.hasCurrentPage)
+    XCTAssertEqual(space.shelfItems(.newest).map(\.id), ["new"])
+    let calls = await http.requests.map { $0.url?.lastPathComponent }
+    XCTAssertEqual(calls, ["UserViews", "UserViews", "Items"])
+  }
+
   func testHeroAndRecordingArriveIndependentlyOfSlowerShelves() {
     let reader = LibraryMedia(id: "read", title: "Night swim", kind: .book)
     let sound = LibraryMedia(id: "sound", title: "Low tide", kind: .audioBook, resume: 6)

@@ -1051,12 +1051,22 @@ extension JukeboxUITests {
         forDuration: 0.1, thenDragTo: rail.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)),
         withVelocity: .slow, thenHoldForDuration: 0.2)
     }
-    func checkRefresh(_ rail: XCUIElement, card: XCUIElement, name: String) {
+    func checkRefresh(_ rail: XCUIElement, card: XCUIElement, name: String, title: String) {
+      let heading = home.buttons["home-heading-" + name]
+      if !heading.isHittable { revealInBrowse(heading, app: app, up: false) }
+      XCTAssertTrue(heading.isHittable)
       XCTAssertTrue(card.isHittable)
       let position = card.frame
       let height = rail.frame.height
+      let page = home.value as? String
+      XCTAssertEqual(rail.value as? String, "Revision 0")
       pull(rail)
-      XCTAssertTrue(hasValue("Refreshed", in: rail))
+      XCTAssertEqual(rail.value as? String, "Revision 0")
+      XCTAssertEqual(card.frame.minX, position.minX, accuracy: 2)
+      heading.press(forDuration: 0.85)
+      tapControl(app.buttons["Refresh " + title])
+      XCTAssertTrue(hasValue("Revision 1", in: rail))
+      XCTAssertEqual(home.value as? String, page)
       XCTAssertEqual(card.frame.minY, position.minY, accuracy: 2)
       XCTAssertEqual(card.frame.minX, position.minX, accuracy: 2)
       XCTAssertEqual(rail.frame.height, height, accuracy: 1)
@@ -1079,11 +1089,11 @@ extension JukeboxUITests {
     }
     let last = try XCTUnwrap(trailing, "The last favorite should align with the trailing page inset")
     XCTAssertEqual(last.frame.maxX, end, accuracy: 2)
-    checkRefresh(favorites, card: last, name: "favorites")
+    checkRefresh(favorites, card: last, name: "favorites", title: "Favorites")
     let lists = home.scrollViews["home-rail-playlists"]
     let rotation = lists.buttons["Open playlist Morning rotation"]
     revealInBrowse(rotation, app: app)
-    checkRefresh(lists, card: rotation, name: "playlists")
+    checkRefresh(lists, card: rotation, name: "playlists", title: "Your playlists")
 
     let playlists = home.buttons["home-heading-playlists"]
     XCTAssertTrue(playlists.appears(within: 8))
@@ -1107,8 +1117,8 @@ extension JukeboxUITests {
     let card = rail.buttons["Open genre Instrumental"]
     revealInBrowse(card, app: app)
     pull(rail, to: 0.8)
-    XCTAssertNotEqual(rail.value as? String, "Refreshed")
-    checkRefresh(rail, card: card, name: "genres")
+    XCTAssertEqual(rail.value as? String, "Revision 0")
+    checkRefresh(rail, card: card, name: "genres", title: "Genres")
     let genres = home.buttons["home-heading-genres"]
     revealInBrowse(genres, app: app, up: false)
     genres.tap()

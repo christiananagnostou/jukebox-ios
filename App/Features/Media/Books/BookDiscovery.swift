@@ -51,6 +51,19 @@ struct BookListAction: View {
   }
 }
 
+struct BookCreditLoading: View {
+  var body: some View {
+    VStack(alignment: .leading, spacing: AppSpacing.compact) {
+      ForEach(BookCredit.Role.allCases, id: \.self) { role in
+        DisclosureGroup(role.rawValue) { EmptyView() }
+          .font(AppType.section).padding(.vertical, AppSpacing.compact)
+      }
+    }
+    .disabled(true).redacted(reason: .placeholder)
+    .loadingPlaceholder("Loading authors, narrators and series")
+  }
+}
+
 struct BookCreditLinks: View {
   let space: MediaSpace
   let choose: (BookCredit) -> Void
@@ -70,9 +83,7 @@ struct BookCreditLinks: View {
           Task { await space.loadBookDirectory() }
         }
       } else {
-        ForEach(BookCredit.Role.allCases, id: \.self) { _ in
-          Skeleton().frame(height: AppSize.target)
-        }
+        BookCreditLoading()
       }
     }
     .pagePadding()

@@ -175,8 +175,6 @@ struct HomeShelfStack<Content: View>: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: AppSpacing.compact, content: content)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.top, AppSpacing.detail)
       .padding(.bottom, AppSpacing.block)
   }
 }

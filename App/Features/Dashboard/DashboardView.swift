@@ -11,7 +11,7 @@ import SwiftUI
       .environment(\.appTheme, ThemeChoice(preset: .gruvbox))
       .preferredColorScheme(.dark)
   }
-  #Preview("Home — pull beyond paged Favorites and short playlists") {
+  #Preview("Home — scroll to the end and refresh from a shelf heading") {
     @Previewable @State var store = PlayerStore.preview()
     @Previewable @State var fixture = FixtureCatalog.preview(singleLibrary: true)
     AppRoot(store: store, fixture: fixture).task {
@@ -38,6 +38,9 @@ struct DashboardView: View {
   @Environment(\.playlistPicker) private var playlistPicker
   @Environment(\.browseHeader) private var header
   @State private var confirmDiscard = false
+  #if DEBUG
+    @State private var shelfRevisions: [HomeSection: Int] = [:]
+  #endif
   @Namespace private var recentArtwork
   @Namespace private var favoriteArtwork
   @Namespace private var discoveryArtwork
@@ -52,73 +55,69 @@ struct DashboardView: View {
     let visible = browser.homeLayout.visible
     let parts = discoverySections(current: current)
     let sections = browser.dashboardSections(recommendations: parts?.recommendations)
-    return BrowseScrollViewport(canvas: canvas) { insets, _ in
-      ScrollView {
-        HomeShelfStack {
-          if browser.libraryError != nil {
-            LibraryStatus(browser: browser).pagePadding()
-          } else if !browser.loadingLibraries, !browser.awaitingMusicLibrary, browser.libraries.isEmpty {
-            HomeGuide(.unavailable, mode: .music, action: header?.chooseCollection)
-          }
-          if store.queueRestoreFailed && store.current == nil {
-            VStack {
-              Button("Retry loading saved queue") { store.retryQueueRestoration() }
-                .frame(minHeight: AppSize.target)
-              if store.canDiscardUnreadableQueue {
-                Button("Discard saved queue", role: .destructive) { confirmDiscard = true }
-                  .confirmationDialog(
-                    "Discard the unreadable queue on this device?", isPresented: $confirmDiscard,
-                    titleVisibility: .visible
-                  ) {
-                    Button("Discard queue", role: .destructive) {
-                      Task { await store.discardUnreadableQueue() }
-                    }
+    return HomeViewport(
+      canvas: canvas, positions: positions, isCurrent: current, refresh: { await refreshDashboard(scope: owner) }
+    ) {
+      HomeShelfStack {
+        if browser.libraryError != nil {
+          LibraryStatus(browser: browser).pagePadding()
+        } else if !browser.loadingLibraries, !browser.awaitingMusicLibrary, browser.libraries.isEmpty {
+          HomeGuide(.unavailable, mode: .music, action: header?.chooseCollection)
+        }
+        if store.queueRestoreFailed && store.current == nil {
+          VStack {
+            Button("Retry loading saved queue") { store.retryQueueRestoration() }
+              .frame(minHeight: AppSize.target)
+            if store.canDiscardUnreadableQueue {
+              Button("Discard saved queue", role: .destructive) { confirmDiscard = true }
+                .confirmationDialog(
+                  "Discard the unreadable queue on this device?", isPresented: $confirmDiscard,
+                  titleVisibility: .visible
+                ) {
+                  Button("Discard queue", role: .destructive) {
+                    Task { await store.discardUnreadableQueue() }
                   }
-              }
-            }.pagePadding()
-          }
-          if visible.isEmpty, browser.authorizedLibrary != nil {
-            HomeGuide(.hidden, mode: .music)
-          } else if let library = browser.authorizedLibrary, feed.loaded?.scope == owner, feed.loaded?.library == library,
-            case .ready(let music) = feed.content, browser.hasEmptyMusicHome(music) {
-            HomeGuide(.empty, mode: .music) {
-              Task { await refreshDashboard(scope: owner) }
-            }
-          } else if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
-            ForEach(sections) { section in
-              if let anchor = section.discoveryAnchor {
-                recommendations(anchor, parts: parts)
-              } else if section == .listening {
-                HomeListening(store: store, ready: browser.authorizedLibrary != nil) {
-                  if current() { openDiscovery(.listening) }
                 }
-              } else {
-                shelf(section, current: current)
+            }
+          }.pagePadding()
+        }
+        if visible.isEmpty, browser.authorizedLibrary != nil {
+          HomeGuide(.hidden, mode: .music)
+        } else if let library = browser.authorizedLibrary, feed.loaded?.scope == owner, feed.loaded?.library == library,
+          case .ready(let music) = feed.content, browser.hasEmptyMusicHome(music) {
+          HomeGuide(.empty, mode: .music) {
+            Task { await refreshDashboard(scope: owner) }
+          }
+        } else if browser.authorizedLibrary != nil || browser.awaitingMusicLibrary {
+          ForEach(sections) { section in
+            if let anchor = section.discoveryAnchor {
+              recommendations(anchor, parts: parts)
+            } else if section == .listening {
+              HomeListening(store: store, ready: browser.authorizedLibrary != nil) {
+                if current() { openDiscovery(.listening) }
               }
+            } else {
+              shelf(section, current: current)
             }
-            if sections.isEmpty && browser.authorizedLibrary != nil {
-              HomeGuide(.sparse, mode: .music) { openShelf(.discover) }
-            }
+          }
+          if sections.isEmpty && browser.authorizedLibrary != nil {
+            HomeGuide(.sparse, mode: .music) { openShelf(.discover) }
           }
         }
       }
-      .pageMargins(insets)
-      .modifier(HomeScroll(positions: positions, isCurrent: current))
-      .accessibilityIdentifier("home-scroll")
-      .task(id: visible.contains(.recent) ? browser.authorizedLibrary : nil) {
-        guard visible.contains(.recent), browser.authorizedLibrary != nil, current(),
-          browser.recentPhase != .ready else { return }
-        await store.loadRecentAlbums()
-      }
-      .task(id: visible.contains(.playlists) ? browser.authorizedLibrary : nil) {
-        guard visible.contains(.playlists), browser.authorizedLibrary != nil, current() else { return }
-        await browser.loadPlaylistIndex(scope: owner)
-      }
-      #if DEBUG
-        .accessibilityValue(feed.refreshStatus, isEnabled: store.isFixture && feed.loaded != nil)
-      #endif
-      .refreshable { await refreshDashboard(scope: owner) }
     }
+    .task(id: visible.contains(.recent) ? browser.authorizedLibrary : nil) {
+      guard visible.contains(.recent), browser.authorizedLibrary != nil, current(),
+        browser.recentPhase != .ready else { return }
+      await store.loadRecentAlbums()
+    }
+    .task(id: visible.contains(.playlists) ? browser.authorizedLibrary : nil) {
+      guard visible.contains(.playlists), browser.authorizedLibrary != nil, current() else { return }
+      await browser.loadPlaylistIndex(scope: owner)
+    }
+    #if DEBUG
+      .accessibilityValue(feed.refreshStatus, isEnabled: store.isFixture && feed.loaded != nil)
+    #endif
     .themeCanvas()
     .onDisappear { positions.permitsColdReveal = false }
     .onChange(of: sections) { positions.permitsColdReveal = false }
@@ -128,17 +127,20 @@ struct DashboardView: View {
   private func refreshDashboard(scope owner: UUID) async {
     var current: Bool { isCurrent() && browser.scope == owner && browser.metadataIsCurrent }
     guard current else { return }
+    if browser.authorizedLibrary == nil || browser.libraryError != nil {
+      await browser.loadLibraries()
+      return
+    }
     let visible = browser.homeLayout.visible
     positions.permitsColdReveal = false
     await browser.refreshDashboard(scope: owner) {
       feed.reload()
-      #if DEBUG
-        let revision = feed.refresh
-      #endif
+      let revision = feed.refresh
       if visible.contains(.recent) { await store.loadRecentAlbums() }
       if visible.contains(.playlists), current {
         await browser.loadPlaylistIndex(scope: owner, refresh: true)
       }
+      if current { await feed.waitForRefresh(revision) }
       #if DEBUG
         if store.isFixture, current, !Task.isCancelled, revision == feed.refresh {
           feed.completedPull = revision
@@ -257,7 +259,12 @@ struct DashboardView: View {
     Task {
       guard isCurrent(), browser.scope == owner else { return }
       if section == .recent { await store.loadRecentAlbums() }
-      else { _ = await browser.refreshHomeShelf(section, scope: owner) }
+      else {
+        guard await browser.refreshHomeShelf(section, scope: owner) else { return }
+        #if DEBUG
+          if store.isFixture, isCurrent(), browser.scope == owner { shelfRevisions[section, default: 0] += 1 }
+        #endif
+      }
     }
   }
 
@@ -387,15 +394,13 @@ struct DashboardView: View {
         }
       }
       .frame(maxWidth: .infinity)
-      .scrollBounceBehavior(.always, axes: .horizontal)
       .modifier(HomeShelfScroll(
         positions: positions, section: section, isCurrent: current,
-        favoriteAddition: section == .favorites ? browser.favoriteAddition : nil,
-        refresh: {
-          guard current() else { return false }
-          return await browser.refreshHomeShelf(section, scope: owner)
-        }))
+        favoriteAddition: section == .favorites ? browser.favoriteAddition : nil))
       .accessibilityIdentifier("home-rail-" + section.rawValue)
+      #if DEBUG
+        .accessibilityValue("Revision \(shelfRevisions[section, default: 0])", isEnabled: store.isFixture)
+      #endif
     } else if error == nil {
       HomeShelfNote(text: empty)
     }

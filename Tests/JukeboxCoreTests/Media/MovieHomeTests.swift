@@ -19,6 +19,84 @@ import XCTest
       libraryID: library.id, genres: [genre])
   }
 
+  func testHomePullWaitsForVisibleMoviesAndSharesTheShelfRead() async throws {
+    let http = ScriptedHTTP([
+      (200, movieRoots), (200, ["Items": [["Id": "first", "Type": "Movie"]]]),
+      (200, movieRoots), (200, ["Items": [["Id": "second", "Type": "Movie"]]]),
+      (503, [:]), (403, [:]),
+    ])
+    let space = MediaSpace(section: .movies, service: try client(http))
+    await space.open()
+    let root = try XCTUnwrap(space.selected)
+    await space.prepareHome(space.movieRequests(visible: [.newest]))
+    var finished = false
+    let gesture = await hold("Items", on: http) {
+      await space.refreshHome(in: root, visible: .movies([.newest]))
+      finished = true
+    }
+    XCTAssertFalse(finished)
+    XCTAssertEqual(space.shelfItems(.newest).map(\.id), ["first"])
+    let view = Task { await space.prepareHome(space.movieRequests(visible: [.newest])) }
+    await http.release()
+    await gesture.value
+    await view.value
+    XCTAssertTrue(finished)
+    XCTAssertEqual(space.shelfItems(.newest).map(\.id), ["second"])
+    await space.refreshHome(in: root, visible: .movies([.newest]))
+    XCTAssertEqual(space.shelfItems(.newest).map(\.id), ["second"])
+    await space.refreshHome(in: root, visible: .movies([.newest]))
+    XCTAssertNil(space.selected)
+    XCTAssertTrue(space.shelfItems(.newest).isEmpty)
+    let calls = await http.requests.map { $0.url?.lastPathComponent }
+    XCTAssertEqual(calls, ["UserViews", "Items", "UserViews", "Items", "UserViews", "UserViews"])
+  }
+
+  func testLibraryAndSearchPullWaitForResultsAndIgnoreAChangedTerm() async throws {
+    for tab in [MediaTab.library, .search] {
+      let http = ScriptedHTTP([
+        (200, movieRoots), (200, ["Items": [["Id": "first", "Type": "Movie"]]]),
+        (200, movieRoots), (200, ["Items": [["Id": "next", "Type": "Movie"]]]),
+        (200, movieRoots),
+      ])
+      let space = MediaSpace(section: .movies, service: try client(http))
+      await space.open()
+      if tab == .search { space.searchText = "Dawn" }
+      let query = try XCTUnwrap(space.request(for: tab))
+      let browser = tab == .search ? space.search : space.library
+      await browser.prepare(query)
+      var finished = false
+      let pull = await hold("Items", on: http) {
+        await space.refreshResults(on: tab, for: query, reading: [.catalog])
+        finished = true
+      }
+      XCTAssertFalse(finished)
+      XCTAssertEqual(browser.items.map(\.id), ["first"])
+      await http.release()
+      await pull.value
+      XCTAssertTrue(finished)
+      XCTAssertEqual(browser.items.map(\.id), ["next"])
+      if tab == .search {
+        let stale = await hold("UserViews", on: http) {
+          await space.refreshResults(on: tab, for: query, reading: [.catalog])
+        }
+        space.searchText = "Evening"
+        await http.release()
+        await stale.value
+      }
+      let calls = await http.requests.filter { $0.url?.lastPathComponent == "Items" }
+      XCTAssertEqual(calls.count, 2)
+    }
+  }
+
+  func testLoadingReservesOneMovieLayoutInSavedOrder() {
+    typealias Shelf = MovieHome.Shelf
+    XCTAssertEqual(Shelf.reserved(Shelf.allCases), [.watching, .links, .favorites, .unwatched, .newest])
+    XCTAssertEqual(Shelf.reserved([.links, .genres, .watching, .newest, .shortFilms]),
+      [.links, .genres, .newest, .shortFilms])
+    XCTAssertEqual(Shelf.reserved([.newest, .links]), [.newest, .links])
+    XCTAssertTrue(Shelf.reserved([]).isEmpty)
+  }
+
   func testNewUserScenesAndShortFilmsUseRealMetadataWithoutHistory() {
     let items = [film("short", minutes: 89), film("boundary", minutes: 90),
       film("unknown", genre: "Adventure"), film("invalid", minutes: -1, genre: " ")]

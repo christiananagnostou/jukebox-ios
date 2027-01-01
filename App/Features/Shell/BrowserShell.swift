@@ -545,7 +545,9 @@ struct BrowserShell: View {
           tab = .library
         }, route: $mediaRoutes[page])
     } else if store.mediaCatalog != nil {
-      MediaPlaceholders(section: section, page: page, layout: .grid).themeCanvas()
+      MediaPlaceholders(section: section, page: page, layout: .grid)
+        .homeOrder(mode, preferences: browser.browsePreferences)
+        .themeCanvas().pageHeader()
     } else {
       ContentUnavailableView("Library unavailable", systemImage: section.symbol).themeCanvas()
     }
@@ -587,10 +589,13 @@ struct BrowserShell: View {
       }
     } else if mode == .collection(.books), let downloads = store.bookDownloads {
       trailing = .books(store, downloads, spaces[.books], artwork)
-    } else if mode == .collection(.photos), page != .search, !store.isSample,
-      let photos = spaces[.photos], photos.phase == .ready
-    {
-      trailing = .photos(photos)
+    } else if mode == .collection(.photos), page != .search, !store.isSample {
+      let photos = spaces[.photos]
+      switch photos?.phase {
+      case nil, .idle, .opening: trailing = .photos(nil)
+      case .ready: trailing = .photos(photos)
+      case .empty, .failed: trailing = nil
+      }
     } else {
       trailing = nil
     }

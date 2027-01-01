@@ -281,7 +281,19 @@ struct MediaResultsView: View {
     let fetchDirectory = showCredits || (needsDirectory && surface != .bookmarks)
     let fetchIndex = (surface == .index && (!discovering || section != .photos)) || (includePaths && section == .movies)
     let key = pathKey
-    return MediaScrollView {
+    return MediaScrollView(page: page, refresh: {
+      if surface == .bookmarks {
+        await space.open(refresh: true)
+        if space.selected == request.library { bookmarkRefresh = UUID() }
+        return
+      }
+      var reads = [MediaSpace.ResultRead]()
+      if fetchDirectory { reads.append(.directory) }
+      if fetchIndex { reads.append(.index) }
+      if section == .photos, photoLibrary || discovering || includePaths { reads.append(.folders) }
+      if surface == .catalog { reads.append(.catalog) }
+      await space.refreshResults(on: page, for: request, reading: reads)
+    }) {
       if showCredits && discovering {
         BookCreditLinks(space: space) { credit in
           focused.wrappedValue = false
@@ -371,14 +383,7 @@ struct MediaResultsView: View {
     .revealAfterLoading(
       waiting: surface == .catalog && waiting,
       populated: surface == .catalog && !browser.items.isEmpty)
-    .refreshable {
-      await space.open(refresh: true)
-      if surface == .bookmarks { bookmarkRefresh = UUID(); return }
-      guard space.selected == request.library else { return }
-      if section == .books { await space.loadPlaces(space.access) }
-    }
-    .toolbarVisibility(.hidden, for: .navigationBar)
-    .pageBar(.top) { header }
+    .browseBar { header }
     .sheet(isPresented: $showingOptions) {
       MediaSortSheet(space: space, request: request, reset: reset)
     }
@@ -414,8 +419,7 @@ struct MediaResultsView: View {
   private var controls: some View {
     LibraryControlRow {
       if section == .books, page == .library {
-        LibraryCategoryTabs(choices: BookTab.allCases, selection: request.bookTab,
-          idPrefix: "book-tab-", title: \.rawValue) { tab in
+        BookCategories(selection: request.bookTab) { tab in
           update {
             $0.bookTab = tab
             if tab == .audio { $0.bookFormat = nil }
@@ -426,14 +430,8 @@ struct MediaResultsView: View {
             }
           }
         }
-        .accessibilityElement(children: .contain).accessibilityLabel("Browse books")
-        .accessibilityIdentifier("book-category-tabs")
       } else if photoLibrary {
-        LibraryCategoryTabs(
-          choices: PhotoTab.allCases, selection: space.photoTab, idPrefix: "photo-tab-",
-          title: \.rawValue
-        ) { space.photoTab = $0 }
-        .accessibilityElement(children: .contain).accessibilityLabel("Browse photos")
+        PhotoCategories(selection: space.photoTab) { space.photoTab = $0 }
       } else {
         HStack(spacing: AppSpacing.compact) {
           if page == .library {
@@ -647,5 +645,30 @@ struct MediaLayoutControl: View {
     case (.index, _): "Years and genres"
     default: option.rawValue
     }
+  }
+}
+
+struct BookCategories: View {
+  let selection: BookTab
+  let select: (BookTab) -> Void
+
+  var body: some View {
+    LibraryCategoryTabs(
+      choices: BookTab.allCases, selection: selection, idPrefix: "book-tab-", title: \.rawValue, select: select
+    )
+    .accessibilityElement(children: .contain).accessibilityLabel("Browse books")
+    .accessibilityIdentifier("book-category-tabs")
+  }
+}
+
+struct PhotoCategories: View {
+  let selection: PhotoTab
+  let select: (PhotoTab) -> Void
+
+  var body: some View {
+    LibraryCategoryTabs(
+      choices: PhotoTab.allCases, selection: selection, idPrefix: "photo-tab-", title: \.rawValue, select: select
+    )
+    .accessibilityElement(children: .contain).accessibilityLabel("Browse photos")
   }
 }

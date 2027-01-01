@@ -4,6 +4,18 @@ struct MovieHome {
   enum Shelf: String, CaseIterable, Sendable {
     case watching, genres, links, favorites, unwatched, shortFilms, newest
 
+    static func reserved(_ visible: [Self]) -> [Self] {
+      let first = visible.first { $0 != .links && $0 != .newest }
+      let discovering = first == .genres || first == .shortFilms
+      return visible.filter {
+        switch $0 {
+        case .genres, .shortFilms: discovering
+        case .watching, .favorites, .unwatched: !discovering
+        case .links, .newest: true
+        }
+      }
+    }
+
     func sources(hasPlaces: Bool) -> [MediaShelf] {
       switch self {
       case .watching: [.local, .resume]

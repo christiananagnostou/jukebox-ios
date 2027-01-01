@@ -14,20 +14,28 @@ extension EnvironmentValues {
 
 struct MediaScrollView<Content: View>: View {
   @Environment(\.mediaCanvas) private var canvas
+  var page: MediaTab?
+  var refresh: (@MainActor @Sendable () async -> Void)?
   @ViewBuilder let content: () -> Content
 
   var body: some View {
     BrowseScrollViewport(canvas: canvas) { insets, _ in
-      ScrollView {
-        VStack(spacing: 0, content: content)
-          .padding(.top, insets.top).padding(.bottom, insets.bottom)
-      }.browseScrollMargins(insets)
+      let search = page == .search
+      BrowseRefreshScroll(refresh: refresh) {
+        VStack(spacing: 0, content: content).frame(maxWidth: .infinity)
+          .padding(.bottom, search ? insets.bottom : 0)
+      }
+      .contentMargins(.top, insets.top, for: .scrollContent)
+      .contentMargins(.bottom, search ? 0 : insets.bottom, for: .scrollContent)
+      .contentMargins(.top, insets.top, for: .scrollIndicators)
+      .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
     }
   }
 }
 
 struct MediaLibraryScreen: View {
   @Environment(\.browseHeader) private var header
+  @Environment(\.mediaCanvas) private var canvas
   @Bindable var space: MediaSpace
   let page: MediaTab
   let store: PlayerStore
@@ -41,6 +49,14 @@ struct MediaLibraryScreen: View {
 
   private var browser: MediaBrowser { page == .search ? space.search : space.library }
 
+  @ViewBuilder private func unavailable<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
+    if page == .home {
+      HomeViewport(canvas: canvas, refresh: { await space.open(refresh: true) }) { content() }
+    } else {
+      MediaScrollView(page: page, refresh: { await space.open(refresh: true) }, content: content)
+    }
+  }
+
   var body: some View {
     Group {
       switch space.phase {
@@ -49,17 +65,19 @@ struct MediaLibraryScreen: View {
           section: space.section, page: page,
           layout: page == .search ? space.searchLayout : space.layout)
       case .failed(let message):
-        ContentUnavailableView {
-          Label("Can’t open \(space.section.rawValue)", systemImage: space.section.symbol)
-        } description: {
-          Text(message)
-        } actions: {
-          Button("Retry") { Task { await space.open(refresh: true) } }
+        unavailable {
+          ContentUnavailableView {
+            Label("Can’t open \(space.section.rawValue)", systemImage: space.section.symbol)
+          } description: {
+            Text(message)
+          } actions: {
+            Button("Retry") { Task { await space.open(refresh: true) } }
+          }
         }
       case .empty:
-        ScrollView {
+        unavailable {
           HomeGuide(.unavailable, mode: .collection(space.section), action: header?.chooseCollection)
-        }.refreshable { await space.open(refresh: true) }
+        }
       case .ready:
         if let library = space.selected {
           Group {
@@ -80,6 +98,9 @@ struct MediaLibraryScreen: View {
                   }
                 }
               ) { route = $0 }
+              #if DEBUG
+                .accessibilityValue("Revision \(space.library.refreshToken)", isEnabled: store.isFixture)
+              #endif
               .disabled(movie?.session.state == .preparing)
               .overlay {
                 if movie?.session.state == .preparing {
@@ -216,7 +237,9 @@ private struct MediaGroupView<Detail: View>: View {
   @State private var selected: LibraryMedia?
 
   var body: some View {
-    MediaScrollView {
+    MediaScrollView(refresh: {
+      if let feed { await space.refreshGroup(group.request, in: feed) }
+    }) {
       if let folder = group.request.folder {
         FolderLinks(space: space, artwork: artwork, parent: folder.id).pagePadding()
       }
@@ -235,9 +258,6 @@ private struct MediaGroupView<Detail: View>: View {
           }
         }
       }
-    }
-    .refreshable {
-      if let feed { await space.refreshGroup(group.request, in: feed) }
     }
     .themeCanvas()
     .navigationTitle(group.title).pageHeader()

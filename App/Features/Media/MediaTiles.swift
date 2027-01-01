@@ -322,34 +322,54 @@ struct MediaPlaceholders: View {
   let page: MediaTab
   let layout: MediaLayout
 
-  var body: some View {
-    if section == .movies, page == .home {
-      ScrollView {
-        MovieHomeLoading().padding(.top, AppSpacing.detail)
-      }
-      .scrollDisabled(true)
-    } else if section == .books, page == .home {
-      ScrollView {
-        BookHomeLoading().padding(.top, AppSpacing.detail)
-      }
-      .scrollDisabled(true)
-    } else {
-      library
-    }
-  }
+  @Environment(\.mediaCanvas) private var canvas
+  @FocusState private var focused: Bool
 
-  private var library: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      if page == .home {
-        PhotoHomeLoading()
-      } else {
-        Skeleton(radius: AppSize.target / 2).frame(height: AppSize.target)
-          .pagePadding().padding(.bottom, AppSpacing.compact)
-        MediaGridPlaceholder(section: section, layout: layout)
+  var body: some View {
+    if page == .home {
+      HomeViewport(canvas: canvas) {
+        VStack(alignment: .leading, spacing: 0) {
+          switch section {
+          case .movies: MovieHomeLoading()
+          case .photos: PhotoHomeLoading()
+          case .books: BookHomeLoading()
+          }
+        }
+      }
+    } else {
+      MediaScrollView(page: page) {
+        if page == .library {
+          MediaGridPlaceholder(section: section, layout: layout)
+        } else {
+          if section == .books { BookCreditLoading().pagePadding() }
+          SearchIndexLoading(section: section).pagePadding()
+        }
+      }
+      .scrollDisabled(true)
+      .browseBar {
+        if page == .search {
+          MediaSearchField(
+            title: "Search \(section.rawValue.lowercased())", text: .constant(""), focused: $focused
+          ).browseToolbar.disabled(true).accessibilityHidden(true)
+        } else {
+          BrowseToolbar {
+            LibraryControlGroup {
+              PageActionLabel(title: "Favorites", symbol: "heart")
+              PageActionLabel.filter("Sort and filter", active: false)
+              MediaLayoutControl(layout: .constant(layout), section: section)
+            }.disabled(true).accessibilityHidden(true)
+          }
+          LibraryControlRow {
+            switch section {
+            case .photos: PhotoCategories(selection: .all) { _ in }
+            case .books: BookCategories(selection: .all) { _ in }
+            case .movies:
+              Text(section.rawValue).font(AppType.section).pageControlLabel()
+              Spacer(minLength: 0)
+            }
+          }.disabled(true).accessibilityHidden(true)
+        }
       }
     }
-    .padding(.top, AppSpacing.detail)
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .accessibilityElement(children: .ignore).accessibilityLabel("Loading library")
   }
 }

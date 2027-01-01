@@ -16,9 +16,13 @@ enum ShelfPull: Equatable, Sendable {
   enum Distance: Equatable, Sendable {
     case inside, beyond, threshold
 
-    init(_ overshoot: CGFloat) {
+    static func page(offset: CGFloat, topInset: CGFloat) -> Self {
+      Self(-offset - topInset, threshold: 72)
+    }
+
+    init(_ overshoot: CGFloat, threshold: CGFloat = 56) {
       if !overshoot.isFinite || overshoot < 14 { self = .inside }
-      else if overshoot < 56 { self = .beyond }
+      else if overshoot < threshold { self = .beyond }
       else { self = .threshold }
     }
   }

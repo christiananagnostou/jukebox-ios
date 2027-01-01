@@ -136,6 +136,76 @@ private struct PageLayout: Equatable {
   }
 }
 
+struct BrowseRefreshScroll<Content: View>: View {
+  let refresh: (@MainActor @Sendable () async -> Void)?
+  @ViewBuilder let content: Content
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.selectionHapticsEnabled) private var haptics
+  @State private var pull = ShelfPull.idle
+
+  private var refreshing: Bool { pull == .refreshing }
+  private let space: CGFloat = 60
+
+  private func distance(_ geometry: ScrollGeometry) -> ShelfPull.Distance {
+    .page(offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top)
+  }
+
+  var body: some View {
+    ScrollView {
+      content
+        .overlay(alignment: .top) {
+          if pull == .pulling || pull == .armed || refreshing {
+            Group {
+              if refreshing {
+                ProgressView().accessibilityLabel("Refreshing")
+              } else {
+                Image(systemName: "arrow.clockwise").font(AppType.section)
+                  .foregroundStyle(AppColor.supporting)
+                  .rotationEffect(.degrees(pull == .armed || reduceMotion ? 0 : -75))
+                  .opacity(pull == .armed ? 1 : 0.5)
+                  .animation(reduceMotion ? nil : AppMotion.feedback, value: pull)
+                  .accessibilityHidden(true)
+              }
+            }
+            .frame(height: space).offset(y: -space).allowsHitTesting(false)
+          }
+        }
+        .animation(reduceMotion ? nil : AppMotion.reveal) { view in
+          view.padding(.top, refreshing ? space : 0)
+        }
+    }
+    .scrollBounceBehavior(.always, axes: .vertical)
+    .onScrollPhaseChange { old, new, change in
+      guard refresh != nil else { return }
+      if new == .interacting {
+        pull.begin()
+        pull.drag(distance(change.geometry))
+      } else if old == .interacting {
+        pull.drag(distance(change.geometry))
+        pull.release()
+        pull.settle()
+      }
+    }
+    .onScrollGeometryChange(for: ShelfPull.Distance.self, of: distance) { _, value in
+      pull.drag(value)
+    }
+    .sensoryFeedback(.selection, trigger: pull) { old, next in
+      haptics && next == .armed && old != .armed
+    }
+    .accessibilityActions {
+      if refresh != nil, !refreshing {
+        Button("Refresh") { pull = .refreshing }
+      }
+    }
+    .task(id: refreshing) {
+      guard refreshing else { return }
+      await refresh?()
+      if !Task.isCancelled { pull = .idle }
+    }
+    .onDisappear { pull = .idle }
+  }
+}
+
 struct BrowseScrollViewport<Content: View>: View {
   var canvas: CGRect?
   @ViewBuilder let content: (EdgeInsets, CGFloat) -> Content

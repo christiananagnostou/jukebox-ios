@@ -196,6 +196,29 @@ final class CatalogTests: XCTestCase {
     return (service, browser)
   }
 
+  func testPagePullStartsBeyondThePinnedHeaderAndCommitsOnlyOnRelease() {
+    for top: CGFloat in [0, 116, 174] {
+      var state = ShelfPull.idle
+      let threshold = ShelfPull.Distance.page(offset: -top - 72, topInset: top)
+      state.drag(threshold)
+      XCTAssertEqual(state, .idle)
+      state.begin()
+      state.drag(.page(offset: -top, topInset: top))
+      XCTAssertEqual(state, .tracking)
+      state.drag(threshold)
+      XCTAssertEqual(state, .armed)
+      state.drag(.page(offset: -top - 71.99, topInset: top))
+      state.release()
+      state.settle()
+      XCTAssertEqual(state, .idle)
+      state.begin()
+      state.drag(threshold)
+      state.release()
+      state.settle()
+      XCTAssertEqual(state, .refreshing)
+    }
+  }
+
   func testShelfRefreshRequiresACommittedPullAndIgnoresMomentum() {
     var state = ShelfPull.idle
     state.drag(.threshold)

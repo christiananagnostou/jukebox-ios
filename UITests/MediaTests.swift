@@ -521,6 +521,32 @@ extension JukeboxUITests {
     XCTAssertTrue(app.buttons["home-customize"].waitForExistence(timeout: 4))
   }
 
+  @MainActor func testShortHomePullRefreshesEachCollectionOnce() throws {
+    continueAfterFailure = false
+    let app = launchFixture(transportArgument, "--single-library", "--appearance-dark")
+    for (title, marker) in [
+      ("Music", "music-discovery"), ("Photos", "photo-year-picker"),
+      ("Movies", "media-all-newest"), ("Books", "book-continue"),
+    ] {
+      if title != "Music" { openCollection(title, app: app) }
+      let header = app.buttons["home-customize"].firstMatch
+      XCTAssertTrue(header.wait(for: \.isHittable, toEqual: true, timeout: 12))
+      let item = app.descendants(matching: .any)[marker].firstMatch
+      XCTAssertTrue(item.appears(within: 12), title)
+      let home = app.scrollViews["home-scroll"].firstMatch
+      let value = try XCTUnwrap(home.value as? String, title)
+      XCTAssertTrue(value.hasPrefix("Revision "), title)
+      let before = try XCTUnwrap(Int(value.dropFirst("Revision ".count)), title)
+      let y = item.frame.minY
+      let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+        CGVector(dx: app.frame.width * 0.43, dy: header.frame.maxY + 21))
+      start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 178)),
+        withVelocity: XCUIGestureVelocity(rawValue: 350), thenHoldForDuration: 0.2)
+      XCTAssertTrue(hasValue("Revision \(before + 1)", in: home), title)
+      XCTAssertEqual(item.frame.minY, y, accuracy: 2, title)
+    }
+  }
+
   @MainActor func testHomeShelvesStayWithTheirCollectionAndPhotosOpenFromTheTimeline() throws {
     continueAfterFailure = false
     let app = launchPlaybackFixture(longAlbum: true, dark: true)

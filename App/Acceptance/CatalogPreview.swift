@@ -987,6 +987,15 @@
   #Preview("Home waiting for music") {
     OpeningLibrary()
   }
+  #Preview("Photos Home — returning account before folders load") {
+    OpeningLibrary(mode: .collection(.photos))
+  }
+  #Preview("Movies Home — returning account before playback history") {
+    OpeningLibrary(mode: .collection(.movies))
+  }
+  #Preview("Books Home — returning account before reading history") {
+    OpeningLibrary(mode: .collection(.books))
+  }
   #Preview("Playlist songs arriving") {
     VStack(spacing: 0) {
       ForEach(0..<2) { _ in PlaylistSongSkeleton() }

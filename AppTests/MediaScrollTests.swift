@@ -3,20 +3,41 @@ import XCTest
 @testable import Jukebox
 
 final class MediaScrollTests: XCTestCase {
-  @MainActor func testRefreshStartsBelowHeaderAndClearsPlayer() async throws {
-    let header: CGFloat = 108
-    let player: CGFloat = 84
-    let layout = expectation(description: "Media scroll reports its header and player margins")
+  @MainActor private static func refresh() async {}
+
+  @MainActor func testHomeKeepsTheSameTopEdgeBeforeAndAfterLoading() async throws {
+    for loading in [true, false] {
+      try await checkInsets(header: 116, footer: 84) { canvas in
+        HomeViewport(canvas: canvas, refresh: loading ? nil : Self.refresh) {
+          Color.clear.frame(height: 1_200)
+        }
+      }
+    }
+  }
+
+  @MainActor func testResultsClearTheSearchHeaderAndLibraryControlRow() async throws {
+    for page in [MediaTab.library, .search] {
+      try await checkInsets(header: 174, footer: page == .search ? 0 : 84) { canvas in
+        MediaScrollView(page: page, refresh: Self.refresh) {
+          Color.clear.frame(height: 1_200)
+        }
+        .environment(\.mediaCanvas, canvas)
+      }
+    }
+  }
+
+  @MainActor private func checkInsets<Content: View>(
+    header: CGFloat, footer: CGFloat, @ViewBuilder page: @escaping (CGRect) -> Content
+  ) async throws {
+    let layout = expectation(description: "Scroll view reserves \(header) above, \(footer) below")
     let root = GeometryReader { canvas in
-      MediaScrollView {
-        Color.clear.frame(height: 1_200)
-      }
-      .refreshable {}
-      .onScrollGeometryChange(for: EdgeInsets.self) { $0.contentInsets } action: { _, insets in
-        if abs(insets.top - header) < 1, abs(insets.bottom - player) < 1 { layout.fulfill() }
-      }
-      .environment(\.mediaCanvas, canvas.frame(in: .global))
-      .padding(.top, header).padding(.bottom, player)
+      page(canvas.frame(in: .global))
+        .onScrollGeometryChange(for: Bool.self) { scroll in
+          abs(scroll.contentInsets.top - header) < 1 && abs(scroll.contentInsets.bottom - footer) < 1
+        } action: { _, matched in
+          if matched { layout.fulfill() }
+        }
+        .padding(.top, header).padding(.bottom, 84)
     }
     let host = UIHostingController(rootView: root)
     host.safeAreaRegions = []

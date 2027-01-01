@@ -145,6 +145,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   var layout = MediaLayout.grid
   var searchLayout = MediaLayout.list
   private let discovery = MediaRead()
+  private let homePull = QueryCache<UUID, Void>(capacity: 0)
   @ObservationIgnored private var scope = UUID()
   private let indexRequest = MediaRead()
   @ObservationIgnored private var placeRequest: UUID?
@@ -231,6 +232,49 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
     if !refresh, phase != .idle, phase != .opening { return }
     await discovery.run(replacing: refresh) { await self.discoverLibraries(refresh: refresh) }
     if phase == .opening, !discovery.isPending { phase = .idle }
+  }
+
+  enum ResultRead { case directory, index, folders, catalog }
+
+  func refreshResults(on page: MediaTab, for query: MediaQuery, reading reads: [ResultRead]) async {
+    guard !Task.isCancelled, request(for: page) == query else { return }
+    let owner = scope
+    let feed = page == .search ? search : library
+    let revision = feed.refreshToken
+    await open(refresh: true)
+    guard !Task.isCancelled, owner == scope, feed.refreshToken != revision else { return }
+    if section == .books {
+      await loadPlaces(access)
+      if query.bookTab == .reading, owner == scope { await loadReading() }
+    }
+    for read in reads {
+      guard !Task.isCancelled, owner == scope else { return }
+      switch read {
+      case .directory: await loadBookDirectory()
+      case .index: await loadIndex()
+      case .folders: await loadFolders()
+      case .catalog:
+        if let current = request(for: page), current == query { await feed.prepare(current) }
+      }
+    }
+  }
+
+  func refreshHome(in root: MediaLibrary, visible: HomeShelves) async {
+    guard root == selected, root.section == visible.section else { return }
+    let owner = scope
+    try? await homePull.read(owner, policy: .finishInBackground) { @MainActor [weak self] in
+      guard let self, self.scope == owner else { return }
+      let revision = self.library.refreshToken
+      if case .books(let shelves) = visible {
+        await self.refreshBookHome(in: root, visible: shelves)
+      } else {
+        await self.open(refresh: true)
+        guard owner == self.scope, revision != self.library.refreshToken else { return }
+        await self.loadPlaces(self.access)
+      }
+      guard !Task.isCancelled, owner == self.scope, revision != self.library.refreshToken else { return }
+      await self.prepareVisibleHome(visible, in: root)
+    }
   }
 
   func refreshBookHome(in root: MediaLibrary, visible: [BookHome.Shelf.ID]) async {
@@ -331,6 +375,7 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
   }
 
   private func reset(to target: MediaLibrary? = nil) {
+    homePull.clear()
     scope = UUID()
     pages.clear()
     invalidateIndex()

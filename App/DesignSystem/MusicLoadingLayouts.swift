@@ -149,7 +149,7 @@ struct OpeningLibrary: View {
         if case .collection(let section) = mode {
           MediaPlaceholders(section: section, page: .home, layout: .grid)
         } else {
-          ScrollView {
+          HomeViewport {
             HomeShelfStack {
               ForEach(layout.reserved(recentCount: recentCount).prefix(4)) { section in
                 if let anchor = section.discoveryAnchor {
@@ -166,7 +166,6 @@ struct OpeningLibrary: View {
               }
             }
           }
-          .scrollDisabled(true)
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

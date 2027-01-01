@@ -48,7 +48,29 @@ extension EnvironmentValues {
   @Entry var homeReselection = 0
 }
 
-struct HomeScroll: ViewModifier {
+struct HomeViewport<Content: View>: View {
+  var canvas: CGRect?
+  var positions: HomeScrollPositions?
+  var isCurrent: () -> Bool = { true }
+  var refresh: (@MainActor @Sendable () async -> Void)?
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    BrowseScrollViewport(canvas: canvas) { insets, _ in
+      BrowseRefreshScroll(refresh: refresh) {
+        content
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.top, AppSpacing.detail)
+      }
+      .pageMargins(insets)
+      .modifier(HomeScroll(positions: positions, isCurrent: isCurrent))
+      .accessibilityIdentifier("home-scroll")
+      .scrollDisabled(refresh == nil)
+    }
+  }
+}
+
+private struct HomeScroll: ViewModifier {
   var positions: HomeScrollPositions?
   var isCurrent: () -> Bool = { true }
   @Environment(\.homeReselection) private var reselection

@@ -306,9 +306,11 @@ struct BookReader: View {
 
   @ViewBuilder private func pageView(_ book: BookPublication, copy: ReadingCopy, margins: EdgeInsets) -> some View {
     if usesType(book), let active = window.displayed(at: page) {
-      let selection = Binding<Int?>(get: { active.id }, set: { if let index = $0 { page = index } })
+      let selection = Binding<Int?>(get: { window.displayed(at: page)?.id }, set: { index in
+        if let index, active.id == page { page = index }
+      })
       FeaturePager(items: window.pages, selection: selection,
-        canSwipe: { active.canTurn }) { leaf in
+        canSwipe: { active.canTurn }, commit: .afterSlide) { leaf in
           if let content = leaf.content {
             let title: String? = if case .epub = book {
               guide.chapters.first { $0.page == leaf.id }?.title

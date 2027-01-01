@@ -96,7 +96,7 @@ struct OriginalPDF: View {
     FeaturePager(items: pages, selection: selection, canSwipe: {
       guard let view = pages.first(where: { $0.id == page })?.printed as? ReadingPDFView else { return false }
       return view.canTurn(at: zoom)
-    }, prioritizeHorizontalSwipe: true) { leaf in
+    }, prioritizeHorizontalSwipe: true, commit: .afterSlide) { leaf in
       if !zoom.trimmed {
         PDFPages(document: document, leaf: leaf, zoom: $zoom, jump: jump)
       } else if let cropped {

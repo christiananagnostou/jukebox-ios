@@ -18,6 +18,22 @@ extension JukeboxUITests {
     XCTAssertTrue(library.isSelected)
   }
 
+  @MainActor func testBookTitleSearchReordersWordsAndRecoversATransposition() async throws {
+    continueAfterFailure = false
+    let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
+    openCollection("Books", app: app)
+    let field = showSearchField(app)
+    let term = "shoers distant"
+    try await enterText(term + "\n", into: field, in: app, expecting: term, verticalOffset: 0)
+    assertSearchKeyboardDismissed(app)
+    let book = app.buttons["media-item-coast"]
+    XCTAssertTrue(waitForButton(book, in: app, timeout: 6))
+    XCTAssertFalse(app.buttons["media-item-signal"].exists)
+    XCTAssertFalse(app.buttons["search-recovery"].exists)
+    XCTAssertEqual(field.value as? String, term)
+    capture("book-title-search", app: app)
+  }
+
   @MainActor func testBookSearchAuthorOpensScopedTitlesAndKeepsTheTerm() async throws {
     continueAfterFailure = false
     let app = launchFixture("--single-library", "--appearance-dark", transportArgument)
@@ -29,13 +45,15 @@ extension JukeboxUITests {
     XCTAssertTrue(app.staticTexts["Authors"].appears(within: 6))
     XCTAssertTrue(waitForButton(author, in: app, timeout: 5))
     XCTAssertFalse(app.buttons["search-recovery"].exists)
+    let first = app.buttons["media-item-coast"]
+    XCTAssertTrue(first.appears(within: 5))
     capture("book-search-author", app: app)
     tapControl(author)
-    let first = app.buttons["media-item-coast"]
     XCTAssertTrue(first.appears(within: 5))
     XCTAssertTrue(app.buttons["media-item-fieldwork"].appears(within: 5))
     XCTAssertFalse(app.buttons["media-item-signal"].exists)
-    edgeBack(app, leaving: first, from: app.navigationBars["A. Rowan"], returningTo: author)
+    edgeBack(app, from: app.navigationBars["A. Rowan"], returningTo: author)
+    XCTAssertTrue(first.appears(within: 5))
     XCTAssertEqual(field.value as? String, "Rowan")
     XCTAssertTrue(app.browseTabButtons["Search"].isSelected)
   }

@@ -238,13 +238,23 @@ import Observation
     async throws -> Date? { throw ClientError.unavailable }
 
   func mediaPage(_ query: MediaQuery, offset: Int) async throws -> MediaPage {
-    let matches = downloads.saved.map(\.item).filter { item in
+    var matches = downloads.saved.map(\.item).filter { item in
       item.libraryID == query.library.id && query.kinds.contains(item.kind)
         && (query.ids.isEmpty || query.ids.contains(item.id))
         && (query.selection?.contains(item.id) != false)
         && (query.credit.map { item.bookCredits.contains($0) } ?? true)
         && (!query.favorites || item.favorite)
-        && (query.text.isEmpty || item.title.localizedStandardContains(query.text))
+    }
+    if !query.text.isEmpty {
+      let exact = matches.filter { $0.title.localizedStandardContains(query.text) }
+      if exact.isEmpty {
+        let ids = try await BookTitleIndex.matches(query.text, in: matches)
+        try Task.checkCancellation()
+        let current = Dictionary(downloads.saved.map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
+        matches = ids.compactMap { current[.init(library: query.library.id, item: $0)] }
+      } else {
+        matches = exact
+      }
     }
     let page = Array(matches.dropFirst(offset).prefix(query.limit))
     let end = offset + page.count

@@ -179,6 +179,18 @@ enum MediaShelf: CaseIterable, Identifiable, Sendable {
       })
     feeds = [library, search] + shelves.values
     for feed in feeds { feed.revoked = { [weak self] in self?.revoke() } }
+    if section == .books, !offlineBooks {
+      search.bookMatches = { [weak self] request in
+        guard let self, request.library == selected else { throw CancellationError() }
+        let owner = scope
+        if bookDirectory == nil, !directoryFailed { await loadBookDirectory() }
+        guard owner == scope, !Task.isCancelled else { throw CancellationError() }
+        guard let directory = bookDirectory else { return [] }
+        let ids = try await directory.titles.matches(request.text)
+        guard owner == scope, directory.id == bookDirectory?.id else { throw CancellationError() }
+        return ids
+      }
+    }
   }
 
   func groupBrowser(for target: MediaLibrary) -> MediaBrowser {
@@ -946,7 +958,12 @@ extension MediaSpace {
       directoryFailed = false
       do {
         let value = try await BookDirectory.load(selected, from: pageReader)
-        if !Task.isCancelled { bookDirectory = value }
+        guard !Task.isCancelled else { return }
+        let firstLoad = bookDirectory == nil
+        bookDirectory = value
+        if firstLoad, search.hasCurrentPage, search.items.isEmpty, search.query?.canMatchBookTitles == true {
+          search.markForRefresh()
+        }
       } catch {
         guard !Task.isCancelled else { return }
         if denied(error) { revoke() }

@@ -567,6 +567,9 @@
   #Preview("Album artwork — open and return with a paused song") {
     QueuePreview(.home).preferredColorScheme(.dark)
   }
+  #Preview("Photos Home — pull to refresh below the glass header") {
+    QueuePreview(.photos).preferredColorScheme(.light)
+  }
   #Preview("Home — pull to refresh below the glass header") {
     QueuePreview(.home).preferredColorScheme(.light)
   }

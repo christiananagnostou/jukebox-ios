@@ -20,8 +20,7 @@ struct MediaScrollView<Content: View>: View {
     BrowseScrollViewport(canvas: canvas) { insets, _ in
       ScrollView {
         VStack(spacing: 0, content: content)
-          .padding(.top, insets.top).padding(.bottom, insets.bottom)
-      }.browseScrollMargins(insets)
+      }.pageMargins(insets)
     }
   }
 }
